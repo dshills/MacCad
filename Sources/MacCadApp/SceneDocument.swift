@@ -51,10 +51,13 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var recoveryStatus: String?
     @Published private(set) var fileFinalizing = false
     @Published private(set) var saveConflict = false
+    private(set) var saveLocationFailure: String?
     @Published private(set) var savedRevision: UInt64 = 0
     @Published private(set) var viewportGeneration = UUID()
 
     let geometry: GeometryService
+    var qualificationPresentations: ViewportPresentations?
+    weak var qualificationViewport: DrawableViewport?
     private let history: PartHistory
     private var load: Task<Void, Never>?
     private var export: Task<Void, Never>?
@@ -346,6 +349,7 @@ final class SceneDocument: ObservableObject {
         let request = UUID()
         saveRequest = request
         saveConflict = false
+        saveLocationFailure = nil
         saving = true
         error = nil
         return Task { [weak self] in
@@ -382,12 +386,34 @@ final class SceneDocument: ObservableObject {
             } catch {
                 ModelDiagnostics.failure(.save, .write, .file)
                 if let self, self.replacementToken == replacement {
-                    self.error = error.localizedDescription
+                    self.saveLocationFailure = Self.saveLocationMessage(for: error)
+                    self.error = self.saveLocationFailure ?? error.localizedDescription
                     self.saveConflict = error is NativePackage.Conflict && !asCopy && self.url == url
                 }
                 return false
             }
         }
+    }
+
+    private static func saveLocationMessage(for error: Error) -> String? {
+        // Foundation can wrap a POSIX failure while creating the staged package.
+        var cause: NSError? = error as NSError
+        for _ in 0..<8 {
+            guard let failure = cause else { break }
+            if failure.domain == NSCocoaErrorDomain {
+                if failure.code == NSFileWriteNoPermissionError {
+                    return "MacCad can’t write to this folder."
+                }
+                if failure.code == NSFileWriteOutOfSpaceError {
+                    return "There isn’t enough space to save this document here."
+                }
+            } else if failure.domain == NSPOSIXErrorDomain {
+                if [Int(EACCES), Int(EPERM), Int(EROFS)].contains(failure.code) { return "MacCad can’t write to this folder." }
+                if failure.code == Int(ENOSPC) { return "There isn’t enough space to save this document here." }
+            }
+            cause = failure.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return nil
     }
 
     func beginCloseFinalization() -> Bool {
@@ -427,6 +453,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func scheduleRecovery(immediate: Bool = false) {
+        guard qualificationPresentations == nil else { return }
         guard dirty, !recoveryBlocked, recoveryTask == nil,
               part.package.manifest.revision > recoveredRevision else { return }
         let epoch = recoveryEpoch
@@ -675,6 +702,12 @@ final class SceneDocument: ObservableObject {
                 for path in paths { $0.geometry[path] = nil }
             }
         }
+    }
+
+    func selectBody(_ id: CADID) {
+        guard part.active[id] != nil else { return }
+        picks = []
+        selectedBody = id
     }
 
     func select(_ pick: Pick?, additive: Bool, generation: UUID) {

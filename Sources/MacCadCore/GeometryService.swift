@@ -1,6 +1,8 @@
 import simd
 import Darwin
 import Foundation
+import OSLog
+import os
 import MacCadGeometry
 import MacCadSketch
 
@@ -117,7 +119,9 @@ public struct SolidScene: Sendable {
 }
 
 public final class GeometryService: Sendable {
+    private static let performance = OSSignposter(subsystem: "org.maccad.app", category: "performance")
     static let worker = DispatchQueue(label: "org.maccad.geometry", qos: .userInitiated)
+    private static let workerBusy = OSAllocatedUnfairLock(initialState: false)
     private let resources: URL
     private let didRelease: (@Sendable () -> Void)?
     private let willRun: (@Sendable () -> Void)?
@@ -133,6 +137,7 @@ public final class GeometryService: Sendable {
     }
 
     public var version: String { String(cString: mcg_version()) }
+    public var isWorkerBusy: Bool { Self.workerBusy.withLock { $0 } }
 
     public func box(width: Double, depth: Double, height: Double) async throws -> Solid {
         try await run {
@@ -150,6 +155,8 @@ public final class GeometryService: Sendable {
 
     public func mesh(for solid: Solid, linear: Double = 0.1, angular: Double = 0.25) async throws -> DisplayMesh {
         try await run {
+            let span = Self.performance.beginInterval("OCCT tessellation")
+            defer { Self.performance.endInterval("OCCT tessellation", span) }
             var mesh: OpaquePointer?
             try Self.check(mcg_tessellate(solid.pointer, linear, angular, &mesh))
             guard let mesh else { throw GeometryFailure(.kernel, "OCCT returned no mesh.") }
@@ -329,6 +336,8 @@ public final class GeometryService: Sendable {
 
     public func importSTEP(_ url: URL) async throws -> STEPImport {
         try await run {
+            let span = Self.performance.beginInterval("STEP decode and payloads")
+            defer { Self.performance.endInterval("STEP decode and payloads", span) }
             let data = try Self.readBoundedSTEP(url)
             var output: OpaquePointer?
             try data.withUnsafeBytes { bytes in
@@ -446,6 +455,8 @@ public final class GeometryService: Sendable {
         let result: T = try await withCheckedThrowingContinuation { continuation in
             Self.worker.async {
                 continuation.resume(with: Result {
+                    Self.workerBusy.withLock { $0 = true }
+                    defer { Self.workerBusy.withLock { $0 = false } }
                     self.willRun?()
                     try withPath(self.resources) { try Self.check(mcg_configure_resources($0)) }
                     return try body()

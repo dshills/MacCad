@@ -13,6 +13,11 @@ struct WorkspaceView: View {
     @State private var bodyName = ""
     @State private var subshape = SceneDocument.Pick.Kind.edge
     @State private var addSelection = false
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var inspectorBackground: some ShapeStyle {
+        contrast == .increased ? AnyShapeStyle(.background) : AnyShapeStyle(.regularMaterial)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,7 +46,7 @@ struct WorkspaceView: View {
                 inspector
                     .frame(minWidth: 220, idealWidth: 280, maxWidth: 405)
                     .frame(maxHeight: .infinity, alignment: .topLeading)
-                    .background(.regularMaterial)
+                    .background(inspectorBackground)
             }
         }
         .onChange(of: document.sketch?.id) { _, _ in
@@ -51,6 +56,12 @@ struct WorkspaceView: View {
         .onChange(of: document.selectedRecord?.name, initial: true) { _, name in featureName = name ?? "" }
         .onChange(of: document.selectedBodyName, initial: true) { _, name in bodyName = name ?? "" }
         .onChange(of: document.selectedFeature) { _, _ in featureName = document.selectedRecord?.name ?? "" }
+        .onChange(of: document.error) { _, error in
+            if let error { AccessibilityNotification.Announcement("Error. " + error).post() }
+        }
+        .onChange(of: document.preview != nil) { _, preview in
+            if preview { AccessibilityNotification.Announcement("Preview ready. Apply or cancel.").post() }
+        }
     }
 
     private var actions: some View {
@@ -99,7 +110,7 @@ struct WorkspaceView: View {
     private var navigator: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 9) {
-                Text("Features").font(.headline)
+                Text("Features").font(.headline).accessibilityAddTraits(.isHeader)
                 if document.part.package.manifest.features.isEmpty {
                     Text("Start a sketch on a datum plane.").foregroundStyle(.secondary).font(.caption)
                 }
@@ -108,12 +119,13 @@ struct WorkspaceView: View {
                         Button {
                             document.selectedFeature = feature.id
                         } label: {
-                            Label(feature.name, systemImage: icon(for: feature))
-                                .foregroundStyle(document.selectedFeature == feature.id ? Color.accentColor : Color.primary)
+                            Label(feature.name, systemImage: document.selectedFeature == feature.id ? "checkmark.circle.fill" : icon(for: feature))
+                                .foregroundStyle(selectionColor(document.selectedFeature == feature.id))
                                 .lineLimit(1)
                         }
                         .buttonStyle(.borderless).disabled(document.editing)
                         .accessibilityLabel("\(feature.name), \(document.part.states[feature.id]?.title ?? "Pending")")
+                        .accessibilityAddTraits(document.selectedFeature == feature.id ? .isSelected : [])
                         Spacer(minLength: 0)
                         if case .sketch = feature.parameters {
                             Button { document.toggleSketchVisibility(feature.id) } label: {
@@ -122,26 +134,32 @@ struct WorkspaceView: View {
                         }
                     }
                     if let state = document.part.states[feature.id], state != .valid {
-                        Text(state.title).font(.caption).foregroundStyle(state == .suppressed ? Color.secondary : Color.orange)
+                        Label(state.title, systemImage: state == .suppressed ? "minus.circle" : "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(contrast == .increased ? Color.primary : Color.secondary)
+                            .accessibilityHidden(true)
                     }
                 }
                 Divider()
-                Text("Bodies").font(.headline)
+                Text("Bodies").font(.headline).accessibilityAddTraits(.isHeader)
                 if document.part.bodies.isEmpty {
                     Text(document.entry?.name ?? "No bodies").foregroundStyle(.secondary)
                 }
                 ForEach(document.part.bodies) { body in
                     let record = document.part.package.manifest.bodies.first { $0.id == body.id }
                     HStack {
-                        Button { document.picks = []; document.selectedBody = body.id } label: {
-                            Label(record?.name ?? "Body", systemImage: "cube")
-                                .foregroundStyle(document.selectedBody == body.id ? Color.accentColor : Color.primary)
+                        Button { document.selectBody(body.id) } label: {
+                            Label(record?.name ?? "Body", systemImage: document.selectedBody == body.id ? "checkmark.circle.fill" : "cube")
+                                .foregroundStyle(selectionColor(document.selectedBody == body.id))
                         }.buttonStyle(.borderless)
                             .accessibilityLabel("\(record?.name ?? "Body"), \(record?.visible == false ? "hidden" : "visible")")
                             .accessibilityAddTraits(document.selectedBody == body.id ? .isSelected : [])
                         Spacer()
                         Button { document.toggleBodyVisibility(body.id) } label: {
-                            Image(systemName: record?.visible == false ? "eye.slash" : "eye")
+                            if record?.visible == false, contrast == .increased {
+                                Label("Hidden", systemImage: "eye.slash").font(.caption)
+                            } else {
+                                Image(systemName: record?.visible == false ? "eye.slash" : "eye")
+                            }
                         }.buttonStyle(.borderless).disabled(document.editing).accessibilityLabel((record?.visible == false ? "Show " : "Hide ") + (record?.name ?? "Body"))
                     }
                 }
@@ -149,7 +167,7 @@ struct WorkspaceView: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .background(.regularMaterial)
+        .background(inspectorBackground)
     }
 
     @ViewBuilder private var inspector: some View {
@@ -191,7 +209,7 @@ struct WorkspaceView: View {
                         bodyInspector(body)
                     }
                     properties
-                    if let error = document.error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
+                    if let error = document.error { errorLabel(error) }
                     if let status = document.recoveryStatus { Label(status, systemImage: "clock.arrow.circlepath").font(.caption) }
                     if let filename = document.exportedName { Label("Exported \(filename)", systemImage: "checkmark.circle").font(.caption) }
                 }
@@ -223,6 +241,7 @@ struct WorkspaceView: View {
     private func modeling(_ command: ModelCommand) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(command.kind.rawValue).font(.headline)
+                .accessibilityAddTraits(.isHeader)
             if command.kind.usesProfile {
                 Picker("Profile", selection: field(command, \.profile)) {
                     Text("Select a sketch").tag(nil as CADID?)
@@ -278,21 +297,27 @@ struct WorkspaceView: View {
             } else if command.kind == .transform {
                 transformFields(command)
             } else {
-                TextField(command.amountLabel, text: field(command, \.amount))
-                    .accessibilityLabel("\(command.kind.rawValue) \(command.amountLabel.lowercased())")
+                LabeledContent(command.amountLabel) {
+                    ModelDimensionField(label: "\(command.kind.rawValue) \(command.amountLabel.lowercased())",
+                                        value: field(command, \.amount), submit: document.previewCommand,
+                                        cancel: document.cancelEditing)
+                        .id(command.id)
+                        .frame(height: 23)
+                }
             }
-            if let error = document.error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
+            if let error = document.error { errorLabel(error) }
             if document.preview != nil {
-                Label("Preview · Changes are uncommitted", systemImage: "eye").foregroundStyle(.orange)
-                properties
+                Label("Preview · Changes are uncommitted", systemImage: "eye")
+                    .foregroundStyle(contrast == .increased ? Color.primary : Color.orange)
+                geometrySummary
             }
             HStack {
                 Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
                 Spacer()
                 if document.preview != nil {
-                    Button("Apply", action: document.applyPreview).buttonStyle(.borderedProminent)
+                    Button("Apply", action: document.applyPreview).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 } else {
-                    Button("Preview", action: document.previewCommand).buttonStyle(.borderedProminent).disabled(document.isWorking)
+                    Button("Preview", action: document.previewCommand).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(document.isWorking)
                 }
             }
         }
@@ -346,6 +371,7 @@ struct WorkspaceView: View {
                         Label("Edge \(edge.key)", systemImage: command.edges.contains(key) ? "checkmark.square" : "square")
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(.borderless)
+                        .accessibilityAddTraits(command.edges.contains(key) ? .isSelected : [])
                 } else {
                     Label("Edge \(edge.key) · Ambiguous", systemImage: "exclamationmark.link")
                         .font(.caption).foregroundStyle(.secondary)
@@ -393,7 +419,17 @@ struct WorkspaceView: View {
         }
     }
 
-    @ViewBuilder private var properties: some View {
+    private func selectionColor(_ selected: Bool) -> Color {
+        selected && contrast != .increased ? .accentColor : .primary
+    }
+
+    private func errorLabel(_ message: String) -> some View {
+        Label("Error: " + message, systemImage: "exclamationmark.circle.fill")
+            .foregroundStyle(contrast == .increased ? Color.primary : Color.red)
+            .accessibilityIdentifier("command-error")
+    }
+
+    @ViewBuilder private var geometrySummary: some View {
         Text("Geometry").font(.headline)
         if let p = (document.selectedScene ?? document.entry?.scene)?.properties {
             let length = p.maximum - p.minimum
@@ -406,6 +442,10 @@ struct WorkspaceView: View {
             LabeledContent("Depth", value: dimension(length.y))
             LabeledContent("Height", value: dimension(length.z))
         }
+    }
+
+    @ViewBuilder private var properties: some View {
+        geometrySummary
         Picker("Units", selection: Binding(get: { document.unit }, set: { document.setUnits($0) })) {
             ForEach(LengthUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }.disabled(document.editing)

@@ -1,5 +1,6 @@
 import Accelerate
 import Foundation
+import OSLog
 import simd
 
 public struct SketchSolution: Sendable {
@@ -18,6 +19,7 @@ public struct SketchSolution: Sendable {
 }
 
 public struct SketchSolver: Sendable {
+    private static let performance = OSSignposter(subsystem: "org.maccad.app", category: "performance")
     public static let linearTolerance = 0.00001
     public static let angularTolerance = 0.000001
 
@@ -36,6 +38,8 @@ public struct SketchSolver: Sendable {
     }
 
     public func solve(_ draft: SketchDraft, drag: Drag? = nil) throws -> SketchSolution {
+        let span = Self.performance.beginInterval("Sketch solve", id: Self.performance.makeSignpostID())
+        defer { Self.performance.endInterval("Sketch solve", span) }
         guard draft.entities.allSatisfy({ $0.curve.isValid }),
               Set(draft.entities.map(\.id)).count == draft.entities.count,
               Set(draft.constraints.map(\.id)).count == draft.constraints.count else {

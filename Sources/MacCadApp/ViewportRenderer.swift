@@ -17,7 +17,7 @@ final class ViewportRenderer {
         }
     }
 
-    struct Vertex {
+    struct Vertex: Sendable {
         let position: SIMD4<Float>
         let normal: SIMD4<Float>
         let color: SIMD4<Float>
@@ -77,7 +77,7 @@ final class ViewportRenderer {
         try setMeshes(mesh.map { [$0] } ?? [])
     }
 
-    func setMeshes(_ meshes: [DisplayMesh], colors: [SIMD3<Float>?] = [], selected: Int? = nil, preview: Bool = false) throws {
+    func setMeshes(_ meshes: [DisplayMesh], colors: [SIMD3<Float>?] = [], selected: Int? = nil, preview: Bool = false, increasedContrast: Bool = false) throws {
         guard !meshes.isEmpty else {
             vertices = nil
             indices = nil
@@ -93,7 +93,12 @@ final class ViewportRenderer {
         var wire: [Vertex] = []
         for (index, mesh) in meshes.enumerated() {
             let color = preview || !colors.indices.contains(index) ? faceColor : colors[index] ?? faceColor
-            let outline = !preview && selected == index ? SIMD3<Float>(1, 0.78, 0.35) : edgeColor
+            let outline: SIMD3<Float>
+            if increasedContrast {
+                outline = selected == index ? SIMD3(repeating: 1) : SIMD3(repeating: 0.015)
+            } else {
+                outline = !preview && selected == index ? SIMD3(1, 0.78, 0.35) : edgeColor
+            }
             guard surface.count <= Int(UInt32.max) - mesh.vertices.count else { throw Failure.allocation }
             let offset = UInt32(surface.count)
             surface += mesh.vertices.map { Vertex($0.position, normal: $0.normal, color: color) }
@@ -114,6 +119,16 @@ final class ViewportRenderer {
         edges = edgeBuffer
         indexCount = triangles.count
         edgeVertexCount = wire.count
+    }
+
+    func setOrbitFixture(_ fixture: OrbitFixture) throws {
+        guard let vertices = Self.buffer(device, values: fixture.vertices),
+              let indices = Self.buffer(device, values: fixture.indices) else { throw Failure.allocation }
+        self.vertices = vertices
+        self.indices = indices
+        indexCount = fixture.indices.count
+        edges = nil
+        edgeVertexCount = 0
     }
 
     func setSketchLines(_ lines: [SIMD3<Float>]) throws {

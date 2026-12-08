@@ -33,8 +33,17 @@ Drag to orbit, Shift-drag or right-drag to pan, and scroll or pinch to zoom. Sta
 
 [Phase 3 acceptance evidence](Tests/Acceptance/Phase-3.md)
 
-## Dependency and distribution decisions
+## Release qualification
 
-The development build uses ad hoc local signing. OCCT is dynamically linked and its LGPL 2.1 license and OCCT exception are bundled. Before distributing a signed release, verify the chosen LGPL route with the shipped code-signing and library replacement behavior and provide the corresponding source and notices. If that route cannot be satisfied for the shipped artifact, resolve commercial OCCT terms before release. The planned sketch solver uses application-owned native code and the system Accelerate framework. [OCCT redistribution guidance](https://github.com/Open-Cascade-SAS/OCCT/discussions/1748)
+The hosted tests use the Debug app. The Release candidate retains Hardened Runtime and uses one signing team for the app and all bundled libraries. Build a runnable internal candidate with an authorized Apple Development identity.
+
+```sh
+MACCAD_DEVELOPMENT_ID="Apple Development: Your Name (TEAMID)" Scripts/release-candidate.sh
+Scripts/qualify-release.sh /path/to/MacCad.app
+```
+
+The first script reports the internal candidate directory. It contains the application, its archive, the build and dependency inventory, the corresponding OCCT source archive, and SHA-256 checksums. The second script records launch, part recompute, assembly import, cancel acknowledgment, and presented-frame timings against the fixed fixtures.
+
+The distribution path uses the release owner's Developer ID Application identity and notarization profile. Before distribution, retain the OCCT redistribution record with the candidate and complete the reference-hardware and clean-Mac checks. [Phase 4 release evidence](Tests/Acceptance/Phase-4.md) · [OCCT distribution guidance](https://github.com/Open-Cascade-SAS/OCCT/discussions/1748)
 
 See [SPEC.md](SPEC.md) for the product contract and [PLAN.md](PLAN.md) for the implementation milestones.

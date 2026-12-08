@@ -1,6 +1,6 @@
+import OSLog
 import Foundation
 import MacCadSketch
-import OSLog
 
 public enum ModelDiagnostics {
     public enum Command: String { case sketch, extrude, revolve, cut, boolean, fillet, chamfer, transform, stepImport, open, save }
@@ -93,10 +93,13 @@ public struct PartEvaluation: Sendable {
 }
 
 public struct PartEvaluator: Sendable {
+    private static let performance = OSSignposter(subsystem: "org.maccad.app", category: "performance")
     public let geometry: GeometryService
     public init(geometry: GeometryService) { self.geometry = geometry }
 
     public func evaluate(_ package: PartPackage) async throws -> PartEvaluation {
+        let span = Self.performance.beginInterval("Part recompute", id: Self.performance.makeSignpostID())
+        defer { Self.performance.endInterval("Part recompute", span) }
         var result = PartEvaluation(package: package)
         for index in package.manifest.features.indices {
             try Task.checkCancellation()

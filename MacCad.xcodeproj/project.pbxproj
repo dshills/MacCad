@@ -22,7 +22,9 @@
 		69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */; };
 		6EEB335E7EFADD26854F900A /* MetalViewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93FA5783924A479ACA34C1F4 /* MetalViewport.swift */; };
 		775AB6EBFFCB485819294159 /* libMacCadCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = AA7122F14D36FC58E995A40E /* libMacCadCore.a */; };
+		7E6C2CADC7B4A29150CD3BD6 /* ReleaseQualification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60D423FC10DCB2E34C3056C9 /* ReleaseQualification.swift */; };
 		818EFA1247EC67CAE4E1E859 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C877157438F6D57AA925211B /* main.swift */; };
+		82F45F4C24C1F7755DD52E4D /* ModelDimensionField.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */; };
 		86DA3A0E62828990E8939959 /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15EBFE741B6BC72B225F4610 /* Camera.swift */; };
 		8CC6B61B9ECA5718CD46B2F7 /* Sketch.swift in Sources */ = {isa = PBXBuildFile; fileRef = D24DE108EE4F1E2D5F68410B /* Sketch.swift */; };
 		8FBED736178683A8DB9591FE /* libMacCadSketch.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B67E4D13D0DAD62204C9CF45 /* libMacCadSketch.a */; };
@@ -103,6 +105,7 @@
 		4258C90A793F7FEA5F57C9A8 /* NativePackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePackage.swift; sourceTree = "<group>"; };
 		477FD99E75BC08A9FECC8FE8 /* libMacCadPersistence.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libMacCadPersistence.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		5D2D81B24076A742F5335410 /* GeometryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometryService.swift; sourceTree = "<group>"; };
+		60D423FC10DCB2E34C3056C9 /* ReleaseQualification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseQualification.swift; sourceTree = "<group>"; };
 		61437ECDC43209B5415BEFBE /* module.modulemap */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.module-map"; path = module.modulemap; sourceTree = "<group>"; };
 		6505DBD8EDD1156C543E2D0D /* Dimensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dimensions.swift; sourceTree = "<group>"; };
 		6A7957FD6BFD18723A5BDFE6 /* MacCadGeometry.dylib */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.dylib"; includeInIndex = 0; path = MacCadGeometry.dylib; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -124,6 +127,7 @@
 		B67E4D13D0DAD62204C9CF45 /* libMacCadSketch.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libMacCadSketch.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		BE6A1FC2607C7560DA7D9558 /* MacCadTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacCadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C877157438F6D57AA925211B /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDimensionField.swift; sourceTree = "<group>"; };
 		D24DE108EE4F1E2D5F68410B /* Sketch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sketch.swift; sourceTree = "<group>"; };
 		DAF898E92637ACF01AE1FD6E /* ViewportPick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportPick.swift; sourceTree = "<group>"; };
 		E218B75671E2484DC78B421F /* MacCadGeometry.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MacCadGeometry.h; sourceTree = "<group>"; };
@@ -249,6 +253,8 @@
 				2125EB0C36D3283DB9258012 /* EditingSessions.swift */,
 				C877157438F6D57AA925211B /* main.swift */,
 				93FA5783924A479ACA34C1F4 /* MetalViewport.swift */,
+				CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */,
+				60D423FC10DCB2E34C3056C9 /* ReleaseQualification.swift */,
 				176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */,
 				0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */,
 				986544FC2CBD034A9657A990 /* Viewport.metal */,
@@ -536,6 +542,8 @@
 				86DA3A0E62828990E8939959 /* Camera.swift in Sources */,
 				F557A64FA0F5383B8C582B17 /* EditingSessions.swift in Sources */,
 				6EEB335E7EFADD26854F900A /* MetalViewport.swift in Sources */,
+				82F45F4C24C1F7755DD52E4D /* ModelDimensionField.swift in Sources */,
+				7E6C2CADC7B4A29150CD3BD6 /* ReleaseQualification.swift in Sources */,
 				69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */,
 				C7643B1179EBCC924608F0B8 /* SketchWorkspace.swift in Sources */,
 				BC93C5FEA5DD1BE483F30F1D /* Viewport.metal in Sources */,
@@ -778,6 +786,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";

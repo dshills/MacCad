@@ -54,11 +54,8 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if closeApproved || !needsCloseCheck { return true }
         guard !checkingClose, !sceneDocument.fileFinalizing else { return false }
-        checkingClose = true
         Task { [weak self] in
-            guard let self else { return }
-            defer { checkingClose = false }
-            guard await confirmClose(), sceneDocument.beginCloseFinalization() else { return }
+            guard let self, await confirmClose(), sceneDocument.beginCloseFinalization() else { return }
             guard await sceneDocument.discardRecovery() else {
                 sceneDocument.abortCloseFinalization()
                 return
@@ -70,22 +67,27 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     }
 
     func confirmClose() async -> Bool {
-        guard !sceneDocument.saving else { return false }
+        guard let window, !checkingClose, window.attachedSheet == nil,
+              !sceneDocument.saving, !sceneDocument.fileFinalizing else { return false }
+        checkingClose = true
+        defer { checkingClose = false }
         if sceneDocument.editing {
             let alert = NSAlert()
             alert.messageText = "A command is in progress."
-            alert.addButton(withTitle: "Continue Editing")
+            alert.informativeText = "Continuing keeps your draft and preview in this window."
+            alert.addButton(withTitle: "Continue Editing").keyEquivalent = "\u{1b}"
             alert.addButton(withTitle: "Cancel Command and Close")
-            guard alert.runModal() == .alertSecondButtonReturn else { return false }
+            guard await closeSheet(alert, for: window) == .alertSecondButtonReturn else { return false }
             sceneDocument.cancelEditing()
         }
         guard sceneDocument.dirty else { return true }
         let alert = NSAlert()
         alert.messageText = "Save changes to this document?"
+        alert.informativeText = "Discard removes the unsaved changes in this window."
         alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Discard")
-        alert.addButton(withTitle: "Cancel")
-        switch alert.runModal() {
+        alert.addButton(withTitle: "Discard").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        switch await closeSheet(alert, for: window) {
         case .alertFirstButtonReturn:
             guard await save()?.value == true else { return false }
             return !sceneDocument.dirty
@@ -93,6 +95,13 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         default: return false
         }
     }
+
+    private func closeSheet(_ alert: NSAlert, for window: NSWindow) async -> NSApplication.ModalResponse {
+        await withCheckedContinuation { reply in
+            alert.beginSheetModal(for: window) { reply.resume(returning: $0) }
+        }
+    }
+
 }
 
 @MainActor
@@ -106,6 +115,25 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenus()
+        if let options = QualificationOptions.from(CommandLine.arguments) {
+            let tracker = ViewportPresentations()
+            let document = createWindow(presentations: tracker).sceneDocument
+            NSApp.activate(ignoringOtherApps: true)
+            Task {
+                do {
+                    let result = try await ReleaseQualification.run(options, document: document, presentations: tracker) {
+                        self.createWindow(presentations: tracker).sceneDocument
+                    }
+                    try JSONEncoder().encode(result).write(to: options.report, options: .withoutOverwriting)
+                    exit(EXIT_SUCCESS)
+                } catch {
+                    let code = (error as? QualificationFailure)?.rawValue ?? "qualificationIO"
+                    FileHandle.standardError.write(Data(("Release qualification failed: " + code + "\n").utf8))
+                    exit(EXIT_FAILURE)
+                }
+            }
+            return
+        }
         if windows.isEmpty { _ = createWindow() }
         NSApp.activate(ignoringOtherApps: true)
         Task { await self.presentRecovery(automatically: true) }
@@ -164,8 +192,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windows.first { $0.window === NSApp.keyWindow } ?? windows.first { $0.window === NSApp.mainWindow }
     }
 
-    private func createWindow() -> DocumentWindow {
+    private func createWindow(presentations: ViewportPresentations? = nil) -> DocumentWindow {
         let document = SceneDocument(geometry: geometry)
+        document.qualificationPresentations = presentations
         let controller = DocumentWindow(document: document, openSTEP: { [weak self] in self?.openSTEP() },
                                         exportSTEP: { [weak self, weak document] in
             if let document { self?.exportGeometry(document, format: .step) }
@@ -314,7 +343,17 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let operation = document.savePart(to: url)
             return Task { [weak self, weak document] in
                 if await operation.value { return true }
-                guard let self, let document, document.saveConflict else { return false }
+                guard let self, let document else { return false }
+                if let message = document.saveLocationFailure {
+                    let alert = NSAlert()
+                    alert.messageText = "The document couldn’t be saved."
+                    alert.informativeText = message + " Your changes are still open."
+                    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+                    alert.addButton(withTitle: "Save a Copy…")
+                    guard alert.runModal() == .alertSecondButtonReturn else { return false }
+                    return await self.save(document, asCopy: true)?.value ?? false
+                }
+                guard document.saveConflict else { return false }
                 let alert = NSAlert()
                 alert.messageText = "The saved document changed."
                 alert.informativeText = "Save your changes to a copy, or reload the current file."
@@ -395,6 +434,42 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         current?.sceneDocument.beginCommand(ModelCommand.Kind.allCases[sender.tag])
     }
 
+    @objc private func selectBodyFromNavigator() {
+        guard let controller = current, let window = controller.window else { return }
+        let document = controller.sceneDocument
+        let records = document.part.package.manifest.bodies.filter { document.part.active[$0.id] != nil }
+        if records.count == 1, let record = records.first {
+            document.selectBody(record.id)
+            return
+        }
+        guard !records.isEmpty else { return }
+        let choice = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 270, height: 26))
+        choice.setAccessibilityLabel("Body")
+        let names = Dictionary(grouping: records, by: \.name)
+        var numbering: [String: Int] = [:]
+        for record in records {
+            let occurrence = numbering[record.name, default: 0] + 1
+            numbering[record.name] = occurrence
+            let total = names[record.name]?.count ?? 1
+            let suffix = total > 1 ? " (\(occurrence) of \(total))" : ""
+            let title = record.name + suffix + (record.visible ? "" : " (hidden)")
+            choice.menu?.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
+        }
+        if let selected = records.firstIndex(where: { $0.id == document.selectedBody }) {
+            choice.selectItem(at: selected)
+        }
+        let alert = NSAlert()
+        alert.messageText = "Select a Body"
+        alert.accessoryView = choice
+        alert.addButton(withTitle: "Select")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = choice
+        alert.beginSheetModal(for: window) { result in
+            guard result == .alertFirstButtonReturn, records.indices.contains(choice.indexOfSelectedItem) else { return }
+            document.selectBody(records[choice.indexOfSelectedItem].id)
+        }
+    }
+
     @objc private func measure() { current?.sceneDocument.measure() }
 
     @objc private func fit() { current?.sceneDocument.fit() }
@@ -424,6 +499,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(exportCurrent), #selector(exportSTL):
             guard let document = current?.sceneDocument else { return false }
             return document.entry != nil && !document.isWorking && !document.isExporting
+        case #selector(selectBodyFromNavigator):
+            guard let document = current?.sceneDocument else { return false }
+            return !document.editing && !document.part.bodies.isEmpty
         case #selector(measure): return current?.sceneDocument.editing == false
         case #selector(model): return current?.sceneDocument.canBegin(ModelCommand.Kind.allCases[menuItem.tag]) == true
         case #selector(fit), #selector(orient):
@@ -478,7 +556,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        _ = add("Cancel Command", #selector(cancelCommand), to: edit)
+        add("Cancel Command", #selector(cancelCommand), key: "\u{1b}", to: edit).keyEquivalentModifierMask = []
 
         let modeling = menu("Model")
         for (index, kind) in ModelCommand.Kind.allCases.enumerated() {
@@ -488,6 +566,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         _ = add("Measure", #selector(measure), to: modeling)
         let view = menu("View")
         _ = add("Fit All", #selector(fit), key: "0", to: view)
+        add("Select Body…", #selector(selectBodyFromNavigator), key: "b", to: view).keyEquivalentModifierMask = [.command, .option]
+        view.addItem(.separator())
         for (index, orientation) in Camera.Orientation.allCases.enumerated() {
             add(orientation.rawValue, #selector(orient(_:)), to: view).tag = index
         }

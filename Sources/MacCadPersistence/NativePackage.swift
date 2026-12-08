@@ -1,10 +1,12 @@
 import CryptoKit
 import Darwin
 import Foundation
+import OSLog
 import MacCadCore
 import MacCadSketch
 
 public enum NativePackage {
+    private static let performance = OSSignposter(subsystem: "org.maccad.app", category: "performance")
     private static let manifestLimit = 32 * 1024 * 1024
     private static let payloadLimit = 256 * 1024 * 1024
     private static let requiredLimit = 1024 * 1024 * 1024
@@ -29,7 +31,9 @@ public enum NativePackage {
 
     public static func load(_ url: URL) async throws -> (package: PartPackage, generation: Generation) {
         try await Task.detached(priority: .userInitiated) {
-            try coordinated(url, writing: false) { access in
+            let span = Self.performance.beginInterval("Native package read", id: Self.performance.makeSignpostID())
+            defer { Self.performance.endInterval("Native package read", span) }
+            return try coordinated(url, writing: false) { access in
                 let before = try generation(access)
                 let package = try read(access)
                 guard try generation(access) == before else { throw Conflict() }

@@ -15,6 +15,7 @@ for library in "$MACCAD_OCCT"/lib/libTK*.8.0.dylib; do
 done
 rsync -a --delete "$MACCAD_OCCT/resources/" "$resources/OCCT/"
 cp "$MACCAD_OCCT/build-inventory.txt" "$resources/OCCT/"
+cp "$SRCROOT/Dependencies/OCCT.txt" "$resources/Notices/"
 cp "$SRCROOT/.build/occt/source/LICENSE_LGPL_21.txt" "$resources/Notices/"
 cp "$SRCROOT/.build/occt/source/OCCT_LGPL_EXCEPTION.txt" "$resources/Notices/"
 
