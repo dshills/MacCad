@@ -22,10 +22,18 @@
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <STEPConstruct_ExternRefs.hxx>
+#include <StepBasic_DocumentFile.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_Version.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDF_Label.hxx>
+#include <TDF_Tool.hxx>
+#include <TopoDS_Iterator.hxx>
+#include <XCAFDoc_ColorTool.hxx>
+#include <Quantity_ColorRGBA.hxx>
+#include <optional>
+#include <algorithm>
+#include <cctype>
 #include <TDocStd_Document.hxx>
 #include <TopExp.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -52,8 +60,22 @@ struct MCGMesh {
     std::vector<uint32_t> faceKeys;
     std::vector<MCGPoint> edgePoints;
     std::vector<MCGEdge> edges;
+    std::vector<MCGPoint> corners;
 };
 struct MCGBytes { std::string data; };
+
+struct MCGImport {
+    struct Item {
+        std::unique_ptr<MCGShape> shape;
+        std::string name, partKey, path;
+        std::optional<Quantity_ColorRGBA> color;
+        size_t slot;
+    };
+    std::vector<Item> items;
+    std::vector<std::string> skipped;
+    std::string unit = "mm";
+    double scale = 1;
+};
 
 namespace maccad {
 MCGStatus status(MCGCode code, const char *message) {
@@ -239,7 +261,11 @@ MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, M
         ShapeMap faces;
         TopExp::MapShapes(shape->solid, TopAbs_FACE, faces);
         for (int index = 1; index <= faces.Extent(); ++index) {
-            if (!appendFace(*mesh, TopoDS::Face(copy.ModifiedShape(faces(index))), static_cast<uint32_t>(index))) {
+            // The copy history identifies each face but can normalize its orientation.
+            // Winding comes from the face as it occurs in the original solid's shell.
+            const auto &source = faces(index);
+            const auto face = TopoDS::Face(copy.ModifiedShape(source).Oriented(source.Orientation()));
+            if (!appendFace(*mesh, face, static_cast<uint32_t>(index))) {
                 return status(MCG_KERNEL_ERROR, "A face could not be converted to display triangles.");
             }
         }
@@ -250,6 +276,13 @@ MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, M
                 return status(MCG_KERNEL_ERROR, "An edge could not be sampled.");
             }
         }
+        ShapeMap corners;
+        TopExp::MapShapes(shape->solid, TopAbs_VERTEX, corners);
+        for (int index = 1; index <= corners.Extent(); ++index) {
+            const auto corner = point(BRep_Tool::Pnt(TopoDS::Vertex(corners(index))));
+            if (!inEnvelope(corner)) { return status(MCG_INVALID_SHAPE, "A vertex exceeds the modeling envelope."); }
+            mesh->corners.push_back(corner);
+        }
         *out = mesh.release();
         return status();
     });
@@ -259,7 +292,7 @@ MCGMeshView mcg_mesh_view(const MCGMesh *mesh) {
     return mesh ? MCGMeshView{
         mesh->vertices.data(), mesh->vertices.size(), mesh->indices.data(), mesh->indices.size(),
         mesh->faceKeys.data(), mesh->edgePoints.data(), mesh->edgePoints.size(),
-        mesh->edges.data(), mesh->edges.size()
+        mesh->edges.data(), mesh->edges.size(), mesh->corners.data(), mesh->corners.size()
     } : MCGMeshView{};
 }
 
@@ -307,17 +340,34 @@ MCGStatus mcg_decode_brep(const uint8_t *data, size_t count, MCGShape **out) {
 }
 
 MCGStatus mcg_write_step(const MCGShape *shape, const char *path) {
-    if (!shape || !path || !*path) { return status(MCG_INVALID_INPUT, "A shape and STEP path are required."); }
+    const MCGExportItem item{shape, "MacCad solid", 0, 0, 0, 1, 0};
+    return mcg_export_step(&item, 1, path);
+}
+
+MCGStatus mcg_export_step(const MCGExportItem *items, size_t count, const char *path) {
+    if (!items || !count || !path || !*path) { return status(MCG_INVALID_INPUT, "Select at least one solid and a STEP path."); }
     return guarded([&] {
         const auto document = exchangeDocument();
         const auto tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
-        TDataStd_Name::Set(tool->AddShape(shape->solid, false), "MacCad solid");
+        const auto colors = XCAFDoc_DocumentTool::ColorTool(document->Main());
+        for (size_t index = 0; index < count; ++index) {
+            const auto &item = items[index];
+            if (!item.shape || !item.name) { return status(MCG_INVALID_INPUT, "An export body is missing."); }
+            const auto label = tool->NewShape();
+            tool->SetShape(label, item.shape->solid);
+            TDataStd_Name::Set(label, TCollection_ExtendedString(item.name, true));
+            if (item.hasColor) {
+                colors->SetColor(label, Quantity_ColorRGBA(static_cast<float>(item.r), static_cast<float>(item.g),
+                                                          static_cast<float>(item.b), static_cast<float>(item.a)),
+                                 XCAFDoc_ColorSurf);
+            }
+        }
         XCAFDoc_DocumentTool::SetLengthUnit(document, 0.001);
         DESTEP_Parameters parameters;
         parameters.WriteSchema = DESTEP_Parameters::WriteMode_StepSchema_AP242DIS;
         STEPCAFControl_Writer writer;
         if (!writer.Transfer(document, parameters)) {
-            return status(MCG_FILE_ERROR, "OCCT could not transfer the solid to STEP.");
+            return status(MCG_FILE_ERROR, "OCCT could not transfer the solids to STEP.");
         }
         std::ofstream output(path, std::ios::binary);
         if (!output || writer.WriteStream(output) != IFSelect_RetDone) {
@@ -366,5 +416,198 @@ MCGStatus mcg_read_step(const uint8_t *data, size_t count, MCGShape **out) {
         return publish(std::move(combined), out);
     });
 }
+
+namespace {
+std::string labelEntry(const TDF_Label &label) {
+    TCollection_AsciiString entry;
+    TDF_Tool::Entry(label, entry);
+    return entry.ToCString();
+}
+
+std::string labelName(const TDF_Label &label) {
+    occ::handle<TDataStd_Name> attribute;
+    if (!label.FindAttribute(TDataStd_Name::GetID(), attribute)) { return {}; }
+    const auto &name = attribute->Get();
+    std::string result(name.LengthOfCString() + 1, '\0');
+    char *buffer = result.data();
+    result.resize(name.ToUTF8CString(buffer));
+    if (result.rfind("=>", 0) == 0) { return {}; }
+    return result;
+}
+
+using Color = std::optional<Quantity_ColorRGBA>;
+Color labelColor(const occ::handle<XCAFDoc_ColorTool> &tool, const TDF_Label &label) {
+    Quantity_ColorRGBA color;
+    for (const auto kind : {XCAFDoc_ColorSurf, XCAFDoc_ColorGen}) {
+        if (tool->GetColor(label, kind, color)) { return color; }
+    }
+    return std::nullopt;
+}
+
+void collectSolids(const TopoDS_Shape &shape, const std::string &name, const std::string &partKey,
+                   const std::string &path, const Color &color, size_t &slot, MCGImport &result, int depth) {
+    if (depth > 64 || result.items.size() + result.skipped.size() >= 10000) {
+        throw std::runtime_error("The STEP assembly exceeds the supported import limits.");
+    }
+    if (shape.IsNull()) {
+        result.skipped.push_back(name + " (missing geometry)");
+    } else if (shape.ShapeType() == TopAbs_SOLID) {
+        const size_t current = slot++;
+        MCGProperties measured{};
+        try {
+            if (properties(shape, measured).code == MCG_OK) {
+                result.items.push_back({std::make_unique<MCGShape>(MCGShape{shape}), name, partKey, path, color, current});
+                return;
+            }
+        } catch (const Standard_Failure &) {
+            // A single invalid component should not prevent a partial import.
+        }
+        result.skipped.push_back(name + " (invalid solid)");
+    } else if (shape.ShapeType() == TopAbs_COMPOUND || shape.ShapeType() == TopAbs_COMPSOLID) {
+        TopoDS_Iterator child(shape);
+        if (!child.More()) { result.skipped.push_back(name + " (empty shape)"); }
+        for (; child.More(); child.Next()) {
+            collectSolids(child.Value(), name, partKey, path, color, slot, result, depth + 1);
+        }
+    } else {
+        result.skipped.push_back(name + " (unsupported geometry)");
+    }
+}
+
+void walkAssembly(const TDF_Label &instance, const TopLoc_Location &parentLocation, const std::string &parentPath,
+                  const Color &inherited, const occ::handle<XCAFDoc_ColorTool> &colors, MCGImport &result, int depth) {
+    if (depth > 64 || result.items.size() + result.skipped.size() >= 10000) {
+        throw std::runtime_error("The STEP assembly exceeds the supported import limits.");
+    }
+    const auto entry = labelEntry(instance);
+    const auto path = parentPath.empty() ? entry : parentPath + "/" + entry;
+    TDF_Label definition;
+    const bool reference = XCAFDoc_ShapeTool::GetReferredShape(instance, definition);
+    if (!reference) { definition = instance; }
+    auto name = labelName(instance);
+    if (name.empty()) { name = labelName(definition); }
+    const auto local = XCAFDoc_ShapeTool::GetLocation(instance);
+    const auto location = parentLocation * local;
+    const auto transform = location.Transformation();
+    for (int row = 1; row <= 3; ++row) {
+        for (int col = 1; col <= 4; ++col) {
+            if (!std::isfinite(transform.Value(row, col))) {
+                result.skipped.push_back(name + " (nonfinite placement)");
+                return;
+            }
+        }
+    }
+    auto color = labelColor(colors, instance);
+    if (!color) { color = labelColor(colors, definition); }
+    if (!color) { color = inherited; }
+    NCollection_Sequence<TDF_Label> members;
+    if (XCAFDoc_ShapeTool::GetComponents(definition, members) && !members.IsEmpty()) {
+        for (const auto &member : members) { walkAssembly(member, location, path, color, colors, result, depth + 1); }
+        return;
+    }
+    auto shape = XCAFDoc_ShapeTool::GetShape(instance);
+    if (!shape.IsNull()) {
+        shape.Move(parentLocation);
+        Quantity_ColorRGBA placedColor;
+        if (colors->GetInstanceColor(shape, XCAFDoc_ColorSurf, placedColor)
+            || colors->GetInstanceColor(shape, XCAFDoc_ColorGen, placedColor)) {
+            color = placedColor;
+        }
+    }
+    size_t slot = 0;
+    collectSolids(shape, name, labelEntry(definition), path, color, slot, result, 0);
+}
+
+void readSourceUnit(STEPControl_Reader &reader, MCGImport &result) {
+    NCollection_Sequence<TCollection_AsciiString> lengths, angles, solidAngles;
+    reader.FileUnits(lengths, angles, solidAngles);
+    if (lengths.IsEmpty()) { throw std::runtime_error("STEP source length units could not be resolved."); }
+    auto unit = std::string(lengths.First().ToCString());
+    std::transform(unit.begin(), unit.end(), unit.begin(), [](unsigned char c) { return std::tolower(c); });
+    if (unit == "inch" || unit == "inches") { result.unit = "in"; result.scale = 25.4; }
+    else if (unit == "foot" || unit == "feet") { result.unit = "ft"; result.scale = 304.8; }
+    else if (unit.find("centimet") == 0) { result.unit = "cm"; result.scale = 10; }
+    else if (unit.find("micromet") == 0) { result.unit = "µm"; result.scale = 0.001; }
+    else if (unit == "metre" || unit == "meter") { result.unit = "m"; result.scale = 1000; }
+    else if (unit != "mm" && unit.find("millimet") != 0) {
+        throw std::runtime_error("The STEP source length unit is not supported.");
+    }
+}
+}
+
+MCGStatus mcg_import_step(const uint8_t *data, size_t count, MCGImport **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "An import output is required."); }
+    *out = nullptr;
+    if (!data || !count || count > 250 * 1024 * 1024) {
+        return status(MCG_INVALID_INPUT, "STEP input must be between 1 byte and 250 MiB.");
+    }
+    return guarded([&] {
+        std::istringstream stream(std::string(reinterpret_cast<const char *>(data), count));
+        STEPCAFControl_Reader reader;
+        if (reader.ReadStream("input.step", stream) != IFSelect_RetDone) {
+            return status(MCG_FILE_ERROR, "OCCT could not read the STEP file.");
+        }
+        auto result = std::make_unique<MCGImport>();
+        STEPConstruct_ExternRefs references(reader.Reader().WS());
+        references.LoadExternRefs();
+        for (int index = 1; index <= references.NbExternRefs(); ++index) {
+            const char *name = references.FileName(index);
+            result->skipped.push_back(std::string(name && *name ? name : "External reference") + " (external reference)");
+            // OCCT follows external filenames during XDE transfer. Clear those
+            // fields before transfer so only embedded geometry is considered.
+            const auto file = references.DocFile(index);
+            if (!file.IsNull()) {
+                const auto id = file->Id();
+                const auto alias = file->Name();
+                if (!id.IsNull()) { id->Clear(); }
+                if (!alias.IsNull()) { alias->Clear(); }
+            }
+        }
+        STEPConstruct_ExternRefs remaining(reader.Reader().WS());
+        remaining.LoadExternRefs();
+        for (int index = 1; index <= remaining.NbExternRefs(); ++index) {
+            const char *name = remaining.FileName(index);
+            if (name && *name) { return status(MCG_FILE_ERROR, "The STEP input contains external files that cannot be isolated."); }
+        }
+        readSourceUnit(reader.ChangeReader(), *result);
+        const auto document = exchangeDocument();
+        XCAFDoc_DocumentTool::SetLengthUnit(document, 0.001);
+        if (!reader.Transfer(document)) {
+            return status(MCG_FILE_ERROR, "OCCT could not transfer the STEP geometry.");
+        }
+        NCollection_Sequence<TDF_Label> roots;
+        const auto colors = XCAFDoc_DocumentTool::ColorTool(document->Main());
+        XCAFDoc_DocumentTool::ShapeTool(document->Main())->GetFreeShapes(roots);
+        for (const auto &root : roots) { walkAssembly(root, {}, {}, {}, colors, *result, 0); }
+        if (result->items.empty()) { return status(MCG_INVALID_SHAPE, "The STEP file contains no supported closed solids."); }
+        *out = result.release();
+        return status();
+    });
+}
+
+size_t mcg_import_count(const MCGImport *result) { return result ? result->items.size() : 0; }
+size_t mcg_import_skip_count(const MCGImport *result) { return result ? result->skipped.size() : 0; }
+const char *mcg_import_skip(const MCGImport *result, size_t index) {
+    return result && index < result->skipped.size() ? result->skipped[index].c_str() : nullptr;
+}
+MCGImportInfo mcg_import_info(const MCGImport *result, size_t index) {
+    if (!result || index >= result->items.size()) { return {}; }
+    const auto &item = result->items[index];
+    MCGImportInfo info{item.name.c_str(), item.partKey.c_str(), item.path.c_str(), result->unit.c_str(),
+                       item.slot, result->scale};
+    if (item.color) {
+        const auto &rgb = item.color->GetRGB();
+        info.r = rgb.Red();
+        info.g = rgb.Green();
+        info.b = rgb.Blue();
+        info.a = 1; // XCHG-02 normalizes imported uniform colors to opaque.
+        info.hasColor = 1;
+    }
+    return info;
+}
+MCGShape *mcg_import_take(MCGImport *result, size_t index) {
+    return result && index < result->items.size() ? result->items[index].shape.release() : nullptr;
+}
+void mcg_release_import(MCGImport *result) { delete result; }
 
 void mcg_release_shape(MCGShape *shape) { delete shape; }

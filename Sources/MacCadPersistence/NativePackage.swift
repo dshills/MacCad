@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import MacCadCore
@@ -8,16 +9,82 @@ public enum NativePackage {
     private static let payloadLimit = 256 * 1024 * 1024
     private static let requiredLimit = 1024 * 1024 * 1024
 
-    public static func open(_ url: URL) async throws -> PartPackage {
+    public struct Generation: Codable, Equatable, Sendable {
+        public let device: Int32
+        public let inode: UInt64
+        let manifestDigest: String
+        let seconds: Int
+        let nanoseconds: Int
+    }
+
+    public struct Conflict: LocalizedError, Sendable {
+        public var errorDescription: String? { "The saved document changed, moved, or was removed." }
+    }
+
+    public enum Expectation: Sendable {
+        case unchecked, absent, matching(Generation)
+    }
+
+    public static func open(_ url: URL) async throws -> PartPackage { try await load(url).package }
+
+    public static func load(_ url: URL) async throws -> (package: PartPackage, generation: Generation) {
         try await Task.detached(priority: .userInitiated) {
-            try coordinated(url, writing: false) { try read($0) }
+            try coordinated(url, writing: false) { access in
+                let before = try generation(access)
+                let package = try read(access)
+                guard try generation(access) == before else { throw Conflict() }
+                return (package, before)
+            }
         }.value
     }
 
-    public static func save(_ snapshot: PartPackage, to url: URL) async throws {
-        try await Task.detached(priority: .userInitiated) {
-            try write(snapshot, to: url)
+    public static func observedGeneration(at url: URL) async throws -> Generation? {
+        try await Task.detached(priority: .utility) {
+            try coordinated(url, writing: false) { access in
+                guard let generation = try generationIfPresent(access) else { return nil }
+                return generation
+            }
         }.value
+    }
+
+    enum WriteStage: String, Sendable { case staged, beforeReplacement, afterReplacement }
+
+    @discardableResult
+    public static func save(_ snapshot: PartPackage, to url: URL, expecting: Expectation = .unchecked) async throws -> Generation {
+        try await save(snapshot, to: url, expecting: expecting, checkpoint: nil)
+    }
+
+    static func save(_ snapshot: PartPackage, to url: URL, expecting: Expectation = .unchecked,
+                     checkpoint: (@Sendable (WriteStage) throws -> Void)?) async throws -> Generation {
+        let operation = Task.detached(priority: .userInitiated) {
+            try write(snapshot, to: url, expecting: expecting, checkpoint: checkpoint)
+        }
+        return try await withTaskCancellationHandler {
+            try await operation.value
+        } onCancel: {
+            operation.cancel()
+        }
+    }
+
+    private static func generation(_ url: URL) throws -> Generation {
+        let directory = try fileDescriptor(url, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        defer { close(directory) }
+        var info = stat(), manifest = stat()
+        guard fstat(directory, &info) == 0,
+              fstatat(directory, "manifest.json", &manifest, AT_SYMLINK_NOFOLLOW) == 0 else { throw posixError() }
+        let data = try boundedRead("manifest.json", from: directory, limit: manifestLimit)
+        return Generation(device: info.st_dev, inode: info.st_ino,
+                          manifestDigest: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+                          seconds: manifest.st_mtimespec.tv_sec, nanoseconds: manifest.st_mtimespec.tv_nsec)
+    }
+
+    private static func generationIfPresent(_ url: URL) throws -> Generation? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else {
+            if errno == ENOENT { return nil }
+            throw posixError()
+        }
+        return try generation(url)
     }
 
     private static func read(_ url: URL) throws -> PartPackage {
@@ -48,7 +115,9 @@ public enum NativePackage {
         return PartPackage(manifest: manifest, geometry: geometry)
     }
 
-    private static func write(_ snapshot: PartPackage, to url: URL) throws {
+    static func write(_ snapshot: PartPackage, to url: URL, expecting: Expectation,
+                      checkpoint: (@Sendable (WriteStage) throws -> Void)? = nil) throws -> Generation {
+        try Task.checkCancellation()
         var manifest = snapshot.manifest
         manifest.payloads.removeAll { $0.purpose == .derivedBRep }
         try manifest.validate()
@@ -67,6 +136,7 @@ public enum NativePackage {
         try files.createDirectory(at: stage, withIntermediateDirectories: false)
         if !required.isEmpty { try files.createDirectory(at: stage.appendingPathComponent("geometry"), withIntermediateDirectories: false) }
         for payload in required {
+            try Task.checkCancellation()
             guard let bytes = snapshot.geometry[payload.path], bytes.count == payload.lengthBytes else {
                 throw SketchError.invalid("The document is missing an imported geometry payload.")
             }
@@ -74,16 +144,30 @@ public enum NativePackage {
         }
         try data.write(to: stage.appendingPathComponent("manifest.json"))
         _ = try read(stage)
-        try coordinated(url, writing: true) { destination in try replace(destination, with: stage) }
+        let stagedGeneration = try generation(stage)
+        try checkpoint?(.staged)
+        try coordinated(url, writing: true) { destination in
+            try replace(destination, with: stage, expecting: expecting, checkpoint: checkpoint)
+        }
+        try? checkpoint?(.afterReplacement)
+        return stagedGeneration
     }
 
-    private static func replace(_ destination: URL, with stage: URL) throws {
+    private static func replace(_ destination: URL, with stage: URL, expecting: Expectation,
+                                checkpoint: (@Sendable (WriteStage) throws -> Void)?) throws {
         try stage.withUnsafeFileSystemRepresentation { from in
             try destination.withUnsafeFileSystemRepresentation { to in
                 guard let from, let to else { throw CocoaError(.fileWriteInvalidFileName) }
                 var info = stat()
+                let exists = lstat(to, &info) == 0
+                if !exists, errno != ENOENT { throw posixError() }
+                if case .matching(let expected) = expecting {
+                    guard exists, info.st_dev == expected.device, info.st_ino == expected.inode,
+                          (try? generation(destination)) == expected else { throw Conflict() }
+                }
+                if case .absent = expecting, exists { throw Conflict() }
                 let flags: UInt32
-                if lstat(to, &info) == 0 {
+                if exists {
                     guard info.st_mode & S_IFMT == S_IFDIR else {
                         throw SketchError.invalid("The save destination is not a document package.")
                     }
@@ -94,9 +178,16 @@ public enum NativePackage {
                     }
                     flags = UInt32(RENAME_SWAP)
                 } else {
-                    guard errno == ENOENT else { throw posixError() }
                     flags = UInt32(RENAME_EXCL)
                 }
+                try checkpoint?(.beforeReplacement)
+                switch expecting {
+                case .unchecked: break
+                case .absent: guard !exists else { throw Conflict() }
+                case .matching(let expected):
+                    guard exists, (try? generation(destination)) == expected else { throw Conflict() }
+                }
+                try Task.checkCancellation()
                 guard renameatx_np(AT_FDCWD, from, AT_FDCWD, to, flags) == 0 else { throw posixError() }
             }
         }
@@ -172,10 +263,14 @@ public enum NativePackage {
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
         var info = stat()
-        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              info.st_size > 0, info.st_size <= limit,
-              expectedSize.map({ $0 == info.st_size }) ?? true else {
-            throw SketchError.invalid("A package entry is invalid or exceeds its declared size limit.")
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {
+            throw SketchError.invalid("A package entry is empty or is not a regular file.")
+        }
+        guard info.st_size <= limit else {
+            throw SketchError.invalid(name == "manifest.json" ? "Manifest exceeds 32 MiB." : "A required payload exceeds 256 MiB.")
+        }
+        guard expectedSize.map({ $0 == info.st_size }) ?? true else {
+            throw SketchError.invalid("A required payload size does not match its manifest record.")
         }
         let count = Int(info.st_size)
         guard let result = try handle.read(upToCount: count + 1), result.count == count else {

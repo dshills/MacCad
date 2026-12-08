@@ -54,7 +54,12 @@ private final class DrawableViewport: MTKView, MTKViewDelegate {
             let legacy = document.displayPart.bodies.isEmpty ? document.entry?.scene.mesh : nil
             let meshes = parts.isEmpty ? (legacy.map { [$0] } ?? []) : parts.map(\.scene.mesh)
             do {
-                try renderer.setMeshes(meshes, preview: document.preview != nil)
+                let colors = parts.map { body -> SIMD3<Float>? in
+                    guard let rgba = body.rgba, rgba.count == 4 else { return nil }
+                    return SIMD3(Float(rgba[0]), Float(rgba[1]), Float(rgba[2]))
+                }
+                let selection = parts.firstIndex { $0.id == document.selectedBody }
+                try renderer.setMeshes(meshes, colors: colors, selected: selection, preview: document.preview != nil)
                 var outlines: [SIMD3<Float>] = []
                 let displayed = document.displayPart
                 for feature in displayed.package.manifest.features where displayed.sketchVisible(feature.id) {

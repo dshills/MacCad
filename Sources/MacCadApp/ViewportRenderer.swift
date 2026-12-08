@@ -77,7 +77,7 @@ final class ViewportRenderer {
         try setMeshes(mesh.map { [$0] } ?? [])
     }
 
-    func setMeshes(_ meshes: [DisplayMesh], preview: Bool = false) throws {
+    func setMeshes(_ meshes: [DisplayMesh], colors: [SIMD3<Float>?] = [], selected: Int? = nil, preview: Bool = false) throws {
         guard !meshes.isEmpty else {
             vertices = nil
             indices = nil
@@ -91,15 +91,17 @@ final class ViewportRenderer {
         var triangles: [UInt32] = []
         let edgeColor = SIMD3<Float>(0.07, 0.17, 0.22)
         var wire: [Vertex] = []
-        for mesh in meshes {
+        for (index, mesh) in meshes.enumerated() {
+            let color = preview || !colors.indices.contains(index) ? faceColor : colors[index] ?? faceColor
+            let outline = !preview && selected == index ? SIMD3<Float>(1, 0.78, 0.35) : edgeColor
             guard surface.count <= Int(UInt32.max) - mesh.vertices.count else { throw Failure.allocation }
             let offset = UInt32(surface.count)
-            surface += mesh.vertices.map { Vertex($0.position, normal: $0.normal, color: faceColor) }
+            surface += mesh.vertices.map { Vertex($0.position, normal: $0.normal, color: color) }
             triangles += mesh.indices.map { $0 + offset }
             for edge in mesh.edges where edge.points.count >= 2 {
                 for index in edge.points.dropLast() {
-                    wire.append(Vertex(mesh.edgePoints[index], color: edgeColor))
-                    wire.append(Vertex(mesh.edgePoints[index + 1], color: edgeColor))
+                    wire.append(Vertex(mesh.edgePoints[index], color: outline))
+                    wire.append(Vertex(mesh.edgePoints[index + 1], color: outline))
                 }
             }
         }

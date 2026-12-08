@@ -12,6 +12,7 @@ typedef struct MCGShape MCGShape;
 typedef struct MCGMesh MCGMesh;
 typedef struct MCGBytes MCGBytes;
 typedef struct MCGSolids MCGSolids;
+typedef struct MCGImport MCGImport;
 
 typedef enum {
     MCG_OK = 0,
@@ -60,6 +61,8 @@ typedef struct {
     size_t edgePointCount;
     const MCGEdge *edges;
     size_t edgeCount;
+    const MCGPoint *corners;
+    size_t cornerCount;
 } MCGMeshView;
 typedef struct {
     const uint8_t *data;
@@ -74,6 +77,8 @@ const char *mcg_version(void);
 MCGStatus mcg_make_box(double width, double depth, double height, MCGShape **out);
 MCGStatus mcg_extrude(const MCGCurve *curves, size_t count, MCGFrame frame, double start,
                       double distance, MCGSolids **out);
+MCGStatus mcg_revolve(const MCGCurve *curves, size_t count, MCGFrame frame, MCGPoint2 a, MCGPoint2 b,
+                     double angle, MCGSolids **out);
 size_t mcg_solid_count(const MCGSolids *solids);
 MCGShape *mcg_take_solid(MCGSolids *solids, size_t index);
 void mcg_release_solids(MCGSolids *solids);
@@ -82,6 +87,10 @@ const char *mcg_subshape_key(const MCGShape *shape, MCGSubshape type, uint32_t o
 MCGStatus mcg_face_plane(const MCGShape *shape, const char *key, MCGPlane *out);
 MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
 MCGStatus mcg_fillet(const MCGShape *target, const char *const *edges, size_t count, double radius, MCGShape **out);
+MCGStatus mcg_join(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
+MCGStatus mcg_chamfer(const MCGShape *target, const char *const *edges, size_t count, double distance, MCGShape **out);
+MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGShape **out);
+MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, double *value, MCGPoint *position);
 MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out);
 MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out);
 MCGMeshView mcg_mesh_view(const MCGMesh *mesh);
@@ -92,6 +101,26 @@ void mcg_release_bytes(MCGBytes *bytes);
 MCGStatus mcg_decode_brep(const uint8_t *data, size_t count, MCGShape **out);
 MCGStatus mcg_write_step(const MCGShape *shape, const char *path);
 MCGStatus mcg_read_step(const uint8_t *data, size_t count, MCGShape **out);
+typedef struct {
+    const char *name, *partKey, *instancePath, *unit;
+    size_t slot;
+    double scale, r, g, b, a;
+    int hasColor;
+} MCGImportInfo;
+typedef struct {
+    const MCGShape *shape;
+    const char *name;
+    double r, g, b, a;
+    int hasColor;
+} MCGExportItem;
+MCGStatus mcg_import_step(const uint8_t *data, size_t count, MCGImport **out);
+size_t mcg_import_count(const MCGImport *result);
+size_t mcg_import_skip_count(const MCGImport *result);
+const char *mcg_import_skip(const MCGImport *result, size_t index);
+MCGImportInfo mcg_import_info(const MCGImport *result, size_t index);
+MCGShape *mcg_import_take(MCGImport *result, size_t index);
+void mcg_release_import(MCGImport *result);
+MCGStatus mcg_export_step(const MCGExportItem *items, size_t count, const char *path);
 void mcg_release_shape(MCGShape *shape);
 
 #ifdef __cplusplus

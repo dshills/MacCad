@@ -3,7 +3,7 @@ import MacCadSketch
 import OSLog
 
 public enum ModelDiagnostics {
-    public enum Command: String { case sketch, extrude, cut, fillet, stepImport, open, save }
+    public enum Command: String { case sketch, extrude, revolve, cut, boolean, fillet, chamfer, transform, stepImport, open, save }
     public enum Phase: String { case solve, evaluate, read, write }
     public enum Code: String { case badInput, missingReference, kernel, file, solver }
     private static let log = Logger(subsystem: "org.maccad.app", category: "commands")
@@ -33,6 +33,12 @@ public enum FeatureState: Equatable, Sendable {
 public struct EvaluatedBody: Identifiable, Sendable {
     public let version: BodyVersion
     public let scene: SolidScene
+    public let rgba: [Double]?
+    public init(version: BodyVersion, scene: SolidScene, rgba: [Double]? = nil) {
+        self.version = version
+        self.scene = scene
+        self.rgba = rgba
+    }
     public var id: CADID { version.bodyId }
 }
 
@@ -50,6 +56,7 @@ public struct PartEvaluation: Sendable {
     private var consumers: [BodyVersion: CADID] = [:]
 
     public init(package: PartPackage) { self.package = package }
+    mutating func reidentify(_ id: CADID) { package.manifest.reidentify(id) }
     mutating func setRevision(_ revision: UInt64) { package.manifest.revision = revision }
 
     public var bodies: [EvaluatedBody] {
@@ -73,8 +80,11 @@ public struct PartEvaluation: Sendable {
         return body.scene.solid
     }
 
-    fileprivate mutating func publish(_ produced: [EvaluatedBody], replacing target: BodyVersion?, by feature: CADID) {
-        if let target { active[target.bodyId] = nil; consumers[target] = feature }
+    fileprivate mutating func publish(_ produced: [EvaluatedBody], replacing target: BodyVersion?, consuming tool: BodyVersion? = nil, by feature: CADID) {
+        for version in [target, tool].compactMap({ $0 }) {
+            active[version.bodyId] = nil
+            consumers[version] = feature
+        }
         for body in produced {
             versions[body.version] = body
             active[body.id] = body.version
@@ -128,10 +138,32 @@ public struct PartEvaluator: Sendable {
             }
             result.sketches[feature.id] = EvaluatedSketch(frame: frame, solution: solution)
         case .extrude(let parameters):
-            try await extrude(parameters, feature: feature, index: index, result: &result)
-        case .fillet(let radius):
+            let sketch = try profile(feature, in: result)
+            let start = parameters.direction == .symmetric ? -parameters.distance / 2 : 0
+            let length = parameters.direction == .reverse ? -parameters.distance : parameters.distance
+            let solids = try await geometry.extrude(sketch.solution.sketch, frame: sketch.frame, start: start, distance: length)
+            try await publishSweep(solids, mode: parameters.mode, feature: feature, index: index, result: &result)
+        case .revolve(let parameters):
+            let sketch = try profile(feature, in: result)
+            let solids = try await geometry.revolve(sketch.solution.sketch, frame: sketch.frame,
+                                                    axis: parameters.axisEntityId, angle: parameters.angle)
+            try await publishSweep(solids, mode: parameters.mode, feature: feature, index: index, result: &result)
+        case .boolean(let operation):
+            guard case .target(let version) = feature.inputs.first,
+                  case .tool(let tool) = feature.inputs.dropFirst().first, tool.bodyId != version.bodyId else {
+                throw GeometryFailure(.invalidInput, "Select distinct target and tool bodies.")
+            }
+            let solid = try await geometry.cut(result.target(version), with: [result.target(tool)], joining: operation == .union)
+            try await publishUpdate(solid, of: version, feature, index, &result, tool: tool)
+        case .transform(let transform):
             guard case .target(let version) = feature.inputs.first else {
-                throw GeometryFailure(.invalidInput, "Select the fillet target.")
+                throw GeometryFailure(.invalidInput, "Select the body to move.")
+            }
+            let solid = try await geometry.transform(result.target(version), by: transform)
+            try await publishUpdate(solid, of: version, feature, index, &result)
+        case .fillet(let radius), .chamfer(let radius):
+            guard case .target(let version) = feature.inputs.first else {
+                throw GeometryFailure(.invalidInput, "Select the body whose edges you want to modify.")
             }
             let solid = try result.target(version)
             let keys = try feature.inputs.dropFirst().map { input in
@@ -140,7 +172,8 @@ public struct PartEvaluator: Sendable {
                 }
                 return key
             }
-            let rounded = try await geometry.fillet(solid, edges: keys, radius: radius)
+            let chamfer = if case .chamfer = feature.parameters { true } else { false }
+            let rounded = try await geometry.fillet(solid, edges: keys, radius: radius, chamfer: chamfer)
             try await publishUpdate(rounded, of: version, feature, index, &result)
         case .importSTEP(_, let parts):
             var produced: [EvaluatedBody] = []
@@ -150,30 +183,27 @@ public struct PartEvaluator: Sendable {
                 }
                 let solid = try await geometry.decodeBRep(data)
                 let scene = try await geometry.scene(for: solid)
-                produced.append(EvaluatedBody(version: BodyVersion(part.bodyId, feature.id), scene: scene))
+                produced.append(EvaluatedBody(version: BodyVersion(part.bodyId, feature.id), scene: scene, rgba: part.rgba))
             }
             result.publish(produced, replacing: nil, by: feature.id)
         }
     }
 
-    private func extrude(_ parameters: ExtrudeParameters, feature: Feature, index: Int,
-                         result: inout PartEvaluation) async throws {
+    private func profile(_ feature: Feature, in result: PartEvaluation) throws -> EvaluatedSketch {
         guard case .profile(let profile) = feature.inputs.first, let sketch = result.sketches[profile] else {
             throw GeometryFailure(.reference, "The profile sketch is unavailable.")
         }
-        let target: (BodyVersion, Solid)?
-        if parameters.mode == .cut {
-            guard feature.inputs.count == 2, case .target(let version) = feature.inputs[1] else {
-                throw GeometryFailure(.invalidInput, "Select the cut target.")
+        return sketch
+    }
+
+    private func publishSweep(_ solids: [GeometryService.ExtrudedBody], mode: ExtrudeParameters.Mode,
+                              feature: Feature, index: Int, result: inout PartEvaluation) async throws {
+        if mode != .newBody {
+            guard case .target(let version) = feature.inputs.dropFirst().first else {
+                throw GeometryFailure(.invalidInput, "Select a target body.")
             }
-            target = (version, try result.target(version))
-        } else { target = nil }
-        let start = parameters.direction == .symmetric ? -parameters.distance / 2 : 0
-        let length = parameters.direction == .reverse ? -parameters.distance : parameters.distance
-        let solids = try await geometry.extrude(sketch.solution.sketch, frame: sketch.frame, start: start, distance: length)
-        if let (version, solid) = target {
-            let cut = try await geometry.cut(solid, with: solids.map(\.solid))
-            try await publishUpdate(cut, of: version, feature, index, &result)
+            let solid = try await geometry.cut(result.target(version), with: solids.map(\.solid), joining: mode == .join)
+            try await publishUpdate(solid, of: version, feature, index, &result)
         } else {
             var outputs = feature.outputs
             var newRecords: [BodyRecord] = []
@@ -197,11 +227,11 @@ public struct PartEvaluator: Sendable {
     }
 
     private func publishUpdate(_ solid: Solid, of target: BodyVersion, _ feature: Feature,
-                               _ index: Int, _ result: inout PartEvaluation) async throws {
+                               _ index: Int, _ result: inout PartEvaluation, tool: BodyVersion? = nil) async throws {
         let scene = try await geometry.scene(for: solid)
-        let updated = EvaluatedBody(version: BodyVersion(target.bodyId, feature.id), scene: scene)
+        let updated = EvaluatedBody(version: BodyVersion(target.bodyId, feature.id), scene: scene, rgba: result.versions[target]?.rgba)
         result.package.manifest.features[index].outputs = [FeatureOutput(target.bodyId, .update, "target/\(target.bodyId)")]
-        result.publish([updated], replacing: target, by: feature.id)
+        result.publish([updated], replacing: target, consuming: tool, by: feature.id)
     }
 }
 
@@ -210,6 +240,10 @@ private extension Feature {
         switch parameters {
         case .sketch: return .sketch
         case .extrude(let p): return p.mode == .cut ? .cut : .extrude
+        case .revolve: return .revolve
+        case .boolean: return .boolean
+        case .chamfer: return .chamfer
+        case .transform: return .transform
         case .fillet: return .fillet
         case .importSTEP: return .stepImport
         }

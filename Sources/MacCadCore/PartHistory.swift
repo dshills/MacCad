@@ -54,6 +54,21 @@ public final class PartHistory {
         current = loaded; past.removeAll(); future.removeAll(); generation = UUID()
     }
 
+    public func reopen(_ loaded: PartEvaluation) throws {
+        let floor = max(current.package.manifest.revision, loaded.package.manifest.revision)
+        guard floor < UInt64.max else { throw SketchError.invalid("The document revision limit has been reached.") }
+        var promoted = loaded
+        promoted.setRevision(floor + 1)
+        open(promoted)
+    }
+
+    public func reidentify(_ id: CADID) {
+        current.reidentify(id)
+        for index in past.indices { past[index].reidentify(id) }
+        for index in future.indices { future[index].reidentify(id) }
+        generation = UUID()
+    }
+
     public func commit(_ candidate: Candidate) throws {
         guard candidate.generation == generation,
               candidate.result.package.manifest.documentId == current.package.manifest.documentId else {

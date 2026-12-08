@@ -6,9 +6,13 @@ struct WorkspaceView: View {
     @ObservedObject var document: SceneDocument
     let openSTEP: () -> Void
     let exportSTEP: () -> Void
+    let exportSTL: () -> Void
     @StateObject private var tools = SketchTools()
     @State private var plane = DatumPlane.xy
     @State private var featureName = ""
+    @State private var bodyName = ""
+    @State private var subshape = SceneDocument.Pick.Kind.edge
+    @State private var addSelection = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,8 +29,9 @@ struct WorkspaceView: View {
                     if document.isWorking || document.isExporting || document.saving {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text(document.saving ? "Saving document…" : document.isExporting ? "Writing STEP…" : "Preparing geometry…")
-                            if document.isWorking { Button("Cancel", action: document.cancelEditing) }
+                            Text(document.saving ? "Saving document…" : document.isExporting ? "Exporting geometry…" : "Preparing geometry…")
+                            if document.isExporting { Button("Cancel Export", action: document.cancelExport) }
+                            if document.isWorking && !document.fileFinalizing { Button("Cancel", action: document.cancelEditing) }
                         }
                         .padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                         .padding(14)
@@ -44,6 +49,7 @@ struct WorkspaceView: View {
             tools.selection = []
         }
         .onChange(of: document.selectedRecord?.name, initial: true) { _, name in featureName = name ?? "" }
+        .onChange(of: document.selectedBodyName, initial: true) { _, name in bodyName = name ?? "" }
         .onChange(of: document.selectedFeature) { _, _ in featureName = document.selectedRecord?.name ?? "" }
     }
 
@@ -68,12 +74,12 @@ struct WorkspaceView: View {
                 Button("Sketch on Face") { document.beginSketch(onFace: true) }
                     .disabled(document.editing || document.picks.last?.kind != .face)
                 Divider().frame(height: 18)
-                Button("Extrude") { document.beginCommand(.extrude) }
-                    .disabled(document.editing || document.part.sketches.isEmpty)
-                Button("Cut") { document.beginCommand(.cut) }
-                    .disabled(document.editing || document.part.sketches.isEmpty || document.part.bodies.isEmpty)
-                Button("Fillet") { document.beginCommand(.fillet) }
-                    .disabled(document.editing || document.part.bodies.isEmpty)
+                Button("Extrude") { document.beginCommand(.extrude) }.disabled(!document.canBegin(.extrude))
+                Menu("Model") {
+                    ForEach(ModelCommand.Kind.allCases.filter { $0 != .extrude }, id: \.self) { kind in
+                        Button(kind.rawValue) { document.beginCommand(kind) }.disabled(!document.canBegin(kind))
+                    }
+                }.fixedSize()
                 Spacer()
                 Button(action: document.undo) { Image(systemName: "arrow.uturn.backward") }
                     .disabled(!document.canUndo).accessibilityLabel("Undo").help("Undo")
@@ -112,7 +118,7 @@ struct WorkspaceView: View {
                         if case .sketch = feature.parameters {
                             Button { document.toggleSketchVisibility(feature.id) } label: {
                                 Image(systemName: document.part.sketchVisible(feature.id) ? "eye" : "eye.slash")
-                            }.buttonStyle(.borderless).disabled(document.editing).accessibilityLabel("Toggle sketch visibility")
+                            }.buttonStyle(.borderless).disabled(document.editing).accessibilityLabel((document.part.sketchVisible(feature.id) ? "Hide " : "Show ") + feature.name)
                         }
                     }
                     if let state = document.part.states[feature.id], state != .valid {
@@ -127,14 +133,16 @@ struct WorkspaceView: View {
                 ForEach(document.part.bodies) { body in
                     let record = document.part.package.manifest.bodies.first { $0.id == body.id }
                     HStack {
-                        Button { document.selectedBody = body.id } label: {
+                        Button { document.picks = []; document.selectedBody = body.id } label: {
                             Label(record?.name ?? "Body", systemImage: "cube")
                                 .foregroundStyle(document.selectedBody == body.id ? Color.accentColor : Color.primary)
                         }.buttonStyle(.borderless)
+                            .accessibilityLabel("\(record?.name ?? "Body"), \(record?.visible == false ? "hidden" : "visible")")
+                            .accessibilityAddTraits(document.selectedBody == body.id ? .isSelected : [])
                         Spacer()
                         Button { document.toggleBodyVisibility(body.id) } label: {
                             Image(systemName: record?.visible == false ? "eye.slash" : "eye")
-                        }.buttonStyle(.borderless).disabled(document.editing).accessibilityLabel("Toggle body visibility")
+                        }.buttonStyle(.borderless).disabled(document.editing).accessibilityLabel((record?.visible == false ? "Show " : "Hide ") + (record?.name ?? "Body"))
                     }
                 }
             }
@@ -145,7 +153,21 @@ struct WorkspaceView: View {
     }
 
     @ViewBuilder private var inspector: some View {
-        if let candidate = document.confirmation {
+        if !document.importIssues.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Partial STEP Import", systemImage: "exclamationmark.triangle").font(.headline)
+                Text("\(document.validImportCount) valid solids · \(document.importIssues.count) skipped items")
+                ScrollView {
+                    ForEach(Array(document.importIssues.enumerated()), id: \.offset) { _, issue in
+                        Text(issue).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }.frame(maxHeight: 220)
+                HStack {
+                    Button("Cancel") { document.resolveImport(accept: false) }.keyboardShortcut(.cancelAction)
+                    Button("Import Valid Bodies") { document.resolveImport(accept: true) }.buttonStyle(.borderedProminent)
+                }
+            }.padding(14)
+        } else if let candidate = document.confirmation {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Downstream Features", systemImage: "exclamationmark.triangle").font(.headline)
                 Text("Review the affected features before keeping this change.")
@@ -165,8 +187,12 @@ struct WorkspaceView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if let feature = document.selectedRecord { featureInspector(feature) }
+                    if let id = document.selectedBody, let version = document.part.active[id], let body = document.part.versions[version] {
+                        bodyInspector(body)
+                    }
                     properties
                     if let error = document.error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
+                    if let status = document.recoveryStatus { Label(status, systemImage: "clock.arrow.circlepath").font(.caption) }
                     if let filename = document.exportedName { Label("Exported \(filename)", systemImage: "checkmark.circle").font(.caption) }
                 }
                 .padding(14)
@@ -197,33 +223,64 @@ struct WorkspaceView: View {
     private func modeling(_ command: ModelCommand) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(command.kind.rawValue).font(.headline)
-            if command.kind != .fillet {
-                Picker("Profile", selection: Binding(get: { command.profile }, set: { value in document.changeCommand { $0.profile = value } })) {
+            if command.kind.usesProfile {
+                Picker("Profile", selection: field(command, \.profile)) {
                     Text("Select a sketch").tag(nil as CADID?)
                     ForEach(document.part.package.manifest.features.filter { document.part.sketches[$0.id] != nil }) {
                         Text($0.name).tag(Optional($0.id))
                     }
+                }.onChange(of: command.profile) { _, id in
+                    let axis = document.axes(in: id).first?.id
+                    document.changeCommand { $0.axis = axis }
                 }
-                Picker("Direction", selection: Binding(get: { command.direction }, set: { value in document.changeCommand { $0.direction = value } })) {
-                    ForEach(ExtrudeParameters.Direction.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                if command.kind != .cut {
+                    Picker("Result", selection: field(command, \.mode)) {
+                        ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
                 }
-            }
-            if command.kind != .extrude {
-                Picker("Target", selection: Binding(get: { command.target }, set: { value in document.changeCommand { $0.target = value; $0.edges = [] } })) {
-                    Text("Select a body").tag(nil as BodyVersion?)
-                    ForEach(commandTargets(command), id: \.version) { body in
-                        Text(document.part.package.manifest.bodies.first { $0.id == body.id }?.name ?? "Body")
-                            .tag(Optional(body.version))
+                if command.kind == .revolve {
+                    Picker("Construction axis", selection: field(command, \.axis)) {
+                        Text("Select a line").tag(nil as CADID?)
+                        ForEach(Array(document.axes(in: command.profile).enumerated()), id: \.element.id) { index, axis in
+                            Text("Construction line \(index + 1)").tag(Optional(axis.id))
+                        }
+                    }
+                } else {
+                    Picker("Direction", selection: field(command, \.direction)) {
+                        ForEach(ExtrudeParameters.Direction.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                     }
                 }
             }
-            if command.kind == .fillet, let target = command.target, let body = document.part.versions[target] {
+            if command.needsTarget {
+                Picker("Target", selection: field(command, \.target)) {
+                    Text("Select a body").tag(nil as BodyVersion?)
+                    bodyOptions(including: command.target)
+                }.onChange(of: command.target) { _, value in
+                    document.changeCommand {
+                        $0.edges = []
+                        if $0.tool?.bodyId == value?.bodyId { $0.tool = nil }
+                    }
+                }
+            }
+            if command.kind.usesEdges, let target = command.target, let body = document.part.versions[target] {
                 Text("Select edges in the viewport or list.").font(.caption).foregroundStyle(.secondary)
                 edgeList(body: body, command: command)
             }
-            TextField(command.kind == .fillet ? "Radius" : "Distance",
-                      text: Binding(get: { command.amount }, set: { text in document.changeCommand { $0.amount = text } }))
-                .accessibilityLabel(command.kind == .fillet ? "Fillet radius" : "Extrude distance")
+            if command.kind == .boolean {
+                Picker("Operation", selection: field(command, \.operation)) {
+                    ForEach(BooleanOperation.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }
+                Picker("Tool", selection: field(command, \.tool)) {
+                    Text("Select a body").tag(nil as BodyVersion?)
+                    bodyOptions(including: command.tool, excluding: command.target?.bodyId)
+                }
+                Text("The tool is consumed when you apply the operation.").font(.caption).foregroundStyle(.secondary)
+            } else if command.kind == .transform {
+                transformFields(command)
+            } else {
+                TextField(command.amountLabel, text: field(command, \.amount))
+                    .accessibilityLabel("\(command.kind.rawValue) \(command.amountLabel.lowercased())")
+            }
             if let error = document.error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
             if document.preview != nil {
                 Label("Preview · Changes are uncommitted", systemImage: "eye").foregroundStyle(.orange)
@@ -242,12 +299,37 @@ struct WorkspaceView: View {
         .padding(14)
     }
 
-    private func commandTargets(_ command: ModelCommand) -> [EvaluatedBody] {
-        if let target = command.target, let historical = document.part.versions[target],
-           document.part.active[target.bodyId] != target {
-            return document.part.bodies.filter { $0.id != target.bodyId } + [historical]
+    private func field<Value>(_ command: ModelCommand, _ path: WritableKeyPath<ModelCommand, Value>) -> Binding<Value> {
+        Binding(get: { command[keyPath: path] }, set: { value in document.changeCommand { $0[keyPath: path] = value } })
+    }
+
+    private func bodyOptions(including version: BodyVersion?, excluding excluded: CADID? = nil) -> some View {
+        let bodies = document.part.bodies.filter { $0.id != excluded && ($0.id != version?.bodyId || $0.version == version) }
+        let historical = version.flatMap { saved in bodies.contains(where: { $0.version == saved }) ? nil : document.part.versions[saved] }
+        return ForEach(bodies + (historical.map { [$0] } ?? []), id: \.version) { body in
+            let record = document.part.package.manifest.bodies.first { $0.id == body.id }
+            Text((record?.name ?? "Body") + (record?.visible == false ? " (hidden)" : "")).tag(Optional(body.version))
         }
-        return document.part.bodies
+    }
+
+    private func transformFields(_ command: ModelCommand) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+            GridRow {
+                Text("Axis")
+                Text("Rotation (°)")
+                Text("Move (\(document.unit.rawValue))")
+            }.font(.caption).foregroundStyle(.secondary)
+            ForEach(0..<3) { index in
+                let axis = ["X", "Y", "Z"][index]
+                GridRow {
+                    Text(axis)
+                    TextField("Rotate \(axis)", text: field(command, \ModelCommand.rotation[index])).labelsHidden()
+                        .accessibilityLabel("Rotate \(axis) in degrees")
+                    TextField("Move \(axis)", text: field(command, \ModelCommand.translation[index])).labelsHidden()
+                        .accessibilityLabel("Move \(axis) in \(document.unit.rawValue)")
+                }
+            }
+        }
     }
 
     private func edgeList(body: EvaluatedBody, command: ModelCommand) -> some View {
@@ -273,6 +355,44 @@ struct WorkspaceView: View {
         }.frame(maxHeight: 160)
     }
 
+    private func bodyInspector(_ body: EvaluatedBody) -> some View {
+        let mesh = body.scene.mesh
+        let items = switch subshape {
+        case .edge: mesh.edgeReferences
+        case .face: mesh.faceReferences
+        case .vertex: mesh.vertexReferences
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                TextField("Body name", text: $bodyName).onSubmit { document.renameBody(body.id, to: bodyName) }
+                Button("Rename") { document.renameBody(body.id, to: bodyName) }
+            }
+            DisclosureGroup("Subshape Selection") {
+                Picker("Type", selection: $subshape) {
+                    ForEach(SceneDocument.Pick.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                Toggle("Add to selection", isOn: $addSelection)
+                ScrollView {
+                    ForEach(items.keys.sorted(), id: \.self) { index in
+                        if let key = items[index] {
+                            let pick = SceneDocument.Pick(kind: subshape, version: body.version, key: key)
+                            Button {
+                                document.select(pick, additive: addSelection, generation: document.viewportGeneration)
+                            } label: {
+                                Label("\(subshape.rawValue) \(index)",
+                                      systemImage: document.picks.contains(pick) ? "checkmark.square" : "square")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }.buttonStyle(.borderless)
+                                .accessibilityAddTraits(document.picks.contains(pick) ? .isSelected : [])
+                        }
+                    }
+                }.frame(maxHeight: 140)
+            }
+            Button("Measure", action: document.measure)
+            if let result = document.measurement { Text(result).accessibilityIdentifier("measurement-result") }
+        }
+    }
+
     @ViewBuilder private var properties: some View {
         Text("Geometry").font(.headline)
         if let p = (document.selectedScene ?? document.entry?.scene)?.properties {
@@ -286,13 +406,16 @@ struct WorkspaceView: View {
             LabeledContent("Depth", value: dimension(length.y))
             LabeledContent("Height", value: dimension(length.z))
         }
-        Picker("Units", selection: Binding(get: { document.unit }, set: document.setUnits)) {
+        Picker("Units", selection: Binding(get: { document.unit }, set: { document.setUnits($0) })) {
             ForEach(LengthUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }.disabled(document.editing)
         Divider()
         HStack {
             Button("Open STEP", action: openSTEP)
-            Button("Export STEP", action: exportSTEP).disabled(document.entry == nil || document.editing || document.isExporting)
+            Menu("Export") {
+                Button("STEP…", action: exportSTEP)
+                Button("STL…", action: exportSTL)
+            }.disabled(document.entry == nil || document.editing || document.isExporting)
         }
         Text("OCCT \(document.geometry.version)").font(.caption).foregroundStyle(.secondary)
     }
@@ -305,6 +428,10 @@ struct WorkspaceView: View {
         switch feature.parameters {
         case .sketch: return "pencil.and.outline"
         case .extrude(let p): return p.mode == .cut ? "scissors" : "cube"
+        case .revolve: return "arrow.trianglehead.clockwise.rotate.90"
+        case .boolean: return "square.on.square"
+        case .chamfer: return "triangle"
+        case .transform: return "move.3d"
         case .fillet: return "link"
         case .importSTEP: return "square.and.arrow.down"
         }

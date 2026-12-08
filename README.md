@@ -1,6 +1,6 @@
 # MacCad
 
-MacCad is a native macOS mechanical CAD project for Apple Silicon and macOS 15 or later. The editable part workflow supports constrained sketches, extrude, cut, edge fillets, feature history, and native `.maccad` packages. It also opens and exports self-contained STEP solids.
+MacCad is a native macOS mechanical CAD project for Apple Silicon and macOS 15 or later. The editable part workflow supports constrained sketches, extrude, revolve, Boolean operations, fillet, chamfer, rigid transforms, and native `.maccad` packages with feature history. MacCad opens and imports STEP assemblies and exports AP242 STEP and binary STL.
 
 ## Build and test
 
@@ -22,6 +22,16 @@ The first build downloads the pinned OCCT 8.0.2 source archive from GitHub and v
 4. Use **File → Save** and reopen the `.maccad` package. The reopened file still has an editable, dimensioned sketch and the original body identity. If an upstream change removes a selected fillet edge, the inspector offers **Keep Edit** or **Cancel Change** and lets you replace the reference explicitly.
 
 Drag to orbit, Shift-drag or right-drag to pan, and scroll or pinch to zoom. Standard views are in the **View** menu. The hosted tests exercise bracket replay, sketch constraints, cut and fillet reference repair, strict native package parsing, B-rep and AP242 STEP round trips, and the Metal viewport.
+
+## Model, inspect, and exchange
+
+- Use **Model** to revolve a sketch around a construction line, combine active bodies, finish edges, or move and rotate a body. Choose the result mode and target in the inspector, then preview and apply.
+- Select a body in the navigator to show its name, highlight its visible outline, or pick faces, edges and vertices from **Subshape Selection**. **Measure** reports geometry in the current document units.
+- **File → Open STEP** creates an untitled document. **Import STEP** adds solids to the current document as one undoable feature. Partial imports show the skipped items and require confirmation.
+- In the export panel, choose all visible bodies or explicitly selected bodies. STEP preserves supported names and uniform colors. STL records coordinates in millimeters.
+- If the saved file changes externally, MacCad offers **Save a Copy**, **Reload**, or **Cancel**. The **Recover Unsaved Documents** menu offers committed snapshots from interrupted sessions.
+
+[Phase 3 acceptance evidence](Tests/Acceptance/Phase-3.md)
 
 ## Dependency and distribution decisions
 

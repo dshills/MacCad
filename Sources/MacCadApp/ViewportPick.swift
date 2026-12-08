@@ -71,6 +71,7 @@ enum ViewportPick {
         var surfaces: [Hit] = []
         var occlusion = OcclusionIndex()
         var edges: [Hit] = []
+        var corners: [Hit] = []
         for body in bodies {
             let eligible = target == nil || body.version == target
             let mesh = body.scene.mesh
@@ -91,6 +92,20 @@ enum ViewportPick {
                 }
             }
             guard kind != .face, eligible else { continue }
+            if kind != .edge {
+                for (index, corner) in mesh.corners.enumerated() {
+                    let clip = transform * SIMD4(corner, 1)
+                    guard clippingPlanes.allSatisfy({ simd_dot($0, clip) >= 0 }), let projected = screen(clip) else { continue }
+                    let position = SIMD2(projected.x, projected.y)
+                    let distance = simd_distance(point, position)
+                    if distance <= 8 {
+                        let key = mesh.vertexReferences[UInt32(index + 1)] ?? ""
+                        corners.append(Hit(pick: .init(kind: .vertex, version: body.version, key: key),
+                                           distance: distance, depth: projected.z, location: position))
+                    }
+                }
+            }
+            guard kind != .vertex else { continue }
             for edge in mesh.edges {
                 let key = mesh.edgeReferences[edge.key] ?? ""
                 let points = mesh.edgePoints[edge.points].map { transform * SIMD4($0, 1) }
@@ -107,14 +122,26 @@ enum ViewportPick {
                 }
             }
         }
-        let foreground = occlusion.depth(at: point)
-        let surface = surfaces.filter { $0.depth <= foreground + 0.00001 }.min { $0.depth < $1.depth }
-        let visible = edges.filter { $0.depth <= occlusion.depth(at: $0.location) + 0.00008 }
-        let nearest = visible.map(\.distance).min() ?? 0
-        let edge = visible.filter { $0.distance <= nearest + 1 }.min { $0.depth < $1.depth }
-        if kind == .edge { return edge?.pick }
-        if let edge, edge.distance <= 1 || surface == nil { return edge.pick }
-        return surface?.pick
+        let candidates: [Hit] = switch kind {
+        case .vertex: corners
+        case .edge: edges
+        case .face: surfaces
+        case nil: corners + edges + surfaces
+        }
+        let epsilon: Float = 0.00008
+        let visible = candidates.filter { $0.depth <= occlusion.depth(at: $0.location) + epsilon }
+        guard let nearest = visible.map(\.distance).min() else { return nil }
+        let priority = SceneDocument.Pick.Kind.allCases
+        return visible.filter { $0.distance <= nearest + 1 }.min { left, right in
+            if abs(left.depth - right.depth) > epsilon { return left.depth < right.depth }
+            if left.pick.kind != right.pick.kind {
+                return priority.firstIndex(of: left.pick.kind)! < priority.firstIndex(of: right.pick.kind)!
+            }
+            if left.pick.version.bodyId != right.pick.version.bodyId {
+                return left.pick.version.bodyId < right.pick.version.bodyId
+            }
+            return left.pick.key < right.pick.key
+        }?.pick
     }
 
     private static func clipPolygon(_ input: [SIMD4<Float>]) -> [SIMD4<Float>] {

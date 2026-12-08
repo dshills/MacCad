@@ -60,13 +60,13 @@ public struct BodyVersion: Hashable, Sendable {
 }
 
 public enum FeatureInput: Equatable, Codable, Sendable {
-    case datum(DatumPlane), profile(CADID), target(BodyVersion), face(BodyVersion, String), edge(BodyVersion, String)
+    case datum(DatumPlane), profile(CADID), target(BodyVersion), tool(BodyVersion), face(BodyVersion, String), edge(BodyVersion, String)
 
     public var producer: CADID? {
         switch self {
         case .datum: return nil
         case .profile(let id): return id
-        case .target(let v), .face(let v, _), .edge(let v, _): return v.featureId
+        case .target(let v), .tool(let v), .face(let v, _), .edge(let v, _): return v.featureId
         }
     }
 
@@ -81,10 +81,11 @@ public enum FeatureInput: Equatable, Codable, Sendable {
         case ("profile", "feature"):
             try object.requireKeys(base.union(["featureId"]))
             self = .profile(try object.decode(CADID.self, forKey: "featureId"))
-        case ("target", "body"):
+        case ("target", "body"), ("tool", "body"):
             try object.requireKeys(base.union(["featureId", "bodyId"]))
-            self = .target(BodyVersion(try object.decode(CADID.self, forKey: "bodyId"),
-                                       try object.decode(CADID.self, forKey: "featureId")))
+            let body = BodyVersion(try object.decode(CADID.self, forKey: "bodyId"),
+                                   try object.decode(CADID.self, forKey: "featureId"))
+            self = role == "target" ? .target(body) : .tool(body)
         case ("support", "subshape"), ("edge", "subshape"):
             try object.requireKeys(base.union(["featureId", "bodyId", "subshapeType", "provenanceKey"]))
             let type = try object.decode(String.self, forKey: "subshapeType")
@@ -112,8 +113,9 @@ public enum FeatureInput: Equatable, Codable, Sendable {
         case .profile(let id):
             try object.encode("profile", forKey: "role"); try object.encode("feature", forKey: "kind")
             try object.encode(id, forKey: "featureId")
-        case .target(let target):
-            try object.encode("target", forKey: "role"); try object.encode("body", forKey: "kind")
+        case .target(let target), .tool(let target):
+            let role = if case .tool = self { "tool" } else { "target" }
+            try object.encode(role, forKey: "role"); try object.encode("body", forKey: "kind")
             try version(target)
         case .face(let target, let key), .edge(let target, let key):
             let isFace: Bool
@@ -146,7 +148,10 @@ public struct SketchParameters: Codable, Equatable, Sendable {
 
 public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public enum Direction: String, CaseIterable, Codable, Sendable { case normal, reverse, symmetric }
-    public enum Mode: String, Codable, Sendable { case newBody, cut }
+    public enum Mode: String, CaseIterable, Codable, Sendable {
+        case newBody, join, cut
+        public var title: String { self == .newBody ? "New Body" : rawValue.capitalized }
+    }
     public var distance: Double
     public var direction: Direction
     public var mode: Mode
@@ -163,6 +168,46 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     }
 }
 
+public struct RevolveParameters: Codable, Equatable, Sendable {
+    public var angle: Double
+    public var mode: ExtrudeParameters.Mode
+    public var axisEntityId: CADID
+
+    public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axisEntityId: CADID) {
+        self.angle = angle
+        self.mode = mode
+        self.axisEntityId = axisEntityId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        try object.requireKeys(["angle", "mode", "axisEntityId"])
+        self.init(angle: try object.decode(Double.self, forKey: "angle"),
+                  mode: try object.decode(ExtrudeParameters.Mode.self, forKey: "mode"),
+                  axisEntityId: try object.decode(CADID.self, forKey: "axisEntityId"))
+        guard (1e-6...2 * Double.pi).contains(abs(angle)) else { throw SketchError.invalid("Invalid revolve angle.") }
+    }
+}
+
+public enum BooleanOperation: String, CaseIterable, Codable, Sendable { case union, cut }
+
+public struct RigidTransform: Codable, Equatable, Sendable {
+    public var rotation: SIMD3<Double>
+    public var translation: SIMD3<Double>
+
+    public init(rotation: SIMD3<Double> = .zero, translation: SIMD3<Double> = .zero) {
+        self.rotation = rotation
+        self.translation = translation
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        try object.requireKeys(["rotation", "translation"])
+        rotation = try object.decode(SIMD3<Double>.self, forKey: "rotation")
+        translation = try object.decode(SIMD3<Double>.self, forKey: "translation")
+    }
+}
+
 public struct ImportedPart: Codable, Equatable, Sendable {
     public let bodyId: CADID
     public let partKey: String
@@ -173,10 +218,16 @@ public struct ImportedPart: Codable, Equatable, Sendable {
     public let rgba: [Double]?
     public let payloadPath: String
 
-    public init(bodyId: CADID, partKey: String, payload: CADID) {
-        self.bodyId = bodyId; self.partKey = partKey; instancePath = []
-        bodySlot = 0; sourceUnit = "mm"; millimetersPerSourceUnit = 1
-        rgba = nil; payloadPath = "geometry/\(payload).brep"
+    public init(bodyId: CADID, partKey: String, payload: CADID, instancePath: [String] = [],
+                bodySlot: Int = 0, sourceUnit: String = "mm", millimetersPerSourceUnit: Double = 1, rgba: [Double]? = nil) {
+        self.bodyId = bodyId
+        self.partKey = partKey
+        self.instancePath = instancePath
+        self.bodySlot = bodySlot
+        self.sourceUnit = sourceUnit
+        self.millimetersPerSourceUnit = millimetersPerSourceUnit
+        self.rgba = rgba
+        payloadPath = "geometry/\(payload).brep"
     }
 
     public init(from decoder: Decoder) throws {
@@ -230,12 +281,18 @@ public struct FeatureOutput: Codable, Equatable, Sendable {
 
 public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public enum Parameters: Equatable, Sendable {
-        case sketch(SketchParameters), extrude(ExtrudeParameters), fillet(Double), importSTEP(String, [ImportedPart])
+        case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters)
+        case boolean(BooleanOperation), fillet(Double), chamfer(Double), transform(RigidTransform)
+        case importSTEP(String, [ImportedPart])
         public var title: String {
             switch self {
             case .sketch: return "Sketch"
             case .extrude(let p): return p.mode == .cut ? "Cut" : "Extrude"
+            case .revolve: return "Revolve"
+            case .boolean(let operation): return operation == .union ? "Boolean Union" : "Boolean Cut"
             case .fillet: return "Fillet"
+            case .chamfer: return "Chamfer"
+            case .transform: return "Move / Rotate"
             case .importSTEP: return "Import STEP"
             }
         }
@@ -264,6 +321,16 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         switch try object.decode(String.self, forKey: "type") {
         case "sketch": parameters = .sketch(try object.decode(SketchParameters.self, forKey: "parameters"))
         case "extrude": parameters = .extrude(try object.decode(ExtrudeParameters.self, forKey: "parameters"))
+        case "revolve": parameters = .revolve(try object.decode(RevolveParameters.self, forKey: "parameters"))
+        case "transform": parameters = .transform(try object.decode(RigidTransform.self, forKey: "parameters"))
+        case "boolean":
+            try body.requireKeys(["operation"])
+            parameters = .boolean(try body.decode(BooleanOperation.self, forKey: "operation"))
+        case "chamfer":
+            try body.requireKeys(["distance"])
+            let distance = try body.decode(Double.self, forKey: "distance")
+            guard (0.001...100_000).contains(distance) else { throw SketchError.invalid("Invalid chamfer distance.") }
+            parameters = .chamfer(distance)
         case "fillet":
             try body.requireKeys(["radius"])
             let radius = try body.decode(Double.self, forKey: "radius")
@@ -287,6 +354,20 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             try object.encode("sketch", forKey: "type"); try object.encode(p, forKey: "parameters")
         case .extrude(let p):
             try object.encode("extrude", forKey: "type"); try object.encode(p, forKey: "parameters")
+        case .revolve(let p):
+            try object.encode("revolve", forKey: "type")
+            try object.encode(p, forKey: "parameters")
+        case .transform(let p):
+            try object.encode("transform", forKey: "type")
+            try object.encode(p, forKey: "parameters")
+        case .boolean(let operation):
+            try object.encode("boolean", forKey: "type")
+            var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
+            try body.encode(operation, forKey: "operation")
+        case .chamfer(let distance):
+            try object.encode("chamfer", forKey: "type")
+            var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
+            try body.encode(distance, forKey: "distance")
         case .fillet(let radius):
             try object.encode("fillet", forKey: "type")
             var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")

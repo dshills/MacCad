@@ -11,11 +11,13 @@
 		0E032160288DB2FF3A2D0D3C /* PhaseTwoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E32523AC333078061FF09FBA /* PhaseTwoTests.swift */; };
 		27BD2CD66A73C8A6FAF20104 /* Modeling.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6C8DA4BA84794FD6CB77D371 /* Modeling.cpp */; };
 		2BB513DD50F81EAB4CD7E2B4 /* PhaseOneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70BAB1783D4539E44CF7C154 /* PhaseOneTests.swift */; };
+		2DEE3FC16A720AC1FDA0BB1D /* RecoveryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5AAD80A9FA80B425FA6508 /* RecoveryStore.swift */; };
 		30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */; };
 		305459D58F6D432E825A1C68 /* PartEvaluation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759D7682E13042903F26C1CF /* PartEvaluation.swift */; };
 		343A4415188A30D51EE336CE /* GeometryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D2D81B24076A742F5335410 /* GeometryService.swift */; };
 		477ACB2B2D6EFEB5FD0C6B9C /* WorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 201C57BAF635C0DA524A0020 /* WorkspaceView.swift */; };
 		512CCFD911A1EC2E084524DC /* MacCadGeometry.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A7957FD6BFD18723A5BDFE6 /* MacCadGeometry.dylib */; };
+		5C702451172634A7983827F5 /* PhaseThreeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */; };
 		6113561544C7B6F7CECA8D99 /* GeometryInternal.h in Headers */ = {isa = PBXBuildFile; fileRef = 87C296FC1A86612B5BE990D5 /* GeometryInternal.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */; };
 		6EEB335E7EFADD26854F900A /* MetalViewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93FA5783924A479ACA34C1F4 /* MetalViewport.swift */; };
@@ -107,6 +109,7 @@
 		6C8DA4BA84794FD6CB77D371 /* Modeling.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Modeling.cpp; sourceTree = "<group>"; };
 		70BAB1783D4539E44CF7C154 /* PhaseOneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseOneTests.swift; sourceTree = "<group>"; };
 		759D7682E13042903F26C1CF /* PartEvaluation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartEvaluation.swift; sourceTree = "<group>"; };
+		7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseThreeTests.swift; sourceTree = "<group>"; };
 		87C296FC1A86612B5BE990D5 /* GeometryInternal.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeometryInternal.h; sourceTree = "<group>"; };
 		8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = STEPDestination.swift; sourceTree = "<group>"; };
 		8FBBD2A88680BE0E44B60436 /* ViewportRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportRenderer.swift; sourceTree = "<group>"; };
@@ -125,6 +128,7 @@
 		DAF898E92637ACF01AE1FD6E /* ViewportPick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportPick.swift; sourceTree = "<group>"; };
 		E218B75671E2484DC78B421F /* MacCadGeometry.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MacCadGeometry.h; sourceTree = "<group>"; };
 		E32523AC333078061FF09FBA /* PhaseTwoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseTwoTests.swift; sourceTree = "<group>"; };
+		ED5AAD80A9FA80B425FA6508 /* RecoveryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -158,6 +162,7 @@
 			isa = PBXGroup;
 			children = (
 				4258C90A793F7FEA5F57C9A8 /* NativePackage.swift */,
+				ED5AAD80A9FA80B425FA6508 /* RecoveryStore.swift */,
 				8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */,
 			);
 			path = MacCadPersistence;
@@ -167,6 +172,7 @@
 			isa = PBXGroup;
 			children = (
 				70BAB1783D4539E44CF7C154 /* PhaseOneTests.swift */,
+				7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */,
 				E32523AC333078061FF09FBA /* PhaseTwoTests.swift */,
 			);
 			path = MacCadTests;
@@ -558,6 +564,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2BB513DD50F81EAB4CD7E2B4 /* PhaseOneTests.swift in Sources */,
+				5C702451172634A7983827F5 /* PhaseThreeTests.swift in Sources */,
 				0E032160288DB2FF3A2D0D3C /* PhaseTwoTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -576,6 +583,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9692D13D823160CF07B348BE /* NativePackage.swift in Sources */,
+				2DEE3FC16A720AC1FDA0BB1D /* RecoveryStore.swift in Sources */,
 				30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

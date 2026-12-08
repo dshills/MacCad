@@ -41,7 +41,7 @@ public struct PayloadRecord: Codable, Equatable, Sendable {
 
 public struct PartManifest: Codable, Equatable, Sendable {
     public private(set) var schemaVersion = 1
-    public let documentId: CADID
+    public private(set) var documentId: CADID
     public var revision: UInt64
     public var displayLengthUnit: LengthUnit
     public var features: [Feature]
@@ -54,6 +54,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         self.documentId = documentId; revision = 0; displayLengthUnit = .mm
         features = []; bodies = []; sketchVisibility = [:]; payloads = []; writtenWithOCCT = occt
     }
+
+    public mutating func reidentify(_ id: CADID) { documentId = id }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
@@ -86,8 +88,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let sketches = Set(features.compactMap { feature -> String? in
             if case .sketch = feature.parameters { return feature.id.description }; return nil
         })
+        guard payloads.count <= 10_000 else { throw SketchError.invalid("A package may declare at most 10,000 payloads.") }
         guard Set(sketchVisibility.keys).isSubset(of: sketches),
-              !writtenWithOCCT.isEmpty, payloads.count <= 10_000,
+              !writtenWithOCCT.isEmpty,
               Set(payloads.map(\.path)).count == payloads.count, payloads.allSatisfy(\.isWellFormed) else {
             throw SketchError.invalid("Invalid document metadata.")
         }
@@ -116,14 +119,22 @@ public struct PartManifest: Codable, Equatable, Sendable {
                     }
                 }
             case .extrude(let parameters):
-                guard (0.001...100_000).contains(parameters.distance),
-                      feature.inputs.count == (parameters.mode == .cut ? 2 : 1),
-                      case .profile = feature.inputs[0] else { throw invalidRoles() }
-                if parameters.mode == .cut {
-                    guard case .target(let target) = feature.inputs[1],
-                          validUpdate(feature.outputs, target) else { throw invalidRoles() }
-                } else if !feature.outputs.allSatisfy({ $0.disposition == .create }) { throw invalidRoles() }
-            case .fillet(let radius):
+                guard (0.001...100_000).contains(parameters.distance) else { throw invalidRoles() }
+                try validateProfile(feature, mode: parameters.mode)
+            case .revolve(let parameters):
+                guard (1e-6...2 * Double.pi).contains(abs(parameters.angle)) else { throw invalidRoles() }
+                try validateProfile(feature, mode: parameters.mode)
+            case .boolean:
+                guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
+                      case .tool(let tool) = feature.inputs[1], tool.bodyId != target.bodyId,
+                      validUpdate(feature.outputs, target) else { throw invalidRoles() }
+            case .transform(let transform):
+                let r = transform.rotation
+                let t = transform.translation
+                guard [r.x, r.y, r.z, t.x, t.y, t.z].allSatisfy(\.isFinite),
+                      feature.inputs.count == 1, case .target(let target) = feature.inputs[0],
+                      validUpdate(feature.outputs, target) else { throw invalidRoles() }
+            case .fillet(let radius), .chamfer(let radius):
                 guard (0.001...100_000).contains(radius), feature.inputs.count >= 2,
                       case .target(let target) = feature.inputs[0],
                       feature.inputs.dropFirst().allSatisfy({
@@ -144,6 +155,17 @@ public struct PartManifest: Codable, Equatable, Sendable {
         guard bodies.count == bodyIds.count, Set(bodies.map(\.id)) == bodyIds,
               referencedPayloads == requiredPayloads else {
             throw SketchError.invalid("Body or payload records do not match their features.")
+        }
+    }
+
+    private func validateProfile(_ feature: Feature, mode: ExtrudeParameters.Mode) throws {
+        guard feature.inputs.count == (mode == .newBody ? 1 : 2),
+              case .profile = feature.inputs[0] else { throw invalidRoles() }
+        if mode == .newBody {
+            guard feature.outputs.allSatisfy({ $0.disposition == .create }) else { throw invalidRoles() }
+        } else {
+            guard case .target(let target) = feature.inputs[1],
+                  validUpdate(feature.outputs, target) else { throw invalidRoles() }
         }
     }
 
