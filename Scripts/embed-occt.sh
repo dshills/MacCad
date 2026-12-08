@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+frameworks="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+mkdir -p "$frameworks" "$resources/OCCT" "$resources/Notices"
+
+if [[ ! -f "$MACCAD_OCCT/build-inventory.txt" ]]; then
+    echo "error: Build the pinned OCCT dependency with Scripts/build-occt.sh first."
+    exit 1
+fi
+
+cp "$BUILT_PRODUCTS_DIR/libMacCadGeometry.dylib" "$frameworks/"
+for library in "$MACCAD_OCCT"/lib/libTK*.8.0.dylib; do
+    cp -L "$library" "$frameworks/"
+done
+rsync -a --delete "$MACCAD_OCCT/resources/" "$resources/OCCT/"
+cp "$MACCAD_OCCT/build-inventory.txt" "$resources/OCCT/"
+cp "$SRCROOT/.build/occt/source/LICENSE_LGPL_21.txt" "$resources/Notices/"
+cp "$SRCROOT/.build/occt/source/OCCT_LGPL_EXCEPTION.txt" "$resources/Notices/"
+
+if [[ "$CODE_SIGNING_ALLOWED" != NO ]]; then
+    for library in "$frameworks"/libMacCadGeometry.dylib "$frameworks"/libTK*.8.0.dylib; do
+        codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$library"
+    done
+fi

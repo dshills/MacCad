@@ -1,0 +1,4 @@
+module MacCadGeometry {
+    header "MacCadGeometry.h"
+    export *
+}
