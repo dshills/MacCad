@@ -17,7 +17,8 @@ targets:
     type: library.dynamic
     platform: macOS
     sources:
-      - path: Sources/MacCadGeometry/Geometry.cpp
+      - path: Sources/MacCadGeometry
+        excludes: [include]
       - path: Sources/MacCadGeometry/include
         buildPhase: none
     settings:
@@ -31,6 +32,8 @@ targets:
         LIBRARY_SEARCH_PATHS: ['$(MACCAD_OCCT)/lib']
         OTHER_LDFLAGS:
           - -lTKPrim
+          - -lTKBO
+          - -lTKFillet
           - -lTKMesh
           - -lTKDESTEP
           - -lTKXSBase
@@ -38,15 +41,19 @@ targets:
           - -lTKLCAF
           - -lTKCDF
           - -lTKTopAlgo
+          - -lTKGeomAlgo
           - -lTKGeomBase
           - -lTKBRep
           - -lTKG3d
+          - -lTKG2d
           - -lTKMath
           - -lTKernel
   MacCadCore:
     type: library.static
     platform: macOS
     sources: [Sources/MacCadCore]
+    dependencies:
+      - target: MacCadSketch
     settings:
       base:
         DEFINES_MODULE: YES
@@ -55,9 +62,12 @@ targets:
     type: library.static
     platform: macOS
     sources: [Sources/MacCadPersistence]
+    dependencies:
+      - target: MacCadCore
     settings:
       base:
         DEFINES_MODULE: YES
+        SWIFT_INCLUDE_PATHS: ['$(MACCAD_GEOMETRY_HEADERS)']
   MacCadSketch:
     type: library.static
     platform: macOS
@@ -68,6 +78,21 @@ targets:
   MacCad:
     type: application
     platform: macOS
+    info:
+      path: Config/Info.plist
+      properties:
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: MacCad Part
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSTypeIsPackage: true
+            LSItemContentTypes: [org.maccad.part]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: org.maccad.part
+            UTTypeDescription: MacCad Part
+            UTTypeConformsTo: [com.apple.package]
+            UTTypeTagSpecification:
+              public.filename-extension: [maccad]
     sources: [Sources/MacCadApp]
     dependencies:
       - target: MacCadCore

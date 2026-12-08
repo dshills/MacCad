@@ -39,8 +39,10 @@ final class ViewportRenderer {
     private var vertices: MTLBuffer?
     private var indices: MTLBuffer?
     private var edges: MTLBuffer?
+    private var sketchLines: MTLBuffer?
     private var indexCount = 0
     private var edgeVertexCount = 0
+    private var sketchVertexCount = 0
 
     init() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
@@ -72,7 +74,11 @@ final class ViewportRenderer {
     }
 
     func setMesh(_ mesh: DisplayMesh?) throws {
-        guard let mesh else {
+        try setMeshes(mesh.map { [$0] } ?? [])
+    }
+
+    func setMeshes(_ meshes: [DisplayMesh], preview: Bool = false) throws {
+        guard !meshes.isEmpty else {
             vertices = nil
             indices = nil
             edges = nil
@@ -80,25 +86,40 @@ final class ViewportRenderer {
             edgeVertexCount = 0
             return
         }
-        let faceColor = SIMD3<Float>(0.41, 0.76, 0.85)
-        let surface = mesh.vertices.map { Vertex($0.position, normal: $0.normal, color: faceColor) }
+        let faceColor = preview ? SIMD3<Float>(0.89, 0.67, 0.36) : SIMD3<Float>(0.41, 0.76, 0.85)
+        var surface: [Vertex] = []
+        var triangles: [UInt32] = []
         let edgeColor = SIMD3<Float>(0.07, 0.17, 0.22)
         var wire: [Vertex] = []
-        for edge in mesh.edges where edge.points.count >= 2 {
-            for index in edge.points.dropLast() {
-                wire.append(Vertex(mesh.edgePoints[index], color: edgeColor))
-                wire.append(Vertex(mesh.edgePoints[index + 1], color: edgeColor))
+        for mesh in meshes {
+            guard surface.count <= Int(UInt32.max) - mesh.vertices.count else { throw Failure.allocation }
+            let offset = UInt32(surface.count)
+            surface += mesh.vertices.map { Vertex($0.position, normal: $0.normal, color: faceColor) }
+            triangles += mesh.indices.map { $0 + offset }
+            for edge in mesh.edges where edge.points.count >= 2 {
+                for index in edge.points.dropLast() {
+                    wire.append(Vertex(mesh.edgePoints[index], color: edgeColor))
+                    wire.append(Vertex(mesh.edgePoints[index + 1], color: edgeColor))
+                }
             }
         }
         guard let vertexBuffer = Self.buffer(device, values: surface),
-              let indexBuffer = Self.buffer(device, values: mesh.indices) else { throw Failure.allocation }
+              let indexBuffer = Self.buffer(device, values: triangles) else { throw Failure.allocation }
         let edgeBuffer = Self.buffer(device, values: wire)
         if !wire.isEmpty && edgeBuffer == nil { throw Failure.allocation }
         vertices = vertexBuffer
         indices = indexBuffer
         edges = edgeBuffer
-        indexCount = mesh.indices.count
+        indexCount = triangles.count
         edgeVertexCount = wire.count
+    }
+
+    func setSketchLines(_ lines: [SIMD3<Float>]) throws {
+        let color = SIMD3<Float>(0.49, 0.83, 0.95)
+        let buffer = Self.buffer(device, values: lines.map { Vertex($0, color: color) })
+        if !lines.isEmpty, buffer == nil { throw Failure.allocation }
+        sketchLines = buffer
+        sketchVertexCount = lines.count
     }
 
     func encode(on command: MTLCommandBuffer, pass: MTLRenderPassDescriptor, camera: Camera, aspect: Float) -> Bool {
@@ -120,6 +141,12 @@ final class ViewportRenderer {
         } else {
             encoder.setVertexBuffer(axes, offset: 0, index: 0)
             encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: Self.datumAxes.count)
+        }
+        if let sketchLines {
+            encoder.setDepthStencilState(edgeDepth)
+            encoder.setDepthBias(-0.00008, slopeScale: 0, clamp: 0)
+            encoder.setVertexBuffer(sketchLines, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: sketchVertexCount)
         }
         encoder.endEncoding()
         return true

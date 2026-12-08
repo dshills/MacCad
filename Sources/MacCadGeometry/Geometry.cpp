@@ -1,4 +1,4 @@
-#include "MacCadGeometry.h"
+#include "GeometryInternal.h"
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBndLib.hxx>
@@ -46,7 +46,6 @@
 #include <utility>
 #include <vector>
 
-struct MCGShape { TopoDS_Shape solid; };
 struct MCGMesh {
     std::vector<MCGVertex> vertices;
     std::vector<uint32_t> indices;
@@ -56,27 +55,12 @@ struct MCGMesh {
 };
 struct MCGBytes { std::string data; };
 
-namespace {
-using ShapeMap = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
-
-MCGStatus status(MCGCode code = MCG_OK, const char *message = "") {
+namespace maccad {
+MCGStatus status(MCGCode code, const char *message) {
     MCGStatus result{};
     result.code = code;
     std::snprintf(result.message, sizeof(result.message), "%s", message ? message : "Kernel failure");
     return result;
-}
-
-template <typename Action>
-MCGStatus guarded(Action action) noexcept {
-    try {
-        return action();
-    } catch (const Standard_Failure &error) {
-        return status(MCG_KERNEL_ERROR, error.what());
-    } catch (const std::exception &error) {
-        return status(MCG_KERNEL_ERROR, error.what());
-    } catch (...) {
-        return status(MCG_KERNEL_ERROR, "Unknown geometry failure");
-    }
 }
 
 bool dimension(double value) {
@@ -199,6 +183,8 @@ occ::handle<TDocStd_Document> exchangeDocument() {
 }
 }
 
+using namespace maccad;
+
 MCGStatus mcg_configure_resources(const char *directory) {
     if (!directory || !*directory) {
         return status(MCG_INVALID_INPUT, "The bundled OCCT resources could not be configured.");
@@ -310,7 +296,13 @@ MCGStatus mcg_decode_brep(const uint8_t *data, size_t count, MCGShape **out) {
         TopoDS_Shape shape;
         BRep_Builder builder;
         BRepTools::Read(shape, stream, builder);
-        return publish(std::move(shape), out);
+        MCGShape *decoded = nullptr;
+        const auto result = publish(std::move(shape), &decoded);
+        if (result.code != MCG_OK) { return result; }
+        std::unique_ptr<MCGShape> owned(decoded);
+        tagImportedShape(*owned, data, count);
+        *out = owned.release();
+        return status();
     });
 }
 

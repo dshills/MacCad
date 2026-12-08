@@ -1,6 +1,7 @@
 import MacCadCore
 import MetalKit
 import SwiftUI
+import simd
 
 struct MetalViewport: NSViewRepresentable {
     @ObservedObject var document: SceneDocument
@@ -23,8 +24,10 @@ struct MetalViewport: NSViewRepresentable {
 private final class DrawableViewport: MTKView, MTKViewDelegate {
     private weak var document: SceneDocument?
     private let renderer: ViewportRenderer
-    private var displayedEntry: UUID?
+    private var displayedGeneration: UUID?
     private var renderingFailed = false
+    private var mouseDownPoint: NSPoint?
+    private var didDrag = false
 
     init(document: SceneDocument) throws {
         let renderer = try ViewportRenderer()
@@ -37,6 +40,7 @@ private final class DrawableViewport: MTKView, MTKViewDelegate {
         clearColor = ViewportRenderer.background
         enableSetNeedsDisplay = true
         isPaused = true
+        setAccessibilityElement(true)
         setAccessibilityLabel("Solid viewport")
     }
 
@@ -45,18 +49,34 @@ private final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     func update() {
-        let entry = document?.entry
-        if displayedEntry != entry?.id {
+        if let document, displayedGeneration != document.viewportGeneration {
+            let parts = document.visibleGeometry
+            let legacy = document.displayPart.bodies.isEmpty ? document.entry?.scene.mesh : nil
+            let meshes = parts.isEmpty ? (legacy.map { [$0] } ?? []) : parts.map(\.scene.mesh)
             do {
-                try renderer.setMesh(entry?.scene.mesh)
+                try renderer.setMeshes(meshes, preview: document.preview != nil)
+                var outlines: [SIMD3<Float>] = []
+                let displayed = document.displayPart
+                for feature in displayed.package.manifest.features where displayed.sketchVisible(feature.id) {
+                    guard let sketch = displayed.sketches[feature.id] else { continue }
+                    for entity in sketch.solution.sketch.entities where !entity.construction {
+                        let points = entity.curve.points
+                        for (first, last) in zip(points, points.dropFirst()) {
+                            outlines.append(SIMD3<Float>(sketch.frame.world(first)))
+                            outlines.append(SIMD3<Float>(sketch.frame.world(last)))
+                        }
+                    }
+                }
+                try renderer.setSketchLines(outlines)
                 renderingFailed = false
-                setAccessibilityValue(entry == nil ? "Empty" : "Solid displayed")
+                setAccessibilityValue(!meshes.isEmpty ? "Solid displayed" : outlines.isEmpty ? "Empty" : "Sketch displayed")
             } catch {
                 try? renderer.setMesh(nil)
+                try? renderer.setSketchLines([])
                 renderingFailed = true
                 setAccessibilityValue(error.localizedDescription)
             }
-            displayedEntry = entry?.id
+            displayedGeneration = document.viewportGeneration
         }
         needsDisplay = true
     }
@@ -74,12 +94,30 @@ private final class DrawableViewport: MTKView, MTKViewDelegate {
         command.commit()
     }
 
+    override func mouseDown(with event: NSEvent) {
+        mouseDownPoint = convert(event.locationInWindow, from: nil)
+        didDrag = false
+    }
+
     override func mouseDragged(with event: NSEvent) {
+        didDrag = true
         if event.modifierFlags.contains(.shift) {
             rightMouseDragged(with: event)
         } else {
             document?.camera.orbit(horizontal: Float(event.deltaX), vertical: Float(event.deltaY))
         }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { mouseDownPoint = nil }
+        guard let point = mouseDownPoint, !didDrag, let document,
+              bounds.width > 0, bounds.height > 0 else { return }
+        let generation = document.viewportGeneration
+        let hit = ViewportPick.find(point: SIMD2(Float(point.x), Float(isFlipped ? bounds.height - point.y : point.y)),
+                                    size: bounds.size, camera: document.camera, bodies: document.visibleGeometry,
+                                    kind: document.command?.kind == .fillet ? .edge : nil,
+                                    target: document.command?.kind == .fillet ? document.command?.target : nil)
+        document.select(hit, additive: event.modifierFlags.contains(.shift), generation: generation)
     }
 
     override func rightMouseDragged(with event: NSEvent) {

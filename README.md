@@ -1,6 +1,6 @@
 # MacCad
 
-MacCad is a native macOS mechanical CAD project. Phase 1 opens an OCCT-generated box in a Metal viewport and exports and opens self-contained STEP files. The app targets Apple Silicon and macOS 15 or later.
+MacCad is a native macOS mechanical CAD project for Apple Silicon and macOS 15 or later. The editable part workflow supports constrained sketches, extrude, cut, edge fillets, feature history, and native `.maccad` packages. It also opens and exports self-contained STEP solids.
 
 ## Build and test
 
@@ -14,9 +14,14 @@ open .build/DerivedData/Build/Products/Debug/MacCad.app
 
 The first build downloads the pinned OCCT 8.0.2 source archive from GitHub and verifies its SHA-256 against `Dependencies/occt.env`. Later builds reuse the verified archive. Set `MACCAD_BUILD_JOBS` to control Ninja parallelism. The app bundle includes the OCCT libraries, runtime resources, build inventory, and notices.
 
-MacCad opens a 60 × 40 × 25 mm box. Choose **Export STEP**, then **Open STEP** and select the exported file. Both windows should report one solid with a volume of 60,000 mm³. Drag to orbit, Shift-drag or right-drag to pan, and scroll or pinch to zoom. Standard views are in the **View** menu.
+## Build an editable bracket
 
-The hosted tests check B-rep and AP242 STEP round trips, solid dimensions and volume, cancellation and native handle release, atomic export failure, and pixels produced by the Metal viewport renderer.
+1. Choose **Sketch** on the XY datum. In **Precision tools**, add a 60 × 40 mm dimensioned rectangle and a 10 mm **Centered Circle**. This creates a construction diagonal and constrains the hole center to its midpoint. Finish the sketch.
+2. Choose **Extrude**, preview 8 mm, and apply. The inspector should show one solid and approximately 18,571.681 mm³.
+3. Select the sketch in the feature navigator and choose **Edit Feature**. Under **Driving dimensions**, change **Width** to 65 mm and apply the dimension. Finish the sketch. The viewport updates and the volume becomes approximately 20,171.681 mm³. Undo and redo switch between the committed widths.
+4. Use **File → Save** and reopen the `.maccad` package. The reopened file still has an editable, dimensioned sketch and the original body identity. If an upstream change removes a selected fillet edge, the inspector offers **Keep Edit** or **Cancel Change** and lets you replace the reference explicitly.
+
+Drag to orbit, Shift-drag or right-drag to pan, and scroll or pinch to zoom. Standard views are in the **View** menu. The hosted tests exercise bracket replay, sketch constraints, cut and fillet reference repair, strict native package parsing, B-rep and AP242 STEP round trips, and the Metal viewport.
 
 ## Dependency and distribution decisions
 
