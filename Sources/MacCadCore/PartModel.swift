@@ -873,33 +873,86 @@ public struct HoleParameters: Codable, Equatable, Sendable {
 
     }
 
+    public struct PitchCircle: Codable, Equatable, Sendable {
+        public static let diameterRange = 0.002...100_000.0
+        public static let seedAngleRange = (-2 * Double.pi)...(2 * Double.pi)
+
+        public let diameter: Double
+        /// Angle in radians from local +X toward +Y.
+        public let seedAngle: Double
+
+        public init(diameter: Double, seedAngle: Double) throws {
+            guard Self.diameterRange.contains(diameter) else {
+                throw ModelInputError("Enter a pitch diameter from 0.002 to 100,000 mm.", fields: .pitchDiameter)
+            }
+            guard Self.seedAngleRange.contains(seedAngle) else {
+                throw ModelInputError("Enter a seed angle from −360° to 360°.", fields: .seedAngle)
+            }
+            self.diameter = diameter
+            self.seedAngle = seedAngle
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.container(keyedBy: WireKey.self)
+            try object.requireKeys(["diameter", "seedAngle"])
+            try self.init(diameter: object.decode(Double.self, forKey: "diameter"),
+                          seedAngle: object.decode(Double.self, forKey: "seedAngle"))
+        }
+
+        public func center(around orbitCenter: Point2) -> Point2 {
+            orbitCenter + (diameter / 2) * Point2(cos(seedAngle), sin(seedAngle))
+        }
+    }
+
     public let frame: SketchFrame
     public let center: Point2
     public let diameter: Double
     public let depth: Depth
     public let entrance: Entrance
     public let pattern: CutPattern?
+    public let pitchCircle: PitchCircle?
     // Original Hole records used the support plane without its boundary.
     public private(set) var requiresCenterOnFace = true
 
+    public init(frame: SketchFrame, pitchCircle: PitchCircle, diameter: Double, depth: Depth,
+                entrance: Entrance = .standard, circularPattern: CircularCutPattern) throws {
+        try self.init(frame: frame, center: circularPattern.center, diameter: diameter, depth: depth,
+                      entrance: entrance, pattern: .circular(circularPattern), pitchCircle: pitchCircle)
+    }
+
+    /// With a pitch circle, the seed center is derived from the circular pattern's orbit center.
     public init(frame: SketchFrame, center: Point2, diameter: Double, depth: Depth,
-                entrance: Entrance = .standard, pattern: CutPattern? = nil) throws {
+                entrance: Entrance = .standard, pattern: CutPattern? = nil, pitchCircle: PitchCircle? = nil) throws {
         let limit = SketchCoordinateSpace.planarFace.coordinateLimit
-        guard abs(center.x) <= limit else {
-            throw ModelInputError("Enter a hole center X within ±\(Int(limit).formatted()) mm.", fields: .centerX)
-        }
-        guard abs(center.y) <= limit else {
-            throw ModelInputError("Enter a hole center Y within ±\(Int(limit).formatted()) mm.", fields: .centerY)
+        let seedCenter: Point2
+        if let pitchCircle {
+            guard case .circular(let orbit) = pattern else {
+                throw ModelInputError("Pitch diameter and seed angle require a circular hole pattern.", fields: .pitchDiameter, .seedAngle)
+            }
+            seedCenter = pitchCircle.center(around: orbit.center)
+            guard abs(seedCenter.x) <= limit, abs(seedCenter.y) <= limit else {
+                throw ModelInputError("Adjust the pitch circle so the seed center stays within ±\(Int(limit).formatted()) mm.",
+                                      fields: .pitchDiameter, .seedAngle)
+            }
+        } else {
+            guard abs(center.x) <= limit else {
+                throw ModelInputError("Enter a hole center X within ±\(Int(limit).formatted()) mm.", fields: .centerX)
+            }
+            guard abs(center.y) <= limit else {
+                throw ModelInputError("Enter a hole center Y within ±\(Int(limit).formatted()) mm.", fields: .centerY)
+            }
+            seedCenter = center
         }
         guard (0.002...100_000).contains(diameter) else {
             throw ModelInputError("Enter a shaft diameter from 0.002 to 100,000 mm.", fields: .diameter)
         }
         self.frame = frame
-        self.center = center
+        self.center = seedCenter
         self.diameter = diameter
         self.depth = depth
         self.entrance = entrance
         self.pattern = pattern
+        self.pitchCircle = pitchCircle
         if case .countersink(_, let angle) = entrance, !(angle > 0 && angle < .pi) {
             throw ModelInputError("Enter a countersink included angle greater than 0° and less than 180°.", fields: .entranceAngle)
         }
@@ -960,7 +1013,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     }
 
     public func preservingLegacyPlacement(from previous: HoleParameters?) -> HoleParameters {
-        guard let previous, !previous.requiresCenterOnFace,
+        guard pitchCircle == nil, let previous, !previous.requiresCenterOnFace,
               frame == previous.frame, center == previous.center else { return self }
         var result = self
         result.requiresCenterOnFace = false
@@ -974,7 +1027,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         let object = try decoder.container(keyedBy: WireKey.self)
         let depthKind = try object.decode(DepthKind.self, forKey: "depthKind")
         let entranceKind = try object.decode(EntranceKind.self, forKey: "entrance")
-        var keys: Set<String> = ["frame", "center", "diameter", "depthKind", "entrance", "pattern", "centerOnFace"]
+        var keys: Set<String> = ["frame", "center", "diameter", "depthKind", "entrance", "pattern", "centerOnFace", "pitchCircle"]
         let depth: Depth
         switch depthKind {
         case .blind:
@@ -1000,8 +1053,10 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         try self.init(frame: object.decode(SketchFrame.self, forKey: "frame"),
                       center: object.decode(Point2.self, forKey: "center"),
                       diameter: object.decode(Double.self, forKey: "diameter"), depth: depth, entrance: entrance,
-                      pattern: object.decodeIfPresent(CutPattern.self, forKey: "pattern"))
-        requiresCenterOnFace = try object.decodeIfPresent(Bool.self, forKey: "centerOnFace") ?? false
+                      pattern: object.decodeIfPresent(CutPattern.self, forKey: "pattern"),
+                      pitchCircle: object.decodeIfPresent(PitchCircle.self, forKey: "pitchCircle"))
+        let centerOnFace = try object.decodeIfPresent(Bool.self, forKey: "centerOnFace") ?? false
+        requiresCenterOnFace = pitchCircle != nil || centerOnFace
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1030,6 +1085,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
             try object.encode(angle, forKey: "entranceAngle")
         }
         try object.encodeIfPresent(pattern, forKey: "pattern")
+        try object.encodeIfPresent(pitchCircle, forKey: "pitchCircle")
     }
 }
 

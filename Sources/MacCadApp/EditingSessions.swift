@@ -615,6 +615,7 @@ struct ModelCommand: Equatable {
     var isToFace: Bool { acceptsSweepExtent && sweepExtent == .toFace }
     var picksModelFace: Bool { kind.usesSolidPlane || kind == .bodyPattern || kind == .shell || kind == .draft || isToFace }
     var supportsPattern: Bool { isExtrudedCut || kind == .hole || kind == .bodyPattern }
+    var usesPitchCircle: Bool { patternKind == .circular && hole?.seedPlacement == .pitchCircle }
 
     var needsTarget: Bool {
         kind != .loft && kind != .sweep && (!kind.usesProfile || kind == .cut || mode != .newBody)
@@ -875,6 +876,42 @@ struct ModelCommand: Equatable {
         }
     }
 
+    private func patternCenter(unit: LengthUnit) throws -> Point2 {
+        Point2(try dimensionValue(.patternCenterX, unit: unit), try dimensionValue(.patternCenterY, unit: unit))
+    }
+
+    mutating func setHoleSeedPlacement(_ placement: HoleCommandDraft.SeedPlacement, unit: LengthUnit) {
+        guard var hole, hole.seedPlacement != placement else { return }
+        if let orbit = try? patternCenter(unit: unit) {
+            switch placement {
+            case .pitchCircle:
+                if let seed = try? hole.cartesianCenter(unit: unit) { hole.setPitchLocation(seed - orbit, unit: unit) }
+            case .cartesian:
+                if let pitch = try? hole.pitchCircle(unit: unit) {
+                    hole.setCartesianCenter(pitch.center(around: orbit), unit: unit)
+                }
+            }
+        }
+        hole.seedPlacement = placement
+        self.hole = hole
+    }
+
+    mutating func setPatternKind(_ pattern: PatternKind, unit: LengthUnit) {
+        if usesPitchCircle, pattern != .circular { setHoleSeedPlacement(.cartesian, unit: unit) }
+        patternKind = pattern
+    }
+
+    mutating func placeHole(at location: SIMD3<Double>, unit: LengthUnit) throws {
+        guard var hole else { return }
+        let center = hole.placementCoordinates(at: location)
+        if usesPitchCircle {
+            hole.setPitchLocation(center - (try patternCenter(unit: unit)), unit: unit)
+        } else {
+            hole.setCartesianCenter(center, unit: unit)
+        }
+        self.hole = hole
+    }
+
     func repetitionPattern(unit: LengthUnit) throws -> CutPattern? {
         guard supportsPattern else { return nil }
         func count(_ text: String, field: ModelInputError.Field) throws -> Int {
@@ -891,7 +928,7 @@ struct ModelCommand: Equatable {
                 rowSpacing: rows == 1 ? 0 : dimensionValue(.rowSpacing, unit: unit)
             ))
         case .circular:
-            let center = Point2(try dimensionValue(.patternCenterX, unit: unit), try dimensionValue(.patternCenterY, unit: unit))
+            let center = try patternCenter(unit: unit)
             let sweep = try dimensionValue(.sweep, unit: unit)
             return .circular(try CircularCutPattern(count: count(circularCount, field: .instances), center: center, sweep: sweep))
         }
@@ -904,15 +941,23 @@ struct ModelCommand: Equatable {
                   let value = input.value(in: self, unit: unit), input.bounds(at: value).contains(value) else { return nil }
             return value
         }
-        guard let x = placementValue(.centerX), let y = placementValue(.centerY),
-              let shaft = placementValue(.diameter) else { return nil }
+        let center: Point2
+        if usesPitchCircle {
+            guard let pitch = try? hole.pitchCircle(unit: unit),
+                  let x = placementValue(.patternCenterX), let y = placementValue(.patternCenterY) else { return nil }
+            center = pitch.center(around: Point2(x, y))
+        } else {
+            guard let x = placementValue(.centerX), let y = placementValue(.centerY) else { return nil }
+            center = Point2(x, y)
+        }
+        guard let shaft = placementValue(.diameter) else { return nil }
         var entrance: Double?
         if hole.entrance != .standard, let diameter = placementValue(.entranceDiameter),
            HoleParameters.acceptsEntranceDiameter(diameter, forShaft: shaft) {
             entrance = diameter
         }
         // Depth and included angle do not change the openings on the support plane.
-        return HolePlacementGuide(center: Point2(x, y), diameter: shaft, entranceDiameter: entrance,
+        return HolePlacementGuide(center: center, diameter: shaft, entranceDiameter: entrance,
                                   pattern: try? repetitionPattern(unit: unit), frame: hole.layoutFrame)
     }
 
@@ -1045,6 +1090,12 @@ struct ModelNumericInput {
             self.init(field, .command(\.shellFloorThickness), .length, ShellParameters.thicknessRange)
         case .centerX: self.init(field, .hole(\.centerX), .length, -faceLimit...faceLimit)
         case .centerY: self.init(field, .hole(\.centerY), .length, -faceLimit...faceLimit)
+        case .pitchDiameter:
+            guard command.usesPitchCircle else { return nil }
+            self.init(field, .hole(\.pitchDiameter), .length, HoleParameters.PitchCircle.diameterRange)
+        case .seedAngle:
+            guard command.usesPitchCircle else { return nil }
+            self.init(field, .hole(\.seedAngle), .angle, HoleParameters.PitchCircle.seedAngleRange)
         case .diameter: self.init(field, .hole(\.diameter), .length, diameter)
         case .blindDepth: self.init(field, .hole(\.depth), .length, length)
         case .entranceDiameter: self.init(field, .hole(\.entranceDiameter), .length, diameter)
@@ -1127,6 +1178,11 @@ struct ModelNumericInput {
 }
 
 struct HoleCommandDraft: Equatable {
+    enum SeedPlacement: String, CaseIterable {
+        case cartesian = "Coordinates"
+        case pitchCircle = "Pitch Circle"
+    }
+
     enum Depth: String, CaseIterable {
         case blind = "Blind"
         case throughAll = "Through All"
@@ -1147,6 +1203,9 @@ struct HoleCommandDraft: Equatable {
     fileprivate var parameterContext = ModelParameterContext()
     var centerX = "0"
     var centerY = "0"
+    var seedPlacement = SeedPlacement.cartesian
+    var pitchDiameter = "0"
+    var seedAngle = "0"
     var diameter: String
     var depthKind = Depth.blind
     var depth: String
@@ -1172,6 +1231,11 @@ struct HoleCommandDraft: Equatable {
         preservesLegacyPlacement = frame == nil
         centerX = Dimensions.format(parameters.center.x, unit: unit)
         centerY = Dimensions.format(parameters.center.y, unit: unit)
+        if let pitch = parameters.pitchCircle {
+            seedPlacement = .pitchCircle
+            pitchDiameter = Dimensions.format(pitch.diameter, unit: unit)
+            seedAngle = ModelCommand.angleText(pitch.seedAngle)
+        }
         diameter = Dimensions.format(parameters.diameter, unit: unit)
         switch parameters.depth {
         case .blind(let depth): self.depth = Dimensions.format(depth, unit: unit)
@@ -1204,10 +1268,22 @@ struct HoleCommandDraft: Equatable {
         preservesLegacyPlacement = false
     }
 
-    mutating func place(at location: SIMD3<Double>, unit: LengthUnit) {
-        let center = placementCoordinates(at: location)
+    mutating func setCartesianCenter(_ center: Point2, unit: LengthUnit) {
         centerX = exactDimensionText(center.x, for: .centerX, unit: unit)
         centerY = exactDimensionText(center.y, for: .centerY, unit: unit)
+    }
+
+    mutating func setPitchLocation(_ offset: Point2, unit: LengthUnit) {
+        pitchDiameter = exactDimensionText(2 * simd_length(offset), for: .pitchDiameter, unit: unit)
+        seedAngle = exactDimensionText(atan2(offset.y, offset.x), for: .seedAngle, unit: unit)
+    }
+
+    func cartesianCenter(unit: LengthUnit) throws -> Point2 {
+        Point2(try dimensionValue(.centerX, unit: unit), try dimensionValue(.centerY, unit: unit))
+    }
+
+    func pitchCircle(unit: LengthUnit) throws -> HoleParameters.PitchCircle {
+        try .init(diameter: dimensionValue(.pitchDiameter, unit: unit), seedAngle: dimensionValue(.seedAngle, unit: unit))
     }
 
     func dimensionValue(_ field: ModelInputError.Field, unit: LengthUnit) throws -> Double {
@@ -1216,6 +1292,8 @@ struct HoleCommandDraft: Equatable {
         switch field {
         case .centerX: (text, original) = (centerX, stored?.center.x)
         case .centerY: (text, original) = (centerY, stored?.center.y)
+        case .pitchDiameter: (text, original) = (pitchDiameter, stored?.pitchCircle?.diameter)
+        case .seedAngle: (text, original) = (seedAngle, stored?.pitchCircle?.seedAngle)
         case .diameter: (text, original) = (diameter, stored?.diameter)
         case .blindDepth:
             text = depth
@@ -1234,14 +1312,14 @@ struct HoleCommandDraft: Equatable {
             original = if case .countersink(_, let value)? = stored?.entrance { value } else { nil }
         default: throw ModelInputError("This dimension is unavailable.", fields: field)
         }
-        return try dimensionEdits.value(text, original: original, field: field, ofAngle: field == .entranceAngle, unit: unit,
+        return try dimensionEdits.value(text, original: original, field: field, ofAngle: field == .entranceAngle || field == .seedAngle, unit: unit,
                                         parameters: parameterContext)
     }
 
     mutating func dimensionWasTyped(_ field: ModelInputError.Field) { dimensionEdits.type(field) }
 
     mutating func exactDimensionText(_ value: Double, for field: ModelInputError.Field, unit: LengthUnit) -> String {
-        dimensionEdits.setExact(value, for: field, ofAngle: field == .entranceAngle, unit: unit)
+        dimensionEdits.setExact(value, for: field, ofAngle: field == .entranceAngle || field == .seedAngle, unit: unit)
     }
 
     func parameters(unit: LengthUnit, pattern: CutPattern?) throws -> HoleParameters {
@@ -1257,8 +1335,12 @@ struct HoleCommandDraft: Equatable {
             entrance = .countersink(diameter: try dimensionValue(.entranceDiameter, unit: unit),
                                     angle: try dimensionValue(.entranceAngle, unit: unit))
         }
-        let center = Point2(try dimensionValue(.centerX, unit: unit), try dimensionValue(.centerY, unit: unit))
-        return try HoleParameters(frame: frame, center: center, diameter: dimensionValue(.diameter, unit: unit),
+        let diameter = try dimensionValue(.diameter, unit: unit)
+        if seedPlacement == .pitchCircle, case .circular(let circular)? = pattern {
+            return try HoleParameters(frame: frame, pitchCircle: pitchCircle(unit: unit), diameter: diameter,
+                                      depth: depth, entrance: entrance, circularPattern: circular)
+        }
+        return try HoleParameters(frame: frame, center: cartesianCenter(unit: unit), diameter: diameter,
                                   depth: depth, entrance: entrance, pattern: pattern)
             .preservingLegacyPlacement(from: preservesLegacyPlacement ? stored : nil)
     }

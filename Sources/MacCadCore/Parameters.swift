@@ -405,7 +405,9 @@ extension Feature.Parameters {
         case .transform:
             return (0..<3).map { (.rotation($0), .angle) } + (0..<3).map { (.translation($0), .length) }
         case .hole(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = [(.centerX, .length), (.centerY, .length), (.diameter, .length)]
+            var fields: [(ModelInputError.Field, ParameterKind)] = p.pitchCircle == nil
+                ? [(.centerX, .length), (.centerY, .length)] : [(.pitchDiameter, .length), (.seedAngle, .angle)]
+            fields.append((.diameter, .length))
             if case .blind = p.depth { fields.append((.blindDepth, .length)) }
             switch p.entrance {
             case .standard: break
@@ -546,9 +548,14 @@ extension Feature.Parameters {
             case .countersink(let diameter, let angle):
                 .countersink(diameter: value(.entranceDiameter, diameter), angle: value(.entranceAngle, angle))
             }
+            let pitchCircle = try p.pitchCircle.map { circle in
+                try HoleParameters.PitchCircle(diameter: value(.pitchDiameter, circle.diameter),
+                                               seedAngle: value(.seedAngle, circle.seedAngle))
+            }
             return .hole(try HoleParameters(frame: p.frame,
                 center: Point2(value(.centerX, p.center.x), value(.centerY, p.center.y)),
-                diameter: value(.diameter, p.diameter), depth: depth, entrance: entrance, pattern: p.pattern.map(resolvedPattern))
+                diameter: value(.diameter, p.diameter), depth: depth, entrance: entrance,
+                pattern: p.pattern.map(resolvedPattern), pitchCircle: pitchCircle)
                 .preservingLegacyPlacement(from: p))
         case .loft, .boolean, .importSTEP: return self
         }

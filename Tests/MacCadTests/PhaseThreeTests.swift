@@ -1022,6 +1022,75 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testHolePitchCircleConvertsTheSeedAndKeepsItsLastValidPreview() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(60, 40)))),
+                              inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        try await append(Feature(.extrude(.init(distance: 10)), inputs: [.profile(profile.id)]), to: history)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let stock = try XCTUnwrap(document.part.bodies.first)
+        let face = try await planarFace(on: stock, normal: SIMD3(0, 0, 1), offset: 10, with: geometry)
+        let seed = SIMD3<Double>(32, 15, 10)
+        document.select(.init(kind: .face, version: stock.version, key: face, location: seed),
+                        additive: false, generation: document.viewportGeneration)
+        document.beginCommand(.hole)
+        await waitForWorker(document)
+        document.changeCommand {
+            $0.setPatternKind(.circular, unit: .mm)
+            $0.circularCount = "4"
+            $0.circularCenterX = "20"
+            $0.circularCenterY = "15"
+            $0.hole?.diameter = "4"
+            $0.hole?.depthKind = .throughAll
+            $0.setHoleSeedPlacement(.pitchCircle, unit: .mm)
+        }
+        var command = try XCTUnwrap(document.command)
+        XCTAssertTrue(command.usesPitchCircle)
+        XCTAssertEqual(try command.hole?.pitchCircle(unit: .mm).diameter, 24)
+        XCTAssertEqual(try command.hole?.pitchCircle(unit: .mm).seedAngle, 0)
+        let initialGuide = try XCTUnwrap(command.holePlacementGuide(unit: .mm))
+        XCTAssertEqual(initialGuide.centers.first, Point2(32, 15))
+        XCTAssertEqual(initialGuide.centers.count, 4)
+
+        try command.placeHole(at: SIMD3(28, 21, 10), unit: .mm)
+        let pickedPitch = try XCTUnwrap(command.hole?.pitchCircle(unit: .mm))
+        XCTAssertEqual(pickedPitch.diameter, 20, accuracy: 1e-8)
+        XCTAssertEqual(pickedPitch.seedAngle, atan2(6.0, 8.0), accuracy: 1e-8)
+        command.setPatternKind(.rectangular, unit: .mm)
+        XCTAssertFalse(command.usesPitchCircle)
+        let convertedSeed = try XCTUnwrap(command.hole?.cartesianCenter(unit: .mm))
+        XCTAssertEqual(simd_distance(convertedSeed, Point2(28, 21)), 0, accuracy: 1e-8)
+
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let valid = try XCTUnwrap(document.previewBodies.first)
+        document.changeCommand { $0.hole?.pitchDiameter = "0 mm" }
+        await waitForWorker(document)
+        XCTAssertEqual(document.inputIssue?.fields, [.pitchDiameter])
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === valid.scene.solid)
+
+        document.changeCommand {
+            $0.hole?.pitchDiameter = "20 mm"
+            $0.hole?.seedAngle = "90 deg"
+        }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let feature = try XCTUnwrap(document.selectedRecord)
+        let edited = try XCTUnwrap(document.modelDraft(for: feature))
+        XCTAssertTrue(edited.usesPitchCircle)
+        let ring = try XCTUnwrap(edited.holePlacementGuide(unit: .mm))
+        XCTAssertEqual(simd_distance(try XCTUnwrap(ring.centers.first), Point2(20, 25)), 0, accuracy: 1e-8)
+        let result = try XCTUnwrap(document.part.bodies.first)
+        XCTAssertEqual(result.id, stock.id)
+        XCTAssertEqual(result.scene.properties.volume, 24_000 - 160 * .pi, accuracy: 1e-6)
+    }
+
+    @MainActor
     func testLoftCommandKeepsTheLastValidPreviewWhileEditingSectionOrder() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         let stations: [(offset: Double, radius: Double)] = [(0, 10), (15, 6), (30, 8)]

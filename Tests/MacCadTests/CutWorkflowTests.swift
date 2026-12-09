@@ -2028,6 +2028,11 @@ final class CutWorkflowTests: XCTestCase {
         await document.openPart(url).value
         XCTAssertNil(document.error)
         XCTAssertEqual(document.part.states[hole.id], .valid)
+        guard case .hole(let restored)? = document.part.package.manifest.features.first(where: { $0.id == hole.id })?.parameters else {
+            return XCTFail("Expected the original circular Hole to reopen.")
+        }
+        XCTAssertNil(restored.pitchCircle)
+        XCTAssertEqual(restored.center, center)
         document.selectFeature(hole.id)
         document.editSelected()
         var draft = try XCTUnwrap(document.command)
@@ -2058,6 +2063,119 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(counterbored.scene.properties.volume, 2400 * 17 - 4 * .pi * (68 + 36), accuracy: 0.001)
         for point in [Point2(15, 10), Point2(35, 10), Point2(15, 30), Point2(35, 30)] {
             _ = try holeRim(in: counterbored, center: point, height: 0)
+        }
+    }
+
+    @MainActor
+    func testNamedPitchCircleRebuildsCounterborePositionsAndReopens() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (stock, _) = try await makeStock(in: history, thickness: 8)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let circular = try CircularCutPattern(count: 3, center: Point2(30, 20), sweep: -.pi)
+        let pitch = try HoleParameters.PitchCircle(diameter: 20, seedAngle: 0)
+        let parameters = try HoleParameters(frame: top.frame, center: Point2(40, 20), diameter: 4,
+                                            depth: .throughAll, entrance: .counterbore(diameter: 6, depth: 2),
+                                            pattern: .circular(circular), pitchCircle: pitch)
+        let fields: [(field: ModelInputError.Field, name: String, kind: ParameterKind)] = [
+            (.pitchDiameter, "bolt_pcd", .length), (.seedAngle, "seed_clocking", .angle),
+            (.patternCenterX, "bolt_center_x", .length), (.patternCenterY, "bolt_center_y", .length),
+            (.sweep, "bolt_sweep", .angle)
+        ]
+        let expressions = try fields.map { field, name, _ in
+            FeatureExpression(field: field, formula: try ParameterFormula(name, unit: .mm))
+        }
+        let hole = Feature(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)],
+                           expressions: expressions)
+        let version = BodyVersion(stock.id, hole.id)
+
+        func namedValues(_ values: [String]) throws -> [DocumentParameter] {
+            try zip(fields, values).map { field, value in
+                .init(name: field.name, kind: field.kind, formula: try ParameterFormula(value, unit: .mm))
+            }
+        }
+
+        func check(_ part: PartEvaluation, orbit: Point2, diameter: Double, angle: Double, sweep: Double,
+                   centers: [Point2]) throws {
+            XCTAssertEqual(part.active, [stock.id: version])
+            XCTAssertEqual(part.states[hole.id], .valid)
+            XCTAssertEqual(part.patternCutDiagnostics[hole.id]?.positionsWithoutMaterial, [])
+            let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == hole.id })
+            XCTAssertEqual(saved.expressions, expressions)
+            XCTAssertEqual(saved.inputs, hole.inputs)
+            guard case .hole(let result) = saved.parameters,
+                  case .circular(let pattern)? = result.pattern else { return XCTFail("Expected a circular Hole.") }
+            XCTAssertEqual(result.pitchCircle, try .init(diameter: diameter, seedAngle: angle))
+            XCTAssertEqual(pattern.center, orbit)
+            XCTAssertEqual(pattern.sweep, sweep, accuracy: 1e-12)
+            XCTAssertEqual(simd_distance(result.center, try XCTUnwrap(centers.first)), 0, accuracy: 1e-9)
+
+            let body = try XCTUnwrap(part.versions[version])
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            let shaftVolume = Double.pi * 4 * 8
+            let counterboreVolume = Double.pi * (9 - 4) * 2
+            let expectedVolume = 19_200 - Double(centers.count) * (shaftVolume + counterboreVolume)
+            XCTAssertEqual(body.scene.properties.volume, expectedVolume, accuracy: 1e-7)
+            let mesh = body.scene.mesh
+            for (height, radius) in [(0.0, 2.0), (8.0, 3.0)] {
+                let rims = mesh.circularEdges.filter {
+                    abs($0.radius - radius) < 1e-9 && abs(mesh.worldPoint($0.center).z - height) < 1e-9
+                }
+                XCTAssertEqual(rims.count, centers.count)
+                for center in centers {
+                    let world = SIMD3(center.x, center.y, height)
+                    XCTAssertTrue(rims.contains { simd_distance(mesh.worldPoint($0.center), world) < 1e-9 },
+                                  "Missing the analytic circular rim at \(world).")
+                }
+            }
+        }
+
+        let initialCenters = [Point2(40, 20), Point2(30, 10), Point2(20, 20)]
+        var setup = history.current.package
+        setup.manifest.setParameters(try namedValues(["20 mm", "0 deg", "30 mm", "20 mm", "-180 deg"]))
+        setup.manifest.features.append(hole)
+        try history.commit(try await history.prepare(setup, editing: hole.id))
+        try check(history.current, orbit: Point2(30, 20), diameter: 20, angle: 0, sweep: -.pi, centers: initialCenters)
+
+        let step = 7 * sqrt(3.0)
+        let editedCenters = [Point2(26, 36), Point2(26 + step, 15), Point2(26 - step, 15)]
+        var edit = history.current.package
+        edit.manifest.setParameters(try namedValues(["28 mm", "90 deg", "26 mm", "22 mm", "-360 deg"]))
+        let candidate = try await history.prepare(edit)
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+        try history.commit(candidate)
+        try check(history.current, orbit: Point2(26, 22), diameter: 28, angle: .pi / 2, sweep: -2 * .pi, centers: editedCenters)
+
+        var offStock = history.current.package
+        offStock.manifest.setParameters(try namedValues(["100 mm", "90 deg", "26 mm", "22 mm", "-360 deg"]))
+        do {
+            _ = try await history.prepare(offStock, editing: hole.id)
+            XCTFail("The seed must remain on the trimmed support face.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(Set(failure.fields), [.pitchDiameter, .seedAngle])
+        }
+
+        history.undo()
+        try check(history.current, orbit: Point2(30, 20), diameter: 20, angle: 0, sweep: -.pi, centers: initialCenters)
+        history.redo()
+        let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("Counterbore Bolt Circle.maccad")
+        try await NativePackage.save(history.current.package, to: url)
+        let reopened = try await history.prepareOpen(NativePackage.open(url))
+        try check(reopened, orbit: Point2(26, 22), diameter: 28, angle: .pi / 2, sweep: -2 * .pi, centers: editedCenters)
+    }
+
+    func testPitchCircleRejectsInvalidDimensions() {
+        let invalid: [(diameter: Double, angle: Double, field: ModelInputError.Field)] = [
+            (0, 0, .pitchDiameter), (100_001, 0, .pitchDiameter), (.infinity, 0, .pitchDiameter),
+            (20, -2 * .pi - 0.001, .seedAngle), (20, 2 * .pi + 0.001, .seedAngle), (20, .nan, .seedAngle)
+        ]
+        for value in invalid {
+            XCTAssertThrowsError(try HoleParameters.PitchCircle(diameter: value.diameter, seedAngle: value.angle)) {
+                XCTAssertEqual(($0 as? ModelInputError)?.fields, [value.field])
+            }
         }
     }
 

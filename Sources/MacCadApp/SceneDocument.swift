@@ -2960,7 +2960,7 @@ final class SceneDocument: ObservableObject {
             try Task.checkCancellation()
             var command = ModelCommand(kind: .hole, target: pick.version, amount: "")
             command.hole = HoleCommandDraft(frame: frame, support: .face(pick.version, pick.key), unit: document.unit)
-            command.hole?.place(at: location, unit: document.unit)
+            try command.placeHole(at: location, unit: document.unit)
             command.loadPattern(nil, unit: document.unit)
             document.command = command.usingParameters(document.parameterValues)
         }
@@ -4795,7 +4795,7 @@ final class SceneDocument: ObservableObject {
                     try positioned.placePattern(patternPick, at: point, unit: self.unit)
                     resumePreview = self.stopModelPlacement()
                 } else {
-                    positioned.hole?.place(at: point, unit: self.unit)
+                    try positioned.placeHole(at: point, unit: self.unit)
                     resumePreview = false
                 }
                 self.inputIssue = nil

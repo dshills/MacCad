@@ -480,6 +480,10 @@ public struct PartEvaluator: Sendable {
             result.holeOutwardNormals[feature.id] = frames.cutter.normal
             if parameters.requiresCenterOnFace,
                try await geometry.contains(frames.cutter.origin, onPlanarFace: key, of: target) == false {
+                if parameters.pitchCircle != nil {
+                    throw GeometryFailure(.invalidInput, "Adjust the pitch circle to place the seed hole on the selected face.",
+                                          fields: .pitchDiameter, .seedAngle)
+                }
                 throw GeometryFailure(.invalidInput, "Place the hole center on the selected face.", fields: .centerX, .centerY)
             }
             let length: Double

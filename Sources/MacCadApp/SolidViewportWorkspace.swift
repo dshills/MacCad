@@ -261,20 +261,20 @@ struct SolidViewportWorkspace: View {
     }
 
     private enum BlueprintFeature: Sendable {
-        case hole(HoleParameters, SketchFrame, EvaluatedBody)
+        case hole(HoleParameters, SketchFrame, EvaluatedBody, CutPatternDiagnostics?)
         case fillet(Double, BlueprintFacePath)
         case draft(Double, BlueprintFacePath, walls: Set<String>)
 
         var mesh: DisplayMesh {
             switch self {
-            case .hole(_, _, let body): body.scene.mesh
+            case .hole(_, _, let body, _): body.scene.mesh
             case .fillet(_, let path), .draft(_, let path, _): path.body.scene.mesh
             }
         }
 
         func makeAnchors(using geometry: GeometryService) async throws -> BlueprintAnchors {
             switch self {
-            case .hole(let parameters, let frame, let body):
+            case .hole(let parameters, let frame, let body, _):
                 .hole(BlueprintHoleAnchors(parameters: parameters, frame: frame, mesh: body.scene.mesh))
             case .fillet(_, let path):
                 try await .face(path.filletAnchors(using: geometry))
@@ -288,9 +288,10 @@ struct SolidViewportWorkspace: View {
         guard document.measurementMode == nil else { return nil }
         let part: PartEvaluation
         let id: CADID
-        if let command = document.command, command.kind == .draft, let preview = document.preview,
+        if let command = document.command, command.kind == .draft || command.kind == .hole,
+           let preview = document.preview,
            document.confirmation == nil, document.showsUncommittedGeometry {
-            // A rejected edit can leave a prior preview visible. Read its angle from the same result as the mesh.
+            // Keep the callout synchronized with the displayed mesh when a draft leaves an earlier preview visible.
             part = preview.result
             id = command.id
         } else {
@@ -309,7 +310,7 @@ struct SolidViewportWorkspace: View {
                   let frame = part.holeLayoutFrames[id],
                   let outward = part.holeOutwardNormals[id],
                   simd_dot(placement.direction(outward), SIMD3<Double>(document.camera.eyeDirection)) > 0.05 else { return nil }
-            return (id, .hole(parameters, placement.frame(frame), body))
+            return (id, .hole(parameters, placement.frame(frame), body, part.patternCutDiagnostics[id]))
         case .fillet(let radius):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
             return (id, .fillet(radius, path))
@@ -330,9 +331,8 @@ struct SolidViewportWorkspace: View {
         let camera = document.camera
         let unit = document.unit
         switch feature {
-        case .hole(let hole, _, let body):
+        case .hole(let hole, _, let body, let diagnostics):
             if case .hole(let anchors) = anchors {
-                let diagnostics = document.selectedFeature.flatMap { document.part.patternCutDiagnostics[$0] }
                 let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics)
                 BlueprintCallout(camera: camera, split: split, style: style, tint: style.linear, lines: annotation.lines) { projection in
                     anchors.visiblePoint(in: projection, on: body.version, bodies: bodies)
@@ -853,7 +853,8 @@ private struct BlueprintHoleAnnotation {
         case .countersink(let diameter, let angle): result.append("Countersink Ø\(length(diameter)) · \(ModelCommand.angleText(angle))°")
         }
         if case .circular(let pattern) = hole.pattern {
-            result.append("PCD \(length(2 * simd_distance(pattern.center, hole.center)))")
+            let diameter = hole.pitchCircle?.diameter ?? 2 * simd_distance(pattern.center, hole.center)
+            result.append("PCD \(length(diameter))")
         }
         if let count {
             var patternNotes = ["\(count) pattern positions"]

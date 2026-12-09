@@ -389,6 +389,18 @@ Changing `base_floor` from 4 to 5 mm rebuilt the shell at 6,708 mm³. Undo resto
 
 Hosted tests covered independent named wall and floor edits from both caps, stable floor references, exact rounded geometry, recovery from an invalid floor draft, and the legacy shared thickness. The full suite passed 413 tests in 76.8 seconds with three opt-in skips and zero failures. All MacCad instances exited. The disposable native part and test results were removed, hosted scratch was empty, and the recovery and MacCad system temporary file inventories matched their baselines.
 
+## Editable bolt-circle pitch dimensions
+
+### Native workflow
+
+On a 60 × 40 × 10 mm mounting plate, a seed at (42, 20) mm became a 24 mm pitch circle with a 0° seed angle about (30, 20) mm without moving the hole. Four Ø4 mm through holes with Ø8 mm counterbores 2 mm deep previewed one solid at 23,195.752 mm³. Blueprint labeled a visible rim **PCD 24 mm**. A zero pitch marked Pitch Diameter and disabled Apply while preserving both the cut preview and its 24 mm callout.
+
+One document parameter edit changed `bolt_pcd` from 24 to 28 mm and `bolt_seed` from 0° to 30°. Current and Proposed showed the old and new hole positions at the same volume. Undo and Redo restored the old and new layouts. Changing Orbit Center X from 30 to 32 mm translated all four holes while their dimensions and **PCD 28 mm** stayed fixed. Reopening kept the original body ID and restored the named pitch and angle bindings, the (32, 20) mm orbit center, and the derived seed at (44.124356, 27) mm.
+
+### Xcode and cleanup
+
+The hosted tests checked exact shaft and counterbore positions through a signed partial sweep, a full ring, named orbit and pitch changes, Undo, Redo, and reopening. They also covered Cartesian conversion and legacy replay, viewport seed placement, and field-specific errors. The full suite passed 416 tests in 76.0 seconds with three opt-in skips and zero failures. All app instances exited, hosted scratch was empty, and the temporary file and recovery inventories matched their baselines after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

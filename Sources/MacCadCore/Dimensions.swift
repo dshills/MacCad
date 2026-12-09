@@ -6,6 +6,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case profile, path, axis, target, tool, edges, faces, support, amount, planeOffset, planeAngle
         case centerX, centerY, diameter, blindDepth, entranceDiameter, entranceDepth, entranceAngle, floorThickness
         case columns, rows, columnSpacing, rowSpacing, instances, patternCenterX, patternCenterY, sweep
+        case pitchDiameter, seedAngle
         case rotation(Int), translation(Int)
         case sketchDimension(SketchDimensionField)
     }

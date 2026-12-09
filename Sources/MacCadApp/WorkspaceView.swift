@@ -1476,9 +1476,14 @@ struct WorkspaceView: View {
         case .revolve(let revolve):
             return [FeatureValue("Angle", .angle(revolve.angle), input: .amount), FeatureValue("Result", .text(revolve.mode.title))]
         case .hole(let hole):
-            var values = [FeatureValue("Diameter", .length(hole.diameter), input: .diameter),
-                          FeatureValue("Center X", .length(hole.center.x), input: .centerX),
-                          FeatureValue("Center Y", .length(hole.center.y), input: .centerY)]
+            var values = [FeatureValue("Diameter", .length(hole.diameter), input: .diameter)]
+            if let pitch = hole.pitchCircle {
+                values += [FeatureValue("Pitch Diameter", .length(pitch.diameter), input: .pitchDiameter),
+                           FeatureValue("Seed Angle", .angle(pitch.seedAngle), input: .seedAngle)]
+            } else {
+                values += [FeatureValue("Center X", .length(hole.center.x), input: .centerX),
+                           FeatureValue("Center Y", .length(hole.center.y), input: .centerY)]
+            }
             switch hole.depth {
             case .blind(let depth): values.append(FeatureValue("Blind depth", .length(depth), input: .blindDepth))
             case .throughAll: values.append(FeatureValue("Depth", .text("Through All")))
@@ -1967,7 +1972,10 @@ struct WorkspaceView: View {
     }
 
     private func holeFields(_ hole: HoleCommandDraft, command: ModelCommand) -> some View {
-        let unit = document.unit.rawValue
+        let unit = document.unit
+        let placement = Binding(get: { hole.seedPlacement }, set: { selection in
+            document.changeCommand { $0.setHoleSeedPlacement(selection, unit: unit) }
+        })
         return VStack(alignment: .leading, spacing: 8) {
             if let target = command.target, let body = document.part.package.manifest.bodies.first(where: { $0.id == target.bodyId }) {
                 LabeledContent("Target", value: document.bodyDisplayNames.label(for: body.id, includingVisibility: true))
@@ -1976,17 +1984,33 @@ struct WorkspaceView: View {
             }
             Button("Change Support…", systemImage: "link", action: document.changeHoleSupport)
                 .disabled(!document.canChangeHoleSupport)
+            if command.patternKind == .circular {
+                Picker("Seed Placement", selection: placement) {
+                    ForEach(HoleCommandDraft.SeedPlacement.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+            }
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                GridRow {
-                    Text("Center X (\(unit))")
-                    commandDimension("Hole center X", command, input: .centerX)
+                if command.usesPitchCircle {
+                    GridRow {
+                        Text("Pitch Diameter (\(unit.rawValue))")
+                        commandDimension("Pitch Diameter", command, input: .pitchDiameter)
+                    }
+                    GridRow {
+                        Text("Seed Angle (°)")
+                        commandDimension("Seed Angle", command, input: .seedAngle)
+                    }
+                } else {
+                    GridRow {
+                        Text("Center X (\(unit.rawValue))")
+                        commandDimension("Hole center X", command, input: .centerX)
+                    }
+                    GridRow {
+                        Text("Center Y (\(unit.rawValue))")
+                        commandDimension("Hole center Y", command, input: .centerY)
+                    }
                 }
                 GridRow {
-                    Text("Center Y (\(unit))")
-                    commandDimension("Hole center Y", command, input: .centerY)
-                }
-                GridRow {
-                    Text("Diameter (\(unit))")
+                    Text("Diameter (\(unit.rawValue))")
                     commandDimension("Hole diameter", command, input: .diameter)
                 }
             }
@@ -1999,7 +2023,7 @@ struct WorkspaceView: View {
                 ForEach(HoleCommandDraft.Depth.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             if hole.depthKind == .blind {
-                LabeledContent("Blind depth (\(unit))") {
+                LabeledContent("Blind depth (\(unit.rawValue))") {
                     commandDimension("Blind depth", command, input: .blindDepth).frame(maxWidth: 112)
                 }
             }
@@ -2007,12 +2031,12 @@ struct WorkspaceView: View {
                 ForEach(HoleCommandDraft.Entrance.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             if hole.entrance != .standard {
-                LabeledContent("Entrance diameter (\(unit))") {
+                LabeledContent("Entrance diameter (\(unit.rawValue))") {
                     commandDimension("Entrance diameter", command, input: .entranceDiameter)
                         .frame(maxWidth: 112)
                 }
                 if hole.entrance == .counterbore {
-                    LabeledContent("Counterbore depth (\(unit))") {
+                    LabeledContent("Counterbore depth (\(unit.rawValue))") {
                         commandDimension("Counterbore depth", command, input: .entranceDepth).frame(maxWidth: 112)
                     }
                 } else {
@@ -2030,8 +2054,12 @@ struct WorkspaceView: View {
 
     private func patternFields(_ command: ModelCommand) -> some View {
         let kinds: [ModelCommand.PatternKind] = command.kind == .bodyPattern ? [.rectangular, .circular] : ModelCommand.PatternKind.allCases
+        let unit = document.unit
+        let patternKind = Binding(get: { command.patternKind }, set: { kind in
+            document.changeCommand { $0.setPatternKind(kind, unit: unit) }
+        })
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Pattern", selection: field(command, \.patternKind)) {
+            Picker("Pattern", selection: patternKind) {
                 ForEach(kinds, id: \.self) { Text($0.rawValue).tag($0) }
             }
             switch command.patternKind {
@@ -2096,6 +2124,7 @@ struct WorkspaceView: View {
 
     private func circularPatternFields(_ command: ModelCommand) -> some View {
         let axes = command.kind == .bodyPattern && command.patternFace == nil ? patternAxes(command.patternPlane) : ("X", "Y")
+        let centerTitle = command.kind == .hole ? "Orbit Center" : "Center"
         let hint: String = switch command.kind {
         case .bodyPattern where command.patternFace != nil:
             "Center coordinates start at the face centroid. A positive sweep turns about its outward normal."
@@ -2105,6 +2134,7 @@ struct WorkspaceView: View {
             case .xz: "Instances include the source. A positive sweep turns around −Y."
             case .yz: "Instances include the source. A positive sweep turns around +X."
             }
+        case .hole where command.usesPitchCircle: "Seed angle starts at local +X and turns toward +Y. A negative sweep reverses the pattern."
         case .hole: "The sweep is around the face normal. A negative angle reverses the pattern."
         default: "The sweep is around the sketch normal. A negative angle reverses the pattern."
         }
@@ -2115,11 +2145,11 @@ struct WorkspaceView: View {
                     commandDimension("Instance count", command, input: .instances)
                 }
                 GridRow {
-                    Text("Center \(axes.0) (\(document.unit.rawValue))")
+                    Text("\(centerTitle) \(axes.0) (\(document.unit.rawValue))")
                     commandDimension("Pattern center \(axes.0)", command, input: .patternCenterX)
                 }
                 GridRow {
-                    Text("Center \(axes.1) (\(document.unit.rawValue))")
+                    Text("\(centerTitle) \(axes.1) (\(document.unit.rawValue))")
                     commandDimension("Pattern center \(axes.1)", command, input: .patternCenterY)
                 }
                 GridRow {
