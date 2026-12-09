@@ -145,6 +145,72 @@ struct SketchMirrorInspector: View {
     }
 }
 
+struct SketchOutlineInspector: View {
+    @ObservedObject var document: SceneDocument
+    let outline: SketchOutlineDraft
+    let session: SketchSession
+    let style: WorkspaceStyle
+    @FocusState private var distanceFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Offset Outline").font(.headline)
+            Group {
+                Picker("Boundary", selection: Binding(get: { outline.boundary }, set: document.setSketchOutlineBoundary)) {
+                    Text("Choose a curve").tag(nil as CADID?)
+                    ForEach(Array(session.draft.entities.enumerated()), id: \.element.id) { index, entity in
+                        if !entity.construction && entity.curve.kind != .spline {
+                            Text("\(entity.curve.kind.rawValue.capitalized) \(index + 1)").tag(Optional(entity.id))
+                        }
+                    }
+                }
+                if outline.boundary == nil {
+                    Text("Pick a curve on the closed boundary.").font(.caption).foregroundStyle(style.secondary)
+                }
+                Picker("Direction", selection: Binding(get: { outline.direction }, set: document.setSketchOutlineDirection)) {
+                    ForEach(SketchOutlineDraft.Direction.allCases, id: \.self) { direction in
+                        Text(direction.rawValue).tag(direction)
+                    }
+                }.pickerStyle(.segmented)
+                HStack(spacing: 8) {
+                    let label = "Distance (\(document.unit.rawValue))"
+                    Text(label)
+                    TextField(label, text: Binding(get: { outline.distance }, set: document.setSketchOutlineDistance))
+                        .labelsHidden()
+                        .accessibilityLabel(label)
+                        .focused($distanceFocused)
+                        .onSubmit {
+                            Task { @MainActor in
+                                await Task.yield()
+                                if !document.canApplySketchOutline { document.previewSketchOutline() }
+                            }
+                        }
+                }
+            }.disabled(document.isWorking)
+            if document.isWorking {
+                ProgressView("Checking Offset…").controlSize(.small)
+            } else if let message = document.error {
+                Label(message, systemImage: "exclamationmark.circle.fill")
+                    .foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Cancel", action: document.cancelSketchOutline)
+                Spacer()
+                if outline.preview != nil {
+                    Button("Apply Offset", action: document.applySketchOutline)
+                        .buttonStyle(.borderedProminent).keyboardShortcut(distanceFocused ? nil : .defaultAction)
+                        .disabled(!document.canApplySketchOutline)
+                } else {
+                    Button("Preview", action: document.previewSketchOutline)
+                        .buttonStyle(.borderedProminent).keyboardShortcut(distanceFocused ? nil : .defaultAction)
+                        .disabled(outline.boundary == nil || document.isWorking)
+                }
+            }
+        }
+        .padding(14)
+    }
+}
+
 @MainActor
 final class SketchTools: ObservableObject {
     struct DimensionRequest: Identifiable {
@@ -344,7 +410,7 @@ struct SketchCanvas: View {
             let rejection = document.rejectedSketchEdit
             ZStack(alignment: .topLeading) {
                 drawing(plane, marks: marks, trim: trim, extensionPreview: extensionPreview, rejection: rejection)
-                if tools.tool == .select && document.sketchMirror == nil {
+                if tools.tool == .select && !document.hasSketchCopyCommand {
                     ForEach(marks) { mark in
                         let active = mark.id == activeConstraint
                         Button { tools.focus(mark.id) } label: {
@@ -509,6 +575,19 @@ struct SketchCanvas: View {
             .disabled(!document.canBeginSketchMirror)
             .help("Mirror selected sketch curves across a line")
             .accessibilityLabel("Mirror Sketch")
+            Button(action: document.beginSketchOutline) {
+                HStack(spacing: 5) {
+                    Image(systemName: "square.inset.filled")
+                    if showsLabels { Text("Offset") }
+                }
+                .font(.caption.weight(.medium))
+                .frame(minWidth: 30, minHeight: 26)
+                .padding(.horizontal, showsLabels ? 6 : 0)
+            }
+            .buttonStyle(.plain)
+            .disabled(!document.canBeginSketchOutline)
+            .help("Offset a closed sketch boundary")
+            .accessibilityLabel("Offset Outline")
             Divider().frame(height: 18).padding(.horizontal, 3)
             SketchConstraintMenu(document: document, tools: tools, session: session)
                 .controlSize(.small)
@@ -529,6 +608,8 @@ struct SketchCanvas: View {
         let relatedEntities = Set(related.compactMap(\.entityId))
         let projected = session.projectedEntities
         let mirror = document.sketchMirror
+        let outline = document.sketchOutline
+        let copyPreview = mirror?.preview ?? outline?.preview
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let outline = session.supportOutline {
@@ -546,13 +627,15 @@ struct SketchCanvas: View {
                 let invalid = document.profileIssues.contains(entity.id.description)
                     || rejection?.entities.contains(entity.id) == true
                 let isMirrorAxis = mirror?.axis == entity.id
+                let isOutline = outline?.boundary == entity.id || outline?.preview?.source.contains(entity.id) == true
                 let ink = if isMirrorAxis { style.count }
                     else if invalid { style.invalid }
+                    else if isOutline { style.linear.opacity(0.75) }
                     else if chosen { style.linear }
                     else if projected.contains(entity.id) { style.linear.opacity(0.75) }
                     else { style.ink }
                 context.stroke(plane.path(for: entity.curve), with: .color(ink),
-                               style: StrokeStyle(lineWidth: invalid || chosen || isMirrorAxis ? 2.4 : 1.6,
+                               style: StrokeStyle(lineWidth: invalid || chosen || isMirrorAxis || isOutline ? 2.4 : 1.6,
                                                   dash: entity.construction ? [5, 4] : []))
                 if chosen && tools.tool == .select,
                    case .spline(let start, let control1, let control2, let end) = entity.curve {
@@ -574,7 +657,7 @@ struct SketchCanvas: View {
                 context.stroke(plane.path(for: extensionPreview.added), with: .color(style.linear),
                                style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 4]))
             }
-            if let preview = mirror?.preview {
+            if let preview = copyPreview {
                 for entity in preview.session.draft.entities where preview.copied.contains(entity.id) {
                     context.stroke(plane.path(for: entity.curve), with: .color(style.linear),
                                    style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
@@ -605,7 +688,7 @@ struct SketchCanvas: View {
                 context.fill(marker, with: .color(style.paper))
                 context.stroke(marker, with: .color(style.linear), lineWidth: 1.5)
             }
-            if tools.tool == .select && mirror == nil {
+            if tools.tool == .select && !document.hasSketchCopyCommand {
                 for mark in marks {
                     let color = if rejection?.constraints.contains(mark.id) == true { style.invalid }
                     else { mark.angular ? style.count : style.linear }
@@ -633,7 +716,7 @@ struct SketchCanvas: View {
                     didDrag = true
                     if ViewportNavigation.spaceHeld || NSEvent.modifierFlags.contains(.shift) {
                         panStart = plane.center
-                    } else if tools.tool == .select && document.sketchMirror == nil {
+                    } else if tools.tool == .select && !document.hasSketchCopyCommand {
                         pointDrag = plane.pointDrag(at: value.startLocation, handles: handles, entities: session.draft.entities)
                     }
                 }
@@ -653,7 +736,11 @@ struct SketchCanvas: View {
                 switch phase {
                 case .active(let location):
                     if document.sketchMirror != nil {
-                        hover = mirrorAxis(at: location, plane: plane).map { SketchRef($0, .entity) }
+                        hover = copyReference(at: location, plane: plane, candidates: document.sketchMirrorAxes)
+                        return
+                    }
+                    if document.sketchOutline != nil {
+                        hover = copyReference(at: location, plane: plane, candidates: document.sketchOutlineOptions)
                         return
                     }
                     if tools.tool == .trim {
@@ -765,7 +852,15 @@ struct SketchCanvas: View {
 
     private func click(_ location: CGPoint, plane: Paper) {
         if document.sketchMirror != nil {
-            if let axis = mirrorAxis(at: location, plane: plane) { document.chooseSketchMirrorAxis(axis) }
+            if let axis = copyReference(at: location, plane: plane, candidates: document.sketchMirrorAxes)?.entityId {
+                document.chooseSketchMirrorAxis(axis)
+            }
+            return
+        }
+        if document.sketchOutline != nil {
+            if let boundary = copyReference(at: location, plane: plane, candidates: document.sketchOutlineOptions)?.entityId {
+                document.setSketchOutlineBoundary(boundary)
+            }
             return
         }
         if tools.tool == .extend {
@@ -944,8 +1039,9 @@ struct SketchCanvas: View {
         tools.select(hit.reference, additive: additive)
     }
 
-    private func mirrorAxis(at location: CGPoint, plane: Paper) -> CADID? {
-        closestEntity(plane.world(location), limit: Paper.pointHitRadius / plane.scale, among: document.sketchMirrorAxes)?.id
+    private func copyReference(at location: CGPoint, plane: Paper, candidates: [SketchEntity]) -> SketchRef? {
+        closestEntity(plane.world(location), limit: Paper.pointHitRadius / plane.scale, among: candidates)
+            .map { SketchRef($0.id, .entity) }
     }
 
     private func closestEntity(_ point: Point2, limit: Double,

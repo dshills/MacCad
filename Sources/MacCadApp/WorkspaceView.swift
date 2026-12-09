@@ -855,7 +855,8 @@ struct WorkspaceView: View {
                 ? modelFocus?.token : nil
             let projection = document.sketchEdgeProjection
             let mirror = document.sketchMirror
-            let showsSketchInspector = projection == nil && mirror == nil
+            let outline = document.sketchOutline
+            let showsSketchInspector = projection == nil && mirror == nil && outline == nil
             ZStack(alignment: .topLeading) {
                 SketchInspector(document: document, tools: document.sketchTools, session: session,
                                 planeOffsetFocus: offsetFocus).id(session.id)
@@ -867,6 +868,8 @@ struct WorkspaceView: View {
                     SketchEdgeProjectionInspector(document: document, projection: projection, style: style)
                 } else if let mirror {
                     SketchMirrorInspector(document: document, mirror: mirror, session: session, style: style)
+                } else if let outline {
+                    SketchOutlineInspector(document: document, outline: outline, session: session, style: style)
                 }
             }
         } else if let command = document.command, !isInlineScrubbing {

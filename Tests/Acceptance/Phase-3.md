@@ -367,6 +367,16 @@ Xcode recorded 404 passes, three opt-in skips, and zero failures. All native and
 
 Typing `4` and pressing Return immediately previewed the two-bore plate at 18,395.752 mm³ and enabled Apply. Replacing the expression with `4 mm` and pressing Return again staged the new expression even though the preview volume was identical. Applying and saving produced one new document revision with the exact `4 mm` expression and both bore radii set to 4 mm. The two focused hosted tests passed. All instances exited and no test scratch remained.
 
+## Sketch Offset Outline
+
+In the native Rounded Outline sketch, command search opened **Offset Outline** and a viewport click on one line selected the closed boundary. An inward distance of 9 mm reported a collapsed radius and kept Apply unavailable. Entering 2 mm and pressing Return showed the inner offset. Applying it and extruding 8 mm created one 46 × 16 × 8 mm wall at 1,663.717 mm³, matching the area difference of the two analytic obrounds.
+
+In the native Named Rim part, an inward offset driven by `rim_width` created a second circle with radius `(base_radius) - (rim_width)`. Finishing the sketch rebuilt the existing Circular Stock extrusion. Changing `rim_width` from 2 to 3 mm showed 1,407.434 mm³ in Current and 2,035.752 mm³ in Proposed. Applying, saving, and reopening kept the Circular Stock feature valid at 2,035.752 mm³ and the outer bounds at 30 × 30 × 8 mm.
+
+Hosted checks cover a clockwise concave boundary, exact planar and tangent arc joins, both named circle directions, and a vertical slot whose analytic containment check passes a line–arc seam. The app workflow checks that changing the distance invalidates Apply, rejects a collapsed offset, keeps the original body and a one-step Sketch Undo, and restores the same copied identifiers on Redo.
+
+In the final native build, a 2 mm inset on the vertical slot previewed and applied in Sketch. An 8 mm extrusion of that wall previewed 1,042.124 mm³, matching its analytic area. Xcode recorded 410 passes, three opt-in skips, and zero failures. All test instances exited. The run left no hosted scratch, new recovery entries, or new MacCad system temporary files.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

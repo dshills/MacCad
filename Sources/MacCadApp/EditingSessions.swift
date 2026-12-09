@@ -100,17 +100,30 @@ extension SketchConstraint {
     }
 }
 
-struct SketchMirrorDraft {
-    struct Preview {
-        let session: SketchSession
-        let copied: Set<CADID>
-        let documentRevision: UInt64
-    }
+struct SketchCopyPreview {
+    let session: SketchSession
+    let source: Set<CADID>
+    let copied: Set<CADID>
+    let documentRevision: UInt64
+}
 
+struct SketchMirrorDraft {
     let id = UUID()
     let selection: Set<CADID>
     var axis: CADID?
-    var preview: Preview?
+    var preview: SketchCopyPreview?
+}
+
+struct SketchOutlineDraft {
+    enum Direction: String, CaseIterable {
+        case inward = "Inward", outward = "Outward"
+    }
+
+    let id = UUID()
+    var boundary: CADID?
+    var distance: String
+    var direction = Direction.inward
+    var preview: SketchCopyPreview?
 }
 
 struct SketchEdgeProjectionDraft {

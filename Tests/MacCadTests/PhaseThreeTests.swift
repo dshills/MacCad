@@ -4712,6 +4712,64 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testSketchOutlinePreviewsAClosedWallAndRejectsStaleOrCollapsedInput() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var draft = SketchDraft()
+        try draft.rectangle(.zero, Point2(30, 20))
+        let boundary = try XCTUnwrap(draft.entities.first?.id)
+        let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        let extrude = Feature(.extrude(.init(distance: 8)), inputs: [.profile(sketch.id)])
+        try await append(sketch, to: history)
+        try await append(extrude, to: history)
+        let original = try XCTUnwrap(history.current.bodies.first)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        document.selectFeature(sketch.id)
+        document.editSelected()
+        let before = try XCTUnwrap(document.sketch?.draft)
+        document.sketchTools.select(.init(boundary, .entity), additive: false)
+        XCTAssertEqual(CommandSearch.Command.matching("offset outline", in: document).first, .sketchOutline)
+
+        document.beginSketchOutline()
+        XCTAssertEqual(document.sketchOutline?.boundary, boundary)
+        document.previewSketchOutline()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplySketchOutline, document.error ?? "")
+        XCTAssertEqual(document.sketchOutline?.preview?.source.count, 4)
+        XCTAssertEqual(document.sketch?.draft, before)
+        document.setSketchOutlineDistance("11 mm")
+        XCTAssertFalse(document.canApplySketchOutline)
+        document.applySketchOutline()
+        XCTAssertEqual(document.sketch?.draft, before)
+        document.previewSketchOutline()
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplySketchOutline)
+        XCTAssertNotNil(document.error)
+        document.cancelCommand()
+        XCTAssertNil(document.sketchOutline)
+        XCTAssertFalse(document.canUndo)
+
+        document.beginSketchOutline()
+        document.setSketchOutlineDistance("2 mm")
+        document.previewSketchOutline()
+        await waitForWorker(document)
+        let copies = try XCTUnwrap(document.sketchOutline?.preview?.copied)
+        XCTAssertEqual(copies.count, 4)
+        document.applySketchOutline()
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertFalse(document.canUndo)
+        document.redo()
+        XCTAssertEqual(Set(document.sketch?.draft.entities.map(\.id) ?? []).subtracting(before.entities.map(\.id)), copies)
+
+        document.finishSketch()
+        await waitForWorker(document)
+        let body = try XCTUnwrap(document.part.bodies.first)
+        XCTAssertEqual(body.version, original.version)
+        XCTAssertEqual(body.scene.properties.volume, (600 - 26 * 16) * 8, accuracy: 1e-7)
+    }
+
+    @MainActor
     func testLinkedSketchDimensionsSurviveDraftUndoAndUpdateAnExtrusion() async throws {
         let directory = try folder()
         let document = SceneDocument(geometry: geometry, recoveryRoot: directory)

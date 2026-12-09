@@ -2459,6 +2459,179 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(restored.constraints.first { $0.id == mirroredRadius }?.value, .scalar(4))
     }
 
+    @MainActor
+    func testSketchOffsetUsesExactMitersForClockwiseConcaveOutline() async throws {
+        let corners = [Point2(0, 0), Point2(0, 10), Point2(4, 10), Point2(4, 4), Point2(10, 4), Point2(10, 0)]
+        let outline = corners.indices.map { SketchEntity(.line(corners[$0], corners[($0 + 1) % corners.count])) }
+        let construction = SketchEntity(.line(Point2(-12, 2), Point2(12, 2)), construction: true)
+        let source = SketchDraft(entities: [construction] + outline)
+        let cases: [(outward: Bool, corners: [Point2], area: Double)] = [
+            (false, [Point2(1, 1), Point2(1, 9), Point2(3, 9), Point2(3, 3), Point2(9, 3), Point2(9, 1)], 36),
+            (true, [Point2(-1, -1), Point2(-1, 11), Point2(5, 11), Point2(5, 5), Point2(11, 5), Point2(11, -1)], 44)
+        ]
+        let frame = SketchFrame(.xy)
+        for sample in cases {
+            let offset = try source.offsetOutline(from: outline[2].id, distance: 1, outward: sample.outward)
+            XCTAssertEqual(offset.sourceIDs, Set(outline.map(\.id)))
+            XCTAssertEqual(Array(offset.draft.entities.prefix(source.entities.count)), source.entities)
+            XCTAssertTrue(offset.copiedIDs.isDisjoint(with: Set(source.entities.map(\.id))))
+            let copies = offset.draft.entities.filter { offset.copiedIDs.contains($0.id) }
+            XCTAssertEqual(copies.count, sample.corners.count)
+            XCTAssertTrue(copies.allSatisfy { $0.curve.kind == .line && !$0.construction })
+            let vertices = copies.compactMap { $0.curve.point(.start) }
+            for point in sample.corners {
+                XCTAssertTrue(vertices.contains { simd_distance($0, point) < 1e-9 }, "Missing miter at \(point)")
+            }
+            let solved = try SketchSolver().solve(offset.draft)
+            XCTAssertTrue(solved.status.accepted)
+            let solids = try await geometry.extrude(solved.sketch, frame: frame, distance: 8)
+            XCTAssertEqual(solids.count, 1)
+            let properties = try await geometry.properties(of: XCTUnwrap(solids.first?.solid))
+            XCTAssertEqual(properties.volume, sample.area * 8, accuracy: 1e-7)
+        }
+    }
+
+    @MainActor
+    func testSketchOffsetKeepsTangentSlotCapsAnalyticInXZ() async throws {
+        let centers = [Point2(-10, 0), Point2(10, 0)]
+        var slot = SketchDraft()
+        try slot.positionedSlot(firstCenter: centers[0], centerDistance: 20, radius: 4, axis: .horizontal)
+        let source = try SketchSolver().solve(slot).sketch
+        let seed = try XCTUnwrap(source.entities.first { $0.curve.kind == .arc })
+        for outward in [false, true] {
+            let offset = try source.offsetOutline(from: seed.id, distance: outward ? 2 : 1, outward: outward)
+            let curves = offset.draft.entities.filter { offset.copiedIDs.contains($0.id) }.map(\.curve)
+            let caps = curves.filter { $0.kind == .arc }
+            XCTAssertEqual(offset.sourceIDs, Set(source.entities.filter { !$0.construction }.map(\.id)))
+            XCTAssertEqual(Array(offset.draft.constraints.prefix(source.constraints.count)), source.constraints)
+            XCTAssertEqual(curves.count, 4)
+            XCTAssertEqual(caps.count, 2)
+            let radius = outward ? 6.0 : 3.0
+            for center in centers {
+                let cap = try XCTUnwrap(caps.first { $0.point(.center).map { simd_distance($0, center) < 1e-9 } ?? false })
+                guard case .arc(_, let r, _, let sweep) = cap else { return XCTFail("The copied cap must stay analytic.") }
+                XCTAssertEqual(r, radius, accuracy: 1e-9)
+                XCTAssertEqual(abs(sweep), .pi, accuracy: 1e-9)
+            }
+            let solved = try SketchSolver().solve(offset.draft)
+            XCTAssertTrue(solved.status.accepted)
+            let solids = try await geometry.extrude(solved.sketch, frame: SketchFrame(.xz), distance: 8)
+            XCTAssertEqual(solids.count, 1)
+            let properties = try await geometry.properties(of: XCTUnwrap(solids.first?.solid))
+            let area = abs(40 * (radius - 4) + .pi * (radius * radius - 16))
+            XCTAssertEqual(properties.volume, area * 8, accuracy: 1e-7)
+            let largest = max(radius, 4)
+            XCTAssertEqual(simd_distance(properties.minimum, SIMD3(-10 - largest, -8, -largest)), 0, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(properties.maximum, SIMD3(10 + largest, 0, largest)), 0, accuracy: 1e-7)
+        }
+    }
+
+    func testSketchOffsetInwardVerticalSlotAtLineArcSeam() throws {
+        var slot = SketchDraft()
+        try slot.positionedSlot(firstCenter: Point2(4, 7), centerDistance: 20, radius: 5, axis: .vertical)
+        let seed = try XCTUnwrap(slot.entities.first)
+        let offset = try slot.offsetOutline(from: seed.id, distance: 2, outward: false)
+        let copied = offset.draft.entities.filter { offset.copiedIDs.contains($0.id) }.map(\.curve)
+        let arcs = copied.filter { $0.kind == .arc }
+        XCTAssertEqual(copied.count, 4)
+        XCTAssertEqual(arcs.compactMap(\.radius), [3, 3])
+        XCTAssertEqual(Set(arcs.compactMap { $0.point(.center) }), [Point2(4, 7), Point2(4, 27)])
+        XCTAssertTrue(try SketchSolver().solve(offset.draft).status.accepted)
+    }
+
+    func testSketchOffsetRejectsOpenBranchedNontangentAndCollapsingOutlines() throws {
+        let openLine = SketchEntity(.line(.zero, Point2(10, 0)))
+        XCTAssertThrowsError(try SketchDraft(entities: [openLine]).offsetOutline(from: openLine.id, distance: 1, outward: true))
+        let branch = SketchEntity(.line(.zero, Point2(-4, -4)))
+        var rectangle = SketchDraft(entities: [branch])
+        try rectangle.rectangle(.zero, Point2(4, 10))
+        let seed = rectangle.entities[1].id
+        XCTAssertThrowsError(try rectangle.offsetOutline(from: seed, distance: 1, outward: true))
+        rectangle.delete(branch.id)
+        XCTAssertThrowsError(try rectangle.offsetOutline(from: seed, distance: 2, outward: false))
+
+        let arc = SketchEntity(.arc(center: .zero, radius: 6, startAngle: 0, sweep: .pi))
+        let chord = SketchEntity(.line(Point2(-6, 0), Point2(6, 0)))
+        let nontangent = SketchDraft(entities: [arc, chord])
+        XCTAssertThrowsError(try nontangent.offsetOutline(from: chord.id, distance: 1, outward: true))
+
+        let circle = SketchEntity(.circle(center: .zero, radius: 10))
+        let obstacle = SketchEntity(.circle(center: Point2(14, 0), radius: 2))
+        let circles = SketchDraft(entities: [circle, obstacle])
+        XCTAssertThrowsError(try circles.offsetOutline(from: circle.id, distance: 10, outward: false))
+        XCTAssertThrowsError(try circles.offsetOutline(from: circle.id, distance: 2, outward: true))
+        XCTAssertThrowsError(try circles.offsetOutline(from: circle.id, distance: 5, outward: true))
+    }
+
+    @MainActor
+    func testSketchOffsetCircleKeepsNamedRadiusAndDistanceThroughRecomputeAndReopen() async throws {
+        func parameters(radius: Int, offset: Int, x: Int) throws -> [DocumentParameter] {
+            try [("base_radius", radius), ("wall_width", offset), ("center_x", x)].map { name, value in
+                try DocumentParameter(name: name, kind: .length, formula: .init("\(value) mm", unit: .mm))
+            }
+        }
+        let frame = SketchFrame(.xy)
+        for outward in [false, true] {
+            let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+            var package = history.current.package
+            package.manifest.setParameters(try parameters(radius: 10, offset: 2, x: 3))
+            try history.commit(try await history.prepare(package))
+            var source = SketchDraft()
+            let circle = try source.positionedCircle(center: Point2(3, -5), radius: 10)
+            let fixed = try XCTUnwrap(source.constraints.first { $0.kind == .fixPoint })
+            let radius = try XCTUnwrap(source.constraints.first { $0.kind == .radius })
+            let initial: [SketchDimensionField: ParameterFormula] = [
+                .coordinate(fixed.id, 0): try .init("center_x", unit: .mm),
+                .scalar(radius.id): try .init("base_radius", unit: .mm)
+            ]
+            let preview = try source.offsetOutline(from: circle, distance: 2, outward: outward)
+            let copy = try XCTUnwrap(preview.copiedIDs.first)
+            XCTAssertEqual(preview.sourceIDs, [circle])
+            XCTAssertEqual(preview.copiedIDs.count, 1)
+            let distance = try ParameterFormula("wall_width", unit: .mm)
+            let formulas = try preview.dimensionFormulas(copying: initial, from: source, distance: 2,
+                                                        distanceFormula: distance, outward: outward,
+                                                        parameters: history.current.package.manifest.parameterValues())
+            XCTAssertEqual(formulas.count, 4)
+            let copiedRadius = try XCTUnwrap(preview.draft.constraints.first { $0.kind == .radius && $0.refs.first?.entityId == copy })
+            let combined = try XCTUnwrap(formulas[.scalar(copiedRadius.id)])
+            XCTAssertEqual(try combined.references(), ["base_radius", "wall_width"])
+            let sketch = Feature(.sketch(.init(frame: frame, draft: preview.draft)), inputs: [.datum(.xy)],
+                                 expressions: formulas.map { .init(field: .sketchDimension($0.key), formula: $0.value) })
+            try await append(sketch, to: history)
+            try await append(Feature(.extrude(.init(distance: 8)), inputs: [.profile(sketch.id)]), to: history)
+            let original = try XCTUnwrap(history.current.bodies.first)
+
+            func verify(_ result: PartEvaluation, a: Double, b: Double, x: Double) throws {
+                let body = try XCTUnwrap(result.bodies.first)
+                XCTAssertEqual(body.version, original.version)
+                XCTAssertEqual(body.scene.properties.solidCount, 1)
+                XCTAssertEqual(body.scene.properties.volume, .pi * abs(a * a - b * b) * 8, accuracy: 1e-7)
+                let draft = try XCTUnwrap(result.sketches[sketch.id]?.solution.sketch)
+                for (id, radius) in [(circle, a), (copy, b)] {
+                    let entity = try XCTUnwrap(draft.entities.first { $0.id == id })
+                    guard case .circle(let center, let actualRadius) = entity.curve else { return XCTFail("Missing analytic circle.") }
+                    XCTAssertEqual(center, Point2(x, -5))
+                    XCTAssertEqual(actualRadius, radius, accuracy: 1e-9)
+                }
+            }
+            let oldCopy = outward ? 12.0 : 8.0
+            let newCopy = outward ? 15.0 : 9.0
+            try verify(history.current, a: 10, b: oldCopy, x: 3)
+            var edited = history.current.package
+            edited.manifest.setParameters(try parameters(radius: 12, offset: 3, x: 5))
+            try history.commit(try await history.prepare(edited))
+            try verify(history.current, a: 12, b: newCopy, x: 5)
+            history.undo()
+            try verify(history.current, a: 10, b: oldCopy, x: 3)
+            history.redo()
+            let file = try folder().appendingPathComponent("Offset Circle Walls.maccad")
+            try await NativePackage.save(history.current.package, to: file)
+            let reopened = try await history.prepareOpen(NativePackage.open(file))
+            try verify(reopened, a: 12, b: newCopy, x: 5)
+        }
+    }
+
     func testSplineTrimKeepsAnalyticPolesAndFindsSmallCircularIntersections() throws {
         let spline = SketchEntity(.spline(start: .zero, control1: Point2(0, 16),
                                          control2: Point2(24, 16), end: Point2(24, 0)))

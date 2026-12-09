@@ -322,6 +322,66 @@ private func reflectedCoordinate(_ terms: [(coefficient: Double, formula: String
     return expression
 }
 
+public extension SketchOutlineOffset {
+    func dimensionFormulas(copying originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,
+                           distance: Double, distanceFormula: ParameterFormula?, outward: Bool,
+                           parameters: [String: ParameterValue]) throws -> [SketchDimensionField: ParameterFormula] {
+        let namedDistance = try distanceFormula.flatMap { try $0.references().isEmpty ? nil : $0 }
+        guard sourceIDs.count == 1, let original = source.entities.first(where: { sourceIDs.contains($0.id) }),
+              case .circle(let center, let radius) = original.curve else {
+            guard namedDistance == nil else {
+                throw ModelInputError("Use a length expression without parameter names for line and arc outlines.", fields: .amount)
+            }
+            return originals
+        }
+        guard !originals.isEmpty || namedDistance != nil else { return originals }
+        guard copiedIDs.count == 1, let copy = draft.entities.first(where: { copiedIDs.contains($0.id) }),
+              case .circle(_, let copiedRadius) = copy.curve,
+              let radiusConstraint = draft.constraints.first(where: { $0.kind == .radius && $0.refs == [.init(copy.id, .entity)] }),
+              let centerConstraint = draft.constraints.first(where: { $0.kind == .fixPoint && $0.refs == [.init(copy.id, .center)] }) else {
+            throw SketchError.invalid("The offset circle is missing its radius or center dimension.")
+        }
+
+        let locale = Locale(identifier: "en_US_POSIX")
+        func resolve(_ name: String) throws -> ParameterValue {
+            guard let value = parameters[name] else { throw SketchError.invalid("Unknown parameter “\(name)”.") }
+            return value
+        }
+        func matchingFormula(_ field: SketchDimensionField, value: Double) throws -> ParameterFormula? {
+            guard let formula = originals[field],
+                  abs(try formula.evaluate(as: .length, resolve: resolve) - value) <= SketchSolver.linearTolerance else { return nil }
+            return formula
+        }
+        func lengthText(_ formula: ParameterFormula?, or millimeters: Double) throws -> String {
+            guard let formula else { return "\(millimeters) mm" }
+            return try Dimensions.explicitLengthFormula(formula.text, unit: formula.lengthUnit, locale: locale, resolve: resolve)
+        }
+
+        var formulas = originals
+        if let centerSource = source.constraints.first(where: { $0.kind == .fixPoint && $0.refs == [.init(original.id, .center)] }) {
+            for axis in 0..<2 {
+                let input = SketchDimensionField.coordinate(centerSource.id, axis)
+                if let formula = try matchingFormula(input, value: center[axis]) {
+                    formulas[.coordinate(centerConstraint.id, axis)] = formula
+                }
+            }
+        }
+        let radiusSource = source.constraints.first { $0.kind == .radius && $0.refs == [.init(original.id, .entity)] }
+        let sourceRadiusFormula = try radiusSource.flatMap { try matchingFormula(.scalar($0.id), value: radius) }
+        if sourceRadiusFormula != nil || namedDistance != nil {
+            let originalRadius = try lengthText(sourceRadiusFormula, or: radius)
+            let difference = try lengthText(namedDistance, or: distance)
+            let operation = outward ? "+" : "-"
+            let formula = try ParameterFormula("(\(originalRadius)) \(operation) (\(difference))", unit: .mm, locale: locale)
+            guard abs(try formula.evaluate(as: .length, resolve: resolve) - copiedRadius) <= SketchSolver.linearTolerance else {
+                throw ModelInputError("Preview the offset again with the current distance.", fields: .amount)
+            }
+            formulas[.scalar(radiusConstraint.id)] = formula
+        }
+        return formulas
+    }
+}
+
 extension Feature.Parameters {
     public var expressionFields: [(ModelInputError.Field, ParameterKind)] {
         func patternFields(_ pattern: CutPattern?) -> [(ModelInputError.Field, ParameterKind)] {

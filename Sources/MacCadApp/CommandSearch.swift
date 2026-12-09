@@ -6,7 +6,7 @@ struct CommandSearch: View {
         case modeling(ModelCommand.Kind)
         case sketchTool(SketchTools.Tool)
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, clearance, fit, fitSelection
-        case tangentEdges, projectEdge, sketchMirror
+        case tangentEdges, projectEdge, sketchMirror, sketchOutline
 
         var title: String {
             switch self {
@@ -27,6 +27,7 @@ struct CommandSearch: View {
             case .tangentEdges: "Toggle Tangent Edges"
             case .projectEdge: "Project Edge"
             case .sketchMirror: "Mirror Sketch"
+            case .sketchOutline: "Offset Outline"
             }
         }
 
@@ -69,6 +70,7 @@ struct CommandSearch: View {
             case .tangentEdges: "show hide smooth joins viewport"
             case .projectEdge: "linked construction reference solid spline"
             case .sketchMirror: "reflect duplicate copy symmetric geometry axis construction line"
+            case .sketchOutline: "sketch profile contour inset outset inward outward wall rim"
             }
         }
 
@@ -101,6 +103,8 @@ struct CommandSearch: View {
                 return document.canProjectSketchEdge ? nil : "Finish the current interaction and choose an earlier solid with a projectable edge"
             case .sketchMirror:
                 return document.canBeginSketchMirror ? nil : "Select sketch geometry and use a line as the mirror axis"
+            case .sketchOutline:
+                return document.canBeginSketchOutline ? nil : "Draw a closed boundary in the sketch"
             case .edit:
                 guard let selected = document.selectedRecord else { return "Select a feature" }
                 if case .importSTEP = selected.parameters { return "Choose an editable modeling feature" }
@@ -119,7 +123,7 @@ struct CommandSearch: View {
         @MainActor static func matching(_ query: String, in document: SceneDocument) -> [Self] {
             let entries: [Self]
             if document.showsSketchCanvas {
-                entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [.sketchMirror, .projectEdge]
+                entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [.sketchMirror, .sketchOutline, .projectEdge]
             } else if !document.editing {
                 let modeling = ModelCommand.Kind.allCases.map(Self.modeling)
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch] + modeling
@@ -171,6 +175,7 @@ struct CommandSearch: View {
             case .tangentEdges: document.toggleTangentEdges()
             case .projectEdge: document.beginSketchProjection()
             case .sketchMirror: document.beginSketchMirror()
+            case .sketchOutline: document.beginSketchOutline()
             }
         }
     }

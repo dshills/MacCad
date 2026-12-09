@@ -78,6 +78,356 @@ public struct SketchExtend: Equatable, Sendable {
     fileprivate let replacement: Curve
 }
 
+public struct SketchOutlineOffset: Equatable, Sendable {
+    public let draft: SketchDraft
+    public let sourceIDs: Set<CADID>
+    public let copiedIDs: Set<CADID>
+}
+
+public extension SketchDraft {
+    /// Copies one closed outline, using metric distance from its geometric interior or exterior.
+    func offsetOutline(from seed: CADID, distance: Double, outward: Bool) throws -> SketchOutlineOffset {
+        guard SketchConstraint.linearDimensionRange.contains(distance) else {
+            throw SketchError.invalid("Enter an offset distance from 0.001 to 200,000 mm.")
+        }
+        let boundaries = entities.filter { !$0.construction }
+        guard let source = boundaries.first(where: { $0.id == seed }), source.curve.isValid(in: coordinateSpace) else {
+            throw SketchError.invalid("Select a circle, line, or arc from the outline to offset.")
+        }
+
+        if case .circle(let center, let radius) = source.curve {
+            let newRadius = radius + (outward ? distance : -distance)
+            let copy = Curve.circle(center: center, radius: newRadius)
+            guard copy.isValid(in: coordinateSpace), copy.offsetFits(in: coordinateSpace) else {
+                throw SketchError.invalid("The circle offset would collapse its radius or exceed the sketch bounds.")
+            }
+            let others = boundaries.filter { $0.id != seed }.map(\.curve)
+            try OffsetOutline.requireClear([source.curve], from: others, message: "The selected circle touches or crosses another curve.")
+            try OffsetOutline.requireClear([copy], from: others, message: "The offset outline would touch or cross another curve.")
+            var result = self
+            let copied = try result.positionedCircle(center: center, radius: newRadius)
+            return SketchOutlineOffset(draft: result, sourceIDs: [seed], copiedIDs: [copied])
+        }
+
+        let outline = try OffsetOutline(seed: source, boundaries: boundaries, space: coordinateSpace)
+        let original = outline.curves
+        let neighbors = boundaries.filter { !outline.ids.contains($0.id) }.map(\.curve)
+        try OffsetOutline.requireSimple(original, message: "The selected outline touches or crosses itself.")
+        try OffsetOutline.requireClear(original, from: neighbors, message: "The selected outline touches or crosses another curve.")
+        let copy = try outline.offset(distance: distance, outward: outward, space: coordinateSpace)
+        try OffsetOutline.requireSimple(copy, message: "The offset outline would touch or cross itself.")
+        try OffsetOutline.requireClear(copy, from: boundaries.map(\.curve), message: "The offset outline would touch or cross existing geometry.")
+        let inner = outward ? original : copy
+        let outer = outward ? copy : original
+        guard let point = inner.first?.point(.start), OffsetOutline.contains(point, inside: outer) else {
+            throw SketchError.invalid("The offset collapses the outline. Use a smaller distance.")
+        }
+
+        let additions = copy.map { SketchEntity($0) }
+        var result = self
+        result.entities += additions
+        for index in additions.indices {
+            let next = (index + 1) % additions.count
+            result.constraints.append(SketchConstraint(.coincident,
+                [SketchRef(additions[index].id, .end), SketchRef(additions[next].id, .start)]))
+        }
+        return SketchOutlineOffset(draft: result, sourceIDs: outline.ids, copiedIDs: Set(additions.map(\.id)))
+    }
+}
+
+private struct OffsetOutline {
+    let curves: [Curve]
+    let ids: Set<CADID>
+    private static let tolerance = SketchSolver.linearTolerance
+
+    init(seed: SketchEntity, boundaries: [SketchEntity], space: SketchCoordinateSpace) throws {
+        func supported(_ curve: Curve) -> Bool {
+            (curve.kind == .line || curve.kind == .arc) && curve.isValid(in: space)
+        }
+        let open = SketchError.invalid("Select a single closed outline with unbranched endpoints.")
+        let unsupported = SketchError.invalid("An offset outline can contain only whole lines and circular arcs.")
+        guard supported(seed.curve) else { throw unsupported }
+
+        var curves = [seed.curve]
+        var used: Set<CADID> = [seed.id]
+        var current = seed.id
+        while let end = curves.last?.point(.end) {
+            let joints = boundaries.filter { $0.id != current }.flatMap { entity in
+                [SketchRef.Role.start, .end].compactMap { role in
+                    entity.curve.point(role).flatMap { simd_distance($0, end) <= Self.tolerance ? (entity, role) : nil }
+                }
+            }
+            guard joints.count == 1, let (next, entry) = joints.first else { throw open }
+            if next.id == seed.id {
+                guard entry == .start, curves.count > 1 else { throw open }
+                break
+            }
+            guard supported(next.curve) else { throw unsupported }
+            guard used.insert(next.id).inserted else { throw open }
+            current = next.id
+            curves.append(entry == .start ? next.curve : next.curve.trimmed(from: 1, to: 0))
+        }
+        self.curves = curves
+        ids = used
+    }
+
+    func offset(distance: Double, outward: Bool, space: SketchCoordinateSpace) throws -> [Curve] {
+        let area = Self.signedArea(curves)
+        let collapsed = SketchError.invalid("The offset collapses an edge or radius. Use a smaller distance.")
+        guard area.isFinite, abs(area) > Self.tolerance * Self.tolerance else { throw collapsed }
+        let left = ((area > 0) != outward ? 1 : -1) * distance
+        let shifted = try curves.map { curve in
+            switch curve {
+            case .line(let start, let end):
+                let displacement = left * Self.normal(simd_normalize(end - start))
+                return Curve.line(start + displacement, end + displacement)
+            case .arc(let center, let radius, let start, let sweep):
+                let newRadius = radius - (sweep > 0 ? left : -left)
+                guard Curve.supportedRadiusRange.contains(newRadius), newRadius * abs(sweep) >= 0.001 else { throw collapsed }
+                return Curve.arc(center: center, radius: newRadius, startAngle: start, sweep: sweep)
+            case .circle, .spline:
+                throw SketchError.invalid("The selected outline contains an unsupported curve.")
+            }
+        }
+
+        let corners = try curves.indices.map { index in
+            let previous = (index + curves.count - 1) % curves.count
+            return try Self.join(curves[previous], curves[index], shifted[previous], shifted[index])
+        }
+        let copy = try shifted.enumerated().map { index, curve in
+            guard case .line(let first, let last) = curve else { return curve }
+            let start = corners[index], end = corners[(index + 1) % corners.count]
+            guard simd_dot(end - start, last - first) > 0 else { throw collapsed }
+            return Curve.line(start, end)
+        }
+        guard copy.allSatisfy({ $0.isValid(in: space) && $0.offsetFits(in: space) }) else {
+            throw SketchError.invalid("The offset would exceed the sketch bounds or make an edge too short.")
+        }
+        let copiedArea = Self.signedArea(copy)
+        guard copiedArea.isFinite, (copiedArea > 0) == (area > 0),
+              outward ? abs(copiedArea) > abs(area) : abs(copiedArea) < abs(area) else { throw collapsed }
+        return copy
+    }
+
+    private static func join(_ first: Curve, _ second: Curve, _ shiftedFirst: Curve, _ shiftedSecond: Curve) throws -> Point2 {
+        let cornerError = SketchError.invalid("An offset corner could not be resolved.")
+        guard let end = shiftedFirst.point(.end), let start = shiftedSecond.point(.start),
+              let u = first.outlineTangent(at: .end), let v = second.outlineTangent(at: .start) else { throw cornerError }
+        if first.kind == .arc || second.kind == .arc {
+            guard simd_dot(u, v) > 0, abs(cross(u, v)) <= SketchSolver.angularTolerance,
+                  simd_distance(end, start) <= tolerance else {
+                throw SketchError.invalid("Curves meeting an arc must be tangent to offset the outline.")
+            }
+            return first.kind == .arc ? end : start
+        }
+        let determinant = cross(u, v)
+        if abs(determinant) > 1e-12 {
+            return end + u * (cross(start - end, v) / determinant)
+        }
+        guard simd_dot(u, v) > 0, simd_distance(end, start) <= tolerance else { throw cornerError }
+        return (end + start) * 0.5
+    }
+
+    private static func signedArea(_ curves: [Curve]) -> Double {
+        guard let origin = curves.first?.point(.start) else { return 0 }
+        let twiceArea = curves.reduce(0.0) { area, curve in
+            guard let start = curve.point(.start), let end = curve.point(.end) else { return area }
+            if case .arc(let center, let radius, _, let sweep) = curve {
+                // Integrate x dy − y dx along the actual circular arc.
+                return area + cross(center - origin, end - start) + radius * radius * sweep
+            }
+            return area + cross(start - origin, end - origin)
+        }
+        return twiceArea * 0.5
+    }
+
+    static func requireSimple(_ curves: [Curve], message: String) throws {
+        for first in curves.indices {
+            let next = (first + 1) % curves.count
+            for second in (first + 1)..<curves.count {
+                var joints: [Point2] = []
+                if second == next, let point = curves[first].point(.end) { joints.append(point) }
+                if first == 0, second == curves.count - 1, let point = curves[first].point(.start) { joints.append(point) }
+                if try contacts(curves[first], curves[second], excluding: joints) {
+                    throw SketchError.invalid(message)
+                }
+            }
+        }
+    }
+
+    static func requireClear(_ curves: [Curve], from others: [Curve], message: String) throws {
+        for curve in curves {
+            for other in others where other.isValid(in: .planarFace) {
+                let touches: Bool
+                do { touches = try contacts(curve, other, excluding: []) }
+                catch { throw SketchError.invalid(message) }
+                if touches { throw SketchError.invalid(message) }
+            }
+        }
+    }
+
+    private static func contacts(_ first: Curve, _ second: Curve, excluding joints: [Point2]) throws -> Bool {
+        func excluded(_ point: Point2) -> Bool { joints.contains { simd_distance($0, point) <= tolerance } }
+        if overlaps(first, second) { return true }
+        for (curve, other) in [(first, second), (second, first)] {
+            for end in [SketchRef.Role.start, .end] {
+                if let point = curve.point(end), !excluded(point), other.outlineDistance(to: point) <= tolerance {
+                    return true
+                }
+            }
+        }
+        for point in try first.trimSupport.intersections(with: second.trimSupport)
+            where !excluded(point) && first.trimParameter(at: point) != nil && second.trimParameter(at: point) != nil {
+            return true
+        }
+        // Near-tangent support pairs may have no true intersection. Test their
+        // stationary separation too, with both points bounded to their spans.
+        return stationaryContacts(first, second).contains { a, b in
+            simd_distance(a, b) <= tolerance && (!excluded(a) || !excluded(b))
+                && first.trimParameter(at: a) != nil && second.trimParameter(at: b) != nil
+        }
+    }
+
+    private static func overlaps(_ first: Curve, _ second: Curve) -> Bool {
+        if case .line(let a, let b) = first, case .line(let c, let d) = second {
+            let direction = simd_normalize(b - a)
+            guard abs(cross(direction, c - a)) <= tolerance, abs(cross(direction, d - a)) <= tolerance else { return false }
+            let first = simd_dot(c - a, direction), last = simd_dot(d - a, direction)
+            return min(simd_distance(a, b), max(first, last)) - max(0, min(first, last)) > tolerance
+        }
+        if case .circle(let a, let r) = first.trimSupport, case .circle(let b, let s) = second.trimSupport,
+           simd_distance(a, b) <= tolerance, abs(r - s) <= tolerance {
+            return first.outlineAngleSpans.contains { u in
+                second.outlineAngleSpans.contains { v in
+                    (min(u.upperBound, v.upperBound) - max(u.lowerBound, v.lowerBound)) * min(r, s) > tolerance
+                }
+            }
+        }
+        return false
+    }
+
+    private static func stationaryContacts(_ first: Curve, _ second: Curve) -> [(Point2, Point2)] {
+        func lineAndCircle(_ start: Point2, _ span: Point2, _ center: Point2, _ radius: Double) -> [(Point2, Point2)] {
+            let direction = simd_normalize(span), n = normal(direction)
+            let offset = simd_dot(center - start, n)
+            let foot = center - offset * n
+            return [(foot, center + (offset >= 0 ? -radius : radius) * n)]
+        }
+        switch (first.trimSupport, second.trimSupport) {
+        case (.line(let a, let d), .circle(let b, let r)):
+            return lineAndCircle(a, d, b, r)
+        case (.circle(let b, let r), .line(let a, let d)):
+            return lineAndCircle(a, d, b, r).map { ($0.1, $0.0) }
+        case (.circle(let a, let r), .circle(let b, let s)):
+            guard a != b else { return [] }
+            let direction = simd_normalize(b - a)
+            return [-r, r].flatMap { u in [-s, s].map { v in (a + u * direction, b + v * direction) } }
+        default:
+            return []
+        }
+    }
+
+    static func contains(_ point: Point2, inside curves: [Curve]) -> Bool {
+        // Solved endpoints can differ by the join tolerance. Cast between
+        // vertex bearings so a tiny gap at a join cannot lose a crossing.
+        let bearings = curves.flatMap { curve in [curve.point(.start), curve.point(.end)].compactMap { $0 } }.map { vertex in
+            let delta = vertex - point
+            return Curve.positiveAngle(atan2(delta.y, delta.x)).truncatingRemainder(dividingBy: .pi)
+        }.sorted()
+        guard let firstBearing = bearings.first else { return false }
+        let gaps = zip(bearings, Array(bearings.dropFirst()) + [firstBearing + .pi])
+        guard let (first, last) = gaps.max(by: { $0.1 - $0.0 < $1.1 - $1.0 }) else { return false }
+        let heading = (first + last) * 0.5
+        let direction = Point2(cos(heading), sin(heading)), across = normal(direction)
+        func local(_ p: Point2) -> Point2 {
+            let delta = p - point
+            return Point2(simd_dot(delta, direction), simd_dot(delta, across))
+        }
+
+        var hits = 0
+        for curve in curves {
+            switch curve {
+            case .line(let start, let end):
+                let a = local(start), b = local(end)
+                if (a.y > 0) != (b.y > 0), a.x - (b.x - a.x) * a.y / (b.y - a.y) > 0 {
+                    hits += 1
+                }
+            case .arc(let center, let radius, let start, let sweep):
+                // Split at horizontal tangencies to apply the half-open
+                // scanline rule to each monotone piece of the analytic arc.
+                let center = local(center), start = start - heading
+                var cuts = [0.0, 1.0]
+                for angle in [Double.pi / 2, 3 * Double.pi / 2] {
+                    let parameter = Curve.positiveAngle(sweep > 0 ? angle - start : start - angle) / abs(sweep)
+                    if parameter > 0, parameter < 1 { cuts.append(parameter) }
+                }
+                cuts.sort()
+                for (a, b) in zip(cuts, cuts.dropFirst()) {
+                    let first = center.y + radius * sin(start + a * sweep)
+                    let last = center.y + radius * sin(start + b * sweep)
+                    guard (first > 0) != (last > 0) else { continue }
+                    let height = abs(center.y)
+                    let width = sqrt(max(0, (radius - height) * (radius + height)))
+                    let right = cos(start + (a + b) * 0.5 * sweep) >= 0
+                    if center.x + (right ? width : -width) > 0 { hits += 1 }
+                }
+            case .circle(let center, let radius):
+                if simd_distance(point, center) < radius { hits += 1 }
+            case .spline:
+                return false
+            }
+        }
+        return !hits.isMultiple(of: 2)
+    }
+
+    private static func cross(_ a: Point2, _ b: Point2) -> Double { a.x * b.y - a.y * b.x }
+    private static func normal(_ v: Point2) -> Point2 { Point2(-v.y, v.x) }
+}
+
+private extension Curve {
+    func outlineTangent(at role: SketchRef.Role) -> Point2? {
+        switch self {
+        case .line(let start, let end): return simd_normalize(end - start)
+        case .arc(_, _, let start, let sweep):
+            let angle = role == .end ? start + sweep : start
+            return (sweep > 0 ? 1 : -1) * Point2(-sin(angle), cos(angle))
+        case .circle, .spline: return nil
+        }
+    }
+
+    /// Angular spans in positive traversal, split at the parameter seam.
+    var outlineAngleSpans: [ClosedRange<Double>] {
+        let turn = 2 * Double.pi
+        switch self {
+        case .circle: return [0...turn]
+        case .arc(_, _, let start, let sweep):
+            let first = Self.positiveAngle(sweep > 0 ? start : start + sweep)
+            let end = first + abs(sweep)
+            return end > turn ? [first...turn, 0...(end - turn)] : [first...end]
+        case .line, .spline: return []
+        }
+    }
+
+    func offsetFits(in space: SketchCoordinateSpace) -> Bool {
+        guard let center = point(.center), let radius else { return true }
+        if let start = point(.start), !space.contains(start) { return false }
+        if let end = point(.end), !space.contains(end) { return false }
+        let extrema = [Point2(1, 0), Point2(0, 1), Point2(-1, 0), Point2(0, -1)]
+        return extrema.allSatisfy { direction in
+            let point = center + radius * direction
+            return trimParameter(at: point) == nil || space.contains(point)
+        }
+    }
+
+    func outlineDistance(to point: Point2) -> Double {
+        if case .spline(let a, let b, let c, let d) = self {
+            let spline = TrimSpline(a, b, c, d)
+            return simd_distance(point, spline.point(at: spline.closestParameter(to: point)))
+        }
+        return distance(to: point)
+    }
+}
+
 public extension SketchDraft {
     func trimPlan(for entity: CADID) throws -> SketchTrimPlan {
         guard let source = entities.first(where: { $0.id == entity }), source.curve.isValid(in: coordinateSpace) else {
