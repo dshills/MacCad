@@ -363,6 +363,10 @@ Hosted checks verify exact arc sweep and spline handle reflection, constraint an
 
 Xcode recorded 404 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. The run left no hosted scratch, new recovery entries, or new MacCad system temporary files.
 
+### Parameter preview on Return
+
+Typing `4` and pressing Return immediately previewed the two-bore plate at 18,395.752 mm³ and enabled Apply. Replacing the expression with `4 mm` and pressing Return again staged the new expression even though the preview volume was identical. Applying and saving produced one new document revision with the exact `4 mm` expression and both bore radii set to 4 mm. The two focused hosted tests passed. All instances exited and no test scratch remained.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

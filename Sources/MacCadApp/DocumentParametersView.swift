@@ -29,6 +29,7 @@ struct DocumentParametersView: View {
     @State private var newName = ""
     @State private var renameError: String?
     @FocusState private var renameFocused: Bool
+    @FocusState private var focusedExpression: UUID?
     @State private var inspectedUses: UUID?
 
     init(document: SceneDocument) {
@@ -79,25 +80,16 @@ struct DocumentParametersView: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer(minLength: 8)
                 if document.isPreviewing { ProgressView().controlSize(.small) }
-                if document.preview != nil || document.isPreviewing {
-                    Button("Apply") {
-                        if let validDraft { document.applyParameterPreview(validDraft) }
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canApply)
-                } else {
-                    Button("Preview") {
-                        if let validDraft { document.previewParameterChanges(validDraft) }
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(validDraft == nil || !hasChanges || document.isWorking)
+                Button(canApply ? "Apply" : "Preview") {
+                    submitDraft(applying: canApply)
                 }
+                .keyboardShortcut(focusedExpression == nil ? .defaultAction : nil)
+                .buttonStyle(.borderedProminent)
+                .disabled(validDraft == nil || !hasChanges || document.isWorking)
             }
         }
         .padding(14)
-        .onChange(of: validDraft) { document.parameterDraftChanged(validDraft) }
+        .onChange(of: validDraft) { _, manifest in document.parameterDraftChanged(manifest) }
     }
 
     private func parameterRow(_ item: Binding<Draft>, value: ParameterValue?, usage: ParameterUsage?) -> some View {
@@ -135,6 +127,14 @@ struct DocumentParametersView: View {
                 .labelsHidden().fixedSize()
                 TextField("Expression", text: item.text)
                     .accessibilityLabel("Expression for \(draft.name)")
+                    .focused($focusedExpression, equals: draft.id)
+                    .onSubmit {
+                        Task { @MainActor in
+                            // Read the binding after the field has submitted its final text.
+                            await Task.yield()
+                            submitDraft(applying: false)
+                        }
+                    }
             }
         }
     }
@@ -164,6 +164,16 @@ struct DocumentParametersView: View {
         manifest.reidentify(document.part.package.manifest.documentId)
         manifest.setParameters(try items.map { try $0.parameter(in: document.unit) })
         return manifest
+    }
+
+    private func submitDraft(applying: Bool) {
+        guard document.isEditingParameters, !document.isWorking, let manifest = try? draftManifest(),
+              manifest != document.part.package.manifest, (try? manifest.parameterValues()) != nil else { return }
+        if document.canApplyParameterPreview(manifest) {
+            if applying { document.applyParameterPreview(manifest) }
+        } else {
+            document.previewParameterChanges(manifest)
+        }
     }
 
     private func removalHelp(usesAvailable: Bool, count: Int) -> String {
