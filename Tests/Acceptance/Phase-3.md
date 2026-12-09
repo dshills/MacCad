@@ -477,6 +477,18 @@ The updated build kept **Rim Fillet** valid. **Fit Continued Geometry** framed i
 
 Hosted tests additionally checked exact transformed endpoints, planar face lookup and highlighting, and resolution of both older edge keys after a second move. The full suite passed 430 tests in 76.7 seconds with three opt-in skips and zero failures. All MacCad test instances exited. Hosted scratch, recovery, and MacCad system temporary file inventories matched their baselines.
 
+## Live parameter scrubbing
+
+### Native workflow
+
+Clicking the **plate_depth** value focused its exact `stock_width / 2` expression. Dragging the value from 8 to 11 mm opened Proposed automatically and showed 26,400 mm³. The formula became `stock_width / 2 + 3 mm`. Current showed the original 19,200 mm³ in the same view.
+
+Dragging **stock_width** from 16 to 18 mm moved the linked depth to 12 mm. Dragging **plate_depth** again set it to 14 mm with one offset, `stock_width / 2 + 5 mm`. Apply produced 33,600 mm³. One Undo restored 19,200 mm³, and Redo restored 33,600 mm³. The saved manifest and reopened app retained the original body identity, the Extrude's named input, and the adjusted expression.
+
+### Xcode and cleanup
+
+Hosted tests covered a live preview from the first scrub, coalescing, stale Apply rejection, the last valid preview during an invalid draft, authoring units, and formula dependency retention. The full suite passed 432 tests in 76.6 seconds with three opt-in skips and zero failures. All test app instances exited. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

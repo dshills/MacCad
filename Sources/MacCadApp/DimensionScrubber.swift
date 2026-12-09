@@ -36,27 +36,40 @@ struct DimensionScrubber: View {
     let bounds: ClosedRange<Double>
     let color: Color
     var integral = false
+    var displayValue: String?
+    var canScrub = true
+    var activate: (() -> Void)?
     let change: (Double, UUID?) -> Void
     @State private var active: DimensionDrag?
 
     var body: some View {
-        Image(systemName: "arrow.left.and.right")
-            .font(.system(size: 10, weight: .semibold))
+        HStack(spacing: 5) {
+            if let displayValue {
+                Text(displayValue).font(.caption.weight(.semibold)).monospacedDigit().lineLimit(1)
+            }
+            Image(systemName: "arrow.left.and.right").font(.system(size: 10, weight: .semibold))
+                .accessibilityHidden(true)
+        }
             .foregroundStyle(color)
-            .frame(width: 22, height: 21)
+            .padding(.horizontal, displayValue == nil ? 0 : 6)
+            .frame(width: displayValue == nil ? 22 : nil, height: 21)
             .background(color.opacity(active == nil ? 0.09 : 0.24), in: RoundedRectangle(cornerRadius: 4))
             .contentShape(Rectangle())
-            .help(integral ? "Drag to adjust \(label.lowercased()). Shift makes coarse steps."
-                : "Drag to adjust \(label.lowercased()). Option makes fine steps and Shift makes coarse steps.")
+            .help(helpText)
             .gesture(DragGesture(minimumDistance: 3)
                 .onChanged { update(distance: $0.translation.width) }
                 .onEnded { end in
                     update(distance: end.translation.width)
                     active = nil
-                })
+                }
+                .exclusively(before: TapGesture().onEnded { activate?() }))
             .accessibilityElement()
-            .accessibilityLabel("Adjust \(label.lowercased())")
+            .accessibilityLabel(displayValue == nil ? "Adjust \(label.lowercased())" : label)
+            .accessibilityValue(displayValue ?? "")
+            .accessibilityAddTraits(activate == nil ? [] : .isButton)
+            .accessibilityAction { activate?() }
             .accessibilityAdjustableAction { direction in
+                guard canScrub else { return }
                 let next: Double
                 switch direction {
                 case .increment: next = clamp(value + step)
@@ -67,7 +80,16 @@ struct DimensionScrubber: View {
             }
     }
 
+    private var helpText: String {
+        let click = activate == nil ? "" : "Click to edit the expression. "
+        guard canScrub else { return "Click to edit the expression." }
+        let drag = displayValue == nil ? "Drag to adjust \(label.lowercased()). " : "Drag to adjust. "
+        let modifiers = integral ? "Shift makes coarse steps." : "Option makes fine steps and Shift makes coarse steps."
+        return click + drag + modifiers
+    }
+
     private func update(distance: CGFloat) {
+        guard canScrub else { return }
         var drag = active ?? DimensionDrag(value: value)
         if let next = drag.update(distance: distance, step: step, bounds: bounds, integral: integral,
                                   modifiers: NSEvent.modifierFlags) {

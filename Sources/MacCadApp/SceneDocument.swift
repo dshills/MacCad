@@ -368,9 +368,20 @@ final class SceneDocument: ObservableObject {
 
     func parameterDraftChanged(_ manifest: PartManifest?) {
         guard isEditingParameters, automaticPreview, confirmation == nil, !fileFinalizing else { return }
+        updateParameterPreview(manifest, liveUpdate: false)
+    }
+
+    func previewParameterScrub(_ manifest: PartManifest?) {
+        guard isEditingParameters, confirmation == nil, !fileFinalizing, !isWorking || isPreviewing else { return }
+        automaticPreview = true
+        reviewView = .proposed
+        updateParameterPreview(manifest, liveUpdate: true)
+    }
+
+    private func updateParameterPreview(_ manifest: PartManifest?, liveUpdate: Bool) {
         if let manifest, manifest != part.package.manifest {
             if manifest != parameterPreviewManifest || !canApplyPreview {
-                requestParameterPreview(manifest, delay: .milliseconds(180))
+                requestParameterPreview(manifest, delay: liveUpdate ? .zero : .milliseconds(180), liveUpdate: liveUpdate)
             }
         } else {
             cancelLoad(keepingPreview: true)
@@ -390,10 +401,10 @@ final class SceneDocument: ObservableObject {
         applyPreview()
     }
 
-    private func requestParameterPreview(_ manifest: PartManifest, delay: Duration = .zero) {
+    private func requestParameterPreview(_ manifest: PartManifest, delay: Duration = .zero, liveUpdate: Bool = false) {
         previewMatchesInputs = false
         error = nil
-        queuePreview(.parameters(manifest), delay: delay)
+        queuePreview(.parameters(manifest), delay: delay, allowsTransientResult: liveUpdate)
     }
 
     func applyParameters(_ values: [DocumentParameter], onReady: @escaping () -> Void,

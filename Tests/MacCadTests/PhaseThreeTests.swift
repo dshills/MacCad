@@ -5470,6 +5470,100 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testParameterScrubStartsProposedPreviewAndCommitsLatestLinkedValue() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(20, 10)))),
+                              inputs: [.datum(.xy)])
+        let stock = DocumentParameter(name: "stock", kind: .length, formula: try .init("8 mm", unit: .mm))
+        let linked = try ParameterFormula("stock / 2 + 1 mm", unit: .mm)
+        func height(_ formula: ParameterFormula) -> DocumentParameter {
+            .init(name: "height", kind: .length, formula: formula)
+        }
+        let extrusion = Feature(.extrude(.init(distance: 5)), inputs: [.profile(profile.id)],
+                                 expressions: [FeatureExpression(field: .amount, formula: try .init("height", unit: .mm))])
+        var setup = history.current.package
+        setup.manifest.features = [profile, extrusion]
+        setup.manifest.setParameters([stock, height(linked)])
+        try history.commit(try await history.prepare(setup, editing: extrusion.id))
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let baseline = document.part.package.manifest
+        let body = try XCTUnwrap(document.part.bodies.first)
+        let originalHeight = try XCTUnwrap(document.parameterValues["height"]?.value)
+        XCTAssertEqual(originalHeight, 5)
+        XCTAssertFalse(document.canUndo)
+        func draft(_ formula: ParameterFormula) -> PartManifest {
+            var manifest = baseline
+            manifest.setParameters([stock, height(formula)])
+            return manifest
+        }
+        func scrubDraft(_ value: Double) throws -> PartManifest {
+            draft(try linked.adjusted(from: originalHeight, to: value, as: .length))
+        }
+        func visibleVolume() throws -> Double {
+            try XCTUnwrap(document.visibleGeometry.first).scene.properties.volume
+        }
+
+        let first = try scrubDraft(7)
+        document.beginParameterEditing()
+        document.previewParameterScrub(first)
+        XCTAssertTrue(document.isWorking)
+        XCTAssertEqual(document.reviewView, .proposed)
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyParameterPreview(first), document.error ?? "")
+        XCTAssertEqual(try visibleVolume(), 1_400, accuracy: 1e-8)
+
+        document.setReviewView(.current)
+        let latestFormula = try linked.adjusted(from: originalHeight, to: 11, as: .length)
+        let latest = draft(latestFormula)
+        document.previewParameterScrub(try scrubDraft(8))
+        document.previewParameterScrub(try scrubDraft(9))
+        document.previewParameterScrub(latest)
+        XCTAssertEqual(document.reviewView, .proposed)
+        XCTAssertFalse(document.canApplyPreview)
+        document.applyParameterPreview(first)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyParameterPreview(latest), document.error ?? "")
+        XCTAssertFalse(document.canApplyParameterPreview(first))
+        XCTAssertEqual(try visibleVolume(), 2_200, accuracy: 1e-8)
+
+        document.previewParameterScrub(nil)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(try visibleVolume(), 2_200, accuracy: 1e-8)
+        document.previewParameterScrub(draft(try .init("missing_height", unit: .mm)))
+        await waitForWorker(document)
+        XCTAssertTrue(document.error?.contains("missing_height") == true)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(try visibleVolume(), 2_200, accuracy: 1e-8)
+        document.applyParameterPreview(latest)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.previewParameterScrub(latest)
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyParameterPreview(latest), document.error ?? "")
+        document.applyParameterPreview(latest)
+        XCTAssertFalse(document.isEditingParameters)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        XCTAssertEqual(document.part.bodies.first?.id, body.id)
+        XCTAssertEqual(document.parameterValues["height"]?.value, 11)
+        XCTAssertEqual(document.documentParameters, [stock, height(latestFormula)])
+        XCTAssertEqual(try latestFormula.references(), ["stock"])
+        XCTAssertEqual(try visibleVolume(), 2_200, accuracy: 1e-8)
+
+        document.undo()
+        XCTAssertFalse(document.canUndo)
+        XCTAssertTrue(document.canRedo)
+        XCTAssertEqual(document.documentParameters, [stock, height(linked)])
+        XCTAssertEqual(try visibleVolume(), 1_000, accuracy: 1e-8)
+        document.redo()
+        XCTAssertEqual(document.documentParameters, [stock, height(latestFormula)])
+        XCTAssertEqual(try visibleVolume(), 2_200, accuracy: 1e-8)
+    }
+
+    @MainActor
     func testSectionAlignsToAnImportedObliqueFaceAndPreservesTheSolid() async throws {
         var draft = try rectangle(.zero, Point2(60, 40))
         draft.entities.append(SketchEntity(.circle(center: Point2(30, 20), radius: 5)))

@@ -30,6 +30,62 @@ public struct ParameterFormula: Codable, Equatable, Sendable {
         text.replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".")
     }
 
+    /// Changes the evaluated value in model units, retaining the authoring units and formula dependencies.
+    public func adjusted(from originalValue: Double, to newValue: Double, as kind: ParameterKind) throws -> Self {
+        guard originalValue.isFinite, newValue.isFinite else {
+            throw SketchError.invalid("Enter a finite parameter value.")
+        }
+        guard originalValue != newValue else { return self }
+
+        if let literal = text.wholeMatch(of: #/(?:[+-]\s*)*(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?(\s*)(mm|cm|m|in|deg|°|rad)?/#) {
+            let suffix = literal.2.map(String.init)
+            let value: Double
+            switch (kind, suffix) {
+            case (.length, nil): value = newValue / lengthUnit.multiplier
+            case (.length, let symbol?):
+                guard let unit = LengthUnit(rawValue: symbol) else {
+                    throw SketchError.invalid("The expression must give a length.")
+                }
+                value = newValue / unit.multiplier
+            case (.angle, nil), (.angle, "deg"), (.angle, "°"): value = newValue / .pi * 180
+            case (.angle, "rad"), (.number, nil): value = newValue
+            default: throw SketchError.invalid("The expression must give a \(kind.rawValue).")
+            }
+            guard value.isFinite, value != 0 || newValue == 0 else {
+                throw SketchError.invalid("The parameter value is out of range in its authoring unit.")
+            }
+            return try Self(Self.decimalLiteral(value) + literal.1 + (suffix ?? ""), unit: lengthUnit, locale: Self.wireLocale)
+        }
+
+        let delta = newValue - originalValue
+        guard delta.isFinite else { throw SketchError.invalid("The parameter adjustment is out of range.") }
+        let operation = delta < 0 ? " - " : " + "
+        let suffix = switch kind {
+        case .length: " mm"
+        case .angle: " rad"
+        case .number: ""
+        }
+        return try Self(text + operation + Self.decimalLiteral(abs(delta)) + suffix, unit: lengthUnit, locale: Self.wireLocale)
+    }
+
+    private static func decimalLiteral(_ value: Double) -> String {
+        // Double's shortest round-tripping representation is locale independent.
+        // Expand its exponent to keep the resulting expression easy to edit.
+        let sign = value < 0 ? "-" : ""
+        let components = String(abs(value)).split(separator: "e")
+        let mantissa = components[0].hasSuffix(".0") ? components[0].dropLast(2) : components[0]
+        guard components.count == 2, let exponent = Int(components[1]) else { return sign + mantissa }
+        let digits = mantissa.filter { $0 != "." }
+        let point = mantissa.prefix { $0 != "." }.count + exponent
+        if point <= 0 {
+            return sign + "0." + String(repeating: "0", count: -point) + digits
+        }
+        if point >= digits.count {
+            return sign + digits + String(repeating: "0", count: point - digits.count)
+        }
+        return sign + digits.prefix(point) + "." + digits.dropFirst(point)
+    }
+
     func evaluate(as kind: ParameterKind, resolve: @escaping (String) throws -> ParameterValue) throws -> Double {
         try Dimensions.evaluateFormula(text, kind: kind, unit: lengthUnit, locale: Self.wireLocale, resolve: resolve).value
     }

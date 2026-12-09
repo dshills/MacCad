@@ -10,6 +10,53 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    func testParameterScrubbingPreservesAuthoringUnitsAndDependencies() throws {
+        let locale = Locale(identifier: "en_US_POSIX")
+        func value(_ formula: ParameterFormula, as kind: ParameterKind,
+                   parameters: [String: ParameterValue] = [:]) throws -> Double {
+            try formula.evaluate(as: kind) { try XCTUnwrap(parameters[$0]) }
+        }
+
+        let explicit = try ParameterFormula("- .5in", unit: .cm, locale: locale)
+        let twoInches = try explicit.adjusted(from: -12.7, to: 50.8, as: .length)
+        XCTAssertEqual(twoInches.text, "2in")
+        XCTAssertEqual(twoInches.lengthUnit, .cm)
+        XCTAssertEqual(try value(twoInches, as: .length), 50.8)
+
+        let implicit = try ParameterFormula("4", unit: .cm, locale: locale)
+        let shortLength = try implicit.adjusted(from: 40, to: 12.5, as: .length)
+        XCTAssertEqual(shortLength.text, "1.25")
+        XCTAssertEqual(try value(shortLength, as: .length), 12.5)
+
+        let angle = try ParameterFormula("+ 1.25e1°", unit: .mm, locale: locale)
+        let quarterTurn = try angle.adjusted(from: value(angle, as: .angle), to: -.pi / 2, as: .angle)
+        XCTAssertEqual(quarterTurn.text, "-90°")
+        XCTAssertEqual(try value(quarterTurn, as: .angle), -.pi / 2)
+
+        let tinyAngle = try ParameterFormula("0 rad", unit: .mm, locale: locale)
+            .adjusted(from: 0, to: 1e-9, as: .angle)
+        XCTAssertEqual(tinyAngle.text, "0.000000001 rad")
+        XCTAssertEqual(try value(tinyAngle, as: .angle), 1e-9)
+
+        let computed = try ParameterFormula("beam2 / 2 + 1", unit: .cm, locale: locale)
+        let adjustment = try computed.adjusted(from: 20, to: 17.5, as: .length)
+        XCTAssertEqual(adjustment.text, "beam2 / 2 + 1 - 2.5 mm")
+        XCTAssertEqual(adjustment.lengthUnit, .cm)
+        XCTAssertEqual(try adjustment.references(), ["beam2"])
+        XCTAssertEqual(try value(adjustment, as: .length, parameters: ["beam2": .init(kind: .length, value: 20)]), 17.5)
+        XCTAssertEqual(try value(adjustment, as: .length, parameters: ["beam2": .init(kind: .length, value: 50)]), 32.5)
+        XCTAssertEqual(try computed.adjusted(from: 20, to: 20, as: .length), computed)
+
+        let ratio = try ParameterFormula("10 mm / 2 mm", unit: .mm, locale: locale)
+        let count = try ratio.adjusted(from: 5, to: 7, as: .number)
+        XCTAssertEqual(count.text, "10 mm / 2 mm + 2")
+        XCTAssertEqual(try value(count, as: .number), 7)
+
+        let maximum = try ParameterFormula("1" + String(repeating: " ", count: 4093) + "+2", unit: .mm, locale: locale)
+        XCTAssertThrowsError(try maximum.adjusted(from: 3, to: 4, as: .number))
+        XCTAssertThrowsError(try ratio.adjusted(from: 5, to: .infinity, as: .number))
+    }
+
     func testCanceledSketchSolverThrowsInsteadOfReturningAnUnsolvedDraft() async throws {
         let entered = expectation(description: "Solver entered its first clock check")
         let release = DispatchSemaphore(value: 0)

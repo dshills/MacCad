@@ -2,12 +2,20 @@ import MacCadCore
 import SwiftUI
 
 struct DocumentParametersView: View {
+    private struct ScrubBaseline: Equatable {
+        let formula: ParameterFormula
+        let value: Double
+        var lastValue: Double
+        var gesture: UUID?
+    }
+
     private struct Draft: Identifiable, Equatable {
         let id = UUID()
         var name: String
         var kind: ParameterKind
         var text: String
         var original: ParameterFormula?
+        var scrub: ScrubBaseline?
 
         func parameter(in unit: LengthUnit) throws -> DocumentParameter {
             let formula = if let original, original.localized() == text { original } else { try ParameterFormula(text, unit: unit) }
@@ -15,10 +23,15 @@ struct DocumentParametersView: View {
         }
 
         mutating func adopt(_ parameter: DocumentParameter) {
+            if name != parameter.name || kind != parameter.kind || original != parameter.formula { scrub = nil }
             name = parameter.name
             kind = parameter.kind
-            text = parameter.formula.localized()
-            original = parameter.formula
+            setFormula(parameter.formula)
+        }
+
+        mutating func setFormula(_ formula: ParameterFormula) {
+            text = formula.localized()
+            original = formula
         }
     }
 
@@ -28,9 +41,12 @@ struct DocumentParametersView: View {
     @State private var renaming: UUID?
     @State private var newName = ""
     @State private var renameError: String?
+    @State private var scrubError: String?
+    @State private var scrubbedManifest: PartManifest?
     @FocusState private var renameFocused: Bool
     @FocusState private var focusedExpression: UUID?
     @State private var inspectedUses: UUID?
+    @Environment(\.colorScheme) private var colorScheme
 
     init(document: SceneDocument) {
         self.document = document
@@ -70,7 +86,7 @@ struct DocumentParametersView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             if document.preview != nil, document.confirmation == nil { comparison }
-            if let error = evaluationError(evaluation) ?? document.error {
+            if let error = evaluationError(evaluation) ?? scrubError ?? document.error {
                 Label(error, systemImage: "exclamationmark.circle")
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
@@ -89,7 +105,13 @@ struct DocumentParametersView: View {
             }
         }
         .padding(14)
-        .onChange(of: validDraft) { _, manifest in document.parameterDraftChanged(manifest) }
+        .onChange(of: manifest) { _, manifest in
+            if let scrubbedManifest, manifest == scrubbedManifest {
+                document.previewParameterScrub(validDraft)
+            } else {
+                document.parameterDraftChanged(validDraft)
+            }
+        }
     }
 
     private func parameterRow(_ item: Binding<Draft>, value: ParameterValue?, usage: ParameterUsage?) -> some View {
@@ -98,8 +120,7 @@ struct DocumentParametersView: View {
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 nameButton(draft)
-                Text(valueText(value)).monospacedDigit().lineLimit(1)
-                    .layoutPriority(1)
+                parameterScrubber(draft, value: value?.value).layoutPriority(1)
                 Button {
                     inspectedUses = inspectedUses == draft.id ? nil : draft.id
                 } label: {
@@ -113,6 +134,7 @@ struct DocumentParametersView: View {
                 .accessibilityValue(count.formatted())
                 .accessibilityAddTraits(inspectedUses == draft.id ? .isSelected : [])
                 Button {
+                    clearScrubPreviewSource()
                     items.removeAll { $0.id == draft.id }
                 } label: { Image(systemName: "minus.circle") }
                     .buttonStyle(.borderless)
@@ -121,11 +143,11 @@ struct DocumentParametersView: View {
                     .accessibilityLabel("Remove \(draft.name)")
             }
             HStack(spacing: 8) {
-                Picker("Type", selection: item.kind) {
+                Picker("Type", selection: editingBinding(item, \.kind)) {
                     ForEach(ParameterKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
                 .labelsHidden().fixedSize()
-                TextField("Expression", text: item.text)
+                TextField("Expression", text: editingBinding(item, \.text))
                     .accessibilityLabel("Expression for \(draft.name)")
                     .focused($focusedExpression, equals: draft.id)
                     .onSubmit {
@@ -137,6 +159,66 @@ struct DocumentParametersView: View {
                     }
             }
         }
+    }
+
+    private func parameterScrubber(_ draft: Draft, value: Double?) -> some View {
+        let style = WorkspaceStyle(light: colorScheme == .light)
+        let amount = value ?? draft.scrub?.lastValue
+        let step = draft.kind == .angle ? Double.pi / 180 : 1
+        return DimensionScrubber(label: draft.name, value: amount ?? 0, step: step,
+                                 bounds: -Double.greatestFiniteMagnitude...Double.greatestFiniteMagnitude,
+                                 color: draft.kind == .length ? style.linear : style.count,
+                                 displayValue: valueText(amount, kind: draft.kind), canScrub: amount != nil,
+                                 activate: { focusedExpression = draft.id }) { amount, gesture in
+            scrubParameter(draft.id, from: value, to: amount, gesture: gesture)
+        }
+    }
+
+    private func editingBinding<Value: Equatable>(_ item: Binding<Draft>, _ keyPath: WritableKeyPath<Draft, Value>) -> Binding<Value> {
+        Binding(get: { item.wrappedValue[keyPath: keyPath] }, set: { value in
+            var updated = item.wrappedValue
+            guard updated[keyPath: keyPath] != value else { return }
+            updated[keyPath: keyPath] = value
+            updated.scrub = nil
+            clearScrubPreviewSource()
+            item.wrappedValue = updated
+        })
+    }
+
+    private func scrubParameter(_ id: UUID, from currentValue: Double?, to value: Double, gesture: UUID?) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        var updated = items[index]
+        guard let anchor = currentValue ?? updated.scrub?.lastValue else { return }
+        do {
+            let current = try updated.parameter(in: document.unit).formula
+            var baseline = (formula: current, value: anchor)
+            if let previous = updated.scrub {
+                let continuing = gesture != nil && gesture == previous.gesture
+                // A dependency can move this value between gestures while the user's adjustment stays constant.
+                let rebased = continuing ? previous.value : previous.value + (anchor - previous.lastValue)
+                if rebased.isFinite { baseline = (previous.formula, rebased) }
+            }
+
+            let tolerance = 4 * max(1, abs(value), abs(baseline.value)).ulp
+            let destination = abs(value - baseline.value) <= tolerance ? baseline.value : value
+            let adjusted = try baseline.formula.adjusted(from: baseline.value, to: destination, as: updated.kind)
+            guard adjusted != current else { return }
+            updated.setFormula(adjusted)
+            var drafts = items
+            drafts[index] = updated
+            let manifest = try draftManifest(drafts)
+            let evaluated = (try? manifest.parameterValues())?[updated.name]?.value
+            drafts[index].scrub = ScrubBaseline(formula: baseline.formula, value: baseline.value,
+                                                lastValue: evaluated ?? destination, gesture: gesture)
+            scrubError = nil
+            scrubbedManifest = manifest
+            items = drafts
+        } catch { scrubError = error.localizedDescription }
+    }
+
+    private func clearScrubPreviewSource() {
+        scrubbedManifest = nil
+        scrubError = nil
     }
 
     private var comparison: some View {
@@ -158,11 +240,11 @@ struct DocumentParametersView: View {
         }.font(.caption)
     }
 
-    private func draftManifest() throws -> PartManifest {
+    private func draftManifest(_ drafts: [Draft]? = nil) throws -> PartManifest {
         var manifest = staged
         // Save a Copy rebinds the same committed revision under a new identity.
         manifest.reidentify(document.part.package.manifest.documentId)
-        manifest.setParameters(try items.map { try $0.parameter(in: document.unit) })
+        manifest.setParameters(try (drafts ?? items).map { try $0.parameter(in: document.unit) })
         return manifest
     }
 
@@ -271,6 +353,7 @@ struct DocumentParametersView: View {
         do {
             var manifest = try draftManifest()
             try manifest.renameParameter(item.name, to: newName.trimmingCharacters(in: .whitespacesAndNewlines))
+            clearScrubPreviewSource()
             for (index, parameter) in (manifest.parameters ?? []).enumerated() { items[index].adopt(parameter) }
             staged = manifest
             renaming = nil
@@ -282,12 +365,12 @@ struct DocumentParametersView: View {
         return nil
     }
 
-    private func valueText(_ value: ParameterValue?) -> String {
+    private func valueText(_ value: Double?, kind: ParameterKind) -> String {
         guard let value else { return "—" }
-        switch value.kind {
-        case .length: return "\(Dimensions.format(value.value, unit: document.unit)) \(document.unit.rawValue)"
-        case .angle: return "\(Dimensions.formatAngle(value.value))°"
-        case .number: return Dimensions.formatMeasurement(value.value, fractionDigits: 6)
+        switch kind {
+        case .length: return "\(Dimensions.format(value, unit: document.unit)) \(document.unit.rawValue)"
+        case .angle: return "\(Dimensions.formatAngle(value))°"
+        case .number: return Dimensions.formatMeasurement(value, fractionDigits: 6)
         }
     }
 
@@ -298,6 +381,7 @@ struct DocumentParametersView: View {
         var index = 1
         while used.contains("parameter_\(index)") { index += 1 }
         let item = Draft(name: "parameter_\(index)", kind: .length, text: "0")
+        clearScrubPreviewSource()
         items.append(item)
         requestRename(item)
     }
