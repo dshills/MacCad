@@ -439,6 +439,18 @@ In the final build, the revised review showed the cause name and state on one li
 
 Hosted tests covered a three-step trail with a suppressed or deleted profile, a consumed body version, a missing edge on a valid producer, candidate isolation, undo and redo, and cold native reopening. Xcode passed 424 tests in 76.4 seconds with three opt-in skips and zero failures. Every test instance exited. Hosted scratch was empty, and recovery and system temporary file inventories matched their baselines after cleanup.
 
+## Move in History
+
+### Native workflow
+
+The destination menu for **Independent Pad** started after its required **Independent Profile**. Moving the pad from the end of the history to before **Stock Extrusion** opened Current and Proposed review. Apply Move kept the pad Valid at 400 mm³ and retained both bodies.
+
+Moving **Competing Move** before **Raise Stock** changed which feature consumed the original stock version. The proposed review identified **Raise Stock** as Blocked by Competing Move and **Shift Stock** as Blocked by Raise Stock. Current still showed the original stock placement. Back to Feature Move retained the chosen position, and Cancel restored the original order. Keeping the reviewed move made Competing Move Valid at 4,800 mm³. One Undo returned it to Blocked without undoing the earlier pad move. Redo restored the new order. Reopening kept the independent pad Valid, the same two body IDs, the original authored references, and the updated blocking trail.
+
+### Xcode and cleanup
+
+Hosted tests covered refused dependency crossings, a retained fillet key and body identity after moving an independent branch, a competing consumer whose blocker changed while its state stayed Blocked, and rejection of a stale candidate. The full Xcode suite passed 427 tests in 76.4 seconds with three opt-in skips and zero failures. All MacCad test instances exited and hosted scratch was empty. Removing one empty native test session lock restored the recovery inventory. The system temporary file inventory matched its baseline.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

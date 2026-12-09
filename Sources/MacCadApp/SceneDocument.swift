@@ -159,6 +159,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var confirmation: PartHistory.Candidate?
     @Published private(set) var reviewView = ReviewView.proposed
     @Published private(set) var isEditingParameters = false
+    @Published private(set) var featureMove: FeatureMoveDraft?
     @Published private(set) var sketch: SketchSession?
     @Published private(set) var sketchDraftRestore = UUID()
     @Published private(set) var sketchSupportDatums: [ViewportDatum] = []
@@ -319,7 +320,7 @@ final class SceneDocument: ObservableObject {
     var editing: Bool {
         sketch != nil || isChoosingSketchPlane || pathPlane != nil || midplane != nil || angledPlane != nil
             || command != nil || faceRepair != nil || isWorking
-            || isEditingParameters || confirmation != nil || pendingImport != nil || fileFinalizing
+            || isEditingParameters || featureMove != nil || confirmation != nil || pendingImport != nil || fileFinalizing
     }
     private var canTraverseSketchHistory: Bool {
         showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil && !hasSketchPreviewCommand
@@ -338,7 +339,7 @@ final class SceneDocument: ObservableObject {
         isPickingPatternCenter || isPickingModelPlaneFace || isPickingDraftWalls || holePatternPick != nil
     }
     var canPickInViewport: Bool {
-        !isEditingParameters && confirmation == nil && (faceRepair != nil || (!isWorking && preview == nil
+        !isEditingParameters && featureMove == nil && confirmation == nil && (faceRepair != nil || (!isWorking && preview == nil
             && (sketch == nil || sketchEdgeProjection != nil)))
     }
     var unit: LengthUnit { part.package.manifest.displayLengthUnit }
@@ -4319,8 +4320,39 @@ final class SceneDocument: ObservableObject {
         viewportGeneration = UUID()
     }
 
+    var canMoveSelectedFeature: Bool {
+        guard !editing, let id = selectedFeature,
+              let bounds = part.package.manifest.featureMoveBounds(for: id) else { return false }
+        return bounds.allowed.lowerBound < bounds.allowed.upperBound
+    }
+
+    func beginFeatureMove() {
+        guard canMoveSelectedFeature, let id = selectedFeature,
+              let bounds = part.package.manifest.featureMoveBounds(for: id) else { return }
+        finishMeasurement()
+        error = nil
+        featureMove = FeatureMoveDraft(featureID: id, bounds: bounds)
+        viewportGeneration = UUID()
+    }
+
+    func setFeatureMoveDestination(_ index: Int?) {
+        guard !isWorking, confirmation == nil, let move = featureMove else { return }
+        guard index.map({ move.bounds.allowed.contains($0) && $0 != move.bounds.currentIndex }) ?? true else { return }
+        featureMove?.destination = index
+        error = nil
+    }
+
+    func previewFeatureMove() {
+        guard !isWorking, confirmation == nil, let move = featureMove, let destination = move.destination else { return }
+        run(previewing: true) { document in
+            let candidate = try await document.history.prepareMove(move.featureID, to: destination)
+            try Task.checkCancellation()
+            document.review(candidate)
+        }
+    }
+
     var canReturnToEditorFromReview: Bool {
-        confirmation != nil && (sketch != nil || command != nil || isEditingParameters) && !fileFinalizing
+        confirmation != nil && (sketch != nil || command != nil || isEditingParameters || featureMove != nil) && !fileFinalizing
     }
 
     func returnToEditorFromReview() {
@@ -4328,7 +4360,7 @@ final class SceneDocument: ObservableObject {
         restoreReviewCamera()
         if sketch != nil {
             inspectingSolidDuringSketch = false
-        } else {
+        } else if featureMove == nil {
             // Save a Copy can rebind the review and clear the older preview.
             previewMatchesInputs = true
             settledPreview = candidate
@@ -5229,7 +5261,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func commit(_ candidate: PartHistory.Candidate) {
-        do { try accept(candidate, selection: sketch?.id ?? command?.id) }
+        do { try accept(candidate, selection: sketch?.id ?? command?.id ?? featureMove?.featureID) }
         catch { self.error = error.localizedDescription }
     }
 
@@ -5288,6 +5320,7 @@ final class SceneDocument: ObservableObject {
         resumesPreviewAfterPlacement = false
         command = nil
         isEditingParameters = false
+        featureMove = nil
         parameterPreviewManifest = nil
         automaticPreview = false
         inputIssue = nil

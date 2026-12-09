@@ -73,6 +73,14 @@ public struct ImportedGeometryBudget: Sendable {
     }
 }
 
+public struct FeatureMoveBounds: Equatable, Sendable {
+    public let currentIndex: Int
+    /// Final zero-based indices after removing the feature from its current position.
+    public let allowed: ClosedRange<Int>
+    public let lastProducer: CADID?
+    public let firstDependent: CADID?
+}
+
 public struct PartManifest: Codable, Equatable, Sendable {
     public private(set) var schemaVersion = 1
     public private(set) var documentId: CADID
@@ -91,6 +99,43 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     public mutating func reidentify(_ id: CADID) { documentId = id }
+
+    public func featureMoveBounds(for featureID: CADID) -> FeatureMoveBounds? {
+        guard let current = features.firstIndex(where: { $0.id == featureID }) else { return nil }
+        let referenced = Set(features[current].inputs.compactMap(\.producer))
+        // Deleted producers have no position in this history. Keep their references in place.
+        let producer = features.lastIndex(where: { referenced.contains($0.id) })
+        let dependent = features.firstIndex { feature in
+            feature.inputs.contains { $0.producer == featureID }
+        }
+        let earliest = (producer ?? -1) + 1
+        let latest = (dependent ?? features.endIndex) - 1
+        guard earliest <= current, current <= latest else { return nil }
+        return FeatureMoveBounds(currentIndex: current, allowed: earliest...latest,
+                                 lastProducer: producer.map { features[$0].id },
+                                 firstDependent: dependent.map { features[$0].id })
+    }
+
+    public mutating func moveFeature(_ featureID: CADID, to index: Int) throws {
+        guard let bounds = featureMoveBounds(for: featureID) else {
+            throw SketchError.invalid("Choose a feature with a valid position in the history.")
+        }
+        guard features.indices.contains(index) else {
+            throw SketchError.invalid("Choose a position within the feature history.")
+        }
+        let name = features[bounds.currentIndex].name
+        if index < bounds.allowed.lowerBound {
+            let producer = features[bounds.allowed.lowerBound - 1].name
+            throw SketchError.invalid("\(name) uses \(producer) and must stay after it.")
+        }
+        if index > bounds.allowed.upperBound {
+            let dependent = features[bounds.allowed.upperBound + 1].name
+            throw SketchError.invalid("\(dependent) uses \(name) and must stay after it.")
+        }
+        guard index != bounds.currentIndex else { return }
+        let feature = features.remove(at: bounds.currentIndex)
+        features.insert(feature, at: index)
+    }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)

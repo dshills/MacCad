@@ -109,6 +109,12 @@ struct SketchGeometryPreview {
     let documentRevision: UInt64
 }
 
+struct FeatureMoveDraft {
+    let featureID: CADID
+    let bounds: FeatureMoveBounds
+    var destination: Int?
+}
+
 struct SketchMirrorDraft {
     let id = UUID()
     let selection: Set<CADID>

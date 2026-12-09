@@ -876,6 +876,139 @@ final class PhaseTwoTests: XCTestCase {
     }
 
     @MainActor
+    func testFeatureHistoryMoveKeepsIndependentBranchesAndReferencesThroughReopen() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let frame = SketchFrame(.xy)
+        var stock = SketchDraft()
+        try stock.rectangle(.zero, Point2(30, 20), dimensioned: true)
+        let outline = Feature(.sketch(.init(frame: frame, draft: stock)), inputs: [.datum(.xy)], name: "Stock Outline")
+        var separate = SketchDraft()
+        try separate.rectangle(Point2(50, 0), Point2(60, 10), dimensioned: true)
+        let separateOutline = Feature(.sketch(.init(frame: frame, draft: separate)), inputs: [.datum(.xy)], name: "Pad Outline")
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(outline.id)], name: "Stock Extrusion")
+        let pad = Feature(.extrude(.init(distance: 4)), inputs: [.profile(separateOutline.id)], name: "Independent Pad")
+        for feature in [outline, separateOutline, extrusion, pad] { try await append(feature, to: history) }
+
+        let stockBody = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == extrusion.id })
+        let topEdge = try edge(in: stockBody) { points in
+            points.count == 2 && points.allSatisfy { abs($0.z - 8) < 1e-8 && abs($0.y) < 1e-8 }
+        }
+        let fillet = Feature(.fillet(1), inputs: [.target(stockBody.version), .edge(stockBody.version, topEdge)], name: "Round Stock")
+        try await append(fillet, to: history)
+
+        let original = history.current
+        let originalManifest = original.package.manifest
+        let bounds = try XCTUnwrap(originalManifest.featureMoveBounds(for: extrusion.id))
+        XCTAssertEqual(bounds.currentIndex, 2)
+        XCTAssertEqual(bounds.allowed, 1...3)
+        XCTAssertEqual(bounds.lastProducer, outline.id)
+        XCTAssertEqual(bounds.firstDependent, fillet.id)
+
+        var rejected = originalManifest
+        XCTAssertThrowsError(try rejected.moveFeature(extrusion.id, to: 0))
+        XCTAssertEqual(rejected, originalManifest)
+        XCTAssertThrowsError(try rejected.moveFeature(extrusion.id, to: 4))
+        XCTAssertEqual(rejected, originalManifest)
+
+        var dangling = originalManifest
+        dangling.features.removeAll { $0.id == outline.id }
+        let danglingBounds = try XCTUnwrap(dangling.featureMoveBounds(for: extrusion.id))
+        XCTAssertEqual(danglingBounds.allowed, 0...2)
+        XCTAssertNil(danglingBounds.lastProducer)
+        try dangling.moveFeature(extrusion.id, to: 0)
+        XCTAssertEqual(dangling.features.first?.inputs, [.profile(outline.id)])
+        try dangling.validate()
+
+        let move = try await history.prepareMove(extrusion.id, to: 3)
+        let stale = try await history.prepareMove(extrusion.id, to: 1)
+        let proposedOrder = [outline.id, separateOutline.id, pad.id, extrusion.id, fillet.id]
+        XCTAssertTrue(move.downstreamProblems.isEmpty)
+        XCTAssertEqual(move.result.package.manifest.features.map(\.id), proposedOrder)
+        XCTAssertEqual(history.current.package.manifest, originalManifest)
+
+        func verifyResult(_ part: PartEvaluation) throws {
+            XCTAssertEqual(part.active, original.active)
+            XCTAssertEqual(part.package.manifest.bodies, originalManifest.bodies)
+            for feature in originalManifest.features {
+                XCTAssertEqual(part.states[feature.id], .valid)
+                let replayed = try XCTUnwrap(part.package.manifest.features.first { $0.id == feature.id })
+                XCTAssertEqual(replayed.inputs, feature.inputs)
+                XCTAssertEqual(replayed.outputs, feature.outputs)
+            }
+            for body in original.bodies {
+                let restored = try XCTUnwrap(part.versions[body.version])
+                XCTAssertEqual(restored.scene.properties.volume, body.scene.properties.volume, accuracy: 1e-6)
+            }
+        }
+        try verifyResult(move.result)
+        try history.commit(move)
+        let committed = history.current.package.manifest
+        XCTAssertThrowsError(try history.commit(stale))
+        XCTAssertEqual(history.current.package.manifest, committed)
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.features.map(\.id), originalManifest.features.map(\.id))
+        try verifyResult(history.current)
+        history.redo()
+        XCTAssertEqual(history.current.package.manifest.features.map(\.id), proposedOrder)
+        try verifyResult(history.current)
+
+        let file = try folder().appendingPathComponent("Reordered Branches.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        XCTAssertEqual(reopened.package.manifest.features.map(\.id), proposedOrder)
+        try verifyResult(reopened)
+    }
+
+    @MainActor
+    func testFeatureHistoryMoveReviewsNewAndChangedBodyConsumers() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var stock = SketchDraft()
+        try stock.rectangle(.zero, Point2(30, 20))
+        let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: stock)), inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(outline.id)])
+        try await append(outline, to: history)
+        try await append(extrusion, to: history)
+        let target = try XCTUnwrap(history.current.bodies.first?.version)
+        let first = Feature(.transform(.init(translation: SIMD3(10, 0, 0))), inputs: [.target(target)], name: "Move East")
+        let second = Feature(.transform(.init(translation: SIMD3(20, 0, 0))), inputs: [.target(target)], name: "Move Farther East")
+        let third = Feature(.transform(.init(translation: SIMD3(30, 0, 0))), inputs: [.target(target)], name: "Move Farthest East")
+        try await append(first, to: history)
+        var package = history.current.package
+        package.manifest.features += [second, third]
+        try history.commit(try await history.prepare(package))
+
+        let original = history.current
+        XCTAssertEqual(original.states[first.id], .valid)
+        XCTAssertEqual(original.states[second.id]?.title, "Blocked")
+        XCTAssertEqual(original.blockingReference(for: third.id)?.featureID, first.id)
+        XCTAssertEqual(original.active[target.bodyId], BodyVersion(target.bodyId, first.id))
+
+        let move = try await history.prepareMove(second.id, to: 2)
+        XCTAssertEqual(history.current.package.manifest, original.package.manifest)
+        XCTAssertEqual(move.result.package.manifest.features.map(\.id), [outline.id, extrusion.id, second.id, first.id, third.id])
+        XCTAssertEqual(move.result.states[second.id], .valid)
+        XCTAssertEqual(move.result.active[target.bodyId], BodyVersion(target.bodyId, second.id))
+        let moved = try XCTUnwrap(move.result.bodies.first)
+        XCTAssertEqual(moved.scene.properties.minimum.x, 20, accuracy: 1e-7)
+        let reviewed = Dictionary(uniqueKeysWithValues: move.downstreamProblems.map { ($0.id, $0.state) })
+        for blocked in [first.id, third.id] {
+            XCTAssertEqual(reviewed[blocked]?.title, "Blocked")
+            let cause = move.result.blockingReference(for: blocked)
+            XCTAssertEqual(cause?.featureID, second.id)
+            XCTAssertEqual(cause?.field, .target)
+            XCTAssertEqual(cause?.reason, .consumedBody)
+        }
+
+        try history.commit(move)
+        history.undo()
+        XCTAssertEqual(history.current.active[target.bodyId], BodyVersion(target.bodyId, first.id))
+        XCTAssertEqual(history.current.blockingReference(for: third.id)?.featureID, first.id)
+        history.redo()
+        XCTAssertEqual(history.current.active[target.bodyId], BodyVersion(target.bodyId, second.id))
+        XCTAssertEqual(history.current.blockingReference(for: third.id)?.featureID, second.id)
+    }
+
+    @MainActor
     func testBlockingPathFollowsSuppressedAndDeletedInputsThroughReplay() async throws {
         let part = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         var stock = SketchDraft()

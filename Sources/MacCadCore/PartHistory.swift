@@ -33,6 +33,20 @@ public final class PartHistory {
 
     public func prepare(_ package: PartPackage, editing: CADID? = nil,
                         deletingOrSuppressing: CADID? = nil) async throws -> Candidate {
+        try await prepare(package, editing: editing, deletingOrSuppressing: deletingOrSuppressing, reviewingOrder: false)
+    }
+
+    public func prepareMove(_ featureID: CADID, to index: Int) async throws -> Candidate {
+        var package = current.package
+        guard package.manifest.featureMoveBounds(for: featureID)?.currentIndex != index else {
+            throw SketchError.invalid("Choose a different position in the feature history.")
+        }
+        try package.manifest.moveFeature(featureID, to: index)
+        return try await prepare(package, editing: nil, deletingOrSuppressing: nil, reviewingOrder: true)
+    }
+
+    private func prepare(_ package: PartPackage, editing: CADID?, deletingOrSuppressing: CADID?,
+                         reviewingOrder: Bool) async throws -> Candidate {
         let base = current
         let evaluating = generation
         var package = package
@@ -58,7 +72,13 @@ public final class PartHistory {
             let depends = feature.inputs.contains { $0.producer.map(affected.contains) ?? false }
             if depends { affected.insert(feature.id) }
             guard let state = result.states[feature.id] else { return nil }
-            let newlyFailed = state.message != nil && state.title != base.states[feature.id]?.title
+            let previous = base.states[feature.id]
+            let changedFailure = if reviewingOrder {
+                state != previous || result.blockingReference(for: feature.id) != base.blockingReference(for: feature.id)
+            } else {
+                state.title != previous?.title
+            }
+            let newlyFailed = state.message != nil && changedFailure
             guard depends || newlyFailed else { return nil }
             return DownstreamProblem(id: feature.id, name: feature.name, state: state)
         }

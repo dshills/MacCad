@@ -149,6 +149,8 @@ A Mirror Body retains the created body's identity, name, and visibility when the
 
 **HIST-08.** For Delete, Suppress, Unsuppress, Edit, and Rename, expose the action in the feature inspector. Rename shall accept a trimmed, nonempty label of at most 128 Unicode scalar values, with duplicate names allowed. A consumed historical body version remains addressable for history evaluation. New commands shall offer only active body versions. A change causing two enabled features to consume the same input version shall block the later consumer in history order and name the earlier consumer.
 
+**HIST-09.** Move in History shall let users choose a different position for an existing feature. Keep the feature after every available producer it references and before every feature that references it. Preserve feature IDs, body provenance, dimensions, and authored references. Preview the reordered history privately and compare Current and Proposed in the same view. If the new order changes a modeling failure or which feature consumes an input version, identify the affected features before applying. Cancel shall discard the move. Apply shall publish the new order and evaluated states in one Undo transaction. The native package shall reopen in the new order.
+
 ## 7. Native file format, saving, and recovery
 
 **FILE-01.** Use a macOS file package with extension `.maccad`. Its required root entry is `manifest.json`, UTF-8 JSON. Package-relative OCCT shape payloads shall be listed by path, byte length, and SHA-256 digest. Imported geometry requires matching payloads to reopen. Computed geometry and tessellation are disposable caches. Editability comes from the parametric manifest and required imported payloads.

@@ -4871,6 +4871,74 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testFeatureMoveReviewCanReturnCancelAndApplyOneHistoryEdit() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(30, 20)))),
+                              inputs: [.datum(.xy)], name: "Stock Profile")
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)], name: "Stock Extrusion")
+        try await append(profile, to: history)
+        try await append(extrusion, to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let earlier = Feature(.transform(.init(translation: SIMD3(3, 0, 0))), inputs: [.target(stock.version)],
+                              name: "First Move")
+        let later = Feature(.transform(.init(translation: SIMD3(0, 4, 0))), inputs: [.target(stock.version)],
+                            name: "Second Move")
+        try await append(earlier, to: history)
+        var package = history.current.package
+        package.manifest.features.append(later)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(package).value
+        document.selectFeature(later.id)
+        let baseline = document.part.package.manifest
+
+        XCTAssertTrue(document.canMoveSelectedFeature)
+        XCTAssertEqual(CommandSearch.Command.matching("move feature in history", in: document).first, .featureMove)
+        document.beginFeatureMove()
+        XCTAssertFalse(document.canUndo)
+        XCTAssertFalse(document.canPickInViewport)
+        document.setFeatureMoveDestination(1)
+        XCTAssertNil(document.featureMove?.destination, "The move cannot precede its target extrusion.")
+        document.setFeatureMoveDestination(2)
+        document.previewFeatureMove()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canReturnToEditorFromReview)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.confirmation?.downstreamProblems.map(\.id), [earlier.id])
+        XCTAssertEqual(document.displayPart.blockingReference(for: earlier.id)?.featureID, later.id)
+        XCTAssertEqual(document.visibleGeometry.first?.version, BodyVersion(stock.id, later.id))
+
+        document.setReviewView(.current)
+        XCTAssertEqual(document.visibleGeometry.first?.version, BodyVersion(stock.id, earlier.id))
+        document.returnToEditorFromReview()
+        XCTAssertEqual(document.featureMove?.destination, 2)
+        XCTAssertNil(document.confirmation)
+        XCTAssertNil(document.preview)
+        document.previewFeatureMove()
+        await waitForWorker(document)
+        XCTAssertNotNil(document.confirmation)
+        document.cancelEditing()
+        XCTAssertNil(document.featureMove)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
+
+        document.beginFeatureMove()
+        document.setFeatureMoveDestination(2)
+        document.previewFeatureMove()
+        await waitForWorker(document)
+        document.keepChange()
+        XCTAssertEqual(document.part.package.manifest.features.map(\.id), [profile.id, extrusion.id, later.id, earlier.id])
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, later.id))
+        XCTAssertEqual(document.selectedFeature, later.id)
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features.map(\.id), baseline.features.map(\.id))
+        XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, earlier.id))
+        XCTAssertFalse(document.canUndo)
+        document.redo()
+        XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, later.id))
+    }
+
+    @MainActor
     func testSketchFilletPreviewKeepsTheDraftAndAppliesOneUndoableCorner() async throws {
         var draft = SketchDraft()
         let lines = try draft.rectangle(.zero, Point2(60, 40), dimensioned: true)

@@ -393,7 +393,8 @@ struct WorkspaceView: View {
             if document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
                 || document.midplane != nil || document.angledPlane != nil
                 || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
-                || document.confirmation != nil || document.isEditingParameters || !document.importIssues.isEmpty {
+                || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
+                || !document.importIssues.isEmpty {
                 inspector
                     .frame(maxHeight: .infinity, alignment: .topLeading)
             } else {
@@ -850,6 +851,8 @@ struct WorkspaceView: View {
             }
         } else if let candidate = document.confirmation {
             downstreamReview(candidate)
+        } else if let move = document.featureMove {
+            featureMoveInspector(move)
         } else if let repair = document.faceRepair {
             FaceReferenceInspector(document: document, repair: repair)
         } else if document.isChoosingSketchPlane {
@@ -1184,11 +1187,22 @@ struct WorkspaceView: View {
         let issues = candidate.downstreamProblems
         let proposedLinks = FeatureReferences.links(in: candidate.result)
         let currentLinks = FeatureReferences.links(in: document.part)
+        let move = document.featureMove
+        let position = move.flatMap { draft in
+            draft.destination.map { featureMovePosition($0, in: featureMoveNeighbors(draft), links: currentLinks) }
+        }
         let section = blueprintSplit == nil ? viewportSection : nil
         let bodies = document.displayPart.visibleBodies
         let anyRetained = bodies.contains { section?.retainsAny(of: $0.scene.properties) ?? true }
         return VStack(alignment: .leading, spacing: 10) {
-            Label("Downstream Features", systemImage: "exclamationmark.triangle").font(.headline)
+            Label(move == nil ? "Downstream Features" : "Review Feature Move",
+                  systemImage: issues.isEmpty ? "arrow.up.arrow.down" : "exclamationmark.triangle")
+                .font(.headline)
+            if let move, let position, let feature = currentLinks[move.featureID] {
+                Text(feature.title).font(.subheadline.weight(.medium))
+                LabeledContent("Proposed position", value: position)
+                    .font(.caption)
+            }
             Picker("Review geometry", selection: Binding(get: { document.reviewView }, set: document.setReviewView)) {
                 ForEach(SceneDocument.ReviewView.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
@@ -1200,8 +1214,10 @@ struct WorkspaceView: View {
             if document.removedBodyCount > 0 {
                 removedBodySummary
             }
-            Text("\(issues.count) affected \(issues.count == 1 ? "feature" : "features")")
-                .font(.caption).foregroundStyle(style.secondary)
+            if !issues.isEmpty || move == nil {
+                Text("\(issues.count) affected \(issues.count == 1 ? "feature" : "features")")
+                    .font(.caption).foregroundStyle(style.secondary)
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(issues) { issue in
@@ -1238,7 +1254,8 @@ struct WorkspaceView: View {
                 }
             }
             if document.canReturnToEditorFromReview {
-                let title = if document.isEditingParameters { "Back to Parameters" }
+                let title = if move != nil { "Back to Feature Move" }
+                    else if document.isEditingParameters { "Back to Parameters" }
                     else if document.sketch != nil { "Back to Sketch" } else { "Back to Command" }
                 Button(title, systemImage: "chevron.backward",
                        action: document.returnToEditorFromReview)
@@ -1247,9 +1264,64 @@ struct WorkspaceView: View {
             HStack {
                 Button("Cancel Change", action: document.cancelSketchEditing).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Keep Edit", action: document.keepChange).buttonStyle(.borderedProminent)
+                Button(move == nil ? "Keep Edit" : issues.isEmpty ? "Apply Move" : "Keep Move",
+                       action: document.keepChange).buttonStyle(.borderedProminent)
             }
         }.padding(14)
+    }
+
+    private func featureMoveNeighbors(_ move: FeatureMoveDraft) -> [Feature] {
+        document.part.package.manifest.features.filter { $0.id != move.featureID }
+    }
+
+    private func featureMovePosition(_ index: Int, in neighbors: [Feature], links: [CADID: FeatureReferences.Link]) -> String {
+        if neighbors.indices.contains(index) {
+            let next = neighbors[index]
+            return "Before \(links[next.id]?.title ?? next.name)"
+        }
+        if let last = neighbors.last { return "After \(links[last.id]?.title ?? last.name)" }
+        return "End of History"
+    }
+
+    private func featureMoveInspector(_ move: FeatureMoveDraft) -> some View {
+        let links = FeatureReferences.links(in: document.part)
+        let neighbors = featureMoveNeighbors(move)
+        let destinations = move.bounds.allowed.filter { $0 != move.bounds.currentIndex }
+        let destination = Binding(get: { move.destination }, set: { document.setFeatureMoveDestination($0) })
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Move Feature in History").font(.headline)
+            if let feature = links[move.featureID] { Text(feature.title).font(.subheadline.weight(.medium)) }
+            LabeledContent("Current position", value: "\(move.bounds.currentIndex + 1) of \(neighbors.count + 1)")
+            Picker("Destination", selection: destination) {
+                Text("Choose a position").tag(nil as Int?)
+                ForEach(destinations, id: \.self) { index in
+                    Text(featureMovePosition(index, in: neighbors, links: links)).tag(Optional(index))
+                }
+            }
+            .disabled(document.isWorking)
+            if let producer = move.bounds.lastProducer.flatMap({ links[$0] }) {
+                Label("After required input \(producer.title)", systemImage: "link")
+                    .font(.caption).foregroundStyle(style.secondary)
+            }
+            if let dependent = move.bounds.firstDependent.flatMap({ links[$0] }) {
+                Label("Before dependent \(dependent.title)", systemImage: "link")
+                    .font(.caption).foregroundStyle(style.secondary)
+            }
+            if document.isWorking {
+                ProgressView("Rebuilding history…").controlSize(.small)
+            } else if let message = document.error {
+                errorLabel(message)
+            }
+            Spacer(minLength: 0)
+            HStack {
+                Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Preview Move", action: document.previewFeatureMove)
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .disabled(move.destination == nil || document.isWorking)
+            }
+        }
+        .padding(14)
     }
 
     private func featureInspector(_ feature: Feature) -> some View {
@@ -1285,6 +1357,10 @@ struct WorkspaceView: View {
                 if !document.sweepPathSegments(in: feature.id).isEmpty {
                     Button("Sketch Normal to Path", action: document.choosePathPlane)
                 }
+            }
+            if document.part.package.manifest.features.count > 1 {
+                Button("Move in History…", systemImage: "arrow.up.arrow.down", action: document.beginFeatureMove)
+                    .disabled(isInlineScrubbing || !document.canMoveSelectedFeature)
             }
             TextField("Feature name", text: $featureName)
                 .focused($renameFocus, equals: .feature)
