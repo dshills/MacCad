@@ -5,7 +5,8 @@ struct CommandSearch: View {
     enum Command: Hashable {
         case modeling(ModelCommand.Kind)
         case sketchTool(SketchTools.Tool)
-        case sketch, sketchPlane, faceSketch, edit, measure, fit, fitSelection
+        case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, clearance, fit, fitSelection
+        case tangentEdges, projectEdge
 
         var title: String {
             switch self {
@@ -14,35 +15,58 @@ struct CommandSearch: View {
             case .sketch: "New Sketch"
             case .sketchPlane: "Pick Sketch Plane"
             case .faceSketch: "Sketch on Face"
+            case .pathSketch: "Sketch Normal to Path"
+            case .midplaneSketch: "Sketch on Midplane"
+            case .angledSketch: "Sketch at Angle"
             case .edit: "Edit Feature"
             case .measure: "Measure"
+            case .measureAngle: "Measure Angle"
+            case .clearance: "Check Interference"
             case .fit: "Fit All"
             case .fitSelection: "Fit Selection"
+            case .tangentEdges: "Toggle Tangent Edges"
+            case .projectEdge: "Project Edge"
             }
         }
 
         var keywords: String {
             switch self {
             case .modeling(.hole): "drill blind through countersink counterbore bolt circle"
-            case .modeling(.cut): "pocket rectangular circular pattern array through"
+            case .modeling(.cut): "pocket rectangular circular pattern array through face"
             case .modeling(.fillet): "round roundover radius edge"
             case .modeling(.chamfer): "bevel edge"
             case .modeling(.boolean): "join union subtract bodies"
             case .modeling(.transform): "translate move rotate body"
-            case .modeling(.extrude): "raise protrusion thickness"
+            case .modeling(.bodyPattern): "rectangular circular polar array duplicate repeat solid"
+            case .modeling(.bodyMirror): "reflect opposite handed duplicate solid plane symmetric"
+            case .modeling(.bodySplit): "slice partition divide separate solid plane halves"
+            case .modeling(.shell): "hollow enclosure housing wall thickness floor cavity cap"
+            case .modeling(.draft): "taper mold mould casting neutral face pull"
+            case .modeling(.loft): "transition reducer eccentric offset circles taper profiles sections"
+            case .modeling(.sweep): "tube pipe routing tangent path hollow elbow torus circle spline"
+            case .modeling(.extrude): "raise protrusion thickness face"
             case .modeling(.revolve): "turn spin lathe"
             case .sketchTool(.select): "cursor point"
             case .sketchTool(.line): "draw segment"
             case .sketchTool(.rectangle): "draw box corners"
             case .sketchTool(.circle): "draw round center radius"
             case .sketchTool(.arc): "draw curve three points"
+            case .sketchTool(.spline): "draw cubic Bezier control points"
             case .sketchTool(.trim): "remove span"
+            case .sketchTool(.extend): "lengthen line arc endpoint close gap boundary"
             case .sketch, .faceSketch: "draw plane profile"
             case .sketchPlane: "datum xy xz yz support"
+            case .pathSketch: "plane perpendicular tangent endpoint sweep circle spline"
+            case .midplaneSketch: "construction halfway center centre between parallel faces symmetric"
+            case .angledSketch: "construction plane angled hinge straight edge tilt rotate"
             case .edit: "change dimensions parameters history"
             case .measure: "distance length area volume"
+            case .measureAngle: "degrees normals chamfer bevel planar faces straight edges"
+            case .clearance: "overlap collision clash clearance minimum gap"
             case .fit: "zoom view all"
             case .fitSelection: "zoom selected detail focus"
+            case .tangentEdges: "show hide smooth joins viewport"
+            case .projectEdge: "linked construction reference solid spline"
             }
         }
 
@@ -58,17 +82,32 @@ struct CommandSearch: View {
                 case .cut: return "Finish a closed sketch and create a body"
                 case .revolve: return "Finish a sketch with a construction axis"
                 case .boolean: return "Create or import two bodies"
-                case .chamfer, .fillet, .transform: return "Create or import a solid"
+                case .shell: return "Create an unmodified extrusion with an end cap"
+                case .loft: return "Finish two matching sections on separate parallel planes"
+                case .sweep: return "Finish a circle section and a path sketch"
+                case .chamfer, .fillet, .transform, .bodyPattern, .bodyMirror, .bodySplit, .draft: return "Create or import a solid"
                 }
             case .faceSketch:
                 return document.canSketchOnFace ? nil : "Select one planar face"
+            case .pathSketch:
+                return document.canChoosePathPlane ? nil : "Finish a sketch with a line, arc, or spline"
+            case .midplaneSketch:
+                return document.canChooseMidplane ? nil : "Create two planar faces"
+            case .angledSketch:
+                return document.canChooseAngledPlane ? nil : "Create a planar face with a straight edge"
+            case .projectEdge:
+                return document.canProjectSketchEdge ? nil : "Finish the current interaction and choose an earlier solid with a projectable edge"
             case .edit:
                 guard let selected = document.selectedRecord else { return "Select a feature" }
                 if case .importSTEP = selected.parameters { return "Choose an editable modeling feature" }
                 return nil
             case .fitSelection:
                 return document.canFitSelection ? nil : "Select a visible sketch, body, or subshape"
-            case .sketch, .sketchPlane, .measure, .fit:
+            case .clearance:
+                return document.part.bodies.count >= 2 ? nil : "Create or import two bodies"
+            case .measureAngle:
+                return document.part.bodies.isEmpty ? "Create or import a solid" : nil
+            case .sketch, .sketchPlane, .measure, .fit, .tangentEdges:
                 return nil
             }
         }
@@ -76,20 +115,31 @@ struct CommandSearch: View {
         @MainActor static func matching(_ query: String, in document: SceneDocument) -> [Self] {
             let entries: [Self]
             if document.showsSketchCanvas {
-                entries = SketchTools.Tool.allCases.map(Self.sketchTool)
+                entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [.projectEdge]
             } else if !document.editing {
                 let modeling = ModelCommand.Kind.allCases.map(Self.modeling)
-                entries = [.sketch, .sketchPlane, .faceSketch] + modeling + [.edit, .measure, .fit, .fitSelection]
+                entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch] + modeling
+                    + [.edit, .measure, .measureAngle, .clearance, .fit, .fitSelection, .tangentEdges]
             } else {
                 return []
             }
             let words = query.split(whereSeparator: \.isWhitespace)
-            return entries.filter { command in
+            let titleQuery = words.joined(separator: " ")
+            return entries.enumerated().compactMap { index, command -> (command: Self, order: (Int, Int, Int))? in
                 let text = "\(command.title) \(command.keywords)"
-                return words.allSatisfy { text.localizedCaseInsensitiveContains($0) }
-            }.sorted { a, b in
-                a.prerequisite(in: document) == nil && b.prerequisite(in: document) != nil
-            }
+                guard words.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { return nil }
+                // A command's actual title outranks other commands that only use it as a search keyword.
+                let relevance: Int
+                if titleQuery.isEmpty || command.title.localizedCaseInsensitiveCompare(titleQuery) == .orderedSame {
+                    relevance = 0
+                } else if words.allSatisfy({ command.title.localizedCaseInsensitiveContains($0) }) {
+                    relevance = 1
+                } else {
+                    relevance = 2
+                }
+                let available = command.prerequisite(in: document) == nil
+                return (command, (available ? 0 : 1, relevance, index))
+            }.sorted { $0.order < $1.order }.map(\.command)
         }
 
         @MainActor func run(in document: SceneDocument) {
@@ -101,10 +151,21 @@ struct CommandSearch: View {
             case .sketch: document.beginSketch(plane: document.sketchDatum)
             case .sketchPlane: document.chooseSketchPlane()
             case .faceSketch: document.beginSketch(onFace: true)
+            case .pathSketch: document.choosePathPlane()
+            case .midplaneSketch: document.chooseMidplane()
+            case .angledSketch: document.chooseAngledPlane()
             case .edit: document.editSelected()
             case .measure: document.measure()
+            case .measureAngle:
+                document.measure()
+                document.setMeasurementMode(.angle)
+            case .clearance:
+                document.measure()
+                document.setMeasurementMode(.clearance)
             case .fit: document.fit()
             case .fitSelection: document.fitSelection()
+            case .tangentEdges: document.toggleTangentEdges()
+            case .projectEdge: document.beginSketchProjection()
             }
         }
     }

@@ -68,7 +68,8 @@ struct SketchDimensionMark: Identifiable {
             }
             guard case .scalar(let amount) = constraint.value else {
                 if let glyph = relationMarkLabel(constraint.kind), let ref = constraint.refs.first,
-                   let location = tangentContact(constraint.kind, curve(0), curve(1)) ?? anchor(ref) {
+                   let location = relationLocation(constraint.kind, refs: constraint.refs, anchor: anchor)
+                       ?? tangentContact(constraint.kind, curve(0), curve(1)) ?? anchor(ref) {
                     let base = vector(plane.screen(location))
                     let fixed = constraint.kind == .fixPoint
                     let offsets: [CGVector] = if fixed {
@@ -174,8 +175,8 @@ struct SketchDimensionMark: Identifiable {
     private static func relationMarkLabel(_ kind: SketchConstraint.Kind) -> String? {
         switch kind {
         case .coincident: "◌"
-        case .horizontal: "H"
-        case .vertical: "V"
+        case .horizontal, .horizontalAlignment: "H"
+        case .vertical, .verticalAlignment: "V"
         case .parallel: "∥"
         case .perpendicular: "⊥"
         case .equalLength, .equalRadius: "="
@@ -184,8 +185,15 @@ struct SketchDimensionMark: Identifiable {
         case .tangent: "T"
         case .tangentInside: "Ti"
         case .fixPoint: kind.title
-        case .distance, .length, .radius, .angle: nil
+        case .distance, .length, .radius, .angle, .lockCurve: nil
         }
+    }
+
+    private static func relationLocation(_ kind: SketchConstraint.Kind, refs: [SketchRef],
+                                         anchor: (SketchRef) -> Point2?) -> Point2? {
+        guard kind == .horizontalAlignment || kind == .verticalAlignment, refs.count == 2,
+              let first = anchor(refs[0]), let second = anchor(refs[1]) else { return nil }
+        return (first + second) * 0.5
     }
 
     private static func tangentContact(_ kind: SketchConstraint.Kind, _ first: Curve?, _ second: Curve?) -> Point2? {

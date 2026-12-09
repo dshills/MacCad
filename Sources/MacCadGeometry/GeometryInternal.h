@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+class BRepAdaptor_Curve;
 class gp_Pnt;
 class gp_Pln;
 class TopoDS_Face;
@@ -58,14 +59,17 @@ struct MCGShape {
 };
 
 struct MCGSolids { std::vector<std::unique_ptr<MCGShape>> shapes; };
+struct MCGBytes { std::string data; };
 
 namespace maccad {
 using ShapeMap = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
 MCGStatus status(MCGCode code = MCG_OK, const char *message = "", MCGInputRole input = MCG_INPUT_NONE,
                  size_t inputNumber = 0);
+bool dimension(double value);
 MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double coordinateLimit = 100000,
                      MCGCode emptyCode = MCG_INVALID_SHAPE);
 MCGPoint point(const gp_Pnt &value);
+std::optional<std::array<MCGPoint, 4>> splineEdgePoles(const BRepAdaptor_Curve &curve);
 bool supportPlane(const TopoDS_Face &face, gp_Pln &plane);
 void tagImportedShape(MCGShape &shape, const uint8_t *data, size_t count);
 

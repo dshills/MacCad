@@ -10,7 +10,7 @@ struct SolidViewportWorkspace: View {
             let solid: ObjectIdentifier
         }
 
-        let axis: ViewportSection.Axis
+        let plane: ViewportSection.Plane
         let offset: Double
         let sources: [Source]
     }
@@ -39,31 +39,41 @@ struct SolidViewportWorkspace: View {
     @State private var showHistory = true
     @State private var trailPosition: CADID?
     @State private var sectionResult: SectionResult?
+    @State private var sectionAlignment: SceneDocument.Pick?
+    @State private var sectionAlignmentError: String?
+    @State private var sectionFocus: CADID?
+    @State private var sectionControlsFrame = CGRect.zero
     @State private var blueprintResult: BlueprintResult?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let bodies = document.visibleGeometry
         let bounds = bodies.map(\.scene.properties)
         let activeSection = !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
-        let blueprintFeature = split != nil && activeSection == nil ? selectedBlueprintFeature(in: bodies) : nil
-        let blueprintRequest = blueprintFeature.flatMap { feature in
-            document.selectedFeature.map { BlueprintRequest(feature: $0, mesh: feature.mesh.id) }
+        let blueprint = split != nil && activeSection == nil ? selectedBlueprintFeature(in: bodies) : nil
+        let blueprintFeature = blueprint?.feature
+        let blueprintRequest = blueprint.map {
+            BlueprintRequest(feature: $0.id, mesh: $0.feature.mesh.id)
         }
         let sampledBodies = activeSection.map { plane in bodies.filter { plane.intersects($0.scene.properties) } } ?? []
         let request = activeSection.map {
-            SectionRequest(axis: $0.axis, offset: $0.offset,
+            SectionRequest(plane: $0.plane, offset: $0.offset,
                            sources: sampledBodies.map { .init(body: $0.version, solid: ObjectIdentifier($0.scene.solid)) })
         }
         let result = sectionResult.flatMap { $0.request == request ? $0 : nil }
+        let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == sectionFocus }
         GeometryReader { geometry in
             ZStack(alignment: .topTrailing) {
                 MetalViewport(document: document, blueprintSplit: split, section: activeSection, sectionGeometry: result?.geometry,
+                              focusedSectionBody: focusedSlice?.body,
                               changeSplit: { split = $0 }, toggleFeatureTrail: { showHistory.toggle() })
-                if !document.editing, document.measurementMode != nil,
-                   case .reading(let reading) = document.measurement, let span = reading.span {
+                if !document.editing, let reading = viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
                                            camera: document.camera, split: split, section: activeSection, style: style)
+                }
+                if let guide = document.viewportBodyPatternGuide {
+                    bodyPatternGuide(guide, section: activeSection)
                 }
                 if let split {
                     if let blueprintFeature, let blueprintResult, blueprintResult.request == blueprintRequest {
@@ -85,10 +95,19 @@ struct SolidViewportWorkspace: View {
                             Button {
                                 split = split == nil ? 0.5 : nil
                             } label: {
-                                Image(systemName: split == nil ? "rectangle.split.2x1" : "rectangle")
+                                HStack(spacing: 4) {
+                                    Label("Blueprint", systemImage: "rectangle.split.2x1")
+                                    if split != nil {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption2.weight(.semibold))
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+                                .foregroundStyle(split == nil ? Color.primary : style.linear)
                             }
-                            .accessibilityLabel(split == nil ? "Show Blueprint split view" : "Show shaded view")
-                            .help(split == nil ? "Compare shaded and blueprint views" : "Return to a single view")
+                            .accessibilityLabel("Blueprint")
+                            .accessibilityAddTraits(split == nil ? [] : .isSelected)
+                            .help(split == nil ? "Open the Blueprint comparison" : "Close the Blueprint comparison")
                             Button {
                                 if section != nil {
                                     section = nil
@@ -108,9 +127,23 @@ struct SolidViewportWorkspace: View {
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                         if let activeSection {
                             SectionControls(section: activeSection, bounds: bounds, unit: document.unit,
-                                            geometry: result?.geometry, error: result?.error,
-                                            eyeDirection: document.camera.eyeDirection, update: { section = $0 },
-                                            lookAtSection: { document.orient(activeSection.viewFromCutSide, animated: !reduceMotion) })
+                                            geometry: result?.geometry, error: sectionAlignmentError ?? result?.error,
+                                            bodyNames: BodyDisplayNames(document.displayPart.package.manifest.bodies),
+                                            focusedBody: focusedSlice?.body.bodyId,
+                                            eyeDirection: document.camera.eyeDirection,
+                                            canAlignToFace: document.sectionAlignmentPick != nil,
+                                            isAligningToFace: sectionAlignment != nil, alignToFace: {
+                                                sectionAlignmentError = nil
+                                                sectionAlignment = document.sectionAlignmentPick
+                                            }, update: {
+                                                sectionAlignment = nil
+                                                sectionAlignmentError = nil
+                                                section = $0
+                                            },
+                                            lookAtSection: { document.lookAtSection(activeSection, animated: !reduceMotion) },
+                                            focusCut: { sectionFocus = $0 }, fitCut: {
+                                                if let focusedSlice { fitSectionCut(focusedSlice, plane: activeSection, size: geometry.size) }
+                                            })
                         }
                     }
                     ViewOrientationControl(camera: document.camera, style: style) {
@@ -119,13 +152,44 @@ struct SolidViewportWorkspace: View {
                 }
                 .padding(.trailing, 12)
                 .padding(.top, split == nil ? 12 : 40)
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .named("Solid viewport"))
+                } action: { sectionControlsFrame = $0 }
+            }
+            .overlay(alignment: .topLeading) {
+                if document.showsBodyIsolation {
+                    Button("Exit Isolation", systemImage: "scope", action: document.exitBodyIsolation)
+                        .help("Restore the previous view and saved visibility")
+                        .padding(6)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.leading, 12)
+                        .padding(.top, split == nil ? 58 : 86)
+                }
             }
             .overlay(alignment: .bottomLeading) {
-                if let pick = document.holePatternPick {
+                if let prompt = document.patternCenterPickPrompt {
+                    pickPrompt(prompt, icon: "scope", tint: style.count)
+                } else if document.isPickingDraftWalls {
+                    pickPrompt("Click a wall to toggle it. Choose Done Picking Walls to finish.", icon: "cursorarrow", tint: style.linear)
+                } else if document.isPickingModelPlaneFace, let command = document.command {
+                    let prompt = if command.kind == .shell { "Click the start or end cap to open." }
+                        else if command.kind == .draft { "Click the planar face that stays fixed." }
+                        else if command.isToFace { "Click a planar end face." }
+                        else { "Click a planar face to define the \(command.kind.solidPlaneTitle.lowercased())." }
+                    pickPrompt(prompt, icon: "cursorarrow", tint: style.linear)
+                } else if let pick = document.holePatternPick {
                     pickPrompt(pick.prompt, icon: "scope", tint: style.count)
                 } else if let role = document.bodyPickRole {
-                    pickPrompt("Click a visible body for the \(role.rawValue.lowercased()).", icon: "cursorarrow",
+                    let name = document.command?.bodyRoleTitle(role) ?? role.rawValue
+                    pickPrompt("Click a visible body for the \(name.lowercased()).", icon: "cursorarrow",
                                tint: role == .target ? style.linear : style.count)
+                } else if document.showsModelInputs, let command = document.command, command.kind == .loft {
+                    pickPrompt("Pick a sketch for Section \(command.loftSectionIndex + 1).", icon: "cursorarrow", tint: style.linear)
+                } else if document.showsModelInputs, let command = document.command, command.kind == .sweep {
+                    let prompt = command.sweep.picking == .section
+                        ? "Pick the circle section."
+                        : "Pick the first path segment at the section center."
+                    pickPrompt(prompt, icon: "cursorarrow", tint: command.sweep.picking == .section ? style.linear : style.count)
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -141,6 +205,28 @@ struct SolidViewportWorkspace: View {
             guard let request, let activeSection else { return }
             await sample(request, plane: activeSection, bodies: sampledBodies)
         }
+        .task(id: sectionAlignment) {
+            guard let pick = sectionAlignment, section != nil else { return }
+            do {
+                if let aligned = try await document.sectionAligned(to: pick), !Task.isCancelled,
+                   sectionAlignment == pick, section != nil {
+                    section = aligned
+                }
+            } catch {
+                if !Task.isCancelled, sectionAlignment == pick { sectionAlignmentError = error.localizedDescription }
+            }
+            if !Task.isCancelled, sectionAlignment == pick { sectionAlignment = nil }
+        }
+        .onChange(of: section == nil) { _, closed in
+            if closed {
+                sectionFocus = nil
+                sectionAlignment = nil
+                sectionAlignmentError = nil
+            }
+        }
+        .onChange(of: result?.geometry?.id) { _, id in
+            if id != nil && focusedSlice == nil { sectionFocus = nil }
+        }
         .task(id: blueprintRequest) {
             guard let blueprintFeature, let blueprintRequest else {
                 blueprintResult = nil
@@ -153,19 +239,36 @@ struct SolidViewportWorkspace: View {
         }
     }
 
+    private var viewportReading: MeasurementReading? {
+        if case .reading(let reading) = document.measurement { return reading }
+        guard let clearance = document.viewportClearance, clearance.overlapVolume == 0 else { return nil }
+        return clearance.distanceReading
+    }
+
+    private func fitSectionCut(_ slice: ViewportSectionGeometry.Slice, plane: ViewportSection, size: CGSize) {
+        let viewport = CGRect(origin: .zero, size: size)
+        let pixelWidth = Int((size.width * displayScale).rounded())
+        let pane = ViewportDivider(split, drawableWidth: pixelWidth).map { divider in
+            viewport.divided(atDistance: CGFloat(divider.fraction) * size.width, from: .minXEdge).remainder
+        } ?? viewport
+        let region = ViewportSection.framingRegion(in: pane, avoiding: sectionControlsFrame)
+        document.fitSectionCut(slice, plane: plane, viewport: size, region: region)
+    }
+
     private enum BlueprintAnchors: Sendable {
         case hole(BlueprintHoleAnchors)
-        case fillet(BlueprintFilletAnchors)
+        case face(BlueprintFaceAnchors)
     }
 
     private enum BlueprintFeature: Sendable {
         case hole(HoleParameters, SketchFrame, EvaluatedBody)
-        case fillet(Double, BlueprintFilletPath)
+        case fillet(Double, BlueprintFacePath)
+        case draft(Double, BlueprintFacePath, walls: Set<String>)
 
         var mesh: DisplayMesh {
             switch self {
             case .hole(_, _, let body): body.scene.mesh
-            case .fillet(_, let path): path.body.scene.mesh
+            case .fillet(_, let path), .draft(_, let path, _): path.body.scene.mesh
             }
         }
 
@@ -174,26 +277,49 @@ struct SolidViewportWorkspace: View {
             case .hole(let parameters, let frame, let body):
                 .hole(BlueprintHoleAnchors(parameters: parameters, frame: frame, mesh: body.scene.mesh))
             case .fillet(_, let path):
-                try await .fillet(path.anchors(using: geometry))
+                try await .face(path.filletAnchors(using: geometry))
+            case .draft(_, let path, let walls):
+                try await .face(path.draftAnchors(walls: walls, using: geometry))
             }
         }
     }
 
-    private func selectedBlueprintFeature(in bodies: [EvaluatedBody]) -> BlueprintFeature? {
-        guard document.measurementMode == nil, !document.editing, let feature = document.selectedRecord,
-              document.part.states[feature.id] == .valid,
+    private func selectedBlueprintFeature(in bodies: [EvaluatedBody]) -> (id: CADID, feature: BlueprintFeature)? {
+        guard document.measurementMode == nil else { return nil }
+        let part: PartEvaluation
+        let id: CADID
+        if let command = document.command, command.kind == .draft, let preview = document.preview,
+           document.confirmation == nil, document.showsUncommittedGeometry {
+            // A rejected edit can leave a prior preview visible. Read its angle from the same result as the mesh.
+            part = preview.result
+            id = command.id
+        } else {
+            guard !document.editing, let selected = document.selectedFeature else { return nil }
+            part = document.part
+            id = selected
+        }
+        guard part.states[id] == .valid,
+              let feature = part.package.manifest.features.first(where: { $0.id == id }),
               let output = feature.outputs.first,
               let body = bodies.first(where: { $0.id == output.bodyId }) else { return nil }
-        let source = BodyVersion(body.id, feature.id)
+        let source = BodyVersion(body.id, id)
         switch feature.parameters {
         case .hole(let parameters):
-            guard let placement = BlueprintRigidPlacement(from: source, to: body.version, in: document.part),
-                  let frame = document.part.holeLayoutFrames[feature.id],
-                  let outward = document.part.holeOutwardNormals[feature.id],
+            guard let placement = BlueprintRigidPlacement(from: source, to: body.version, in: part),
+                  let frame = part.holeLayoutFrames[id],
+                  let outward = part.holeOutwardNormals[id],
                   simd_dot(placement.direction(outward), SIMD3<Double>(document.camera.eyeDirection)) > 0.05 else { return nil }
-            return .hole(parameters, placement.frame(frame), body)
+            return (id, .hole(parameters, placement.frame(frame), body))
         case .fillet(let radius):
-            return BlueprintFilletPath(from: source, to: body, in: document.part).map { .fillet(radius, $0) }
+            guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
+            return (id, .fillet(radius, path))
+        case .draft(let parameters):
+            guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
+            let walls = Set(feature.inputs.dropFirst(2).compactMap { input in
+                if case .face(_, let key) = input { return key }
+                return nil
+            })
+            return (id, .draft(parameters.angle, path, walls: walls))
         default:
             return nil
         }
@@ -208,15 +334,23 @@ struct SolidViewportWorkspace: View {
             if case .hole(let anchors) = anchors {
                 let diagnostics = document.selectedFeature.flatMap { document.part.patternCutDiagnostics[$0] }
                 let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics)
-                BlueprintCallout(camera: camera, split: split, style: style, lines: annotation.lines) { projection in
+                BlueprintCallout(camera: camera, split: split, style: style, tint: style.linear, lines: annotation.lines) { projection in
                     anchors.visiblePoint(in: projection, on: body.version, bodies: bodies)
                 }
             }
         case .fillet(let radius, let path):
-            if case .fillet(let anchors) = anchors {
+            if case .face(let anchors) = anchors {
                 let value = Dimensions.format(radius, unit: unit)
-                BlueprintCallout(camera: camera, split: split, style: style,
+                BlueprintCallout(camera: camera, split: split, style: style, tint: style.linear,
                                  lines: [String(localized: "R \(value) \(unit.rawValue)")]) { projection in
+                    anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
+                }
+            }
+        case .draft(let angle, let path, _):
+            if case .face(let anchors) = anchors {
+                let value = Dimensions.formatAngle(angle)
+                BlueprintCallout(camera: camera, split: split, style: style, tint: style.count,
+                                 lines: [String(localized: "Draft \(value)°")]) { projection in
                     anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
                 }
             }
@@ -230,8 +364,9 @@ struct SolidViewportWorkspace: View {
             if !bodies.isEmpty { try await Task.sleep(for: .milliseconds(45)) }
             var surfaces: [ViewportSectionGeometry.Slice] = []
             for body in bodies {
-                if let surface = try await document.geometry.section(of: body.scene.solid, origin: plane.origin,
-                                                                    normal: plane.axis.normal) {
+                if let surface = try await document.geometry.section(of: body.scene.solid,
+                                                                     origin: plane.sampleOrigin(in: body.scene.properties),
+                                                                     normal: plane.normal) {
                     surfaces.append(.init(body: body.version, surface: surface))
                 }
             }
@@ -249,6 +384,58 @@ struct SolidViewportWorkspace: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+    }
+
+    private func bodyPatternGuide(_ guide: BodyPatternGuide, section: ViewportSection?) -> some View {
+        let camera = document.camera
+        let frame = guide.frame
+        return ViewportGuideCanvas(camera: camera, split: split, section: section) { canvas, size, matrix, pane, section in
+            var context = canvas
+            context.clip(to: Path(pane))
+            func project(_ world: SIMD3<Double>) -> CGPoint? {
+                guard section?.retains(world, relativeTo: .zero) != false,
+                      let point = camera.screenPoint(world, matrix: matrix, size: size), pane.contains(point) else { return nil }
+                return point
+            }
+            if guide.showsOrigin, let origin = project(frame.origin) {
+                if guide.showsAxes {
+                    let extent = Double(camera.radius * camera.scale) * 0.22
+                    for (axis, direction, tint) in [("X", frame.xDirection, style.linear), ("Y", frame.yDirection, style.count)] {
+                        if let end = project(frame.origin + direction * extent) {
+                            let dx = end.x - origin.x, dy = end.y - origin.y
+                            let length = hypot(dx, dy)
+                            guard length > 12 else { continue }
+                            var arm = Path()
+                            arm.move(to: origin)
+                            arm.addLine(to: end)
+                            context.stroke(arm, with: .color(style.paper), lineWidth: 3)
+                            context.stroke(arm, with: .color(tint), lineWidth: 1.5)
+                            let offset = CGPoint(x: end.x + 9 * dx / length, y: end.y + 9 * dy / length)
+                            let label = CGRect(x: offset.x - 7, y: offset.y - 7, width: 14, height: 14)
+                            context.fill(Path(roundedRect: label, cornerRadius: 3), with: .color(style.paper))
+                            context.draw(Text(axis).font(.caption2.monospaced().bold()).foregroundColor(tint), at: offset)
+                        }
+                    }
+                }
+                var diamond = Path()
+                diamond.move(to: CGPoint(x: origin.x, y: origin.y - 6))
+                diamond.addLine(to: CGPoint(x: origin.x + 6, y: origin.y))
+                diamond.addLine(to: CGPoint(x: origin.x, y: origin.y + 6))
+                diamond.addLine(to: CGPoint(x: origin.x - 6, y: origin.y))
+                diamond.closeSubpath()
+                context.fill(diamond, with: .color(style.paper))
+                context.stroke(diamond, with: .color(style.linear), lineWidth: 1.5)
+            }
+            if let center = guide.center, let point = project(frame.world(center)) {
+                var marker = Path(ellipseIn: CGRect(x: point.x - 7, y: point.y - 7, width: 14, height: 14))
+                marker.move(to: CGPoint(x: point.x - 10, y: point.y))
+                marker.addLine(to: CGPoint(x: point.x + 10, y: point.y))
+                marker.move(to: CGPoint(x: point.x, y: point.y - 10))
+                marker.addLine(to: CGPoint(x: point.x, y: point.y + 10))
+                context.stroke(marker, with: .color(style.paper), lineWidth: 4)
+                context.stroke(marker, with: .color(style.count), lineWidth: 1.5)
+            }
+        }
     }
 
     private func pickPrompt(_ message: String, icon: String, tint: Color) -> some View {
@@ -391,14 +578,14 @@ struct BlueprintRigidPlacement {
     }
 }
 
-struct BlueprintFilletPath: Sendable {
+struct BlueprintFacePath: Sendable {
     let body: EvaluatedBody
     private let source: EvaluatedBody
     private let downstream: [Solid]
+    private let onlyRigidMoves: Bool
 
     init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation) {
-        guard source.bodyId == body.id, let original = part.versions[source],
-              !original.scene.mesh.filletFaceKeys.isEmpty else { return nil }
+        guard source.bodyId == body.id, let original = part.versions[source] else { return nil }
         var current = body
         var downstream: [Solid] = []
         var onlyRigidMoves = true
@@ -417,18 +604,31 @@ struct BlueprintFilletPath: Sendable {
         }
         guard current.version == source else { return nil }
         self.body = body
-        self.source = onlyRigidMoves ? body : original
-        self.downstream = onlyRigidMoves ? [] : Array(downstream.reversed())
+        self.source = original
+        self.downstream = Array(downstream.reversed())
+        self.onlyRigidMoves = onlyRigidMoves
     }
 
-    func anchors(using geometry: GeometryService) async throws -> BlueprintFilletAnchors {
-        let mesh = body.scene.mesh
-        guard !downstream.isEmpty else { return BlueprintFilletAnchors(mesh: mesh) }
+    func filletAnchors(using geometry: GeometryService) async throws -> BlueprintFaceAnchors {
+        if onlyRigidMoves {
+            let mesh = body.scene.mesh
+            return BlueprintFaceAnchors(mesh: mesh, faces: mesh.filletFaceKeys)
+        }
         let original = source.scene.mesh
         let keys = Set(original.filletFaceKeys.compactMap { original.faceReferences[$0] })
         let surviving = try await geometry.survivingFaceKeys(keys, through: downstream)
+        return anchors(for: surviving)
+    }
+
+    func draftAnchors(walls: Set<String>, using geometry: GeometryService) async throws -> BlueprintFaceAnchors {
+        let surviving = try await geometry.survivingFaceKeys(walls, through: [source.scene.solid] + downstream)
+        return anchors(for: surviving)
+    }
+
+    private func anchors(for surviving: Set<String>) -> BlueprintFaceAnchors {
+        let mesh = body.scene.mesh
         let faces = Set(mesh.faceReferences.compactMap { surviving.contains($0.value) ? $0.key : nil })
-        return BlueprintFilletAnchors(mesh: mesh, faces: faces)
+        return BlueprintFaceAnchors(mesh: mesh, faces: faces)
     }
 }
 
@@ -536,7 +736,7 @@ struct BlueprintHoleAnchors: Sendable {
     }
 }
 
-struct BlueprintFilletAnchors: Sendable {
+struct BlueprintFaceAnchors: Sendable {
     private struct Candidate: Sendable {
         let face: UInt32
         let triangle: [SIMD3<Double>]
@@ -546,9 +746,9 @@ struct BlueprintFilletAnchors: Sendable {
     private let candidates: [Candidate]
     private let origin: SIMD3<Double>
 
-    init(mesh: DisplayMesh, faces: Set<UInt32>? = nil) {
+    init(mesh: DisplayMesh, faces: Set<UInt32>) {
         origin = mesh.origin
-        let faces = (faces ?? mesh.filletFaceKeys).sorted()
+        let faces = faces.sorted()
         let faceCount = min(faces.count, 8)
         guard faceCount > 0 else { candidates = []; return }
         let sampledFaces = (0..<faceCount).map { faces[$0 * faces.count / faceCount] }
@@ -595,6 +795,7 @@ private struct BlueprintCallout: View {
     let camera: Camera
     let split: Double
     let style: WorkspaceStyle
+    let tint: Color
     let lines: [String]
     let anchorPoint: (BlueprintProjection) -> CGPoint?
     @Environment(\.displayScale) private var displayScale
@@ -606,7 +807,7 @@ private struct BlueprintCallout: View {
             let pane = projection.pane
 
             let text = context.resolve(Text(lines.joined(separator: "\n"))
-                .font(.system(.caption, design: .monospaced)).foregroundStyle(style.linear))
+                .font(.system(.caption, design: .monospaced)).foregroundStyle(tint))
             let margin: CGFloat = 8
             let textSize = text.measure(in: size)
             let boxSize = CGSize(width: textSize.width + 12, height: textSize.height + 8)
@@ -620,7 +821,7 @@ private struct BlueprintCallout: View {
             leader.addLine(to: contact)
             var ink = context
             ink.clip(to: Path(pane))
-            ink.stroke(leader, with: .color(style.linear.opacity(0.8)), lineWidth: 1)
+            ink.stroke(leader, with: .color(tint.opacity(0.8)), lineWidth: 1)
             ink.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(style.paper.opacity(0.96)))
             ink.draw(text, at: CGPoint(x: box.minX + 6, y: box.minY + 4), anchor: .topLeading)
         }
@@ -681,7 +882,7 @@ extension SceneDocument {
             }
             return identifiers
         }
-        let bodyRoot = focusedBody?.version.featureId ?? part.visibleBodies.last?.version.featureId
+        let bodyRoot = focusedBody?.version.featureId ?? visibleGeometry.last?.version.featureId
         var included = upstream(from: bodyRoot)
         if let selectedFeature, !included.contains(selectedFeature) { included = upstream(from: selectedFeature) }
         return features.filter { included.contains($0.id) }
@@ -698,6 +899,13 @@ extension Feature.Parameters {
         case .boolean: "square.on.square"
         case .chamfer: "triangle"
         case .transform: "move.3d"
+        case .bodyPattern: "square.grid.2x2"
+        case .bodyMirror: "rectangle.split.2x1"
+        case .bodySplit: "square.split.2x1"
+        case .shell: "cube.transparent"
+        case .draft: "angle"
+        case .loft: "square.stack.3d.up"
+        case .sweep: "point.topleft.down.to.point.bottomright.curvepath"
         case .fillet: "link"
         case .importSTEP: "square.and.arrow.down"
         }

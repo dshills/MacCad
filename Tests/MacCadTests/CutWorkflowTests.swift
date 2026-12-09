@@ -31,6 +31,101 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(radius, 3.25, accuracy: 1e-5)
     }
 
+    func testDimensionedSlotKeepsItsSemicirclesAndTangentSidesWhenEdited() throws {
+        let solver = SketchSolver()
+        for axis in SketchDraft.SlotAxis.allCases {
+            var draft = SketchDraft()
+            let dimensions = try draft.positionedSlot(firstCenter: Point2(10, 12), centerDistance: 25,
+                                                      radius: 4, axis: axis)
+            let initial = try solver.solve(draft)
+            XCTAssertEqual(initial.status, .fullyConstrained)
+            XCTAssertEqual(initial.degreesOfFreedom, 0)
+            var edit = initial.sketch
+            let position = Point2(14, 16)
+            edit.constraints[try XCTUnwrap(edit.constraints.firstIndex { $0.id == dimensions.anchor })].value = .point(position)
+            edit.constraints[try XCTUnwrap(edit.constraints.firstIndex { $0.id == dimensions.centerDistance })].value = .scalar(18)
+            edit.constraints[try XCTUnwrap(edit.constraints.firstIndex { $0.id == dimensions.radius })].value = .scalar(3)
+            let solved = try solver.solve(edit)
+            XCTAssertEqual(solved.status, .fullyConstrained)
+            XCTAssertEqual(solved.sketch.entities.map(\.id), initial.sketch.entities.map(\.id))
+            XCTAssertEqual(solved.sketch.entities.filter(\.construction).count, 1)
+            let outline = solved.sketch.entities.filter { !$0.construction }.map(\.curve)
+            XCTAssertEqual(outline.count, 4)
+            let direction = axis == .horizontal ? Point2(1, 0) : Point2(0, 1)
+            let expectedCenters = [position, position + 18 * direction]
+            let caps = outline.filter { $0.kind == .arc }
+            XCTAssertEqual(caps.count, 2)
+            for cap in caps {
+                guard case .arc(let center, let radius, _, let sweep) = cap else { return XCTFail("Expected a round cap.") }
+                XCTAssertTrue(expectedCenters.contains { simd_distance($0, center) < 1e-7 })
+                XCTAssertEqual(radius, 3, accuracy: 1e-7)
+                XCTAssertEqual(sweep, .pi, accuracy: 1e-7)
+            }
+            for (index, curve) in outline.enumerated() {
+                let joint = try XCTUnwrap(curve.point(.end))
+                let next = try XCTUnwrap(outline[(index + 1) % outline.count].point(.start))
+                XCTAssertLessThan(simd_distance(joint, next), 1e-7)
+                if case .line(let start, let end) = curve {
+                    XCTAssertEqual(simd_length(end - start), 18, accuracy: 1e-7)
+                    let center = try XCTUnwrap(outline[(index + 1) % outline.count].point(.center))
+                    XCTAssertEqual(simd_dot(end - start, next - center), 0, accuracy: 1e-6)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testNamedSlotWidthRebuildsBothCutsAndReopensWithTheOriginalBody() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let (stock, _) = try await makeStock(in: history, thickness: 8)
+        func definition(_ width: Double) throws -> DocumentParameter {
+            DocumentParameter(name: "slot_width", kind: .length, formula: try ParameterFormula("\(width) mm", unit: .mm))
+        }
+        var draft = SketchDraft()
+        let dimensions = try draft.positionedSlot(firstCenter: Point2(10, 12), centerDistance: 25,
+                                                  radius: 4, axis: .horizontal)
+        let slot = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)],
+                           expressions: [.init(field: .sketchDimension(.scalar(dimensions.radius)),
+                                               formula: try ParameterFormula("slot_width / 2", unit: .mm))])
+        var setup = history.current.package
+        setup.manifest.setParameters([try definition(8)])
+        setup.manifest.features.append(slot)
+        try history.commit(try await history.prepare(setup, editing: slot.id))
+
+        let grid = try RectangularCutPattern(columns: 1, rows: 2, columnSpacing: 0, rowSpacing: 15)
+        let cut = Feature(.extrude(.init(distance: 8, mode: .cut, extent: .throughAll, pattern: .rectangular(grid))),
+                          inputs: [.profile(slot.id), .target(stock.version)])
+        try await append(cut, to: history)
+        func volume(width: Double) -> Double {
+            (2_400 - 2 * (25 * width + Double.pi * pow(width / 2, 2))) * 8
+        }
+        XCTAssertEqual(try XCTUnwrap(history.current.bodies.first).scene.properties.volume, volume(width: 8), accuracy: 0.001)
+
+        var edit = history.current.package
+        edit.manifest.setParameters([try definition(10)])
+        let prepared = try await history.prepare(edit)
+        XCTAssertTrue(prepared.downstreamProblems.isEmpty)
+        XCTAssertEqual(history.current.active[stock.id]?.featureId, cut.id)
+        try history.commit(prepared)
+        let newVolume = volume(width: 10)
+        XCTAssertEqual(try XCTUnwrap(history.current.bodies.first).scene.properties.volume, newVolume, accuracy: 0.001)
+        history.undo()
+        XCTAssertEqual(try XCTUnwrap(history.current.bodies.first).scene.properties.volume, volume(width: 8), accuracy: 0.001)
+        history.redo()
+
+        let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("Mounting Slots.maccad")
+        try await NativePackage.save(history.current.package, to: path)
+        let reopened = try await history.prepareOpen(NativePackage.open(path))
+        let body = try XCTUnwrap(reopened.bodies.first)
+        XCTAssertEqual(body.id, stock.id)
+        XCTAssertEqual(body.scene.properties.volume, newVolume, accuracy: 0.001)
+        XCTAssertEqual(reopened.sketches[slot.id]?.solution.status, .fullyConstrained)
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == slot.id }?.expressions, slot.expressions)
+    }
+
     @MainActor
     func testThroughGridReplaysAfterStockChangeAndKeepsPatternEdgeReferences() async throws {
         let service = geometry
@@ -1192,7 +1287,7 @@ final class CutWorkflowTests: XCTestCase {
             try await place(at: SIMD3(-29.95, 0, 10))
             document.toggleHolePatternPick(.rowStep)
             try await place(at: SIMD3(0, -29.95, 10))
-            guard case .rectangular(let grid) = try document.command?.cutPattern(unit: document.unit) else {
+            guard case .rectangular(let grid) = try document.command?.repetitionPattern(unit: document.unit) else {
                 return XCTFail("Expected a rectangular hole pattern.")
             }
             XCTAssertEqual(grid.columnSpacing, -29.99, accuracy: 1e-8)
@@ -1201,7 +1296,7 @@ final class CutWorkflowTests: XCTestCase {
             document.changeCommand { $0.patternKind = .circular }
             document.toggleHolePatternPick(.center)
             try await place(at: tessellatedHit)
-            guard case .circular(let circle) = try document.command?.cutPattern(unit: document.unit) else {
+            guard case .circular(let circle) = try document.command?.repetitionPattern(unit: document.unit) else {
                 return XCTFail("Expected a circular hole pattern.")
             }
             XCTAssertEqual(circle.center.x, 29.99, accuracy: 1e-8)
@@ -1331,6 +1426,297 @@ final class CutWorkflowTests: XCTestCase {
     }
 
     @MainActor
+    func testSketchCutLayoutPicksTheSolvedCenterAndCommitsTheShownPattern() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (stock, _) = try await makeStock(in: history, thickness: 8)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let pivot = Point2(30, 20)
+        var draft = SketchDraft()
+        try draft.positionedCircle(center: Point2(45, 20), radius: 2)
+        try draft.positionedCircle(center: pivot, radius: 1)
+        draft.entities[1].construction = true
+        let sketch = Feature(.sketch(.init(frame: top.frame, draft: draft)), inputs: [.face(stock.version, top.key)])
+        try await append(sketch, to: history)
+        let document = SceneDocument(geometry: service, recoveryRoot: try TestScratch.directory)
+        await document.openCopy(history.current.package).value
+        document.selectFeature(sketch.id)
+        document.beginCommand(.cut)
+        document.changeCommand {
+            $0.extent = .throughAll
+            $0.patternKind = .circular
+            $0.circularCount = "(6 + 2) / 2"
+        }
+        document.orient(.top, animated: false)
+        let size = CGSize(width: 800, height: 600)
+        let pane = CGRect(origin: .zero, size: size)
+        let camera = document.camera
+        let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+        let exact = try XCTUnwrap(camera.screenPoint(top.frame.world(pivot), matrix: matrix, size: size))
+        let cursor = CGPoint(x: exact.x + 3, y: exact.y - 2)
+        document.togglePatternCenterPicking()
+        let oldGeneration = document.viewportGeneration
+        document.cancelCommand()
+        XCTAssertNotNil(document.command)
+        XCTAssertFalse(document.isPickingPatternCenter)
+        document.togglePatternCenterPicking()
+        document.pickPatternCenter(at: cursor, size: size, matrix: matrix, pane: pane, section: nil, generation: oldGeneration)
+        XCTAssertTrue(document.isPickingPatternCenter)
+        XCTAssertFalse(document.canPreviewCommand)
+        document.previewCommand()
+        document.changeCommand(livePreview: true) { $0.circularSweep = "180" }
+        document.changeCommand(livePreview: true) { $0.circularSweep = "360" }
+        XCTAssertTrue(document.isPickingPatternCenter)
+        XCTAssertFalse(document.isWorking, "Scrubbing should keep the canvas ready to accept the center.")
+        XCTAssertNil(document.preview)
+        document.pickPatternCenter(at: cursor, size: size, matrix: matrix, pane: pane, section: nil,
+                                   generation: document.viewportGeneration)
+        XCTAssertFalse(document.isPickingPatternCenter)
+        let layout = try XCTUnwrap(document.viewportCutLayout)
+        guard case .circular(let pattern) = layout.pattern else { return XCTFail("Expected a circular pattern.") }
+        let solved = try XCTUnwrap(document.part.sketches[sketch.id]?.solution.sketch)
+        let center = try XCTUnwrap(solved.point(SketchRef(draft.entities[1].id, .center)))
+        XCTAssertEqual(pattern.center, center)
+        let outlines = layout.outlines(in: .init(camera: camera, size: size, aspect: Float(size.width / size.height),
+                                                comparesBlueprint: false))
+        XCTAssertEqual(outlines.count, 5) // Four cuts and a center marker. The construction circle is omitted.
+        let rotatedStart = try XCTUnwrap(outlines[1].spans.first?.first)
+        XCTAssertLessThan(simd_distance(rotatedStart, top.frame.world(Point2(30, 37))), 1e-8)
+
+        document.previewCommand()
+        for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected the cuts shown in the layout.")
+        XCTAssertNil(document.viewportCutLayout)
+        document.togglePatternCenterPicking()
+        XCTAssertNil(document.preview)
+        document.cancelCommand()
+        for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Cancel should resume the prior cut preview.")
+        document.applyPreview()
+        let cut = try XCTUnwrap(document.part.package.manifest.features.last)
+        guard case .extrude(let params) = cut.parameters else { return XCTFail("Expected an editable patterned cut.") }
+        XCTAssertEqual(params.pattern, layout.pattern)
+        let body = try XCTUnwrap(document.part.bodies.first)
+        XCTAssertEqual(body.scene.properties.volume, (2400 - 16 * .pi) * 8, accuracy: 1e-6)
+        XCTAssertEqual(body.id, stock.id)
+    }
+
+    @MainActor
+    func testCircularBodyPatternPicksAnExactDatumCenterAndResumesPreview() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (stock, _) = try await makeStock(in: history, thickness: 8)
+        var package = history.current.package
+        package.manifest.displayLengthUnit = .m
+        let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        defer {
+            document.cancelOperations()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        await document.openCopy(package).value
+        let committed = document.part.package.manifest
+        document.selectBody(stock.id)
+        document.beginCommand(.bodyPattern)
+        XCTAssertFalse(document.canPickPatternCenter)
+        document.changeCommand {
+            $0.patternKind = .circular
+            $0.patternPlane = .xz
+            $0.circularCount = "3"
+            $0.circularCenterX = "10 mm"
+            $0.circularCenterY = "8 mm"
+        }
+        XCTAssertTrue(document.canPickPatternCenter)
+
+        let frame = SketchFrame(.xz)
+        let size = CGSize(width: 800, height: 600)
+        let pane = CGRect(origin: .zero, size: size)
+        func matrix() -> simd_float4x4 {
+            document.camera.matrix(aspect: Float(size.width / size.height), relativeTo: document.camera.center)
+        }
+        func click(_ cursor: CGPoint, in viewportPane: CGRect? = nil, section: ViewportSection? = nil,
+                   generation: UUID? = nil) {
+            document.pickPatternCenter(at: cursor, size: size, matrix: matrix(), pane: viewportPane ?? pane,
+                                       section: section, generation: generation ?? document.viewportGeneration)
+        }
+        func center(of feature: Feature) throws -> Point2 {
+            guard case .bodyPattern(let parameters) = feature.parameters,
+                  case .circular(let pattern) = parameters.pattern else {
+                throw SketchError.invalid("Expected a circular Body Pattern.")
+            }
+            XCTAssertEqual(parameters.plane, .xz)
+            return pattern.center
+        }
+        func draftCenter() throws -> Point2 {
+            try center(of: XCTUnwrap(document.command).feature(unit: document.unit))
+        }
+        func waitForPreview() async throws {
+            for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected a valid Body Pattern preview.")
+        }
+
+        document.orient(.top, animated: false)
+        document.togglePatternCenterPicking()
+        let retiredGeneration = document.viewportGeneration
+        click(CGPoint(x: 500, y: 400))
+        XCTAssertTrue(document.isPickingPatternCenter)
+        XCTAssertEqual(try draftCenter(), Point2(10, 8))
+        document.cancelCommand()
+        XCTAssertFalse(document.isPickingPatternCenter)
+        XCTAssertNil(document.preview)
+
+        document.lookAtPatternPlane(animated: false)
+        XCTAssertGreaterThan(simd_dot(SIMD3<Double>(document.camera.eyeDirection), frame.normal), 0.9999)
+        let origin = try XCTUnwrap(document.camera.screenPoint(frame.origin, matrix: matrix(), size: size))
+        let nearOrigin = CGPoint(x: origin.x + 3, y: origin.y - 2)
+        XCTAssertTrue(pane.contains(nearOrigin))
+        document.togglePatternCenterPicking()
+        click(nearOrigin, generation: retiredGeneration)
+        click(nearOrigin, in: CGRect(x: nearOrigin.x + 1, y: 0, width: 40, height: size.height))
+        click(nearOrigin, section: ViewportSection(axis: .y, offset: 1))
+        XCTAssertTrue(document.isPickingPatternCenter)
+        XCTAssertEqual(try draftCenter(), Point2(10, 8))
+        click(nearOrigin)
+        XCTAssertFalse(document.isPickingPatternCenter)
+        XCTAssertEqual(try draftCenter(), .zero)
+        XCTAssertNil(document.preview)
+
+        document.previewCommand()
+        try await waitForPreview()
+        document.togglePatternCenterPicking()
+        XCTAssertNil(document.preview)
+        XCTAssertFalse(document.canPreviewCommand)
+        document.previewCommand()
+        document.changeCommand(livePreview: true) { $0.circularSweep = "270" }
+        XCTAssertTrue(document.isPickingPatternCenter)
+        XCTAssertFalse(document.isWorking)
+        XCTAssertNil(document.preview)
+        document.cancelCommand()
+        try await waitForPreview()
+        let originalProposal = try XCTUnwrap(document.preview?.result.package.manifest.features.last)
+        XCTAssertEqual(try center(of: originalProposal), .zero)
+
+        let exact = Point2(15.00043, 22.00044)
+        let offOrigin = try XCTUnwrap(document.camera.screenPoint(frame.world(exact), matrix: matrix(), size: size))
+        document.togglePatternCenterPicking()
+        click(offOrigin)
+        XCTAssertFalse(document.isPickingPatternCenter)
+        try await waitForPreview()
+        let picked = try draftCenter()
+        XCTAssertEqual(picked.x, exact.x, accuracy: 0.00002)
+        XCTAssertEqual(picked.y, exact.y, accuracy: 0.00002)
+        let updatedProposal = try XCTUnwrap(document.preview?.result.package.manifest.features.last)
+        XCTAssertEqual(try center(of: updatedProposal), picked)
+        let shownX = try XCTUnwrap(document.command?.circularCenterX)
+        XCTAssertEqual(try Dimensions.length(shownX, unit: document.unit), 15, accuracy: 1e-8)
+        XCTAssertEqual(document.part.package.manifest, committed)
+
+        document.togglePatternCenterPicking()
+        document.changeCommand { $0.patternPlane = .yz }
+        XCTAssertFalse(document.isPickingPatternCenter)
+        XCTAssertEqual(document.part.package.manifest, committed)
+    }
+
+    @MainActor
+    func testFaceBodyPatternCenterSnapsToTheResolvedCentroidAndCancelsFaceLookup() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let (stock, _) = try await makeStock(in: history, thickness: 8)
+        let tilt = Feature(.transform(RigidTransform(rotation: SIMD3(.pi / 6, 0, 0), translation: SIMD3(12, 5, 10))),
+                           inputs: [.target(stock.version)])
+        try await append(tilt, to: history)
+        let support = try XCTUnwrap(history.current.bodies.first)
+        let normal = SIMD3<Double>(0, -0.5, sqrt(3) / 2)
+        var key: String?
+        for candidate in support.scene.mesh.planarFaceKeys.compactMap({ support.scene.mesh.faceReferences[$0] }) {
+            let face = try await geometry.plane(ofFace: candidate, on: support.scene.solid)
+            if simd_distance(face.normal, normal) < 1e-8 { key = candidate; break }
+        }
+        let face = try XCTUnwrap(key)
+        let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: directory)
+        defer {
+            document.cancelOperations()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        await document.openCopy(history.current.package).value
+        let committed = document.part.package.manifest
+        document.selectBody(support.id)
+        document.beginCommand(.bodyPattern)
+        document.changeCommand {
+            $0.patternKind = .circular
+            $0.circularCenterX = "8 mm"
+        }
+        let canceled = try XCTUnwrap(document.setBodyPatternFace(support.version, key: face))
+        document.cancelCommand()
+        await canceled.value
+        XCTAssertFalse(document.isPickingModelPlaneFace)
+        XCTAssertEqual(document.command?.kind, .bodyPattern)
+        XCTAssertNil(document.command?.patternFace)
+
+        let accepted = try XCTUnwrap(document.setBodyPatternFace(support.version, key: face))
+        await accepted.value
+        XCTAssertEqual(document.command?.patternFace, .face(support.version, face))
+        let frame = try XCTUnwrap(document.command?.bodyPatternFrame)
+        XCTAssertEqual(document.viewportBodyPatternGuide?.frame, frame)
+        XCTAssertEqual(document.viewportBodyPatternGuide?.showsAxes, true)
+        document.lookAtPatternPlane(animated: false)
+        XCTAssertGreaterThan(simd_dot(SIMD3<Double>(document.camera.eyeDirection), normal), 0.9999)
+        let size = CGSize(width: 800, height: 600)
+        let matrix = document.camera.matrix(aspect: Float(size.width / size.height), relativeTo: document.camera.center)
+        let origin = try XCTUnwrap(document.camera.screenPoint(frame.origin, matrix: matrix, size: size))
+        let cursor = CGPoint(x: origin.x + 3, y: origin.y + 2)
+        let pane = CGRect(origin: .zero, size: size)
+        let formerGeneration = document.viewportGeneration
+        document.togglePatternCenterPicking()
+        document.pickPatternCenter(at: cursor, size: size, matrix: matrix, pane: pane, section: nil,
+                                   generation: formerGeneration)
+        XCTAssertTrue(document.isPickingPatternCenter)
+        document.pickPatternCenter(at: cursor, size: size, matrix: matrix, pane: pane, section: nil,
+                                   generation: document.viewportGeneration)
+        XCTAssertFalse(document.isPickingPatternCenter)
+        let record = try XCTUnwrap(document.command).feature(unit: document.unit)
+        guard case .bodyPattern(let parameters) = record.parameters, case .circular(let circular) = parameters.pattern else {
+            return XCTFail("Expected a circular Face Body Pattern.")
+        }
+        XCTAssertEqual(circular.center, .zero)
+        XCTAssertEqual(parameters.faceFrame, frame)
+        XCTAssertEqual(document.part.package.manifest, committed)
+    }
+
+    func testPatternPlanePickingAndSignedLayoutUseTheViewportLens() throws {
+        var camera = Camera()
+        let frame = SketchFrame(origin: SIMD3(90_000, -90_000, 10), xDirection: SIMD3(0, 1, 0),
+                                yDirection: SIMD3(0, 0, 1))
+        camera.fit(minimum: frame.origin - SIMD3(repeating: 10), maximum: frame.origin + SIMD3(repeating: 10))
+        camera.projection = .perspective
+        let size = CGSize(width: 800, height: 600)
+        let aspect = Float(size.width / size.height)
+        let target = frame.world(Point2(3, 4))
+        for lens in [Camera.Projection.perspective, .orthographic] {
+            let matrix = camera.matrix(aspect: aspect, projection: lens, relativeTo: camera.center)
+            let cursor = try XCTUnwrap(camera.screenPoint(target, matrix: matrix, size: size))
+            let intersection = try XCTUnwrap(camera.point(onPlaneAt: frame.origin, normal: frame.normal, under: cursor,
+                                                           size: size, matrix: matrix))
+            XCTAssertLessThan(simd_distance(intersection, target), 1e-5)
+        }
+        let entity = SketchEntity(.line(Point2(3, 4), Point2(7, 5)))
+        let projection = ViewportSketchProjection(camera: camera, size: size, aspect: aspect, comparesBlueprint: true)
+        let grid = try RectangularCutPattern(columns: 2, rows: 2, columnSpacing: -5, rowSpacing: 6)
+        let rect = SketchCutLayout(profile: CADID(), frame: frame, entities: [entity], pattern: .rectangular(grid))
+        XCTAssertEqual(rect.outlines(in: projection).last?.spans.first?.first, frame.world(Point2(-2, 10)))
+        let circle = try CircularCutPattern(count: 3, center: .zero, sweep: -.pi / 2)
+        let circular = SketchCutLayout(profile: rect.profile, frame: frame, entities: [entity], pattern: .circular(circle))
+        let finalCopy = try XCTUnwrap(circular.outlines(in: projection)[2].spans.first?.first)
+        XCTAssertLessThan(simd_distance(finalCopy, frame.world(Point2(4, -3))), 1e-8)
+        camera.angles = Camera.Orientation.front.angles
+        let edgeOn = camera.matrix(aspect: aspect, projection: .orthographic, relativeTo: camera.center)
+        XCTAssertNil(camera.point(onPlaneAt: frame.origin, normal: frame.normal, under: CGPoint(x: 400, y: 300),
+                                  size: size, matrix: edgeOn))
+    }
+
+    @MainActor
     func testEscapeStopsHolePatternCenterPickingBeforeItDiscardsTheHoleDraft() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))
@@ -1365,6 +1751,36 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertNil(document.holePatternPick)
         XCTAssertEqual(document.command, draft)
         XCTAssertEqual(document.part.package.manifest, part)
+
+        document.previewCommand()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected the initial hole pattern to preview.")
+        document.toggleHolePatternPick(.center)
+        XCTAssertFalse(document.canPreviewCommand)
+        document.previewCommand()
+        document.changeCommand(livePreview: true) { $0.circularSweep = "180" }
+        XCTAssertEqual(document.holePatternPick, .center)
+        XCTAssertFalse(document.isWorking)
+        XCTAssertNil(document.preview)
+        document.cancelCommand()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Cancel should restore the hole pattern preview.")
+        XCTAssertEqual(document.command?.circularCenterX, draft.circularCenterX)
+        XCTAssertEqual(document.command?.circularCenterY, draft.circularCenterY)
+
+        document.toggleHolePatternPick(.center)
+        document.select(.init(kind: .face, version: stock.version, key: top.key, location: SIMD3(25, 20, 8)),
+                        additive: false, generation: document.viewportGeneration)
+        for _ in 0..<200 where document.isPlacingHolePoint || document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(document.holePatternPick)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Picking a new center should resume the preview.")
+        let result = try XCTUnwrap(document.preview?.result.package.manifest.features.last)
+        guard case .hole(let parameters) = result.parameters, case .circular(let pattern)? = parameters.pattern else {
+            return XCTFail("Expected a circular Hole preview.")
+        }
+        XCTAssertEqual(pattern.center.x, 25, accuracy: 1e-8)
+        XCTAssertEqual(pattern.center.y, 20, accuracy: 1e-8)
+        XCTAssertEqual(pattern.sweep, .pi, accuracy: 1e-8)
 
         document.cancelCommand()
         XCTAssertNil(document.command)
@@ -1517,9 +1933,9 @@ final class CutWorkflowTests: XCTestCase {
         document.previewCommand()
         for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
-        XCTAssertEqual(try XCTUnwrap(document.cutPreviewRemovedVolume), bored.scene.properties.volume - oldVolume, accuracy: 1e-8)
+        XCTAssertEqual(try XCTUnwrap(document.previewRemovedVolume), bored.scene.properties.volume - oldVolume, accuracy: 1e-8)
         document.applyPreview()
-        XCTAssertNil(document.cutPreviewRemovedVolume)
+        XCTAssertNil(document.previewRemovedVolume)
         XCTAssertEqual(document.part.states[olderFeature.id], .valid)
         XCTAssertEqual(try XCTUnwrap(document.part.bodies.first).scene.properties.volume, oldVolume, accuracy: 1e-8)
 
@@ -1534,7 +1950,7 @@ final class CutWorkflowTests: XCTestCase {
         document.previewCommand()
         for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertFalse(document.canApplyPreview)
-        XCTAssertNil(document.cutPreviewRemovedVolume)
+        XCTAssertNil(document.previewRemovedVolume)
         XCTAssertEqual(document.inputIssue?.fields, [.centerX, .centerY])
         XCTAssertEqual(try XCTUnwrap(document.part.bodies.first).scene.properties.volume, oldVolume, accuracy: 1e-8)
     }
@@ -2959,7 +3375,7 @@ final class CutWorkflowTests: XCTestCase {
             $0.patternKind = .rectangular
             $0.patternRows = "2"
         }
-        let rectangular = try XCTUnwrap(document.command?.cutPattern(unit: .inch))
+        let rectangular = try XCTUnwrap(document.command?.repetitionPattern(unit: .inch))
         XCTAssertEqual(rectangular, .rectangular(try RectangularCutPattern(columns: 2, rows: 2,
                                                                            columnSpacing: 15, rowSpacing: 15)))
         let initialGridDraft = document.command
@@ -3223,6 +3639,7 @@ final class CutWorkflowTests: XCTestCase {
         let (_, solidFeature) = try await makeStock(in: history, thickness: 12)
         let solid = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == solidFeature.id })
         let solidTop = try await Self.topFace(of: solid, at: 12, geometry: service)
+        let solidBottom = try await Self.planarFace(of: solid, geometry: service) { $0.normal.z < -0.9 }
         let hole = Feature(.hole(try .init(frame: solidTop.frame, center: seed, diameter: 4.75, depth: .blind(4.5))),
                            inputs: [.target(solid.version), .face(solid.version, solidTop.key)])
         try await append(hole, to: history)
@@ -3253,11 +3670,29 @@ final class CutWorkflowTests: XCTestCase {
         document.previewCommand()
         try await awaitGeometry()
         XCTAssertTrue(document.canApplyPreview)
+        let camera = document.camera
         document.changeHoleSupport()
         XCTAssertNil(document.command)
+        document.selectReplacementFace(solidBottom.key)
+        try await awaitGeometry()
+        let bottom = try XCTUnwrap(document.faceRepair?.faceDetails)
+        let properties = try XCTUnwrap(bottom.properties)
+        XCTAssertEqual(bottom.plane.normal, SIMD3(0, 0, -1))
+        XCTAssertEqual(properties.area, 2_400, accuracy: 1e-8)
+        XCTAssertLessThan(simd_distance(properties.centroid, SIMD3(30, 20, 0)), 1e-8)
+        XCTAssertEqual(document.faceRepair?.frame?.normal, SIMD3(0, 0, 1))
+        document.lookAtReplacementFace(animated: false)
+        XCTAssertEqual(document.camera.standardOrientation, .bottom)
+        XCTAssertEqual(document.camera.center, SIMD3(30, 20, 0))
+
+        document.selectReplacementFace(solidTop.key)
+        XCTAssertNil(document.faceRepair?.faceDetails)
+        try await awaitGeometry()
+        XCTAssertEqual(document.faceRepair?.faceDetails?.plane.normal, SIMD3(0, 0, 1))
         document.cancelFaceRepair()
         try await awaitGeometry()
         XCTAssertEqual(document.command, original)
+        XCTAssertEqual(document.camera, camera)
         XCTAssertTrue(document.canApplyPreview)
 
         document.changeHoleSupport()
@@ -3274,6 +3709,7 @@ final class CutWorkflowTests: XCTestCase {
         let rejectedIssue = document.inputIssue
         document.changeHoleSupport()
         document.selectReplacementSupport(.body(solid.version))
+        XCTAssertNil(document.faceRepair?.faceDetails)
         document.cancelCommand()
         XCTAssertEqual(document.command, rejected)
         XCTAssertEqual(document.camera, rejectedCamera)

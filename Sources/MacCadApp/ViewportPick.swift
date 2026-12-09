@@ -23,6 +23,63 @@ struct ViewportSketchPath {
     }
 }
 
+struct BodyPatternGuide {
+    let frame: SketchFrame
+    let center: Point2?
+    let showsOrigin: Bool
+    let showsAxes: Bool
+}
+
+struct SketchCutLayout: Equatable {
+    let profile: CADID
+    let frame: SketchFrame
+    let entities: [SketchEntity]
+    let pattern: CutPattern
+    var snapPoints: [Point2] = []
+
+    func outlines(in projection: ViewportSketchProjection) -> [ViewportSketchPath] {
+        let frames: [SketchFrame]
+        switch pattern {
+        case .rectangular(let grid):
+            frames = (0..<grid.rows).flatMap { row in
+                (0..<grid.columns).map { column in
+                    let offset = Point2(Double(column) * grid.columnSpacing, Double(row) * grid.rowSpacing)
+                    return SketchFrame(origin: frame.world(offset), xDirection: frame.xDirection, yDirection: frame.yDirection)
+                }
+            }
+        case .circular(let pattern):
+            let pivot = frame.world(pattern.center)
+            frames = (0..<pattern.count).map { index in
+                if index == 0 { return frame }
+                let angle = pattern.angle(at: index)
+                let x = cos(angle) * frame.xDirection + sin(angle) * frame.yDirection
+                let y = cos(angle) * frame.yDirection - sin(angle) * frame.xDirection
+                return SketchFrame(origin: pivot - pattern.center.x * x - pattern.center.y * y, xDirection: x, yDirection: y)
+            }
+        }
+        var paths = frames.flatMap { placement in
+            entities.map { entity in
+                let reference = ViewportSketchPath.Reference(profile: profile, entity: entity.id, isAxis: false)
+                return ViewportSketch(reference: reference, curve: entity.curve, frame: placement).tessellated(in: projection)
+            }
+        }
+        if case .circular(let pattern) = pattern, let seed = entities.first {
+            let halfWidth = Double(projection.camera.radius * projection.camera.scale) * 12
+                / max(1, min(projection.size.width, projection.size.height))
+            let pivot = frame.world(pattern.center)
+            let x = halfWidth * frame.xDirection, y = halfWidth * frame.yDirection
+            let reference = ViewportSketchPath.Reference(profile: profile, entity: seed.id, isAxis: false)
+            paths.append(.init(reference: reference, spans: [[pivot - x, pivot + x], [pivot - y, pivot + y]]))
+            for point in snapPoints {
+                let world = frame.world(point)
+                let dx = x / 2, dy = y / 2
+                paths.append(.init(reference: reference, points: [world - dx, world + dy, world + dx, world - dy, world - dx]))
+            }
+        }
+        return paths
+    }
+}
+
 struct ViewportSketch {
     let reference: ViewportSketchPath.Reference
     let curve: Curve
@@ -30,7 +87,7 @@ struct ViewportSketch {
 
     private var arc: (center: Point2, radius: Double, start: Double, sweep: Double)? {
         switch curve {
-        case .line: nil
+        case .line, .spline: nil
         case .circle(let center, let radius): (center, radius, 0, 2 * .pi)
         case .arc(let center, let radius, let start, let sweep): (center, radius, start, sweep)
         }
@@ -42,10 +99,8 @@ struct ViewportSketch {
         guard let arc else {
             let points = curve.points.map(frame.world)
             guard let section else { return points }
-            var retained = points.filter { section.retains($0[section.axis.rawValue]) }
-            if let a = points.first, let b = points.last, let crossing = section.intersection(from: a, to: b) {
-                retained.append(crossing)
-            }
+            let retained = points.filter { section.retains($0, relativeTo: .zero) }
+                + zip(points, points.dropFirst()).compactMap { section.intersection(from: $0, to: $1) }
             return retained
         }
         func contains(_ angle: Double) -> Bool {
@@ -61,23 +116,26 @@ struct ViewportSketch {
         }
         let points = angles.map(world)
         guard let section else { return points }
-        let axis = section.axis.rawValue
-        var retained = points.filter { section.retains($0[axis]) }
-        let amplitude = arc.radius * hypot(frame.xDirection[axis], frame.yDirection[axis])
-        let distance = section.offset - frame.world(arc.center)[axis]
+        var retained = points.filter { section.retains($0, relativeTo: .zero) }
+        let x = simd_dot(frame.xDirection, section.normal)
+        let y = simd_dot(frame.yDirection, section.normal)
+        let amplitude = arc.radius * hypot(x, y)
+        let distance = section.offset - section.coordinate(of: frame.world(arc.center))
         if amplitude > 0, abs(distance) <= amplitude {
-            let maximum = atan2(frame.yDirection[axis], frame.xDirection[axis])
+            let maximum = atan2(y, x)
             let delta = acos(distance / amplitude)
             for angle in [maximum - delta, maximum + delta] where contains(angle) {
-                var crossing = world(angle)
-                crossing[axis] = section.offset
-                retained.append(crossing)
+                retained.append(section.project(world(angle)))
             }
         }
         return retained
     }
 
     func tessellated(in projection: ViewportSketchProjection) -> ViewportSketchPath {
+        if case .spline(let start, let control1, let control2, let end) = curve {
+            return tessellatedSpline(from: frame.world(start), control1: frame.world(control1),
+                                     control2: frame.world(control2), to: frame.world(end), in: projection)
+        }
         guard let arc else { return .init(reference: reference, points: extentPoints) }
         let center = frame.world(arc.center)
         func world(_ angle: Double, radius: Double) -> SIMD3<Double> {
@@ -89,7 +147,7 @@ struct ViewportSketch {
             // The homogeneous conic lies inside this control triangle after
             // projection whenever the three clip weights are positive.
             let control = world(middle, radius: arc.radius / cos((end - start) / 2))
-            let error = projection.chordError(from: a, to: b, control: control)
+            let error = projection.chordError(from: a, to: b, controls: [control])
             guard let error else { return }
             if error <= 0.25 || depth >= 18 || middle == start || middle == end {
                 if let index = spans.indices.last, spans[index].last == a {
@@ -109,6 +167,29 @@ struct ViewportSketch {
         for (a, b) in zip(angles, angles.dropFirst()) {
             appendArc(a, b, from: world(a, radius: arc.radius), to: world(b, radius: arc.radius), depth: 0)
         }
+        return .init(reference: reference, spans: spans)
+    }
+
+    private func tessellatedSpline(from start: SIMD3<Double>, control1: SIMD3<Double>, control2: SIMD3<Double>,
+                                  to end: SIMD3<Double>, in projection: ViewportSketchProjection) -> ViewportSketchPath {
+        var spans: [[SIMD3<Double>]] = []
+        func subdivide(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ d: SIMD3<Double>, depth: Int) {
+            guard let error = projection.chordError(from: a, to: d, controls: [b, c]) else { return }
+            if error <= 0.25 || depth >= 18 {
+                if let last = spans.indices.last, spans[last].last == a {
+                    spans[last].append(d)
+                } else {
+                    spans.append([a, d])
+                }
+                return
+            }
+            let ab = (a + b) / 2, bc = (b + c) / 2, cd = (c + d) / 2
+            let abc = (ab + bc) / 2, bcd = (bc + cd) / 2
+            let middle = (abc + bcd) / 2
+            subdivide(a, ab, abc, middle, depth: depth + 1)
+            subdivide(middle, bcd, cd, d, depth: depth + 1)
+        }
+        subdivide(start, control1, control2, end, depth: 0)
         return .init(reference: reference, spans: spans)
     }
 }
@@ -139,15 +220,15 @@ struct ViewportSketchProjection: Equatable {
             lhs.aspect == rhs.aspect && lhs.comparesBlueprint == rhs.comparesBlueprint
     }
 
-    /// Returns nil when no lens can display this conic span.
-    func chordError(from a: SIMD3<Double>, to b: SIMD3<Double>, control: SIMD3<Double>) -> Double? {
+    /// Returns nil when no lens can display the control polygon.
+    func chordError(from a: SIMD3<Double>, to b: SIMD3<Double>, controls: [SIMD3<Double>]) -> Double? {
         let margin = 1 + SIMD2(repeating: 8.25) / halfSize
         var maximum: Double?
         for lens in lenses {
             let first = lens * SIMD4(a - camera.center, 1)
             let last = lens * SIMD4(b - camera.center, 1)
-            let middle = lens * SIMD4(control - camera.center, 1)
-            let hull = [first, last, middle]
+            let inner = controls.map { lens * SIMD4($0 - camera.center, 1) }
+            let hull = [first, last] + inner
             guard !hull.allSatisfy({ $0.z < 0 }),
                   !hull.allSatisfy({ $0.z > $0.w }),
                   !hull.allSatisfy({ $0.x < -margin.x * $0.w }),
@@ -160,11 +241,13 @@ struct ViewportSketchProjection: Equatable {
             }
             let origin = screen(first)
             let direction = screen(last) - origin
-            let offset = screen(middle) - origin
             let lengthSquared = simd_length_squared(direction)
-            let location = lengthSquared > 0 ? min(1, max(0, simd_dot(offset, direction) / lengthSquared)) : 0
-            let error = simd_length(offset - location * direction)
-            maximum = max(maximum ?? 0, error)
+            for control in inner {
+                let offset = screen(control) - origin
+                let location = lengthSquared > 0 ? min(1, max(0, simd_dot(offset, direction) / lengthSquared)) : 0
+                let error = simd_length(offset - location * direction)
+                maximum = max(maximum ?? 0, error)
+            }
         }
         return maximum
     }
@@ -187,6 +270,19 @@ struct ViewportDatum: Equatable {
         case .xz: SIMD3(0.27, 0.75, 0.48)
         case .yz: SIMD3(0.98, 0.60, 0.28)
         }
+    }
+}
+
+struct ViewportPlaneGuide: Equatable {
+    let frame: SketchFrame
+    let halfWidth: Double
+    var showsThroughBodies = false
+    var marksPositiveX = false
+
+    var cornerOffsets: [SIMD3<Double>] {
+        let x = frame.xDirection * halfWidth
+        let y = frame.yDirection * halfWidth
+        return [-x - y, x - y, x + y, -x + y]
     }
 }
 
@@ -484,7 +580,11 @@ enum ViewportPick {
                               datums: [ViewportDatum] = [],
                               kind: SceneDocument.Pick.Kind? = nil, target: BodyVersion? = nil, split: Double? = nil,
                               section: ViewportSection? = nil, sectionSurfaces: [ViewportSectionGeometry.Slice] = [],
-                              planarFacesOnly: Bool = false, persistentEdgesOnly: Bool = false,
+                              planarFacesOnly: Bool = false, persistentEdgesOnly: Bool = false, projectableEdgesOnly: Bool = false,
+                              persistentFacesOnly: Bool = false,
+                              allowedFaceKeys: Set<String>? = nil,
+                              allowedEdgeKeys: Set<String>? = nil,
+                              showsTangentEdges: Bool = false,
                               drawableSize: CGSize? = nil, radius: Double = 8) -> Selection? {
         let projectionSize = drawableSize ?? size
         guard size.width > 0, size.height > 0, projectionSize.width > 0, projectionSize.height > 0 else { return nil }
@@ -524,9 +624,7 @@ enum ViewportPick {
         let activeSection = divider == nil || isBlueprint ? section : nil
         var modelPlanes = viewPlanes
         if let activeSection {
-            let keep: Double = activeSection.keepPositive ? 1 : -1
-            let offset = camera.center[activeSection.axis.rawValue] - activeSection.offset
-            let equation = SIMD4(activeSection.axis.normal * keep, offset * keep)
+            let equation = activeSection.equation(relativeTo: camera.center)
             modelPlanes.append(centered.inverse.transpose * equation)
         }
         var surfaces: [(hit: Hit, triangle: Triangle)] = []
@@ -558,7 +656,9 @@ enum ViewportPick {
                         guard distance <= radius else { continue }
                         let ordinal = surfaceKind == .body ? 0 : mesh.faceKeys[index]
                         let key = surfaceKind == .body ? "" : mesh.faceReferences[ordinal] ?? ""
+                        if persistentFacesOnly, surfaceKind == .face, key.isEmpty { continue }
                         if planarFacesOnly && (key.isEmpty || !mesh.planarFaceKeys.contains(ordinal)) { continue }
+                        if let allowedFaceKeys, surfaceKind == .face, !allowedFaceKeys.contains(key) { continue }
                         surfaces.append((Hit(selection: .solid(.init(kind: surfaceKind, version: body, key: key)),
                                              ordinal: Int(ordinal), distance: distance, depth: closest.z, location: position), triangle))
                     }
@@ -629,6 +729,8 @@ enum ViewportPick {
             let mesh = body.scene.mesh
             if kind != .edge {
                 mesh.pickIndex.vertices.forEach(overlapping: boundsPlanes) { index in
+                    let role = mesh.cornerRoles[index]
+                    guard kind == .vertex || role == .feature || (role == .tangent && showsTangentEdges) else { return }
                     let clip = transform * SIMD4(mesh.corners[index], 1)
                     guard modelPlanes.allSatisfy({ simd_dot($0, clip) >= 0 }), let projected = screen(clip) else { return }
                     let position = SIMD2(projected.x, projected.y)
@@ -646,6 +748,10 @@ enum ViewportPick {
                 let edge = mesh.edges[index]
                 let key = mesh.edgeReferences[edge.key] ?? ""
                 guard !persistentEdgesOnly || !key.isEmpty else { return }
+                guard !projectableEdgesOnly || edge.isProjectable else { return }
+                if let allowedEdgeKeys, !allowedEdgeKeys.contains(key) { return }
+                guard edge.role != .seam,
+                      edge.role == .feature || kind == .edge || showsTangentEdges else { return }
                 let selection = Selection.solid(.init(kind: .edge, version: body.version, key: key))
                 appendLineHits(mesh.edgePoints[edge.points], selection: selection, ordinal: Int(edge.key),
                                transform: transform, planes: modelPlanes)

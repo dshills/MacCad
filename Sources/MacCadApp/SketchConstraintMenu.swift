@@ -18,7 +18,10 @@ struct SketchConstraintMenu: View {
     }
 
     var body: some View {
-        let choices = session.draft.constraintChoices(for: tools.selection)
+        let projected = session.projectedEntities
+        let choices = session.draft.constraintChoices(for: tools.selection).filter { choice in
+            choice.references.contains { $0.entityId.map { !projected.contains($0) } == true }
+        }
         return Menu {
             ForEach(choices, id: \.kind) { choice in
                 Button(choice.kind.hasScalar ? choice.kind.title + "…" : choice.kind.title) {
@@ -38,8 +41,8 @@ struct SketchConstraintMenu: View {
         .help(tools.selection.isEmpty ? "Select sketch points or curves"
               : choices.isEmpty ? "No additional constraint fits this selection" : "Constrain the selected sketch geometry")
         .popover(item: dimension, arrowEdge: .bottom) { request in
-            SketchDrivingInput(choice: request.choice, unit: document.unit) { amount in
-                add(request.choice, amount: amount)
+            SketchDrivingInput(choice: request.choice, unit: document.unit, parameters: document.parameterValues) { amount in
+                add(request.choice, amount: amount.value, formula: amount.formula)
                 dimension.wrappedValue = nil
             } cancel: {
                 dimension.wrappedValue = nil
@@ -54,17 +57,18 @@ struct SketchConstraintMenu: View {
         .onChange(of: document.workspace) { _, _ in dimension.wrappedValue = nil }
     }
 
-    private func add(_ choice: SketchDraft.ConstraintChoice, amount: Double?) {
+    private func add(_ choice: SketchDraft.ConstraintChoice, amount: Double?, formula: ParameterFormula? = nil) {
         let id = CADID()
         addedConstraint = id
-        document.addSketchConstraint(choice, amount: amount, id: id)
+        document.addSketchConstraint(choice, amount: amount, id: id, formula: formula)
     }
 }
 
 private struct SketchDrivingInput: View {
     let choice: SketchDraft.ConstraintChoice
     let unit: LengthUnit
-    let apply: (Double) -> Void
+    let parameters: [String: ParameterValue]
+    let apply: (SketchDimensionInput) -> Void
     let cancel: () -> Void
     private let initialAmount: Double?
     private let initialText: String
@@ -73,10 +77,12 @@ private struct SketchDrivingInput: View {
     @FocusState private var fieldFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
 
-    init(choice: SketchDraft.ConstraintChoice, unit: LengthUnit, apply: @escaping (Double) -> Void,
+    init(choice: SketchDraft.ConstraintChoice, unit: LengthUnit, parameters: [String: ParameterValue],
+         apply: @escaping (SketchDimensionInput) -> Void,
          cancel: @escaping () -> Void) {
         self.choice = choice
         self.unit = unit
+        self.parameters = parameters
         self.apply = apply
         self.cancel = cancel
         if case .scalar(let amount) = choice.currentValue, Self.accepts(amount, of: choice.kind) {
@@ -114,19 +120,27 @@ private struct SketchDrivingInput: View {
     }
 
     private static func accepts(_ amount: Double, of kind: SketchConstraint.Kind) -> Bool {
-        kind == .angle ? amount > 0 && amount < 2 * .pi : SketchConstraint.linearDimensionRange.contains(amount)
+        switch kind {
+        case .angle: amount > 0 && amount < 2 * .pi
+        case .radius: Curve.supportedRadiusRange.contains(amount)
+        default: SketchConstraint.linearDimensionRange.contains(amount)
+        }
     }
 
     private func submit() {
         do {
-            let amount: Double
-            if text == initialText, let initialAmount { amount = initialAmount }
-            else if choice.kind == .angle { amount = try Dimensions.angle(text) }
-            else { amount = try Dimensions.length(text, unit: unit) }
-            guard Self.accepts(amount, of: choice.kind) else {
-                throw SketchError.invalid(choice.kind == .angle
-                    ? "Enter an angle greater than 0° and less than 360°."
-                    : "Enter a value from 0.001 to 200,000 mm.")
+            let amount = if text == initialText, let initialAmount {
+                SketchDimensionInput(value: initialAmount)
+            } else {
+                try SketchDimensionInput(text, kind: choice.kind == .angle ? .angle : .length, unit: unit, parameters: parameters)
+            }
+            guard Self.accepts(amount.value, of: choice.kind) else {
+                let message = switch choice.kind {
+                case .angle: "Enter an angle greater than 0° and less than 360°."
+                case .radius: "Enter a radius from 0.001 to 100,000 mm."
+                default: "Enter a value from 0.001 to 200,000 mm."
+                }
+                throw SketchError.invalid(message)
             }
             apply(amount)
         } catch {

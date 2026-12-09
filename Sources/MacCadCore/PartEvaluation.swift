@@ -1,9 +1,14 @@
 import OSLog
 import Foundation
 import MacCadSketch
+import simd
 
 public enum ModelDiagnostics {
-    public enum Command: String { case sketch, extrude, revolve, cut, hole, boolean, fillet, chamfer, transform, stepImport, open, save }
+    public enum Command: String {
+        case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
+        case transform, bodyPattern, bodyMirror, bodySplit
+        case stepImport, open, save
+    }
     public enum Phase: String { case solve, evaluate, read, write }
     public enum Code: String { case badInput, missingReference, kernel, file, solver }
     private static let log = Logger(subsystem: "org.maccad.app", category: "commands")
@@ -43,6 +48,7 @@ public struct EvaluatedBody: Identifiable, Sendable {
 }
 
 public struct EvaluatedSketch: Sendable {
+    public let supportFrame: SketchFrame
     public let frame: SketchFrame
     public let solution: SketchSolution
 }
@@ -54,6 +60,7 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var holeLayoutFrames: [CADID: SketchFrame] = [:]
     public fileprivate(set) var holeOutwardNormals: [CADID: SIMD3<Double>] = [:]
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
+    public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
     public fileprivate(set) var active: [CADID: BodyVersion] = [:]
     public fileprivate(set) var versions: [BodyVersion: EvaluatedBody] = [:]
     fileprivate(set) var geometryFailures: [CADID: GeometryFailure] = [:]
@@ -68,6 +75,12 @@ public struct PartEvaluation: Sendable {
     }
     public var visibleBodies: [EvaluatedBody] {
         package.manifest.bodies.filter(\.visible).compactMap { active[$0.id].flatMap { versions[$0] } }
+    }
+
+    public func blockedInput(for feature: CADID) -> ModelInputError? {
+        guard case .blocked = states[feature], let failure = geometryFailures[feature],
+              !failure.fields.isEmpty else { return nil }
+        return ModelInputError(failure.message, fields: failure.fields)
     }
 
     public var upstreamFailures: [BodyVersion: [Feature]] {
@@ -97,11 +110,9 @@ public struct PartEvaluation: Sendable {
         guard let boundary = features.firstIndex(where: { $0.id == featureID }) else { return bodies }
         var available: [CADID: EvaluatedBody] = [:]
         for feature in features[..<boundary] where states[feature.id] == .valid {
+            if let updated = feature.updatedTarget { available[updated.bodyId] = nil }
             for input in feature.inputs {
-                switch input {
-                case .target(let version), .tool(let version): available[version.bodyId] = nil
-                default: break
-                }
+                if case .tool(let version) = input { available[version.bodyId] = nil }
             }
             for output in feature.outputs {
                 if let body = versions[BodyVersion(output.bodyId, feature.id)] { available[output.bodyId] = body }
@@ -114,13 +125,55 @@ public struct PartEvaluation: Sendable {
         return !package.manifest.features.contains { states[$0.id] == .valid && $0.inputs.contains(.profile(id)) }
     }
 
+    /// Persistent opening faces of an eligible stock version, including a stock
+    /// version that was subsequently consumed by a feature.
+    public func shellOpenings(for version: BodyVersion) -> (start: String?, end: String?) {
+        guard let stock = shellStock(for: version), let caps = stock.output.sweepCaps,
+              let mesh = versions[version]?.scene.mesh else { return (nil, nil) }
+        let planarKeys = Set(mesh.planarFaceKeys.compactMap { mesh.faceReferences[$0] })
+        func opening(_ cap: String) -> String? {
+            let key = mesh.preferredFaceReference(cap)
+            return planarKeys.contains(key) ? key : nil
+        }
+        return (opening(caps.start), opening(caps.end))
+    }
+
+    public func shellOpeningNormal(_ reference: String, for version: BodyVersion) -> SIMD3<Double>? {
+        guard let stock = shellStock(for: version), let mesh = versions[version]?.scene.mesh else { return nil }
+        let openings = shellOpenings(for: version)
+        let key = mesh.preferredFaceReference(reference)
+        let extrusionNormal = stock.direction == .reverse ? -stock.frame.normal : stock.frame.normal
+        if key == openings.end { return extrusionNormal }
+        if key == openings.start { return -extrusionNormal }
+        return nil
+    }
+
+    fileprivate func shellStock(for version: BodyVersion)
+        -> (frame: SketchFrame, output: FeatureOutput, direction: ExtrudeParameters.Direction)? {
+        guard let producer = package.manifest.features.first(where: { $0.id == version.featureId }),
+              case .extrude(let extrusion) = producer.parameters,
+              extrusion.mode == .newBody, extrusion.extent == .distance,
+              case .profile(let profile)? = producer.inputs.first,
+              let frame = sketches[profile]?.frame,
+              let output = producer.outputs.first(where: { $0.bodyId == version.bodyId && $0.disposition == .create }) else {
+            return nil
+        }
+        return (frame, output, extrusion.direction)
+    }
+
     fileprivate func target(_ version: BodyVersion) throws -> Solid {
         try targetBody(version).scene.solid
     }
 
     fileprivate enum Operand: String {
-        case target, tool
-        var field: ModelInputError.Field { self == .target ? .target : .tool }
+        case target, tool, source, support, termination
+        var field: ModelInputError.Field {
+            switch self {
+            case .target, .source: .target
+            case .tool: .tool
+            case .support, .termination: .support
+            }
+        }
     }
 
     fileprivate func targetBody(_ version: BodyVersion, role: Operand = .target) throws -> EvaluatedBody {
@@ -161,16 +214,22 @@ public struct PartEvaluation: Sendable {
     }
 
     fileprivate mutating func reuse(_ feature: Feature, from previous: PartEvaluation) -> Bool {
-        var target: BodyVersion?
         var tool: BodyVersion?
         for input in feature.inputs {
             switch input {
             case .target(let version):
                 guard active[version.bodyId] == version else { return false }
-                target = version
             case .tool(let version):
                 guard active[version.bodyId] == version else { return false }
                 tool = version
+            case .face(let version, _):
+                switch feature.parameters {
+                case .bodyMirror, .bodySplit, .bodyPattern:
+                    guard active[version.bodyId] == version else { return false }
+                case .extrude(let parameters) where parameters.extent == .toFace:
+                    guard active[version.bodyId] == version else { return false }
+                default: break
+                }
             default:
                 break
             }
@@ -186,11 +245,12 @@ public struct PartEvaluation: Sendable {
             }
             let produced = feature.outputs.compactMap { previous.versions[BodyVersion($0.bodyId, feature.id)] }
             guard !produced.isEmpty else { return false }
-            publish(produced, replacing: target, consuming: tool, by: feature.id)
+            publish(produced, replacing: feature.updatedTarget, consuming: tool, by: feature.id)
         }
         holeLayoutFrames[feature.id] = previous.holeLayoutFrames[feature.id]
         holeOutwardNormals[feature.id] = previous.holeOutwardNormals[feature.id]
         patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
+        bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
         states[feature.id] = .valid
         return true
     }
@@ -205,8 +265,52 @@ public struct PartEvaluator: Sendable {
         try await evaluate(package, reusing: nil)
     }
 
+    /// Resolve the base plane independently of the sketch's projected edges so a blocked link can be repaired.
+    public func sketchSupportFrame(of feature: Feature, in result: PartEvaluation) async throws -> SketchFrame {
+        guard case .sketch(let sketch) = feature.parameters else {
+            throw GeometryFailure(.invalidInput, "Choose a sketch before resolving its plane.", fields: .support)
+        }
+        let supports = feature.sketchPlaneInputs
+        switch supports.first {
+        case .datum(let plane): return SketchFrame(plane)
+        case .face(let version, let key):
+            guard let support = result.versions[version] else {
+                let fallback = feature.isMidplaneSketch ? "The first midplane support body is unavailable." : "The support body is unavailable."
+                let message = result.unavailableBodyMessage(version, fallback: fallback)
+                throw GeometryFailure(.reference, message, fields: .support)
+            }
+            if feature.isMidplaneSketch, case .face(let secondVersion, let secondKey) = supports[1] {
+                guard let secondSupport = result.versions[secondVersion] else {
+                    let message = result.unavailableBodyMessage(secondVersion, fallback: "The second midplane support body is unavailable.")
+                    throw GeometryFailure(.reference, message, fields: .support)
+                }
+                return try await geometry.midplane(first: key, on: support.scene.solid,
+                                                    second: secondKey, on: secondSupport.scene.solid,
+                                                    preserving: sketch.frame).frame
+            }
+            if feature.isAngledSketch, case .edge(_, let edge) = supports[1], let angle = sketch.planeAngle {
+                let hinge = try await geometry.faceHinge(face: key, edge: edge, on: support.scene.solid)
+                return try hinge.frame(angle: angle)
+            }
+            return try await geometry.frame(of: key, on: support.scene.solid, preserving: sketch.frame)
+        case .pathNormal(let pathID, let entityID, let endpoint):
+            guard let path = result.sketches[pathID] else {
+                throw GeometryFailure(.reference, "The path sketch is unavailable. Select a replacement path.", fields: .support)
+            }
+            guard let entity = path.solution.sketch.entities.first(where: {
+                $0.id == entityID && SweepParameters.isPathSegment($0)
+            }) else {
+                throw GeometryFailure(.reference, "The path segment is unavailable. Select a replacement segment.", fields: .support)
+            }
+            return try SketchFrame.perpendicularToPath(entity.curve, at: endpoint, in: path.frame)
+        default: throw GeometryFailure(.invalidInput, "Select a sketch plane.")
+        }
+    }
+
     func evaluate(_ package: PartPackage, reusing previous: PartEvaluation?,
                   validatingRequiredImports: Bool = false) async throws -> PartEvaluation {
+        var package = package
+        try package.manifest.resolveParameters()
         let span = Self.performance.beginInterval("Part recompute", id: Self.performance.makeSignpostID())
         defer { Self.performance.endInterval("Part recompute", span) }
         // Suppressed imports still retain required payloads for future replay.
@@ -277,33 +381,46 @@ public struct PartEvaluator: Sendable {
                           decodedImports: [String: Solid]) async throws {
         switch feature.parameters {
         case .sketch(let sketch):
-            let frame: SketchFrame
+            let supportFrame = try await sketchSupportFrame(of: feature, in: result)
             var draft = sketch.draft
             switch feature.inputs.first {
-            case .datum(let plane): frame = SketchFrame(plane)
-            case .face(let version, let key):
-                guard let support = result.versions[version] else {
-                    let message = result.unavailableBodyMessage(version, fallback: "The support body is unavailable.")
-                    throw GeometryFailure(.reference, message, fields: .support)
-                }
-                frame = try await geometry.frame(of: key, on: support.scene.solid, preserving: sketch.frame)
-                draft.coordinateSpace = .planarFace
-            default: throw GeometryFailure(.invalidInput, "Select a sketch plane.")
+            case .datum: draft.coordinateSpace = .datum
+            default: draft.coordinateSpace = .planarFace
             }
+            let frame: SketchFrame
+            do {
+                frame = try supportFrame.placed(atSketchOffset: sketch.planeOffset)
+            } catch let issue as ModelInputError {
+                throw GeometryFailure(.invalidInput, issue.message, fields: .planeOffset)
+            }
+            let projections = feature.projectedEdgeInputs
+            try await applySketchProjections(projections, to: &draft, in: frame, result: result)
             let solution = try SketchSolver().solve(draft)
             guard solution.status.accepted else {
                 ModelDiagnostics.failure(.sketch, .solve, .solver)
                 throw SketchError.invalid(solution.status.rawValue)
             }
-            result.sketches[feature.id] = EvaluatedSketch(frame: frame, solution: solution)
+            result.sketches[feature.id] = EvaluatedSketch(supportFrame: supportFrame, frame: frame, solution: solution)
+            // Reopening and later edits start from the most recently accepted branch and anchor coordinates.
+            if !feature.expressions.isEmpty || !projections.isEmpty {
+                var accepted = sketch
+                accepted.entities = solution.sketch.entities
+                accepted.constraints = solution.sketch.constraints
+                result.package.manifest.features[index].parameters = .sketch(accepted)
+            }
         case .extrude(let parameters):
             let target = try sweepTarget(feature, mode: parameters.mode, in: result)
             let sketch = try profile(feature, in: result)
-            let range = parameters.sweepRange(frame: sketch.frame, target: target?.scene.properties)
-            let solids = try await geometry.extrude(sketch.solution.sketch, frame: sketch.frame,
+            let outputs = parameters.mode == .newBody ? feature.outputs : []
+            let solids: [GeometryService.ExtrudedBody]
+            if parameters.extent == .toFace {
+                solids = try await extrudeToFace(feature, sketch: sketch, parameters: parameters, outputs: outputs, in: result)
+            } else {
+                let range = parameters.sweepRange(frame: sketch.frame, target: target?.scene.properties)
+                solids = try await geometry.extrude(sketch.solution.sketch, frame: sketch.frame,
                                                     start: range.start, distance: range.distance,
-                                                    mode: parameters.mode, extent: parameters.extent,
-                                                    outputs: parameters.mode == .newBody ? feature.outputs : [])
+                                                    mode: parameters.mode, extent: parameters.extent, outputs: outputs)
+            }
             try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result,
                                    pattern: parameters.pattern.map { ($0, sketch.frame) })
         case .revolve(let parameters):
@@ -314,6 +431,42 @@ public struct PartEvaluator: Sendable {
                                                     mode: parameters.mode,
                                                     outputs: parameters.mode == .newBody ? feature.outputs : [])
             try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result)
+        case .loft:
+            let ids = try feature.validatedLoftProfiles()
+            let sections = try ids.enumerated().map { position, id in
+                guard let sketch = result.sketches[id] else {
+                    throw GeometryFailure(.reference, "Loft section \(position + 1) is unavailable. Replace its sketch.", fields: .profile)
+                }
+                return (id: id, draft: sketch.solution.sketch, frame: sketch.frame)
+            }
+            let solid = try await geometry.loft(sections, id: feature.id)
+            let body = GeometryService.ExtrudedBody(profileKey: feature.loftOutputKey, solid: solid, sweepCaps: nil)
+            try await publishSweep([body], mode: .newBody, target: nil, feature: feature, index: index, result: &result)
+        case .sweep(let parameters):
+            let inputs = try feature.validatedSweepProfiles()
+            guard let sectionSketch = result.sketches[inputs.section] else {
+                throw GeometryFailure(.reference, "The sweep section is unavailable. Choose another sketch.", fields: .profile)
+            }
+            guard let pathSketch = result.sketches[inputs.path] else {
+                throw GeometryFailure(.reference, "The sweep path is unavailable. Choose another sketch.", fields: .path)
+            }
+            let entities = sectionSketch.solution.sketch.entities.filter { !$0.construction }
+            guard entities.count == 1, let section = entities.first, case .circle = section.curve else {
+                throw GeometryFailure(.unsupportedTopology, "Draw one complete circle in the sweep section sketch.", fields: .profile)
+            }
+            let eligible = pathSketch.solution.sketch.entities.filter(SweepParameters.isPathSegment)
+            let byId = Dictionary(uniqueKeysWithValues: eligible.map { ($0.id, $0) })
+            let path = try parameters.pathEntityIds.enumerated().map { index, id in
+                guard let entity = byId[id] else {
+                    throw GeometryFailure(.reference, "Sweep path segment \(index + 1) is unavailable. Choose a replacement segment.",
+                                          fields: .path)
+                }
+                return entity
+            }
+            let solid = try await geometry.sweep(section, frame: sectionSketch.frame, path: path, pathFrame: pathSketch.frame,
+                                                 parameters: parameters, id: feature.id)
+            let body = GeometryService.ExtrudedBody(profileKey: feature.sweepOutputKey, solid: solid, sweepCaps: nil)
+            try await publishSweep([body], mode: .newBody, target: nil, feature: feature, index: index, result: &result)
         case .hole(let parameters):
             guard case .target(let version) = feature.inputs.first,
                   case .face(let support, let key) = feature.inputs.dropFirst().first,
@@ -351,6 +504,28 @@ public struct PartEvaluator: Sendable {
             if parameters.pattern != nil {
                 result.patternCutDiagnostics[feature.id] = geometry.cutPatternDiagnostics(of: solid)
             }
+        case .shell(let parameters):
+            guard case .target(let version)? = feature.inputs.first else {
+                throw GeometryFailure(.reference, "Select a body to shell.", fields: .target)
+            }
+            let target = try result.targetBody(version)
+            guard let stock = result.shellStock(for: version) else {
+                throw GeometryFailure(.unsupportedTopology, "Shell requires an unmodified, fixed-distance New Body extrusion.",
+                                      fields: .target)
+            }
+            guard case .face(let owner, let opening)? = feature.inputs.dropFirst().first, owner == version,
+                  stock.output.sweepCaps != nil else {
+                throw GeometryFailure(.reference, "Select a persistent start or end cap on the target body.", fields: .support)
+            }
+            let solid = try await geometry.shell(target.scene.solid, opening: opening, frame: stock.frame,
+                                                 thickness: parameters.thickness, id: feature.id)
+            try await publishUpdate(solid, of: version, feature, index, &result)
+        case .draft(let parameters):
+            let input = try feature.validatedDraftInputs()
+            let target = try result.target(input.target)
+            let solid = try await geometry.draft(target, neutral: input.neutral, walls: input.walls,
+                                                 angle: parameters.angle, id: feature.id)
+            try await publishUpdate(solid, of: input.target, feature, index, &result)
         case .boolean(let operation):
             guard case .target(let version) = feature.inputs.first,
                   case .tool(let tool) = feature.inputs.dropFirst().first, tool.bodyId != version.bodyId else {
@@ -366,6 +541,48 @@ public struct PartEvaluator: Sendable {
             }
             let solid = try await geometry.transform(result.target(version), by: transform)
             try await publishUpdate(solid, of: version, feature, index, &result)
+        case .bodyPattern(let parameters):
+            guard case .target(let version) = feature.inputs.first else {
+                throw GeometryFailure(.reference, "Select a source body to pattern.", fields: .target)
+            }
+            let source = try result.targetBody(version, role: .source)
+            let frame: SketchFrame
+            if let datum = parameters.plane {
+                frame = SketchFrame(datum)
+            } else {
+                guard let saved = parameters.faceFrame,
+                      case .face(let support, let key)? = feature.inputs.dropFirst().first else {
+                    throw GeometryFailure(.reference, "Choose a planar face for the body pattern.", fields: .support)
+                }
+                let body = try result.targetBody(support, role: .support)
+                frame = try await geometry.patternFaceFrame(of: key, on: body.scene.solid, preserving: saved)
+            }
+            try await publishPattern(parameters, in: frame, source: source, feature: feature, index: index, result: &result)
+            result.bodyPatternFrames[feature.id] = frame
+        case .bodyMirror(let parameters):
+            guard case .target(let version) = feature.inputs.first else {
+                throw GeometryFailure(.reference, "Select a source body to mirror.", fields: .target)
+            }
+            let source = try result.targetBody(version, role: .source)
+            let plane = try await modelPlane(for: feature, in: result,
+                                             missing: "Select a datum or a persistent planar face to mirror about.")
+            let solid = try await geometry.reflect(source.scene.solid, origin: plane.origin + parameters.offset * plane.normal,
+                                                   normal: plane.normal)
+            let scene = try await geometry.scene(for: solid)
+            try publishDerivedBodies([("mirror/\(source.id)", scene)], from: source, for: feature, at: index, result: &result)
+        case .bodySplit(let parameters):
+            guard case .target(let version) = feature.inputs.first else {
+                throw GeometryFailure(.reference, "Select a body to split.", fields: .target)
+            }
+            let source = try result.targetBody(version, role: .source)
+            let plane = try await modelPlane(for: feature, in: result,
+                                             missing: "Select a datum or a persistent planar face to split along.")
+            let halves = try await geometry.split(source.scene.solid, origin: plane.origin + parameters.offset * plane.normal,
+                                                  normal: plane.normal, id: feature.id)
+            let negative = try await geometry.scene(for: halves.negative)
+            let positive = try await geometry.scene(for: halves.positive)
+            try publishDerivedBodies([(BodySplitParameters.positiveOutputKey(for: source.id), positive)], from: source,
+                                     replacingSourceWith: negative, for: feature, at: index, result: &result)
         case .fillet(let radius), .chamfer(let radius):
             guard case .target(let version) = feature.inputs.first else {
                 throw GeometryFailure(.invalidInput, "Select the body whose edges you want to modify.")
@@ -398,6 +615,78 @@ public struct PartEvaluator: Sendable {
             }
             result.publish(produced, replacing: nil, by: feature.id)
         }
+    }
+
+    private func applySketchProjections(_ inputs: [FeatureInput], to draft: inout SketchDraft, in frame: SketchFrame,
+                                        result: PartEvaluation) async throws {
+        for (index, input) in inputs.enumerated() {
+            guard case .projectedEdge(let source, let key, let entity) = input else { continue }
+            func unavailable(_ detail: String) -> GeometryFailure {
+                GeometryFailure(.reference, "Projected Edge \(index + 1): \(detail)", fields: .edges, sketchEntity: entity)
+            }
+            guard let body = result.versions[source] else {
+                let detail = result.unavailableBodyMessage(source, fallback: "The source body is unavailable. Choose a replacement edge.")
+                throw unavailable(detail)
+            }
+            do {
+                let edge = try await geometry.projectionGeometry(ofEdge: key, on: body.scene.solid)
+                let curve = try SketchProjection.curve(edge, in: frame, coordinateSpace: draft.coordinateSpace)
+                try SketchProjection.update(curve, entity: entity, in: &draft)
+            } catch let failure as GeometryFailure {
+                switch failure.kind {
+                case .reference, .invalidInput, .unsupportedTopology: throw unavailable(failure.message)
+                default: throw failure
+                }
+            }
+        }
+    }
+
+    private func modelPlane(for feature: Feature, in result: PartEvaluation, missing: String) async throws
+        -> (origin: SIMD3<Double>, normal: SIMD3<Double>) {
+        switch feature.inputs.dropFirst().first {
+        case .datum(let datum):
+            let frame = SketchFrame(datum)
+            return (frame.origin, frame.normal)
+        case .face(let support, let key) where key.isProvenanceKey:
+            let body = try result.targetBody(support, role: .support)
+            return try await geometry.plane(ofFace: key, on: body.scene.solid)
+        default:
+            throw GeometryFailure(.reference, missing, fields: .support)
+        }
+    }
+
+    private func extrudeToFace(_ feature: Feature, sketch: EvaluatedSketch, parameters: ExtrudeParameters,
+                               outputs: [FeatureOutput], in result: PartEvaluation) async throws -> [GeometryService.ExtrudedBody] {
+        guard parameters.direction != .symmetric else {
+            throw GeometryFailure(.invalidInput, "To Face requires the Normal or Reverse direction.", fields: .support)
+        }
+        guard case .face(let version, let key)? = feature.inputs.dropFirst(parameters.mode == .newBody ? 1 : 2).first,
+              key.isProvenanceKey else {
+            throw GeometryFailure(.reference, "Choose a persistent planar termination face.", fields: .support)
+        }
+        let body = try result.targetBody(version, role: .termination)
+        let end = try await geometry.plane(ofFace: key, on: body.scene.solid)
+        let sign = parameters.direction == .reverse ? -1.0 : 1.0
+        if parameters.pattern == nil {
+            return try await geometry.extrude(sketch.solution.sketch, frame: sketch.frame, to: end,
+                                              direction: sign, mode: parameters.mode, outputs: outputs)
+        }
+
+        // A translated or rotated cutter only keeps the same termination plane
+        // if that plane is parallel to the sketch being patterned.
+        let normal = sketch.frame.normal
+        guard simd_length(simd_cross(normal, end.normal)) <= 1e-12 else {
+            throw GeometryFailure(.unsupportedTopology,
+                                  "Choose a face parallel to the sketch or remove the cut pattern.", fields: .support)
+        }
+        let distance = simd_dot(end.origin - sketch.frame.origin, end.normal) / simd_dot(normal, end.normal)
+        guard (0.001...100_000).contains(distance * sign) else {
+            throw GeometryFailure(.invalidInput,
+                                  "The termination face must be 0.001 to 100,000 mm ahead of the sketch in the chosen direction.",
+                                  fields: .support)
+        }
+        return try await geometry.extrude(sketch.solution.sketch, frame: sketch.frame, start: 0, distance: distance,
+                                          mode: parameters.mode, extent: .distance, outputs: outputs)
     }
 
     private func profile(_ feature: Feature, in result: PartEvaluation) throws -> EvaluatedSketch {
@@ -464,18 +753,108 @@ public struct PartEvaluator: Sendable {
         result.package.manifest.features[index].outputs = outputs
         result.publish([updated], replacing: target, consuming: tool, by: feature.id)
     }
+
+    private func publishPattern(_ parameters: BodyPatternParameters, in frame: SketchFrame,
+                                source: EvaluatedBody, feature: Feature,
+                                index: Int, result: inout PartEvaluation) async throws {
+        var copies: [(key: String, scene: SolidScene)] = []
+        for copy in parameters.copies(of: source.id, in: frame) {
+            do {
+                let solid: Solid
+                switch copy.motion {
+                case .rigid(let transform):
+                    solid = try await geometry.transform(source.scene.solid, by: transform)
+                case .rotate(let origin, let normal, let angle):
+                    solid = try await geometry.rotate(source.scene.solid, origin: origin, normal: normal, angle: angle)
+                }
+                copies.append((copy.provenanceKey, try await geometry.scene(for: solid)))
+            } catch let failure as GeometryFailure {
+                throw GeometryFailure(failure.kind, "\(copy.label): \(failure.message)")
+            }
+        }
+        try publishDerivedBodies(copies, from: source, for: feature, at: index, result: &result)
+    }
+
+    private func publishDerivedBodies(_ added: [(key: String, scene: SolidScene)], from source: EvaluatedBody,
+                                      replacingSourceWith replacement: SolidScene? = nil, for feature: Feature,
+                                      at index: Int, result: inout PartEvaluation) throws {
+        try Task.checkCancellation()
+        var outputs = feature.outputs.filter { $0.disposition == .create }
+        var records: [BodyRecord] = []
+        var produced: [EvaluatedBody] = []
+        if let replacement {
+            outputs.insert(FeatureOutput(source.id, .update, "target/\(source.id)"), at: 0)
+            produced.append(EvaluatedBody(version: BodyVersion(source.id, feature.id), scene: replacement, rgba: source.rgba))
+        }
+        for body in added {
+            let output: FeatureOutput
+            if let existing = outputs.first(where: { $0.provenanceKey == body.key }) {
+                output = existing
+            } else {
+                output = FeatureOutput(CADID(), .create, body.key)
+                outputs.append(output)
+                records.append(BodyRecord(id: output.bodyId,
+                                          name: "Body \(result.package.manifest.bodies.count + records.count + 1)"))
+            }
+            produced.append(EvaluatedBody(version: BodyVersion(output.bodyId, feature.id), scene: body.scene, rgba: source.rgba))
+        }
+        result.package.manifest.bodies += records
+        result.package.manifest.features[index].outputs = outputs
+        result.publish(produced, replacing: replacement == nil ? nil : source.version, by: feature.id)
+    }
+}
+
+extension GeometryService {
+    /// Anchor the pattern to the trimmed face centroid and use its outward normal.
+    public func patternFaceFrame(of key: String, on solid: Solid, preserving previous: SketchFrame? = nil) async throws -> SketchFrame {
+        do {
+            let support = try await plane(ofFace: key, on: solid)
+            let canonical = try SketchFrame.planar(origin: support.origin, normal: support.normal, preserving: nil)
+            let (area, centroid) = try await measure(solid, key: key, kind: .area)
+            guard area.isFinite, area > 0, [centroid.x, centroid.y, centroid.z].allSatisfy(\.isFinite) else {
+                throw GeometryFailure(.reference, "The pattern face has no usable centroid.", fields: .support)
+            }
+            let normal = simd_normalize(support.normal)
+            let origin = centroid - simd_dot(centroid - support.origin, normal) * normal
+            let savedX = previous?.xDirection ?? canonical.xDirection
+            let tangent = savedX - simd_dot(savedX, normal) * normal
+            let x = simd_length(tangent) >= 1e-6 ? simd_normalize(tangent) : canonical.xDirection
+            return SketchFrame(origin: origin, xDirection: x, yDirection: simd_cross(normal, x))
+        } catch let failure as GeometryFailure {
+            switch failure.kind {
+            case .reference, .unsupportedTopology, .invalidInput:
+                throw GeometryFailure(.reference, failure.message, fields: .support)
+            default:
+                throw failure
+            }
+        }
+    }
 }
 
 private extension Feature {
+    var updatedTarget: BodyVersion? {
+        for case .target(let target) in inputs where outputs.contains(where: { $0.disposition == .update && $0.bodyId == target.bodyId }) {
+            return target
+        }
+        return nil
+    }
+
     var command: ModelDiagnostics.Command {
         switch parameters {
         case .sketch: return .sketch
         case .extrude(let p): return p.mode == .cut ? .cut : .extrude
         case .revolve: return .revolve
+        case .loft: return .loft
+        case .sweep: return .sweep
         case .hole: return .hole
         case .boolean: return .boolean
         case .chamfer: return .chamfer
+        case .shell: return .shell
+        case .draft: return .draft
         case .transform: return .transform
+        case .bodyPattern: return .bodyPattern
+        case .bodyMirror: return .bodyMirror
+        case .bodySplit: return .bodySplit
         case .fillet: return .fillet
         case .importSTEP: return .stepImport
         }

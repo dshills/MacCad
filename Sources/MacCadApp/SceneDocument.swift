@@ -105,6 +105,18 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    struct EdgeInspection {
+        enum Reading {
+            case working
+            case measured(length: Double, centroid: SIMD3<Double>)
+            case failed(String)
+        }
+
+        let pick: Pick
+        let ordinal: UInt32
+        var reading = Reading.working
+    }
+
     @Published private(set) var entry: Entry?
     @Published private(set) var isWorking = false
     @Published private(set) var isPreviewing = false
@@ -113,6 +125,7 @@ final class SceneDocument: ObservableObject {
     @Published var exportRequest: ExportRequest?
     @Published private(set) var error: String?
     @Published private(set) var inputIssue: ModelInputError?
+    @Published private(set) var edgeInspection: EdgeInspection?
     @Published private(set) var profileIssues: Set<String> = []
     @Published private(set) var sketchEditFeedback = SketchEditFeedback()
     var rejectedSketchEdit: RejectedSketchEdit? { sketchEditFeedback.summary }
@@ -123,18 +136,40 @@ final class SceneDocument: ObservableObject {
     var selectedBodyName: String? { part.package.manifest.bodies.first { $0.id == selectedBody }?.name }
     var bodyDisplayNames: BodyDisplayNames { BodyDisplayNames(part.package.manifest.bodies) }
     @Published var camera = Camera()
-    @Published private(set) var sketchFitRequest = UUID()
+    private struct BodyIsolation {
+        let ids: Set<CADID>
+        let previousCamera: Camera
+    }
+    @Published private var bodyIsolation: BodyIsolation?
+    enum SketchFitRequest: Equatable {
+        case all(UUID)
+        case selection(Paper.Bounds, UUID)
+    }
+    @Published private(set) var sketchFitRequest = SketchFitRequest.all(UUID())
     @Published var sketchDatum = DatumPlane.xy
     @Published private(set) var inspectingSolidDuringSketch = false
+    @Published private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft?
     @Published private(set) var part: PartEvaluation
-    @Published private(set) var preview: PartHistory.Candidate?
+    @Published private var settledPreview: PartHistory.Candidate?
+    @Published private var transientPreview: PartHistory.Candidate?
+    var preview: PartHistory.Candidate? { transientPreview ?? settledPreview }
     @Published private(set) var confirmation: PartHistory.Candidate?
     @Published private(set) var reviewView = ReviewView.proposed
+    @Published private(set) var isEditingParameters = false
     @Published private(set) var sketch: SketchSession?
+    @Published private(set) var sketchDraftRestore = UUID()
     @Published private(set) var sketchSupportDatums: [ViewportDatum] = []
+    @Published private(set) var pathPlane: PathPlaneDraft?
+    @Published private(set) var midplane: MidplaneDraft?
+    @Published private(set) var angledPlane: AngledPlaneDraft?
     @Published private(set) var faceRepair: FaceReferenceRepair?
     @Published private(set) var bodyPickRole: ModelCommand.BodyRole?
     @Published private(set) var holePatternPick: HolePatternPick?
+    @Published private(set) var isPickingPatternCenter = false
+    @Published private(set) var isPickingModelPlaneFace = false
+    @Published private var draftWallPickSnapshot: [String]?
+    var isPickingDraftWalls: Bool { draftWallPickSnapshot != nil }
+    private var resumesPreviewAfterPlacement = false
     @Published private var holePointPlacement: Task<Void, Never>?
     var isPlacingHolePoint: Bool { holePointPlacement != nil }
     @Published private(set) var selectedFeature: CADID? {
@@ -153,9 +188,13 @@ final class SceneDocument: ObservableObject {
             }
         }
     }
+    @Published private(set) var navigatorSearchRequest = UUID()
     @Published var picks: [Pick] = [] { didSet { if oldValue != picks { queueMeasurement() } } }
     @Published private(set) var measurementMode: MeasurementMode?
+    @Published private(set) var diameterSource: GeometryService.DiameterSource = .edge
+    @Published private(set) var angleSource = AngleMeasurementSource.faces
     @Published private(set) var measurement: MeasurementState = .ready
+    @Published private(set) var clearanceBodies = ClearanceBodyPair()
     private var measurementTask: Task<Void, Never>?
     @Published var command: ModelCommand?
     @Published var commandSearch = false
@@ -169,6 +208,7 @@ final class SceneDocument: ObservableObject {
     private(set) var saveLocationFailure: String?
     @Published private(set) var savedRevision: UInt64 = 0
     @Published private(set) var viewportGeneration = UUID()
+    @Published private(set) var showsTangentEdges = false
 
     let geometry: GeometryService
     let sketchTools = SketchTools()
@@ -176,30 +216,46 @@ final class SceneDocument: ObservableObject {
     var observeExchangeRedraw: ((ExchangeProgressStatus, TimeInterval) -> Void)?
     weak var solidViewport: DrawableViewport?
     private let history: PartHistory
+    private let sketchSolver: SketchSolver
     private var cameraTurn: Task<Void, Never>?
     private var projectionTransition: Task<Void, Never>?
     private var load: Task<Void, Never>?
+    private enum PreviewInput {
+        case feature(Feature)
+        case parameters(PartManifest)
+    }
     private struct PreviewRequest {
-        let feature: Feature
+        let input: PreviewInput
         let earliest: ContinuousClock.Instant
+        let allowsTransientResult: Bool
     }
     private var pendingPreview: PreviewRequest?
+    private var parameterPreviewManifest: PartManifest?
+    private var edgeInspectionTask: Task<Void, Never>?
+    private var previewMatchesInputs = false
     private var automaticPreview = false
     private var export: Task<Void, Never>?
     private var revision = 0
     private enum SketchControlKey: Equatable {
         case point(SketchRef)
         case dimension(SketchDimensionField)
+        case planeOffset
     }
     private struct SketchEdit {
         var key: SketchControlKey? = nil
+        var gesture: UUID? = nil
         var drag: SketchSolver.Drag? = nil
         var dimensionFields: Set<SketchDimensionField> = []
-        var change: (inout SketchDraft) throws -> [SketchConstraint] = { _ in [] }
+        var planeOffset: SketchDimensionInput? = nil
+        var unlinkProjection: CADID? = nil
+        var change: (inout SketchDraft, inout [SketchDimensionField: ParameterFormula]) throws -> [SketchConstraint] = { _, _ in [] }
     }
     private var pendingSketchEdits: [SketchEdit] = []
-    private var solveDraft: Task<Void, Never>?
+    @Published private var solveDraft: Task<Void, Never>?
+    private var sketchHistory = SketchDraftHistory()
     private var sketchRevision = 0
+    private var solvingSketchGesture: UUID?
+    private var canceledSketchGestures: Set<UUID> = []
     private struct ProfileRepair {
         let command: ModelCommand
         let selectedFeature: CADID?
@@ -209,10 +265,17 @@ final class SceneDocument: ObservableObject {
         let inputIssue: ModelInputError?
         let entities: Set<String>
         let automaticPreview: Bool
+        let resumesPreview: Bool
     }
     private var profileRepair: ProfileRepair?
-    private var previousView: (Camera, [Pick])?
-    private var reviewFitRestore: Camera?
+    private struct EditingView {
+        let camera: Camera
+        let picks: [Pick]
+        let selectedFeature: CADID?
+        let selectedBody: CADID?
+    }
+    private var previousView: EditingView?
+    private var reviewCamera: Camera?
     private var saveRequest: UUID?
     private var saveDestination: NativeDocumentLocation?
     private var replacementToken = UUID()
@@ -232,9 +295,10 @@ final class SceneDocument: ObservableObject {
     var recoveryTitle: String? { recoveryClaim.map { "Recovered \($0.entry.title)" } }
 
     init(geometry: GeometryService, recoveryRoot: URL = RecoveryStore.defaultRoot,
-         recoveryDelay: Duration = .seconds(25)) {
+         recoveryDelay: Duration = .seconds(25), sketchSolver: SketchSolver = SketchSolver()) {
         self.geometry = geometry
         self.recoveryDelay = recoveryDelay
+        self.sketchSolver = sketchSolver
         history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         part = history.current
         recovery = RecoveryStore.Session(root: recoveryRoot, id: history.sessionId)
@@ -246,21 +310,121 @@ final class SceneDocument: ObservableObject {
         !openingNativeFile && !fileFinalizing && (!waitingForInitialContents || dirty || url != nil)
     }
     var isChoosingSketchPlane: Bool { !sketchSupportDatums.isEmpty }
+    var isSolvingSketchDraft: Bool { solveDraft != nil }
+    var isRebuildingSketch: Bool { sketch != nil && (isWorking || isSolvingSketchDraft) }
+    var hasNavigatorEntries: Bool { !part.package.manifest.features.isEmpty || !part.active.isEmpty }
     var editing: Bool {
-        sketch != nil || isChoosingSketchPlane || command != nil || faceRepair != nil || isWorking
-            || confirmation != nil || pendingImport != nil || fileFinalizing
+        sketch != nil || isChoosingSketchPlane || pathPlane != nil || midplane != nil || angledPlane != nil
+            || command != nil || faceRepair != nil || isWorking
+            || isEditingParameters || confirmation != nil || pendingImport != nil || fileFinalizing
     }
-    var canUndo: Bool { !editing && history.canUndo }
-    var canRedo: Bool { !editing && history.canRedo }
-    var canApplyPreview: Bool { preview != nil && !isWorking && confirmation == nil && inputIssue == nil }
+    private var canTraverseSketchHistory: Bool {
+        showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil
+    }
+    var canUndo: Bool { sketch == nil ? !editing && history.canUndo : canTraverseSketchHistory && sketchHistory.canUndo }
+    var canRedo: Bool { sketch == nil ? !editing && history.canRedo : canTraverseSketchHistory && sketchHistory.canRedo }
+    var canApplyPreview: Bool {
+        preview != nil && previewMatchesInputs && !isWorking && confirmation == nil && inputIssue == nil
+    }
+    var canPreviewCommand: Bool {
+        command != nil && !isWorking && !isPlacingHolePoint && !hasActiveModelPlacement
+            && bodyPickRole == nil && confirmation == nil
+            && (command?.kind != .draft || (command?.draftNeutral != nil && command?.draftWalls.isEmpty == false))
+    }
+    private var hasActiveModelPlacement: Bool {
+        isPickingPatternCenter || isPickingModelPlaneFace || isPickingDraftWalls || holePatternPick != nil
+    }
     var canPickInViewport: Bool {
-        confirmation == nil && (faceRepair != nil || (!isWorking && preview == nil && sketch == nil))
+        !isEditingParameters && confirmation == nil && (faceRepair != nil || (!isWorking && preview == nil
+            && (sketch == nil || sketchEdgeProjection != nil)))
     }
     var unit: LengthUnit { part.package.manifest.displayLengthUnit }
+    var documentParameters: [DocumentParameter] { part.package.manifest.parameters ?? [] }
+    var parameterValues: [String: ParameterValue] { (try? part.package.manifest.parameterValues()) ?? [:] }
+    var canEditParameters: Bool { !editing && !commandSearch }
+
+    func beginParameterEditing() {
+        guard canEditParameters else { return }
+        finishMeasurement()
+        error = nil
+        reviewView = .proposed
+        isEditingParameters = true
+        viewportGeneration = UUID()
+    }
+
+    func previewParameterChanges(_ manifest: PartManifest) {
+        guard isEditingParameters, confirmation == nil, !isWorking, !fileFinalizing else { return }
+        automaticPreview = true
+        reviewView = .proposed
+        requestParameterPreview(manifest)
+    }
+
+    func parameterDraftChanged(_ manifest: PartManifest?) {
+        guard isEditingParameters, automaticPreview, confirmation == nil, !fileFinalizing else { return }
+        if let manifest, manifest != part.package.manifest {
+            if manifest != parameterPreviewManifest || !canApplyPreview {
+                requestParameterPreview(manifest, delay: .milliseconds(180))
+            }
+        } else {
+            cancelLoad(keepingPreview: true)
+            previewMatchesInputs = false
+            error = nil
+            if manifest != nil { settledPreview = nil }
+            viewportGeneration = UUID()
+        }
+    }
+
+    func canApplyParameterPreview(_ manifest: PartManifest) -> Bool {
+        isEditingParameters && canApplyPreview && manifest == parameterPreviewManifest
+    }
+
+    func applyParameterPreview(_ manifest: PartManifest) {
+        guard canApplyParameterPreview(manifest) else { return }
+        applyPreview()
+    }
+
+    private func requestParameterPreview(_ manifest: PartManifest, delay: Duration = .zero) {
+        previewMatchesInputs = false
+        error = nil
+        queuePreview(.parameters(manifest), delay: delay)
+    }
+
+    func applyParameters(_ values: [DocumentParameter], onReady: @escaping () -> Void,
+                         onError: @escaping (String) -> Void) {
+        var manifest = part.package.manifest
+        manifest.setParameters(values)
+        applyParameterChanges(manifest, onReady: onReady, onError: onError)
+    }
+
+    func applyParameterChanges(_ manifest: PartManifest, onReady: @escaping () -> Void,
+                               onError: @escaping (String) -> Void) {
+        guard !editing else { return }
+        guard manifest != part.package.manifest else { onReady(); return }
+        run { document in
+            do {
+                let candidate = try await document.prepareParameterCandidate(manifest)
+                if candidate.downstreamProblems.isEmpty { try document.accept(candidate) }
+                else { document.review(candidate) }
+                onReady()
+            } catch is CancellationError {
+            } catch { onError(error.localizedDescription) }
+        }
+    }
+
+    private func prepareParameterCandidate(_ manifest: PartManifest) async throws -> PartHistory.Candidate {
+        var package = part.package
+        guard manifest.documentId == package.manifest.documentId, manifest.revision == package.manifest.revision else {
+            throw ModelInputError("The document changed while the parameter editor was open. Reopen the editor to load the current values.")
+        }
+        package.manifest = manifest
+        let candidate = try await history.prepare(package)
+        try Task.checkCancellation()
+        return candidate
+    }
     enum Workspace: String, CaseIterable { case sketch = "Sketch", solid = "Solid" }
     var workspace: Workspace { showsSketchCanvas ? .sketch : .solid }
     var canSwitchWorkspace: Bool {
-        guard !commandSearch, !isWorking, !fileFinalizing, confirmation == nil else { return false }
+        guard !commandSearch, !isWorking, !fileFinalizing, confirmation == nil, sketchEdgeProjection == nil else { return false }
         return sketch != nil || !editing
     }
     var showsSketchCanvas: Bool { sketch != nil && confirmation == nil && !inspectingSolidDuringSketch }
@@ -268,20 +432,56 @@ final class SceneDocument: ObservableObject {
         showsSketchCanvas && !isWorking && !fileFinalizing && sketchTools.dimensionRequest == nil
     }
     var canFindCommand: Bool { !commandSearch && (!editing || canChooseSketchTool) }
+    var canFindInNavigator: Bool { hasNavigatorEntries && !editing && !commandSearch && exportRequest == nil }
+
+    func findInNavigator() {
+        if canFindInNavigator { navigatorSearchRequest = UUID() }
+    }
 
     func showCommandSearch() {
         if canFindCommand { commandSearch = true }
     }
 
     var showsModelInputs: Bool { preview == nil && confirmation == nil }
+    var viewportShowsTangentEdges: Bool {
+        showsTangentEdges || measurementPickKind == .edge || angledPlane?.picking == .edge
+            || sketchEdgeProjection != nil || (showsModelInputs && command?.kind.usesEdges == true)
+    }
+
+    func toggleTangentEdges() {
+        showsTangentEdges.toggle()
+        viewportGeneration = UUID()
+    }
+
     var viewportHighlightedProfile: CADID? {
-        guard showsModelInputs else { return nil }
-        if let command { return command.kind.usesProfile ? command.profile : nil }
+        guard showsModelInputs, !isEditingParameters else { return nil }
+        if let command { return command.kind.usesProfile ? command.editingProfile : nil }
+        if let pathPlane { return pathPlane.path }
+        if inspectingSolidDuringSketch { return sketch?.id }
         return selectedFeature
     }
 
+    var viewportSweepPath: Set<ViewportSketchPath.Reference> {
+        guard showsModelInputs, let command, command.kind == .sweep, let path = command.sweep.pathSketch else { return [] }
+        return Set(command.sweep.pathEntities.map { .init(profile: path, entity: $0, isAxis: false) })
+    }
+
+    var viewportPathPlaneSegment: ViewportSketchPath.Reference? {
+        guard let path = pathPlane?.path, let segment = pathPlane?.segment else { return nil }
+        return .init(profile: path, entity: segment, isAxis: false)
+    }
+
     var viewportSubshapePicks: [Pick] {
-        guard showsModelInputs, !isChoosingSketchPlane else { return [] }
+        guard showsModelInputs, !isChoosingSketchPlane, !isEditingParameters else { return [] }
+        if let projection = sketchEdgeProjection { return [projection.source].compactMap { $0 } }
+        if let draft = angledPlane, let version = draft.body, let mesh = part.versions[version]?.scene.mesh {
+            let face = draft.face.map { Pick(kind: .face, version: version, key: mesh.preferredFaceReference($0)) }
+            let edge = draft.edge.map { Pick(kind: .edge, version: version, key: mesh.preferredEdgeReference($0)) }
+            return [face, edge].compactMap { $0 }
+        }
+        if let midplane {
+            return MidplaneDraft.Slot.allCases.compactMap { displayedSupport(midplane[$0].support) }
+        }
         guard let command else { return picks }
         if command.kind.usesEdges, let body = edgeTarget(for: command) {
             let mesh = body.scene.mesh
@@ -289,22 +489,26 @@ final class SceneDocument: ObservableObject {
                 .init(kind: .edge, version: body.version, key: mesh.preferredEdgeReference($0))
             }
         }
-        return displayedHoleSupport(command).map { [$0] } ?? []
+        let support = [displayedSupport(command.modelFaceSupport)].compactMap { $0 }
+        guard command.kind == .draft, let target = command.target else { return support }
+        return support + command.draftWalls.compactMap { displayedSupport(.face(target, $0)) }
     }
 
-    private func displayedHoleSupport(_ command: ModelCommand) -> Pick? {
-        guard case .face(let version, let key) = command.hole?.support,
+    private func displayedSupport(_ support: FeatureInput?) -> Pick? {
+        guard case .face(let version, let key) = support,
               let mesh = part.versions[version]?.scene.mesh else { return nil }
         return .init(kind: .face, version: version, key: mesh.preferredFaceReference(key))
     }
 
     var showsUncommittedGeometry: Bool {
-        if confirmation != nil { return reviewView == .proposed }
+        if confirmation != nil || isEditingParameters {
+            return reviewView == .proposed && (confirmation != nil || preview != nil)
+        }
         return preview != nil
     }
     var displayPart: PartEvaluation {
         if let confirmation { return reviewView == .proposed ? confirmation.result : part }
-        return preview?.result ?? part
+        return showsUncommittedGeometry ? preview?.result ?? part : part
     }
     var legacyViewportScene: SolidScene? {
         showsModelInputs && part.bodies.isEmpty ? entry?.scene : nil
@@ -326,7 +530,8 @@ final class SceneDocument: ObservableObject {
     }
 
     var inspectedBodies: [EvaluatedBody] {
-        selectedFeature == nil && selectedBody == nil ? part.bodies : focusedBodies
+        guard selectedFeature == nil && selectedBody == nil else { return focusedBodies }
+        return showsBodyIsolation ? visibleGeometry : part.bodies
     }
 
     var previewBodies: [EvaluatedBody] {
@@ -339,24 +544,112 @@ final class SceneDocument: ObservableObject {
         feature.outputs.compactMap { evaluation.versions[BodyVersion($0.bodyId, feature.id)] }
     }
 
+    var showsBodyIsolation: Bool {
+        bodyIsolation != nil && command == nil && sketch == nil && !isChoosingSketchPlane
+            && midplane == nil && angledPlane == nil
+            && faceRepair == nil && confirmation == nil && !isEditingParameters
+    }
+
+    private var bodySelectionForIsolation: Set<CADID> {
+        Set(picks.isEmpty ? focusedBodies.map(\.id) : picks.map(\.version.bodyId))
+    }
+
+    private func bodiesToIsolate(_ ids: Set<CADID>) -> [EvaluatedBody] {
+        guard !editing, !commandSearch else { return [] }
+        guard !ids.isEmpty else { return [] }
+        return part.visibleBodies.filter { ids.contains($0.id) }
+    }
+
+    var canIsolateSelection: Bool { canIsolateBodies(bodySelectionForIsolation) }
+
+    func canIsolateBodies(_ bodyIDs: Set<CADID>) -> Bool {
+        let ids = Set(bodiesToIsolate(bodyIDs).map(\.id))
+        return !ids.isEmpty && ids != bodyIsolation?.ids
+    }
+
+    func isolateSelection() {
+        isolateBodies(bodySelectionForIsolation)
+    }
+
+    func isolateBodies(_ bodyIDs: Set<CADID>) {
+        let bodies = bodiesToIsolate(bodyIDs)
+        let ids = Set(bodies.map(\.id))
+        guard !ids.isEmpty, bodyIsolation?.ids != ids else { return }
+        stopCameraTurn()
+        cancelProjectionTransition()
+        let projection = camera.projection
+        if camera.perspectiveAmount != projection.perspectiveAmount { camera.projection = projection }
+        bodyIsolation = BodyIsolation(ids: ids, previousCamera: bodyIsolation?.previousCamera ?? camera)
+        let retained = picks.filter { ids.contains($0.version.bodyId) }
+        if retained != picks {
+            picks = retained
+            selectedBody = retained.last?.version.bodyId
+        }
+        let focused = focusedBodies
+        if retained.isEmpty && (focused.isEmpty || focused.contains(where: { !ids.contains($0.id) })) {
+            selectedFeature = nil
+            selectedBody = bodies.count == 1 ? bodies.first?.id : nil
+        }
+        var bounds = ViewBounds()
+        for body in bodies { bounds.include(body.scene.properties) }
+        camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
+        viewportGeneration = UUID()
+    }
+
+    func exitBodyIsolation() {
+        guard let isolation = bodyIsolation else { return }
+        stopCameraTurn()
+        cancelProjectionTransition()
+        bodyIsolation = nil
+        camera = isolation.previousCamera
+        viewportGeneration = UUID()
+    }
+
+    func isWithinBodyIsolation(_ id: CADID) -> Bool {
+        !showsBodyIsolation || bodyIsolation?.ids.contains(id) == true
+    }
+
     var visibleGeometry: [EvaluatedBody] {
         if let faceRepair { return faceRepair.body.map { [$0] } ?? [] }
+        if let projection = sketchEdgeProjection, let sketch {
+            let visible = Set(part.package.manifest.bodies.filter(\.visible).map(\.id))
+            return part.bodies(before: sketch.id).filter { visible.contains($0.id) || projection.body == $0.version }
+        }
+        if let angledPlane {
+            let visible = Set(part.package.manifest.bodies.filter(\.visible).map(\.id))
+            return angledPlaneBodies(before: angledPlane.sketchToReplace).filter {
+                visible.contains($0.id) || $0.version == angledPlane.body
+            }
+        }
+        if let midplane {
+            let visible = Set(part.package.manifest.bodies.filter(\.visible).map(\.id))
+            let selected = [midplane.first.body, midplane.second.body].compactMap { $0 }
+            return midplaneBodies(before: midplane.sketchToReplace).filter {
+                visible.contains($0.id) || selected.contains($0.version)
+            }
+        }
         if showsModelInputs, let command {
             // The edited result can occlude its own profile or axis.
             let available = part.bodies(before: command.id)
             let visible = Set(part.package.manifest.bodies.filter(\.visible).map(\.id))
-            let exposesSupport = bodyPickRole == nil && (command.kind.usesEdges || command.hole != nil)
-            return available.filter { visible.contains($0.id) || (exposesSupport && $0.version == command.target) }
+            let selectedSupport: BodyVersion? = if command.kind == .shell || command.kind == .draft {
+                command.target
+            } else if command.picksModelFace && !isPickingModelPlaneFace {
+                displayedSupport(command.modelFaceSupport)?.version
+            } else if command.kind.usesEdges || command.hole != nil { command.target } else { nil }
+            return available.filter { visible.contains($0.id) || (bodyPickRole == nil && $0.version == selectedSupport) }
         }
         let displayed = displayPart
-        if confirmation == nil, preview != nil {
+        if confirmation == nil, command != nil, preview != nil {
             let outputs = Set(previewBodies.map(\.id))
             return displayed.package.manifest.bodies.compactMap { body in
                 guard body.visible || outputs.contains(body.id), let version = displayed.active[body.id] else { return nil }
                 return displayed.versions[version]
             }
         }
-        return displayed.visibleBodies
+        let bodies = displayed.visibleBodies
+        guard showsBodyIsolation, let ids = bodyIsolation?.ids else { return bodies }
+        return bodies.filter { ids.contains($0.id) }
     }
 
     func changedBodyIndices(in bodies: [EvaluatedBody]) -> IndexSet {
@@ -378,10 +671,10 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    var cutPreviewRemovedVolume: Double? {
+    var previewRemovedVolume: Double? {
         guard canApplyPreview, let command, let target = command.target else { return nil }
         let cutsMaterial = switch command.kind {
-        case .hole, .cut: true
+        case .hole, .cut, .shell: true
         case .extrude, .revolve: command.mode == .cut
         case .boolean: command.operation == .cut
         default: false
@@ -399,19 +692,23 @@ final class SceneDocument: ObservableObject {
     }
 
     private var visibleSketches: [(id: CADID, sketch: EvaluatedSketch)] {
-        if faceRepair != nil { return [] }
+        if faceRepair != nil || showsBodyIsolation { return [] }
         let displayed = displayPart
         let inputCommand = showsModelInputs ? command : nil
         let earlier = displayed.package.manifest.features.prefix { $0.id != inputCommand?.id }
         return earlier.compactMap { feature in
             let id = feature.id
-            guard let sketch = displayed.sketches[id], displayed.sketchVisible(id) || inputCommand?.profile == id else { return nil }
+            guard let sketch = displayed.sketches[id],
+                  displayed.sketchVisible(id) || inputCommand?.editingProfile == id ||
+                  pathPlane?.path == id || inputCommand?.profile == id || inputCommand?.sweep.pathSketch == id ||
+                  inputCommand?.loftProfiles.contains(Optional(id)) == true else { return nil }
             return (id, sketch)
         }
     }
 
     var viewportSketches: [ViewportSketch] {
-        visibleSketches.flatMap { id, sketch in
+        let draft = inspectingSolidDuringSketch && confirmation == nil ? sketch : nil
+        var geometry: [ViewportSketch] = visibleSketches.filter { $0.id != draft?.id }.flatMap { id, sketch in
             sketch.solution.sketch.entities.compactMap { entity in
                 if entity.construction {
                     guard showsModelInputs, command?.kind == .revolve, command?.profile == id,
@@ -421,6 +718,49 @@ final class SceneDocument: ObservableObject {
                 return ViewportSketch(reference: reference, curve: entity.curve, frame: sketch.frame)
             }
         }
+        if let draft, let frame = draft.placedFrame {
+            let proposed = sketchEdgeProjection?.solution?.sketch ?? draft.draft
+            geometry += proposed.entities.filter { !$0.construction }.map { entity in
+                ViewportSketch(reference: .init(profile: draft.id, entity: entity.id, isAxis: false),
+                               curve: entity.curve, frame: frame)
+            }
+        }
+        if let projection = viewportSketchProjection { geometry.append(projection) }
+        return geometry
+    }
+
+    var viewportSketchProjection: ViewportSketch? {
+        guard let sketch, let frame = sketch.placedFrame, let projection = sketchEdgeProjection,
+              let curve = projection.solution?.sketch.entities.first(where: { $0.id == projection.entity })?.curve else { return nil }
+        return ViewportSketch(reference: .init(profile: sketch.id, entity: projection.entity, isAxis: true),
+                              curve: curve, frame: frame)
+    }
+
+    var viewportCutLayout: SketchCutLayout? {
+        guard showsModelInputs, let command, command.isExtrudedCut, let profile = command.profile,
+              let sketch = part.sketches[profile], let pattern = try? command.repetitionPattern(unit: unit) else { return nil }
+        let draft = sketch.solution.sketch
+        if case .circular(let circle) = pattern, (try? circle.validateCenter(in: draft.coordinateSpace)) == nil { return nil }
+        return SketchCutLayout(profile: profile, frame: sketch.frame, entities: draft.entities.filter { !$0.construction },
+                               pattern: pattern, snapPoints: isPickingPatternCenter ? cutPatternSnapPoints(in: draft) : [])
+    }
+
+    var viewportBodyPatternGuide: BodyPatternGuide? {
+        guard confirmation == nil, !isPickingModelPlaneFace, let command, command.kind == .bodyPattern,
+              let frame = command.bodyPatternFrame,
+              command.patternKind == .circular || command.patternFace != nil else { return nil }
+        let center: Point2?
+        let limit = command.bodyPatternCoordinateSpace.coordinateLimit
+        let range = -limit...limit
+        if command.patternKind == .circular, let x = try? command.dimensionValue(.patternCenterX, unit: unit), range.contains(x),
+           let y = try? command.dimensionValue(.patternCenterY, unit: unit), range.contains(y) {
+            center = Point2(x, y)
+        } else {
+            center = nil
+        }
+        return BodyPatternGuide(frame: frame, center: center,
+                                showsOrigin: isPickingPatternCenter || command.patternFace != nil,
+                                showsAxes: command.patternFace != nil)
     }
 
     @discardableResult
@@ -440,18 +780,28 @@ final class SceneDocument: ObservableObject {
     struct ExportScope {
         struct Body: Identifiable {
             let id: CADID
+            let label: String
+            let assemblyPath: [String]
             let visible: Bool
             let item: GeometryService.ExchangeBody
+            let properties: SolidProperties
         }
 
         let bodies: [Body]
         let initialSelection: Set<CADID>
+        let isolatedBodyIDs: Set<CADID>
         let problems: [String]
 
-        var visible: [GeometryService.ExchangeBody] { bodies.filter(\.visible).map(\.item) }
+        var visibleBodies: [Body] { bodies.filter(\.visible) }
+        var visible: [GeometryService.ExchangeBody] { visibleBodies.map(\.item) }
+        var isolatedBodies: [Body] { bodies.filter { $0.visible && isolatedBodyIDs.contains($0.id) } }
+
+        func selectedBodies(_ ids: Set<CADID>) -> [Body] {
+            bodies.filter { ids.contains($0.id) }
+        }
 
         func chosen(_ ids: Set<CADID>) -> [GeometryService.ExchangeBody] {
-            bodies.filter { ids.contains($0.id) }.map(\.item)
+            selectedBodies(ids).map(\.item)
         }
     }
 
@@ -459,6 +809,7 @@ final class SceneDocument: ObservableObject {
         let id = UUID()
         let format: ExchangeFormat
         let fileName: String
+        let displayUnit: LengthUnit
         let scope: ExportScope
     }
 
@@ -502,7 +853,8 @@ final class SceneDocument: ObservableObject {
         for (index, item) in imported.solids.enumerated() {
             let id = CADID()
             let record = ImportedPart(bodyId: id, partKey: item.partKey, payload: CADID(),
-                                      instancePath: item.instancePath, bodySlot: item.slot, sourceUnit: item.sourceUnit,
+                                      instancePath: item.instancePath, instanceNames: item.instanceNames,
+                                      bodySlot: item.slot, sourceUnit: item.sourceUnit,
                                       millimetersPerSourceUnit: item.scale, rgba: item.rgba)
             records.append(record)
             let key = Provenance.imported(partKey: record.partKey, instancePath: record.instancePath, slot: record.bodySlot)
@@ -523,16 +875,24 @@ final class SceneDocument: ObservableObject {
 
     func exportScope() -> ExportScope {
         let selected = Set(picks.map(\.version.bodyId) + focusedBodies.map(\.id))
-        var bodies = part.package.manifest.bodies.compactMap { record -> ExportScope.Body? in
+        let names = bodyDisplayNames
+        let manifest = part.package.manifest
+        let assemblyPaths = AssemblyNavigator(features: manifest.features,
+                                              activeBodies: Set(part.active.keys)).breadcrumbsByBody
+        let isolated = showsBodyIsolation ? (bodyIsolation?.ids ?? []) : []
+        var bodies = manifest.bodies.compactMap { record -> ExportScope.Body? in
             guard let version = part.active[record.id], let body = part.versions[version] else { return nil }
-            return ExportScope.Body(id: record.id, visible: record.visible,
-                                    item: .init(solid: body.scene.solid, name: record.name, rgba: body.rgba))
+            return ExportScope.Body(id: record.id, label: names.label(for: record.id),
+                                    assemblyPath: assemblyPaths[record.id] ?? [], visible: record.visible,
+                                    item: .init(solid: body.scene.solid, name: record.name, rgba: body.rgba),
+                                    properties: body.scene.properties)
         }
-        if bodies.isEmpty, part.package.manifest.features.isEmpty, let entry {
-            bodies.append(.init(id: CADID(), visible: true, item: .init(solid: entry.scene.solid, name: entry.name)))
+        if bodies.isEmpty, manifest.features.isEmpty, let entry {
+            bodies.append(.init(id: CADID(), label: entry.name, assemblyPath: [], visible: true,
+                                item: .init(solid: entry.scene.solid, name: entry.name), properties: entry.scene.properties))
         }
         return ExportScope(bodies: bodies, initialSelection: selected.intersection(bodies.map(\.id)),
-                           problems: part.package.manifest.features.compactMap {
+                           isolatedBodyIDs: isolated, problems: manifest.features.compactMap {
                                guard let state = part.states[$0.id], state.message != nil else { return nil }
                                return "\($0.name) · \(state.title)"
                            })
@@ -541,7 +901,8 @@ final class SceneDocument: ObservableObject {
     func chooseExport(_ format: ExchangeFormat) {
         guard canChooseExport else { return }
         let baseName = url?.deletingPathExtension().lastPathComponent ?? entry?.name ?? "Model"
-        exportRequest = ExportRequest(format: format, fileName: baseName + "." + format.rawValue.lowercased(), scope: exportScope())
+        exportRequest = ExportRequest(format: format, fileName: baseName + "." + format.rawValue.lowercased(),
+                                      displayUnit: unit, scope: exportScope())
     }
 
     @discardableResult
@@ -593,10 +954,25 @@ final class SceneDocument: ObservableObject {
     }
 
     func orient(_ orientation: Camera.Orientation, animated: Bool = true) {
+        orient(to: orientation.angles, animated: animated)
+    }
+
+    func lookAtSection(_ plane: ViewportSection, animated: Bool = true) {
+        orient(to: Camera.angles(facing: plane.cutSide), animated: animated)
+    }
+
+    func lookAtPatternPlane(animated: Bool = true) {
+        guard let command, command.kind == .bodyPattern, confirmation == nil, let frame = command.bodyPatternFrame else { return }
+        if case .face(let version, _)? = command.patternFace, let body = part.versions[version] {
+            camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+        }
+        orient(to: Camera.angles(facing: frame.normal), animated: animated)
+    }
+
+    private func orient(to destination: SIMD2<Float>, animated: Bool) {
         stopCameraTurn()
         guard !showsSketchCanvas else { return }
         let start = camera.angles
-        let destination = orientation.angles
         guard start != destination else { return }
         guard animated else { camera.angles = destination; return }
         let clock = ContinuousClock()
@@ -643,7 +1019,9 @@ final class SceneDocument: ObservableObject {
         cancelProjectionTransition()
         let projection = camera.projection
         if camera.perspectiveAmount != projection.perspectiveAmount { camera.projection = projection }
-        if previousView == nil { previousView = (camera, picks) }
+        if previousView == nil {
+            previousView = EditingView(camera: camera, picks: picks, selectedFeature: selectedFeature, selectedBody: selectedBody)
+        }
     }
 
     private struct ViewBounds {
@@ -663,9 +1041,9 @@ final class SceneDocument: ObservableObject {
         mutating func include(_ body: EvaluatedBody, in section: ViewportSection?, caps: [ViewportSectionGeometry.Slice]) {
             let properties = body.scene.properties
             guard let section else { include(properties); return }
-            let axis = section.axis.rawValue
-            let lower = section.retains(properties.minimum[axis])
-            let upper = section.retains(properties.maximum[axis])
+            let extent = section.extent(of: properties)
+            let lower = section.retains(extent.lowerBound)
+            let upper = section.retains(extent.upperBound)
             if lower && upper {
                 include(properties)
             } else if lower || upper {
@@ -692,7 +1070,7 @@ final class SceneDocument: ObservableObject {
     func fit() {
         stopCameraTurn()
         if showsSketchCanvas {
-            sketchFitRequest = UUID()
+            sketchFitRequest = .all(UUID())
             return
         }
         var bounds = ViewBounds()
@@ -709,11 +1087,58 @@ final class SceneDocument: ObservableObject {
         for datum in sketchSupportDatums {
             for point in datum.corners { bounds.include(SIMD3<Double>(point)) }
         }
+        if let guide = viewportPathPlane ?? viewportMidplane ?? viewportAngledPlane {
+            for offset in guide.cornerOffsets { bounds.include(guide.frame.origin + offset) }
+        }
         camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
     }
 
+    func fitSectionCut(_ slice: ViewportSectionGeometry.Slice, plane: ViewportSection, viewport: CGSize, region: CGRect) {
+        let mesh = slice.mesh
+        var bounds = ViewBounds()
+        for vertex in mesh.vertices { bounds.include(mesh.worldPoint(vertex.position)) }
+        for point in mesh.edgePoints { bounds.include(mesh.worldPoint(point)) }
+        guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
+        lookAtSection(plane, animated: false)
+        camera.fit(minimum: minimum, maximum: maximum, viewport: viewport, region: region)
+    }
+
+    var sectionAlignmentPick: Pick? {
+        guard !editing, picks.count == 1, let pick = picks.first, pick.kind == .face,
+              let body = visibleGeometry.first(where: { $0.version == pick.version }) else { return nil }
+        let mesh = body.scene.mesh
+        if !pick.key.isEmpty {
+            guard mesh.planarFaceKeys.contains(where: { mesh.faceReferences[$0] == pick.key }) else { return nil }
+        } else {
+            guard let ordinal = pick.meshOrdinal, mesh.planarFaceKeys.contains(ordinal) else { return nil }
+        }
+        return pick
+    }
+
+    func sectionAligned(to pick: Pick) async throws -> ViewportSection? {
+        guard sectionAlignmentPick == pick, let body = part.versions[pick.version] else { return nil }
+        let plane = try await geometry.plane(ofFace: pick.key, on: body.scene.solid, meshOrdinal: pick.meshOrdinal)
+        try Task.checkCancellation()
+        guard sectionAlignmentPick == pick else { return nil }
+        let inward = -plane.normal
+        let bounds = body.scene.properties
+        let center = (bounds.minimum + bounds.maximum) * 0.5
+        let faceOrigin = center + simd_dot(plane.origin - center, inward) * inward
+        return ViewportSection(plane: .face(origin: faceOrigin, inward: inward), offset: 0)
+    }
+
     private func bodiesForFitSelection(picks: [Pick]) -> [EvaluatedBody] {
-        if picks.isEmpty, confirmation == nil, preview != nil { return previewViewportBodies }
+        if measurementMode == .clearance {
+            return visibleGeometry.filter { $0.id == clearanceBodies.first || $0.id == clearanceBodies.second }
+        }
+        if picks.isEmpty, confirmation == nil, preview != nil {
+            let copies = previewViewportBodies
+            if let command, command.kind.createsCopies,
+               let source = visibleGeometry.first(where: { $0.version == command.target }) {
+                return [source] + copies
+            }
+            return copies
+        }
         let bodies = visibleGeometry
         if !picks.isEmpty {
             let selected = Set(picks.map(\.version))
@@ -742,12 +1167,18 @@ final class SceneDocument: ObservableObject {
     }
 
     var canFitSelection: Bool {
-        guard !showsSketchCanvas, !isChoosingSketchPlane else { return false }
+        if showsSketchCanvas { return sketchSelectionBounds != nil }
+        guard !isChoosingSketchPlane else { return false }
         let picks = viewportSubshapePicks
         if let section = solidViewport?.fittingSection {
             return selectionBounds(in: section, picks: picks).minimum != nil
         }
         return !bodiesForFitSelection(picks: picks).isEmpty || !sketchesForFitSelection(picks: picks).isEmpty
+    }
+
+    private var sketchSelectionBounds: Paper.Bounds? {
+        guard let sketch, !sketchTools.selection.isEmpty else { return nil }
+        return Paper.Bounds(draft: sketch.draft, selection: sketchTools.selection)
     }
 
     private func selectionBounds(in section: ViewportSection?, picks: [Pick]) -> ViewBounds {
@@ -796,8 +1227,16 @@ final class SceneDocument: ObservableObject {
     }
 
     func fitSelection() {
-        guard !showsSketchCanvas, !isChoosingSketchPlane else { return }
-        let bounds = selectionBounds(in: solidViewport?.fittingSection, picks: viewportSubshapePicks)
+        if showsSketchCanvas {
+            if let bounds = sketchSelectionBounds { sketchFitRequest = .selection(bounds, UUID()) }
+            return
+        }
+        guard !isChoosingSketchPlane else { return }
+        fitSelection(viewportSubshapePicks)
+    }
+
+    private func fitSelection(_ picks: [Pick]) {
+        let bounds = selectionBounds(in: solidViewport?.fittingSection, picks: picks)
         guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
         stopCameraTurn()
         camera.fit(minimum: minimum, maximum: maximum)
@@ -812,8 +1251,9 @@ final class SceneDocument: ObservableObject {
         openingNativeFile = false
         importingSTEP = false
         pendingPreview = nil
-        if isPreviewing && !keepingPreview {
-            preview = nil
+        if isPreviewing {
+            transientPreview = nil
+            if !keepingPreview { settledPreview = nil }
             viewportGeneration = UUID()
         }
         isPreviewing = false
@@ -876,6 +1316,7 @@ final class SceneDocument: ObservableObject {
                 }
                 document.finishMeasurement()
                 document.closeEditor()
+                document.bodyIsolation = nil
                 document.replacementToken = UUID()
                 document.fileGeneration = loaded.generation
                 document.savedRevision = document.history.current.package.manifest.revision
@@ -902,6 +1343,7 @@ final class SceneDocument: ObservableObject {
             try Task.checkCancellation()
             document.recoveryClaim = claim
             document.history.open(evaluated)
+            document.bodyIsolation = nil
             document.refresh()
             document.fit()
         }
@@ -962,7 +1404,8 @@ final class SceneDocument: ObservableObject {
                     if let copiedID {
                         if self.isPreviewing { self.cancelLoad() }
                         self.confirmation = self.history.reidentify(copiedID, preserving: self.confirmation)
-                        self.preview = nil
+                        self.parameterPreviewManifest?.reidentify(copiedID)
+                        self.settledPreview = nil
                     }
                     self.savedRevision = captured.manifest.revision
                     self.fileGeneration = written
@@ -1153,6 +1596,7 @@ final class SceneDocument: ObservableObject {
         if sketch != nil {
             stopCameraTurn()
             inspectingSolidDuringSketch = workspace == .solid
+            viewportGeneration = UUID()
         } else if let selectedRecord, case .sketch = selectedRecord.parameters {
             editSelected()
         } else {
@@ -1167,6 +1611,412 @@ final class SceneDocument: ObservableObject {
         let halfWidth = max(0.001, camera.radius * camera.scale * 0.55)
         sketchSupportDatums = DatumPlane.allCases.map { ViewportDatum(plane: $0, halfWidth: halfWidth) }
         error = nil
+        viewportGeneration = UUID()
+    }
+
+    var canChoosePathPlane: Bool {
+        (!editing || (isChoosingSketchPlane && !isWorking)) && !pathPlaneOptions(before: nil).isEmpty
+    }
+
+    func pathPlaneOptions(before sketch: CADID?) -> [Feature] {
+        part.package.manifest.features.prefix { $0.id != sketch }.filter { !sweepPathSegments(in: $0.id).isEmpty }
+    }
+
+    func choosePathPlane() {
+        guard canChoosePathPlane else { return }
+        finishMeasurement()
+        saveViewForEditing()
+        let options = pathPlaneOptions(before: nil)
+        let path = options.first { $0.id == selectedFeature }?.id ?? (options.count == 1 ? options.first?.id : nil)
+        let segments = sweepPathSegments(in: path)
+        sketchSupportDatums = []
+        pathPlane = PathPlaneDraft(path: path, segment: segments.count == 1 ? segments.first?.id : nil)
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    func replaceSketchPathPlane() {
+        guard !editing, let feature = selectedRecord, case .sketch = feature.parameters,
+              case .pathNormal(let path, let segment, let endpoint)? = feature.inputs.first else { return }
+        finishMeasurement()
+        saveViewForEditing()
+        pathPlane = PathPlaneDraft(sketchToReplace: feature.id, path: path, segment: segment, endpoint: endpoint)
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    func setPathPlanePath(_ path: CADID?) {
+        guard let draft = pathPlane, draft.path != path,
+              path.map({ id in pathPlaneOptions(before: draft.sketchToReplace).contains { $0.id == id } }) ?? true else { return }
+        let segments = sweepPathSegments(in: path)
+        pathPlane?.path = path
+        pathPlane?.segment = segments.count == 1 ? segments.first?.id : nil
+        viewportGeneration = UUID()
+    }
+
+    func setPathPlaneSegment(_ segment: CADID?) {
+        guard let draft = pathPlane,
+              segment.map({ id in sweepPathSegments(in: draft.path).contains { $0.id == id } }) ?? true else { return }
+        pathPlane?.segment = segment
+        viewportGeneration = UUID()
+    }
+
+    func setPathPlaneEndpoint(_ endpoint: SketchPathEndpoint) {
+        guard pathPlane != nil else { return }
+        pathPlane?.endpoint = endpoint
+        viewportGeneration = UUID()
+    }
+
+    func selectPathPlaneSegment(_ reference: ViewportSketchPath.Reference, generation: UUID) {
+        guard generation == viewportGeneration, canPickInViewport, let draft = pathPlane,
+              pathPlaneOptions(before: draft.sketchToReplace).contains(where: { $0.id == reference.profile }),
+              sweepPathSegments(in: reference.profile).contains(where: { $0.id == reference.entity }) else { return }
+        pathPlane?.path = reference.profile
+        pathPlane?.segment = reference.entity
+        viewportGeneration = UUID()
+    }
+
+    private func pathPlaneFrame(path: CADID, segment: CADID, endpoint: SketchPathEndpoint) -> SketchFrame? {
+        guard let source = part.sketches[path],
+              let curve = sweepPathSegments(in: path).first(where: { $0.id == segment })?.curve else { return nil }
+        return try? SketchFrame.perpendicularToPath(curve, at: endpoint, in: source.frame)
+    }
+
+    private var selectedPathPlaneFrame: SketchFrame? {
+        guard let draft = pathPlane, let path = draft.path, let segment = draft.segment else { return nil }
+        return pathPlaneFrame(path: path, segment: segment, endpoint: draft.endpoint)
+    }
+
+    var viewportPathPlane: ViewportPlaneGuide? {
+        guard let frame = selectedPathPlaneFrame else { return nil }
+        return ViewportPlaneGuide(frame: frame, halfWidth: max(0.0005, Double(camera.radius * camera.scale) * 0.14))
+    }
+
+    func lookAtPathPlane(animated: Bool = true) {
+        guard let frame = selectedPathPlaneFrame else { return }
+        orient(to: Camera.angles(facing: frame.normal), animated: animated)
+    }
+
+    func openPathPlaneSketch() {
+        guard let draft = pathPlane, let path = draft.path, let segment = draft.segment,
+              let frame = selectedPathPlaneFrame else { return }
+        let support = FeatureInput.pathNormal(path, segment, draft.endpoint)
+        if let id = draft.sketchToReplace {
+            guard let feature = part.package.manifest.features.first(where: { $0.id == id }),
+                  case .sketch(let parameters) = feature.parameters else { return }
+            pathPlane = nil
+            openSketchEditor(feature, parameters, frame: frame, support: support)
+        } else {
+            pathPlane = nil
+            showSketch(SketchSession(name: availableFeatureName("Sketch"), frame: frame, support: support))
+        }
+        viewportGeneration = UUID()
+    }
+
+    var canChooseMidplane: Bool {
+        guard !editing || (isChoosingSketchPlane && !isWorking) else { return false }
+        return midplaneBodies(before: nil).reduce(0) { count, body in
+            let mesh = body.scene.mesh
+            return count + mesh.planarFaceKeys.filter { mesh.faceReferences[$0] != nil }.count
+        } >= 2
+    }
+
+    func midplaneBodies(before feature: CADID?) -> [EvaluatedBody] {
+        let bodies = feature.map { part.bodies(before: $0) } ?? part.bodies
+        return bodies.filter { body in
+            let mesh = body.scene.mesh
+            return mesh.planarFaceKeys.contains { mesh.faceReferences[$0] != nil }
+        }
+    }
+
+    func chooseMidplane() {
+        guard canChooseMidplane else { return }
+        let bodies = midplaneBodies(before: nil)
+        let supports = picks.compactMap { pick -> MidplaneDraft.Side? in
+            guard pick.kind == .face, let body = bodies.first(where: { $0.version == pick.version }),
+                  let key = modelPlaneFaceKey(pick.key, on: body) else { return nil }
+            return MidplaneDraft.Side(body: body.version, face: key)
+        }
+        let fallback = MidplaneDraft.Side(body: bodies.count == 1 ? bodies.first?.version : nil)
+        var draft = MidplaneDraft()
+        draft.first = supports.first ?? fallback
+        draft.second = supports.dropFirst().first ?? fallback
+        draft.focus = draft.first.face != nil && draft.second.face == nil ? .second : .first
+        showMidplane(draft)
+    }
+
+    func replaceSketchMidplane() {
+        guard !editing, let feature = selectedRecord, feature.isMidplaneSketch,
+              case .face(let first, let firstFace) = feature.inputs[0],
+              case .face(let second, let secondFace) = feature.inputs[1] else { return }
+        var draft = MidplaneDraft(sketchToReplace: feature.id, first: .init(body: first, face: firstFace),
+                                  second: .init(body: second, face: secondFace))
+        let bodies = midplaneBodies(before: feature.id)
+        let firstAvailable = bodies.contains { $0.version == first && modelPlaneFaceKey(firstFace, on: $0) != nil }
+        if firstAvailable { draft.focus = .second }
+        showMidplane(draft)
+    }
+
+    private func showMidplane(_ draft: MidplaneDraft) {
+        finishMeasurement()
+        saveViewForEditing()
+        sketchSupportDatums = []
+        midplane = draft
+        picks = []
+        error = nil
+        viewportGeneration = UUID()
+        resolveMidplane()
+    }
+
+    func focusMidplane(_ slot: MidplaneDraft.Slot) {
+        guard midplane != nil, !isWorking else { return }
+        midplane?.focus = slot
+        viewportGeneration = UUID()
+    }
+
+    func setMidplaneBody(_ version: BodyVersion?, for slot: MidplaneDraft.Slot) {
+        guard let draft = midplane, !isWorking, draft[slot].body != version,
+              version.map({ version in midplaneBodies(before: draft.sketchToReplace).contains { $0.version == version } }) ?? true
+        else { return }
+        midplane?[slot] = .init(body: version)
+        midplane?.focus = slot
+        resolveMidplane()
+    }
+
+    func setMidplaneFace(_ reference: String?, for slot: MidplaneDraft.Slot) {
+        guard let draft = midplane, !isWorking, let version = draft[slot].body,
+              let body = midplaneBodies(before: draft.sketchToReplace).first(where: { $0.version == version }) else { return }
+        let key = reference.flatMap { modelPlaneFaceKey($0, on: body) }
+        guard reference == nil || key != nil else { return }
+        updateMidplaneFace(.init(body: version, face: key), for: slot)
+    }
+
+    func selectMidplaneFace(_ pick: Pick, generation: UUID) {
+        guard let draft = midplane, canPickInViewport, generation == viewportGeneration, pick.kind == .face,
+              let body = visibleGeometry.first(where: { $0.version == pick.version }),
+              let key = modelPlaneFaceKey(pick.key, on: body) else { return }
+        updateMidplaneFace(.init(body: body.version, face: key), for: draft.focus)
+    }
+
+    private func updateMidplaneFace(_ face: MidplaneDraft.Side, for slot: MidplaneDraft.Slot) {
+        guard let draft = midplane, draft[slot] != face else { return }
+        midplane?[slot] = face
+        midplane?.focus = slot == .first && face.face != nil && draft.second.face == nil ? .second : slot
+        resolveMidplane()
+    }
+
+    private func resolveMidplane() {
+        midplane?.frame = nil
+        midplane?.spacing = nil
+        error = nil
+        viewportGeneration = UUID()
+        guard let draft = midplane,
+              case .face(let first, let firstFace)? = draft.first.support,
+              case .face(let second, let secondFace)? = draft.second.support,
+              let firstBody = part.versions[first], let secondBody = part.versions[second] else { return }
+        let previousFrame: SketchFrame? = {
+            guard let id = draft.sketchToReplace, let feature = part.package.manifest.features.first(where: { $0.id == id }),
+                  case .sketch(let sketch) = feature.parameters else { return nil }
+            return sketch.frame
+        }()
+        run { document in
+            let proposed = try await document.geometry.midplane(first: firstFace, on: firstBody.scene.solid,
+                                                                 second: secondFace, on: secondBody.scene.solid)
+            try Task.checkCancellation()
+            document.midplane?.frame = try previousFrame?.reattached(to: proposed.frame) ?? proposed.frame
+            document.midplane?.spacing = proposed.spacing
+            document.viewportGeneration = UUID()
+        }
+    }
+
+    var viewportMidplane: ViewportPlaneGuide? {
+        guard let frame = midplane?.frame else { return nil }
+        return ViewportPlaneGuide(frame: frame, halfWidth: max(0.0005, Double(camera.radius * camera.scale) * 0.24),
+                                  showsThroughBodies: true)
+    }
+
+    func openMidplaneSketch() {
+        guard let draft = midplane, let frame = draft.frame, let first = draft.first.support,
+              let second = draft.second.support, !isWorking else { return }
+        if let id = draft.sketchToReplace {
+            guard let feature = part.package.manifest.features.first(where: { $0.id == id }),
+                  case .sketch(let parameters) = feature.parameters else { return }
+            midplane = nil
+            openSketchEditor(feature, parameters, frame: frame, support: first, secondSupport: second)
+        } else {
+            midplane = nil
+            showSketch(SketchSession(name: availableFeatureName("Sketch"), frame: frame, support: first, secondSupport: second))
+        }
+        viewportGeneration = UUID()
+    }
+
+    var canChooseAngledPlane: Bool {
+        (!editing || (isChoosingSketchPlane && !isWorking)) && !angledPlaneBodies(before: nil).isEmpty
+    }
+
+    func angledPlaneBodies(before feature: CADID?) -> [EvaluatedBody] {
+        midplaneBodies(before: feature).filter { !$0.scene.mesh.edgeReferences.isEmpty }
+    }
+
+    func chooseAngledPlane() {
+        guard canChooseAngledPlane else { return }
+        let bodies = angledPlaneBodies(before: nil)
+        let pick = planarSupport
+        let picked = bodies.first { $0.version == pick?.version }
+        let face = picked.flatMap { body in pick.flatMap { modelPlaneFaceKey($0.key, on: body) } }
+        showAngledPlane(AngledPlaneDraft(body: picked?.version ?? (bodies.count == 1 ? bodies.first?.version : nil), face: face))
+    }
+
+    func editAngledPlane() {
+        guard !editing, let feature = selectedRecord, feature.isAngledSketch,
+              case .sketch(let parameters) = feature.parameters, let angle = parameters.planeAngle,
+              case .face(let body, let face) = feature.inputs[0], case .edge(_, let edge) = feature.inputs[1] else { return }
+        let formula = feature.expressions.first { $0.field == .planeAngle }?.formula
+        let value = SketchDimensionInput(value: angle, formula: formula)
+        showAngledPlane(AngledPlaneDraft(sketchToReplace: feature.id, body: body, face: face, edge: edge,
+                                        angle: value, angleText: formula?.localized() ?? Dimensions.formatAngle(angle)))
+    }
+
+    private func showAngledPlane(_ draft: AngledPlaneDraft) {
+        finishMeasurement()
+        saveViewForEditing()
+        sketchSupportDatums = []
+        angledPlane = draft
+        picks = []
+        resolveAngledPlaneFace()
+    }
+
+    func focusAngledPlane(_ picking: AngledPlaneDraft.Picking) {
+        guard let draft = angledPlane, !isWorking, picking == .face || !draft.eligibleEdges.isEmpty else { return }
+        angledPlane?.picking = picking
+        viewportGeneration = UUID()
+    }
+
+    func setAngledPlaneBody(_ version: BodyVersion?) {
+        guard let draft = angledPlane, !isWorking, draft.body != version,
+              version.map({ id in angledPlaneBodies(before: draft.sketchToReplace).contains { $0.version == id } }) ?? true else { return }
+        angledPlane?.body = version
+        angledPlane?.face = nil
+        angledPlane?.edge = nil
+        resolveAngledPlaneFace()
+    }
+
+    func setAngledPlaneFace(_ key: String?) {
+        guard let draft = angledPlane, !isWorking, let version = draft.body,
+              let body = angledPlaneBodies(before: draft.sketchToReplace).first(where: { $0.version == version })
+        else { return }
+        let face = key.flatMap { modelPlaneFaceKey($0, on: body) }
+        guard key == nil || face != nil else { return }
+        updateAngledPlaneFace(face, on: version)
+    }
+
+    private func updateAngledPlaneFace(_ key: String?, on version: BodyVersion) {
+        guard let draft = angledPlane, draft.body != version || draft.face != key else { return }
+        angledPlane?.body = version
+        angledPlane?.face = key
+        angledPlane?.edge = nil
+        resolveAngledPlaneFace()
+    }
+
+    private func resolveAngledPlaneFace() {
+        angledPlane?.eligibleEdges = []
+        angledPlane?.hinge = nil
+        angledPlane?.picking = .face
+        error = nil
+        viewportGeneration = UUID()
+        guard let draft = angledPlane, let version = draft.body, let face = draft.face,
+              let body = part.versions[version] else { return }
+        run { document in
+            let ordinals = try await document.geometry.hingeEdgeOrdinals(on: face, of: body.scene.solid)
+            try Task.checkCancellation()
+            let mesh = body.scene.mesh
+            let eligible = ordinals.filter { mesh.edgeReferences[$0] != nil }.sorted()
+            document.angledPlane?.eligibleEdges = eligible
+            if !eligible.isEmpty { document.angledPlane?.picking = .edge }
+            if let saved = draft.edge {
+                let edge = mesh.preferredEdgeReference(saved)
+                if eligible.contains(where: { mesh.edgeReferences[$0] == edge }) {
+                    let hinge = try await document.geometry.faceHinge(face: face, edge: edge, on: body.scene.solid)
+                    try Task.checkCancellation()
+                    document.angledPlane?.hinge = hinge
+                }
+            }
+            document.viewportGeneration = UUID()
+        }
+    }
+
+    var angledPlaneEdgeKeys: Set<String> {
+        guard let draft = angledPlane, let version = draft.body, let mesh = part.versions[version]?.scene.mesh else { return [] }
+        return Set(draft.eligibleEdges.compactMap { mesh.edgeReferences[$0] })
+    }
+
+    func setAngledPlaneEdge(_ reference: String?) {
+        guard let draft = angledPlane, !isWorking, let version = draft.body, let face = draft.face,
+              let body = part.versions[version] else { return }
+        let key = reference.map(body.scene.mesh.preferredEdgeReference)
+        guard key != draft.edge, key.map(angledPlaneEdgeKeys.contains) ?? true else { return }
+        angledPlane?.edge = key
+        angledPlane?.hinge = nil
+        error = nil
+        viewportGeneration = UUID()
+        guard let key else { return }
+        run { document in
+            let hinge = try await document.geometry.faceHinge(face: face, edge: key, on: body.scene.solid)
+            try Task.checkCancellation()
+            document.angledPlane?.hinge = hinge
+            document.viewportGeneration = UUID()
+        }
+    }
+
+    func selectAngledPlaneSupport(_ pick: Pick, generation: UUID) {
+        guard let draft = angledPlane, canPickInViewport, generation == viewportGeneration else { return }
+        switch (draft.picking, pick.kind) {
+        case (.face, .face):
+            guard let body = visibleGeometry.first(where: { $0.version == pick.version }),
+                  let key = modelPlaneFaceKey(pick.key, on: body) else { return }
+            updateAngledPlaneFace(key, on: pick.version)
+        case (.edge, .edge) where draft.body == pick.version:
+            setAngledPlaneEdge(pick.key)
+        default:
+            return
+        }
+    }
+
+    func setAngledPlaneAngle(_ text: String) {
+        guard let draft = angledPlane, text != draft.angleText else { return }
+        angledPlane?.angleText = text
+        do {
+            let angle = try SketchDimensionInput(text, kind: .angle, unit: unit, parameters: parameterValues)
+            try SketchParameters.validatePlaneAngle(angle.value)
+            angledPlane?.angle = angle
+            angledPlane?.angleIssue = nil
+        } catch {
+            angledPlane?.angleIssue = error.localizedDescription
+        }
+        viewportGeneration = UUID()
+    }
+
+    var viewportAngledPlane: ViewportPlaneGuide? {
+        guard let frame = angledPlane?.frame else { return nil }
+        return ViewportPlaneGuide(frame: frame, halfWidth: max(0.0005, Double(camera.radius * camera.scale) * 0.24),
+                                  showsThroughBodies: true, marksPositiveX: true)
+    }
+
+    func openAngledPlaneSketch() {
+        guard let draft = angledPlane, let version = draft.body, let face = draft.face, let edge = draft.edge,
+              let frame = draft.frame, draft.angleIssue == nil, !isWorking else { return }
+        let support = FeatureInput.face(version, face)
+        let hinge = FeatureInput.edge(version, edge)
+        if let id = draft.sketchToReplace {
+            guard let feature = part.package.manifest.features.first(where: { $0.id == id }),
+                  case .sketch(let parameters) = feature.parameters else { return }
+            angledPlane = nil
+            openSketchEditor(feature, parameters, frame: frame, support: support, secondSupport: hinge, planeAngle: draft.angle)
+        } else {
+            angledPlane = nil
+            showSketch(SketchSession(name: availableFeatureName("Sketch"), frame: frame, support: support,
+                                     secondSupport: hinge, planeAngle: draft.angle))
+        }
         viewportGeneration = UUID()
     }
 
@@ -1209,18 +2059,25 @@ final class SceneDocument: ObservableObject {
 
     func showSketch(_ session: SketchSession) {
         var session = session
-        if case .face(let version, let key) = session.support {
+        if session.secondSupport != nil {
+            session.draft.coordinateSpace = .planarFace
+        } else if case .face(let version, let key) = session.support {
             session.draft.coordinateSpace = .planarFace
             if let mesh = part.versions[version]?.scene.mesh {
                 session.supportOutline = SketchSupportOutline(mesh: mesh, face: mesh.preferredFaceReference(key),
                                                               frame: session.frame)
             }
+        } else if case .pathNormal = session.support {
+            session.draft.coordinateSpace = .planarFace
         } else {
             session.draft.coordinateSpace = .datum
         }
         finishMeasurement()
         saveViewForEditing()
         sketchTools.reset()
+        sketchHistory = SketchDraftHistory()
+        canceledSketchGestures.removeAll()
+        sketchEdgeProjection = nil
         inspectingSolidDuringSketch = false
         sketch = session
         sketchEditFeedback = SketchEditFeedback()
@@ -1228,52 +2085,246 @@ final class SceneDocument: ObservableObject {
         error = nil
     }
 
-    func editSketch(_ change: @escaping (inout SketchDraft) throws -> Void) {
-        enqueueSketchEdit(SketchEdit { draft in
-            try change(&draft)
+    var sketchProjectionBodies: [EvaluatedBody] {
+        guard let sketch else { return [] }
+        return part.bodies(before: sketch.id).filter { body in
+            let mesh = body.scene.mesh
+            return mesh.edges.contains { $0.isProjectable && $0.role != .seam && mesh.edgeReferences[$0.key] != nil }
+        }
+    }
+
+    var canProjectSketchEdge: Bool {
+        canChooseSketchTool && solveDraft == nil && sketchTools.guides.isEmpty && sketchTools.pendingTrim == nil
+            && sketchTools.pendingExtend == nil
+            && !sketchProjectionBodies.isEmpty
+    }
+
+    func sketchProjectionEdgeOptions(for version: BodyVersion) -> [Pick] {
+        guard let body = sketchProjectionBodies.first(where: { $0.version == version }) else { return [] }
+        let mesh = body.scene.mesh
+        return mesh.edges.compactMap { edge in
+            guard edge.isProjectable, edge.role != .seam, let key = mesh.edgeReferences[edge.key] else { return nil }
+            return Pick(kind: .edge, version: version, key: key, meshOrdinal: edge.key)
+        }
+    }
+
+    func projectedEdgeLabel(_ version: BodyVersion, key: String) -> String {
+        let name = bodyDisplayNames.label(for: version.bodyId)
+        guard let mesh = part.versions[version]?.scene.mesh,
+              let number = mesh.edgeReferences.first(where: { $0.value == mesh.preferredEdgeReference(key) })?.key else {
+            return "Unavailable edge · \(name)"
+        }
+        let title = mesh.edges.first { $0.key == number }?.isSpline == true ? "Spline edge" : "Edge"
+        return "\(name) · \(title) \(number)"
+    }
+
+    func beginSketchProjection(replacing entity: CADID? = nil) {
+        guard canProjectSketchEdge, let sketch, entity.map(sketch.projectedEntities.contains) ?? true else { return }
+        let bodies = sketchProjectionBodies
+        let support: BodyVersion? = if case .face(let version, _) = sketch.support { version } else { nil }
+        let preferred = bodies.first { $0.version == support } ?? bodies.first
+        stopCameraTurn()
+        cancelProjectionTransition()
+        sketchEdgeProjection = SketchEdgeProjectionDraft(entity: entity ?? CADID(), replacing: entity != nil,
+                                                         returnCamera: camera, body: preferred?.version)
+        inspectingSolidDuringSketch = true
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    func chooseSketchProjectionBody(_ version: BodyVersion) {
+        guard !isWorking, var projection = sketchEdgeProjection, projection.body != version,
+              sketchProjectionBodies.contains(where: { $0.version == version }) else { return }
+        projection.body = version
+        projection.source = nil
+        projection.solution = nil
+        sketchEdgeProjection = projection
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    func previewSketchProjection(_ pick: Pick, generation: UUID) {
+        guard !isWorking, generation == viewportGeneration, var projection = sketchEdgeProjection,
+              pick.kind == .edge, !pick.key.isEmpty, let sketch, let frame = sketch.placedFrame,
+              let body = sketchProjectionBodies.first(where: { $0.version == pick.version }) else { return }
+        projection.body = body.version
+        projection.source = pick
+        projection.solution = nil
+        sketchEdgeProjection = projection
+        viewportGeneration = UUID()
+        if sketch.projectedEdges.contains(where: { input in
+            guard case .projectedEdge(let version, let key, let id) = input, id != projection.entity else { return false }
+            return version == pick.version && body.scene.mesh.preferredEdgeReference(key) == pick.key
+        }) {
+            error = "This edge is already linked to the sketch."
+            return
+        }
+        let request = projection.id
+        let entity = projection.entity
+        let replacing = projection.replacing
+        run(previewing: true) { document in
+            let edge = try await document.geometry.projectionGeometry(ofEdge: pick.key, on: body.scene.solid)
+            try Task.checkCancellation()
+            var draft = sketch.draft
+            let curve = try SketchProjection.curve(edge, in: frame, coordinateSpace: draft.coordinateSpace)
+            if replacing { try SketchProjection.update(curve, entity: entity, in: &draft) }
+            else { try SketchProjection.add(curve, id: entity, to: &draft) }
+            let input = draft
+            let solver = document.sketchSolver
+            let worker = Task.detached(priority: .userInitiated) { try solver.solve(input) }
+            let solved = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            try Task.checkCancellation()
+            guard var current = document.sketchEdgeProjection, current.id == request,
+                  document.sketch?.id == sketch.id else { return }
+            guard solved.status.accepted else { throw SketchError.invalid("The projected edge conflicts with this sketch's constraints.") }
+            current.solution = solved
+            document.sketchEdgeProjection = current
+            document.viewportGeneration = UUID()
+        }
+    }
+
+    func lookAtSketchProjection(animated: Bool = true) {
+        guard let projection = viewportSketchProjection else { return }
+        let points = projection.extentPoints
+        guard let first = points.first else { return }
+        camera.fit(minimum: points.reduce(first, simd_min), maximum: points.reduce(first, simd_max))
+        orient(to: Camera.angles(facing: projection.frame.normal), animated: animated)
+    }
+
+    func applySketchProjection() {
+        guard !isWorking, let projection = sketchEdgeProjection, let source = projection.source,
+              let result = projection.solution, var session = sketch else { return }
+        let link = FeatureInput.projectedEdge(source.version, source.key, projection.entity)
+        sketchHistory.record(session, gesture: nil)
+        if let index = session.projectedEdges.firstIndex(where: { input in
+            if case .projectedEdge(_, _, let id) = input { return id == projection.entity }
+            return false
+        }) {
+            session.projectedEdges[index] = link
+        } else {
+            session.projectedEdges.append(link)
+        }
+        session.draft = result.sketch
+        session.status = result.status
+        session.degreesOfFreedom = result.degreesOfFreedom
+        sketch = session
+        sketchTools.choose(.select)
+        sketchTools.select(SketchRef(projection.entity, .entity), additive: false)
+        sketchEditFeedback = SketchEditFeedback()
+        profileIssues = []
+        cancelSketchProjection()
+    }
+
+    func cancelSketchProjection() {
+        guard let projection = sketchEdgeProjection else { return }
+        if isWorking { cancelLoad() }
+        stopCameraTurn()
+        cancelProjectionTransition()
+        camera = projection.returnCamera
+        sketchEdgeProjection = nil
+        inspectingSolidDuringSketch = false
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    func makeSketchProjectionIndependent(_ entity: CADID) {
+        guard sketch?.projectedEntities.contains(entity) == true else { return }
+        enqueueSketchEdit(SketchEdit(unlinkProjection: entity) { draft, _ in
+            SketchProjection.makeIndependent(entity, in: &draft)
             return []
         })
     }
 
-    func trimSketch(_ trim: SketchTrim, releasingConstraints: Bool) {
-        enqueueSketchEdit(SketchEdit { try $0.applyTrim(trim, releasingConstraints: releasingConstraints) })
+    func editSketch(_ change: @escaping (inout SketchDraft) throws -> Void) {
+        editSketchWithFormulas { draft, _ in try change(&draft) }
     }
 
-    func addSketchConstraint(_ choice: SketchDraft.ConstraintChoice, amount: Double?, id: CADID) {
-        editSketch { draft in
+    func editSketchWithFormulas(_ change: @escaping (inout SketchDraft, inout [SketchDimensionField: ParameterFormula]) throws -> Void) {
+        enqueueSketchEdit(SketchEdit { draft, formulas in
+            try change(&draft, &formulas)
+            return []
+        })
+    }
+
+    func setSketchPlaneOffset(_ offset: SketchDimensionInput, gesture: UUID? = nil) {
+        enqueueSketchEdit(SketchEdit(key: .planeOffset, gesture: gesture, planeOffset: offset))
+    }
+
+    private func placeSketch(at offset: SketchDimensionInput, gesture: UUID? = nil) throws {
+        guard var session = sketch, session.planeOffset != offset else { return }
+        _ = try session.frame.placed(atSketchOffset: offset.value)
+        sketchHistory.record(session, gesture: gesture)
+        session.planeOffset = offset
+        sketch = session
+        if inspectingSolidDuringSketch { viewportGeneration = UUID() }
+    }
+
+    func trimSketch(_ trim: SketchTrim, releasingConstraints: Bool) {
+        enqueueSketchEdit(SketchEdit { draft, _ in try draft.applyTrim(trim, releasingConstraints: releasingConstraints) })
+    }
+
+    func previewSketchExtension(at reference: SketchRef) throws -> SketchExtend {
+        guard let sketch, canChooseSketchTool, !isSolvingSketchDraft, let id = reference.entityId else {
+            throw SketchError.invalid("Choose an endpoint in the current sketch.")
+        }
+        guard !sketch.projectedEntities.contains(id) else {
+            throw SketchError.invalid("Make the projected edge independent before extending it.")
+        }
+        return try sketch.draft.previewExtend(id, endpoint: reference.role)
+    }
+
+    func stageSketchExtension(at reference: SketchRef) throws {
+        sketchTools.pendingExtend = try previewSketchExtension(at: reference)
+        error = nil
+    }
+
+    func extendSketch(_ preview: SketchExtend, releasingConstraints: Bool) {
+        sketchTools.pendingExtend = nil
+        enqueueSketchEdit(SketchEdit { draft, _ in try draft.applyExtend(preview, releasingConstraints: releasingConstraints) })
+    }
+
+    func addSketchConstraint(_ choice: SketchDraft.ConstraintChoice, amount: Double?, id: CADID,
+                             formula: ParameterFormula? = nil) {
+        editSketchWithFormulas { draft, formulas in
             guard let current = draft.constraintChoices(for: choice.references).first(where: { $0.kind == choice.kind }) else {
                 throw SketchError.invalid("Choose a constraint that fits the current geometry and is not already applied.")
             }
             let value = current.kind.hasScalar ? amount.map(SketchConstraint.Value.scalar) : current.currentValue
             draft.constraints.append(SketchConstraint(current.kind, current.references, value, id: id))
+            formulas[.scalar(id)] = formula
         }
     }
 
-    func dragSketchPoint(_ point: SketchRef, to position: Point2, cursorTolerance: Double? = nil) {
-        enqueueSketchEdit(SketchEdit(key: .point(point), drag: .init(point, to: position, cursorTolerance: cursorTolerance)))
+    func dragSketchPoint(_ point: SketchRef, to position: Point2, cursorTolerance: Double? = nil, gesture: UUID? = nil) {
+        enqueueSketchEdit(SketchEdit(key: .point(point), gesture: gesture,
+                                     drag: .init(point, to: position, cursorTolerance: cursorTolerance)))
     }
 
-    func replaceSketchConstraint(_ id: CADID, with replacement: SketchConstraint?, scrubbing: Bool) {
+    func replaceSketchConstraint(_ id: CADID, with replacement: SketchConstraint?, scrubbing: Bool, gesture: UUID? = nil) {
         let field = SketchDimensionField.scalar(id)
         let editedFields: Set<SketchDimensionField> = switch replacement?.value {
         case .scalar: [field]
         case .point: [.coordinate(id, 0), .coordinate(id, 1)]
         case nil: []
         }
-        enqueueSketchEdit(SketchEdit(key: scrubbing ? .dimension(field) : nil,
-                                     dimensionFields: editedFields) { draft in
+        enqueueSketchEdit(SketchEdit(key: scrubbing ? .dimension(field) : nil, gesture: gesture,
+                                     dimensionFields: editedFields) { draft, formulas in
             guard let index = draft.constraints.firstIndex(where: { $0.id == id }) else { return [] }
-            if let replacement { draft.constraints[index] = replacement }
+            if let replacement {
+                if scrubbing && editedFields.contains(where: { formulas[$0] != nil }) { return [] }
+                for field in editedFields { formulas[field] = nil }
+                draft.constraints[index] = replacement
+            }
             else { draft.constraints.remove(at: index) }
             return []
         })
     }
 
-    func scrubSketchCoordinate(_ id: CADID, axis: Int, to value: Double) {
+    func scrubSketchCoordinate(_ id: CADID, axis: Int, to value: Double, gesture: UUID? = nil) {
         guard (0..<2).contains(axis) else { return }
         let field = SketchDimensionField.coordinate(id, axis)
-        enqueueSketchEdit(SketchEdit(key: .dimension(field), dimensionFields: [field]) { draft in
-            guard let index = draft.constraints.firstIndex(where: { $0.id == id }),
+        enqueueSketchEdit(SketchEdit(key: .dimension(field), gesture: gesture, dimensionFields: [field]) { draft, formulas in
+            guard formulas[field] == nil, let index = draft.constraints.firstIndex(where: { $0.id == id }),
                   case .point(var point) = draft.constraints[index].value else { return [] }
             point[axis] = value
             draft.constraints[index].value = .point(point)
@@ -1283,7 +2334,8 @@ final class SceneDocument: ObservableObject {
 
     private func enqueueSketchEdit(_ edit: SketchEdit) {
         guard sketch != nil, !isWorking else { return }
-        if let key = edit.key, pendingSketchEdits.last?.key == key {
+        if let gesture = edit.gesture, canceledSketchGestures.contains(gesture) { return }
+        if let key = edit.key, let previous = pendingSketchEdits.last, previous.key == key, previous.gesture == edit.gesture {
             pendingSketchEdits[pendingSketchEdits.count - 1] = edit
         } else {
             pendingSketchEdits.append(edit)
@@ -1293,28 +2345,59 @@ final class SceneDocument: ObservableObject {
         solveDraft = Task { [weak self] in
             while let self, !Task.isCancelled, self.sketchRevision == revision,
                   !self.pendingSketchEdits.isEmpty {
-                await self.solveSketchEdit(self.pendingSketchEdits.removeFirst(), revision: revision)
+                let next = self.pendingSketchEdits.removeFirst()
+                self.solvingSketchGesture = next.gesture
+                await self.solveSketchEdit(next, revision: revision)
             }
-            if self?.sketchRevision == revision { self?.solveDraft = nil }
+            if let self, self.sketchRevision == revision {
+                self.solvingSketchGesture = nil
+                self.solveDraft = nil
+            }
         }
     }
 
     @discardableResult
     private func solveSketchEdit(_ edit: SketchEdit, revision: Int) async -> Bool {
-        guard var session = sketch else { return false }
+        guard sketchRevision == revision, !Task.isCancelled, var session = sketch else { return false }
+        if let offset = edit.planeOffset {
+            do {
+                try placeSketch(at: offset, gesture: edit.gesture)
+                return true
+            } catch {
+                report(error)
+                return false
+            }
+        }
         let old = session.draft
         var proposed = old
+        var formulas = session.dimensionFormulas
         let suggestedJoints: [SketchConstraint]
-        do { suggestedJoints = try edit.change(&proposed) }
+        do { suggestedJoints = try edit.change(&proposed, &formulas) }
         catch {
             report(error)
             return false
         }
+        let remainingEntities = Set(proposed.entities.map(\.id))
+        let projections = session.projectedEdges.filter { input in
+            guard case .projectedEdge(_, _, let entity) = input else { return false }
+            return entity != edit.unlinkProjection && remainingEntities.contains(entity)
+        }
+        let linked = session.projectedEntities.intersection(remainingEntities).subtracting([edit.unlinkProjection].compactMap { $0 })
+        if !linked.isEmpty {
+            func anchors(in draft: SketchDraft) -> [SketchConstraint] {
+                draft.constraints.filter { $0.anchorsProjectedCurve(in: linked) }
+            }
+            guard proposed.entities.filter({ linked.contains($0.id) }) == old.entities.filter({ linked.contains($0.id) }),
+                  anchors(in: proposed) == anchors(in: old) else {
+                error = "Replace the projected edge or make it independent before editing its geometry."
+                return false
+            }
+        }
 
         let input = proposed
         let drag = edit.drag
+        let solver = sketchSolver
         let worker = Task.detached(priority: .userInitiated) {
-            let solver = SketchSolver()
             var solution = try solver.solve(input, drag: drag)
             guard solution.status.accepted else { return solution }
             // A new endpoint can already be fixed by the retained constraints.
@@ -1334,10 +2417,20 @@ final class SceneDocument: ObservableObject {
             } onCancel: { worker.cancel() }
             guard sketchRevision == revision, !Task.isCancelled else { return false }
             if solution.status.accepted {
+                if !formulas.isEmpty {
+                    let fields = Set(solution.sketch.constraints.flatMap { SketchDimensionField.fields(of: $0) })
+                    formulas = formulas.filter { fields.contains($0.key) }
+                }
+                if solution.sketch != old || formulas != session.dimensionFormulas || projections != session.projectedEdges {
+                    sketchHistory.record(session, gesture: edit.gesture)
+                }
                 session.draft = solution.sketch
+                session.projectedEdges = projections
+                session.dimensionFormulas = formulas
                 session.status = solution.status
                 session.degreesOfFreedom = solution.degreesOfFreedom
                 sketch = session
+                if inspectingSolidDuringSketch && solution.sketch != old { viewportGeneration = UUID() }
                 if drag == nil {
                     profileIssues = []
                     var feedback = sketchEditFeedback
@@ -1398,7 +2491,7 @@ final class SceneDocument: ObservableObject {
 
     private func sketchDimensionEdits(_ edits: [CADID: SketchDimensionEdit]) -> SketchEdit {
         let fields = Set(edits.flatMap { $0.value.fields(of: $0.key) })
-        return SketchEdit(dimensionFields: fields) { draft in
+        return SketchEdit(dimensionFields: fields) { draft, formulas in
             var remaining = edits
             for index in draft.constraints.indices {
                 let constraint = draft.constraints[index]
@@ -1407,6 +2500,7 @@ final class SceneDocument: ObservableObject {
                     throw SketchError.invalid("A pending dimension no longer matches its constraint.")
                 }
                 draft.constraints[index].value = value
+                for field in edit.fields(of: constraint.id) { formulas[field] = edit.formula(for: field) }
             }
             guard remaining.isEmpty else {
                 throw SketchError.invalid("A pending dimension is no longer in this sketch.")
@@ -1415,7 +2509,7 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    func finishSketch(applying edits: [CADID: SketchDimensionEdit] = [:]) {
+    func finishSketch(applying edits: [CADID: SketchDimensionEdit] = [:], planeOffset: SketchDimensionInput? = nil) {
         guard let session = sketch, !isWorking else { return }
         let previous = solveDraft
         run { document in
@@ -1437,9 +2531,21 @@ final class SceneDocument: ObservableObject {
                 guard await document.solveSketchEdit(edit, revision: document.sketchRevision) else { return }
             }
             guard document.sketchEditFeedback.dimensions.isEmpty else { return }
+            if let planeOffset { try document.placeSketch(at: planeOffset) }
             guard let current = document.sketch, current.id == session.id else { return }
-            let feature = Feature(.sketch(SketchParameters(frame: current.frame, draft: current.draft)),
-                                  inputs: [current.support], name: current.name, id: current.id, enabled: current.enabled)
+            var expressions = current.draft.constraints.flatMap { constraint in
+                SketchDimensionField.fields(of: constraint).compactMap { field in
+                    current.dimensionFormulas[field].map { FeatureExpression(field: .sketchDimension(field), formula: $0) }
+                }
+            }
+            if let formula = current.planeOffset.formula { expressions.append(.init(field: .planeOffset, formula: formula)) }
+            if let formula = current.planeAngle?.formula { expressions.append(.init(field: .planeAngle, formula: formula)) }
+            let parameters = SketchParameters(frame: current.frame, draft: current.draft, planeOffset: current.planeOffset.value,
+                                              planeAngle: current.planeAngle?.value)
+            let feature = Feature(.sketch(parameters),
+                                  inputs: current.supports + current.projectedEdges,
+                                  name: current.name, id: current.id, enabled: current.enabled,
+                                  expressions: expressions)
             let candidate = try await document.prepareCandidate(for: feature)
             if !candidate.downstreamProblems.isEmpty { document.review(candidate) }
             else { try document.accept(candidate, selection: feature.id) }
@@ -1450,10 +2556,13 @@ final class SceneDocument: ObservableObject {
         guard !editing else { return false }
         switch kind {
         case .extrude, .revolve: return !part.sketches.isEmpty
+        case .loft: return part.sketches.count >= Feature.loftSectionCount.lowerBound
+        case .sweep: return part.sketches.count >= 2
         case .cut: return !part.sketches.isEmpty && !part.bodies.isEmpty
         case .hole: return planarSupport != nil
+        case .shell: return part.bodies.contains { canShell($0.version) }
         case .boolean: return part.bodies.count >= 2
-        case .chamfer, .fillet, .transform: return !part.bodies.isEmpty
+        case .chamfer, .fillet, .transform, .bodyPattern, .bodyMirror, .bodySplit, .draft: return !part.bodies.isEmpty
         }
     }
 
@@ -1473,22 +2582,77 @@ final class SceneDocument: ObservableObject {
             return
         }
         let profiles = part.package.manifest.features.filter { part.sketches[$0.id] != nil }
+        if kind == .sweep {
+            var draft = ModelCommand(kind: .sweep, amount: Dimensions.format(1, unit: unit)).usingParameters(parameterValues)
+            draft.profile = profiles.last { $0.id == selectedFeature && sweepSectionCenter(for: $0.id) != nil }?.id
+                ?? profiles.last { sweepSectionCenter(for: $0.id) != nil }?.id
+            let paths = profiles.filter { $0.id != draft.profile && !sweepPathSegments(in: $0.id).isEmpty }
+            if case .pathNormal(let path, let segment, _)? = profiles.first(where: { $0.id == draft.profile })?.inputs.first,
+               paths.contains(where: { $0.id == path }) {
+                draft.sweep.pathSketch = path
+                updateSweepRoute(&draft, startingAt: segment)
+            } else {
+                draft.sweep.pathSketch = paths.first { $0.id == selectedFeature }?.id
+                    ?? (paths.count == 1 ? paths.first?.id : nil)
+                updateSweepRoute(&draft, startingAt: suggestedSweepStart(for: draft))
+            }
+            command = draft
+            error = nil
+            viewportGeneration = UUID()
+            return
+        }
+        if kind == .loft {
+            var draft = ModelCommand(kind: .loft, amount: "")
+            draft.loftProfiles = profiles.suffix(2).map { Optional($0.id) }
+            if let selectedFeature, profiles.contains(where: { $0.id == selectedFeature }),
+               !draft.loftProfiles.contains(selectedFeature), let last = profiles.last {
+                draft.loftProfiles = [selectedFeature, last.id]
+            }
+            command = draft
+            error = nil
+            viewportGeneration = UUID()
+            return
+        }
         let profile = profiles.first { $0.id == selectedFeature }
             ?? profiles.last { kind != .revolve || !axes(in: $0.id).isEmpty }
             ?? profiles.last
         let support: BodyVersion?
-        if case .face(let version, _) = profile?.inputs.first, kind.usesProfile {
+        if profile?.inputs.count == 1, case .face(let version, _) = profile?.inputs.first, kind.usesProfile {
             support = part.active[version.bodyId]
         } else {
             support = nil
         }
         let focused = focusedBodies
-        let target = focused.count > 1 ? nil : focused.first?.version ?? support ?? part.visibleBodies.first?.version
+        let suggested = focused.first?.version ?? support ?? part.visibleBodies.first {
+            kind != .shell || canShell($0.version)
+        }?.version
+        let target = focused.count > 1 || (kind == .shell && !canShell(suggested)) ? nil : suggested
         let tool = kind == .boolean ? part.visibleBodies.first { $0.id != target?.bodyId }?.version : nil
-        let amount = kind == .revolve ? "360" : Dimensions.format(kind.usesEdges ? 1 : 8, unit: unit)
-        command = ModelCommand(kind: kind, profile: profile?.id, target: target, amount: amount,
-                               axis: axes(in: profile?.id).first?.id, tool: tool)
+        let splitOffset = kind == .bodySplit ? centeredSplitOffset(target, on: .yz) : nil
+        let amount = if kind == .revolve { "360" }
+            else if kind == .draft { "1.5" }
+            else if kind.usesSolidPlane { Dimensions.format(splitOffset ?? 0, unit: unit) }
+            else { Dimensions.format(kind.usesEdges || kind == .shell ? 1 : 8, unit: unit) }
+        command = ModelCommand(kind: kind, profile: profile?.id, target: target, amount: amount, storedAmount: splitOffset,
+                               axis: axes(in: profile?.id).first?.id, tool: tool).usingParameters(parameterValues)
         command?.loadPattern(nil, unit: unit)
+        if kind == .bodyMirror, let face = planarSupport {
+            command?.solidPlane = .face(face.version, face.key)
+        }
+        if kind == .shell {
+            let selectedOpening = planarSupport.flatMap { face in
+                face.version == target ? shellOpeningKey(face.key, on: face.version) : nil
+            }
+            command?.shellOpening = selectedOpening ?? defaultShellOpening(for: target)
+        }
+        if kind == .bodyPattern {
+            command?.patternKind = .rectangular
+            if let target, let bounds = part.versions[target]?.scene.properties {
+                let width = bounds.maximum.x - bounds.minimum.x
+                let step = min(100_000, width + max(width * 0.15, 1))
+                command?.columnSpacing = Dimensions.format(step, unit: unit)
+            }
+        }
         if let target {
             if kind == .cut && support == target { command?.direction = .reverse }
             if kind.usesEdges {
@@ -1497,6 +2661,9 @@ final class SceneDocument: ObservableObject {
         }
         error = nil
         viewportGeneration = UUID()
+        if kind == .draft, let face = planarSupport, face.version == target {
+            setDraftNeutral(face.key)
+        }
     }
 
     private var planarSupport: Pick? {
@@ -1504,6 +2671,86 @@ final class SceneDocument: ObservableObject {
               let mesh = part.versions[pick.version]?.scene.mesh,
               mesh.planarFaceKeys.contains(where: { mesh.faceReferences[$0] == pick.key }) else { return nil }
         return pick
+    }
+
+    private func modelPlaneFaceKey(_ reference: String, on body: EvaluatedBody) -> String? {
+        guard !reference.isEmpty else { return nil }
+        let mesh = body.scene.mesh
+        let key = mesh.preferredFaceReference(reference)
+        return mesh.planarFaceKeys.contains { mesh.faceReferences[$0] == key } ? key : nil
+    }
+
+    private func canShell(_ version: BodyVersion?) -> Bool {
+        defaultShellOpening(for: version) != nil
+    }
+
+    private func defaultShellOpening(for version: BodyVersion?) -> String? {
+        guard let version else { return nil }
+        let openings = part.shellOpenings(for: version)
+        return openings.end ?? openings.start
+    }
+
+    private func shellOpeningKey(_ reference: String, on version: BodyVersion) -> String? {
+        guard let mesh = part.versions[version]?.scene.mesh else { return nil }
+        let key = mesh.preferredFaceReference(reference)
+        let openings = part.shellOpenings(for: version)
+        return key == openings.start || key == openings.end ? key : nil
+    }
+
+    func shellOpeningLabel(_ reference: String, on version: BodyVersion) -> String {
+        let openings = part.shellOpenings(for: version)
+        guard let key = shellOpeningKey(reference, on: version) else { return "Unavailable opening" }
+        return key == openings.start ? "Start Cap" : "End Cap"
+    }
+
+    private var shellOpeningView: (normal: SIMD3<Double>, stock: SolidProperties)? {
+        guard let command, command.kind == .shell, confirmation == nil,
+              var version = command.target, var reference = command.shellOpening else { return nil }
+        let shown = preview?.result.package.manifest.features.first { $0.id == command.id }
+        if case .face(let shownVersion, let shownReference)? = shown?.inputs.last {
+            version = shownVersion
+            reference = shownReference
+        }
+        guard let body = part.versions[version], let normal = part.shellOpeningNormal(reference, for: version) else { return nil }
+        return (normal, body.scene.properties)
+    }
+
+    var canLookAtShellOpening: Bool { shellOpeningView != nil }
+
+    func lookAtShellOpening(animated: Bool = true) {
+        guard let opening = shellOpeningView else { return }
+        camera.fit(minimum: opening.stock.minimum, maximum: opening.stock.maximum)
+        orient(to: Camera.angles(facing: opening.normal), animated: animated)
+    }
+
+    func modelPlaneLabel(_ support: FeatureInput) -> String {
+        switch support {
+        case .datum(let plane):
+            return plane.rawValue + " datum"
+        case .face(let version, let reference):
+            let name = bodyDisplayNames.label(for: version.bodyId)
+            guard let body = part.versions[version], let key = modelPlaneFaceKey(reference, on: body),
+                  let number = body.scene.mesh.faceReferences.first(where: { $0.value == key })?.key else {
+                return "Unavailable face · \(name)"
+            }
+            return "\(name) · Face \(number)"
+        default:
+            return "Unavailable plane"
+        }
+    }
+
+    func sweepEndFaceBodies(for command: ModelCommand) -> [EvaluatedBody] {
+        part.bodies(before: command.id).filter {
+            let mesh = $0.scene.mesh
+            return mesh.planarFaceKeys.contains { mesh.faceReferences[$0] != nil }
+        }
+    }
+
+    func sweepEndFaceLabel(_ support: FeatureInput?, before feature: CADID) -> String {
+        guard case .face(let version, let key)? = support else { return "Select a planar face" }
+        guard let body = part.bodies(before: feature).first(where: { $0.version == version }),
+              modelPlaneFaceKey(key, on: body) != nil else { return "Unavailable end face" }
+        return modelPlaneLabel(.face(version, key))
     }
 
     private func beginHole() {
@@ -1532,7 +2779,7 @@ final class SceneDocument: ObservableObject {
             command.hole = HoleCommandDraft(frame: frame, support: .face(pick.version, pick.key), unit: document.unit)
             command.hole?.place(at: location, unit: document.unit)
             command.loadPattern(nil, unit: document.unit)
-            document.command = command
+            document.command = command.usingParameters(document.parameterValues)
         }
     }
 
@@ -1555,10 +2802,23 @@ final class SceneDocument: ObservableObject {
     }
 
     func replaceSelectedFace() {
+        if selectedRecord?.isAngledSketch == true {
+            editAngledPlane()
+            return
+        }
+        if selectedRecord?.isMidplaneSketch == true {
+            replaceSketchMidplane()
+            return
+        }
         guard let feature = selectedRecord, !editing,
               let support = feature.inputs.first(where: { if case .face = $0 { true } else { false } }),
               case .face(let previous, _) = support else { return }
         finishMeasurement()
+        if let draft = modelDraft(for: feature), draft.picksModelFace {
+            command = draft
+            if canPickModelPlaneFace { toggleModelPlaneFacePicking() }
+            return
+        }
         showFaceRepair(.feature(feature), before: feature.id, preferredBody: previous.bodyId)
     }
 
@@ -1569,15 +2829,18 @@ final class SceneDocument: ObservableObject {
     func changeHoleSupport() {
         guard canChangeHoleSupport, let command else { return }
         saveViewForEditing()
+        let resumePreview = resumesPreviewAfterPlacement || ((preview != nil || isPreviewing) && error == nil && inputIssue == nil)
         let parked = FaceReferenceRepair.HoleEdit(command: command, camera: camera, patternPick: holePatternPick,
                                                   automaticPreview: automaticPreview,
-                                                  resumePreview: (preview != nil || isPreviewing) && error == nil && inputIssue == nil,
+                                                  resumePreview: resumePreview,
                                                   error: error, inputIssue: inputIssue)
+        cancelHolePointPlacement()
         cancelLoad()
         self.command = nil
-        preview = nil
+        settledPreview = nil
         automaticPreview = false
         holePatternPick = nil
+        resumesPreviewAfterPlacement = false
         inputIssue = nil
         showFaceRepair(.hole(parked), before: command.id, preferredBody: command.target?.bodyId)
     }
@@ -1617,6 +2880,7 @@ final class SceneDocument: ObservableObject {
         if isWorking { cancelLoad() }
         repair.support = support
         repair.faceKey = nil
+        repair.faceDetails = nil
         faceRepair = repair
         picks = []
         error = nil
@@ -1634,18 +2898,28 @@ final class SceneDocument: ObservableObject {
         if isWorking { cancelLoad() }
         repair.faceKey = key
         repair.frame = nil
+        repair.faceDetails = nil
         faceRepair = repair
         picks = []
         error = nil
         viewportGeneration = UUID()
         guard let key = key, let original = repair.originalFrame else { return }
         run { document in
-            let frame = try await document.geometry.frame(of: key, on: body.scene.solid)
+            let plane = try await document.geometry.frame(of: key, on: body.scene.solid)
+            let frame = try original.reattached(to: plane)
+            let properties = try? await document.geometry.measure(body.scene.solid, key: key, kind: .area)
             try Task.checkCancellation()
-            document.faceRepair?.frame = try original.reattached(to: frame)
+            document.faceRepair?.frame = frame
+            document.faceRepair?.faceDetails = .init(plane: plane, properties: properties)
             document.picks = [Pick(kind: .face, version: body.version, key: key)]
             document.viewportGeneration = UUID()
         }
+    }
+
+    func lookAtReplacementFace(animated: Bool = true) {
+        guard let face = faceRepair?.faceDetails, canFitSelection else { return }
+        fitSelection()
+        orient(to: Camera.angles(facing: face.plane.normal), animated: animated)
     }
 
     func continueFaceRepair() {
@@ -1703,22 +2977,67 @@ final class SceneDocument: ObservableObject {
         inputIssue = parked.inputIssue
         picks = []
         viewportGeneration = UUID()
-        if parked.resumePreview { requestPreview(parked.command) }
+        if parked.patternPick != nil { resumesPreviewAfterPlacement = parked.resumePreview }
+        else if parked.resumePreview { requestPreview(parked.command) }
     }
 
     func editSelected() {
         guard let feature = selectedRecord, !editing else { return }
         finishMeasurement()
-        if case .blocked = part.states[feature.id],
+        let blockedInput = part.blockedInput(for: feature.id)
+        if case .sketch(let parameters) = feature.parameters, !feature.projectedEdgeInputs.isEmpty,
+           blockedInput?.fields.contains(.edges) == true, let support = feature.inputs.first {
+            run { document in
+                let evaluator = PartEvaluator(geometry: document.geometry)
+                let frame = try await evaluator.sketchSupportFrame(of: feature, in: document.part)
+                try Task.checkCancellation()
+                document.openSketchEditor(feature, parameters, frame: frame, support: support)
+                document.error = blockedInput?.message
+            }
+            return
+        }
+        if feature.isAngledSketch, part.sketches[feature.id] == nil {
+            editAngledPlane()
+            return
+        }
+        if feature.isMidplaneSketch, part.sketches[feature.id] == nil {
+            replaceSketchMidplane()
+            return
+        }
+        let repairsFace: Bool = switch feature.parameters {
+        case .bodyPattern, .bodyMirror, .bodySplit, .shell, .draft: blockedInput?.fields.contains(.support) == true
+        case .extrude(let parameters) where parameters.extent == .toFace: blockedInput?.fields.contains(.support) == true
+        default: true
+        }
+        if repairsFace, case .blocked = part.states[feature.id],
            feature.inputs.contains(where: { if case .face = $0 { true } else { false } }) {
             replaceSelectedFace()
             return
         }
         if let draft = modelDraft(for: feature) {
             command = draft
+            if let issue = blockedInput,
+               issue.fields.contains(where: { [.profile, .path, .axis, .target, .tool, .support, .faces].contains($0) }) {
+                inputIssue = issue
+            }
+            if case .bodyPattern(let parameters) = feature.parameters, draft.patternFaceFrame == nil,
+               case .face(let version, let key)? = draft.patternFace {
+                setBodyPatternFace(version, key: key, preserving: parameters.faceFrame)
+            }
+            if let neutral = draft.draftNeutral {
+                setDraftNeutral(neutral, choosing: false)
+            }
         } else if case .sketch(let parameters) = feature.parameters {
             guard let support = feature.inputs.first else { return }
-            openSketchEditor(feature, parameters, support: support)
+            if case .pathNormal(let path, let segment, let endpoint) = support {
+                guard let frame = pathPlaneFrame(path: path, segment: segment, endpoint: endpoint) else {
+                    replaceSketchPathPlane()
+                    return
+                }
+                openSketchEditor(feature, parameters, frame: frame, support: support)
+            } else {
+                openSketchEditor(feature, parameters, support: support)
+            }
         } else if case .hole(let parameters) = feature.parameters,
                   case .target(let target)? = feature.inputs.first, let support = feature.inputs.dropFirst().first {
             if case .face(let version, let key) = support, let body = part.versions[version] {
@@ -1745,14 +3064,19 @@ final class SceneDocument: ObservableObject {
             ModelCommand(id: feature.id, name: feature.name, enabled: feature.enabled, kind: kind,
                          profile: profile, target: target, amount: amount, storedAmount: value)
         }
+        let values = parameterValues
+        func ready(_ draft: ModelCommand) -> ModelCommand {
+            draft.usingParameters(values, expressions: feature.expressions)
+        }
         switch feature.parameters {
         case .extrude(let parameters):
             var draft = editor(.extrude, amount: Dimensions.format(parameters.distance, unit: unit), value: parameters.distance)
             draft.mode = parameters.mode
             draft.direction = parameters.direction
             draft.extent = parameters.extent
+            if parameters.extent == .toFace { draft.endFace = feature.inputs.last }
             draft.loadPattern(parameters.pattern, unit: unit)
-            return draft
+            return ready(draft)
         case .hole(let parameters):
             guard let target, let support = feature.inputs.dropFirst().first,
                   let layout = part.holeLayoutFrames[feature.id] else { return nil }
@@ -1761,7 +3085,7 @@ final class SceneDocument: ObservableObject {
             var draft = editor(.revolve, amount: ModelCommand.angleText(parameters.angle), value: parameters.angle)
             draft.mode = parameters.mode
             draft.axis = parameters.axisEntityId
-            return draft
+            return ready(draft)
         case .fillet(let radius), .chamfer(let radius):
             let kind: ModelCommand.Kind = if case .fillet = feature.parameters { .fillet } else { .chamfer }
             var draft = editor(kind, amount: Dimensions.format(radius, unit: unit), value: radius)
@@ -1769,30 +3093,93 @@ final class SceneDocument: ObservableObject {
                 if case .edge(let body, let key) = $0 { .init(body: body, key: key) } else { nil }
             }
             if let body = edgeTarget(for: draft) { draft.replacingEdgeIndex = draft.missingEdgeIndices(in: body).first }
-            return draft
+            return ready(draft)
         case .boolean(let operation):
             var draft = editor(.boolean)
             draft.operation = operation
             draft.tool = feature.inputs.compactMap { if case .tool(let version) = $0 { version } else { nil } }.first
-            return draft
+            return ready(draft)
         case .transform(let transform):
             var draft = editor(.transform)
             draft.storedTransform = transform
             draft.rotation = (0..<3).map { ModelCommand.angleText(transform.rotation[$0]) }
             draft.translation = (0..<3).map { Dimensions.format(transform.translation[$0], unit: unit) }
+            return ready(draft)
+        case .bodyPattern(let parameters):
+            var draft = editor(.bodyPattern)
+            draft.patternPlane = parameters.plane ?? .xy
+            draft.patternFace = feature.inputs.dropFirst().first
+            if draft.patternFace != nil {
+                draft.patternFaceFrame = part.bodyPatternFrames[feature.id]
+                draft.authoredPatternFaceFrame = parameters.faceFrame
+            }
+            draft.loadPattern(parameters.pattern, unit: unit)
+            return ready(draft)
+        case .bodyMirror, .bodySplit:
+            guard let plane = feature.inputs.dropFirst().first,
+                  let (kind, offset) = feature.parameters.solidPlaneCommand else { return nil }
+            var draft = editor(kind, amount: Dimensions.format(offset, unit: unit), value: offset)
+            draft.solidPlane = plane
+            return ready(draft)
+        case .shell(let parameters):
+            var draft = editor(.shell, amount: Dimensions.format(parameters.thickness, unit: unit), value: parameters.thickness)
+            if case .face(let version, let key)? = feature.inputs.dropFirst().first {
+                draft.shellOpening = shellOpeningKey(key, on: version) ?? key
+            }
+            return ready(draft)
+        case .draft(let parameters):
+            var draft = editor(.draft, amount: ModelCommand.angleText(parameters.angle), value: parameters.angle)
+            let mesh = draft.target.flatMap { part.versions[$0]?.scene.mesh }
+            let faces = feature.inputs.compactMap { input -> String? in
+                guard case .face(_, let key) = input else { return nil }
+                return mesh?.preferredFaceReference(key) ?? key
+            }
+            draft.draftNeutral = faces.first
+            draft.draftWalls = Array(faces.dropFirst())
+            return ready(draft)
+        case .loft:
+            var draft = editor(.loft)
+            draft.loftProfiles = feature.inputs.compactMap { if case .profile(let id) = $0 { id } else { nil } }
+                .map(Optional.some)
+            draft.loftSectionIndex = draft.loftProfiles.firstIndex { id in
+                id.flatMap { part.sketches[$0] } == nil
+            } ?? 0
             return draft
+        case .sweep(let parameters):
+            let wall = parameters.wallThickness
+            var draft = editor(.sweep, amount: Dimensions.format(wall ?? 1, unit: unit), value: wall)
+            if case .profile(let path)? = feature.inputs.dropFirst().first {
+                draft.sweep.pathSketch = path
+            }
+            draft.sweep.pathEntities = parameters.pathEntityIds
+            draft.sweep.route = parameters.pathEntityIds.count > 1 ? .connected : .single
+            draft.sweep.hollow = wall != nil
+            if profile.flatMap({ part.sketches[$0] }) != nil { draft.sweep.picking = .path }
+            return ready(draft)
         case .sketch, .importSTEP:
             return nil
         }
     }
 
     private func openSketchEditor(_ feature: Feature, _ parameters: SketchParameters,
-                                  frame: SketchFrame? = nil, support: FeatureInput) {
+                                  frame: SketchFrame? = nil, support: FeatureInput, secondSupport: FeatureInput? = nil,
+                                  planeAngle: SketchDimensionInput? = nil) {
         let solved = part.sketches[feature.id]
-        showSketch(SketchSession(id: feature.id, name: feature.name, frame: frame ?? solved?.frame ?? parameters.frame,
-                                 support: support, draft: solved?.solution.sketch ?? parameters.draft,
+        let formulas = Dictionary(uniqueKeysWithValues: feature.expressions.compactMap { binding in
+            if case .sketchDimension(let field) = binding.field { return (field, binding.formula) }
+            return nil
+        })
+        let offset = SketchDimensionInput(value: parameters.planeOffset,
+                                         formula: feature.expressions.first { $0.field == .planeOffset }?.formula)
+        let other = secondSupport ?? ((feature.isMidplaneSketch || feature.isAngledSketch) ? feature.inputs[1] : nil)
+        let angle = planeAngle ?? parameters.planeAngle.map { value in
+            SketchDimensionInput(value: value, formula: feature.expressions.first { $0.field == .planeAngle }?.formula)
+        }
+        showSketch(SketchSession(id: feature.id, name: feature.name, frame: frame ?? solved?.supportFrame ?? parameters.frame,
+                                 support: support, secondSupport: other, projectedEdges: feature.projectedEdgeInputs,
+                                 draft: solved?.solution.sketch ?? parameters.draft,
                                  status: solved?.solution.status, degreesOfFreedom: solved?.solution.degreesOfFreedom,
-                                 enabled: feature.enabled))
+                                 enabled: feature.enabled, dimensionFormulas: formulas, planeOffset: offset, planeAngle: angle))
     }
 
     private func openHoleEditor(_ feature: Feature, _ parameters: HoleParameters, frame: SketchFrame? = nil,
@@ -1806,7 +3193,7 @@ final class SceneDocument: ObservableObject {
                                   target: target, amount: "")
         editor.hole = HoleCommandDraft(parameters, frame: frame, layoutFrame: layoutFrame, support: support, unit: unit)
         editor.loadPattern(parameters.pattern, unit: unit)
-        return editor
+        return editor.usingParameters(parameterValues, expressions: feature.expressions)
     }
 
     func changeCommand(livePreview: Bool = false, _ change: (inout ModelCommand) -> Void) {
@@ -1816,31 +3203,248 @@ final class SceneDocument: ObservableObject {
         if let index = value.replacingEdgeIndex, !value.edgeSlots.indices.contains(index) { value.replacingEdgeIndex = nil }
         guard value != previous else { return }
         cancelHolePointPlacement()
+        if previous.target != value.target || previous.edgeSlots != value.edgeSlots { clearEdgeInspection() }
+        previewMatchesInputs = false
         command = value
         if let bodyPickRole, !value.accepts(bodyPickRole) { self.bodyPickRole = nil }
-        if let pick = holePatternPick, !pick.isAvailable(in: value) { holePatternPick = nil }
+        let changedCenterPlane = isPickingPatternCenter
+            && (previous.profile != value.profile || previous.bodyPatternFrame != value.bodyPatternFrame || !canPickPatternCenter)
+        let changedFaceTarget = (isPickingModelPlaneFace || isPickingDraftWalls)
+            && (value.kind == .shell || value.kind == .draft) && previous.target != value.target
+        let endedFacePlacement = isPickingModelPlaneFace && !value.picksModelFace
+        let unavailableHolePick = holePatternPick.map { !$0.isAvailable(in: value) } ?? false
+        if changedCenterPlane || changedFaceTarget || endedFacePlacement || unavailableHolePick, stopModelPlacement() {
+            automaticPreview = true
+        }
         if preview == nil && (!profileIssues.isEmpty || previous.needsTarget != value.needsTarget ||
                              previous.target != value.target || previous.tool != value.tool ||
-                             previous.edgeSlots != value.edgeSlots || previous.profile != value.profile || previous.axis != value.axis) {
+                             previous.edgeSlots != value.edgeSlots || previous.profile != value.profile || previous.axis != value.axis
+                             || previous.modelFaceSupport != value.modelFaceSupport
+                             || previous.draftWalls != value.draftWalls
+                             || previous.loftProfiles != value.loftProfiles || previous.sweep != value.sweep) {
             viewportGeneration = UUID()
         }
         error = nil
         inputIssue = nil
         profileIssues = []
-        if livePreview { automaticPreview = true }
-        if automaticPreview { requestPreview(value, delay: livePreview ? .zero : .milliseconds(100)) }
+        if !hasActiveModelPlacement, bodyPickRole == nil {
+            if livePreview { automaticPreview = true }
+            if automaticPreview {
+                requestPreview(value, delay: livePreview ? .zero : .milliseconds(100), liveUpdate: livePreview)
+            }
+        }
     }
 
     func setCommandProfile(_ profile: CADID?) {
-        guard let command, command.kind.usesProfile, command.profile != profile else { return }
+        guard let command, command.kind.usesProfile else { return }
+        if command.kind == .loft {
+            setLoftProfile(profile, at: command.loftSectionIndex)
+            return
+        }
+        if command.kind == .sweep {
+            setSweepSection(profile)
+            return
+        }
+        guard command.profile != profile else { return }
         changeCommand { value in
             value.profile = profile
             if value.kind == .revolve { value.axis = axes(in: profile).first?.id }
         }
     }
 
+    func setLoftProfile(_ profile: CADID?, at index: Int) {
+        guard let command, command.kind == .loft, command.loftProfiles.indices.contains(index),
+              profile.map({ loftProfileAvailable($0, at: index, in: command) }) ?? true else { return }
+        changeCommand {
+            $0.loftProfiles[index] = profile
+            $0.loftSectionIndex = index
+        }
+    }
+
+    func loftProfileAvailable(_ id: CADID, at index: Int, in command: ModelCommand) -> Bool {
+        part.sketches[id] != nil &&
+        part.package.manifest.features.prefix { $0.id != command.id }.contains { $0.id == id } &&
+        !command.loftProfiles.enumerated().contains { $0.offset != index && $0.element == id }
+    }
+
+    func focusLoftSection(_ index: Int) {
+        guard let command, command.kind == .loft, command.loftProfiles.indices.contains(index),
+              !isWorking, confirmation == nil else { return }
+        self.command?.loftSectionIndex = index
+        viewportGeneration = UUID()
+    }
+
+    func addLoftSection() {
+        guard let command, command.kind == .loft, command.loftProfiles.count < Feature.loftSectionCount.upperBound else { return }
+        changeCommand {
+            let index = $0.loftProfiles.count - 1
+            $0.loftProfiles.insert(nil, at: index)
+            $0.loftSectionIndex = index
+        }
+    }
+
+    func removeLoftSection(_ index: Int) {
+        guard let command, command.kind == .loft, command.loftProfiles.count > Feature.loftSectionCount.lowerBound,
+              command.loftProfiles.indices.contains(index) else { return }
+        changeCommand {
+            $0.loftProfiles.remove(at: index)
+            $0.loftSectionIndex = min(index, $0.loftProfiles.count - 1)
+        }
+    }
+
+    func moveLoftSection(_ index: Int, by step: Int) {
+        let destination = index + step
+        guard let command, command.kind == .loft, command.loftProfiles.indices.contains(index),
+              command.loftProfiles.indices.contains(destination) else { return }
+        changeCommand {
+            $0.loftProfiles.swapAt(index, destination)
+            $0.loftSectionIndex = destination
+        }
+    }
+
+    func loftPlanePositions(in command: ModelCommand) -> [Double?] {
+        let frames = command.loftProfiles.map { id in id.flatMap { part.sketches[$0]?.frame } }
+        guard let first = frames.first ?? nil else { return frames.map { _ in nil } }
+        return frames.map { frame in
+            guard let frame, simd_length(simd_cross(first.normal, frame.normal)) <= 1e-9 else { return nil }
+            return simd_dot(frame.origin - first.origin, first.normal)
+        }
+    }
+
+    private var loftOrderByPlane: [Int]? {
+        guard let command, command.kind == .loft, command.loftProfiles.count > 2 else { return nil }
+        let positions = loftPlanePositions(in: command).compactMap { $0 }
+        guard positions.count == command.loftProfiles.count, let first = positions.first, let last = positions.last else { return nil }
+        let order = positions.indices.sorted { first < last ? positions[$0] < positions[$1] : positions[$0] > positions[$1] }
+        guard order != Array(positions.indices),
+              zip(order, order.dropFirst()).allSatisfy({ abs(positions[$0] - positions[$1]) >= 0.001 }) else { return nil }
+        return order
+    }
+
+    var canOrderLoftSectionsByPlane: Bool {
+        (!isWorking || isPreviewing) && confirmation == nil && loftOrderByPlane != nil
+    }
+
+    func orderLoftSectionsByPlane() {
+        guard let order = loftOrderByPlane else { return }
+        changeCommand { draft in
+            draft.loftProfiles = order.map { draft.loftProfiles[$0] }
+            draft.loftSectionIndex = order.firstIndex(of: draft.loftSectionIndex) ?? 0
+        }
+    }
+
+    func sweepPathSegments(in sketch: CADID?) -> [SketchEntity] {
+        guard let sketch, let evaluated = part.sketches[sketch] else { return [] }
+        return evaluated.solution.sketch.entities.filter(SweepParameters.isPathSegment)
+    }
+
+    func sweepSketchAvailable(_ id: CADID, as role: SweepCommandDraft.Picking, in command: ModelCommand) -> Bool {
+        guard part.package.manifest.features.prefix(while: { $0.id != command.id }).contains(where: { $0.id == id }) else {
+            return false
+        }
+        switch role {
+        case .section: return id != command.sweep.pathSketch && sweepSectionCenter(for: id) != nil
+        case .path: return id != command.profile && !sweepPathSegments(in: id).isEmpty
+        }
+    }
+
+    func focusSweepReference(_ picking: SweepCommandDraft.Picking) {
+        guard command?.kind == .sweep, !isWorking, confirmation == nil else { return }
+        command?.sweep.picking = picking
+        viewportGeneration = UUID()
+    }
+
+    func setSweepSection(_ id: CADID?) {
+        guard let command, command.kind == .sweep, command.profile != id,
+              id.map({ sweepSketchAvailable($0, as: .section, in: command) }) ?? true else { return }
+        changeCommand { draft in
+            draft.profile = id
+            draft.sweep.picking = .section
+            if draft.sweep.pathEntities.isEmpty || draft.sweep.route == .connected {
+                updateSweepRoute(&draft, startingAt: draft.sweep.pathEntities.first ?? suggestedSweepStart(for: draft))
+            }
+        }
+    }
+
+    func setSweepPath(_ id: CADID?, startingAt first: CADID? = nil) {
+        guard let command, command.kind == .sweep,
+              id.map({ sweepSketchAvailable($0, as: .path, in: command) }) ?? true,
+              first.map({ segment in sweepPathSegments(in: id).contains { $0.id == segment } }) ?? true else { return }
+        changeCommand { draft in
+            guard draft.sweep.pathSketch != id || first != nil else { return }
+            draft.sweep.pathSketch = id
+            draft.sweep.picking = .path
+            updateSweepRoute(&draft, startingAt: first ?? suggestedSweepStart(for: draft))
+        }
+    }
+
+    func setSweepStart(_ first: CADID?) {
+        guard let command, command.kind == .sweep,
+              first.map({ id in sweepPathSegments(in: command.sweep.pathSketch).contains { $0.id == id } }) ?? true else {
+            return
+        }
+        changeCommand { draft in
+            draft.sweep.picking = .path
+            updateSweepRoute(&draft, startingAt: first)
+        }
+    }
+
+    func setSweepRoute(_ route: SweepCommandDraft.Route) {
+        guard command?.kind == .sweep, route != command?.sweep.route else { return }
+        changeCommand { draft in
+            draft.sweep.route = route
+            updateSweepRoute(&draft, startingAt: draft.sweep.pathEntities.first)
+        }
+    }
+
+    private func sweepSectionCenter(for id: CADID?) -> SIMD3<Double>? {
+        guard let id, let section = part.sketches[id] else { return nil }
+        let curves = section.solution.sketch.entities.filter { !$0.construction }
+        guard curves.count == 1, case .circle(let center, _) = curves[0].curve else { return nil }
+        return section.frame.world(center)
+    }
+
+    private func sweepCenterInPath(for command: ModelCommand) -> Point2? {
+        guard let center = sweepSectionCenter(for: command.profile), let path = command.sweep.pathSketch,
+              let frame = part.sketches[path]?.frame else { return nil }
+        let offset = center - frame.origin
+        return Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
+    }
+
+    private func suggestedSweepStart(for command: ModelCommand) -> CADID? {
+        let segments = sweepPathSegments(in: command.sweep.pathSketch)
+        if segments.count == 1 { return segments.first?.id }
+        guard let center = sweepCenterInPath(for: command) else { return nil }
+        let starts = segments.filter { entity in
+            [entity.curve.point(.start), entity.curve.point(.end)].contains { point in
+                point.map { simd_distance($0, center) <= SketchSolver.linearTolerance } ?? false
+            }
+        }
+        return starts.count == 1 ? starts.first?.id : nil
+    }
+
+    private func updateSweepRoute(_ command: inout ModelCommand, startingAt first: CADID?) {
+        command.sweep.routeIssue = nil
+        command.sweep.pathEntities = first.map { [$0] } ?? []
+        guard command.sweep.route == .connected, let first, let center = sweepCenterInPath(for: command),
+              let id = command.sweep.pathSketch, let path = part.sketches[id] else { return }
+        do {
+            command.sweep.pathEntities = try SweepParameters.connectedPath(in: path.solution.sketch, startingAt: first, near: center)
+        } catch {
+            command.sweep.routeIssue = ModelInputError(error.localizedDescription, fields: .path)
+        }
+    }
+
+    func setSweepExtent(_ extent: ExtrudeParameters.Extent) {
+        guard let command, command.acceptsSweepExtent, extent != command.sweepExtent else { return }
+        changeCommand { draft in
+            draft.extent = extent
+            if extent == .toFace, draft.direction == .symmetric { draft.direction = .normal }
+        }
+    }
+
     func previewCommand() {
-        guard let command, !isWorking, !isPlacingHolePoint, confirmation == nil else { return }
+        guard let command, canPreviewCommand else { return }
         automaticPreview = true
         requestPreview(command)
     }
@@ -1848,29 +3452,336 @@ final class SceneDocument: ObservableObject {
     func toggleHolePatternPick(_ pick: HolePatternPick) {
         guard let command, pick.isAvailable(in: command),
               confirmation == nil, !isWorking || isPreviewing else { return }
-        cancelHolePointPlacement()
         if holePatternPick == pick {
-            holePatternPick = nil
             inputIssue = nil
-            error = nil
+            if stopModelPlacement() { previewCommand() }
         } else {
+            let resumePreview = resumesPreviewAfterPlacement || preview != nil || isPreviewing
             showCommandInputs()
             holePatternPick = pick
+            resumesPreviewAfterPlacement = resumePreview
         }
+    }
+
+    private enum PatternCenterPlane {
+        case datum(DatumPlane)
+        case sketch(EvaluatedSketch)
+        case face(SketchFrame)
+
+        var frame: SketchFrame {
+            switch self {
+            case .datum(let plane): SketchFrame(plane)
+            case .sketch(let sketch): sketch.frame
+            case .face(let frame): frame
+            }
+        }
+
+        var coordinateSpace: SketchCoordinateSpace {
+            switch self {
+            case .datum: .datum
+            case .sketch(let sketch): sketch.solution.sketch.coordinateSpace
+            case .face: .planarFace
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .datum(let plane): "\(plane.rawValue) datum"
+            case .sketch: "sketch plane"
+            case .face: "pattern plane"
+            }
+        }
+    }
+
+    private var patternCenterPlane: PatternCenterPlane? {
+        guard let command, command.patternKind == .circular, confirmation == nil,
+              !isWorking || isPreviewing else { return nil }
+        if command.kind == .bodyPattern {
+            return command.patternFace != nil ? command.patternFaceFrame.map(PatternCenterPlane.face) : .datum(command.patternPlane)
+        }
+        guard command.isExtrudedCut, let profile = command.profile, let sketch = part.sketches[profile] else { return nil }
+        return .sketch(sketch)
+    }
+
+    var canPickPatternCenter: Bool { patternCenterPlane != nil }
+
+    var patternCenterPickPrompt: String? {
+        guard isPickingPatternCenter, let plane = patternCenterPlane else { return nil }
+        return "Click the \(plane.label) to place the center."
+    }
+
+    func togglePatternCenterPicking() {
+        if isPickingPatternCenter {
+            if stopModelPlacement() { previewCommand() }
+        } else if canPickPatternCenter {
+            let resumePreview = preview != nil || isPreviewing
+            showCommandInputs()
+            bodyPickRole = nil
+            isPickingPatternCenter = true
+            resumesPreviewAfterPlacement = resumePreview
+        }
+    }
+
+    var canPickModelPlaneFace: Bool {
+        guard let command, command.picksModelFace, confirmation == nil, !fileFinalizing,
+              !isWorking || isPreviewing else { return false }
+        if command.kind == .shell { return canShell(command.target) }
+        if command.kind == .draft { return command.target != nil }
+        if command.kind == .bodyPattern { return !midplaneBodies(before: command.id).isEmpty }
+        if command.isToFace { return !sweepEndFaceBodies(for: command).isEmpty }
+        return true
+    }
+
+    var canPickSweepEndFaceInViewport: Bool {
+        guard let command, command.isToFace, canPickModelPlaneFace else { return false }
+        let visible = Set(part.package.manifest.bodies.filter(\.visible).map(\.id))
+        return sweepEndFaceBodies(for: command).contains { visible.contains($0.id) }
+    }
+
+    func toggleModelPlaneFacePicking() {
+        if isPickingModelPlaneFace {
+            if command?.kind == .draft, isWorking, !isPreviewing { cancelLoad(keepingPreview: true) }
+            if stopModelPlacement() { previewCommand() }
+        } else if canPickModelPlaneFace, command?.isToFace != true || canPickSweepEndFaceInViewport {
+            let resumePreview = preview != nil || isPreviewing
+            showCommandInputs()
+            bodyPickRole = nil
+            isPickingModelPlaneFace = true
+            resumesPreviewAfterPlacement = resumePreview
+        }
+    }
+
+    func setModelPlaneDatum(_ plane: DatumPlane) {
+        guard let command, command.kind.usesSolidPlane || command.kind == .bodyPattern,
+              !isWorking || isPreviewing, confirmation == nil else { return }
+        let resumePreview = stopModelPlacement()
+        changeCommand {
+            if command.kind == .bodyPattern {
+                $0.patternPlane = plane
+                $0.patternFace = nil
+                $0.patternFaceFrame = nil
+                $0.authoredPatternFaceFrame = nil
+            } else {
+                $0.solidPlane = .datum(plane)
+            }
+        }
+        if resumePreview { previewCommand() }
+    }
+
+    @discardableResult
+    func setBodyPatternFace(_ version: BodyVersion, key: String, preserving frame: SketchFrame? = nil) -> Task<Void, Never>? {
+        guard let command, command.kind == .bodyPattern, canPickModelPlaneFace,
+              let body = part.bodies(before: command.id).first(where: { $0.version == version }),
+              let key = modelPlaneFaceKey(key, on: body) else { return nil }
+        if !isPickingModelPlaneFace { toggleModelPlaneFacePicking() }
+        guard isPickingModelPlaneFace else { return nil }
+        let support = FeatureInput.face(version, key)
+        let previous = frame ?? (command.patternFace == support ? command.authoredPatternFaceFrame : nil)
+        var resolved: SketchFrame?
+        let lookup = run { document in
+            let placement = try await document.geometry.patternFaceFrame(of: key, on: body.scene.solid, preserving: previous)
+            try Task.checkCancellation()
+            resolved = placement
+        }
+        let request = revision
+        return Task { [weak self] in
+            await lookup.value
+            guard let self, self.revision == request, self.command?.id == command.id,
+                  self.isPickingModelPlaneFace, let resolved else { return }
+            let resumePreview = self.stopModelPlacement()
+            self.changeCommand {
+                $0.patternFace = support
+                $0.patternFaceFrame = resolved
+                $0.authoredPatternFaceFrame = previous ?? resolved
+            }
+            if resumePreview { self.previewCommand() }
+        }
+    }
+
+    func setDraftNeutral(_ reference: String, choosing: Bool = true) {
+        guard let command, command.kind == .draft, canPickModelPlaneFace, let target = command.target,
+              let body = part.bodies(before: command.id).first(where: { $0.version == target }),
+              let key = modelPlaneFaceKey(reference, on: body) else { return }
+        if choosing && !isPickingModelPlaneFace { toggleModelPlaneFacePicking() }
+        guard !choosing || isPickingModelPlaneFace else { return }
+        var choices: [String]?
+        let lookup = run { document in
+            let ordinals = try await document.geometry.draftWallOrdinals(of: body.scene.solid, neutral: key)
+            try Task.checkCancellation()
+            choices = ordinals.sorted().compactMap { body.scene.mesh.faceReferences[$0] }
+        }
+        let request = revision
+        Task { [weak self] in
+            await lookup.value
+            guard let self, self.revision == request, self.command?.id == command.id,
+                  self.command?.target == target, !choosing || self.isPickingModelPlaneFace, let choices else { return }
+            if choosing {
+                let resumePreview = self.stopModelPlacement()
+                self.changeCommand {
+                    $0.draftNeutral = key
+                    $0.draftWallChoices = choices
+                    $0.draftWalls.removeAll { $0 == key }
+                }
+                if resumePreview { self.previewCommand() }
+            } else {
+                self.command?.draftWallChoices = choices
+            }
+        }
+    }
+
+    func toggleDraftWallPicking() {
+        if isPickingDraftWalls {
+            if stopModelPlacement() { previewCommand() }
+        } else if let command, command.kind == .draft, !command.draftWallChoices.isEmpty,
+                  confirmation == nil, !fileFinalizing, !isWorking || isPreviewing {
+            let resumePreview = resumesPreviewAfterPlacement || preview != nil || isPreviewing
+            showCommandInputs()
+            bodyPickRole = nil
+            draftWallPickSnapshot = command.draftWalls
+            resumesPreviewAfterPlacement = resumePreview
+        }
+    }
+
+    func toggleDraftWall(_ key: String) {
+        guard let command, command.kind == .draft,
+              command.draftWalls.contains(key) || command.draftWallChoices.contains(key) else { return }
+        changeCommand {
+            if let index = $0.draftWalls.firstIndex(of: key) { $0.draftWalls.remove(at: index) }
+            else { $0.draftWalls.append(key) }
+        }
+    }
+
+    func setShellOpening(_ reference: String?) {
+        guard let command, command.kind == .shell, let target = command.target,
+              let reference, let key = shellOpeningKey(reference, on: target), canPickModelPlaneFace else { return }
+        let resumePreview = stopModelPlacement()
+        changeCommand { $0.shellOpening = key }
+        if resumePreview { previewCommand() }
+    }
+
+    func setSweepEndFace(_ version: BodyVersion, key: String) {
+        guard let command, command.isToFace, canPickModelPlaneFace,
+              let body = part.bodies(before: command.id).first(where: { $0.version == version }),
+              let reference = modelPlaneFaceKey(key, on: body) else { return }
+        let resumePreview = stopModelPlacement()
+        changeCommand { $0.endFace = .face(version, reference) }
+        if resumePreview { previewCommand() }
+    }
+
+    private func centeredSplitOffset(_ target: BodyVersion?, on plane: DatumPlane) -> Double? {
+        guard let target, let bounds = part.versions[target]?.scene.properties else { return nil }
+        let center = (bounds.minimum + bounds.maximum) * 0.5
+        let offset = simd_dot(center, SketchFrame(plane).normal)
+        return BodySplitParameters.offsetRange.contains(offset) ? offset : nil
+    }
+
+    private var splitPlaneCenterOffset: Double? {
+        guard canPickModelPlaneFace, let command, command.kind == .bodySplit,
+              let datum = command.solidPlaneDatum else { return nil }
+        return centeredSplitOffset(command.target, on: datum)
+    }
+
+    var canCenterSplitPlane: Bool { splitPlaneCenterOffset != nil }
+
+    func centerSplitPlane() {
+        guard let offset = splitPlaneCenterOffset, let command,
+              let input = ModelNumericInput(.amount, for: command, sketchSpace: .datum) else { return }
+        let resumePreview = stopModelPlacement()
+        changeCommand { input.setExact(offset, unit: unit, in: &$0) }
+        if resumePreview { previewCommand() }
+    }
+
+    private func stopModelPlacement() -> Bool {
+        guard hasActiveModelPlacement else { return false }
+        let resumePreview = resumesPreviewAfterPlacement
+        cancelHolePointPlacement()
+        isPickingPatternCenter = false
+        isPickingModelPlaneFace = false
+        draftWallPickSnapshot = nil
+        holePatternPick = nil
+        resumesPreviewAfterPlacement = false
+        if inputIssue == nil { error = nil }
+        viewportGeneration = UUID()
+        return resumePreview
+    }
+
+    private func cutPatternSnapPoints(in draft: SketchDraft) -> [Point2] {
+        [.zero] + draft.entities.flatMap {
+            $0.pointHandles.filter { $0.reference.role != .control1 && $0.reference.role != .control2 }.map(\.position)
+        }
+    }
+
+    func pickPatternCenter(at cursor: CGPoint, size: CGSize, matrix: simd_float4x4, pane: CGRect,
+                           section: ViewportSection?, generation: UUID) {
+        guard generation == viewportGeneration, isPickingPatternCenter, pane.contains(cursor),
+              let plane = patternCenterPlane else { return }
+        let frame = plane.frame
+        let projected = camera.point(onPlaneAt: frame.origin, normal: frame.normal, under: cursor, size: size, matrix: matrix)
+        let projectionError = "Rotate the view to face the \(plane.label), then pick the center."
+        let snapPoints: [Point2]
+        switch plane {
+        case .datum, .face:
+            guard projected != nil else { error = projectionError; return }
+            snapPoints = [.zero]
+        case .sketch(let sketch):
+            snapPoints = cutPatternSnapPoints(in: sketch.solution.sketch)
+        }
+        let snap = snapPoints.compactMap { local -> (Point2, CGFloat)? in
+            let world = frame.world(local)
+            if let section, !section.retains(world, relativeTo: .zero) { return nil }
+            guard let point = camera.screenPoint(world, matrix: matrix, size: size), pane.contains(point) else { return nil }
+            let distance = hypot(point.x - cursor.x, point.y - cursor.y)
+            return distance <= 8 ? (local, distance) : nil
+        }.min { $0.1 < $1.1 }
+        let center: Point2
+        if let snap {
+            center = snap.0
+        } else {
+            guard let world = projected else {
+                error = projectionError
+                return
+            }
+            if let section, !section.retains(world, relativeTo: .zero) {
+                error = "Pick a center on the visible side of the section."
+                return
+            }
+            let offset = world - frame.origin
+            center = Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
+        }
+        let limit = plane.coordinateSpace.coordinateLimit
+        guard abs(center.x) <= limit, abs(center.y) <= limit else {
+            error = "The center is outside the \(plane.label) coordinate range."
+            return
+        }
+        let resumePreview = stopModelPlacement()
+        error = nil
+        changeCommand {
+            $0.circularCenterX = $0.exactDimensionText(center.x, for: .patternCenterX, unit: unit)
+            $0.circularCenterY = $0.exactDimensionText(center.y, for: .patternCenterY, unit: unit)
+        }
+        if resumePreview { previewCommand() }
     }
 
     func showCommandInputs() {
         guard command != nil, confirmation == nil, !isWorking || isPreviewing else { return }
         cancelHolePointPlacement()
+        clearEdgeInspection()
         automaticPreview = false
         if isPreviewing { cancelLoad() }
-        preview = nil
+        settledPreview = nil
+        isPickingPatternCenter = false
+        isPickingModelPlaneFace = false
+        draftWallPickSnapshot = nil
+        holePatternPick = nil
+        resumesPreviewAfterPlacement = false
         if inputIssue == nil { error = nil }
         profileIssues = []
         viewportGeneration = UUID()
     }
 
-    private func requestPreview(_ command: ModelCommand, delay: Duration = .zero) {
+    private func requestPreview(_ command: ModelCommand, delay: Duration = .zero, liveUpdate: Bool = false) {
+        guard !hasActiveModelPlacement, !isPlacingHolePoint else { return }
+        previewMatchesInputs = false
         let feature: Feature
         do {
             feature = try command.feature(unit: unit)
@@ -1882,15 +3793,18 @@ final class SceneDocument: ObservableObject {
             return
         }
         inputIssue = nil
-        holePatternPick = nil
+        clearEdgeInspection()
         if bodyPickRole != nil {
             bodyPickRole = nil
             viewportGeneration = UUID()
         }
-        if !isPreviewing {
-            run(previewing: true) { try await $0.evaluatePendingPreviews() }
-        }
-        pendingPreview = PreviewRequest(feature: feature, earliest: .now.advanced(by: delay))
+        queuePreview(.feature(feature), delay: delay, allowsTransientResult: liveUpdate)
+    }
+
+    private func queuePreview(_ input: PreviewInput, delay: Duration, allowsTransientResult: Bool = false) {
+        if !isPreviewing { run(previewing: true) { try await $0.evaluatePendingPreviews() } }
+        pendingPreview = PreviewRequest(input: input, earliest: .now.advanced(by: delay),
+                                        allowsTransientResult: allowsTransientResult)
     }
 
     private func validateSelection(for command: ModelCommand, feature: Feature) throws {
@@ -1898,10 +3812,13 @@ final class SceneDocument: ObservableObject {
            let profile = command.profile, let sketch = part.sketches[profile] {
             try pattern.validateCenter(in: sketch.solution.sketch.coordinateSpace)
         }
-        let available = command.needsTarget ? part.bodies(before: command.id) : []
-        for input in feature.inputs {
+        let available = command.needsTarget || command.isToFace ? part.bodies(before: command.id) : []
+        for (index, input) in feature.inputs.enumerated() {
             switch input {
             case .profile(let profile) where part.sketches[profile] == nil:
+                if command.kind == .sweep && index == 1 {
+                    throw ModelInputError("Choose an available sweep path sketch.", fields: .path)
+                }
                 throw ModelInputError("Select an available sketch profile.", fields: .profile)
             case .target(let target) where !available.contains(where: { $0.version == target }):
                 throw ModelInputError("Select an available target body.", fields: .target)
@@ -1911,6 +3828,29 @@ final class SceneDocument: ObservableObject {
                 guard let mesh = part.versions[target]?.scene.mesh,
                       mesh.edgeReferences.values.contains(mesh.preferredEdgeReference(edge)) else {
                     throw ModelInputError("Replace the missing edge in the selection.", fields: .edges)
+                }
+            case .face(let version, let key) where command.kind.usesSolidPlane || command.kind == .bodyPattern:
+                guard let body = available.first(where: { $0.version == version }),
+                      modelPlaneFaceKey(key, on: body) != nil else {
+                    throw ModelInputError("Choose a datum or replace the unavailable planar face.", fields: .support)
+                }
+            case .face(let version, let key) where command.isToFace:
+                guard let body = available.first(where: { $0.version == version }),
+                      modelPlaneFaceKey(key, on: body) != nil else {
+                    throw ModelInputError("Replace the unavailable end face.", fields: .support)
+                }
+            case .face(let version, let key) where command.kind == .shell:
+                guard version == command.target, shellOpeningKey(key, on: version) != nil else {
+                    throw ModelInputError("Choose the start or end cap of the target extrusion.", fields: .support)
+                }
+            case .face(let version, let key) where command.kind == .draft:
+                if key == command.draftNeutral {
+                    guard let body = available.first(where: { $0.version == version }),
+                          version == command.target, modelPlaneFaceKey(key, on: body) != nil else {
+                        throw ModelInputError("Replace the unavailable neutral face.", fields: .support)
+                    }
+                } else if version != command.target || !command.draftWallChoices.contains(key) {
+                    throw ModelInputError("Remove unavailable walls and select walls that meet the neutral face.", fields: .faces)
                 }
             default:
                 break
@@ -1931,10 +3871,23 @@ final class SceneDocument: ObservableObject {
             }
             pendingPreview = nil
             do {
-                let candidate = try await prepareCandidate(for: request.feature)
-                // Intermediate samples may be displayed during a drag. Only the
-                // settled preview of the most recent input can enable Apply.
-                preview = candidate
+                let candidate: PartHistory.Candidate
+                switch request.input {
+                case .feature(let feature):
+                    candidate = try await prepareCandidate(for: feature)
+                case .parameters(let manifest):
+                    candidate = try await prepareParameterCandidate(manifest)
+                }
+                if let newer = pendingPreview {
+                    // Keep scrubbing responsive without replacing the fallback preview.
+                    guard request.allowsTransientResult, newer.allowsTransientResult else { continue }
+                    transientPreview = candidate
+                } else {
+                    if case .parameters(let manifest) = request.input { parameterPreviewManifest = manifest }
+                    previewMatchesInputs = true
+                    settledPreview = candidate
+                    transientPreview = nil
+                }
                 profileIssues = []
                 viewportGeneration = UUID()
             } catch is CancellationError {
@@ -1942,40 +3895,44 @@ final class SceneDocument: ObservableObject {
             } catch {
                 try Task.checkCancellation()
                 if pendingPreview != nil { continue }
-                preview = nil
+                transientPreview = nil
                 viewportGeneration = UUID()
-                if let failure = error as? GeometryFailure, !failure.fields.isEmpty {
+                if case .feature(let feature) = request.input, let failure = error as? GeometryFailure {
                     var key: String?
                     if failure.fields.contains(.edges), let index = failure.inputIndex {
-                        let selectedEdges = request.feature.inputs.compactMap { input -> String? in
+                        let selectedEdges = feature.inputs.compactMap { input -> String? in
                             if case .edge(_, let key) = input { return key }
                             return nil
                         }
                         if selectedEdges.indices.contains(index) { key = selectedEdges[index] }
+                    } else if failure.fields.contains(.path), let index = failure.inputIndex,
+                              case .sweep(let parameters) = feature.parameters, parameters.pathEntityIds.indices.contains(index) {
+                        key = parameters.pathEntityIds[index].description
                     }
-                    inputIssue = ModelInputError(failure.message, fields: failure.fields, subshapeKey: key)
+                    inputIssue = ModelInputError(failure.message, fields: failure.fields, subshapeKey: key,
+                                                 missingTangentEdges: failure.missingTangentEdges)
+                } else if case .feature = request.input, preview != nil {
+                    inputIssue = ModelInputError(error.localizedDescription)
                 }
                 throw error
             }
         }
     }
 
-    var canEditProblemProfile: Bool { problemProfile != nil }
+    var canEditCommandProfile: Bool { commandProfile != nil }
 
-    private var problemProfile: Feature? {
-        guard let command, let profile = command.profile, part.sketches[profile] != nil else { return nil }
-        let axisNeedsRepair = command.kind == .revolve &&
-            (inputIssue?.fields.contains(.axis) == true || !axes(in: profile).contains { $0.id == command.axis })
-        guard !profileIssues.isEmpty || axisNeedsRepair else { return nil }
-        return part.package.manifest.features.first { $0.id == profile }
+    private var commandProfile: Feature? {
+        guard let command, command.kind.usesProfile,
+              let profile = command.editingProfile, part.sketches[profile] != nil else { return nil }
+        return part.package.manifest.features.prefix { $0.id != command.id }.first { $0.id == profile }
     }
 
-    func editProblemProfile() {
-        guard !isWorking, confirmation == nil, let command, let feature = problemProfile,
+    func editCommandProfile() {
+        guard !isWorking, !fileFinalizing, confirmation == nil, let command, let feature = commandProfile,
               case .sketch(let parameters) = feature.parameters, let support = feature.inputs.first else { return }
         let repair = ProfileRepair(command: command, selectedFeature: selectedFeature, selectedBody: selectedBody,
                                    picks: picks, error: error, inputIssue: inputIssue, entities: profileIssues,
-                                   automaticPreview: automaticPreview)
+                                   automaticPreview: automaticPreview, resumesPreview: canApplyPreview)
         closeEditor()
         selectFeature(feature.id)
         openSketchEditor(feature, parameters, support: support)
@@ -1988,6 +3945,10 @@ final class SceneDocument: ObservableObject {
         selectedFeature = repair.selectedFeature
         selectedBody = repair.selectedBody
         command = repair.command
+        if repaired, var draft = command, draft.kind == .sweep, draft.sweep.routeIssue != nil {
+            updateSweepRoute(&draft, startingAt: draft.sweep.pathEntities.first)
+            command = draft
+        }
         if !repaired {
             picks = repair.picks
             error = repair.error
@@ -1996,6 +3957,7 @@ final class SceneDocument: ObservableObject {
             automaticPreview = repair.automaticPreview
         }
         viewportGeneration = UUID()
+        if !repaired && repair.resumesPreview { requestPreview(repair.command) }
     }
 
     func applyPreview() {
@@ -2005,13 +3967,42 @@ final class SceneDocument: ObservableObject {
     }
 
     private func review(_ candidate: PartHistory.Candidate) {
+        var saved = camera
+        saved.projection = camera.projection
+        reviewCamera = saved
         reviewView = .proposed
         confirmation = candidate
         viewportGeneration = UUID()
     }
 
+    var canReturnToEditorFromReview: Bool {
+        confirmation != nil && (sketch != nil || command != nil || isEditingParameters) && !fileFinalizing
+    }
+
+    func returnToEditorFromReview() {
+        guard canReturnToEditorFromReview, let candidate = confirmation else { return }
+        restoreReviewCamera()
+        if sketch != nil {
+            inspectingSolidDuringSketch = false
+        } else {
+            // Save a Copy can rebind the review and clear the older preview.
+            previewMatchesInputs = true
+            settledPreview = candidate
+        }
+        confirmation = nil
+        viewportGeneration = UUID()
+    }
+
+    private func restoreReviewCamera() {
+        guard let reviewCamera else { return }
+        stopCameraTurn()
+        cancelProjectionTransition()
+        camera = reviewCamera
+        self.reviewCamera = nil
+    }
+
     func setReviewView(_ view: ReviewView) {
-        guard confirmation != nil, reviewView != view else { return }
+        guard confirmation != nil || (isEditingParameters && preview != nil), reviewView != view else { return }
         reviewView = view
         viewportGeneration = UUID()
     }
@@ -2037,11 +4028,6 @@ final class SceneDocument: ObservableObject {
             bounds.include(body, in: section, caps: caps[body.version] ?? [])
         }
         guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
-        if reviewFitRestore == nil {
-            var saved = camera
-            saved.projection = camera.projection
-            reviewFitRestore = saved
-        }
         stopCameraTurn()
         setReviewView(view)
         camera.fit(minimum: minimum, maximum: maximum)
@@ -2055,7 +4041,8 @@ final class SceneDocument: ObservableObject {
         if !resultingBodies.isEmpty { return resultingBodies }
         let inputs = Set(feature.inputs.compactMap { input -> CADID? in
             switch input {
-            case .target(let version), .tool(let version), .face(let version, _): return version.bodyId
+            case .target(let version), .tool(let version), .face(let version, _), .projectedEdge(let version, _, _):
+                return version.bodyId
             default: return nil
             }
         })
@@ -2071,12 +4058,28 @@ final class SceneDocument: ObservableObject {
             return
         }
         if !commandSearch {
+            if sketchEdgeProjection != nil {
+                cancelSketchProjection()
+                return
+            }
             if faceRepair != nil {
                 cancelFaceRepair()
                 return
             }
             if let pick = holePatternPick {
                 toggleHolePatternPick(pick)
+                return
+            }
+            if let snapshot = draftWallPickSnapshot {
+                changeCommand { $0.draftWalls = snapshot }
+                if stopModelPlacement() { previewCommand() }
+                return
+            }
+            if isPickingPatternCenter || isPickingModelPlaneFace {
+                if isPickingModelPlaneFace, command?.kind == .bodyPattern || command?.kind == .draft, isWorking, !isPreviewing {
+                    cancelLoad(keepingPreview: true)
+                }
+                if stopModelPlacement() { previewCommand() }
                 return
             }
             if let bodyPickRole {
@@ -2088,8 +4091,13 @@ final class SceneDocument: ObservableObject {
             cancelEditing()
             return
         }
-        if isWorking {
-            cancelLoad()
+        if isRebuildingSketch {
+            if isWorking { cancelLoad() }
+            if let solvingSketchGesture { canceledSketchGestures.insert(solvingSketchGesture) }
+            canceledSketchGestures.formUnion(pendingSketchEdits.compactMap(\.gesture))
+            retireSketchSolves()
+            sketchTools.cancelGesture()
+            sketchDraftRestore = UUID()
         } else if inspectingSolidDuringSketch {
             switchWorkspace(to: .sketch)
         } else {
@@ -2120,25 +4128,44 @@ final class SceneDocument: ObservableObject {
         }
         resolveImport(accept: false)
         cancelLoad()
-        if let reviewFitRestore {
-            stopCameraTurn()
-            cancelProjectionTransition()
-            camera = reviewFitRestore
-        }
-        closeEditor()
+        restoreReviewCamera()
+        closeEditor(restoringSketchSelection: sketch != nil || isChoosingSketchPlane || pathPlane != nil
+                    || midplane != nil || angledPlane != nil)
         error = nil
     }
 
     func undo() {
         guard canUndo else { return }
+        if let session = sketch {
+            let previous = sketchHistory.undo(from: session)
+            restoreSketch(previous)
+            return
+        }
         history.undo()
         refresh()
     }
 
     func redo() {
         guard canRedo else { return }
+        if let session = sketch {
+            let next = sketchHistory.redo(from: session)
+            restoreSketch(next)
+            return
+        }
         history.redo()
         refresh()
+    }
+
+    private func restoreSketch(_ session: SketchSession?) {
+        guard let session else { return }
+        sketchTools.choose(sketchTools.tool)
+        sketchTools.dimensionRequest = nil
+        sketchTools.clearSelection()
+        sketchEditFeedback = SketchEditFeedback()
+        profileIssues = []
+        error = nil
+        sketch = session
+        sketchDraftRestore = UUID()
     }
 
     func setUnits(_ unit: LengthUnit) { mutate { $0.manifest.displayLengthUnit = unit } }
@@ -2200,6 +4227,10 @@ final class SceneDocument: ObservableObject {
 
     func selectBody(_ id: CADID) {
         guard part.active[id] != nil else { return }
+        if measurementMode == .clearance {
+            setClearanceBodies(ClearanceBodyPair(first: id))
+            return
+        }
         picks = []
         selectedFeature = nil
         selectedBody = id
@@ -2215,9 +4246,14 @@ final class SceneDocument: ObservableObject {
     func canPickBody(for role: ModelCommand.BodyRole) -> Bool {
         guard let command, command.accepts(role), confirmation == nil, !isWorking || isPreviewing else { return false }
         let visible = Set(part.package.manifest.bodies.filter(\.visible).map(\.id))
-        return part.bodies(before: command.id).contains {
+        return commandBodies(for: command).contains {
             visible.contains($0.id) && (role != .tool || $0.id != command.target?.bodyId)
         }
+    }
+
+    func commandBodies(for command: ModelCommand) -> [EvaluatedBody] {
+        let bodies = part.bodies(before: command.id)
+        return command.kind == .shell ? bodies.filter { canShell($0.version) } : bodies
     }
 
     func toggleBodyPicking(for role: ModelCommand.BodyRole) {
@@ -2232,6 +4268,12 @@ final class SceneDocument: ObservableObject {
 
     func setCommandBody(_ version: BodyVersion?, for role: ModelCommand.BodyRole) {
         guard let command, command.accepts(role), confirmation == nil, !isWorking || isPreviewing else { return }
+        if command.kind == .shell, let version, !commandBodies(for: command).contains(where: { $0.version == version }) {
+            let issue = ModelInputError("Select an unmodified extrusion with an available end cap.", fields: .target)
+            inputIssue = issue
+            error = issue.message
+            return
+        }
         if role == .tool, let version, version.bodyId == command.target?.bodyId {
             let issue = ModelInputError("Choose a different body as the tool.", fields: .tool)
             inputIssue = issue
@@ -2255,6 +4297,12 @@ final class SceneDocument: ObservableObject {
             case .target:
                 guard value.target != version else { return }
                 value.target = version
+                if value.kind == .shell { value.shellOpening = defaultShellOpening(for: version) }
+                if value.kind == .draft {
+                    value.draftNeutral = nil
+                    value.draftWalls = []
+                    value.draftWallChoices = []
+                }
                 if !editingFinish { value.edgeSlots.removeAll() }
                 value.replacingEdgeIndex = edgeTarget(for: value).flatMap { value.missingEdgeIndices(in: $0).first }
                 if let version, value.tool?.bodyId == version.bodyId { value.tool = nil }
@@ -2267,6 +4315,65 @@ final class SceneDocument: ObservableObject {
     func edgeTarget(for command: ModelCommand) -> EvaluatedBody? {
         guard command.kind.usesEdges, let version = command.target else { return nil }
         return part.bodies(before: command.id).first { $0.version == version }
+    }
+
+    var missingTangentEdgeCount: Int { tangentEdgeAdditions.count }
+
+    private var tangentEdgeAdditions: [ModelCommand.EdgeSlot] {
+        guard !isWorking, !fileFinalizing, confirmation == nil, let command, let body = edgeTarget(for: command),
+              let missing = inputIssue?.missingTangentEdges, !missing.isEmpty,
+              command.missingEdgeIndices(in: body).isEmpty else { return [] }
+        let mesh = body.scene.mesh
+        let missingKeys = Set(missing.map(mesh.preferredEdgeReference))
+        let selected = Set(command.resolvedEdgeKeys(in: body).map(mesh.preferredEdgeReference))
+        guard selected.isDisjoint(with: missingKeys) else { return [] }
+        let additions = mesh.edges.compactMap { mesh.edgeReferences[$0.key] }.filter(missingKeys.contains)
+        guard additions.count == missingKeys.count, missingKeys.count == missing.count else { return [] }
+        return additions.map { ModelCommand.EdgeSlot(body: body.version, key: $0) }
+    }
+
+    func addMissingTangentEdges() {
+        let additions = tangentEdgeAdditions
+        guard !additions.isEmpty else { return }
+        changeCommand { $0.edgeSlots.append(contentsOf: additions) }
+    }
+
+    func inspectCommandEdge(_ key: String, generation: UUID) {
+        guard generation == viewportGeneration, canPickInViewport, bodyPickRole == nil, !fileFinalizing,
+              let command, let body = edgeTarget(for: command),
+              let ordinal = body.scene.mesh.edgeReferences.first(where: { $0.value == key })?.key else { return }
+        let pick = Pick(kind: .edge, version: body.version, key: key, meshOrdinal: ordinal)
+        guard edgeInspection?.pick != pick else { return }
+        clearEdgeInspection()
+        edgeInspection = EdgeInspection(pick: pick, ordinal: ordinal)
+        let solid = body.scene.solid
+        edgeInspectionTask = Task { [weak self, geometry] in
+            let reading: EdgeInspection.Reading
+            do {
+                let (length, centroid) = try await geometry.measure(solid, key: key, kind: .length, meshOrdinal: ordinal)
+                reading = .measured(length: length, centroid: centroid)
+            } catch {
+                reading = .failed(error.localizedDescription)
+            }
+            guard let self, !Task.isCancelled, self.edgeInspection?.pick == pick else { return }
+            self.edgeInspection?.reading = reading
+            self.edgeInspectionTask = nil
+        }
+    }
+
+    func clearEdgeInspection() {
+        edgeInspectionTask?.cancel()
+        edgeInspectionTask = nil
+        if edgeInspection != nil { edgeInspection = nil }
+    }
+
+    var canFitInspectedEdge: Bool {
+        guard let edgeInspection else { return false }
+        return selectionBounds(in: solidViewport?.fittingSection, picks: [edgeInspection.pick]).minimum != nil
+    }
+
+    func fitInspectedEdge() {
+        if let edgeInspection { fitSelection([edgeInspection.pick]) }
     }
 
     func replaceCommandEdge(at index: Int) {
@@ -2323,7 +4430,11 @@ final class SceneDocument: ObservableObject {
                       axes(in: id).contains(where: { $0.id == reference.entity }) else { return }
                 changeCommand { $0.axis = reference.entity }
             } else if profileAvailableInViewport(id, for: command) {
-                setCommandProfile(id)
+                if command.kind == .sweep, command.sweep.picking == .path {
+                    setSweepPath(id, startingAt: reference.entity)
+                } else {
+                    setCommandProfile(id)
+                }
             }
         } else {
             guard !reference.isAxis, part.sketches[id] != nil, part.sketchVisible(id) else { return }
@@ -2336,12 +4447,20 @@ final class SceneDocument: ObservableObject {
     }
 
     func profileAvailableInViewport(_ id: CADID, for command: ModelCommand) -> Bool {
+        if command.kind == .loft {
+            return (part.sketchVisible(id) || command.editingProfile == id)
+                && loftProfileAvailable(id, at: command.loftSectionIndex, in: command)
+        }
+        if command.kind == .sweep {
+            return (part.sketchVisible(id) || command.editingProfile == id)
+                && sweepSketchAvailable(id, as: command.sweep.picking, in: command)
+        }
         guard part.sketches[id] != nil, part.sketchVisible(id) || command.profile == id else { return false }
         return part.package.manifest.features.prefix { $0.id != command.id }.contains { $0.id == id }
     }
 
     func select(_ pick: Pick?, additive: Bool, generation: UUID) {
-        guard generation == viewportGeneration else { return }
+        guard generation == viewportGeneration, pick != nil || !additive else { return }
         if let repair = faceRepair {
             if let pick, pick.kind == .face, pick.version == repair.body?.version {
                 selectReplacementFace(pick.key)
@@ -2351,10 +4470,59 @@ final class SceneDocument: ObservableObject {
             return
         }
         guard canPickInViewport else { return }
+        if let pick, !isWithinBodyIsolation(pick.version.bodyId) { return }
         if let role = bodyPickRole {
             guard let pick else { setCommandBody(nil, for: role); return }
             guard pick.kind == .body, visibleGeometry.contains(where: { $0.version == pick.version }) else { return }
             setCommandBody(pick.version, for: role)
+            return
+        }
+        if isPickingDraftWalls {
+            if let pick, pick.kind == .face, pick.version == command?.target,
+               command?.draftWallChoices.contains(pick.key) == true {
+                toggleDraftWall(pick.key)
+            }
+            return
+        }
+        if isPickingModelPlaneFace {
+            if command?.kind == .shell {
+                guard let pick, pick.kind == .face, pick.version == command?.target,
+                      let key = shellOpeningKey(pick.key, on: pick.version) else {
+                    error = "Pick the start or end cap of the target extrusion."
+                    return
+                }
+                setShellOpening(key)
+                return
+            }
+            guard let pick, pick.kind == .face,
+                  let body = visibleGeometry.first(where: { $0.version == pick.version }),
+                  let key = modelPlaneFaceKey(pick.key, on: body) else {
+                error = "Pick a visible planar face with a persistent reference."
+                return
+            }
+            if command?.isToFace == true {
+                setSweepEndFace(pick.version, key: key)
+                return
+            }
+            if command?.kind == .bodyPattern {
+                setBodyPatternFace(pick.version, key: key)
+                return
+            }
+            if command?.kind == .draft {
+                if pick.version == command?.target { setDraftNeutral(key) }
+                return
+            }
+            let resumePreview = stopModelPlacement()
+            changeCommand { $0.solidPlane = .face(pick.version, key) }
+            if resumePreview { previewCommand() }
+            return
+        }
+        if measurementMode == .clearance {
+            if let pick, pick.kind == .body, visibleGeometry.contains(where: { $0.version == pick.version }) {
+                selectClearanceBody(pick.version.bodyId, additive: additive)
+            } else if pick == nil {
+                clearMeasurementSelection()
+            }
             return
         }
         if let pick, pick.kind == .body, measurementMode == .volume,
@@ -2363,7 +4531,7 @@ final class SceneDocument: ObservableObject {
             else { selectBody(pick.version.bodyId) }
             return
         }
-        if let kind = measurementMode?.pickKind, let pick, pick.kind != kind { return }
+        if let kind = measurementPickKind, let pick, pick.kind != kind { return }
         guard pick?.kind != .body else { return }
         if let command, command.hole != nil {
             if let pick { placeHolePoint(from: pick, in: command, generation: generation) }
@@ -2386,7 +4554,7 @@ final class SceneDocument: ObservableObject {
                 selectCommandEdge(pick.key, toggling: additive)
             }
         } else if let command, command.kind.usesEdges {
-            guard !additive, command.replacingEdgeIndex == nil, edgeTarget(for: command) != nil else { return }
+            guard command.replacingEdgeIndex == nil, edgeTarget(for: command) != nil else { return }
             changeCommand { $0.edgeSlots.removeAll() }
         }
         if let pick, additive {
@@ -2407,7 +4575,7 @@ final class SceneDocument: ObservableObject {
     private func placeHolePoint(from pick: Pick, in command: ModelCommand, generation: UUID) {
         guard pick.kind == .face, let location = pick.location else { return }
         cancelHolePointPlacement()
-        guard let support = displayedHoleSupport(command), support.version == pick.version, support.key == pick.key,
+        guard let support = displayedSupport(command.hole?.support), support.version == pick.version, support.key == pick.key,
               let solid = part.versions[pick.version]?.scene.solid else {
             let issue = ModelInputError("Click the highlighted support face to place this point.", fields: .support)
             inputIssue = issue
@@ -2427,15 +4595,18 @@ final class SceneDocument: ObservableObject {
                   var positioned = self.command, positioned.id == commandID else { return }
             do {
                 let point = try result.get()
+                let resumePreview: Bool
                 if let patternPick {
                     try positioned.placePattern(patternPick, at: point, unit: self.unit)
-                    self.holePatternPick = nil
+                    resumePreview = self.stopModelPlacement()
                 } else {
                     positioned.hole?.place(at: point, unit: self.unit)
+                    resumePreview = false
                 }
                 self.inputIssue = nil
                 self.error = nil
                 self.changeCommand { $0 = positioned }
+                if resumePreview { self.previewCommand() }
             } catch {
                 self.inputIssue = error as? ModelInputError ?? ModelInputError(error.localizedDescription)
                 self.error = error.localizedDescription
@@ -2449,14 +4620,84 @@ final class SceneDocument: ObservableObject {
         queueMeasurement()
     }
 
+    var measurementPickKind: Pick.Kind? {
+        switch measurementMode {
+        case .diameter: diameterSource.pickKind
+        case .angle: angleSource.pickKind
+        default: measurementMode?.pickKind
+        }
+    }
+
     func setMeasurementMode(_ mode: MeasurementMode) {
-        guard measurementMode != nil, !editing else { return }
+        guard let previous = measurementMode, previous != mode, !editing else { return }
+        let first = focusedBody?.id
         measurementMode = mode
-        if let kind = mode.pickKind { picks = picks.filter { $0.kind == kind } }
+        if mode == .clearance {
+            picks = []
+            clearanceBodies = ClearanceBodyPair(first: first)
+            viewportGeneration = UUID()
+        } else {
+            if let kind = measurementPickKind { picks = picks.filter { $0.kind == kind } }
+            if previous == .clearance {
+                clearanceBodies = ClearanceBodyPair()
+                viewportGeneration = UUID()
+            }
+        }
+        queueMeasurement()
+    }
+
+    func setClearanceBody(_ body: CADID?, for role: ClearanceBodyPair.Role) {
+        guard measurementMode == .clearance else { return }
+        if let body, part.active[body] == nil { return }
+        var pair = clearanceBodies
+        pair[role] = body
+        if let body, pair.first == body, pair.second == body {
+            pair[role == .first ? .second : .first] = nil
+        }
+        setClearanceBodies(pair)
+    }
+
+    private func selectClearanceBody(_ body: CADID, additive: Bool) {
+        guard additive else {
+            setClearanceBodies(ClearanceBodyPair(first: body))
+            return
+        }
+        if clearanceBodies.first == body { setClearanceBody(nil, for: .first) }
+        else if clearanceBodies.second == body { setClearanceBody(nil, for: .second) }
+        else { setClearanceBody(body, for: clearanceBodies.first == nil ? .first : .second) }
+    }
+
+    private func setClearanceBodies(_ pair: ClearanceBodyPair) {
+        guard pair != clearanceBodies else { return }
+        clearanceBodies = pair
+        viewportGeneration = UUID()
+        queueMeasurement()
+    }
+
+    var viewportClearance: BodyClearance? {
+        guard case .clearance(let result) = measurement, let first = clearanceBodies.first,
+              let second = clearanceBodies.second else { return nil }
+        let visible = visibleGeometry
+        guard visible.contains(where: { $0.id == first }), visible.contains(where: { $0.id == second }) else { return nil }
+        return result
+    }
+
+    func setDiameterSource(_ source: GeometryService.DiameterSource) {
+        guard measurementMode == .diameter, source != diameterSource else { return }
+        diameterSource = source
+        picks = picks.filter { $0.kind == source.pickKind }
+        queueMeasurement()
+    }
+
+    func setAngleSource(_ source: AngleMeasurementSource) {
+        guard measurementMode == .angle, source != angleSource else { return }
+        angleSource = source
+        picks = picks.filter { $0.kind == source.pickKind }
         queueMeasurement()
     }
 
     func clearMeasurementSelection() {
+        setClearanceBodies(ClearanceBodyPair())
         picks = []
         selectedBody = nil
         selectedFeature = nil
@@ -2467,6 +4708,10 @@ final class SceneDocument: ObservableObject {
         guard measurementMode != nil else { return }
         measurementTask?.cancel()
         measurementTask = nil
+        if measurementMode == .clearance {
+            clearanceBodies = ClearanceBodyPair()
+            viewportGeneration = UUID()
+        }
         measurementMode = nil
         measurement = .ready
     }
@@ -2480,14 +4725,29 @@ final class SceneDocument: ObservableObject {
         measurementTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
             do {
-                let result = try await self.measureSelection(in: mode)
+                let state: MeasurementState
+                if mode == .clearance {
+                    guard let firstID = self.clearanceBodies.first, let secondID = self.clearanceBodies.second,
+                          let first = self.clearanceSolid(firstID, in: self.part),
+                          let second = self.clearanceSolid(secondID, in: self.part) else { return }
+                    self.measurement = .working
+                    let result = try await self.geometry.clearance(between: first, and: second)
+                    state = .clearance(result)
+                } else {
+                    let result = try await self.measureSelection(in: mode)
+                    state = result.map(MeasurementState.reading) ?? .ready
+                }
                 guard !Task.isCancelled else { return }
-                self.measurement = result.map(MeasurementState.reading) ?? .ready
+                self.measurement = state
             } catch {
                 guard !Task.isCancelled else { return }
                 self.measurement = .failed(error.localizedDescription)
             }
         }
+    }
+
+    private func clearanceSolid(_ id: CADID, in evaluation: PartEvaluation) -> Solid? {
+        evaluation.active[id].flatMap { evaluation.versions[$0]?.scene.solid }
     }
 
     private func measureSelection(in mode: MeasurementMode) async throws -> MeasurementReading? {
@@ -2503,8 +4763,27 @@ final class SceneDocument: ObservableObject {
             }
             return solid
         }
+        if mode == .angle {
+            let source = angleSource
+            if selection.count == 1, selection[0].kind == source.pickKind { return nil }
+            guard selection.count == 2, selection.allSatisfy({ $0.kind == source.pickKind }) else {
+                throw SketchError.invalid(source.requiredSelection)
+            }
+            let first = selection[0], second = selection[1]
+            let from = try solid(for: first), to = try solid(for: second)
+            measurement = .working
+            let a = try await angleDirection(first, source: source, on: from)
+            let b = try await angleDirection(second, source: source, on: to)
+            return MeasurementReading(mode: .angle, magnitude: source.angle(between: a, and: b))
+        }
         if selection.count == 1, let pick = selection.first {
             if pick.kind == .vertex, mode == .automatic || mode == .distance { return nil }
+            if mode == .diameter, pick.kind == diameterSource.pickKind {
+                measurement = .working
+                let diameter = try await geometry.diameter(of: solid(for: pick), key: pick.key,
+                                                          source: diameterSource, meshOrdinal: pick.meshOrdinal)
+                return MeasurementReading(mode: .diameter, magnitude: diameter)
+            }
             if pick.kind == .edge, mode == .automatic || mode == .length {
                 measurement = .working
                 let (length, _) = try await geometry.measure(solid(for: pick), key: pick.key, kind: .length, meshOrdinal: pick.meshOrdinal)
@@ -2525,6 +4804,15 @@ final class SceneDocument: ObservableObject {
             return MeasurementReading(mode: .distance, magnitude: simd_distance(a, b), span: .init(first: a, second: b))
         }
         throw SketchError.invalid(mode.hint)
+    }
+
+    private func angleDirection(_ pick: Pick, source: AngleMeasurementSource, on solid: Solid) async throws -> SIMD3<Double> {
+        switch source {
+        case .faces:
+            return try await geometry.plane(ofFace: pick.key, on: solid, meshOrdinal: pick.meshOrdinal).normal
+        case .edges:
+            return try await geometry.lineDirection(ofEdge: pick.key, on: solid, meshOrdinal: pick.meshOrdinal)
+        }
     }
 
     func renameBody(_ body: CADID, to name: String) -> String? {
@@ -2598,63 +4886,124 @@ final class SceneDocument: ObservableObject {
         else if let selection { selectFeature(selection) }
     }
 
-    private func closeEditor() {
+    private func retireSketchSolves() {
         sketchRevision += 1
         solveDraft?.cancel()
         solveDraft = nil
         pendingSketchEdits.removeAll()
-        if let (savedCamera, savedPicks) = previousView {
+        solvingSketchGesture = nil
+    }
+
+    private func closeEditor(restoringSketchSelection: Bool = false) {
+        clearEdgeInspection()
+        retireSketchSolves()
+        canceledSketchGestures.removeAll()
+        sketchHistory = SketchDraftHistory()
+        if let previousView {
             stopCameraTurn()
             cancelProjectionTransition()
-            camera = savedCamera
-            picks = savedPicks
+            camera = previousView.camera
+            picks = previousView.picks
+            if restoringSketchSelection {
+                selectedFeature = previousView.selectedFeature
+                selectedBody = previousView.selectedBody
+            }
         }
         previousView = nil
-        reviewFitRestore = nil
+        reviewCamera = nil
         profileRepair = nil
         if sketch != nil { sketchTools.reset() }
         sketch = nil
         sketchSupportDatums = []
+        pathPlane = nil
+        midplane = nil
+        angledPlane = nil
+        sketchEdgeProjection = nil
         inspectingSolidDuringSketch = false
         faceRepair = nil
         bodyPickRole = nil
         holePatternPick = nil
+        isPickingPatternCenter = false
+        isPickingModelPlaneFace = false
+        draftWallPickSnapshot = nil
+        resumesPreviewAfterPlacement = false
         command = nil
+        isEditingParameters = false
+        parameterPreviewManifest = nil
         automaticPreview = false
         inputIssue = nil
         sketchEditFeedback = SketchEditFeedback()
         profileIssues = []
-        preview = nil
+        settledPreview = nil
+        transientPreview = nil
         confirmation = nil
         viewportGeneration = UUID()
     }
 
     private func refresh() {
+        clearEdgeInspection()
         let wasEmpty = part.visibleBodies.isEmpty && entry == nil
         let previous = part
         let priorMeasurementBody = measurementMode == nil ? nil : focusedBody?.version
         part = history.current
+        if let isolation = bodyIsolation, !part.visibleBodies.contains(where: { isolation.ids.contains($0.id) }) {
+            exitBodyIsolation()
+        }
         if let body = part.bodies.first {
             let name = part.package.manifest.bodies.first { $0.id == body.id }?.name ?? "Body"
             entry = Entry(name: name, scene: body.scene)
         } else { entry = nil }
         if let selectedBody, part.active[selectedBody] == nil { self.selectedBody = nil }
         if selectedRecord == nil { selectedFeature = nil }
-        // A unit change can reformat the same B-rep reading without another
-        // kernel request when the selected shapes were reused.
-        let versions = picks.map(\.version) + [priorMeasurementBody].compactMap { $0 }
-        let retainsMeasurement = measurementMode != nil && previous.package.manifest.documentId == part.package.manifest.documentId &&
-            previous.package.manifest.displayLengthUnit != unit && versions.allSatisfy { version in
-                part.active[version.bodyId] == version &&
-                part.versions[version]?.scene.solid === previous.versions[version]?.scene.solid
-            }
-        if !retainsMeasurement {
+        if measurementMode != nil {
+            refreshMeasurement(from: previous, focused: priorMeasurementBody)
+        } else {
             picks = []
-            queueMeasurement()
         }
         viewportGeneration = UUID()
         if wasEmpty && (!part.visibleBodies.isEmpty || !part.sketches.isEmpty) { fit() }
         scheduleRecovery()
+    }
+
+    private func refreshMeasurement(from previous: PartEvaluation, focused priorBody: BodyVersion?) {
+        let sameDocument = previous.package.manifest.documentId == part.package.manifest.documentId
+        if measurementMode == .clearance {
+            var pair = sameDocument ? clearanceBodies : ClearanceBodyPair()
+            for role in ClearanceBodyPair.Role.allCases {
+                if let id = pair[role], part.active[id] == nil { pair[role] = nil }
+            }
+            if pair != clearanceBodies { setClearanceBodies(pair) }
+            else if [pair.first, pair.second].compactMap({ $0 }).contains(where: {
+                clearanceSolid($0, in: part) !== clearanceSolid($0, in: previous)
+            }) {
+                queueMeasurement()
+            }
+            return
+        }
+
+        func retainsGeometry(_ version: BodyVersion) -> Bool {
+            guard sameDocument, part.active[version.bodyId] == version,
+                  let prior = previous.versions[version]?.scene, let current = part.versions[version]?.scene else { return false }
+            return current.solid === prior.solid && current.mesh.id == prior.mesh.id
+        }
+
+        if picks.isEmpty {
+            let current = focusedBody?.version
+            if !sameDocument || current != priorBody || current.map({ !retainsGeometry($0) }) == true {
+                queueMeasurement()
+            }
+            return
+        }
+
+        let wasVisible = Set(previous.package.manifest.bodies.filter(\.visible).map(\.id))
+        let nowHidden = Set(part.package.manifest.bodies.filter { !$0.visible }.map(\.id))
+        let newlyHidden = nowHidden.intersection(wasVisible)
+        // Mesh ordinals stay valid only while the same body and mesh are reused.
+        let retained = picks.filter { retainsGeometry($0.version) && !newlyHidden.contains($0.version.bodyId) }
+        if retained != picks {
+            picks = retained
+            selectedBody = retained.last?.version.bodyId
+        }
     }
 
     @discardableResult

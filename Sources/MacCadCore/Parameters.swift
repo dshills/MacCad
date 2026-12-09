@@ -1,0 +1,412 @@
+import Foundation
+import MacCadSketch
+
+public enum ParameterKind: String, CaseIterable, Codable, Sendable {
+    case length, angle, number
+}
+
+public struct ParameterValue: Equatable, Sendable {
+    public let kind: ParameterKind
+    public let value: Double
+}
+
+public struct ParameterFormula: Codable, Equatable, Sendable {
+    public let text: String
+    public let lengthUnit: LengthUnit
+    private static let wireLocale = Locale(identifier: "en_US_POSIX")
+
+    public init(_ text: String, unit: LengthUnit, locale: Locale = .current) throws {
+        if let decimal = locale.decimalSeparator, decimal != ".", text.contains(".") {
+            throw SketchError.invalid("Use “\(decimal)” as the decimal separator, without digit grouping.")
+        }
+        self.text = Dimensions.canonicalFormula(text, locale: locale)
+        guard (1...4096).contains(self.text.utf8.count) else {
+            throw SketchError.invalid("Enter a parameter expression of up to 4096 characters.")
+        }
+        lengthUnit = unit
+    }
+
+    public func localized(locale: Locale = .current) -> String {
+        text.replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".")
+    }
+
+    func evaluate(as kind: ParameterKind, resolve: @escaping (String) throws -> ParameterValue) throws -> Double {
+        try Dimensions.evaluateFormula(text, kind: kind, unit: lengthUnit, locale: Self.wireLocale, resolve: resolve).value
+    }
+
+    func references() throws -> Set<String> {
+        let ranges = try Dimensions.parameterReferences(in: text, locale: Self.wireLocale)
+        return Set(ranges.map { String(text[$0]) })
+    }
+
+    func renamingReference(_ oldName: String, to newName: String) throws -> Self {
+        guard text.contains(oldName) else { return self }
+        let matches = try Dimensions.parameterReferences(in: text, locale: Self.wireLocale).filter { text[$0] == oldName }
+        guard !matches.isEmpty else { return self }
+        var rewritten = ""
+        var start = text.startIndex
+        for range in matches {
+            rewritten.append(contentsOf: text[start..<range.lowerBound])
+            rewritten.append(newName)
+            start = range.upperBound
+        }
+        rewritten.append(contentsOf: text[start...])
+        return try Self(rewritten, unit: lengthUnit, locale: Self.wireLocale)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        try object.requireKeys(["text", "lengthUnit"])
+        text = try object.decode(String.self, forKey: "text")
+        lengthUnit = try object.decode(LengthUnit.self, forKey: "lengthUnit")
+        guard (1...4096).contains(text.utf8.count), text == Dimensions.canonicalFormula(text, locale: Self.wireLocale) else {
+            throw SketchError.invalid("Invalid saved parameter expression.")
+        }
+    }
+}
+
+public struct DocumentParameter: Codable, Equatable, Identifiable, Sendable {
+    public let name: String
+    public let kind: ParameterKind
+    public let formula: ParameterFormula
+    public var id: String { name }
+
+    public init(name: String, kind: ParameterKind, formula: ParameterFormula) {
+        self.name = name
+        self.kind = kind
+        self.formula = formula
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        try object.requireKeys(["name", "kind", "formula"])
+        self.init(name: try object.decode(String.self, forKey: "name"),
+                  kind: try object.decode(ParameterKind.self, forKey: "kind"),
+                  formula: try object.decode(ParameterFormula.self, forKey: "formula"))
+    }
+
+    static func validateName(_ name: String) throws {
+        guard name.utf8.count <= 64, name.range(of: #"\A[A-Za-z_][A-Za-z_0-9]*\z"#, options: .regularExpression) != nil,
+              LengthUnit(rawValue: name) == nil, name != "deg", name != "rad" else {
+            throw SketchError.invalid("Use a parameter name like stock_width, with letters, digits, and underscores.")
+        }
+    }
+
+    public static func values(of parameters: [Self]) throws -> [String: ParameterValue] {
+        guard parameters.count <= 128 else { throw SketchError.invalid("A document can have up to 128 named parameters.") }
+        var sources: [String: Self] = [:]
+        for parameter in parameters {
+            let name = parameter.name
+            try validateName(name)
+            guard sources.updateValue(parameter, forKey: name) == nil else {
+                throw SketchError.invalid("A parameter named “\(name)” already exists.")
+            }
+        }
+        var values: [String: ParameterValue] = [:]
+        var path: [String] = []
+        func resolve(_ name: String) throws -> ParameterValue {
+            if let value = values[name] { return value }
+            guard let source = sources[name] else { throw SketchError.invalid("Unknown parameter “\(name)”.") }
+            if let start = path.firstIndex(of: name) {
+                let cycle = (path[start...] + [name]).joined(separator: " → ")
+                throw SketchError.invalid("Parameter cycle: \(cycle).")
+            }
+            path.append(name)
+            defer { path.removeLast() }
+            let value = ParameterValue(kind: source.kind, value: try source.formula.evaluate(as: source.kind, resolve: resolve))
+            values[name] = value
+            return value
+        }
+        for parameter in parameters { _ = try resolve(parameter.name) }
+        return values
+    }
+}
+
+public struct ParameterUsage: Equatable, Sendable {
+    public struct FeatureUse: Equatable, Identifiable, Sendable {
+        public let id: CADID
+        public let name: String
+        public let isLinked: Bool
+    }
+
+    public fileprivate(set) var parameters: [String] = []
+    public fileprivate(set) var features: [FeatureUse] = []
+    public init() {}
+}
+
+extension PartManifest {
+    public mutating func renameParameter(_ oldName: String, to newName: String) throws {
+        let definitions = parameters ?? []
+        guard definitions.contains(where: { $0.name == oldName }) else {
+            throw SketchError.invalid("Unknown parameter “\(oldName)”.")
+        }
+        guard oldName != newName else { return }
+        try DocumentParameter.validateName(newName)
+        guard !definitions.contains(where: { $0.name == newName }) else {
+            throw SketchError.invalid("A parameter named “\(newName)” already exists.")
+        }
+        let formulas = definitions.map(\.formula) + features.flatMap { $0.expressions.map(\.formula) }
+        let nameIsReferenced = try formulas.contains { formula in
+            guard formula.text.contains(newName) else { return false }
+            return try formula.references().contains(newName)
+        }
+        guard !nameIsReferenced else {
+            throw SketchError.invalid("The name “\(newName)” is already used in a formula. Choose a different name.")
+        }
+        let renamedDefinitions = try definitions.map { definition in
+            try DocumentParameter(name: definition.name == oldName ? newName : definition.name, kind: definition.kind,
+                                  formula: definition.formula.renamingReference(oldName, to: newName))
+        }
+        let renamedFeatures = try features.map { record in
+            var feature = record
+            feature.expressions = try record.expressions.map {
+                try FeatureExpression(field: $0.field, formula: $0.formula.renamingReference(oldName, to: newName))
+            }
+            return feature
+        }
+        setParameters(renamedDefinitions)
+        features = renamedFeatures
+    }
+
+    public func parameterUsage() throws -> [String: ParameterUsage] {
+        let definitions = parameters ?? []
+        guard !definitions.isEmpty else { return [:] }
+        var upstream: [String: Set<String>] = [:]
+        for definition in definitions { upstream[definition.name] = try definition.formula.references() }
+
+        func includingSources(_ direct: Set<String>) -> Set<String> {
+            var all = direct
+            var pending = Array(direct)
+            while let name = pending.popLast() {
+                for source in upstream[name] ?? [] where all.insert(source).inserted { pending.append(source) }
+            }
+            return all
+        }
+
+        var result: [String: ParameterUsage] = [:]
+        for definition in definitions {
+            for name in includingSources(upstream[definition.name] ?? []) where name != definition.name {
+                result[name, default: .init()].parameters.append(definition.name)
+            }
+        }
+        var usedByFeature: [CADID: Set<String>] = [:]
+        for feature in features {
+            var references: Set<String> = []
+            for expression in feature.expressions { references.formUnion(try expression.formula.references()) }
+            let linked = includingSources(references)
+            var all = linked
+            for producer in feature.inputs.compactMap(\.producer) { all.formUnion(usedByFeature[producer] ?? []) }
+            if !all.isEmpty { usedByFeature[feature.id] = all }
+            for name in all {
+                result[name, default: .init()].features.append(
+                    .init(id: feature.id, name: feature.name, isLinked: linked.contains(name)))
+            }
+        }
+        return result
+    }
+}
+
+public struct FeatureExpression: Codable, Equatable, Sendable {
+    public let field: ModelInputError.Field
+    public let formula: ParameterFormula
+
+    public init(field: ModelInputError.Field, formula: ParameterFormula) {
+        self.field = field
+        self.formula = formula
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        try object.requireKeys(["field", "formula"])
+        self.init(field: try object.decode(ModelInputError.Field.self, forKey: "field"),
+                  formula: try object.decode(ParameterFormula.self, forKey: "formula"))
+    }
+}
+
+public enum SketchDimensionField: Codable, Hashable, Sendable {
+    case scalar(CADID)
+    case coordinate(CADID, Int)
+
+    public var constraint: CADID {
+        switch self {
+        case .scalar(let id), .coordinate(let id, _): id
+        }
+    }
+
+    public static func fields(of constraint: SketchConstraint) -> [Self] {
+        switch constraint.value {
+        case .scalar where constraint.kind.hasScalar: [.scalar(constraint.id)]
+        case .point where constraint.kind == .fixPoint: [.coordinate(constraint.id, 0), .coordinate(constraint.id, 1)]
+        default: []
+        }
+    }
+}
+
+extension Feature.Parameters {
+    public var expressionFields: [(ModelInputError.Field, ParameterKind)] {
+        func patternFields(_ pattern: CutPattern?) -> [(ModelInputError.Field, ParameterKind)] {
+            switch pattern {
+            case .rectangular:
+                return [(.columns, .number), (.rows, .number), (.columnSpacing, .length), (.rowSpacing, .length)]
+            case .circular:
+                return [(.instances, .number), (.patternCenterX, .length), (.patternCenterY, .length), (.sweep, .angle)]
+            case nil: return []
+            }
+        }
+        switch self {
+        case .extrude(let p):
+            return (p.extent == .distance ? [(.amount, .length)] : []) + patternFields(p.pattern)
+        case .bodyPattern(let p): return patternFields(p.pattern)
+        case .revolve, .draft: return [(.amount, .angle)]
+        case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
+        case .fillet, .chamfer, .bodyMirror, .bodySplit, .shell: return [(.amount, .length)]
+        case .transform:
+            return (0..<3).map { (.rotation($0), .angle) } + (0..<3).map { (.translation($0), .length) }
+        case .hole(let p):
+            var fields: [(ModelInputError.Field, ParameterKind)] = [(.centerX, .length), (.centerY, .length), (.diameter, .length)]
+            if case .blind = p.depth { fields.append((.blindDepth, .length)) }
+            switch p.entrance {
+            case .standard: break
+            case .counterbore: fields += [(.entranceDiameter, .length), (.entranceDepth, .length)]
+            case .countersink: fields += [(.entranceDiameter, .length), (.entranceAngle, .angle)]
+            }
+            return fields + patternFields(p.pattern)
+        case .sketch(let p):
+            var fields: [(ModelInputError.Field, ParameterKind)] = [(.planeOffset, .length)]
+            if p.planeAngle != nil { fields.append((.planeAngle, .angle)) }
+            return fields + p.constraints.flatMap { constraint in
+                SketchDimensionField.fields(of: constraint).map {
+                    (.sketchDimension($0), constraint.kind == .angle ? .angle : .length)
+                }
+            }
+        case .loft, .boolean, .importSTEP: return []
+        }
+    }
+
+    func resolving(_ expressions: [FeatureExpression], parameters: [String: ParameterValue]) throws -> Self {
+        guard !expressions.isEmpty else { return self }
+        let kinds = Dictionary(expressionFields, uniquingKeysWith: { first, _ in first })
+        var values: [ModelInputError.Field: Double] = [:]
+        for expression in expressions {
+            let field = expression.field
+            guard values[field] == nil, let kind = kinds[field] else {
+                throw ModelInputError("An expression refers to an unavailable or repeated dimension.", fields: field)
+            }
+            do {
+                values[field] = try expression.formula.evaluate(as: kind) { name in
+                    guard let value = parameters[name] else { throw SketchError.invalid("Unknown parameter “\(name)”.") }
+                    return value
+                }
+            } catch {
+                throw ModelInputError(error.localizedDescription, fields: field)
+            }
+        }
+        func value(_ field: ModelInputError.Field, _ fallback: Double) -> Double { values[field] ?? fallback }
+        func count(_ field: ModelInputError.Field, _ fallback: Int) throws -> Int {
+            guard let result = values[field] else { return fallback }
+            guard let integer = Int(exactly: result) else {
+                throw ModelInputError("A pattern count must give a whole number.", fields: field)
+            }
+            return integer
+        }
+        func resolvedPattern(_ pattern: CutPattern) throws -> CutPattern {
+            switch pattern {
+            case .rectangular(let p):
+                let columns = try count(.columns, p.columns), rows = try count(.rows, p.rows)
+                return .rectangular(try RectangularCutPattern(columns: columns, rows: rows,
+                    columnSpacing: columns == 1 ? 0 : value(.columnSpacing, p.columns == 1 ? 15 : p.columnSpacing),
+                    rowSpacing: rows == 1 ? 0 : value(.rowSpacing, p.rows == 1 ? 15 : p.rowSpacing)))
+            case .circular(let p):
+                return .circular(try CircularCutPattern(count: count(.instances, p.count),
+                    center: Point2(value(.patternCenterX, p.center.x), value(.patternCenterY, p.center.y)),
+                    sweep: value(.sweep, p.sweep)))
+            }
+        }
+        func length(_ fallback: Double) throws -> Double {
+            let result = value(.amount, fallback)
+            guard (0.001...100_000).contains(result) else {
+                throw ModelInputError("Enter a length from 0.001 to 100,000 mm.", fields: .amount)
+            }
+            return result
+        }
+        switch self {
+        case .sketch(var p):
+            p.planeOffset = value(.planeOffset, p.planeOffset)
+            try SketchParameters.validatePlaneOffset(p.planeOffset)
+            if let angle = p.planeAngle {
+                let resolved = value(.planeAngle, angle)
+                try SketchParameters.validatePlaneAngle(resolved)
+                p.planeAngle = resolved
+            }
+            for index in p.constraints.indices {
+                let constraint = p.constraints[index]
+                switch constraint.value {
+                case .scalar(let old):
+                    let field = ModelInputError.Field.sketchDimension(.scalar(constraint.id))
+                    guard let amount = values[field] else { continue }
+                    let valid = switch constraint.kind {
+                    case .angle: amount > 0 && amount < 2 * .pi
+                    case .radius: Curve.supportedRadiusRange.contains(amount)
+                    default: SketchConstraint.linearDimensionRange.contains(amount)
+                    }
+                    guard valid else {
+                        throw ModelInputError("\(constraint.kind.title) evaluates outside the driving dimension range.", fields: field)
+                    }
+                    if amount != old { p.constraints[index].value = .scalar(amount) }
+                case .point(let point):
+                    let x = value(.sketchDimension(.coordinate(constraint.id, 0)), point.x)
+                    let y = value(.sketchDimension(.coordinate(constraint.id, 1)), point.y)
+                    p.constraints[index].value = .point(Point2(x, y))
+                case nil: break
+                }
+            }
+            return .sketch(p)
+        case .extrude(var p):
+            p.distance = try length(p.distance)
+            p.pattern = try p.pattern.map(resolvedPattern)
+            return .extrude(p)
+        case .bodyPattern(let p):
+            let pattern = try resolvedPattern(p.pattern)
+            if let plane = p.plane { return .bodyPattern(try BodyPatternParameters(plane: plane, pattern: pattern)) }
+            guard let frame = p.faceFrame else { throw SketchError.invalid("The body pattern plane is missing.") }
+            return .bodyPattern(try BodyPatternParameters(faceFrame: frame, pattern: pattern))
+        case .bodyMirror(let p): return .bodyMirror(try BodyMirrorParameters(offset: value(.amount, p.offset)))
+        case .bodySplit(let p): return .bodySplit(try BodySplitParameters(offset: value(.amount, p.offset)))
+        case .shell(let p): return .shell(try ShellParameters(thickness: value(.amount, p.thickness)))
+        case .draft(let p): return .draft(try DraftParameters(angle: value(.amount, p.angle)))
+        case .sweep(let p):
+            return .sweep(try SweepParameters(pathEntityIds: p.pathEntityIds,
+                                              wallThickness: p.wallThickness.map { value(.amount, $0) }))
+        case .revolve(var p):
+            p.angle = value(.amount, p.angle)
+            guard (1e-6...2 * Double.pi).contains(abs(p.angle)) else {
+                throw ModelInputError("Enter a nonzero angle up to 360°.", fields: .amount)
+            }
+            return .revolve(p)
+        case .fillet(let p): return .fillet(try length(p))
+        case .chamfer(let p): return .chamfer(try length(p))
+        case .transform(var p):
+            for axis in 0..<3 {
+                p.rotation[axis] = value(.rotation(axis), p.rotation[axis])
+                p.translation[axis] = value(.translation(axis), p.translation[axis])
+            }
+            return .transform(p)
+        case .hole(let p):
+            let depth: HoleParameters.Depth = if case .blind(let old) = p.depth {
+                .blind(value(.blindDepth, old))
+            } else { .throughAll }
+            let entrance: HoleParameters.Entrance = switch p.entrance {
+            case .standard: .standard
+            case .counterbore(let diameter, let depth):
+                .counterbore(diameter: value(.entranceDiameter, diameter), depth: value(.entranceDepth, depth))
+            case .countersink(let diameter, let angle):
+                .countersink(diameter: value(.entranceDiameter, diameter), angle: value(.entranceAngle, angle))
+            }
+            return .hole(try HoleParameters(frame: p.frame,
+                center: Point2(value(.centerX, p.center.x), value(.centerY, p.center.y)),
+                diameter: value(.diameter, p.diameter), depth: depth, entrance: entrance, pattern: p.pattern.map(resolvedPattern))
+                .preservingLegacyPlacement(from: p))
+        case .loft, .boolean, .importSTEP: return self
+        }
+    }
+}

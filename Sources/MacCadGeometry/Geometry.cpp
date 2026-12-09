@@ -9,7 +9,9 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepCheck_Shell.hxx>
 #include <BRepGProp.hxx>
+#include <BRepLib.hxx>
 #include <BRepLib_ToolTriangulatedShape.hxx>
 #include <BRepMesh_Context.hxx>
 #include <BRepMesh_DefaultRangeSplitter.hxx>
@@ -25,8 +27,15 @@
 #include <Bnd_Box.hxx>
 #include <DESTEP_Parameters.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <Geom2d_Curve.hxx>
+#include <GeomConvert.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <Geom_BezierCurve.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <Geom_Circle.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <GProp_GProps.hxx>
@@ -34,8 +43,12 @@
 #include <Interface_Graph.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
+#include <NCollection_DataMap.hxx>
 #include <NCollection_IndexedMap.hxx>
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_List.hxx>
 #include <NCollection_Map.hxx>
+#include <Poly_PolygonOnTriangulation.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Precision.hxx>
 #include <STEPCAFControl_Reader.hxx>
@@ -77,6 +90,7 @@
 #include <TDataStd_Name.hxx>
 #include <TDF_Label.hxx>
 #include <TDF_Tool.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <TransferBRep.hxx>
 #include <Transfer_TransientProcess.hxx>
@@ -90,6 +104,7 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS_Shell.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_GraphNode.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
@@ -130,9 +145,10 @@ struct MCGMesh {
     std::vector<MCGEdge> edges;
     std::vector<MCGPoint> corners;
     std::vector<MCGCircularEdge> circularEdges;
+    std::vector<MCGEdgeRole> cornerRoles;
+    std::vector<uint32_t> edgeDisplayIndices;
 };
 struct MCGSTLMesh { std::vector<MCGSTLFacet> facets; };
-struct MCGBytes { std::string data; };
 
 struct MCGImport {
     struct LengthUnit {
@@ -148,6 +164,7 @@ struct MCGImport {
     };
     std::vector<Item> items;
     std::vector<std::string> skipped;
+    std::map<std::string, std::string> instanceNames;
 };
 
 namespace maccad {
@@ -170,6 +187,60 @@ bool inEnvelope(MCGPoint point, double limit = 100000) {
 
 MCGPoint point(const gp_Pnt &value) {
     return { value.X(), value.Y(), value.Z() };
+}
+
+std::optional<std::array<MCGPoint, 4>> splineEdgePoles(const BRepAdaptor_Curve &curve) {
+    try {
+        const auto orientation = curve.Edge().Orientation();
+        const auto type = curve.GetType();
+        if ((type != GeomAbs_BezierCurve && type != GeomAbs_BSplineCurve)
+            || (orientation != TopAbs_FORWARD && orientation != TopAbs_REVERSED)
+            || !curve.Is3DCurve() || curve.IsRational() || curve.Degree() < 2 || curve.Degree() > 3) {
+            return std::nullopt;
+        }
+        const double first = curve.FirstParameter(), last = curve.LastParameter();
+        const double span = last - first;
+        if (!(span > 0) || !std::isfinite(span)) { return std::nullopt; }
+
+        gp_Pnt start, end;
+        gp_Vec firstTangent, lastTangent;
+        const auto &basis = curve.Curve();
+        if (type == GeomAbs_BSplineCurve) {
+            const auto spline = basis.BSpline();
+            int knot = 0, next = 0;
+            spline->LocateU(first, 0, knot, next);
+            if (knot < spline->FirstUKnotIndex() || knot >= spline->LastUKnotIndex()
+                || first < spline->Knot(knot) || last > spline->Knot(knot + 1)) { return std::nullopt; }
+            // At a shared knot, use the derivative from inside this span.
+            spline->LocalD1(first, knot, knot + 1, start, firstTangent);
+            spline->LocalD1(last, knot, knot + 1, end, lastTangent);
+        } else {
+            const auto bezier = basis.Bezier();
+            const auto firstJet = bezier->EvalD1(first), lastJet = bezier->EvalD1(last);
+            start = firstJet.Point;
+            firstTangent = firstJet.D1;
+            end = lastJet.Point;
+            lastTangent = lastJet.D1;
+        }
+
+        // Endpoint Hermite data uniquely determines a polynomial cubic.
+        // This also elevates a quadratic and accounts for a partial trim.
+        std::array<gp_Pnt, 4> poles{start, start.Translated(firstTangent * (span / 3)),
+                                   end.Translated(lastTangent * (-span / 3)), end};
+        std::array<MCGPoint, 4> world{};
+        for (size_t index = 0; index < poles.size(); ++index) {
+            poles[index].Transform(curve.Trsf());
+            const auto p = point(poles[index]);
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) { return std::nullopt; }
+            world[index] = p;
+        }
+        if (poles.front().SquareDistance(poles.back()) == 0) { return std::nullopt; }
+        if (orientation == TopAbs_REVERSED) { std::reverse(world.begin(), world.end()); }
+        return world;
+    } catch (const Standard_Failure &) {
+        // Keep edges with unsupported curve data available for ordinary display.
+        return std::nullopt;
+    }
 }
 
 namespace {
@@ -240,6 +311,329 @@ MCGPoint relativePoint(MCGPoint world, MCGPoint origin) {
     return {world.x - origin.x, world.y - origin.y, world.z - origin.z};
 }
 
+namespace {
+bool matchesRationalCircle(const Geom_BSplineCurve &rim, const gp_Circ &circle, double serializationRoundoff = 0) {
+    const auto exact = GeomConvert::CurveToBSplineCurve(new Geom_Circle(circle), Convert_QuasiAngular);
+    if (rim.Degree() != exact->Degree() || rim.NbPoles() != exact->NbPoles()
+        || rim.NbKnots() != exact->NbKnots() || rim.IsPeriodic() != exact->IsPeriodic()) {
+        return false;
+    }
+    for (int index = 1; index <= rim.NbKnots(); ++index) {
+        const double knot = exact->Knot(index);
+        if (std::abs(rim.Knot(index) - knot) > serializationRoundoff * std::max(1.0, std::abs(knot))
+            || rim.Multiplicity(index) != exact->Multiplicity(index)) {
+            return false;
+        }
+    }
+    const auto weightScale = rim.Weight(1) / exact->Weight(1);
+    for (int index = 1; index <= rim.NbPoles(); ++index) {
+        const auto &pole = exact->Pole(index);
+        const double scale = std::max({1.0, std::abs(pole.X()), std::abs(pole.Y()), std::abs(pole.Z())});
+        const double roundoff = std::max(32 * std::numeric_limits<double>::epsilon(), serializationRoundoff);
+        if (rim.Pole(index).Distance(pole) > std::min(roundoff * scale, Precision::Confusion())
+            || std::abs(rim.Weight(index) - weightScale * exact->Weight(index)) > roundoff * weightScale) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::optional<Bnd_Box> exactRuledCircleBounds(const TopoDS_Face &face) {
+    TopLoc_Location location;
+    const auto &geometry = BRep_Tool::Surface(face, location);
+    const auto surface = occ::down_cast<Geom_BSplineSurface>(geometry);
+    if (surface.IsNull() || !surface->IsUClosed() || surface->VDegree() != 1 || surface->NbVKnots() != 2) {
+        return std::nullopt;
+    }
+    const std::array rims{
+        occ::down_cast<Geom_BSplineCurve>(surface->VIso(surface->VKnot(1))),
+        occ::down_cast<Geom_BSplineCurve>(surface->VIso(surface->VKnot(2)))
+    };
+    if (rims[0].IsNull() || rims[1].IsNull()) { return std::nullopt; }
+    const auto toLocal = location.Transformation().Inverted();
+    const auto turn = 2 * std::acos(-1.0);
+    std::array<bool, 2> found{};
+    Bnd_Box result;
+    for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
+        const auto edge = TopoDS::Edge(edges.Current());
+        if (BRep_Tool::Degenerated(edge) || !BRep_Tool::IsGeometric(edge)) { continue; }
+        const BRepAdaptor_Curve curve(edge);
+        if (curve.GetType() != GeomAbs_Circle
+            || std::abs(curve.LastParameter() - curve.FirstParameter() - turn) > Precision::PConfusion()) {
+            continue;
+        }
+        const auto circle = curve.Circle().Transformed(toLocal);
+        for (size_t index = 0; index < rims.size(); ++index) {
+            if (!found[index] && matchesRationalCircle(*rims[index], circle)) {
+                found[index] = true;
+                BRepBndLib::AddOptimal(edge, result, false, false);
+                break;
+            }
+        }
+    }
+    // Each generator is a straight segment. Its extrema lie on the two
+    // verified complete circular trims, even when there are other trims.
+    return found[0] && found[1] ? std::optional(result) : std::nullopt;
+}
+
+Bnd_Box solidGeometryBounds(const TopoDS_Shape &solid) {
+    Bnd_Box bounds;
+    ShapeMap exactFaces;
+    for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
+        const auto &face = TopoDS::Face(faces.Current());
+        if (const auto exact = exactRuledCircleBounds(face)) {
+            bounds.Add(*exact);
+            exactFaces.Add(face);
+        }
+    }
+    if (exactFaces.IsEmpty()) {
+        BRepBndLib::AddOptimal(solid, bounds, false, false);
+    } else {
+        for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
+            if (!exactFaces.Contains(faces.Current())) { BRepBndLib::AddOptimal(faces.Current(), bounds, false, false); }
+        }
+    }
+    return bounds;
+}
+
+bool monotoneIsoTrim(const Geom2dAdaptor_Curve &trim, bool variesU, bool increasing,
+                     const gp_Pnt2d &start, double constantTolerance) {
+    if (trim.GetType() == GeomAbs_Line) { return true; }
+    if (trim.GetType() != GeomAbs_BSplineCurve) { return false; }
+    const auto spline = trim.BSpline();
+    if (spline->IsPeriodic()) { return false; }
+    for (int index = 1; index <= spline->NbPoles(); ++index) {
+        const auto &pole = spline->Pole(index);
+        const double constantOffset = variesU ? pole.Y() - start.Y() : pole.X() - start.X();
+        if (!std::isfinite(constantOffset) || std::abs(constantOffset) > constantTolerance) { return false; }
+        if (index == 1) { continue; }
+        const auto &previous = spline->Pole(index - 1);
+        const double step = variesU ? pole.X() - previous.X() : pole.Y() - previous.Y();
+        if (!std::isfinite(step) || (increasing ? step < 0 : step > 0)) { return false; }
+    }
+    return true;
+}
+
+struct RuledSectionRim {
+    gp_Circ circle;
+    TopoDS_Edge edge;
+};
+
+using RuledSectionRims = std::array<RuledSectionRim, 2>;
+
+bool coversNaturalRuledDomain(const TopoDS_Face &face, const Geom_BSplineSurface &surface, RuledSectionRims &rims) {
+    if (face.NbChildren() != 1) { return false; }
+    const TopoDS_Iterator wires(face);
+    const auto &wire = wires.Value();
+    if (wire.ShapeType() != TopAbs_WIRE || wire.NbChildren() != 4) { return false; }
+    double u0, u1, v0, v1;
+    surface.Bounds(u0, u1, v0, v1);
+    if (!std::isfinite(u0) || !std::isfinite(u1) || !std::isfinite(v0) || !std::isfinite(v1)
+        || u1 <= u0 || v1 <= v0) {
+        return false;
+    }
+    const std::array<gp_Pnt2d, 4> corners{{{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}};
+    // SameParameter and STEP decimal I/O can perturb the UV values of an iso curve.
+    constexpr double relativeParameterRoundoff = 8e-12;
+    const double uTolerance = (u1 - u0) * relativeParameterRoundoff;
+    const double vTolerance = (v1 - v0) * relativeParameterRoundoff;
+    const auto close = [&](const gp_Pnt2d &a, const gp_Pnt2d &b) {
+        return std::abs(a.X() - b.X()) <= uTolerance && std::abs(a.Y() - b.Y()) <= vTolerance;
+    };
+    const auto turn = 2 * std::acos(-1.0);
+    std::array<bool, 4> covered{};
+    TopoDS_Edge seam;
+    for (TopoDS_Iterator edges(wire); edges.More(); edges.Next()) {
+        if (edges.Value().ShapeType() != TopAbs_EDGE) { return false; }
+        const auto &edge = TopoDS::Edge(edges.Value());
+        const bool reversed = edge.Orientation() == TopAbs_REVERSED;
+        if ((!reversed && edge.Orientation() != TopAbs_FORWARD) || BRep_Tool::Degenerated(edge)
+            || !BRep_Tool::IsGeometric(edge)) {
+            return false;
+        }
+        double first, last;
+        const auto curve = BRep_Tool::CurveOnSurface(edge, face, first, last);
+        if (curve.IsNull() || !std::isfinite(first) || !std::isfinite(last) || first >= last) { return false; }
+        const auto start = curve->Value(reversed ? last : first), end = curve->Value(reversed ? first : last);
+        size_t side = 0;
+        while (side < corners.size() && !close(start, corners[side])) { ++side; }
+        if (side == corners.size() || covered[side] || !close(end, corners[(side + 1) % corners.size()])) {
+            return false;
+        }
+        covered[side] = true;
+        const bool variesU = side % 2 == 0;
+        if (variesU) {
+            const BRepAdaptor_Curve rim(edge);
+            if (rim.GetType() != GeomAbs_Circle
+                || std::abs(rim.LastParameter() - rim.FirstParameter() - turn) > Precision::PConfusion()) { return false; }
+            rims[side / 2] = {rim.Circle(), edge};
+        } else {
+            if (!BRep_Tool::IsClosed(edge, face) || (!seam.IsNull() && !seam.IsSame(edge))) { return false; }
+            seam = edge;
+        }
+        const bool increasing = (side < 2) != reversed;
+        if (!monotoneIsoTrim(Geom2dAdaptor_Curve(curve, first, last), variesU, increasing, start,
+                             variesU ? vTolerance : uTolerance)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+occ::handle<Geom_BSplineSurface> naturalRuledSurface(const TopoDS_Face &face, TopLoc_Location &location,
+                                                    RuledSectionRims &rims) try {
+    const auto surface = occ::down_cast<Geom_BSplineSurface>(BRep_Tool::Surface(face, location));
+    if (!surface.IsNull() && surface->IsUClosed() && surface->VDegree() == 1 && surface->NbVKnots() == 2
+        && coversNaturalRuledDomain(TopoDS::Face(face.Oriented(TopAbs_FORWARD)), *surface, rims)) {
+        return surface;
+    }
+    return {};
+} catch (const Standard_Failure &) {
+    return {};
+}
+
+bool hasCircularCap(const TopoDS_Shape &cap, const TopoDS_Edge &rim, const gp_Dir &outward) {
+    gp_Pln plane;
+    if (cap.NbChildren() != 1 || !supportPlane(TopoDS::Face(cap), plane)
+        || !plane.Axis().Direction().IsEqual(outward, Precision::Angular())) {
+        return false;
+    }
+    const auto wire = TopoDS_Iterator(cap).Value();
+    return wire.ShapeType() == TopAbs_WIRE && wire.NbChildren() == 1 && TopoDS_Iterator(wire).Value().IsSame(rim);
+}
+
+std::optional<double> exactCircularRuledVolume(const TopoDS_Shape &solid) try {
+    if (solid.NbChildren() != 1) { return std::nullopt; }
+    const auto shell = TopoDS_Iterator(solid).Value();
+    if (shell.ShapeType() != TopAbs_SHELL || shell.NbChildren() != 3) { return std::nullopt; }
+    TopLoc_Location location;
+    RuledSectionRims rims;
+    occ::handle<Geom_BSplineSurface> wall;
+    std::array<TopoDS_Shape, 2> caps;
+    size_t capCount = 0;
+    for (TopoDS_Iterator faces(shell); faces.More(); faces.Next()) {
+        if (faces.Value().ShapeType() != TopAbs_FACE) { return std::nullopt; }
+        if (wall.IsNull()) {
+            wall = naturalRuledSurface(TopoDS::Face(faces.Value()), location, rims);
+            if (!wall.IsNull()) { continue; }
+        }
+        if (capCount == caps.size()) { return std::nullopt; }
+        caps[capCount++] = faces.Value();
+    }
+    if (wall.IsNull() || wall->NbVPoles() != 2 || capCount != caps.size()
+        || BRepCheck_Shell(TopoDS::Shell(shell)).Closed(false) != BRepCheck_NoError) {
+        return std::nullopt;
+    }
+    const double weightScale = wall->Weight(1, 2) / wall->Weight(1, 1);
+    for (int index = 1; index <= wall->NbUPoles(); ++index) {
+        if (std::abs(wall->Weight(index, 2) - weightScale * wall->Weight(index, 1))
+                > 32 * std::numeric_limits<double>::epsilon() * weightScale) {
+            return std::nullopt;
+        }
+    }
+    const auto &start = rims[0].circle, &end = rims[1].circle;
+    const auto &first = start.Position(), &last = end.Position();
+    if (!first.Direction().IsEqual(last.Direction(), Precision::Angular())
+        || !first.XDirection().IsEqual(last.XDirection(), Precision::Angular())) { return std::nullopt; }
+    const auto toLocal = location.Transformation().Inverted();
+    for (size_t index = 0; index < rims.size(); ++index) {
+        const auto iso = occ::down_cast<Geom_BSplineCurve>(wall->VIso(wall->VKnot(static_cast<int>(index + 1))));
+        // Recognize the same rational circles after the STEP writer rounds
+        // their knots, weights, and poles to decimal notation.
+        constexpr double decimalRoundoff = 8e-13;
+        if (iso.IsNull() || !matchesRationalCircle(*iso, rims[index].circle.Transformed(toLocal), decimalRoundoff)) {
+            return std::nullopt;
+        }
+    }
+    const auto &normal = first.Direction();
+    const gp_Vec between(first.Location(), last.Location());
+    const double height = std::fma(between.X(), normal.X(), std::fma(between.Y(), normal.Y(), between.Z() * normal.Z()));
+    if (!std::isfinite(height) || height == 0) { return std::nullopt; }
+    const auto direction = height > 0 ? normal : normal.Reversed();
+    const auto startOutward = direction.Reversed();
+    if (!(hasCircularCap(caps[0], rims[0].edge, startOutward) && hasCircularCap(caps[1], rims[1].edge, direction))
+        && !(hasCircularCap(caps[1], rims[0].edge, startOutward) && hasCircularCap(caps[0], rims[1].edge, direction))) {
+        return std::nullopt;
+    }
+    // Matched circular parameters and degree one along the span give circular
+    // sections with linearly changing radius, regardless of their center shift.
+    const double a = start.Radius(), b = end.Radius();
+    return std::acos(-1.0) * std::abs(height) * (a * a + a * b + b * b) / 3;
+} catch (const Standard_Failure &) {
+    return std::nullopt;
+}
+
+TopoDS_Face naturalRuledIntegrationFace(const TopoDS_Face &face, RuledSectionRims &rims) try {
+    TopLoc_Location location;
+    const auto surface = naturalRuledSurface(face, location, rims);
+    if (surface.IsNull()) { return {}; }
+    // Avoid integrating over a fitted rim pcurve or evaluating poles far from
+    // their local origin. The temporary face uses the same surface and world
+    // placement, with the verified full UV rectangle as its integration domain.
+    const gp_Vec offset(surface->Pole(1, 1).XYZ());
+    gp_Trsf placement;
+    placement.SetTranslation(offset);
+    BRep_Builder builder;
+    TopoDS_Face integration;
+    builder.MakeFace(integration, occ::down_cast<Geom_Surface>(surface->Translated(-offset)),
+                     location * TopLoc_Location(placement), BRep_Tool::Tolerance(face));
+    integration.Orientation(face.Orientation());
+    return integration;
+} catch (const Standard_Failure &) {
+    return {};
+}
+
+TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference) {
+    NCollection_DataMap<TopoDS_Shape, TopoDS_Face, TopTools_ShapeMapHasher> replacements;
+    RuledSectionRims sectionRims;
+    for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
+        const auto &face = TopoDS::Face(faces.Current());
+        if (replacements.IsBound(face)) { continue; }
+        RuledSectionRims rims;
+        const auto integration = naturalRuledIntegrationFace(face, rims);
+        if (!integration.IsNull()) {
+            if (replacements.IsEmpty()) { sectionRims = rims; }
+            replacements.Bind(face, integration);
+        }
+    }
+    if (replacements.IsEmpty()) { return solid; }
+
+    // The compound below has no shells. Keep the closed-shell requirement of
+    // OCCT's solid integrator before making the face-only integration copy.
+    for (TopExp_Explorer shells(solid, TopAbs_SHELL); shells.More(); shells.Next()) {
+        BRepCheck_Shell check(TopoDS::Shell(shells.Current()));
+        if (check.Closed(false) != BRepCheck_NoError) { return solid; }
+    }
+    // Align the integral with the section planes. A world-axis projection of a
+    // rotated shallow loft can subtract fluxes far larger than the volume.
+    gp_Trsf worldToRim;
+    worldToRim.SetTransformation(gp_Ax3(sectionRims[0].circle.Position()));
+    const TopLoc_Location alignment(worldToRim);
+    BRep_Builder builder;
+    TopoDS_Compound integrated;
+    builder.MakeCompound(integrated);
+    for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
+        const auto &face = faces.Current();
+        const auto replacement = replacements.Seek(face);
+        if (replacement) {
+            TopLoc_Location location;
+            const auto &surface = BRep_Tool::Surface(*replacement, location);
+            const auto local = occ::down_cast<Geom_Surface>(surface->Transformed(worldToRim * location.Transformation()));
+            TopoDS_Face integration;
+            builder.MakeFace(integration, local, BRep_Tool::Tolerance(*replacement));
+            integration.Orientation(face.Orientation());
+            builder.Add(integrated, integration);
+        } else {
+            builder.Add(integrated, face.Moved(alignment));
+        }
+    }
+    const auto between = gp_Vec(sectionRims[0].circle.Location(), sectionRims[1].circle.Location());
+    const double middle = between.Dot(gp_Vec(sectionRims[0].circle.Axis().Direction())) / 2;
+    reference = gp_Pln(gp_Pnt(0, 0, middle), gp_Dir(0, 0, 1));
+    return integrated;
+}
+}
+
 MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double coordinateLimit, MCGCode emptyCode) {
     if (shape.IsNull()) { return status(emptyCode, "The shape contains no closed solid."); }
     if (!BRepCheck_Analyzer(shape).IsValid()) {
@@ -253,26 +647,36 @@ MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double co
     Bnd_Box bounds;
     for (int index = 1; index <= solids.Extent(); ++index) {
         const auto &solid = solids(index);
-        Bnd_Box solidBounds;
-        BRepBndLib::AddOptimal(solid, solidBounds, false, false);
+        const auto solidBounds = solidGeometryBounds(solid);
         if (solidBounds.IsVoid() || solidBounds.IsOpen()) {
             return status(MCG_INVALID_SHAPE, "The shape has unbounded properties.");
         }
-        const auto first = solidBounds.CornerMin();
-        const auto last = solidBounds.CornerMax();
-        const gp_Pnt center = first.Translated(gp_Vec(first, last) * 0.5);
-        // Integrate about a local plane. OCCT's point-based integral can lose
-        // a small cut's volume on trimmed periodic surfaces.
-        const gp_Pln reference(center, gp_Dir(0, 0, 1));
-        GProp_GProps volume;
-        const double error = BRepGProp::VolumePropertiesGK(solid, volume, reference, 1e-12, true, true);
-        if (!std::isfinite(error) || error < 0 || !std::isfinite(volume.Mass())) {
-            BRepGProp::VolumeProperties(solid, volume, true);
+        auto mass = exactCircularRuledVolume(solid);
+        if (!mass) {
+            const auto first = solidBounds.CornerMin();
+            const auto last = solidBounds.CornerMax();
+            const gp_Pnt center = first.Translated(gp_Vec(first, last) * 0.5);
+            // Integrate about a local plane. OCCT's point-based integral can lose
+            // a small cut's volume on trimmed periodic surfaces.
+            const gp_Pln reference(center, gp_Dir(0, 0, 1));
+            GProp_GProps volume;
+            auto integrationReference = reference;
+            const auto integration = volumeIntegrationShape(solid, integrationReference);
+            const bool usesNaturalDomain = !integration.IsSame(solid);
+            double error = BRepGProp::VolumePropertiesGK(integration, volume, integrationReference,
+                                                         1e-12, !usesNaturalDomain, true);
+            if (usesNaturalDomain && (!std::isfinite(error) || error < 0 || !std::isfinite(volume.Mass()) || volume.Mass() <= 0)) {
+                error = BRepGProp::VolumePropertiesGK(solid, volume, reference, 1e-12, true, true);
+            }
+            if (!std::isfinite(error) || error < 0 || !std::isfinite(volume.Mass())) {
+                BRepGProp::VolumeProperties(solid, volume, true);
+            }
+            mass = volume.Mass();
         }
-        if (!std::isfinite(volume.Mass()) || volume.Mass() <= 0) {
+        if (!std::isfinite(*mass) || *mass <= 0) {
             return status(MCG_INVALID_SHAPE, "A solid has no finite positive volume.");
         }
-        result.volume += volume.Mass();
+        result.volume += *mass;
         bounds.Add(solidBounds);
     }
     if (!std::isfinite(result.volume) || bounds.IsVoid() || bounds.IsOpen()) {
@@ -500,13 +904,129 @@ MCGStatus tessellateFaces(const MCGShape &shape, const IMeshTools_Parameters &pa
         // Winding comes from the face as it occurs in the original solid's shell.
         const auto &source = faces(index);
         const auto face = TopoDS::Face(copy.ModifiedShape(source).Oriented(source.Orientation()));
-        const auto check = append(face, static_cast<uint32_t>(index));
+        const auto check = append(source, face, copy, static_cast<uint32_t>(index));
         if (check.code != MCG_OK) { return check; }
     }
     return status();
 }
 
-bool appendEdge(MCGMesh &mesh, const TopoDS_Edge &edge, uint32_t key, const IMeshTools_Parameters &parameters) {
+using EdgeFaces = NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>;
+
+std::optional<gp_Dir> displayFaceNormal(const BRepAdaptor_Surface &surface, const TopoDS_Face &face,
+                                        const TopoDS_Edge &edge, double fraction) {
+    gp_Vec normal;
+    if (surface.GetType() == GeomAbs_Plane) {
+        const auto axes = surface.Plane().Position();
+        normal = gp_Vec(axes.XDirection()).Crossed(gp_Vec(axes.YDirection()));
+    } else {
+        double first = 0, last = 0;
+        const auto pcurve = BRep_Tool::CurveOnSurface(edge, face, first, last);
+        if (pcurve.IsNull() || !(last > first) || !std::isfinite(last - first)) { return std::nullopt; }
+        const auto uv = pcurve->Value(first + fraction * (last - first));
+        gp_Pnt point;
+        gp_Vec du, dv;
+        surface.D1(uv.X(), uv.Y(), point, du, dv);
+        if (du.Magnitude() <= gp::Resolution() || dv.Magnitude() <= gp::Resolution()) { return std::nullopt; }
+        normal = du.Normalized().Crossed(dv.Normalized());
+    }
+    if (!(normal.SquareMagnitude() > 1e-24)) { return std::nullopt; }
+    if (face.Orientation() == TopAbs_REVERSED) { normal.Reverse(); }
+    return gp_Dir(normal);
+}
+
+constexpr double displayNormalTolerance = 1e-7;
+
+bool displayNormalsAlign(const std::optional<gp_Dir> &first, const std::optional<gp_Dir> &second) {
+    return first && second && first->Dot(*second) > 0
+        && first->XYZ().CrossSquareMagnitude(second->XYZ()) <= displayNormalTolerance * displayNormalTolerance;
+}
+
+MCGEdgeRole displayEdgeRole(const TopoDS_Edge &edge, const EdgeFaces &incidence) {
+    const auto *faces = incidence.Seek(edge);
+    if (!faces || faces->IsEmpty() || BRep_Tool::Degenerated(edge)) { return MCG_EDGE_FEATURE; }
+    try {
+        const auto first = TopoDS::Face(faces->First());
+        if (faces->Size() == 1 && BRep_Tool::IsClosed(edge, first)) {
+            const BRepAdaptor_Surface surface(first);
+            if (surface.IsUPeriodic() || surface.IsVPeriodic()) { return MCG_EDGE_SEAM; }
+            // A closed rational loft can store its smooth wrap as two
+            // nonperiodic boundaries of the same face. Keep a genuine crease
+            // visible if the two sides of the seam have different normals.
+            const auto opposite = TopoDS::Edge(edge.Reversed());
+            if (displayNormalsAlign(displayFaceNormal(surface, first, edge, 0.5),
+                                    displayFaceNormal(surface, first, opposite, 0.5))
+                && BRepLib::ContinuityOfFaces(edge, first, first, displayNormalTolerance) >= GeomAbs_G1) {
+                return MCG_EDGE_SEAM;
+            }
+        }
+        if (faces->Size() != 2) { return MCG_EDGE_FEATURE; }
+        const auto second = TopoDS::Face(faces->Last());
+        if (BRep_Tool::IsClosed(edge, first) || BRep_Tool::IsClosed(edge, second)) { return MCG_EDGE_FEATURE; }
+        const BRepAdaptor_Surface a(first), b(second);
+        // Keep shallow creases visible, and compare outward normals before using
+        // regularity metadata or OCCT's more expensive continuity computation.
+        const auto aligned = [&](double fraction) {
+            return displayNormalsAlign(displayFaceNormal(a, first, edge, fraction),
+                                       displayFaceNormal(b, second, edge, fraction));
+        };
+        if (!aligned(0.5)) { return MCG_EDGE_FEATURE; }
+        if (a.GetType() == GeomAbs_Plane && b.GetType() == GeomAbs_Plane) { return MCG_EDGE_TANGENT; }
+        if (BRep_Tool::HasContinuity(edge, first, second)
+            && BRep_Tool::Continuity(edge, first, second) >= GeomAbs_G1) {
+            return aligned(0.25) && aligned(0.75) ? MCG_EDGE_TANGENT : MCG_EDGE_FEATURE;
+        }
+        // Sewn analytic faces, such as a cylinder and torus in a sweep, may
+        // share a smooth boundary without an encoded regularity attribute.
+        return BRepLib::ContinuityOfFaces(edge, first, second, displayNormalTolerance) >= GeomAbs_G1
+            ? MCG_EDGE_TANGENT : MCG_EDGE_FEATURE;
+    } catch (const Standard_Failure &) {
+        // Classification is optional display data. Keep the edge visible when
+        // an imported or singular surface cannot certify continuity.
+        return MCG_EDGE_FEATURE;
+    }
+}
+
+struct EdgeDisplayRange {
+    size_t first = 0;
+    size_t count = 0;
+};
+
+void appendDisplayPolygons(MCGMesh &mesh, const TopoDS_Shape &source, const TopoDS_Face &face,
+                           const BRepBuilderAPI_Copy &copy, size_t firstVertex, const ShapeMap &edges,
+                           const std::vector<MCGEdgeRole> &roles, std::vector<EdgeDisplayRange> &ranges) {
+    TopLoc_Location location;
+    const auto &triangles = BRep_Tool::Triangulation(face, location);
+    if (triangles.IsNull()) { return; }
+    for (TopExp_Explorer explorer(source, TopAbs_EDGE); explorer.More(); explorer.Next()) {
+        const auto &sourceEdge = explorer.Current();
+        const auto ordinal = edges.FindIndex(sourceEdge);
+        if (ordinal == 0 || roles[ordinal - 1] == MCG_EDGE_SEAM) { continue; }
+        auto &range = ranges[ordinal - 1];
+        if (range.count != 0) { continue; }
+        const auto first = mesh.edgeDisplayIndices.size();
+        try {
+            const auto mapped = copy.ModifiedShape(sourceEdge);
+            if (mapped.IsNull() || mapped.ShapeType() != TopAbs_EDGE) { continue; }
+            const auto &polygon = BRep_Tool::PolygonOnTriangulation(TopoDS::Edge(mapped), triangles, location);
+            if (polygon.IsNull() || polygon->NbNodes() < 2) { continue; }
+            for (int index = 1; index <= polygon->NbNodes(); ++index) {
+                const auto vertex = polygon->Node(index);
+                if (vertex < 1 || vertex > triangles->NbNodes()) { break; }
+                mesh.edgeDisplayIndices.push_back(static_cast<uint32_t>(firstVertex + vertex - 1));
+            }
+            if (mesh.edgeDisplayIndices.size() - first == static_cast<size_t>(polygon->NbNodes())) {
+                range = {first, static_cast<size_t>(polygon->NbNodes())};
+                continue;
+            }
+        } catch (const Standard_Failure &) {
+            // If a copied polygon cannot be resolved, keep the analytic fallback.
+        }
+        mesh.edgeDisplayIndices.resize(first);
+    }
+}
+
+bool appendEdge(MCGMesh &mesh, const TopoDS_Edge &edge, uint32_t key, MCGEdgeRole role, EdgeDisplayRange display,
+                const IMeshTools_Parameters &parameters, bool classifyEdges) {
     if (BRep_Tool::Degenerated(edge)) {
         return true;
     }
@@ -526,8 +1046,11 @@ bool appendEdge(MCGMesh &mesh, const TopoDS_Edge &edge, uint32_t key, const IMes
         }
         mesh.edgePoints.push_back(relativePoint(vertex, mesh.origin));
     }
-    mesh.edges.push_back({first, mesh.edgePoints.size() - first, key});
-    if (curve.GetType() == GeomAbs_Circle) {
+    const auto type = curve.GetType();
+    mesh.edges.push_back({first, mesh.edgePoints.size() - first, key, role, display.first, display.count,
+                          classifyEdges && type == GeomAbs_Line, classifyEdges && type == GeomAbs_Circle,
+                          classifyEdges && splineEdgePoles(curve).has_value()});
+    if (type == GeomAbs_Circle) {
         const auto circle = curve.Circle();
         const auto &normal = circle.Axis().Direction();
         mesh.circularEdges.push_back({key, relativePoint(point(circle.Location()), mesh.origin),
@@ -592,7 +1115,8 @@ MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out) {
     });
 }
 
-static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Parameters &parameters, MCGMesh **out) {
+static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Parameters &parameters, MCGMesh **out,
+                                   bool classifyEdges = true) {
     return guarded([&] {
         auto mesh = std::make_unique<MCGMesh>();
         Bnd_Box bounds;
@@ -602,10 +1126,29 @@ static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Param
             const auto minimum = bounds.CornerMin(), maximum = bounds.CornerMax();
             mesh->origin = point(gp_Pnt((minimum.XYZ() + maximum.XYZ()) * 0.5));
         }
-        const auto tessellation = tessellateFaces(shape, parameters, [&](const TopoDS_Face &face, uint32_t key) {
+        ShapeMap edges, corners;
+        TopExp::MapShapes(shape.solid, TopAbs_EDGE, edges);
+        TopExp::MapShapes(shape.solid, TopAbs_VERTEX, corners);
+        std::vector<MCGEdgeRole> roles(edges.Extent(), MCG_EDGE_FEATURE);
+        std::vector<EdgeDisplayRange> displayRanges(edges.Extent());
+        std::vector<std::optional<MCGEdgeRole>> cornerRoles;
+        if (classifyEdges) {
+            EdgeFaces incidence;
+            TopExp::MapShapesAndUniqueAncestors(shape.solid, TopAbs_EDGE, TopAbs_FACE, incidence);
+            for (int index = 1; index <= edges.Extent(); ++index) {
+                roles[index - 1] = displayEdgeRole(TopoDS::Edge(edges(index)), incidence);
+            }
+            cornerRoles.resize(corners.Extent());
+        }
+        const auto tessellation = tessellateFaces(shape, parameters, [&](const TopoDS_Shape &source, const TopoDS_Face &face,
+                                                                         const BRepBuilderAPI_Copy &copy, uint32_t key) {
+            const auto firstVertex = mesh->vertices.size();
             if (!appendFace(*mesh, face, key)) {
                 return status(MCG_KERNEL_ERROR, "A face could not be converted to display triangles.");
             }
+            // The renderer and faces must use the same chords to avoid dotted
+            // outlines when an analytic pick polyline passes behind the facets.
+            if (classifyEdges) { appendDisplayPolygons(*mesh, source, face, copy, firstVertex, edges, roles, displayRanges); }
             gp_Pln plane;
             if (supportPlane(face, plane)) {
                 mesh->planarFaceKeys.push_back(key);
@@ -614,19 +1157,28 @@ static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Param
         });
         if (tessellation.code != MCG_OK) { return tessellation; }
         mesh->filletFaceKeys = shape.filletFaceKeys;
-        ShapeMap edges;
-        TopExp::MapShapes(shape.solid, TopAbs_EDGE, edges);
         for (int index = 1; index <= edges.Extent(); ++index) {
-            if (!appendEdge(*mesh, TopoDS::Edge(edges(index)), static_cast<uint32_t>(index), parameters)) {
+            const auto &edge = TopoDS::Edge(edges(index));
+            const auto role = roles[index - 1];
+            if (!appendEdge(*mesh, edge, static_cast<uint32_t>(index), role, displayRanges[index - 1],
+                            parameters, classifyEdges)) {
                 return status(MCG_KERNEL_ERROR, "An edge could not be sampled.");
             }
+            if (!classifyEdges || BRep_Tool::Degenerated(edge)) { continue; }
+            for (TopoDS_Iterator children(edge); children.More(); children.Next()) {
+                const auto &vertex = children.Value();
+                if (vertex.ShapeType() != TopAbs_VERTEX) { continue; }
+                const auto ordinal = corners.FindIndex(vertex);
+                if (ordinal == 0) { continue; }
+                auto &cornerRole = cornerRoles[ordinal - 1];
+                if (!cornerRole || role < *cornerRole) { cornerRole = role; }
+            }
         }
-        ShapeMap corners;
-        TopExp::MapShapes(shape.solid, TopAbs_VERTEX, corners);
         for (int index = 1; index <= corners.Extent(); ++index) {
             const auto corner = point(BRep_Tool::Pnt(TopoDS::Vertex(corners(index))));
             if (!inEnvelope(corner)) { return status(MCG_INVALID_SHAPE, "A vertex exceeds the modeling envelope."); }
             mesh->corners.push_back(relativePoint(corner, mesh->origin));
+            if (classifyEdges) { mesh->cornerRoles.push_back(cornerRoles[index - 1].value_or(MCG_EDGE_FEATURE)); }
         }
         *out = mesh.release();
         return status();
@@ -655,7 +1207,8 @@ MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLMesh **out) {
         IMeshTools_Parameters parameters;
         parameters.Deflection = parameters.DeflectionInterior = 0.1;
         parameters.Angle = parameters.AngleInterior = 0.25;
-        const auto check = tessellateFaces(*shape, parameters, [&](const TopoDS_Face &face, uint32_t) {
+        const auto check = tessellateFaces(*shape, parameters, [&](const TopoDS_Shape &, const TopoDS_Face &face,
+                                                                  const BRepBuilderAPI_Copy &, uint32_t) {
             return appendSTLFace(*mesh, boundaries, face);
         });
         if (check.code != MCG_OK) { return check; }
@@ -679,7 +1232,9 @@ MCGMeshView mcg_mesh_view(const MCGMesh *mesh) {
         mesh->filletFaceKeys.data(), mesh->filletFaceKeys.size(),
         mesh->edgePoints.data(), mesh->edgePoints.size(),
         mesh->edges.data(), mesh->edges.size(), mesh->corners.data(), mesh->corners.size(),
-        mesh->circularEdges.data(), mesh->circularEdges.size()
+        mesh->circularEdges.data(), mesh->circularEdges.size(),
+        mesh->cornerRoles.empty() ? nullptr : mesh->cornerRoles.data(),
+        mesh->edgeDisplayIndices.data(), mesh->edgeDisplayIndices.size()
     } : MCGMeshView{};
 }
 
@@ -792,14 +1347,14 @@ void appendSectionCap(MCGMesh &mesh, const std::vector<MCGPoint2> &outline, int 
     const auto nextEdge = [&] { return static_cast<uint32_t>(mesh.edges.size() + 1); };
     if (radius) {
         const auto rim = nextEdge();
-        mesh.edges.push_back({mesh.edgePoints.size(), boundary.size() + 1, rim});
+        mesh.edges.push_back({mesh.edgePoints.size(), boundary.size() + 1, rim, MCG_EDGE_FEATURE, 0, 0, false, false});
         mesh.corners.push_back(boundary.front());
         mesh.edgePoints.insert(mesh.edgePoints.end(), boundary.begin(), boundary.end());
         mesh.edgePoints.push_back(boundary.front());
         mesh.circularEdges.push_back({rim, {}, {normal.X(), normal.Y(), normal.Z()}, *radius});
     } else {
         for (uint32_t i = 0; i < boundary.size(); ++i) {
-            mesh.edges.push_back({mesh.edgePoints.size(), 2, nextEdge()});
+            mesh.edges.push_back({mesh.edgePoints.size(), 2, nextEdge(), MCG_EDGE_FEATURE, 0, 0, false, false});
             mesh.edgePoints.push_back(boundary[i]);
             mesh.edgePoints.push_back(boundary[(i + 1) % boundary.size()]);
         }
@@ -1264,7 +1819,7 @@ MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, 
         parameters.Deflection = 0.1;
         parameters.Angle = 0.25;
         parameters.MinSize = Precision::Confusion();
-        const auto result = tessellateDisplay(MCGShape{regions}, parameters, out);
+        const auto result = tessellateDisplay(MCGShape{regions}, parameters, out, false);
         if (result.code == MCG_OK) { *area = properties.Mass(); }
         return result;
     });
@@ -1902,6 +2457,7 @@ void walkAssembly(const TDF_Label &instance, const STEPPlacement &parent, const 
         if (const auto mapped = sourceData.mappedNames.Seek(instance)) { name = *mapped; }
     }
     if (name.empty()) { name = labelName(definition); }
+    if (!name.empty()) { result.instanceNames.try_emplace(entry, name); }
     const auto local = XCAFDoc_ShapeTool::GetLocation(instance);
     STEPPlacement placement{parent.location * local, parent.unresolvedUnit};
     if (!placement.unresolvedUnit && sourceData.unresolvedPlacements.Contains(instance)) { placement.unresolvedUnit = name; }
@@ -2192,6 +2748,11 @@ size_t mcg_import_count(const MCGImport *result) { return result ? result->items
 size_t mcg_import_skip_count(const MCGImport *result) { return result ? result->skipped.size() : 0; }
 const char *mcg_import_skip(const MCGImport *result, size_t index) {
     return result && index < result->skipped.size() ? result->skipped[index].c_str() : nullptr;
+}
+const char *mcg_import_instance_name(const MCGImport *result, const char *instanceKey) {
+    if (!result || !instanceKey) { return nullptr; }
+    const auto name = result->instanceNames.find(instanceKey);
+    return name == result->instanceNames.end() ? nullptr : name->second.c_str();
 }
 MCGImportInfo mcg_import_info(const MCGImport *result, size_t index) {
     if (!result || index >= result->items.size()) { return {}; }

@@ -20,7 +20,7 @@ struct ModelDimensionField: NSViewRepresentable {
         let step: Double
         let bounds: ClosedRange<Double>
         var integral = false
-        let change: (Double) -> Void
+        let change: (Double, UUID?) -> Void
     }
 
     let label: String
@@ -61,10 +61,13 @@ struct ModelDimensionField: NSViewRepresentable {
             entry.activate = activate
             entry.endScrub = endScrub
         }
-        field.toolTip = scrub.map {
+        let entryHelp = activate == nil ? "Enter a value or an expression such as (8 + 4) / 2."
+            : "Click to enter a value or an expression."
+        let dragHelp = scrub.map {
             $0.integral ? "Drag to adjust. Shift makes coarse steps."
                 : "Drag to adjust. Option makes fine steps and Shift makes coarse steps."
         }
+        field.toolTip = [entryHelp, dragHelp].compactMap { $0 }.joined(separator: " ")
         field.textColor = textColor.map { NSColor($0) } ?? .controlTextColor
         field.setAccessibilityLabel(label)
         if let editor = field.currentEditor(), editor.string != value {
@@ -83,6 +86,10 @@ struct ModelDimensionField: NSViewRepresentable {
 
     static func cancelFocusedValue(in window: NSWindow) -> Bool {
         PointerRouter.shared.cancelFocusedValue(in: window)
+    }
+
+    static func hasFocusedCommittedValue(in window: NSWindow) -> Bool {
+        PointerRouter.shared.hasFocusedCommittedValue(in: window)
     }
 
     @MainActor
@@ -235,6 +242,13 @@ struct ModelDimensionField: NSViewRepresentable {
             return true
         }
 
+        func hasFocusedCommittedValue(in window: NSWindow) -> Bool {
+            guard let editor = window.firstResponder as? NSTextView,
+                  let field = fields.allObjects.first(where: { $0.window === window && $0.currentEditor() === editor }),
+                  let coordinator = field.delegate as? Coordinator else { return false }
+            return coordinator.control.restoredValueOnEscape == editor.string
+        }
+
         private func handlePointer(_ event: NSEvent) -> NSEvent? {
             if event.type == .keyDown {
                 if event.charactersIgnoringModifiers == "\u{1b}" { pointer = nil }
@@ -288,7 +302,7 @@ struct ModelDimensionField: NSViewRepresentable {
             pointer = released ? nil : tracking
             if let next {
                 performDimensionDetentFeedback()
-                scrub?.change(next)
+                scrub?.change(next, tracking.drag?.gesture)
             }
             if released { tracking.endScrub?() }
             return nil

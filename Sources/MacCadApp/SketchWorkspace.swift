@@ -6,9 +6,87 @@ import simd
 
 extension SketchEntity {
     var pointHandles: [(reference: SketchRef, position: Point2)] {
-        [SketchRef.Role.start, .end, .center].compactMap { role in
+        [SketchRef.Role.start, .end, .center, .control1, .control2].compactMap { role in
             curve.point(role).map { (SketchRef(id, role), $0) }
         }
+    }
+}
+
+private extension SketchRef.Role {
+    var isSplineControl: Bool { self == .control1 || self == .control2 }
+
+    var pointLabel: String {
+        switch self {
+        case .control1: "Control 1"
+        case .control2: "Control 2"
+        default: rawValue.capitalized
+        }
+    }
+}
+
+struct SketchEdgeProjectionInspector: View {
+    @ObservedObject var document: SceneDocument
+    let projection: SketchEdgeProjectionDraft
+    let style: WorkspaceStyle
+
+    private func coordinates(_ point: Point2) -> String {
+        let unit = document.unit
+        return "X \(Dimensions.format(point.x, unit: unit)) · Y \(Dimensions.format(point.y, unit: unit)) \(unit.rawValue)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(projection.replacing ? "Replace Projected Edge" : "Project Edge").font(.headline)
+            Text("Pick a straight edge, circular edge, or single-span spline. Circular edges must be parallel to the sketch plane.")
+                .font(.callout).foregroundStyle(style.secondary)
+            Picker("Source body", selection: Binding(get: { projection.body }, set: { body in
+                if let body { document.chooseSketchProjectionBody(body) }
+            })) {
+                ForEach(document.sketchProjectionBodies, id: \.version) { body in
+                    Text(document.bodyDisplayNames.label(for: body.id)).tag(Optional(body.version))
+                }
+            }.disabled(document.isWorking)
+            if let body = projection.body {
+                Menu {
+                    ForEach(document.sketchProjectionEdgeOptions(for: body), id: \.key) { edge in
+                        Button(document.projectedEdgeLabel(edge.version, key: edge.key)) {
+                            document.previewSketchProjection(edge, generation: document.viewportGeneration)
+                        }
+                    }
+                } label: {
+                    Text(projection.source.map { document.projectedEdgeLabel($0.version, key: $0.key) } ?? "Choose Edge")
+                }.disabled(document.isWorking)
+            }
+            if let curve = projection.solution?.sketch.entities.first(where: { $0.id == projection.entity })?.curve {
+                if let center = curve.point(.center), let radius = curve.radius {
+                    LabeledContent("Projected center", value: coordinates(center))
+                    LabeledContent("Radius", value: "\(Dimensions.format(radius, unit: document.unit)) \(document.unit.rawValue)")
+                }
+                if let start = curve.point(.start), let end = curve.point(.end) {
+                    LabeledContent("Projected start", value: coordinates(start))
+                    if case .spline(_, let first, let second, _) = curve {
+                        LabeledContent("Control 1", value: coordinates(first))
+                        LabeledContent("Control 2", value: coordinates(second))
+                    }
+                    LabeledContent("Projected end", value: coordinates(end))
+                }
+                Button("Look at Projection", systemImage: "viewfinder") {
+                    document.lookAtSketchProjection()
+                }
+            }
+            if let message = document.error {
+                Label(message, systemImage: "exclamationmark.circle.fill")
+                    .foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Cancel", action: document.cancelSketchProjection).keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(projection.replacing ? "Replace Edge" : "Add Linked Edge", action: document.applySketchProjection)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(projection.solution == nil || document.isWorking)
+            }
+        }
+        .padding(14)
     }
 }
 
@@ -21,7 +99,8 @@ final class SketchTools: ObservableObject {
     }
 
     enum Tool: String, CaseIterable {
-        case select = "Select", line = "Line", rectangle = "Rectangle", circle = "Circle", arc = "Arc", trim = "Trim"
+        case select = "Select", line = "Line", rectangle = "Rectangle", circle = "Circle"
+        case arc = "Arc", spline = "Spline", trim = "Trim", extend = "Extend"
 
         var icon: String {
             switch self {
@@ -30,7 +109,9 @@ final class SketchTools: ObservableObject {
             case .rectangle: "rectangle"
             case .circle: "circle"
             case .arc: "point.topleft.down.to.point.bottomright.curvepath"
+            case .spline: "scribble"
             case .trim: "scissors"
+            case .extend: "arrow.right.to.line"
             }
         }
 
@@ -41,7 +122,18 @@ final class SketchTools: ObservableObject {
             case .rectangle: ["Place the first corner", "Place the opposite corner"]
             case .circle: ["Place the center", "Set the radius"]
             case .arc: ["Place the start point", "Place a point on the arc", "Place the end point"]
+            case .spline: ["Place the start point", "Place control point 1", "Place control point 2", "Place the end point"]
             case .trim: ["Click the span to remove"]
+            case .extend: ["Click a line or arc endpoint"]
+            }
+        }
+
+        var pointCount: Int {
+            switch self {
+            case .line, .rectangle, .circle: 2
+            case .arc: 3
+            case .spline: 4
+            case .select, .trim, .extend: 0
             }
         }
     }
@@ -49,6 +141,7 @@ final class SketchTools: ObservableObject {
     @Published var selection: [SketchRef] = []
     @Published var guides: [Point2] = []
     @Published var pendingTrim: SketchTrim?
+    @Published var pendingExtend: SketchExtend?
     @Published var dimensionRequest: DimensionRequest?
     @Published var highlightedConstraint: CADID?
     @Published var highlightedReference: SketchRef?
@@ -56,13 +149,14 @@ final class SketchTools: ObservableObject {
     @Published private(set) var focusRequest = UUID()
     @Published private(set) var toolActivation = UUID()
     @Published private(set) var cancellation = UUID()
-    var guideRefs: [SketchRef?] = []
+    var guideSnaps: [SketchSnap?] = []
 
     func choose(_ tool: Tool) {
         self.tool = tool
         guides = []
-        guideRefs = []
+        guideSnaps = []
         pendingTrim = nil
+        pendingExtend = nil
         toolActivation = UUID()
     }
 
@@ -71,13 +165,17 @@ final class SketchTools: ObservableObject {
             dimensionRequest = nil
         } else if pendingTrim != nil {
             pendingTrim = nil
+        } else if pendingExtend != nil {
+            pendingExtend = nil
         } else if tool != .select {
             choose(.select)
         } else {
             clearSelection()
         }
-        cancellation = UUID()
+        cancelGesture()
     }
+
+    func cancelGesture() { cancellation = UUID() }
 
     func reset() {
         choose(.select)
@@ -104,33 +202,93 @@ final class SketchTools: ObservableObject {
         focusedConstraint = constraint
         focusRequest = UUID()
     }
+
+    static func draw(_ tool: Tool, guides: [Point2], snaps: [SketchSnap?], in draft: inout SketchDraft) throws {
+        guard tool.pointCount > 0, guides.count == tool.pointCount,
+              guides.count == snaps.count else { return }
+        let points = try zip(guides, snaps).map { point, snap in
+            guard let snap else { return point }
+            guard let position = snap.position(in: draft) else {
+                throw SketchError.invalid("A drawing snap is no longer available.")
+            }
+            return position
+        }
+        let first = points[0], second = points[1]
+        switch tool {
+        case .select, .trim, .extend:
+            return
+        case .rectangle:
+            try draft.rectangle(first, second, attachingFirst: snaps[0], attachingOpposite: snaps[1])
+        case .line:
+            add(.line(first, second), attachments: [(.start, snaps[0]), (.end, snaps[1])], to: &draft)
+        case .circle:
+            add(.circle(center: first, radius: simd_distance(first, second)), attachments: [(.center, snaps[0])], to: &draft)
+        case .arc:
+            add(try Curve.through(first, second, points[2]),
+                attachments: [(.start, snaps[0]), (.end, snaps[2])], to: &draft)
+        case .spline:
+            let curve = Curve.spline(start: first, control1: second, control2: points[2], end: points[3])
+            guard curve.isValid(in: draft.coordinateSpace) else {
+                throw SketchError.invalid("Place distinct spline endpoints and keep each handle within the sketch bounds.")
+            }
+            add(curve, attachments: [(.start, snaps[0]), (.control1, snaps[1]), (.control2, snaps[2]), (.end, snaps[3])],
+                to: &draft)
+        }
+    }
+
+    private static func add(_ curve: Curve, attachments: [(SketchRef.Role, SketchSnap?)], to draft: inout SketchDraft) {
+        let entity = SketchEntity(curve)
+        draft.entities.append(entity)
+        for (role, snap) in attachments {
+            if let snap { draft.constraints.append(snap.constraint(for: SketchRef(entity.id, role))) }
+        }
+    }
 }
 
 struct SketchCanvas: View {
+    private struct TrimHover {
+        let draft: SketchDraft
+        let curve: CADID
+        let plan: Result<SketchTrimPlan, Error>
+        let span: SketchTrim?
+    }
+
+    private struct ExtendHover {
+        let draft: SketchDraft
+        let reference: SketchRef
+        let preview: Result<SketchExtend, Error>
+    }
+
     @ObservedObject var document: SceneDocument
     @ObservedObject var tools: SketchTools
     let session: SketchSession
     let active: Bool
     @State private var hover: SketchRef?
-    @State private var trimCursor: CGPoint?
+    @State private var trimHover: TrimHover?
+    @State private var extendHover: ExtendHover?
     @State private var guidePoint: Point2?
-    @State private var dragPoint: SketchRef?
+    @State private var snapHit: Paper.SnapHit?
+    @State private var pointDrag: Paper.PointDrag?
     @State private var panStart: Point2?
     @State private var didDrag = false
-    @State private var zoom = 1.0
-    @State private var center = Point2(30, 20)
+    @State private var framing = Paper.Framing.initial
     @Environment(\.colorScheme) private var colorScheme
     private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
 
     var body: some View {
         GeometryReader { proxy in
-            let plane = Paper(size: proxy.size, center: center, zoom: zoom)
-            let marks = SketchDimensionMark.layout(for: session.draft, in: plane, unit: document.unit,
+            let plane = framing.paper(in: proxy.size)
+            let displayDraft = SketchDraft(entities: session.draft.entities, constraints: session.visibleConstraints,
+                                          coordinateSpace: session.draft.coordinateSpace)
+            let marks = SketchDimensionMark.layout(for: displayDraft, in: plane, unit: document.unit,
                                                    active: activeConstraint)
-            let trim = tools.pendingTrim ?? trimCursor.flatMap { try? previewTrim(at: $0, plane: plane) }
+            let trim = tools.pendingTrim ?? trimHover.flatMap { $0.draft == session.draft ? $0.span : nil }
+            let extensionPreview = tools.pendingExtend ?? extendHover.flatMap {
+                $0.draft == session.draft ? try? $0.preview.get() : nil
+            }
             let rejection = document.rejectedSketchEdit
             ZStack(alignment: .topLeading) {
-                drawing(plane, marks: marks, trim: trim, rejection: rejection)
+                drawing(plane, marks: marks, trim: trim, extensionPreview: extensionPreview, rejection: rejection)
                 if tools.tool == .select {
                     ForEach(marks) { mark in
                         let active = mark.id == activeConstraint
@@ -167,9 +325,9 @@ struct SketchCanvas: View {
             .background {
                 if active {
                     SketchNavigationInput(pan: { delta in
-                        updateViewport(Paper(size: plane.size, center: center, zoom: zoom).panned(by: delta))
+                        updateViewport(framing.paper(in: plane.size).panned(by: delta))
                     }, magnify: { factor, anchor in
-                        updateViewport(Paper(size: plane.size, center: center, zoom: zoom).magnified(by: factor, around: anchor))
+                        updateViewport(framing.paper(in: plane.size).magnified(by: factor, around: anchor))
                     })
                     .accessibilityHidden(true)
                 }
@@ -179,6 +337,11 @@ struct SketchCanvas: View {
                     Text("\(session.name) · \(supportLabel)").foregroundStyle(style.secondary).allowsHitTesting(false)
                     if let pendingTrim = tools.pendingTrim {
                         trimReview(pendingTrim)
+                    } else if let pendingExtend = tools.pendingExtend {
+                        extendReview(pendingExtend)
+                    } else if tools.tool == .extend, let endpoint = selectedExtendEndpoint {
+                        Button("Preview Selected Endpoint") { stageExtension(at: endpoint) }
+                            .disabled(document.isSolvingSketchDraft)
                     } else if tools.tool != .select {
                         Text(trimPrompt(trim) ?? tools.tool.prompts[min(tools.guides.count, tools.tool.prompts.count - 1)])
                             .foregroundStyle(style.ink)
@@ -188,64 +351,65 @@ struct SketchCanvas: View {
                 .font(.caption.weight(.medium)).padding(12)
             }
             .overlay(alignment: .bottom) {
-                HStack(spacing: 3) {
-                    ForEach(SketchTools.Tool.allCases, id: \.self) { tool in
-                        let active = tools.tool == tool
-                        Button { tools.choose(tool) } label: {
-                            Image(systemName: tool.icon)
-                                .frame(width: 30, height: 26)
-                                .foregroundStyle(active ? style.linear : style.ink)
-                                .background(active ? style.linear.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 5))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!document.canChooseSketchTool)
-                        .help(tool.rawValue)
-                        .accessibilityLabel(tool.rawValue)
-                        .accessibilityAddTraits(active ? [.isSelected] : [])
-                    }
-                    Divider().frame(height: 18).padding(.horizontal, 3)
-                    SketchConstraintMenu(document: document, tools: tools, session: session)
-                        .controlSize(.small)
-                        .padding(.leading, 3)
+                ViewThatFits(in: .horizontal) {
+                    toolPill(showsLabels: true).fixedSize(horizontal: true, vertical: false)
+                    toolPill(showsLabels: false)
                 }
-                .padding(5)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(style.ink.opacity(0.08)))
-                .padding(.bottom, 11)
+                .padding(.horizontal, 10).padding(.bottom, 11)
             }
-            .overlay(alignment: proxy.size.width < 620 ? .topTrailing : .bottomTrailing) {
+            .overlay(alignment: proxy.size.width < 800 ? .topTrailing : .bottomTrailing) {
                 HStack(spacing: 8) {
                     let midpoint = CGPoint(x: plane.size.width / 2, y: plane.size.height / 2)
                     Button { updateViewport(plane.magnified(by: 1 / 1.25, around: midpoint)) } label: { Image(systemName: "minus.magnifyingglass") }
                         .accessibilityLabel("Zoom sketch out")
                     Button { updateViewport(plane.magnified(by: 1.25, around: midpoint)) } label: { Image(systemName: "plus.magnifyingglass") }
                         .accessibilityLabel("Zoom sketch in")
-                    Button("Fit") { fit() }.accessibilityLabel("Fit sketch")
+                    Button("Fit", action: fitAll).accessibilityLabel("Fit sketch").help("Fit all sketch geometry")
                 }
                 .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7)).padding(10)
             }
+            .onChange(of: document.sketchFitRequest) { _, request in
+                switch request {
+                case .all:
+                    fitAll()
+                case .selection(let bounds, _):
+                    let next: Paper.Framing = bounds.minimum == bounds.maximum
+                        ? .manual(center: bounds.minimum, zoom: plane.zoom) : .fitted(bounds)
+                    setFraming(next)
+                }
+            }
         }
-        .onAppear { fit() }
-        .onChange(of: document.sketchFitRequest) { _, _ in fit() }
+        .onAppear(perform: fitAll)
         .onChange(of: tools.toolActivation) { _, _ in
             hover = nil
             guidePoint = nil
-            trimCursor = nil
+            snapHit = nil
+            trimHover = nil
+            extendHover = nil
         }
         .onChange(of: tools.cancellation) { _, _ in
             hover = nil
             guidePoint = nil
-            trimCursor = nil
-            dragPoint = nil
+            snapHit = nil
+            trimHover = nil
+            extendHover = nil
+            pointDrag = nil
             panStart = nil
+        }
+        .onChange(of: session.draft) { _, _ in
+            extendHover = nil
+            tools.pendingExtend = nil
         }
         .onChange(of: active) { _, active in
             if !active {
                 hover = nil
                 guidePoint = nil
-                trimCursor = nil
+                snapHit = nil
+                trimHover = nil
+                extendHover = nil
                 tools.pendingTrim = nil
-                dragPoint = nil
+                tools.pendingExtend = nil
+                pointDrag = nil
                 panStart = nil
                 didDrag = false
                 tools.highlightedConstraint = nil
@@ -256,13 +420,46 @@ struct SketchCanvas: View {
 
     private var activeConstraint: CADID? { tools.highlightedConstraint ?? tools.focusedConstraint }
 
-    private func drawing(_ plane: Paper, marks: [SketchDimensionMark], trim: SketchTrim?, rejection: RejectedSketchEdit?) -> some View {
+    private func toolPill(showsLabels: Bool) -> some View {
+        HStack(spacing: 3) {
+            ForEach(SketchTools.Tool.allCases, id: \.self) { tool in
+                let selected = tools.tool == tool
+                Button { tools.choose(tool) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: tool.icon)
+                        if showsLabels { Text(tool.rawValue) }
+                    }
+                    .font(.caption.weight(.medium))
+                    .frame(minWidth: 30, minHeight: 26)
+                    .padding(.horizontal, showsLabels ? 6 : 0)
+                    .foregroundStyle(selected ? style.linear : style.ink)
+                    .background(selected ? style.linear.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                }
+                .buttonStyle(.plain)
+                .disabled(!document.canChooseSketchTool)
+                .help(tool.rawValue)
+                .accessibilityLabel(tool.rawValue)
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+            }
+            Divider().frame(height: 18).padding(.horizontal, 3)
+            SketchConstraintMenu(document: document, tools: tools, session: session)
+                .controlSize(.small)
+                .padding(.leading, 3)
+        }
+        .padding(5)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(style.ink.opacity(0.08)))
+    }
+
+    private func drawing(_ plane: Paper, marks: [SketchDimensionMark], trim: SketchTrim?,
+                         extensionPreview: SketchExtend?, rejection: RejectedSketchEdit?) -> some View {
         let style = style
         let related = session.draft.constraints.first { $0.id == activeConstraint }?.refs ?? []
-        let hoveredHandle = hover
+        let hoveredHandle = hover?.role == .entity ? nil : hover
         let drawingToolActive = tools.tool != .select
         let emphasized = Set(tools.selection + related + [tools.highlightedReference, hoveredHandle].compactMap { $0 })
         let relatedEntities = Set(related.compactMap(\.entityId))
+        let projected = session.projectedEntities
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let outline = session.supportOutline {
@@ -276,15 +473,35 @@ struct SketchCanvas: View {
             for entity in session.draft.entities {
                 let chosen = tools.selection.contains { $0.entityId == entity.id }
                     || tools.highlightedReference?.entityId == entity.id || relatedEntities.contains(entity.id)
+                    || hover == SketchRef(entity.id, .entity)
                 let invalid = document.profileIssues.contains(entity.id.description)
                     || rejection?.entities.contains(entity.id) == true
-                context.stroke(plane.path(for: entity.curve), with: .color(invalid ? style.invalid : chosen ? style.linear : style.ink),
+                let ink = if invalid { style.invalid }
+                    else if chosen { style.linear }
+                    else if projected.contains(entity.id) { style.linear.opacity(0.75) }
+                    else { style.ink }
+                context.stroke(plane.path(for: entity.curve), with: .color(ink),
                                style: StrokeStyle(lineWidth: invalid || chosen ? 2.4 : 1.6,
                                                   dash: entity.construction ? [5, 4] : []))
+                if chosen && tools.tool == .select,
+                   case .spline(let start, let control1, let control2, let end) = entity.curve {
+                    let controls = Path {
+                        $0.move(to: plane.screen(start))
+                        $0.addLine(to: plane.screen(control1))
+                        $0.move(to: plane.screen(end))
+                        $0.addLine(to: plane.screen(control2))
+                    }
+                    context.stroke(controls, with: .color(style.linear.opacity(0.65)),
+                                   style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                }
             }
             if let trim {
                 context.stroke(plane.path(for: trim.removed), with: .color(style.invalid),
                                style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            }
+            if let extensionPreview {
+                context.stroke(plane.path(for: extensionPreview.added), with: .color(style.linear),
+                               style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 4]))
             }
             func drawHandle(_ ref: SketchRef, _ point: Point2, emphasized: Bool) {
                 let location = plane.screen(point)
@@ -294,11 +511,23 @@ struct SketchCanvas: View {
                 }
                 let radius = emphasized ? 4.0 : 2.7
                 let marker = CGRect(x: location.x - radius, y: location.y - radius, width: 2 * radius, height: 2 * radius)
-                context.fill(Path(ellipseIn: marker), with: .color(emphasized ? style.linear : style.ink.opacity(0.72)))
+                let path = ref.role.isSplineControl ? Path(marker) : Path(ellipseIn: marker)
+                context.fill(path, with: .color(emphasized ? style.linear : style.ink.opacity(0.72)))
             }
             let markers = handles
             for (ref, point) in markers where !emphasized.contains(ref) { drawHandle(ref, point, emphasized: false) }
             for (ref, point) in markers where emphasized.contains(ref) { drawHandle(ref, point, emphasized: true) }
+            if let snapHit, case .midpoint = snapHit.anchor {
+                let center = plane.screen(snapHit.point)
+                let marker = Path {
+                    $0.move(to: CGPoint(x: center.x, y: center.y - 7))
+                    $0.addLine(to: CGPoint(x: center.x + 7, y: center.y + 5))
+                    $0.addLine(to: CGPoint(x: center.x - 7, y: center.y + 5))
+                    $0.closeSubpath()
+                }
+                context.fill(marker, with: .color(style.paper))
+                context.stroke(marker, with: .color(style.linear), lineWidth: 1.5)
+            }
             if tools.tool == .select {
                 for mark in marks {
                     let color = if rejection?.constraints.contains(mark.id) == true { style.invalid }
@@ -328,7 +557,7 @@ struct SketchCanvas: View {
                     if ViewportNavigation.spaceHeld || NSEvent.modifierFlags.contains(.shift) {
                         panStart = plane.center
                     } else if tools.tool == .select {
-                        dragPoint = hits(at: value.startLocation, plane: plane).first(where: { $0.0 != .origin })?.0
+                        pointDrag = plane.pointDrag(at: value.startLocation, handles: handles, entities: session.draft.entities)
                     }
                 }
                 if let panStart {
@@ -340,23 +569,37 @@ struct SketchCanvas: View {
             }.onEnded { value in
                 updateDraggedPoint(at: value.location, plane: plane)
                 didDrag = false
-                dragPoint = nil
+                pointDrag = nil
                 panStart = nil
             })
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let location):
                     if tools.tool == .trim {
-                        trimCursor = location
+                        if tools.pendingTrim == nil {
+                            _ = try? previewTrim(at: location, plane: plane, fromHover: true)
+                        }
                         return
                     }
-                    let hit = hits(at: location, plane: plane, preferOrigin: tools.tool != .select).first
-                    hover = hit?.0
-                    guidePoint = hit?.1 ?? plane.world(location)
+                    if tools.tool == .extend {
+                        if tools.pendingExtend == nil { hoverExtension(at: location, plane: plane) }
+                        return
+                    }
+                    if tools.tool == .select {
+                        hover = plane.selectionHit(at: location, handles: handles, entities: session.draft.entities)?.reference
+                    } else {
+                        let hit = plane.drawingSnap(at: location, handles: handles, entities: session.draft.entities)
+                        snapHit = hit
+                        if let hit, case .point(let reference) = hit.anchor { hover = reference }
+                        else { hover = nil }
+                        guidePoint = hit?.point ?? plane.world(location)
+                    }
                 case .ended:
                     hover = nil
                     guidePoint = nil
-                    trimCursor = nil
+                    snapHit = nil
+                    trimHover = nil
+                    extendHover = nil
                 }
             }
             .accessibilityLabel("Sketch drawing area")
@@ -368,7 +611,7 @@ struct SketchCanvas: View {
             return Path { $0.addLines(points.map(plane.screen)) }
         }
         switch tools.tool {
-        case .select, .line, .trim:
+        case .select, .line, .trim, .extend:
             points = [anchor, guidePoint]
         case .rectangle:
             points = [anchor, Point2(guidePoint.x, anchor.y), guidePoint, Point2(anchor.x, guidePoint.y), anchor]
@@ -380,56 +623,72 @@ struct SketchCanvas: View {
                 return plane.path(for: arc)
             }
             points.append(guidePoint)
+        case .spline:
+            if points.count == 3 {
+                return plane.path(for: .spline(start: anchor, control1: points[1], control2: points[2], end: guidePoint))
+            }
+            points.append(guidePoint)
         }
         return Path { $0.addLines(points.map(plane.screen)) }
     }
 
     private var supportLabel: String {
-        if case .datum(let plane) = session.support { return plane.rawValue }
-        return "Planar face"
+        let support = switch (session.support, session.secondSupport) {
+        case (_, .edge): "Angled plane"
+        case (_, .some): "Midplane"
+        case (.datum(let plane), nil): plane.rawValue
+        case (.pathNormal(_, _, let endpoint), nil): "Normal to path · \(endpoint.rawValue.capitalized)"
+        default: "Planar face"
+        }
+        guard session.planeOffset.value != 0 else { return support }
+        let offset = Dimensions.format(session.planeOffset.value, unit: document.unit)
+        return "\(support) · Offset \(offset) \(document.unit.rawValue)"
     }
 
     private var handles: [(SketchRef, Point2)] {
-        [(.origin, .zero)] + session.draft.entities.flatMap(\.pointHandles)
+        let related = session.draft.constraints.first { $0.id == activeConstraint }?.refs ?? []
+        let revealed = Set((tools.selection + related + [hover, tools.highlightedReference].compactMap { $0 }).compactMap(\.entityId))
+        let points = session.draft.entities.flatMap { entity in
+            entity.pointHandles.filter { handle in
+                !handle.reference.role.isSplineControl || (tools.tool == .select && revealed.contains(entity.id))
+            }
+        }
+        return [(.origin, .zero)] + points
     }
 
-    private func fit() {
-        let points = session.draft.entities.flatMap(\.curve.points)
-        let low: Point2, high: Point2
-        if let first = points.first {
-            low = points.reduce(first, simd_min)
-            high = points.reduce(first, simd_max)
-        } else if let outline = session.supportOutline {
-            low = outline.minimum
-            high = outline.maximum
-        } else {
-            center = Point2(30, 20)
-            zoom = 1
-            return
-        }
-        center = (low + high) / 2
-        zoom = Paper.clampedZoom(65 / max(0.001, simd_length(high - low)))
+    private func fitAll() {
+        let bounds = Paper.Bounds(draft: session.draft)
+            ?? session.supportOutline.map { Paper.Bounds(minimum: $0.minimum, maximum: $0.maximum) }
+        setFraming(bounds.map(Paper.Framing.fitted) ?? .initial)
     }
 
     private func updateViewport(_ paper: Paper) {
-        center = paper.center
-        zoom = paper.zoom
-        hover = nil
-        guidePoint = nil
-        trimCursor = nil
+        setFraming(.manual(center: paper.center, zoom: paper.zoom))
     }
 
-    private func hits(at pt: CGPoint, plane: Paper, preferOrigin: Bool = false) -> [(SketchRef, Point2)] {
-        plane.pointHits(handles, at: pt, preferOrigin: preferOrigin)
+    private func setFraming(_ value: Paper.Framing) {
+        framing = value
+        hover = nil
+        guidePoint = nil
+        snapHit = nil
+        trimHover = nil
+        extendHover = nil
     }
 
     private func updateDraggedPoint(at location: CGPoint, plane: Paper) {
-        guard let dragPoint else { return }
+        guard let pointDrag else { return }
         // Allow one macOS point of cursor quantization at any sketch zoom.
-        document.dragSketchPoint(dragPoint, to: plane.world(location), cursorTolerance: 1 / plane.scale)
+        document.dragSketchPoint(pointDrag.reference, to: pointDrag.target(at: location, in: plane),
+                                 cursorTolerance: 1 / plane.scale, gesture: pointDrag.id)
     }
 
     private func click(_ location: CGPoint, plane: Paper) {
+        if tools.tool == .extend {
+            guard tools.pendingExtend == nil else { return }
+            do { stageExtension(at: try extendEndpoint(at: location, plane: plane)) }
+            catch { document.report(error) }
+            return
+        }
         if tools.tool == .trim {
             do {
                 let trim = try previewTrim(at: location, plane: plane)
@@ -445,44 +704,45 @@ struct SketchCanvas: View {
             }
             return
         }
-        let candidates = hits(at: location, plane: plane, preferOrigin: tools.tool != .select)
-        let nearest = candidates.first
-        let point = nearest?.1 ?? plane.world(location)
         if tools.tool == .select {
-            select(at: location, plane: plane, points: candidates)
+            select(at: location, plane: plane)
             return
         }
-        tools.guides.append(point)
-        tools.guideRefs.append(nearest?.0)
+        let nearest = plane.drawingSnap(at: location, handles: handles, entities: session.draft.entities)
+        tools.guides.append(nearest?.point ?? plane.world(location))
+        tools.guideSnaps.append(nearest?.anchor)
         let tool = tools.tool
-        guard tools.guides.count == (tool == .arc ? 3 : 2) else { return }
+        guard tools.guides.count == tool.pointCount else { return }
         let guides = tools.guides
-        let references = tools.guideRefs
+        let snaps = tools.guideSnaps
         tools.choose(tool)
         document.editSketch { draft in
-            let points = guides.enumerated().map { index, point in
-                references[index].flatMap(draft.point) ?? point
-            }
-            let a = points[0], b = points[1]
-            switch tool {
-            case .select, .trim: return
-            case .rectangle: try draft.rectangle(a, b, snapA: references[0], snapB: references[1])
-            case .line:
-                Self.add(.line(a, b), start: references[0], end: references[1], to: &draft)
-            case .circle:
-                Self.add(.circle(center: a, radius: simd_distance(a, b)), center: references[0], to: &draft)
-            case .arc:
-                Self.add(try Curve.through(a, b, points[2]), start: references[0], end: references[2], to: &draft)
-            }
+            try SketchTools.draw(tool, guides: guides, snaps: snaps, in: &draft)
         }
     }
 
-    private func previewTrim(at location: CGPoint, plane: Paper) throws -> SketchTrim {
+    private func previewTrim(at location: CGPoint, plane: Paper, fromHover: Bool = false) throws -> SketchTrim {
         let point = plane.world(location)
         guard let curve = closestEntity(point, limit: 8 / plane.scale) else {
+            if fromHover { trimHover = nil }
             throw SketchError.invalid("Click a sketch curve to trim.")
         }
-        return try session.draft.previewTrim(curve.id, near: point)
+        guard !session.projectedEntities.contains(curve.id) else {
+            if fromHover { trimHover = nil }
+            throw SketchError.invalid("Make the projected edge independent before trimming it.")
+        }
+        let draft = session.draft
+        let plan: Result<SketchTrimPlan, Error>
+        if let trimHover, trimHover.draft == draft, trimHover.curve == curve.id {
+            plan = trimHover.plan
+        } else {
+            plan = Result { try draft.trimPlan(for: curve.id) }
+        }
+        let preview = Result { try plan.get().preview(near: point) }
+        if fromHover {
+            trimHover = TrimHover(draft: draft, curve: curve.id, plan: plan, span: try? preview.get())
+        }
+        return try preview.get()
     }
 
     private func trimPrompt(_ trim: SketchTrim?) -> String? {
@@ -497,11 +757,11 @@ struct SketchCanvas: View {
             HStack(spacing: 8) {
                 Button("Keep Span") {
                     tools.pendingTrim = nil
-                    trimCursor = nil
+                    trimHover = nil
                 }
                 Button("Trim and Remove Constraints") {
                     tools.pendingTrim = nil
-                    trimCursor = nil
+                    trimHover = nil
                     document.trimSketch(trim, releasingConstraints: true)
                 }
                 .buttonStyle(.borderedProminent)
@@ -512,39 +772,97 @@ struct SketchCanvas: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
     }
 
-    private func select(at location: CGPoint, plane: Paper, points: [(SketchRef, Point2)]) {
-        let additive = (NSApp.currentEvent?.modifierFlags ?? []).union(NSEvent.modifierFlags).contains(.shift)
-        let cursor = plane.world(location)
-        let curve = closestEntity(cursor, limit: 8 / plane.scale)
-        if let nearest = plane.preferredPoint(from: points, at: cursor, curveDistance: curve?.distance) {
-            let coincident = points.filter { simd_distance($0.1, nearest.1) * plane.scale <= 1 }
-            if !additive, let selected = tools.selection.last,
-               let index = coincident.firstIndex(where: { $0.0 == selected }) {
-                tools.select(coincident[(index + 1) % coincident.count].0, additive: false)
-            } else { tools.select(nearest.0, additive: additive) }
-        } else if let curve {
-            tools.select(SketchRef(curve.id, .entity), additive: additive)
-        } else if !additive {
-            tools.clearSelection()
+    private var selectedExtendEndpoint: SketchRef? {
+        guard tools.selection.count == 1, let reference = tools.selection.first,
+              reference.role == .start || reference.role == .end else { return nil }
+        return reference
+    }
+
+    private func extendEndpoint(at location: CGPoint, plane: Paper) throws -> SketchRef {
+        let points = handles.filter { $0.0.role == .start || $0.0.role == .end }
+        let hits = plane.pointHits(points, at: location, preferOrigin: false)
+        guard let nearest = hits.first else { throw SketchError.invalid("Click a line or arc endpoint to extend.") }
+        let tied = hits.filter { simd_distance($0.1, nearest.1) * plane.scale <= 1 }
+        if let selectedExtendEndpoint, tied.contains(where: { $0.0 == selectedExtendEndpoint }) {
+            return selectedExtendEndpoint
+        }
+        guard tied.count == 1 else {
+            throw SketchError.invalid("Several endpoints are here. Select the intended endpoint in Entities.")
+        }
+        return nearest.0
+    }
+
+    private func hoverExtension(at location: CGPoint, plane: Paper) {
+        guard !document.isSolvingSketchDraft, let endpoint = try? extendEndpoint(at: location, plane: plane) else {
+            hover = nil
+            extendHover = nil
+            return
+        }
+        hover = endpoint
+        if extendHover?.reference != endpoint || extendHover?.draft != session.draft {
+            extendHover = ExtendHover(draft: session.draft, reference: endpoint,
+                                      preview: Result { try document.previewSketchExtension(at: endpoint) })
         }
     }
 
-    private static func add(_ curve: Curve, start: SketchRef? = nil, end: SketchRef? = nil,
-                            center: SketchRef? = nil, to draft: inout SketchDraft) {
-        let entity = SketchEntity(curve)
-        draft.entities.append(entity)
-        let snaps: [(SketchRef.Role, SketchRef?)] = [(.start, start), (.end, end), (.center, center)]
-        for (role, reference) in snaps {
-            if let reference {
-                draft.constraints.append(SketchConstraint(.coincident, [SketchRef(entity.id, role), reference]))
+    private func stageExtension(at endpoint: SketchRef) {
+        do {
+            try document.stageSketchExtension(at: endpoint)
+            extendHover = nil
+            hover = endpoint
+        } catch {
+            document.report(error)
+        }
+    }
+
+    private func extendReview(_ preview: SketchExtend) -> some View {
+        let removesConstraints = !preview.releasedConstraints.isEmpty
+        let labels = preview.releasedConstraints.map(\.kind.title).joined(separator: ", ")
+        return VStack(alignment: .leading, spacing: 7) {
+            Text(removesConstraints ? "Extending this endpoint removes \(labels)." : "Extend to the highlighted boundary.")
+            HStack(spacing: 8) {
+                Button("Cancel") {
+                    tools.pendingExtend = nil
+                    extendHover = nil
+                    hover = nil
+                }
+                Button(removesConstraints ? "Extend and Remove Constraints" : "Extend Endpoint") {
+                    extendHover = nil
+                    hover = nil
+                    document.extendSketch(preview, releasingConstraints: removesConstraints)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(removesConstraints ? style.invalid : style.linear)
+                .disabled(document.isSolvingSketchDraft || !document.canChooseSketchTool)
             }
         }
+        .padding(8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    private func select(at location: CGPoint, plane: Paper) {
+        let additive = (NSApp.currentEvent?.modifierFlags ?? []).union(NSEvent.modifierFlags).contains(.shift)
+        let handles = handles
+        guard let hit = plane.selectionHit(at: location, handles: handles, entities: session.draft.entities) else {
+            if !additive { tools.clearSelection() }
+            return
+        }
+        if !additive, let point = hit.point, let selected = tools.selection.last {
+            let coincident = plane.pointHits(handles, at: location, preferOrigin: false).filter {
+                simd_distance($0.1, point) * plane.scale <= 1
+            }
+            if let index = coincident.firstIndex(where: { $0.0 == selected }) {
+                tools.select(coincident[(index + 1) % coincident.count].0, additive: false)
+                return
+            }
+        }
+        tools.select(hit.reference, additive: additive)
     }
 
     private func closestEntity(_ point: Point2, limit: Double) -> (id: CADID, distance: Double)? {
         var nearest: (CADID, Double)?
         for entity in session.draft.entities {
-            let distance = entity.curve.distance(to: point)
+            let distance = entity.curve.distance(to: point, splineDeviation: limit / 32)
             if distance <= limit, nearest.map({ distance < $0.1 }) ?? true {
                 nearest = (entity.id, distance)
             }
@@ -578,6 +896,93 @@ struct SketchCanvas: View {
 struct Paper {
     static let pointHitRadius: CGFloat = 8
 
+    struct Bounds: Equatable {
+        let minimum: Point2
+        let maximum: Point2
+
+        init(minimum: Point2, maximum: Point2) {
+            self.minimum = minimum
+            self.maximum = maximum
+        }
+
+        init?(draft: SketchDraft, selection: [SketchRef]? = nil) {
+            var points: [Point2]
+            if let selection {
+                let curves = Set(selection.filter { $0.role == .entity }.compactMap(\.entityId))
+                points = draft.entities.filter { curves.contains($0.id) }.flatMap { Self.extrema(of: $0.curve) }
+                points += selection.filter { $0.role != .entity }.compactMap(draft.point)
+            } else {
+                points = draft.entities.flatMap { Self.extrema(of: $0.curve) }
+            }
+            guard let first = points.first else { return nil }
+            self.init(minimum: points.reduce(first, simd_min), maximum: points.reduce(first, simd_max))
+        }
+
+        private static func extrema(of curve: Curve) -> [Point2] {
+            switch curve {
+            case .line(let first, let second):
+                return [first, second]
+            case .circle(let center, let radius):
+                return [center - Point2(repeating: radius), center + Point2(repeating: radius)]
+            case .arc(let center, let radius, let start, let sweep):
+                // Include exact cardinal extrema on the occupied sweep in addition to its endpoints.
+                var angles = [start, start + sweep]
+                for angle in [0, Double.pi / 2, .pi, 3 * .pi / 2] {
+                    if Curve.positiveAngle(sweep > 0 ? angle - start : start - angle) <= abs(sweep) {
+                        angles.append(angle)
+                    }
+                }
+                return angles.map { center + radius * Point2(cos($0), sin($0)) }
+            case .spline(let start, let control1, let control2, let end):
+                return [start, control1, control2, end]
+            }
+        }
+    }
+
+    enum Framing {
+        case manual(center: Point2, zoom: Double)
+        case fitted(Bounds)
+
+        static let initial = Self.manual(center: Point2(30, 20), zoom: 1)
+
+        func paper(in size: CGSize) -> Paper {
+            switch self {
+            case .manual(let center, let zoom):
+                return Paper(size: size, center: center, zoom: zoom)
+            case .fitted(let bounds):
+                // Leave room around the outline for handles, dimensions, and canvas controls.
+                let horizontalInset = min(52, size.width / 5)
+                let verticalInset = min(56, size.height / 5)
+                let span = bounds.maximum - bounds.minimum
+                let widthScale = max(1, size.width - 2 * horizontalInset) / max(0.001, span.x)
+                let heightScale = max(1, size.height - 2 * verticalInset) / max(0.001, span.y)
+                let baseScale = max(1, min(size.width, size.height)) / 90
+                let zoom = Paper.clampedZoom(min(widthScale, heightScale) / baseScale)
+                return Paper(size: size, center: (bounds.minimum + bounds.maximum) / 2, zoom: zoom)
+            }
+        }
+    }
+
+    struct SelectionHit {
+        let reference: SketchRef
+        let point: Point2?
+    }
+
+    struct SnapHit {
+        let anchor: SketchSnap
+        let point: Point2
+    }
+
+    struct PointDrag {
+        let id = UUID()
+        let reference: SketchRef
+        let grabOffset: Point2
+
+        func target(at location: CGPoint, in paper: Paper) -> Point2 {
+            paper.world(location) + grabOffset
+        }
+    }
+
     let size: CGSize
     let center: Point2
     let zoom: Double
@@ -599,24 +1004,68 @@ struct Paper {
             return distance <= Self.pointHitRadius ? (handle.0, handle.1, distance) : nil
         }.sorted {
             if $0.distance != $1.distance { return $0.distance < $1.distance }
-            if ($0.ref == .origin) != ($1.ref == .origin) {
-                return preferOrigin ? $0.ref == .origin : $1.ref == .origin
-            }
-            if $0.ref.entityId != $1.ref.entityId {
-                return ($0.ref.entityId?.description ?? "") < ($1.ref.entityId?.description ?? "")
-            }
-            return $0.ref.role.rawValue < $1.ref.role.rawValue
+            return Self.pointPrecedes($0.ref, $1.ref, preferOrigin: preferOrigin)
         }.map { ($0.ref, $0.point) }
     }
 
-    func preferredPoint(from hits: [(SketchRef, Point2)], at cursor: Point2,
-                        curveDistance: Double?) -> (SketchRef, Point2)? {
-        guard let nearest = hits.first else { return nil }
-        if let curveDistance, (simd_distance(nearest.1, cursor) - curveDistance) * scale > 1 { return nil }
-        return nearest
+    func drawingSnap(at cursor: CGPoint, handles: [(SketchRef, Point2)], entities: [SketchEntity]) -> SnapHit? {
+        var best = pointHits(handles, at: cursor, preferOrigin: true).first.map {
+            SnapHit(anchor: .point($0.0), point: $0.1)
+        }
+        func distance(to screenPoint: CGPoint) -> CGFloat {
+            hypot(screenPoint.x - cursor.x, screenPoint.y - cursor.y)
+        }
+        var bestDistance = best.map { distance(to: screen($0.point)) } ?? .infinity
+        let visible = CGRect(origin: .zero, size: size)
+        for entity in entities {
+            guard let midpoint = entity.curve.lineMidpoint else { continue }
+            let position = screen(midpoint)
+            let separation = distance(to: position)
+            // Ordinary handles retain priority at equal distance. Equal midpoints follow sketch order.
+            if visible.contains(position), separation <= Self.pointHitRadius, separation < bestDistance {
+                best = SnapHit(anchor: .midpoint(entity.id), point: midpoint)
+                bestDistance = separation
+            }
+        }
+        return best
     }
 
-    static func clampedZoom(_ value: Double) -> Double { min(65_000, max(0.0001, value)) }
+    func selectionHit(at location: CGPoint, handles: [(SketchRef, Point2)], entities: [SketchEntity]) -> SelectionHit? {
+        let cursor = world(location)
+        let points = pointHits(handles, at: location, preferOrigin: false)
+        let curves = entities.compactMap { entity -> (CADID, Double)? in
+            let distance = entity.curve.distance(to: cursor, splineDeviation: 0.25 / scale) * scale
+            return distance <= Self.pointHitRadius ? (entity.id, distance) : nil
+        }
+        let nearestPoint = points.first.map { simd_distance($0.1, cursor) * scale } ?? .infinity
+        let nearestCurve = curves.map(\.1).min() ?? .infinity
+        let tieLimit = min(nearestPoint, nearestCurve) + 1
+        // All sketch hits share one plane. Prefer points in the tie group, then stable order.
+        if let point = points.lazy.filter({ simd_distance($0.1, cursor) * scale <= tieLimit }).min(by: {
+            Self.pointPrecedes($0.0, $1.0, preferOrigin: false)
+        }) {
+            return SelectionHit(reference: point.0, point: point.1)
+        }
+        return curves.first { $0.1 <= tieLimit }.map { SelectionHit(reference: SketchRef($0.0, .entity), point: nil) }
+    }
+
+    func pointDrag(at location: CGPoint, handles: [(SketchRef, Point2)], entities: [SketchEntity]) -> PointDrag? {
+        guard let hit = selectionHit(at: location, handles: handles, entities: entities),
+              hit.reference != .origin, let point = hit.point else { return nil }
+        return PointDrag(reference: hit.reference, grabOffset: point - world(location))
+    }
+
+    private static func pointPrecedes(_ first: SketchRef, _ second: SketchRef, preferOrigin: Bool) -> Bool {
+        if (first == .origin) != (second == .origin) {
+            return preferOrigin ? first == .origin : second == .origin
+        }
+        if first.entityId != second.entityId {
+            return (first.entityId?.description ?? "") < (second.entityId?.description ?? "")
+        }
+        return first.role.rawValue < second.role.rawValue
+    }
+
+    static func clampedZoom(_ value: Double) -> Double { min(65_000, max(0.00001, value)) }
 
     func panned(by delta: CGSize) -> Paper {
         Paper(size: size, center: center + Point2(-delta.width, delta.height) / scale, zoom: zoom)
@@ -628,7 +1077,13 @@ struct Paper {
     }
 
     func path(for curve: Curve) -> Path {
-        Path { path in
+        if case .spline(let start, let control1, let control2, let end) = curve {
+            return Path { path in
+                path.move(to: screen(start))
+                path.addCurve(to: screen(end), control1: screen(control1), control2: screen(control2))
+            }
+        }
+        return Path { path in
             for span in curveSpans(for: curve) {
                 guard let first = span.first else { continue }
                 path.move(to: first)
@@ -643,6 +1098,8 @@ struct Paper {
         case .line(let a, let b): return [[screen(a), screen(b)]]
         case .circle(let c, let r): (center, radius, start, sweep) = (c, r, 0, 2 * .pi)
         case .arc(let c, let r, let a, let s): (center, radius, start, sweep) = (c, r, a, s)
+        case .spline:
+            return curve.splinePoints(maximumDeviation: 0.25 / scale).map { [$0.map(screen)] } ?? []
         }
         let origin = screen(center)
         let projectedRadius = radius * scale
@@ -701,6 +1158,7 @@ struct Paper {
 struct SketchInspector: View {
     private enum Input {
         case width, height, centeredDiameter, centerX, centerY, positionedDiameter
+        case slotX, slotY, slotDistance, slotWidth
     }
 
     private struct InputIssue: LocalizedError {
@@ -712,19 +1170,38 @@ struct SketchInspector: View {
     @ObservedObject var document: SceneDocument
     @ObservedObject var tools: SketchTools
     let session: SketchSession
+    let planeOffsetFocus: UUID?
     @State private var width = "60"
     @State private var height = "40"
     @State private var diameter = "10"
     @State private var circleX = "10"
     @State private var circleY = "10"
     @State private var positionedDiameter = "6"
+    @State private var slotAxis = SketchDraft.SlotAxis.horizontal
+    @State private var slotX: String
+    @State private var slotY: String
+    @State private var slotDistance: String
+    @State private var slotWidth: String
     @State private var inputIssue: InputIssue?
     @State private var dimensionDrafts: [CADID: SketchDimensionDraft] = [:]
     @State private var dimensionFailure: SketchDimensionDraft.Failure?
     @State private var expandedPoints: Set<CADID> = []
     @State private var constraintsExpanded = false
+    @State private var planeOffsetDraft: String?
+    @State private var planeOffsetIssue: String?
     @Environment(\.colorScheme) private var colorScheme
     private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
+
+    init(document: SceneDocument, tools: SketchTools, session: SketchSession, planeOffsetFocus: UUID? = nil) {
+        self.document = document
+        self.tools = tools
+        self.session = session
+        self.planeOffsetFocus = planeOffsetFocus
+        _slotX = State(initialValue: Dimensions.format(10, unit: document.unit))
+        _slotY = State(initialValue: Dimensions.format(20, unit: document.unit))
+        _slotDistance = State(initialValue: Dimensions.format(25, unit: document.unit))
+        _slotWidth = State(initialValue: Dimensions.format(8, unit: document.unit))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -732,6 +1209,8 @@ struct SketchInspector: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        planeOffsetEditor
+                        projectedEdges
                         drivingDimensions
                         precision
                         DisclosureGroup("Entities") { entities }
@@ -767,40 +1246,151 @@ struct SketchInspector: View {
             }
         }
         .padding(13)
-        .onChange(of: session.draft.constraints) { _, constraints in
-            let current = Dictionary(uniqueKeysWithValues: constraints.map { ($0.id, $0) })
-            dimensionDrafts = dimensionDrafts.filter { id, draft in
-                guard let constraint = current[id] else { return false }
-                do {
-                    guard let edit = try draft.edit(for: constraint, unit: document.unit),
-                          let value = edit.applying(to: constraint.value) else { return false }
-                    return value != constraint.value
-                } catch {
-                    return true
-                }
-            }
-            if let dimensionFailure, dimensionDrafts[dimensionFailure.constraint] == nil { self.dimensionFailure = nil }
-        }
+        .onChange(of: session.draft.constraints) { reconcileDimensions() }
+        .onChange(of: session.dimensionFormulas) { reconcileDimensions() }
         .onChange(of: document.unit) { _, _ in
             dimensionDrafts = [:]
             dimensionFailure = nil
+            resetPlaneOffsetDraft()
+        }
+        .onChange(of: document.sketchDraftRestore) { _, _ in
+            dimensionDrafts = [:]
+            dimensionFailure = nil
+            inputIssue = nil
+            resetPlaneOffsetDraft()
         }
     }
 
+    private func reconcileDimensions() {
+        let current = Dictionary(uniqueKeysWithValues: session.draft.constraints.map { ($0.id, $0) })
+        dimensionDrafts = dimensionDrafts.filter { id, draft in
+            guard let constraint = current[id] else { return false }
+            do {
+                guard let edit = try dimensionEdit(draft, for: constraint) else { return false }
+                return edit.applying(to: constraint.value) != constraint.value
+                    || edit.fields(of: id).contains { session.dimensionFormulas[$0] != edit.formula(for: $0) }
+            } catch {
+                return true
+            }
+        }
+        if let dimensionFailure, dimensionDrafts[dimensionFailure.constraint] == nil { self.dimensionFailure = nil }
+    }
+
+    private func dimensionEdit(_ draft: SketchDimensionDraft, for constraint: SketchConstraint) throws -> SketchDimensionEdit? {
+        try draft.edit(for: constraint, unit: document.unit, formulas: session.dimensionFormulas, parameters: document.parameterValues)
+    }
+
     private func finish() {
+        let offset: SketchDimensionInput?
+        do {
+            offset = try readPlaneOffset()
+            planeOffsetIssue = nil
+        } catch {
+            planeOffsetIssue = error.localizedDescription
+            return
+        }
         do {
             var changes: [CADID: SketchDimensionEdit] = [:]
             for constraint in session.draft.constraints {
                 guard let draft = dimensionDrafts[constraint.id],
-                      let edit = try draft.edit(for: constraint, unit: document.unit) else { continue }
+                      let edit = try dimensionEdit(draft, for: constraint) else { continue }
                 changes[constraint.id] = edit
             }
             dimensionFailure = nil
-            document.finishSketch(applying: changes)
+            document.finishSketch(applying: changes, planeOffset: offset)
         } catch let failure as SketchDimensionDraft.Failure {
             dimensionFailure = failure
             tools.focus(failure.constraint)
         } catch { document.report(error) }
+    }
+
+    private var planeOffsetText: String {
+        session.planeOffset.formula?.localized() ?? Dimensions.format(session.planeOffset.value, unit: document.unit)
+    }
+
+    private var planeOffsetEditor: some View {
+        let text = Binding(get: { planeOffsetDraft ?? planeOffsetText }, set: {
+            planeOffsetDraft = $0 == planeOffsetText ? nil : $0
+            planeOffsetIssue = nil
+        })
+        let scrub = ModelDimensionField.Scrub(value: session.planeOffset.value, step: 1, bounds: SketchParameters.planeOffsetRange) {
+            value, gesture in
+            resetPlaneOffsetDraft()
+            document.setSketchPlaneOffset(.init(value: value), gesture: gesture)
+        }
+        let canScrub = session.planeOffset.formula == nil && planeOffsetDraft == nil && !document.isWorking
+        let issue = planeOffsetIssue ?? (session.placedFrame == nil && planeOffsetDraft == nil
+            ? "Adjust the offset to fit the current sketch plane." : nil)
+        let direction: String = if case .datum(let plane) = session.support {
+            switch plane {
+            case .xy: "+Z"
+            case .xz: "−Y"
+            case .yz: "+X"
+            }
+        } else if case .pathNormal = session.support {
+            "the selected segment"
+        } else {
+            "the sketch normal"
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            LabeledContent("Plane offset (\(document.unit.rawValue))") {
+                HStack(spacing: 5) {
+                    ModelDimensionField(label: "Plane offset", value: text, submit: applyPlaneOffset,
+                                        cancel: resetPlaneOffsetDraft, scrub: canScrub ? scrub : nil,
+                                        textColor: style.linear, focusRequest: planeOffsetFocus,
+                                        restoredValueOnEscape: planeOffsetText)
+                        .frame(height: 21)
+                        .inputFeedback(issue, tint: style.invalid)
+                    if let formula = session.planeOffset.formula, planeOffsetDraft == nil {
+                        let value = Dimensions.format(session.planeOffset.value, unit: document.unit)
+                        Label("\(value) \(document.unit.rawValue)", systemImage: "function")
+                            .font(.caption.monospacedDigit()).foregroundStyle(style.linear)
+                            .help(formula.localized())
+                    } else if canScrub {
+                        DimensionScrubber(label: "Plane offset", value: scrub.value, step: scrub.step,
+                                          bounds: scrub.bounds, color: style.linear, change: scrub.change)
+                    } else {
+                        Button("Apply plane offset", systemImage: "checkmark.circle", action: applyPlaneOffset)
+                            .labelStyle(.iconOnly)
+                            .disabled(planeOffsetDraft == nil || document.isWorking)
+                    }
+                }
+                .frame(maxWidth: 170)
+            }
+            if let issue {
+                Label(issue, systemImage: "exclamationmark.circle")
+                    .font(.caption).foregroundStyle(style.invalid)
+            } else {
+                Text("Positive offset follows \(direction).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func readPlaneOffset() throws -> SketchDimensionInput? {
+        guard let planeOffsetDraft, planeOffsetDraft != planeOffsetText else {
+            _ = try session.frame.placed(atSketchOffset: session.planeOffset.value)
+            return nil
+        }
+        let offset = try SketchDimensionInput(planeOffsetDraft, kind: .length, unit: document.unit,
+                                              parameters: document.parameterValues)
+        _ = try session.frame.placed(atSketchOffset: offset.value)
+        return offset
+    }
+
+    private func applyPlaneOffset() {
+        guard !document.isWorking else { return }
+        do {
+            if let offset = try readPlaneOffset() { document.setSketchPlaneOffset(offset) }
+            resetPlaneOffsetDraft()
+        } catch {
+            planeOffsetIssue = error.localizedDescription
+        }
+    }
+
+    private func resetPlaneOffsetDraft() {
+        planeOffsetDraft = nil
+        planeOffsetIssue = nil
     }
 
     private var precision: some View {
@@ -814,8 +1404,14 @@ struct SketchInspector: View {
                 attempt {
                     let w = try length(width, field: .width, label: "width", range: 0.001...100_000)
                     let h = try length(height, field: .height, label: "height", range: 0.001...100_000)
-                    document.editSketch { draft in
-                        try draft.rectangle(.zero, Point2(w, h), dimensioned: true)
+                    document.editSketchWithFormulas { draft, formulas in
+                        let start = draft.constraints.count
+                        let lines = try draft.rectangle(.zero, Point2(w.value, h.value), dimensioned: true)
+                        for constraint in draft.constraints[start...] where constraint.kind == .length {
+                            let reference = constraint.refs.first?.entityId
+                            if reference == lines[0] { formulas[.scalar(constraint.id)] = w.formula }
+                            if reference == lines[1] { formulas[.scalar(constraint.id)] = h.formula }
+                        }
                     }
                 }
             }
@@ -845,11 +1441,40 @@ struct SketchInspector: View {
                 }
                 Button("Add Positioned Circle", action: positionedCircle)
             }
+            DisclosureGroup("Dimensioned Slot") {
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    GridRow {
+                        Text("Direction")
+                        Picker("Slot direction", selection: $slotAxis) {
+                            ForEach(SketchDraft.SlotAxis.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                    }
+                    GridRow {
+                        Text("First center X")
+                        numericField("Slot first center X", value: $slotX, input: .slotX).labelsHidden()
+                    }
+                    GridRow {
+                        Text("First center Y")
+                        numericField("Slot first center Y", value: $slotY, input: .slotY).labelsHidden()
+                    }
+                    GridRow {
+                        Text("Center distance")
+                        numericField("Slot center distance", value: $slotDistance, input: .slotDistance).labelsHidden()
+                    }
+                    GridRow {
+                        Text("Width")
+                        numericField("Slot width", value: $slotWidth, input: .slotWidth).labelsHidden()
+                    }
+                }
+                Button("Add Dimensioned Slot", action: positionedSlot)
+            }
         }
     }
 
     @ViewBuilder private var drivingDimensions: some View {
-        let dimensions = session.draft.constraints.filter { $0.kind.hasScalar || $0.kind == .fixPoint }
+        let dimensions = session.visibleConstraints.filter { $0.kind.hasScalar || $0.kind == .fixPoint }
         if !dimensions.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
                 Text("Driving dimensions").font(.subheadline.weight(.semibold))
@@ -861,8 +1486,42 @@ struct SketchInspector: View {
         }
     }
 
+    @ViewBuilder private var projectedEdges: some View {
+        if !session.projectedEdges.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Projected Edges").font(.subheadline.weight(.semibold))
+                ForEach(session.projectedEdges.indices, id: \.self) { index in
+                    if case .projectedEdge(let body, let key, let entity) = session.projectedEdges[index] {
+                        HStack {
+                            Button {
+                                tools.select(SketchRef(entity, .entity), additive: false)
+                            } label: {
+                                Label(document.projectedEdgeLabel(body, key: key), systemImage: "link")
+                                    .foregroundStyle(style.linear).lineLimit(1)
+                            }.buttonStyle(.plain)
+                            Spacer(minLength: 4)
+                            Menu {
+                                Button("Replace Edge…") { document.beginSketchProjection(replacing: entity) }
+                                    .disabled(!document.canProjectSketchEdge)
+                                Button("Make Independent") { document.makeSketchProjectionIndependent(entity) }
+                                Button("Remove Projection", role: .destructive) {
+                                    tools.selection.removeAll { $0.entityId == entity }
+                                    document.editSketch { $0.delete(entity) }
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                            }.menuIndicator(.hidden).fixedSize().accessibilityLabel("Projected edge actions \(index + 1)")
+                            .disabled(document.isWorking)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private var entities: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let projected = session.projectedEntities
+        return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 referenceSelection("Origin", reference: .origin, highlighted: tools.selection.contains(.origin))
             }
@@ -877,9 +1536,9 @@ struct SketchInspector: View {
                 DisclosureGroup(isExpanded: expanded) {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(entity.pointHandles, id: \.reference) { handle in
-                            let role = handle.reference.role.rawValue
+                            let role = handle.reference.role.pointLabel
                             HStack(spacing: 6) {
-                                referenceSelection(role.capitalized, reference: handle.reference,
+                                referenceSelection(role, reference: handle.reference,
                                                    highlighted: tools.selection.contains(handle.reference),
                                                    name: "\(title) \(role)", detail: coordinates(handle.position))
                             }
@@ -891,14 +1550,18 @@ struct SketchInspector: View {
                     HStack {
                         referenceSelection(title, reference: reference,
                                            highlighted: tools.selection.contains { $0.entityId == entity.id })
-                        Button {
-                            document.editSketch { draft in
-                                if let match = draft.entities.firstIndex(where: { $0.id == entity.id }) {
-                                    draft.entities[match].construction.toggle()
+                        if projected.contains(entity.id) {
+                            Image(systemName: "link").foregroundStyle(style.linear).help("Linked construction geometry")
+                        } else {
+                            Button {
+                                document.editSketch { draft in
+                                    if let match = draft.entities.firstIndex(where: { $0.id == entity.id }) {
+                                        draft.entities[match].construction.toggle()
+                                    }
                                 }
-                            }
-                        } label: { Image(systemName: entity.construction ? "line.diagonal" : "pencil.line") }
-                        .help("Toggle construction geometry").accessibilityLabel("Construction for \(entity.curve.kind.rawValue) \(index + 1)")
+                            } label: { Image(systemName: entity.construction ? "line.diagonal" : "pencil.line") }
+                            .help("Toggle construction geometry").accessibilityLabel("Construction for \(entity.curve.kind.rawValue) \(index + 1)")
+                        }
                         Button {
                             tools.selection.removeAll { $0.entityId == entity.id }
                             expandedPoints.remove(entity.id)
@@ -953,7 +1616,7 @@ struct SketchInspector: View {
     private var constraints: some View {
         VStack(alignment: .leading, spacing: 7) {
             SketchConstraintMenu(document: document, tools: tools, session: session)
-            ForEach(session.draft.constraints.filter { !$0.kind.hasScalar && $0.kind != .fixPoint }) { constraint in
+            ForEach(session.visibleConstraints.filter { !$0.kind.hasScalar && $0.kind != .fixPoint }) { constraint in
                 constraintLine(constraint).id(constraint.id)
             }
         }
@@ -970,6 +1633,7 @@ struct SketchInspector: View {
         })
         return ConstraintLine(constraint: constraint, label: label(constraint), unit: document.unit,
                               draft: draft, failure: dimensionFailure?.constraint == id ? dimensionFailure : nil,
+                              formulas: session.dimensionFormulas,
                               coordinateLimit: session.draft.coordinateSpace.coordinateLimit,
                               color: constraint.kind == .angle ? style.count : style.linear,
                               invalidColor: style.invalid,
@@ -985,14 +1649,14 @@ struct SketchInspector: View {
                               select: { tools.focus(constraint.id) },
                               cancel: document.cancelCommand,
                               commit: { commitDimension(constraint, submittedField: $0) },
-                              scrubCoordinate: { axis, value in
+                              scrubCoordinate: { axis, value, gesture in
             inputIssue = nil
             draft.wrappedValue[axis == 0 ? .first : .second] = nil
-            document.scrubSketchCoordinate(constraint.id, axis: axis, to: value)
-        }) { replacement, scrubbing in
+            document.scrubSketchCoordinate(constraint.id, axis: axis, to: value, gesture: gesture)
+        }) { replacement, scrubbing, gesture in
             inputIssue = nil
             draft.wrappedValue = .init()
-            document.replaceSketchConstraint(constraint.id, with: replacement, scrubbing: scrubbing)
+            document.replaceSketchConstraint(constraint.id, with: replacement, scrubbing: scrubbing, gesture: gesture)
         }
         .onHover { hovering in
             if hovering { tools.highlightedConstraint = constraint.id }
@@ -1005,7 +1669,7 @@ struct SketchInspector: View {
         if dimensionFailure?.constraint == constraint.id { dimensionFailure = nil }
         do {
             guard let draft = dimensionDrafts[constraint.id],
-                  let edit = try draft.edit(for: constraint, unit: document.unit) else {
+                  let edit = try dimensionEdit(draft, for: constraint) else {
                 dimensionDrafts[constraint.id] = nil
                 let field = submittedField.map { field in
                     if case .point = constraint.value {
@@ -1027,14 +1691,20 @@ struct SketchInspector: View {
            let id = constraint.refs.first?.entityId,
            let entity = session.draft.entities.first(where: { $0.id == id }),
            case .line(let a, let b) = entity.curve {
+            if entity.construction { return "Construction length" }
             if abs(a.y - b.y) < 1e-6 { return "Width" }
             if abs(a.x - b.x) < 1e-6 { return "Height" }
         }
         if let ref = constraint.refs.first, let id = ref.entityId,
-           let index = session.draft.entities.firstIndex(where: { $0.id == id }),
-           session.draft.entities[index].curve.kind == .circle {
-            if constraint.kind == .fixPoint { return "Circle \(index + 1) center" }
-            if constraint.kind == .radius { return "Circle \(index + 1) radius" }
+           let index = session.draft.entities.firstIndex(where: { $0.id == id }) {
+            switch session.draft.entities[index].curve.kind {
+            case .circle:
+                if constraint.kind == .fixPoint { return "Circle \(index + 1) center" }
+                if constraint.kind == .radius { return "Circle \(index + 1) radius" }
+            case .spline where constraint.kind == .fixPoint:
+                return "Spline \(index + 1) · \(ref.role.pointLabel)"
+            default: break
+            }
         }
         if constraint.kind == .fixPoint { return "Anchor" }
         return constraint.kind.title
@@ -1046,13 +1716,20 @@ struct SketchInspector: View {
             let limit = space.coordinateLimit
             let x = try length(circleX, field: .centerX, label: "center X", range: -limit...limit)
             let y = try length(circleY, field: .centerY, label: "center Y", range: -limit...limit)
-            let diameter = try length(positionedDiameter, field: .positionedDiameter, label: "diameter", range: 0.002...200_000)
+            let radius = try length(positionedDiameter, field: .positionedDiameter, label: "diameter", range: 0.002...200_000).asRadius()
             var circle = SketchDraft(coordinateSpace: space)
-            let id = try circle.positionedCircle(center: Point2(x, y), radius: diameter / 2)
+            let id = try circle.positionedCircle(center: Point2(x.value, y.value), radius: radius.value)
             let addition = circle
-            document.editSketch { draft in
+            document.editSketchWithFormulas { draft, formulas in
                 draft.entities.append(contentsOf: addition.entities)
                 draft.constraints.append(contentsOf: addition.constraints)
+                for constraint in addition.constraints {
+                    if constraint.kind == .fixPoint {
+                        formulas[.coordinate(constraint.id, 0)] = x.formula
+                        formulas[.coordinate(constraint.id, 1)] = y.formula
+                    }
+                    if constraint.kind == .radius { formulas[.scalar(constraint.id)] = radius.formula }
+                }
             }
             tools.select(SketchRef(id, .entity), additive: false)
         }
@@ -1060,17 +1737,47 @@ struct SketchInspector: View {
 
     private func centeredCircle() {
         attempt {
-            let radius = try length(diameter, field: .centeredDiameter, label: "diameter", range: 0.002...200_000) / 2
+            let radius = try length(diameter, field: .centeredDiameter, label: "diameter", range: 0.002...200_000).asRadius()
             let points = tools.selection.filter { session.draft.point($0) != nil }
-            document.editSketch { draft in
+            document.editSketchWithFormulas { draft, formulas in
+                let start = draft.constraints.count
                 if points.count == 2 {
-                    try draft.centeredCircle(between: points[0], and: points[1], radius: radius)
+                    try draft.centeredCircle(between: points[0], and: points[1], radius: radius.value)
                 } else {
                     guard let (first, opposite) = draft.dimensionedRectangleDiagonal else {
                         throw SketchError.invalid("Select two opposite sketch points.")
                     }
-                    try draft.centeredCircle(between: first, and: opposite, radius: radius)
+                    try draft.centeredCircle(between: first, and: opposite, radius: radius.value)
                 }
+                if let linked = draft.constraints[start...].first(where: { $0.kind == .radius }) {
+                    formulas[.scalar(linked.id)] = radius.formula
+                }
+            }
+        }
+    }
+
+    private func positionedSlot() {
+        attempt {
+            let space = session.draft.coordinateSpace
+            let limit = space.coordinateLimit
+            let x = try length(slotX, field: .slotX, label: "first center X", range: -limit...limit)
+            let y = try length(slotY, field: .slotY, label: "first center Y", range: -limit...limit)
+            let distance = try length(slotDistance, field: .slotDistance, label: "center distance",
+                                      range: SketchConstraint.linearDimensionRange)
+            let radiusRange = Curve.supportedRadiusRange
+            let widthRange = (2 * radiusRange.lowerBound)...(2 * radiusRange.upperBound)
+            let radius = try length(slotWidth, field: .slotWidth, label: "slot width", range: widthRange).asRadius()
+            var slot = SketchDraft(coordinateSpace: space)
+            let dimensions = try slot.positionedSlot(firstCenter: Point2(x.value, y.value), centerDistance: distance.value,
+                                                    radius: radius.value, axis: slotAxis)
+            let addition = slot
+            document.editSketchWithFormulas { draft, formulas in
+                draft.entities.append(contentsOf: addition.entities)
+                draft.constraints.append(contentsOf: addition.constraints)
+                formulas[.coordinate(dimensions.anchor, 0)] = x.formula
+                formulas[.coordinate(dimensions.anchor, 1)] = y.formula
+                formulas[.scalar(dimensions.centerDistance)] = distance.formula
+                formulas[.scalar(dimensions.radius)] = radius.formula
             }
         }
     }
@@ -1095,14 +1802,16 @@ struct SketchInspector: View {
         catch { throw InputIssue(field: field, message: error.localizedDescription) }
     }
 
-    private func length(_ text: String, field: Input, label: String, range: ClosedRange<Double>) throws -> Double {
-        let value = try read(field) { try Dimensions.length(text, unit: document.unit) }
-        guard range.contains(value) else {
+    private func length(_ text: String, field: Input, label: String, range: ClosedRange<Double>) throws -> SketchDimensionInput {
+        let input = try read(field) {
+            try SketchDimensionInput(text, kind: .length, unit: document.unit, parameters: document.parameterValues)
+        }
+        guard range.contains(input.value) else {
             let lower = Dimensions.format(range.lowerBound, unit: .mm)
             let upper = Dimensions.format(range.upperBound, unit: .mm)
             throw InputIssue(field: field, message: "Enter a \(label) from \(lower) to \(upper) mm.")
         }
-        return value
+        return input
     }
 }
 
@@ -1110,7 +1819,7 @@ extension SketchConstraint.Kind {
     var scrubBounds: ClosedRange<Double>? {
         switch self {
         case .length, .distance: SketchConstraint.linearDimensionRange
-        case .radius: 0.001...100_000
+        case .radius: Curve.supportedRadiusRange
         case .angle: 1e-6...(2 * .pi - 1e-6)
         default: nil
         }
@@ -1118,7 +1827,14 @@ extension SketchConstraint.Kind {
 }
 
 private struct SketchDimensionDraft {
-    enum Field: Hashable { case first, second }
+    enum Field: Hashable {
+        case first, second
+
+        func address(in constraint: SketchConstraint) -> SketchDimensionField {
+            if case .point = constraint.value { return .coordinate(constraint.id, self == .first ? 0 : 1) }
+            return .scalar(constraint.id)
+        }
+    }
 
     struct Failure: LocalizedError {
         let constraint: CADID
@@ -1139,20 +1855,25 @@ private struct SketchDimensionDraft {
         kind == .angle ? ModelCommand.angleText(value) : Dimensions.format(value, unit: unit)
     }
 
-    func edit(for constraint: SketchConstraint, unit: LengthUnit) throws -> SketchDimensionEdit? {
-        func read(_ field: Field, _ old: Double) throws -> Double? {
-            let kind = constraint.kind
-            guard let input = inputs[field], input != Self.text(old, kind: kind, unit: unit) else { return nil }
-            do { return try kind == .angle ? Dimensions.angle(input) : Dimensions.length(input, unit: unit) }
+    func edit(for constraint: SketchConstraint, unit: LengthUnit, formulas: [SketchDimensionField: ParameterFormula],
+              parameters: [String: ParameterValue]) throws -> SketchDimensionEdit? {
+        func read(_ field: Field, _ old: Double) throws -> SketchDimensionInput? {
+            let committed = formulas[field.address(in: constraint)]?.localized()
+                ?? Self.text(old, kind: constraint.kind, unit: unit)
+            guard let input = inputs[field], input != committed else { return nil }
+            do {
+                return try SketchDimensionInput(input, kind: constraint.kind == .angle ? .angle : .length,
+                                               unit: unit, parameters: parameters)
+            }
             catch { throw Failure(constraint: constraint.id, field: field, message: error.localizedDescription) }
         }
 
         switch constraint.value {
-        case .scalar(let amount): return try read(.first, amount).map(SketchDimensionEdit.scalar)
+        case .scalar(let amount): return try read(.first, amount).map { .scalar($0.value, formula: $0.formula) }
         case .point(let point):
             let x = try read(.first, point.x)
             let y = try read(.second, point.y)
-            return x == nil && y == nil ? nil : .point(x: x, y: y)
+            return x == nil && y == nil ? nil : .point(x: x?.value, y: y?.value, xFormula: x?.formula, yFormula: y?.formula)
         case nil: return nil
         }
     }
@@ -1164,6 +1885,7 @@ private struct ConstraintLine: View {
     let unit: LengthUnit
     @Binding var draft: SketchDimensionDraft
     let failure: SketchDimensionDraft.Failure?
+    let formulas: [SketchDimensionField: ParameterFormula]
     let coordinateLimit: Double
     let color: Color
     let invalidColor: Color
@@ -1174,10 +1896,11 @@ private struct ConstraintLine: View {
     let select: () -> Void
     let cancel: () -> Void
     let commit: (SketchDimensionDraft.Field?) -> Void
-    let scrubCoordinate: (Int, Double) -> Void
-    let apply: (SketchConstraint?, Bool) -> Void
+    let scrubCoordinate: (Int, Double, UUID?) -> Void
+    let apply: (SketchConstraint?, Bool, UUID?) -> Void
 
     private var isRejected: Bool { rejection(.first) != nil || rejection(.second) != nil }
+    private var isLinked: Bool { SketchDimensionField.fields(of: constraint).contains { formulas[$0] != nil } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -1190,62 +1913,107 @@ private struct ConstraintLine: View {
         .font(.caption)
     }
 
-    private var row: some View {
-        HStack {
-            Button(label, action: select)
-                .buttonStyle(.plain).lineLimit(1)
-                .foregroundStyle(isRejected ? invalidColor : focused || highlighted ? color : Color.primary)
-            Spacer()
-            if case .scalar(let value) = constraint.value, let bounds = constraint.kind.scrubBounds {
-                let step = constraint.kind == .angle ? Double.pi / 180 : 1
-                let scrub = ModelDimensionField.Scrub(value: value, step: step, bounds: bounds) { amount in
-                    var proposed = constraint
-                    proposed.value = .scalar(amount)
-                    apply(proposed, true)
+    @ViewBuilder private var row: some View {
+        if isLinked {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    title
+                    Spacer()
+                    actions
                 }
-                ModelDimensionField(label: label, value: text(.first, amount: value), submit: { commit(.first) }, cancel: cancel,
-                   scrub: scrub, textColor: color, focusRequest: focused ? focusRequest : nil,
-                   restoredValueOnEscape: fieldText(value))
-                    .accessibilityIdentifier("dimension-\(label.lowercased())")
-                    .frame(width: 68, height: 21)
-                    .inputFeedback(failure?.message ?? rejection(.first), tint: invalidColor)
+                HStack { editors }
+            }
+        } else {
+            HStack {
+                title
+                Spacer()
+                editors
+                actions
+            }
+        }
+    }
+
+    private var title: some View {
+        Button(label, action: select)
+            .buttonStyle(.plain).lineLimit(1)
+            .foregroundStyle(isRejected ? invalidColor : focused || highlighted ? color : Color.primary)
+    }
+
+    @ViewBuilder private var actions: some View {
+        if constraint.value != nil {
+            let action = isRejected && draft.isEmpty ? "Keep current \(label.lowercased())" : "Apply \(label.lowercased())"
+            Button { commit(nil) } label: { Image(systemName: "checkmark.circle") }
+                .help(action).accessibilityLabel(action)
+        }
+        Button { apply(nil, false, nil) } label: { Image(systemName: "xmark.circle") }
+            .help("Remove constraint").accessibilityLabel("Remove \(label.lowercased()) constraint")
+    }
+
+    @ViewBuilder private var editors: some View {
+        if case .scalar(let value) = constraint.value, let bounds = constraint.kind.scrubBounds {
+            let formula = formulas[.scalar(constraint.id)]
+            let step = constraint.kind == .angle ? Double.pi / 180 : 1
+            let scrub = ModelDimensionField.Scrub(value: value, step: step, bounds: bounds) { amount, gesture in
+                var proposed = constraint
+                proposed.value = .scalar(amount)
+                apply(proposed, true, gesture)
+            }
+            ModelDimensionField(label: label, value: text(.first, amount: value), submit: { commit(.first) }, cancel: cancel,
+                scrub: formula == nil ? scrub : nil, textColor: color, focusRequest: focused ? focusRequest : nil,
+                restoredValueOnEscape: fieldText(.first, value))
+                .accessibilityIdentifier("dimension-\(label.lowercased())")
+                .frame(width: isLinked ? nil : 68, height: 21)
+                .frame(maxWidth: isLinked ? .infinity : nil)
+                .inputFeedback(failure?.message ?? rejection(.first), tint: invalidColor)
+            if let formula { formulaIndicator(formula, value: value) }
+            else {
                 DimensionScrubber(label: label, value: scrub.value, step: scrub.step, bounds: scrub.bounds,
                                   color: color, change: scrub.change)
-            } else if case .point(let point) = constraint.value {
-                coordinate("X", field: .first, amount: point.x)
-                coordinate("Y", field: .second, amount: point.y)
             }
-            if constraint.value != nil {
-                let action = isRejected && draft.isEmpty ? "Keep current \(label.lowercased())" : "Apply \(label.lowercased())"
-                Button { commit(nil) } label: { Image(systemName: "checkmark.circle") }
-                    .help(action).accessibilityLabel(action)
-            }
-            Button { apply(nil, false) } label: { Image(systemName: "xmark.circle") }
-                .help("Remove constraint").accessibilityLabel("Remove \(label.lowercased()) constraint")
+        } else if case .point(let point) = constraint.value {
+            coordinate("X", field: .first, amount: point.x)
+            coordinate("Y", field: .second, amount: point.y)
         }
     }
 
     private func coordinate(_ name: String, field: SketchDimensionDraft.Field, amount: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(name).foregroundStyle(.secondary)
-            let scrub = ModelDimensionField.Scrub(value: amount, step: 1, bounds: -coordinateLimit...coordinateLimit) {
-                scrubCoordinate(field == .first ? 0 : 1, $0)
+            let formula = formulas[field.address(in: constraint)]
+            HStack(spacing: 3) {
+                Text(name).foregroundStyle(.secondary)
+                if let formula { formulaIndicator(formula, value: amount) }
+            }
+            let scrub = ModelDimensionField.Scrub(value: amount, step: 1, bounds: -coordinateLimit...coordinateLimit) { value, gesture in
+                scrubCoordinate(field == .first ? 0 : 1, value, gesture)
             }
             let focusedField = failure?.field ?? .first
             ModelDimensionField(label: "\(label) \(name)", value: text(field, amount: amount), submit: { commit(field) }, cancel: cancel,
-               scrub: scrub, textColor: color, focusRequest: focused && field == focusedField ? focusRequest : nil,
-               restoredValueOnEscape: fieldText(amount))
-                .frame(width: 62, height: 21)
+               scrub: formula == nil ? scrub : nil, textColor: color, focusRequest: focused && field == focusedField ? focusRequest : nil,
+               restoredValueOnEscape: fieldText(field, amount))
+                .frame(width: isLinked ? nil : 62, height: 21)
+                .frame(maxWidth: isLinked ? .infinity : nil)
                 .inputFeedback((failure?.field == field ? failure?.message : nil) ?? rejection(field), tint: invalidColor)
         }
     }
 
     private func text(_ field: SketchDimensionDraft.Field, amount: Double) -> Binding<String> {
-        let committed = fieldText(amount)
+        let committed = fieldText(field, amount)
         return Binding(get: { draft[field] ?? committed }, set: { draft[field] = $0 == committed ? nil : $0 })
     }
 
-    private func fieldText(_ amount: Double) -> String {
-        SketchDimensionDraft.text(amount, kind: constraint.kind, unit: unit)
+    private func fieldText(_ field: SketchDimensionDraft.Field, _ amount: Double) -> String {
+        formulas[field.address(in: constraint)]?.localized() ?? SketchDimensionDraft.text(amount, kind: constraint.kind, unit: unit)
+    }
+
+    private func formulaIndicator(_ formula: ParameterFormula, value: Double) -> some View {
+        let amount = SketchDimensionDraft.text(value, kind: constraint.kind, unit: unit)
+        let suffix = constraint.kind == .angle ? "°" : " " + unit.rawValue
+        return Label(amount + suffix, systemImage: "function")
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(color)
+            .help("\(formula.localized()) = \(amount)\(suffix)")
+            .accessibilityLabel("Linked value \(amount)\(suffix)")
     }
 }

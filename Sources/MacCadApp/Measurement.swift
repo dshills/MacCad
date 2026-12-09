@@ -1,20 +1,24 @@
 import MacCadCore
+import MacCadSketch
 import SwiftUI
 import simd
 
 enum MeasurementMode: String, CaseIterable {
     case automatic = "Automatic"
     case length = "Length"
+    case diameter = "Diameter"
     case area = "Area"
     case volume = "Volume"
     case distance = "Distance"
+    case angle = "Angle"
+    case clearance = "Interference"
 
     var pickKind: SceneDocument.Pick.Kind? {
         switch self {
-        case .automatic: nil
+        case .automatic, .diameter, .angle: nil
         case .length: .edge
         case .area: .face
-        case .volume: .body
+        case .volume, .clearance: .body
         case .distance: .vertex
         }
     }
@@ -23,9 +27,63 @@ enum MeasurementMode: String, CaseIterable {
         switch self {
         case .automatic: "Select a body, one edge, one face, or two vertices. Shift-click to add a vertex."
         case .length: "Select one edge."
+        case .diameter: "Select one circular edge or cylindrical face."
         case .area: "Select one face."
         case .volume: "Select one body in the viewport or navigator."
         case .distance: "Select a vertex, then Shift-click a second vertex."
+        case .angle: "Select two planar faces or two straight edges."
+        case .clearance: "Choose two bodies or click the first body and Shift-click the second."
+        }
+    }
+}
+
+enum AngleMeasurementSource: String, CaseIterable {
+    case faces = "Planar Faces"
+    case edges = "Straight Edges"
+
+    var pickKind: SceneDocument.Pick.Kind { self == .faces ? .face : .edge }
+
+    var resultTitle: String { self == .faces ? "Angle between normals" : "Smaller angle between edges" }
+
+    var requiredSelection: String { self == .faces ? "Select two planar faces." : "Select two straight edges." }
+
+    func hint(selectingSecond: Bool) -> String {
+        let element = self == .faces ? "planar face" : "straight edge"
+        if selectingSecond { return "Shift-click a second \(element)." }
+        return "Select a \(element), then Shift-click a second one."
+    }
+
+    func angle(between first: SIMD3<Double>, and second: SIMD3<Double>) -> Double {
+        let dot = simd_dot(first, second)
+        return atan2(simd_length(simd_cross(first, second)), self == .edges ? abs(dot) : dot)
+    }
+}
+
+struct ClearanceBodyPair: Equatable {
+    enum Role: String, CaseIterable {
+        case first = "First Body"
+        case second = "Second Body"
+    }
+
+    var first: CADID?
+    var second: CADID?
+
+    subscript(role: Role) -> CADID? {
+        get { role == .first ? first : second }
+        set {
+            if role == .first { first = newValue }
+            else { second = newValue }
+        }
+    }
+}
+
+extension GeometryService.DiameterSource {
+    var pickKind: SceneDocument.Pick.Kind { self == .edge ? .edge : .face }
+
+    var hint: String {
+        switch self {
+        case .edge: "Select a circular edge. An arc reports the diameter of its full circle."
+        case .face: "Select a cylindrical face, such as the wall of a bore."
         }
     }
 }
@@ -80,6 +138,10 @@ struct MeasurementReading: Equatable {
     var span: Span? = nil
 
     func formatted(in unit: LengthUnit, locale: Locale = .current) -> String {
+        if mode == .angle {
+            let value = Dimensions.formatMeasurement(magnitude * 180 / .pi, fractionDigits: 6, grouped: false, locale: locale)
+            return "\(value)°"
+        }
         let power: Int
         let superscript: String
         switch mode {
@@ -97,7 +159,15 @@ enum MeasurementState: Equatable {
     case ready
     case working
     case reading(MeasurementReading)
+    case clearance(BodyClearance)
     case failed(String)
+}
+
+extension BodyClearance {
+    var distanceReading: MeasurementReading {
+        MeasurementReading(mode: .distance, magnitude: distance,
+                           span: .init(first: firstPoint, second: secondPoint))
+    }
 }
 
 struct MeasurementSpanOverlay: View {
@@ -107,30 +177,11 @@ struct MeasurementSpanOverlay: View {
     let split: Double?
     let section: ViewportSection?
     let style: WorkspaceStyle
-    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        Canvas { context, size in
-            let pixelWidth = Int((size.width * displayScale).rounded())
-            let pixelHeight = Int((size.height * displayScale).rounded())
-            guard pixelWidth > 0, pixelHeight > 0 else { return }
-            let aspect = Float(pixelWidth) / Float(pixelHeight)
-            let viewport = CGRect(origin: .zero, size: size)
-            if let divider = ViewportDivider(split, drawableWidth: pixelWidth) {
-                let (shaded, blueprint) = viewport.divided(atDistance: CGFloat(divider.fraction) * size.width, from: .minXEdge)
-                draw(context, size: size, matrix: camera.matrix(aspect: aspect, relativeTo: camera.center), in: shaded,
-                     section: nil)
-                draw(context, size: size,
-                     matrix: camera.matrix(aspect: aspect, projection: .orthographic, relativeTo: camera.center),
-                     in: blueprint, section: section)
-            } else {
-                draw(context, size: size, matrix: camera.matrix(aspect: aspect, relativeTo: camera.center), in: viewport,
-                     section: section)
-            }
+        ViewportGuideCanvas(camera: camera, split: split, section: section) { context, size, matrix, pane, section in
+            draw(context, size: size, matrix: matrix, in: pane, section: section)
         }
-        .clipped()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
     private func draw(_ canvas: GraphicsContext, size: CGSize, matrix: simd_float4x4, in pane: CGRect,
@@ -164,5 +215,36 @@ struct MeasurementSpanOverlay: View {
                            width: labelWidth, height: labelSize.height + 6)
         context.fill(Path(roundedRect: label, cornerRadius: 4), with: .color(style.paper.opacity(0.96)))
         context.draw(text, at: CGPoint(x: label.midX, y: label.midY))
+    }
+}
+
+/// Projects guides through the same shaded and Blueprint lenses as the viewport.
+struct ViewportGuideCanvas: View {
+    let camera: Camera
+    let split: Double?
+    let section: ViewportSection?
+    let draw: (GraphicsContext, CGSize, simd_float4x4, CGRect, ViewportSection?) -> Void
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Canvas { context, size in
+            let pixelWidth = Int((size.width * displayScale).rounded())
+            let pixelHeight = Int((size.height * displayScale).rounded())
+            guard pixelWidth > 0, pixelHeight > 0 else { return }
+            let aspect = Float(pixelWidth) / Float(pixelHeight)
+            let matrix = camera.matrix(aspect: aspect, relativeTo: camera.center)
+            let viewport = CGRect(origin: .zero, size: size)
+            if let divider = ViewportDivider(split, drawableWidth: pixelWidth) {
+                let (shaded, blueprint) = viewport.divided(atDistance: divider.fraction * size.width, from: .minXEdge)
+                draw(context, size, matrix, shaded, nil)
+                let orthographic = camera.matrix(aspect: aspect, projection: .orthographic, relativeTo: camera.center)
+                draw(context, size, orthographic, blueprint, section)
+            } else {
+                draw(context, size, matrix, viewport, section)
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

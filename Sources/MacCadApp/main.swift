@@ -14,7 +14,10 @@ private final class MacCadWindow: NSWindow {
         if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1b}",
            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
            attachedSheet == nil, let document = sceneDocument, document.sketch != nil || document.command != nil {
-            if !event.isARepeat, !ModelDimensionField.cancelFocusedValue(in: self) { document.cancelCommand() }
+            if !event.isARepeat,
+               document.isRebuildingSketch || !ModelDimensionField.cancelFocusedValue(in: self) {
+                document.cancelCommand()
+            }
             return
         }
         super.sendEvent(event)
@@ -395,17 +398,25 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         closeTarget.window?.performClose(nil)
     }
 
+    private var textUndoEditor: NSTextView? {
+        guard let window = NSApp.keyWindow, let editor = window.firstResponder as? NSTextView else { return nil }
+        if current?.sceneDocument.showsSketchCanvas == true,
+           ModelDimensionField.hasFocusedCommittedValue(in: window) { return nil }
+        return editor
+    }
+
     @objc private func undo() {
-        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView { editor.undoManager?.undo() }
+        if let editor = textUndoEditor { editor.undoManager?.undo() }
         else { current?.sceneDocument.undo() }
     }
     @objc private func redo() {
-        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView { editor.undoManager?.redo() }
+        if let editor = textUndoEditor { editor.undoManager?.redo() }
         else { current?.sceneDocument.redo() }
     }
     @objc private func cancelCommand() {
         guard let current else { return }
-        if let window = current.window, ModelDimensionField.cancelFocusedValue(in: window) { return }
+        if !current.sceneDocument.isRebuildingSketch,
+           let window = current.window, ModelDimensionField.cancelFocusedValue(in: window) { return }
         current.sceneDocument.cancelCommand()
     }
 
@@ -493,6 +504,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func findCommand() { current?.sceneDocument.showCommandSearch() }
 
+    @objc private func findInNavigator() { current?.sceneDocument.findInNavigator() }
+
     @objc private func selectBodyFromNavigator() {
         guard let controller = current, let window = controller.window else { return }
         let document = controller.sceneDocument
@@ -525,9 +538,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func measure() { current?.sceneDocument.measure() }
+    @objc private func editParameters() { current?.sceneDocument.beginParameterEditing() }
 
     @objc private func fit() { current?.sceneDocument.fit() }
     @objc private func fitSelection() { current?.sceneDocument.fitSelection() }
+    @objc private func isolateSelection() { current?.sceneDocument.isolateSelection() }
+    @objc private func exitBodyIsolation() { current?.sceneDocument.exitBodyIsolation() }
+    @objc private func toggleTangentEdges() { current?.sceneDocument.toggleTangentEdges() }
 
     @objc private func newSketch() {
         guard let document = current?.sceneDocument else { return }
@@ -557,10 +574,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(duplicate): return current?.sceneDocument.canDuplicate == true
         case #selector(importSTEP): return current?.sceneDocument.editing == false
         case #selector(undo):
-            if let editor = NSApp.keyWindow?.firstResponder as? NSTextView { return editor.undoManager?.canUndo == true }
+            let editor = textUndoEditor
+            menuItem.title = editor == nil && current?.sceneDocument.showsSketchCanvas == true ? "Undo Sketch Edit" : "Undo"
+            if let editor { return editor.undoManager?.canUndo == true }
             return current?.sceneDocument.canUndo == true
         case #selector(redo):
-            if let editor = NSApp.keyWindow?.firstResponder as? NSTextView { return editor.undoManager?.canRedo == true }
+            let editor = textUndoEditor
+            menuItem.title = editor == nil && current?.sceneDocument.showsSketchCanvas == true ? "Redo Sketch Edit" : "Redo"
+            if let editor { return editor.undoManager?.canRedo == true }
             return current?.sceneDocument.canRedo == true
         case #selector(cancelCommand): return current != nil
         case #selector(exportCurrent), #selector(exportSTL):
@@ -569,7 +590,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let document = current?.sceneDocument else { return false }
             return !document.editing && !document.part.bodies.isEmpty
         case #selector(measure): return current?.sceneDocument.editing == false
+        case #selector(editParameters): return current?.sceneDocument.canEditParameters == true
         case #selector(findCommand): return current?.sceneDocument.canFindCommand == true
+        case #selector(findInNavigator): return current?.sceneDocument.canFindInNavigator == true
         case #selector(newSketch): return current?.sceneDocument.editing == false && current?.sceneDocument.commandSearch == false
         case #selector(model): return current?.sceneDocument.canBegin(ModelCommand.Kind.allCases[menuItem.tag]) == true
         case #selector(switchWorkspace):
@@ -582,6 +605,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return current != nil
         case #selector(fitSelection):
             return current?.sceneDocument.canFitSelection == true
+        case #selector(isolateSelection):
+            return current?.sceneDocument.canIsolateSelection == true
+        case #selector(exitBodyIsolation):
+            return current?.sceneDocument.showsBodyIsolation == true
+        case #selector(toggleTangentEdges):
+            guard let document = current?.sceneDocument else { return false }
+            menuItem.state = document.showsTangentEdges ? .on : .off
+            return !document.showsSketchCanvas
         case #selector(orient):
             return current.map { !$0.sceneDocument.showsSketchCanvas } ?? false
         default:
@@ -634,10 +665,12 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        _ = add("Find in Navigator", #selector(findInNavigator), key: "f", to: edit)
         add("Cancel Command", #selector(cancelCommand), key: "\u{1b}", to: edit).keyEquivalentModifierMask = []
 
         let modeling = menu("Model")
         _ = add("Find Command…", #selector(findCommand), key: "k", to: modeling)
+        _ = add("Parameters…", #selector(editParameters), to: modeling)
         _ = add("New Sketch", #selector(newSketch), to: modeling)
         modeling.addItem(.separator())
         for (index, kind) in ModelCommand.Kind.allCases.enumerated() {
@@ -652,6 +685,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         view.addItem(.separator())
         _ = add("Fit All", #selector(fit), key: "0", to: view)
         add("Fit Selection", #selector(fitSelection), key: "0", to: view).keyEquivalentModifierMask = [.command, .shift]
+        _ = add("Isolate Selection", #selector(isolateSelection), to: view)
+        _ = add("Exit Isolation", #selector(exitBodyIsolation), to: view)
+        _ = add("Show Tangent Edges", #selector(toggleTangentEdges), to: view)
         add("Select Body…", #selector(selectBodyFromNavigator), key: "b", to: view).keyEquivalentModifierMask = [.command, .option]
         view.addItem(.separator())
         for (index, orientation) in Camera.Orientation.allCases.enumerated() {

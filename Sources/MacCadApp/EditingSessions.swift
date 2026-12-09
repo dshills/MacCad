@@ -10,12 +10,43 @@ private extension ModelInputError {
     }
 }
 
+private struct ModelParameterContext: Equatable {
+    var values: [String: ParameterValue] = [:]
+    var formulas: [ModelInputError.Field: ParameterFormula] = [:]
+
+    func formula(for text: String, field: ModelInputError.Field) -> ParameterFormula? {
+        guard let formula = formulas[field], formula.localized() == text else { return nil }
+        return formula
+    }
+
+    func evaluate(_ text: String, field: ModelInputError.Field, kind: ParameterKind, unit: LengthUnit) throws
+        -> (value: Double, usesParameters: Bool) {
+        let known = values
+        let unit = formula(for: text, field: field)?.lengthUnit ?? unit
+        return try ModelInputError.parsing(field, Dimensions.evaluateFormula(text, kind: kind, unit: unit) { name in
+            guard let value = known[name] else { throw SketchError.invalid("Unknown parameter “\(name)”.") }
+            return value
+        })
+    }
+
+    func count(_ text: String, field: ModelInputError.Field, unit: LengthUnit) throws -> Int {
+        if values.isEmpty { return try ModelInputError.parsing(field, Dimensions.count(text)) }
+        let value = try evaluate(text, field: field, kind: .number, unit: unit)
+        if !value.usesParameters { return try ModelInputError.parsing(field, Dimensions.count(text)) }
+        guard let integer = Int(exactly: value.value) else {
+            throw ModelInputError("A pattern count must give a whole number.", fields: field)
+        }
+        return integer
+    }
+}
+
 private struct DimensionEdits: Equatable {
     private var exactValues: [ModelInputError.Field: Double] = [:]
 
-    func value(_ text: String, original: Double?, field: ModelInputError.Field, ofAngle: Bool, unit: LengthUnit) throws -> Double {
+    func value(_ text: String, original: Double?, field: ModelInputError.Field, ofAngle: Bool, unit: LengthUnit,
+               parameters: ModelParameterContext) throws -> Double {
         if let exact = exactValues[field] ?? original, format(exact, ofAngle: ofAngle, unit: unit) == text { return exact }
-        return try ModelInputError.parsing(field, ofAngle ? Dimensions.angle(text) : Dimensions.length(text, unit: unit))
+        return try parameters.evaluate(text, field: field, kind: ofAngle ? .angle : .length, unit: unit).value
     }
 
     mutating func type(_ field: ModelInputError.Field) { exactValues[field] = nil }
@@ -37,24 +68,145 @@ private struct DimensionEdits: Equatable {
 struct SketchSession {
     var id = CADID()
     var name = "Sketch"
+    // The stored frame lies on the support. Apply the offset after resolving it.
     let frame: SketchFrame
     let support: FeatureInput
+    var secondSupport: FeatureInput?
+    var supports: [FeatureInput] { [support] + [secondSupport].compactMap { $0 } }
+    var projectedEdges: [FeatureInput] = []
     var draft = SketchDraft()
     var status: SketchSolution.Status?
     var degreesOfFreedom: Int?
     var enabled = true
     var supportOutline: SketchSupportOutline?
+    var dimensionFormulas: [SketchDimensionField: ParameterFormula] = [:]
+    var planeOffset = SketchDimensionInput(value: 0)
+    var planeAngle: SketchDimensionInput?
+    var placedFrame: SketchFrame? { try? frame.placed(atSketchOffset: planeOffset.value) }
+
+    var projectedEntities: Set<CADID> {
+        Set(projectedEdges.compactMap { if case .projectedEdge(_, _, let id) = $0 { id } else { nil } })
+    }
+
+    var visibleConstraints: [SketchConstraint] {
+        let links = projectedEntities
+        return draft.constraints.filter { !$0.anchorsProjectedCurve(in: links) }
+    }
+}
+
+extension SketchConstraint {
+    func anchorsProjectedCurve(in entities: Set<CADID>) -> Bool {
+        (kind == .fixPoint || kind == .lockCurve) && refs.first?.entityId.map(entities.contains) == true
+    }
+}
+
+struct SketchEdgeProjectionDraft {
+    let id = UUID()
+    let entity: CADID
+    let replacing: Bool
+    let returnCamera: Camera
+    var body: BodyVersion?
+    var source: SceneDocument.Pick?
+    var solution: SketchSolution?
+}
+
+struct PathPlaneDraft: Equatable {
+    var sketchToReplace: CADID?
+    var path: CADID?
+    var segment: CADID?
+    var endpoint = SketchPathEndpoint.start
+}
+
+struct MidplaneDraft {
+    enum Slot: String, CaseIterable {
+        case first = "First"
+        case second = "Second"
+    }
+
+    struct Side: Equatable {
+        var body: BodyVersion?
+        var face: String?
+
+        var support: FeatureInput? {
+            guard let body, let face else { return nil }
+            return .face(body, face)
+        }
+    }
+
+    var sketchToReplace: CADID?
+    var first = Side()
+    var second = Side()
+    var focus = Slot.first
+    var frame: SketchFrame?
+    var spacing: Double?
+
+    subscript(_ slot: Slot) -> Side {
+        get { slot == .first ? first : second }
+        set {
+            if slot == .first { first = newValue }
+            else { second = newValue }
+        }
+    }
+}
+
+struct AngledPlaneDraft {
+    enum Picking: String, CaseIterable {
+        case face = "Face"
+        case edge = "Hinge edge"
+    }
+
+    var sketchToReplace: CADID?
+    var body: BodyVersion?
+    var face: String?
+    var edge: String?
+    var picking = Picking.face
+    var eligibleEdges: [UInt32] = []
+    var hinge: SketchHinge?
+    var angle = SketchDimensionInput(value: 0)
+    var angleText = "0"
+    var angleIssue: String?
+
+    var frame: SketchFrame? { try? hinge?.frame(angle: angle.value) }
+}
+
+struct SketchDraftHistory {
+    private var past: [SketchSession] = []
+    private var future: [SketchSession] = []
+    private var lastGesture: UUID?
+
+    var canUndo: Bool { !past.isEmpty }
+    var canRedo: Bool { !future.isEmpty }
+
+    mutating func record(_ previous: SketchSession, gesture: UUID?) {
+        if gesture == nil || gesture != lastGesture { past.append(previous) }
+        future.removeAll()
+        lastGesture = gesture
+    }
+
+    mutating func undo(from current: SketchSession) -> SketchSession? {
+        guard let previous = past.popLast() else { return nil }
+        future.append(current)
+        lastGesture = nil
+        return previous
+    }
+
+    mutating func redo(from current: SketchSession) -> SketchSession? {
+        guard let next = future.popLast() else { return nil }
+        past.append(current)
+        lastGesture = nil
+        return next
+    }
 }
 
 enum SketchDimensionEdit {
-    case scalar(Double)
-    case point(x: Double?, y: Double?)
+    case scalar(Double, formula: ParameterFormula? = nil)
+    case point(x: Double?, y: Double?, xFormula: ParameterFormula? = nil, yFormula: ParameterFormula? = nil)
 
     func fields(of constraint: CADID) -> [SketchDimensionField] {
         switch self {
         case .scalar:
             return [.scalar(constraint)]
-        case .point(let x, let y):
+        case .point(let x, let y, _, _):
             return [x == nil ? nil : .coordinate(constraint, 0),
                     y == nil ? nil : .coordinate(constraint, 1)].compactMap { $0 }
         }
@@ -62,24 +214,47 @@ enum SketchDimensionEdit {
 
     func applying(to value: SketchConstraint.Value?) -> SketchConstraint.Value? {
         switch (self, value) {
-        case (.scalar(let amount), .scalar):
+        case (.scalar(let amount, _), .scalar):
             return .scalar(amount)
-        case (.point(let x, let y), .point(let point)):
+        case (.point(let x, let y, _, _), .point(let point)):
             return .point(Point2(x ?? point.x, y ?? point.y))
         default:
             return nil
         }
     }
+
+    func formula(for field: SketchDimensionField) -> ParameterFormula? {
+        switch (self, field) {
+        case (.scalar(_, let formula), .scalar): formula
+        case (.point(_, _, let x, let y), .coordinate(_, let axis)): axis == 0 ? x : y
+        default: nil
+        }
+    }
 }
 
-enum SketchDimensionField: Hashable {
-    case scalar(CADID)
-    case coordinate(CADID, Int)
+struct SketchDimensionInput: Equatable {
+    let value: Double
+    let formula: ParameterFormula?
 
-    var constraint: CADID {
-        switch self {
-        case .scalar(let id), .coordinate(let id, _): id
+    init(value: Double, formula: ParameterFormula? = nil) {
+        self.value = value
+        self.formula = formula
+    }
+
+    init(_ text: String, kind: ParameterKind, unit: LengthUnit, parameters: [String: ParameterValue]) throws {
+        let result = try Dimensions.evaluateFormula(text, kind: kind, unit: unit) { name in
+            guard let value = parameters[name] else { throw SketchError.invalid("Unknown parameter “\(name)”.") }
+            return value
         }
+        value = result.value
+        formula = result.usesParameters ? try ParameterFormula(text, unit: unit) : nil
+    }
+
+    func asRadius() throws -> Self {
+        let radiusFormula = try formula.map {
+            try ParameterFormula("(\($0.text)) / 2", unit: $0.lengthUnit, locale: Locale(identifier: "en_US_POSIX"))
+        }
+        return Self(value: value / 2, formula: radiusFormula)
     }
 }
 
@@ -183,11 +358,17 @@ struct FaceReferenceRepair {
         case hole(HoleEdit)
     }
 
+    struct FaceDetails {
+        let plane: SketchFrame
+        let properties: (area: Double, centroid: SIMD3<Double>)?
+    }
+
     let source: Source
     let bodies: [EvaluatedBody]
     var support: Support?
     var faceKey: String?
     var frame: SketchFrame?
+    var faceDetails: FaceDetails?
 
     var allowsDatum: Bool {
         if case .feature(let feature) = source, case .sketch = feature.parameters { return true }
@@ -255,10 +436,29 @@ enum HolePatternPick: Equatable {
         guard command.hole != nil else { return false }
         switch self {
         case .center: return command.patternKind == .circular
-        case .columnStep: return command.patternKind == .rectangular && (Dimensions.integer(command.patternColumns) ?? 0) > 1
-        case .rowStep: return command.patternKind == .rectangular && (Dimensions.integer(command.patternRows) ?? 0) > 1
+        case .columnStep: return command.patternKind == .rectangular && (try? command.patternCount(command.patternColumns, field: .columns)).map { $0 > 1 } == true
+        case .rowStep: return command.patternKind == .rectangular && (try? command.patternCount(command.patternRows, field: .rows)).map { $0 > 1 } == true
         }
     }
+}
+
+struct SweepCommandDraft: Equatable {
+    enum Route: String, CaseIterable {
+        case single = "Single Segment"
+        case connected = "Connected Path"
+    }
+
+    enum Picking: String, CaseIterable {
+        case section = "Section"
+        case path = "Path"
+    }
+
+    var pathSketch: CADID?
+    var pathEntities: [CADID] = []
+    var route = Route.single
+    var picking = Picking.section
+    var hollow = false
+    var routeIssue: ModelInputError?
 }
 
 struct ModelCommand: Equatable {
@@ -271,9 +471,25 @@ struct ModelCommand: Equatable {
         case fillet = "Fillet"
         case chamfer = "Chamfer"
         case transform = "Move / Rotate"
+        case bodyPattern = "Body Pattern"
+        case bodyMirror = "Mirror Body"
+        case bodySplit = "Split Body"
+        case shell = "Shell"
+        case draft = "Draft Faces"
+        case loft = "Loft"
+        case sweep = "Sweep"
 
-        var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve }
+        var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve || self == .loft || self == .sweep }
         var usesEdges: Bool { self == .fillet || self == .chamfer }
+        var createsCopies: Bool { self == .bodyPattern || self == .bodyMirror }
+        var usesSolidPlane: Bool { self == .bodyMirror || self == .bodySplit }
+        var solidPlaneTitle: String {
+            switch self {
+            case .bodyPattern: "Pattern plane"
+            case .bodySplit: "Split plane"
+            default: "Mirror plane"
+            }
+        }
     }
 
     enum PatternKind: String, CaseIterable {
@@ -299,6 +515,14 @@ struct ModelCommand: Equatable {
     var enabled = true
     let kind: Kind
     var profile: CADID?
+    var sweep = SweepCommandDraft()
+    var loftProfiles: [CADID?] = [nil, nil]
+    var loftSectionIndex = 0
+    var editingProfile: CADID? {
+        if kind == .sweep, sweep.picking == .path { return sweep.pathSketch }
+        guard kind == .loft else { return profile }
+        return loftProfiles.indices.contains(loftSectionIndex) ? loftProfiles[loftSectionIndex] : nil
+    }
     var target: BodyVersion?
     var amount: String
     var storedAmount: Double?
@@ -311,6 +535,7 @@ struct ModelCommand: Equatable {
     }
     var mode = ExtrudeParameters.Mode.newBody
     var extent = ExtrudeParameters.Extent.distance
+    var endFace: FeatureInput?
     var patternKind = PatternKind.none
     var patternColumns = "2"
     var patternRows = "1"
@@ -320,8 +545,15 @@ struct ModelCommand: Equatable {
     var circularCenterX = "0"
     var circularCenterY = "0"
     var circularSweep = "360"
+    var patternPlane: DatumPlane = .xy
+    var patternFace: FeatureInput?
+    var patternFaceFrame: SketchFrame?
+    var authoredPatternFaceFrame: SketchFrame?
+    var bodyPatternFrame: SketchFrame? { patternFace == nil ? SketchFrame(patternPlane) : patternFaceFrame }
+    var bodyPatternCoordinateSpace: SketchCoordinateSpace { patternFace == nil ? .datum : .planarFace }
     var storedPattern: CutPattern?
     private var dimensionEdits = DimensionEdits()
+    private var parameterContext = ModelParameterContext()
     var axis: CADID?
     var tool: BodyVersion?
     var operation = BooleanOperation.union
@@ -329,12 +561,36 @@ struct ModelCommand: Equatable {
     var translation = ["0", "0", "0"]
     var storedTransform: RigidTransform?
     var hole: HoleCommandDraft?
+    var shellOpening: String?
+    var draftNeutral: String?
+    var draftWalls: [String] = []
+    var draftWallChoices: [String] = []
+    var solidPlane: FeatureInput = .datum(.yz)
+    var solidPlaneDatum: DatumPlane? {
+        if case .datum(let plane) = solidPlane { return plane }
+        return nil
+    }
 
+    var modelFaceSupport: FeatureInput? {
+        if kind.usesSolidPlane { return solidPlane }
+        if kind == .bodyPattern { return patternFace }
+        if kind == .shell, let target, let shellOpening { return .face(target, shellOpening) }
+        if kind == .draft, let target, let draftNeutral { return .face(target, draftNeutral) }
+        if isToFace { return endFace }
+        return hole?.support
+    }
+
+    var acceptsSweepExtent: Bool { kind == .extrude || kind == .cut }
     var isExtrudedCut: Bool { kind == .cut || (kind == .extrude && mode == .cut) }
-    var isThroughCut: Bool { isExtrudedCut && extent == .throughAll }
-    var supportsCutPattern: Bool { isExtrudedCut || kind == .hole }
+    var sweepExtent: ExtrudeParameters.Extent { extent == .throughAll && !isExtrudedCut ? .distance : extent }
+    var isThroughCut: Bool { sweepExtent == .throughAll }
+    var isToFace: Bool { acceptsSweepExtent && sweepExtent == .toFace }
+    var picksModelFace: Bool { kind.usesSolidPlane || kind == .bodyPattern || kind == .shell || kind == .draft || isToFace }
+    var supportsPattern: Bool { isExtrudedCut || kind == .hole || kind == .bodyPattern }
 
-    var needsTarget: Bool { !kind.usesProfile || kind == .cut || mode != .newBody }
+    var needsTarget: Bool {
+        kind != .loft && kind != .sweep && (!kind.usesProfile || kind == .cut || mode != .newBody)
+    }
 
     func accepts(_ role: BodyRole) -> Bool {
         switch role {
@@ -345,6 +601,10 @@ struct ModelCommand: Equatable {
 
     func body(in role: BodyRole) -> BodyVersion? {
         role == .target ? target : tool
+    }
+
+    func bodyRoleTitle(_ role: BodyRole) -> String {
+        kind.createsCopies && role == .target ? "Source" : role.rawValue
     }
 
     func missingEdgeIndices(in body: EvaluatedBody) -> [Int] {
@@ -363,32 +623,53 @@ struct ModelCommand: Equatable {
     var amountLabel: String {
         switch kind {
         case .fillet: "Radius"
-        case .revolve: "Angle (degrees)"
+        case .revolve, .draft: "Angle (degrees)"
+        case .bodyMirror, .bodySplit: "Plane offset"
+        case .shell: "Thickness"
+        case .sweep: "Wall thickness"
         default: "Distance"
         }
     }
 
     func feature(unit: LengthUnit) throws -> Feature {
         var inputs: [FeatureInput] = []
-        if kind.usesProfile {
+        if kind == .loft {
+            let sections = loftProfiles.compactMap { $0 }
+            guard Feature.loftSectionCount.contains(sections.count), sections.count == loftProfiles.count,
+                  Set(sections).count == sections.count else {
+                throw ModelInputError("Choose a different sketch for each loft section.", fields: .profile)
+            }
+            inputs = sections.map(FeatureInput.profile)
+        } else if kind.usesProfile {
             guard let profile else { throw ModelInputError("Select a closed sketch profile.", fields: .profile) }
             inputs.append(.profile(profile))
         }
         if needsTarget {
-            guard let target else { throw ModelInputError("Select a target body.", fields: .target) }
+            guard let target else {
+                throw ModelInputError("Select a \(bodyRoleTitle(.target).lowercased()) body.", fields: .target)
+            }
             inputs.append(.target(target))
         }
         let parameters: Feature.Parameters
         switch kind {
         case .extrude, .cut:
             let mode = kind == .cut ? .cut : self.mode
-            let distance = isThroughCut ? (try? length(unit)) ?? 8 : try length(unit)
+            if isToFace {
+                guard case .face? = endFace, let endFace else {
+                    throw ModelInputError("Select a planar end face.", fields: .support)
+                }
+                guard direction != .symmetric else {
+                    throw ModelInputError("Choose Normal or Reverse for an extrusion to one face.", fields: .support)
+                }
+                inputs.append(endFace)
+            }
+            let distance = sweepExtent == .distance ? try length(unit) : (try? length(unit)) ?? storedAmount ?? 8
             parameters = .extrude(.init(distance: distance, direction: direction, mode: mode,
-                                        extent: isExtrudedCut ? extent : .distance, pattern: try cutPattern(unit: unit)))
+                                        extent: sweepExtent, pattern: try repetitionPattern(unit: unit)))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)
-            parameters = .hole(try hole.parameters(unit: unit, pattern: cutPattern(unit: unit)))
+            parameters = .hole(try hole.parameters(unit: unit, pattern: repetitionPattern(unit: unit)))
         case .revolve:
             guard let axis else { throw ModelInputError("Select a construction line as the axis.", fields: .axis) }
             let angle = try dimensionValue(.amount, unit: unit)
@@ -415,8 +696,109 @@ struct ModelCommand: Equatable {
             let angles = try (0..<3).map { try dimensionValue(.rotation($0), unit: unit) }
             let offsets = try (0..<3).map { try dimensionValue(.translation($0), unit: unit) }
             parameters = .transform(.init(rotation: SIMD3(angles), translation: SIMD3(offsets)))
+        case .bodyPattern:
+            guard let pattern = try repetitionPattern(unit: unit) else {
+                throw ModelInputError("Choose a rectangular or circular pattern.")
+            }
+            if let patternFace {
+                guard let patternFaceFrame else {
+                    throw ModelInputError("Replace the unavailable pattern face.", fields: .support)
+                }
+                inputs.append(patternFace)
+                parameters = .bodyPattern(try .init(faceFrame: authoredPatternFaceFrame ?? patternFaceFrame, pattern: pattern))
+            } else {
+                parameters = .bodyPattern(try .init(plane: patternPlane, pattern: pattern))
+            }
+        case .bodyMirror:
+            inputs.append(solidPlane)
+            parameters = .bodyMirror(try .init(offset: dimensionValue(.amount, unit: unit)))
+        case .bodySplit:
+            inputs.append(solidPlane)
+            parameters = .bodySplit(try .init(offset: dimensionValue(.amount, unit: unit)))
+        case .shell:
+            guard let support = modelFaceSupport else {
+                throw ModelInputError("Choose the start or end cap to open.", fields: .support)
+            }
+            inputs.append(support)
+            parameters = .shell(try .init(thickness: dimensionValue(.amount, unit: unit)))
+        case .draft:
+            guard let target, let support = modelFaceSupport else {
+                throw ModelInputError("Choose the planar face that stays fixed.", fields: .support)
+            }
+            guard !draftWalls.isEmpty else {
+                throw ModelInputError("Choose at least one wall to taper.", fields: .faces)
+            }
+            inputs.append(support)
+            inputs += draftWalls.map { .face(target, $0) }
+            parameters = .draft(try .init(angle: dimensionValue(.amount, unit: unit)))
+        case .loft:
+            parameters = .loft
+        case .sweep:
+            guard let path = sweep.pathSketch, path != profile else {
+                throw ModelInputError("Choose a separate sketch for the sweep path.", fields: .path)
+            }
+            if let issue = sweep.routeIssue { throw issue }
+            guard !sweep.pathEntities.isEmpty else {
+                throw ModelInputError("Choose the first path segment at the section center.", fields: .path)
+            }
+            let wall = sweep.hollow ? try dimensionValue(.amount, unit: unit) : nil
+            inputs.append(.profile(path))
+            parameters = .sweep(try .init(pathEntityIds: sweep.pathEntities, wallThickness: wall))
         }
-        return Feature(parameters, inputs: inputs, name: name, id: id, enabled: enabled)
+        let fields = parameters.expressionFields
+        var expressions: [FeatureExpression] = []
+        for (field, type) in fields {
+            guard let input = ModelNumericInput(field, for: self, sketchSpace: .datum),
+                  let text = input.text(in: self) else { continue }
+            if let previous = parameterContext.formula(for: text, field: field) {
+                expressions.append(.init(field: field, formula: previous))
+            } else if !parameterContext.values.isEmpty,
+                      (try? parameterContext.evaluate(text, field: field, kind: type, unit: unit).usesParameters) == true {
+                expressions.append(.init(field: field, formula: try ParameterFormula(text, unit: unit)))
+            }
+        }
+        let pattern: CutPattern? = switch parameters {
+        case .extrude(let p): p.pattern
+        case .hole(let p): p.pattern
+        case .bodyPattern(let p): p.pattern
+        default: nil
+        }
+        if case .rectangular(let grid) = pattern {
+            let axes: [(ModelInputError.Field, ModelInputError.Field, Double)] = [
+                (.columns, .columnSpacing, grid.columns > 1 ? grid.columnSpacing : Self.defaultPatternStep),
+                (.rows, .rowSpacing, grid.rows > 1 ? grid.rowSpacing : Self.defaultPatternStep)
+            ]
+            for (count, spacing, exact) in axes where expressions.contains(where: { $0.field == count })
+                && !expressions.contains(where: { $0.field == spacing }) {
+                let draftStep = (try? dimensionValue(spacing, unit: unit))
+                    .flatMap { RectangularCutPattern.spacingMagnitude.contains(abs($0)) ? $0 : nil }
+                let formula = try ParameterFormula("\(draftStep ?? exact) mm", unit: .mm, locale: Locale(identifier: "en_US_POSIX"))
+                expressions.append(.init(field: spacing, formula: formula))
+            }
+        }
+        return Feature(parameters, inputs: inputs, name: name, id: id, enabled: enabled, expressions: expressions)
+    }
+
+    func usingParameters(_ values: [String: ParameterValue], expressions: [FeatureExpression] = []) -> Self {
+        var command = self
+        let context = ModelParameterContext(values: values, formulas: Dictionary(uniqueKeysWithValues: expressions.map { ($0.field, $0.formula) }))
+        command.parameterContext = context
+        command.hole?.parameterContext = context
+        for expression in expressions {
+            let input = ModelNumericInput(expression.field, for: command, sketchSpace: .datum)
+            input?.setText(expression.formula.localized(), in: &command)
+        }
+        return command
+    }
+
+    func patternCount(_ text: String, field: ModelInputError.Field, unit: LengthUnit = .mm) throws -> Int {
+        try parameterContext.count(text, field: field, unit: unit)
+    }
+
+    fileprivate func linksParameter(_ text: String, field: ModelInputError.Field, kind: ParameterKind,
+                                    unit: LengthUnit) -> Bool {
+        guard !parameterContext.values.isEmpty else { return false }
+        return (try? parameterContext.evaluate(text, field: field, kind: kind, unit: unit).usesParameters) == true
     }
 
     mutating func loadPattern(_ pattern: CutPattern?, unit: LengthUnit) {
@@ -464,13 +846,10 @@ struct ModelCommand: Equatable {
         }
     }
 
-    func cutPattern(unit: LengthUnit) throws -> CutPattern? {
-        guard supportsCutPattern else { return nil }
+    func repetitionPattern(unit: LengthUnit) throws -> CutPattern? {
+        guard supportsPattern else { return nil }
         func count(_ text: String, field: ModelInputError.Field) throws -> Int {
-            guard let parsed = Dimensions.integer(text) else {
-                throw ModelInputError("Enter a whole number for the pattern count.", fields: field)
-            }
-            return parsed
+            try patternCount(text, field: field, unit: unit)
         }
         switch patternKind {
         case .none:
@@ -505,7 +884,7 @@ struct ModelCommand: Equatable {
         }
         // Depth and included angle do not change the openings on the support plane.
         return HolePlacementGuide(center: Point2(x, y), diameter: shaft, entranceDiameter: entrance,
-                                  pattern: try? cutPattern(unit: unit), frame: hole.layoutFrame)
+                                  pattern: try? repetitionPattern(unit: unit), frame: hole.layoutFrame)
     }
 
     func dimensionValue(_ field: ModelInputError.Field, unit: LengthUnit) throws -> Double {
@@ -526,7 +905,8 @@ struct ModelCommand: Equatable {
         case .sweep: (text, original) = (circularSweep, circle?.sweep)
         default: throw ModelInputError("This dimension is unavailable.", fields: field)
         }
-        return try dimensionEdits.value(text, original: original, field: field, ofAngle: isAngle(field), unit: unit)
+        return try dimensionEdits.value(text, original: original, field: field, ofAngle: isAngle(field), unit: unit,
+                                        parameters: parameterContext)
     }
 
     mutating func dimensionWasTyped(_ field: ModelInputError.Field) { dimensionEdits.type(field) }
@@ -539,7 +919,7 @@ struct ModelCommand: Equatable {
     private func isAngle(_ field: ModelInputError.Field) -> Bool {
         switch field {
         case .rotation, .sweep: true
-        case .amount: kind == .revolve
+        case .amount: kind == .revolve || kind == .draft
         default: false
         }
     }
@@ -554,6 +934,16 @@ struct ModelCommand: Equatable {
             throw ModelInputError("Enter a \(amountLabel.lowercased()) from 0.001 to 100,000 mm.", fields: .amount)
         }
         return value
+    }
+}
+
+extension Feature.Parameters {
+    var solidPlaneCommand: (kind: ModelCommand.Kind, offset: Double)? {
+        switch self {
+        case .bodyMirror(let value): (.bodyMirror, value.offset)
+        case .bodySplit(let value): (.bodySplit, value.offset)
+        default: nil
+        }
     }
 }
 
@@ -585,16 +975,30 @@ struct ModelNumericInput {
         let diameter = 0.002...100_000.0
         let sweep = 1e-6...(2 * Double.pi)
         let faceLimit = SketchCoordinateSpace.planarFace.coordinateLimit
-        let patternLimit = command.kind == .hole ? faceLimit : sketchSpace.coordinateLimit
+        let patternLimit = switch command.kind {
+        case .hole: faceLimit
+        case .bodyPattern: command.bodyPatternCoordinateSpace.coordinateLimit
+        default: sketchSpace.coordinateLimit
+        }
         let unrestricted = -Double.greatestFiniteMagnitude...Double.greatestFiniteMagnitude
         func count(_ pairedWith: String) -> ClosedRange<Double> {
-            let paired = min(CutPattern.maximumInstances, max(1, Dimensions.integer(pairedWith) ?? 1))
+            let other: ModelInputError.Field = field == .columns ? .rows : .columns
+            let paired = min(CutPattern.maximumInstances, max(1, (try? command.patternCount(pairedWith, field: other)) ?? 1))
             return Double(paired == 1 ? 2 : 1)...Double(CutPattern.maximumInstances / paired)
         }
         switch field {
         case .amount:
-            let angle = command.kind == .revolve
-            self.init(field, .command(\.amount), angle ? .angle : .length, angle ? sweep : length, keepSign: angle)
+            let angle = command.kind == .revolve || command.kind == .draft
+            let range: ClosedRange<Double> = switch command.kind {
+            case .revolve: sweep
+            case .draft: DraftParameters.angleMagnitude
+            case .bodyMirror: BodyMirrorParameters.offsetRange
+            case .bodySplit: BodySplitParameters.offsetRange
+            case .shell: ShellParameters.thicknessRange
+            case .sweep: SweepParameters.wallThicknessRange
+            default: length
+            }
+            self.init(field, .command(\.amount), angle ? .angle : .length, range, keepSign: angle)
         case .centerX: self.init(field, .hole(\.centerX), .length, -faceLimit...faceLimit)
         case .centerY: self.init(field, .hole(\.centerY), .length, -faceLimit...faceLimit)
         case .diameter: self.init(field, .hole(\.diameter), .length, diameter)
@@ -632,11 +1036,23 @@ struct ModelNumericInput {
     }
 
     func value(in command: ModelCommand, unit: LengthUnit) -> Double? {
-        if kind == .count { return text(in: command).flatMap(Dimensions.integer).map(Double.init) }
+        if kind == .count, let text = text(in: command) {
+            return (try? command.patternCount(text, field: field, unit: unit)).map(Double.init)
+        }
         switch storage {
         case .command: return try? command.dimensionValue(field, unit: unit)
         case .hole: return try? command.hole?.dimensionValue(field, unit: unit)
         }
+    }
+
+    func linkedExpression(in command: ModelCommand, unit: LengthUnit) -> String? {
+        let type: ParameterKind = switch kind {
+        case .length: .length
+        case .angle: .angle
+        case .count: .number
+        }
+        guard let text = text(in: command), command.linksParameter(text, field: field, kind: type, unit: unit) else { return nil }
+        return text
     }
 
     func setText(_ text: String, in command: inout ModelCommand) {
@@ -684,6 +1100,7 @@ struct HoleCommandDraft: Equatable {
     private var stored: HoleParameters?
     private var preservesLegacyPlacement = false
     private var dimensionEdits = DimensionEdits()
+    fileprivate var parameterContext = ModelParameterContext()
     var centerX = "0"
     var centerY = "0"
     var diameter: String
@@ -773,7 +1190,8 @@ struct HoleCommandDraft: Equatable {
             original = if case .countersink(_, let value)? = stored?.entrance { value } else { nil }
         default: throw ModelInputError("This dimension is unavailable.", fields: field)
         }
-        return try dimensionEdits.value(text, original: original, field: field, ofAngle: field == .entranceAngle, unit: unit)
+        return try dimensionEdits.value(text, original: original, field: field, ofAngle: field == .entranceAngle, unit: unit,
+                                        parameters: parameterContext)
     }
 
     mutating func dimensionWasTyped(_ field: ModelInputError.Field) { dimensionEdits.type(field) }

@@ -8,6 +8,7 @@ func performDimensionDetentFeedback() {
 
 struct DimensionDrag {
     static let detent: CGFloat = 6
+    let gesture = UUID()
     private var value: Double
     private var consumed: CGFloat = 0
 
@@ -35,7 +36,7 @@ struct DimensionScrubber: View {
     let bounds: ClosedRange<Double>
     let color: Color
     var integral = false
-    let change: (Double) -> Void
+    let change: (Double, UUID?) -> Void
     @State private var active: DimensionDrag?
 
     var body: some View {
@@ -62,7 +63,7 @@ struct DimensionScrubber: View {
                 case .decrement: next = clamp(value - step)
                 @unknown default: return
                 }
-                if next != value { change(next) }
+                if next != value { change(next, nil) }
             }
     }
 
@@ -71,7 +72,7 @@ struct DimensionScrubber: View {
         if let next = drag.update(distance: distance, step: step, bounds: bounds, integral: integral,
                                   modifiers: NSEvent.modifierFlags) {
             performDimensionDetentFeedback()
-            change(next)
+            change(next, drag.gesture)
         }
         active = drag
     }

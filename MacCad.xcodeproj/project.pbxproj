@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		62ACB9559B25E37A81AA2ED2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 62ACB9559B25E37A81AA2ED1 /* Assets.xcassets */; };
 		0803D7BBD1C0FDFDB87981A1 /* PartModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26C482F17841222BDC3BC358 /* PartModel.swift */; };
+		0803D7BBD1C0FDFDB87981A3 /* Parameters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0803D7BBD1C0FDFDB87981A2 /* Parameters.swift */; };
+		0803D7BBD1C0FDFDB87981A5 /* DocumentParametersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0803D7BBD1C0FDFDB87981A4 /* DocumentParametersView.swift */; };
 		0E032160288DB2FF3A2D0D3C /* PhaseTwoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E32523AC333078061FF09FBA /* PhaseTwoTests.swift */; };
 		27BD2CD66A73C8A6FAF20104 /* Modeling.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6C8DA4BA84794FD6CB77D371 /* Modeling.cpp */; };
 		29630FABE595E9CE8D5E721C /* FaceReferenceInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1261A190C21F83C2573CD285 /* FaceReferenceInspector.swift */; };
@@ -123,6 +125,8 @@
 		201C57BAF635C0DA524A0020 /* WorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceView.swift; sourceTree = "<group>"; };
 		2125EB0C36D3283DB9258012 /* EditingSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditingSessions.swift; sourceTree = "<group>"; };
 		26C482F17841222BDC3BC358 /* PartModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartModel.swift; sourceTree = "<group>"; };
+		0803D7BBD1C0FDFDB87981A2 /* Parameters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Parameters.swift; sourceTree = "<group>"; };
+		0803D7BBD1C0FDFDB87981A4 /* DocumentParametersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentParametersView.swift; sourceTree = "<group>"; };
 		292CDD2234504673DAD8EA49 /* ViewportSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportSection.swift; sourceTree = "<group>"; };
 		37DC00F51F7019A57E341757 /* CommandSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandSearch.swift; sourceTree = "<group>"; };
 		4258C90A793F7FEA5F57C9A8 /* NativePackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePackage.swift; sourceTree = "<group>"; };
@@ -244,6 +248,7 @@
 			isa = PBXGroup;
 			children = (
 				6505DBD8EDD1156C543E2D0D /* Dimensions.swift */,
+				0803D7BBD1C0FDFDB87981A2 /* Parameters.swift */,
 				5D2D81B24076A742F5335410 /* GeometryService.swift */,
 				7367C8E68C571AB3A6F96232 /* MeshPickIndex.swift */,
 				759D7682E13042903F26C1CF /* PartEvaluation.swift */,
@@ -314,6 +319,7 @@
 				292CDD2234504673DAD8EA49 /* ViewportSection.swift */,
 				8F43CA890FC4D1DE157B93EC /* WorkspaceStyle.swift */,
 				201C57BAF635C0DA524A0020 /* WorkspaceView.swift */,
+				0803D7BBD1C0FDFDB87981A4 /* DocumentParametersView.swift */,
 			);
 			path = MacCadApp;
 			sourceTree = "<group>";
@@ -629,6 +635,7 @@
 				B1ABADDAE448D771F64F0725 /* ViewportSection.swift in Sources */,
 				E3F1C228A3E06BBE46A86430 /* WorkspaceStyle.swift in Sources */,
 				477ACB2B2D6EFEB5FD0C6B9C /* WorkspaceView.swift in Sources */,
+				0803D7BBD1C0FDFDB87981A5 /* DocumentParametersView.swift in Sources */,
 				818EFA1247EC67CAE4E1E859 /* main.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -638,6 +645,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9DC04ED7121FD934195594E9 /* Dimensions.swift in Sources */,
+				0803D7BBD1C0FDFDB87981A3 /* Parameters.swift in Sources */,
 				343A4415188A30D51EE336CE /* GeometryService.swift in Sources */,
 				58CB86E304AAB5FF01495C46 /* MeshPickIndex.swift in Sources */,
 				305459D58F6D432E825A1C68 /* PartEvaluation.swift in Sources */,
@@ -784,6 +792,7 @@
 					"-lTKPrim",
 					"-lTKBO",
 					"-lTKFillet",
+					"-lTKOffset",
 					"-lTKMesh",
 					"-lTKDESTEP",
 					"-lTKXSBase",
@@ -841,6 +850,7 @@
 					"-lTKPrim",
 					"-lTKBO",
 					"-lTKFillet",
+					"-lTKOffset",
 					"-lTKMesh",
 					"-lTKDESTEP",
 					"-lTKXSBase",

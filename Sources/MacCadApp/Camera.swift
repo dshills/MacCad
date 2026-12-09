@@ -65,6 +65,12 @@ struct Camera: Equatable {
         return start + SIMD2(yaw, destination.y - start.y) * eased(progress)
     }
 
+    static func angles(facing normal: SIMD3<Double>) -> SIMD2<Float> {
+        let horizontal = hypot(normal.x, normal.y)
+        if horizontal < 1e-8 { return normal.z >= 0 ? Orientation.top.angles : Orientation.bottom.angles }
+        return SIMD2(Float(atan2(normal.y, normal.x)), Float(atan2(normal.z, horizontal)))
+    }
+
     mutating func interpolateProjection(to destination: Projection, from start: Float, progress: Float) {
         projection = destination
         if progress < 1 {
@@ -86,6 +92,16 @@ struct Camera: Equatable {
             radius = 26
         }
         scale = 1
+    }
+
+    mutating func fit(minimum: SIMD3<Double>, maximum: SIMD3<Double>, viewport: CGSize, region: CGRect) {
+        fit(minimum: minimum, maximum: maximum)
+        let span = min(region.width, region.height)
+        guard span > 0, viewport.width > 0, viewport.height > 0 else { return }
+        scale = Float(min(viewport.width, viewport.height) / span)
+        // Keep one camera for both panes and center the cut in the section pane.
+        pan(horizontal: Float(region.midX - viewport.width / 2), vertical: Float(region.midY - viewport.height / 2),
+            viewport: viewport)
     }
 
     mutating func orbit(horizontal: Float, vertical: Float) {
@@ -189,6 +205,24 @@ struct Camera: Equatable {
         guard clip.w > 0, clip.z >= 0, clip.z <= clip.w else { return nil }
         let ndc = clip / clip.w
         return CGPoint(x: CGFloat((ndc.x + 1) / 2) * size.width, y: CGFloat((1 - ndc.y) / 2) * size.height)
+    }
+
+    func point(onPlaneAt origin: SIMD3<Double>, normal: SIMD3<Double>, under screen: CGPoint,
+               size: CGSize, matrix: simd_float4x4) -> SIMD3<Double>? {
+        guard CGRect(origin: .zero, size: size).contains(screen) else { return nil }
+        let inverse = ViewportClip.preciseTransform(matrix).inverse
+        let x = 2 * Double(screen.x / size.width) - 1
+        let y = 1 - 2 * Double(screen.y / size.height)
+        func worldOffset(at depth: Double) -> SIMD3<Double> {
+            let h = inverse * SIMD4(x, y, depth, 1)
+            return SIMD3(h.x, h.y, h.z) / h.w
+        }
+        let near = worldOffset(at: 0), ray = worldOffset(at: 1) - near
+        let facing = simd_dot(ray, normal)
+        guard abs(facing) > simd_length(ray) * 1e-6 else { return nil }
+        let distance = simd_dot((origin - center) - near, normal) / facing
+        guard (0...1).contains(distance) else { return nil }
+        return center + (near + distance * ray)
     }
 }
 

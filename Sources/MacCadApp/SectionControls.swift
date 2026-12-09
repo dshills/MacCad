@@ -1,4 +1,5 @@
 import MacCadCore
+import MacCadSketch
 import SwiftUI
 
 struct SectionOffsetDisplay {
@@ -6,8 +7,6 @@ struct SectionOffsetDisplay {
         let shownOffset: Double
         let description: String
     }
-
-    static let supportedOffsets = -100_000.0...100_000.0
 
     let text: String
     let hiddenPrecision: HiddenPrecision?
@@ -34,19 +33,32 @@ struct SectionControls: View {
     let unit: LengthUnit
     let geometry: ViewportSectionGeometry?
     let error: String?
+    let bodyNames: BodyDisplayNames
+    let focusedBody: CADID?
     let eyeDirection: SIMD3<Float>
+    let canAlignToFace: Bool
+    let isAligningToFace: Bool
+    let alignToFace: () -> Void
     let update: (ViewportSection) -> Void
     let lookAtSection: () -> Void
+    let focusCut: (CADID?) -> Void
+    let fitCut: () -> Void
     @State private var offsetText = ""
     @State private var inputError: String?
+    @State private var showsBodyAreas = false
     @FocusState private var typingOffset: Bool
+
+    private var supportedOffsets: ClosedRange<Double> {
+        section.axis == nil ? -350_000...350_000 : -100_000...100_000
+    }
 
     var body: some View {
         let display = SectionOffsetDisplay(offset: section.offset, unit: unit)
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Picker("Section plane", selection: Binding(get: { section.axis }, set: { select($0) })) {
-                    ForEach(ViewportSection.Axis.allCases, id: \.self) { axis in Text(axis.label).tag(axis) }
+                Picker("Section plane", selection: Binding(get: { section.axis }, set: { if let axis = $0 { select(axis) } })) {
+                    ForEach(ViewportSection.Axis.allCases, id: \.self) { axis in Text(axis.label).tag(axis as ViewportSection.Axis?) }
+                    if section.axis == nil { Text("Face").tag(nil as ViewportSection.Axis?) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -65,17 +77,24 @@ struct SectionControls: View {
                 .accessibilityLabel("Look at Section")
                 .help("Look straight at the current section")
             }
-            if let extent = section.axis.extent(of: bounds) {
+            HStack {
+                Button("Align to Selected Face", systemImage: "square.on.square", action: alignToFace)
+                    .disabled(!canAlignToFace || isAligningToFace)
+                    .help("Select one visible planar face to align the section")
+                if isAligningToFace { ProgressView().controlSize(.mini) }
+            }
+            if let extent = section.extent(of: bounds) {
                 Slider(value: Binding(get: { min(extent.upperBound, max(extent.lowerBound, section.offset)) },
                                       set: { updateOffset($0) }), in: extent) { Text("Section position") }
                     .labelsHidden()
             }
-            LabeledContent("Offset (\(unit.rawValue))") {
+            LabeledContent(section.axis == nil ? "Depth from face (\(unit.rawValue))" : "Offset (\(unit.rawValue))") {
                 TextField("Section offset", text: $offsetText)
                     .labelsHidden()
                     .font(.system(.body, design: .monospaced))
                     .frame(width: 100)
                     .focused($typingOffset)
+                    .help(section.axis == nil ? "Positive depth moves the plane into the selected face" : "Distance from the world origin")
                     .onSubmit(commit)
                     .onExitCommand {
                         offsetText = display.text
@@ -90,7 +109,7 @@ struct SectionControls: View {
                     Spacer(minLength: 0)
                     Button("Use Shown") { updateOffset(precision.shownOffset) }
                         .help("Set the section plane to the displayed offset")
-                        .disabled(!SectionOffsetDisplay.supportedOffsets.contains(precision.shownOffset))
+                        .disabled(!supportedOffsets.contains(precision.shownOffset))
                 }
             }
             Divider()
@@ -98,13 +117,13 @@ struct SectionControls: View {
                 Label(inputError, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
             } else if let geometry {
-                let area = geometry.surfaces.reduce(0.0) { $0 + $1.area } / pow(unit.multiplier, 2)
                 if geometry.surfaces.isEmpty {
                     Text("No material at this plane").foregroundStyle(.secondary)
                 } else {
                     LabeledContent(geometry.surfaces.count == 1 ? "Section area" : "Section area (sum)",
-                                   value: "\(Dimensions.formatMeasurement(area, fractionDigits: 6)) \(unit.rawValue)²")
+                                   value: area(geometry.surfaces.reduce(0.0) { $0 + $1.area }))
                         .monospacedDigit()
+                    bodyAreas(geometry.surfaces)
                 }
             } else {
                 Text("Calculating section…").foregroundStyle(.secondary)
@@ -117,10 +136,53 @@ struct SectionControls: View {
         .onChange(of: section.offset, initial: true) { _, value in
             if !typingOffset { offsetText = Dimensions.format(value, unit: unit) }
         }
+        .onChange(of: section.plane) {
+            offsetText = Dimensions.format(section.offset, unit: unit)
+            typingOffset = false
+            inputError = nil
+        }
         .onChange(of: unit) { _, value in
             offsetText = Dimensions.format(section.offset, unit: value)
             inputError = nil
         }
+    }
+
+    private func bodyAreas(_ surfaces: [ViewportSectionGeometry.Slice]) -> some View {
+        DisclosureGroup("Body areas", isExpanded: $showsBodyAreas) {
+            ScrollView {
+                LazyVStack(spacing: 3) {
+                    ForEach(surfaces, id: \.body) { slice in
+                        let id = slice.body.bodyId
+                        let selected = focusedBody == id
+                        Button { focusCut(selected ? nil : id) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: selected ? "scope" : "circle")
+                                    .foregroundStyle(selected ? .primary : .secondary)
+                                Text(bodyNames.label(for: id)).lineLimit(1)
+                                Spacer()
+                                Text(area(slice.area)).monospacedDigit()
+                            }
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 3)
+                            .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 4))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
+            .frame(maxHeight: 116)
+            if focusedBody != nil {
+                Button("Look at Cut", systemImage: "viewfinder", action: fitCut)
+                    .help("Face the section and frame this body's cut")
+            }
+        }
+    }
+
+    private func area(_ squareMillimeters: Double) -> String {
+        let converted = squareMillimeters / pow(unit.multiplier, 2)
+        return "\(Dimensions.formatMeasurement(converted, fractionDigits: 6)) \(unit.rawValue)²"
     }
 
     private func select(_ axis: ViewportSection.Axis) {
@@ -144,8 +206,8 @@ struct SectionControls: View {
         if offsetText == Dimensions.format(section.offset, unit: unit) { inputError = nil; return }
         do {
             let offset = try Dimensions.length(offsetText, unit: unit)
-            guard SectionOffsetDisplay.supportedOffsets.contains(offset) else {
-                inputError = "Enter an offset within ±100,000 mm."
+            guard supportedOffsets.contains(offset) else {
+                inputError = section.axis == nil ? "Enter a depth within ±350,000 mm." : "Enter an offset within ±100,000 mm."
                 return
             }
             updateOffset(offset)

@@ -2,26 +2,29 @@ import Foundation
 import MacCadSketch
 
 public struct ModelInputError: LocalizedError, Equatable, Sendable {
-    public enum Field: Hashable, Sendable {
-        case profile, axis, target, tool, edges, support, amount
+    public enum Field: Hashable, Codable, Sendable {
+        case profile, path, axis, target, tool, edges, faces, support, amount, planeOffset, planeAngle
         case centerX, centerY, diameter, blindDepth, entranceDiameter, entranceDepth, entranceAngle
         case columns, rows, columnSpacing, rowSpacing, instances, patternCenterX, patternCenterY, sweep
         case rotation(Int), translation(Int)
+        case sketchDimension(SketchDimensionField)
     }
 
     public let message: String
     public let fields: [Field]
     public let subshapeKey: String?
+    public let missingTangentEdges: [String]
     public var errorDescription: String? { message }
 
     public init(_ message: String, fields: Field...) {
         self.init(message, fields: fields)
     }
 
-    public init(_ message: String, fields: [Field], subshapeKey: String? = nil) {
+    public init(_ message: String, fields: [Field], subshapeKey: String? = nil, missingTangentEdges: [String] = []) {
         self.message = message
         self.fields = fields
         self.subshapeKey = subshapeKey
+        self.missingTangentEdges = missingTangentEdges
     }
 }
 
@@ -29,15 +32,11 @@ public enum Dimensions {
     private static let directionMarks = CharacterSet(charactersIn: "\u{061C}\u{200E}\u{200F}")
 
     public static func length(_ text: String, unit: LengthUnit, locale: Locale = .current) throws -> Double {
-        let (value, suffix) = try number(text, suffixes: LengthUnit.allCases.map(\.rawValue), locale: locale)
-        let result = value * (LengthUnit(rawValue: suffix) ?? unit).multiplier
-        guard result.isFinite else { throw SketchError.invalid("Enter a finite length.") }
-        return result
+        try expression(text, as: .length(unit), locale: locale)
     }
 
     public static func angle(_ text: String, locale: Locale = .current) throws -> Double {
-        let (value, suffix) = try number(text, suffixes: ["deg", "rad"], locale: locale)
-        return suffix == "rad" ? value : value / 180 * .pi
+        try expression(text, as: .degrees, locale: locale)
     }
 
     public static func format(_ millimeters: Double, unit: LengthUnit, locale: Locale = .current) -> String {
@@ -67,31 +66,290 @@ public enum Dimensions {
     }
 
     public static func integer(_ text: String) -> Int? {
-        Int(normalizedNumber(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        try? count(text)
+    }
+
+    public static func count(_ text: String, locale: Locale = .current) throws -> Int {
+        let normalized = normalizedNumber(text)
+        if let value = Int(normalized.trimmingCharacters(in: .whitespacesAndNewlines)) { return value }
+        var parser = try DimensionExpression(normalized, defaultUnit: nil, locale: locale)
+        let result = try parser.evaluate()
+        guard parser.hasArithmetic, result.powers == .scalar, let count = Int(exactly: result.value) else {
+            throw SketchError.invalid("Enter a whole number or an expression that evaluates to a whole number.")
+        }
+        return count
+    }
+
+    private static func expression(_ text: String, as unit: DimensionExpression.Unit, locale: Locale) throws -> Double {
+        var parser = try DimensionExpression(normalizedNumber(text), defaultUnit: unit, locale: locale)
+        let result = try parser.evaluate()
+        if result.isBare { return try unit.convert(result.value) }
+        guard result.powers == unit.powers else {
+            throw SketchError.invalid(unit.powers == .length ? "The expression must give a length." : "The expression must give an angle.")
+        }
+        return result.value
+    }
+
+    static func canonicalFormula(_ text: String, locale: Locale) -> String {
+        let text = normalizedNumber(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.replacingOccurrences(of: locale.decimalSeparator ?? ".", with: ".")
+    }
+
+    static func parameterReferences(in text: String, locale: Locale) throws -> [Range<String.Index>] {
+        var parser = try DimensionExpression(text, defaultUnit: nil, locale: locale)
+        return try parser.scanParameterReferences()
+    }
+
+    public static func evaluateFormula(_ text: String, kind: ParameterKind, unit: LengthUnit, locale: Locale = .current,
+                                       resolve: @escaping (String) throws -> ParameterValue) throws
+        -> (value: Double, usesParameters: Bool) {
+        let inputUnit: DimensionExpression.Unit? = switch kind {
+        case .length: .length(unit)
+        case .angle: .degrees
+        case .number: nil
+        }
+        var parser = try DimensionExpression(normalizedNumber(text), defaultUnit: inputUnit, locale: locale, resolve: resolve)
+        let result = try parser.evaluate()
+        if result.isBare, let inputUnit {
+            return (try inputUnit.convert(result.value), parser.usesParameters)
+        }
+        guard result.powers == (inputUnit?.powers ?? .scalar) else {
+            throw SketchError.invalid("The expression must give a \(kind.rawValue).")
+        }
+        return (result.value, parser.usesParameters)
     }
 
     private static func normalizedNumber(_ text: String) -> String {
-        let stripped = text.trimmingCharacters(in: directionMarks)
-        if stripped.utf8.allSatisfy({ $0 < 128 }) { return stripped }
-        return stripped.unicodeScalars.reduce(into: "") { result, scalar in
+        if text.utf8.allSatisfy({ $0 < 128 }) { return text }
+        return text.unicodeScalars.reduce(into: "") { result, scalar in
+            if directionMarks.contains(scalar) { return }
             if scalar == "\u{2212}" { result.append("-") }
+            else if scalar == "×" { result.append("*") }
+            else if scalar == "÷" { result.append("/") }
             else if scalar.properties.numericType == .decimal, let value = Character(scalar).wholeNumberValue {
                 result.append(String(value))
             } else { result.unicodeScalars.append(scalar) }
         }
     }
+}
 
-    private static func number(_ text: String, suffixes: [String], locale: Locale) throws -> (Double, String) {
-        let decimal = locale.decimalSeparator ?? "."
-        let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let suffix = suffixes.sorted { $0.count > $1.count }.first { token.hasSuffix($0) } ?? ""
-        let numeric = normalizedNumber(String(token.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces))
-        let separator = NSRegularExpression.escapedPattern(for: decimal)
-        let pattern = "^[+-]?(?:[0-9]+(?:\(separator)[0-9]+)?|\(separator)[0-9]+)$"
-        guard numeric.range(of: pattern, options: .regularExpression) != nil,
-              let value = Double(numeric.replacingOccurrences(of: decimal, with: ".")), value.isFinite else {
-            throw SketchError.invalid("Enter a number with an optional unit suffix.")
+private struct DimensionExpression {
+    struct Powers: Equatable {
+        var length: Int
+        var angle: Int
+
+        static let scalar = Powers(length: 0, angle: 0)
+        static let length = Powers(length: 1, angle: 0)
+        static let angle = Powers(length: 0, angle: 1)
+    }
+
+    enum Unit {
+        case length(LengthUnit), degrees, radians
+
+        init?(_ symbol: Substring) {
+            switch symbol {
+            case "deg", "°": self = .degrees
+            case "rad": self = .radians
+            default:
+                guard let length = LengthUnit(rawValue: String(symbol)) else { return nil }
+                self = .length(length)
+            }
         }
-        return (value, suffix)
+
+        var powers: Powers {
+            if case .length = self { return .length }
+            return .angle
+        }
+
+        func convert(_ value: Double) throws -> Double {
+            switch self {
+            case .length(let unit): try DimensionExpression.finite(value * unit.multiplier)
+            case .degrees: try DimensionExpression.finite(value / 180 * .pi)
+            case .radians: value
+            }
+        }
+    }
+
+    struct Quantity {
+        var value: Double
+        var powers = Powers.scalar
+        // A ratio of two explicit lengths is scalar, but cannot inherit a length unit.
+        var isBare = true
+
+        func applying(_ unit: Unit) throws -> Quantity {
+            Quantity(value: try unit.convert(value), powers: unit.powers, isBare: false)
+        }
+    }
+
+    private var remaining: Substring
+    private let decimal: String
+    private let defaultUnit: Unit?
+    private let resolve: ((String) throws -> ParameterValue)?
+    private var referenceRanges: [Range<String.Index>]?
+    private(set) var hasArithmetic = false
+    private(set) var usesParameters = false
+
+    init(_ text: String, defaultUnit: Unit?, locale: Locale, resolve: ((String) throws -> ParameterValue)? = nil) throws {
+        guard text.utf8.count <= 4096 else { throw SketchError.invalid("The dimension expression is too long.") }
+        remaining = text[...]
+        decimal = locale.decimalSeparator ?? "."
+        self.defaultUnit = defaultUnit
+        self.resolve = resolve
+    }
+
+    mutating func evaluate() throws -> Quantity {
+        let value = try sum(depth: 0)
+        skipWhitespace()
+        guard remaining.isEmpty else { throw Self.syntaxError }
+        return value
+    }
+
+    mutating func scanParameterReferences() throws -> [Range<String.Index>] {
+        referenceRanges = []
+        _ = try evaluate()
+        return referenceRanges ?? []
+    }
+
+    private mutating func sum(depth: Int) throws -> Quantity {
+        var left = try product(depth: depth)
+        while let operation = takeOperator(in: "+-") {
+            var right = try product(depth: depth)
+            if referenceRanges != nil { continue }
+            if left.powers != right.powers, let unit = defaultUnit {
+                if left.isBare && right.powers == unit.powers { left = try left.applying(unit) }
+                else if right.isBare && left.powers == unit.powers { right = try right.applying(unit) }
+            }
+            guard left.powers == right.powers else {
+                throw SketchError.invalid("Add or subtract values with compatible units.")
+            }
+            left.value = try Self.finite(left.value + (operation == "+" ? right.value : -right.value))
+            left.isBare = left.isBare && right.isBare
+        }
+        return left
+    }
+
+    private mutating func product(depth: Int) throws -> Quantity {
+        var left = try term(depth: depth)
+        while let operation = takeOperator(in: "*/") {
+            let right = try term(depth: depth)
+            if referenceRanges != nil { continue }
+            if operation == "/" {
+                guard right.value != 0 else { throw SketchError.invalid("Division by zero is undefined.") }
+                left.value = try Self.finite(left.value / right.value)
+                left.powers.length -= right.powers.length
+                left.powers.angle -= right.powers.angle
+            } else {
+                left.value = try Self.finite(left.value * right.value)
+                left.powers.length += right.powers.length
+                left.powers.angle += right.powers.angle
+            }
+            left.isBare = left.isBare && right.isBare
+        }
+        return left
+    }
+
+    private mutating func term(depth: Int) throws -> Quantity {
+        var negative = false
+        skipWhitespace()
+        while let next = remaining.first, next == "+" || next == "-" {
+            if next == "-" { negative.toggle() }
+            remaining.removeFirst()
+            skipWhitespace()
+        }
+        var value: Quantity
+        if take("(") {
+            guard depth < 64 else { throw SketchError.invalid("The expression has too many nested parentheses.") }
+            hasArithmetic = true
+            value = try sum(depth: depth + 1)
+            guard take(")") else { throw SketchError.invalid("Close the open parenthesis in the expression.") }
+        } else if resolve != nil || referenceRanges != nil, let first = remaining.first, first.isLetter || first == "_" {
+            let name = remaining.prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+            remaining.removeFirst(name.count)
+            if let resolve {
+                let named = try resolve(String(name))
+                let powers: Powers = switch named.kind {
+                case .length: .length
+                case .angle: .angle
+                case .number: .scalar
+                }
+                value = Quantity(value: named.value, powers: powers, isBare: false)
+                usesParameters = true
+            } else {
+                referenceRanges?.append(name.startIndex..<name.endIndex)
+                value = Quantity(value: 0, isBare: false)
+            }
+        } else {
+            value = Quantity(value: try number())
+        }
+        if negative { value.value = -value.value }
+        skipWhitespace()
+        let suffix = remaining.prefix { $0.isLetter || $0 == "°" }
+        guard !suffix.isEmpty else { return value }
+        guard let unit = Unit(suffix) else { throw SketchError.invalid("Unknown unit “\(suffix)”.") }
+        remaining.removeFirst(suffix.count)
+        if referenceRanges != nil { return value }
+        guard value.isBare else { throw SketchError.invalid("Apply units to a value without units.") }
+        return try value.applying(unit)
+    }
+
+    private mutating func number() throws -> Double {
+        let whole = digits()
+        var number = String(whole)
+        if remaining.hasPrefix(decimal) {
+            remaining.removeFirst(decimal.count)
+            let fraction = digits()
+            guard !fraction.isEmpty else { throw Self.syntaxError }
+            number.append(".")
+            number.append(contentsOf: fraction)
+        } else if whole.isEmpty {
+            throw Self.syntaxError
+        }
+        if remaining.first == "e" || remaining.first == "E" {
+            number.append("e")
+            remaining.removeFirst()
+            if let sign = remaining.first, sign == "+" || sign == "-" {
+                number.append(sign)
+                remaining.removeFirst()
+            }
+            let exponent = digits()
+            guard !exponent.isEmpty else { throw Self.syntaxError }
+            number.append(contentsOf: exponent)
+        }
+        guard let value = Double(number) else { throw Self.syntaxError }
+        return try Self.finite(value)
+    }
+
+    private mutating func digits() -> Substring {
+        let result = remaining.prefix { $0 >= "0" && $0 <= "9" }
+        remaining.removeFirst(result.count)
+        return result
+    }
+
+    private mutating func takeOperator(in operators: String) -> Character? {
+        skipWhitespace()
+        guard let next = remaining.first, operators.contains(next) else { return nil }
+        hasArithmetic = true
+        remaining.removeFirst()
+        return next
+    }
+
+    private mutating func take(_ character: Character) -> Bool {
+        skipWhitespace()
+        guard remaining.first == character else { return false }
+        remaining.removeFirst()
+        return true
+    }
+
+    private mutating func skipWhitespace() {
+        remaining = remaining.drop(while: \.isWhitespace)
+    }
+
+    private static func finite(_ value: Double) throws -> Double {
+        guard value.isFinite else { throw SketchError.invalid("The expression must give a finite value.") }
+        return value
+    }
+
+    private static var syntaxError: SketchError {
+        .invalid("Enter a number or an expression with +, −, ×, ÷, or parentheses.")
     }
 }

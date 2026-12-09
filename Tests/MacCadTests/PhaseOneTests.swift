@@ -26,11 +26,90 @@ final class PhaseOneTests: XCTestCase {
             XCTAssertEqual(try Dimensions.length(negative, unit: .mm, locale: locale), -0.000001, identifier)
         }
         let arabic = Locale(identifier: "ar_EG")
-        for invalid in ["١٬٢٥٠٫٠١", "١٫٢٫٥", "١٢.٥", "١٢٫٥ parsecs", "①", "١-٢"] {
+        for invalid in ["١٬٢٥٠٫٠١", "١٫٢٫٥", "١٢.٥", "١٢٫٥ parsecs", "①", "١-"] {
             XCTAssertThrowsError(try Dimensions.length(invalid, unit: .mm, locale: arabic), invalid)
         }
         XCTAssertNil(Dimensions.integer("١٬٢٥٠"))
         XCTAssertNil(Dimensions.integer("١٫٢"))
+    }
+
+    func testUnitAwareDimensionExpressions() throws {
+        let english = Locale(identifier: "en_US_POSIX")
+        let french = Locale(identifier: "fr_FR")
+        let arabic = Locale(identifier: "ar_EG")
+        func length(_ text: String, unit: LengthUnit = .mm, locale: Locale = Locale(identifier: "en_US_POSIX")) throws -> Double {
+            try Dimensions.length(text, unit: unit, locale: locale)
+        }
+        XCTAssertEqual(try length("1 in / 2 − 4 mm"), 8.7, accuracy: 1e-12)
+        XCTAssertEqual(try length("(1 / 8) in"), 3.175, accuracy: 1e-12)
+        XCTAssertEqual(try length("1 in + 2"), 27.4, accuracy: 1e-12)
+        XCTAssertEqual(try length("1 in + 2", unit: .inch), 76.2, accuracy: 1e-12)
+        XCTAssertEqual(try length("2 + 3 * 4", unit: .cm), 140)
+        XCTAssertEqual(try length("-(2 + 3) × 2,5 cm", locale: french), -125)
+        XCTAssertEqual(try length("١-٢", locale: arabic), -1)
+        XCTAssertEqual(try length("(٦٫٤ ÷ ٢) mm", locale: arabic), 3.2, accuracy: 1e-12)
+        XCTAssertEqual(try length("1e-8 mm * 2"), 2e-8, accuracy: 1e-20)
+        XCTAssertEqual(try length("20 mm * 30 mm / 1 cm"), 60)
+        XCTAssertEqual(try Dimensions.angle("360° / 4 + 0.25 rad", locale: english), .pi / 2 + 0.25, accuracy: 1e-12)
+        XCTAssertEqual(try Dimensions.angle("360° * (3 mm / 12 mm)", locale: english), .pi / 2, accuracy: 1e-12)
+        XCTAssertEqual(try Dimensions.count("(2 + 2) * 3", locale: english), 12)
+        XCTAssertEqual(try Dimensions.count("30 mm / 5 mm", locale: english), 6)
+        XCTAssertNil(Dimensions.integer("4.0"))
+        for invalid in ["1 / 0", "2 mm + 3 deg", "4 mm * 2 mm", "4 mm / 2 mm", "1e309 mm",
+                        "1 + (2", "2 cm 3", "2,000 mm", "2 (3)", String(repeating: "(", count: 65) + "1"] {
+            XCTAssertThrowsError(try length(invalid), invalid)
+        }
+        XCTAssertThrowsError(try Dimensions.count("5 / 2", locale: english))
+        XCTAssertThrowsError(try Dimensions.count("20 mm + 1", locale: english))
+    }
+
+    func testParameterRenameTargetsIdentifiersWithoutChangingNumericTokens() throws {
+        let locale = Locale(identifier: "en_US_POSIX")
+        let formula = try ParameterFormula("e + 1e-3 + e_extra - e + 2 mm / 4 mm", unit: .cm, locale: locale)
+        XCTAssertEqual(try formula.references(), ["e", "e_extra"])
+        let updated = try formula.renamingReference("e", to: "factor")
+        XCTAssertEqual(updated.text, "factor + 1e-3 + e_extra - factor + 2 mm / 4 mm")
+        XCTAssertEqual(updated.lengthUnit, .cm)
+        XCTAssertEqual(try updated.references(), ["factor", "e_extra"])
+
+        let stock = try DocumentParameter(name: "stock", kind: .length, formula: .init("60 mm", unit: .mm))
+        let wall = try DocumentParameter(name: "wall", kind: .length, formula: .init("stock + unbound", unit: .mm))
+        var manifest = PartManifest(occt: "8.0.2")
+        manifest.setParameters([stock, wall])
+        for invalid in ["wall", "unbound", "cm", "width\n"] {
+            XCTAssertThrowsError(try manifest.renameParameter("stock", to: invalid), invalid)
+            XCTAssertEqual(manifest.parameters, [stock, wall])
+        }
+    }
+
+    func testLinkedPatternRestoresItsCustomSpacingAfterAnAxisCollapses() throws {
+        func definition(_ expression: String) throws -> DocumentParameter {
+            try .init(name: "quantity", kind: .number, formula: .init(expression, unit: .mm))
+        }
+        XCTAssertThrowsError(try ParameterFormula("1.000 mm", unit: .mm, locale: Locale(identifier: "de_DE")))
+        var manifest = PartManifest(occt: "8.0.2")
+        manifest.setParameters(try [definition("3")])
+        var draft = ModelCommand(kind: .cut, profile: CADID(), target: BodyVersion(CADID(), CADID()), amount: "4")
+            .usingParameters(try manifest.parameterValues())
+        draft.patternKind = .rectangular
+        draft.patternColumns = "quantity"
+        draft.patternRows = "2"
+        draft.columnSpacing = "21 mm"
+        let feature = try draft.feature(unit: .mm)
+        XCTAssertEqual(feature.expressions.map(\.field), [.columns, .columnSpacing])
+        manifest.features = [feature]
+        manifest.setParameters(try [definition("1")])
+        try manifest.resolveParameters()
+        guard case .extrude(let collapsed) = manifest.features[0].parameters,
+              case .rectangular(let narrow)? = collapsed.pattern else { return XCTFail("Expected rectangular cut.") }
+        XCTAssertEqual(narrow.columns, 1)
+        XCTAssertEqual(narrow.columnSpacing, 0)
+        manifest.setParameters(try [definition("4")])
+        try manifest.resolveParameters()
+        guard case .extrude(let resolved) = manifest.features[0].parameters,
+              case .rectangular(let expanded)? = resolved.pattern else { return XCTFail("Expected rectangular cut.") }
+        XCTAssertEqual(expanded.columns, 4)
+        XCTAssertEqual(expanded.columnSpacing, 21)
     }
 
     private var resources: URL {
@@ -670,7 +749,8 @@ final class PhaseOneTests: XCTestCase {
 
     func testFilletAndChamferRequireEveryTangentEdgeInTheContour() async throws {
         let geometry = GeometryService(resources: resources)
-        let corners = [Point2(0, 0), Point2(30, 0), Point2(60, 0), Point2(60, 40), Point2(0, 40)]
+        let corners = [Point2(0, 0), Point2(20, 0), Point2(40, 0), Point2(60, 0),
+                       Point2(60, 40), Point2(30, 40), Point2(0, 40)]
         let entities = corners.indices.map { index in
             SketchEntity(.line(corners[index], corners[(index + 1) % corners.count]))
         }
@@ -687,25 +767,32 @@ final class PhaseOneTests: XCTestCase {
             }
         }
         let chain = topEdges(atY: 0)
-        XCTAssertEqual(chain.count, 2)
+        let opposite = topEdges(atY: 40)
+        XCTAssertEqual(chain.count, 3)
+        XCTAssertEqual(opposite.count, 2)
         let first = try XCTUnwrap(chain.first)
-        let opposite = try XCTUnwrap(topEdges(atY: 40).first)
+        let oppositeSeed = try XCTUnwrap(opposite.first)
+        let perpendicular = try XCTUnwrap(mesh.edges.first { edge in
+            mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy { abs($0.x) < 1e-7 && abs($0.z - 10) < 1e-7 }
+        })
+        let independent = try XCTUnwrap(mesh.edgeReferences[perpendicular.key])
 
         for chamfer in [false, true] {
             do {
-                _ = try await geometry.fillet(stock, edges: [opposite, first], radius: 1, chamfer: chamfer)
+                _ = try await geometry.fillet(stock, edges: [independent, first, oppositeSeed], radius: 1, chamfer: chamfer)
                 XCTFail("Finishing an incomplete tangent contour should fail.")
             } catch let failure as GeometryFailure {
                 XCTAssertEqual(failure.kind, .unsupportedTopology)
                 XCTAssertEqual(failure.fields, [.edges])
                 XCTAssertEqual(failure.inputIndex, 1)
                 XCTAssertEqual(failure.message, "Select all tangent edges in this contour.")
+                XCTAssertEqual(Set(failure.missingTangentEdges), Set(chain.dropFirst() + opposite.dropFirst()))
             }
             let afterRejection = try await geometry.encodeBRep(stock)
             XCTAssertEqual(afterRejection, original)
 
             let expectedRemoval = chamfer ? 30.0 : 60 * (1 - .pi / 4)
-            for keys in [chain, [opposite]] {
+            for keys in [chain, opposite] {
                 let finished = try await geometry.fillet(stock, edges: keys, radius: 1, chamfer: chamfer)
                 let after = try await geometry.properties(of: finished)
                 XCTAssertEqual(after.solidCount, 1)
@@ -811,13 +898,27 @@ final class PhaseOneTests: XCTestCase {
             XCTAssertEqual(document.inputIssue?.message, "Select all tangent edges in this contour.")
 
             document.setCommandBody(stock.version, for: .target)
-            document.changeCommand { $0.edges = chain + [opposite] }
+            document.addMissingTangentEdges()
+            XCTAssertEqual(document.command?.edges, [first, opposite])
+            document.changeCommand { $0.edges = [second, opposite] }
             document.previewCommand()
             for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertFalse(document.canApplyPreview)
+            XCTAssertEqual(document.command?.edges, [second, opposite])
+            XCTAssertEqual(document.inputIssue?.missingTangentEdges, [first])
+            XCTAssertEqual(document.missingTangentEdgeCount, 1)
+            let revision = document.part.package.manifest.revision
+            document.addMissingTangentEdges()
+            for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(document.command?.edges, [second, opposite, first])
+            XCTAssertEqual(document.part.package.manifest.revision, revision)
             XCTAssertTrue(document.canApplyPreview, document.error ?? "")
             document.applyPreview()
             XCTAssertEqual(document.part.states[finish.id], .valid)
             XCTAssertEqual(document.part.package.manifest.features.last?.requiresExplicitTangentEdges, true)
+            XCTAssertEqual(document.part.package.manifest.features.last?.inputs,
+                           [.target(stock.version), .edge(stock.version, second),
+                            .edge(stock.version, opposite), .edge(stock.version, first)])
             document.cancelOperations()
         }
     }
@@ -1309,7 +1410,7 @@ final class PhaseOneTests: XCTestCase {
 
         let x = offset.x + dimensions.x / 2
         let plane = ViewportSection(axis: .x, offset: x)
-        let surface = try await service.section(of: moved, origin: plane.origin, normal: plane.axis.normal)
+        let surface = try await service.section(of: moved, origin: plane.origin, normal: plane.normal)
         let section = try XCTUnwrap(surface)
         XCTAssertEqual(section.area, dimensions.y * dimensions.z, accuracy: 1e-10)
         XCTAssertEqual(section.mesh.origin.x, x, accuracy: 1e-8)
@@ -1609,7 +1710,7 @@ final class PhaseOneTests: XCTestCase {
         let depthDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: size,
                                                                       height: size, mipmapped: false)
         depthDescriptor.storageMode = .private
-        depthDescriptor.usage = .renderTarget
+        depthDescriptor.usage = [.renderTarget, .shaderRead]
         let color = try XCTUnwrap(renderer.device.makeTexture(descriptor: colorDescriptor))
         let depth = try XCTUnwrap(renderer.device.makeTexture(descriptor: depthDescriptor))
         let pass = MTLRenderPassDescriptor()
@@ -1621,10 +1722,10 @@ final class PhaseOneTests: XCTestCase {
         pass.depthAttachment.loadAction = .clear
         pass.depthAttachment.storeAction = .dontCare
         pass.depthAttachment.clearDepth = 1
-        func render(split: Double? = nil, section: ViewportSection? = nil) async throws -> [UInt8] {
+        func render(split: Double? = nil, section: ViewportSection? = nil, light: Bool = false) async throws -> [UInt8] {
             let command = try XCTUnwrap(renderer.queue.makeCommandBuffer())
             XCTAssertTrue(renderer.encode(on: command, pass: pass, camera: camera, aspect: 1, blueprintSplit: split,
-                                          section: section))
+                                          section: section, light: light))
             await withCheckedContinuation { continuation in
                 command.addCompletedHandler { _ in continuation.resume() }
                 command.commit()
@@ -1697,13 +1798,24 @@ final class PhaseOneTests: XCTestCase {
 
         camera.angles = Camera.Orientation.top.angles
         let plane = ViewportSection(axis: .z, offset: 12, keepPositive: false)
-        let sliced = try await geometry.section(of: box, origin: plane.origin, normal: plane.axis.normal)
+        let sliced = try await geometry.section(of: box, origin: plane.origin, normal: plane.normal)
         let cap = try XCTUnwrap(sliced)
-        try renderer.setSection(ViewportSectionGeometry(surfaces: [.init(body: BodyVersion(CADID(), CADID()), surface: cap)]))
+        try renderer.setSection(ViewportSectionGeometry(surfaces: [.init(body: body.version, surface: cap)]))
         let normal = try await render()
         let section = try await render(split: 0.5, section: plane)
         XCTAssertEqual(Array(section[center - 4..<center]), Array(normal[center - 4..<center]))
         XCTAssertGreaterThan(section[center + 2], section[center] + 40, "The exact cut face should render in ochre.")
+        renderer.focusedSectionBody = body.version
+        let focusedSection = try await render(split: 0.5, section: plane)
+        XCTAssertGreaterThan(focusedSection[center], focusedSection[center + 2] + 40)
+        XCTAssertTrue((0..<size).allSatisfy { row in
+            let start = row * size * 4
+            return focusedSection[start..<start + size * 2] == section[start..<start + size * 2]
+        }, "Focusing a cut must leave the shaded pane alone.")
+        renderer.focusedSectionBody = BodyVersion(CADID(), CADID())
+        let staleFocus = try await render(split: 0.5, section: plane)
+        XCTAssertEqual(staleFocus, section)
+        renderer.focusedSectionBody = nil
         camera.projection = .perspective
         let perspectiveSection = try await render(split: 0.5, section: plane)
         let uncutPerspective = try await render()
@@ -1808,6 +1920,59 @@ final class PhaseOneTests: XCTestCase {
             XCTAssertEqual(slottedWidePixels[material..<material + 4], uncutWidePixels[material..<material + 4])
             XCTAssertNotEqual(slotPreview[material..<material + 4], slottedWidePixels[material..<material + 4])
         }
+
+        // The sphere's visible outline has no corresponding B-rep feature edge.
+        let axis = SketchEntity(.line(Point2(0, -25), Point2(0, 25)), construction: true)
+        let semicircle = SketchEntity(.arc(center: .zero, radius: 25, startAngle: -.pi / 2, sweep: .pi))
+        let diameter = SketchEntity(.line(Point2(0, 25), Point2(0, -25)))
+        let sphereProfile = SketchDraft(entities: [axis, semicircle, diameter])
+        let spheres = try await geometry.revolve(sphereProfile, frame: SketchFrame(.xy), axis: axis.id, angle: 2 * .pi)
+        let sphere = try XCTUnwrap(spheres.first?.solid)
+        let sphereScene = try await geometry.scene(for: sphere)
+        XCTAssertFalse(sphereScene.mesh.edges.contains { $0.role == .feature })
+        try renderer.setMesh(sphereScene.mesh)
+        renderer.bodyAppearance = .init()
+        camera = Camera()
+        camera.fit(minimum: sphereScene.properties.minimum, maximum: sphereScene.properties.maximum)
+
+        func matches(_ pixels: [UInt8], at offset: Int, rgb: SIMD3<Int>) -> Bool {
+            abs(Int(pixels[offset + 2]) - rgb.x) <= 1
+                && abs(Int(pixels[offset + 1]) - rgb.y) <= 1
+                && abs(Int(pixels[offset]) - rgb.z) <= 1
+        }
+        func inkPixels(_ pixels: [UInt8], rgb: SIMD3<Int>) -> [Int] {
+            (0..<size * size).filter { $0 % size >= size / 2 && matches(pixels, at: $0 * 4, rgb: rgb) }
+        }
+        let sphereShaded = try await render()
+        let sphereBlueprint = try await render(split: 0.5)
+        let darkInk = SIMD3(122, 191, 230)
+        let outline = inkPixels(sphereBlueprint, rgb: darkInk)
+        XCTAssertGreaterThan(outline.count, 80, "A smooth sphere needs visible ink along its projected contour.")
+        XCTAssertTrue(outline.allSatisfy { pixel in
+            [pixel - 1, pixel + 1, pixel - size, pixel + size].contains { adjacent in
+                adjacent >= 0 && adjacent < size * size && sphereShaded[(adjacent * 4)..<(adjacent * 4 + 4)] == background
+            }
+        }, "Only pixels beside the real silhouette receive ink.")
+        XCTAssertTrue((0..<size).allSatisfy { row in
+            let start = row * size * 4
+            let left = start..<(start + size * 2)
+            return sphereBlueprint[left] == sphereShaded[left]
+        }, "The shaded pane stays unchanged.")
+        let darkPaper = SIMD3(20, 36, 51)
+        for row in (size / 2 - 15)...(size / 2 + 15) {
+            let atDivider = (row * size + size / 2) * 4
+            XCTAssertTrue(matches(sphereBlueprint, at: atDivider, rgb: darkPaper), "The divider is not a solid boundary.")
+        }
+        let lightBlueprint = try await render(split: 0.5, light: true)
+        XCTAssertGreaterThan(inkPixels(lightBlueprint, rgb: SIMD3(33, 79, 135)).count, 80)
+
+        camera.angles = Camera.Orientation.top.angles
+        let sphereCut = ViewportSection(axis: .z, offset: 0, keepPositive: false)
+        let cutSphere = try await geometry.section(of: sphere, origin: sphereCut.origin, normal: sphereCut.normal)
+        try renderer.setSection(ViewportSectionGeometry(surfaces: [.init(body: body.version, surface: XCTUnwrap(cutSphere))]))
+        let sphereSection = try await render(split: 0.5, section: sphereCut)
+        XCTAssertGreaterThan(sphereSection[center + 2], sphereSection[center] + 40, "The native section cap keeps its hatch.")
+        XCTAssertTrue(inkPixels(sphereSection, rgb: darkInk).isEmpty, "Section uses its own outlines.")
     }
 
     @MainActor
@@ -1896,7 +2061,7 @@ final class PhaseOneTests: XCTestCase {
         let bottom = try XCTUnwrap(ViewportPick.find(point: cursor(for: pointOnTop), size: size, camera: camera,
                                                      bodies: [body], kind: .face, target: nil, section: section))
         XCTAssertEqual(try XCTUnwrap(bottom.location).z, placement.z, accuracy: 0.00005)
-        let surface = try await geometry.section(of: solid, origin: section.origin, normal: section.axis.normal)
+        let surface = try await geometry.section(of: solid, origin: section.origin, normal: section.normal)
         let slices = [ViewportSectionGeometry.Slice(body: body.version, surface: try XCTUnwrap(surface))]
         XCTAssertNil(ViewportPick.find(point: cursor(for: pointOnTop), size: size, camera: camera,
                                        bodies: [body], kind: .face, target: nil, section: section, sectionSurfaces: slices))

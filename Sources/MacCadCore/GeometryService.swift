@@ -17,9 +17,10 @@ public struct GeometryFailure: LocalizedError, Sendable {
     /// Zero-based position in the affected input role when the bridge identifies one item.
     public let inputIndex: Int?
     public let affectedSketchEntities: Set<String>
+    public let missingTangentEdges: [String]
     public var errorDescription: String? { message }
 
-    init(_ status: MCGStatus) {
+    init(_ status: MCGStatus, missingTangentEdges: [String] = []) {
         switch status.code {
         case MCG_INVALID_INPUT: kind = .invalidInput
         case MCG_INVALID_SHAPE: kind = .invalidShape
@@ -34,10 +35,12 @@ public struct GeometryFailure: LocalizedError, Sendable {
         }
         fields = switch status.input {
         case MCG_INPUT_PROFILE: [.profile]
+        case MCG_INPUT_PATH: [.path]
         case MCG_INPUT_AXIS: [.axis]
         case MCG_INPUT_TARGET: [.target]
         case MCG_INPUT_TOOL: [.tool]
         case MCG_INPUT_EDGES: [.edges]
+        case MCG_INPUT_FACES: [.faces]
         case MCG_INPUT_SUPPORT: [.support]
         case MCG_INPUT_AMOUNT: [.amount]
         default: []
@@ -49,14 +52,16 @@ public struct GeometryFailure: LocalizedError, Sendable {
         affectedSketchEntities = withUnsafeBytes(of: status.sketchEntities) { bytes in
             Set(bytes.split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
         }
+        self.missingTangentEdges = missingTangentEdges
     }
 
-    init(_ kind: Kind, _ message: String, fields: ModelInputError.Field...) {
+    init(_ kind: Kind, _ message: String, fields: ModelInputError.Field..., sketchEntity: CADID? = nil) {
         self.kind = kind
         self.message = message
         self.fields = fields
         inputIndex = nil
-        affectedSketchEntities = []
+        affectedSketchEntities = sketchEntity.map { [$0.description] } ?? []
+        missingTangentEdges = []
     }
 }
 
@@ -109,8 +114,44 @@ public struct DisplayMesh: Sendable {
     }
 
     public struct Edge: Sendable {
+        public enum Role: Equatable, Sendable {
+            case feature
+            case tangent
+            case seam
+
+            fileprivate init(_ role: MCGEdgeRole) {
+                self = switch role {
+                case MCG_EDGE_TANGENT: .tangent
+                case MCG_EDGE_SEAM: .seam
+                default: .feature
+                }
+            }
+        }
+
         public let key: UInt32
         public let points: Range<Int>
+        /// Viewport classification that leaves topology and available references intact.
+        public let role: Role
+        /// Range in the mesh's packed display vertex indices, or empty for analytic sampling.
+        public let displayIndices: Range<Int>
+        /// The B-rep's supporting curve is an analytic line.
+        public let isStraight: Bool
+        /// The B-rep's supporting curve is an analytic circle, including trimmed arcs.
+        public let isCircular: Bool
+        /// The B-rep edge can be represented by one exact polynomial cubic segment.
+        public let isSpline: Bool
+        public var isProjectable: Bool { isStraight || isCircular || isSpline }
+
+        init(key: UInt32, points: Range<Int>, role: Role = .feature, displayIndices: Range<Int> = 0..<0,
+             isStraight: Bool = false, isCircular: Bool = false, isSpline: Bool = false) {
+            self.key = key
+            self.points = points
+            self.role = role
+            self.displayIndices = displayIndices
+            self.isStraight = isStraight
+            self.isCircular = isCircular
+            self.isSpline = isSpline
+        }
     }
 
     public struct CircularEdge: Sendable {
@@ -132,6 +173,8 @@ public struct DisplayMesh: Sendable {
     public let filletFaceKeys: Set<UInt32>
     /// Sampled edge positions relative to the mesh origin.
     public let edgePoints: [SIMD3<Double>]
+    /// Packed wire indices into `vertices`, aligned with the display triangles.
+    public let edgeDisplayIndices: [UInt32]
     public let edges: [Edge]
     public let circularEdges: [CircularEdge]
     public let faceReferences: [UInt32: String]
@@ -140,12 +183,31 @@ public struct DisplayMesh: Sendable {
     private let legacyEdgeReferences: [String: String]
     /// B-rep vertex positions relative to the mesh origin.
     public let corners: [SIMD3<Double>]
+    /// Presentation roles in the same order as `corners`.
+    public let cornerRoles: [Edge.Role]
     public let vertexReferences: [UInt32: String]
     /// Spatial index in the same local coordinates as the mesh geometry.
     public let pickIndex: MeshPickIndex
 
     public func worldPoint(_ local: SIMD3<Double>) -> SIMD3<Double> {
         origin + local
+    }
+
+    /// Visits drawable segments in local coordinates without changing the analytic pick path.
+    public func forEachDisplaySegment(of edge: Edge, _ visit: (SIMD3<Double>, SIMD3<Double>) -> Void) {
+        if edge.displayIndices.count >= 2 {
+            let indices = edgeDisplayIndices[edge.displayIndices]
+            var start = vertices[Int(indices[indices.startIndex])].position
+            for index in indices.dropFirst() {
+                let end = vertices[Int(index)].position
+                visit(start, end)
+                start = end
+            }
+        } else {
+            for index in edge.points.dropLast() {
+                visit(edgePoints[index], edgePoints[index + 1])
+            }
+        }
     }
 
     /// Use the published name for an exact legacy match when displaying face selections.
@@ -168,13 +230,21 @@ public struct DisplayMesh: Sendable {
         planarFaceKeys = Set(UnsafeBufferPointer(start: view.planarFaceKeys, count: view.planarFaceCount))
         filletFaceKeys = Set(UnsafeBufferPointer(start: view.filletFaceKeys, count: view.filletFaceCount))
         edgePoints = UnsafeBufferPointer(start: view.edgePoints, count: view.edgePointCount).map(\.vector)
+        edgeDisplayIndices = Array(UnsafeBufferPointer(start: view.edgeDisplayIndices, count: view.edgeDisplayIndexCount))
         edges = UnsafeBufferPointer(start: view.edges, count: view.edgeCount).map {
-            Edge(key: $0.key, points: $0.first..<($0.first + $0.count))
+            Edge(key: $0.key, points: $0.first..<($0.first + $0.count), role: Edge.Role($0.role),
+                 displayIndices: $0.firstDisplayIndex..<($0.firstDisplayIndex + $0.displayIndexCount),
+                 isStraight: $0.isStraight != 0, isCircular: $0.isCircular != 0, isSpline: $0.isSpline != 0)
         }
         circularEdges = UnsafeBufferPointer(start: view.circularEdges, count: view.circularEdgeCount).map {
             CircularEdge(key: $0.key, center: $0.center.vector, normal: $0.normal.vector, radius: $0.radius)
         }
         corners = UnsafeBufferPointer(start: view.corners, count: view.cornerCount).map(\.vector)
+        if let roles = view.cornerRoles {
+            cornerRoles = UnsafeBufferPointer(start: roles, count: view.cornerCount).map(Edge.Role.init)
+        } else {
+            cornerRoles = Array(repeating: .feature, count: view.cornerCount)
+        }
         pickIndex = MeshPickIndex(faces: vertices, indices: indices, edges: edges, edgePoints: edgePoints, corners: corners)
         if let shape {
             var faceNames: [UInt32: String] = [:]
@@ -235,6 +305,24 @@ public struct SectionSurface: Sendable {
     public let mesh: DisplayMesh
 }
 
+public struct BodyClearance: Sendable, Equatable {
+    /// Boundary separation in millimeters, or zero for contact and interference.
+    public let distance: Double
+    /// Shared solid volume in cubic millimeters.
+    public let overlapVolume: Double
+    /// A closest point on the first body when there is no overlapping volume.
+    public let firstPoint: SIMD3<Double>
+    /// The corresponding closest point on the second body.
+    public let secondPoint: SIMD3<Double>
+    public let overlapMesh: DisplayMesh?
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.distance == rhs.distance && lhs.overlapVolume == rhs.overlapVolume &&
+            lhs.firstPoint == rhs.firstPoint && lhs.secondPoint == rhs.secondPoint &&
+            lhs.overlapMesh?.id == rhs.overlapMesh?.id
+    }
+}
+
 public struct SolidScene: Sendable {
     public let solid: Solid
     public let properties: SolidProperties
@@ -277,6 +365,11 @@ public final class GeometryService: Sendable {
     }
 
     public func mesh(for solid: Solid, linear: Double = 0.1, angular: Double = 0.25) async throws -> DisplayMesh {
+        try await displayMesh(for: solid, linear: linear, angular: angular, includesReferences: true)
+    }
+
+    private func displayMesh(for solid: Solid, linear: Double = 0.1, angular: Double = 0.25,
+                             includesReferences: Bool) async throws -> DisplayMesh {
         try await run {
             let span = Self.performance.beginInterval("OCCT tessellation")
             defer { Self.performance.endInterval("OCCT tessellation", span) }
@@ -284,7 +377,7 @@ public final class GeometryService: Sendable {
             try Self.check(mcg_tessellate(solid.pointer, linear, angular, &mesh))
             guard let mesh else { throw GeometryFailure(.kernel, "OCCT returned no mesh.") }
             defer { mcg_release_mesh(mesh) }
-            return DisplayMesh(mcg_mesh_view(mesh), shape: solid.pointer)
+            return DisplayMesh(mcg_mesh_view(mesh), shape: includesReferences ? solid.pointer : nil)
         }
     }
 
@@ -320,9 +413,20 @@ public final class GeometryService: Sendable {
     func extrude(_ draft: SketchDraft, frame: SketchFrame, start: Double,
                  distance: Double, mode: ExtrudeParameters.Mode, extent: ExtrudeParameters.Extent,
                  outputs: [FeatureOutput] = []) async throws -> [ExtrudedBody] {
+        guard extent != .toFace else {
+            throw GeometryFailure(.missingInput, "Choose a planar termination face.", fields: .support)
+        }
         let sweepMode = extent == .throughAll ? MCG_SWEEP_THROUGH_CUT : mode.nativeSweepMode
         return try await profileSweep(draft, outputs: outputs) { curves, count, out in
             mcg_extrude(curves, count, frame.native, start, distance, sweepMode, out)
+        }
+    }
+
+    func extrude(_ draft: SketchDraft, frame: SketchFrame, to end: (origin: SIMD3<Double>, normal: SIMD3<Double>),
+                 direction: Double, mode: ExtrudeParameters.Mode, outputs: [FeatureOutput]) async throws -> [ExtrudedBody] {
+        try await profileSweep(draft, outputs: outputs) { curves, count, out in
+            let plane = MCGPlane(origin: MCGPoint(end.origin), normal: MCGPoint(end.normal))
+            return mcg_extrude_to_plane(curves, count, frame.native, plane, direction, mode.nativeSweepMode, out)
         }
     }
 
@@ -339,6 +443,47 @@ public final class GeometryService: Sendable {
         return try await profileSweep(draft, outputs: outputs) { curves, count, out in
             mcg_revolve(curves, count, frame.native, MCGPoint2(x: a.x, y: a.y), MCGPoint2(x: b.x, y: b.y),
                         angle, mode.nativeSweepMode, out)
+        }
+    }
+
+    func loft(_ sections: [(id: CADID, draft: SketchDraft, frame: SketchFrame)], id: CADID) async throws -> Solid {
+        try await run {
+            let strings = sections.map { strdup($0.id.description) }
+            defer { strings.forEach { free($0) } }
+            guard strings.allSatisfy({ $0 != nil }) else {
+                throw GeometryFailure(.kernel, "Could not allocate loft section identifiers.")
+            }
+            var curves: [MCGCurve] = []
+            let stations = zip(sections, strings).map { section, string in
+                let sectionCurves = section.draft.entities.filter { !$0.construction }.map(\.nativeCurve)
+                curves.append(contentsOf: sectionCurves)
+                return MCGLoftSection(frame: section.frame.native, id: string.map { UnsafePointer($0) }, count: sectionCurves.count)
+            }
+            return try curves.withUnsafeBufferPointer { profileBuffer in
+                try stations.withUnsafeBufferPointer { stationBuffer in
+                    try id.description.withCString { seed in
+                        try self.makeSolid {
+                            mcg_loft(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
+                                     stationBuffer.count, seed, $0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func sweep(_ section: SketchEntity, frame: SketchFrame, path: [SketchEntity], pathFrame: SketchFrame,
+               parameters: SweepParameters, id: CADID) async throws -> Solid {
+        try await run {
+            let curves = path.map(\.nativeCurve)
+            return try curves.withUnsafeBufferPointer { route in
+                try id.description.withCString { seed in
+                    try self.makeSolid {
+                        mcg_sweep(section.nativeCurve, frame.native, pathFrame.native, route.baseAddress,
+                                  route.count, parameters.wallThickness ?? 0, seed, $0)
+                    }
+                }
+            }
         }
     }
 
@@ -470,11 +615,22 @@ public final class GeometryService: Sendable {
             guard strings.allSatisfy({ $0 != nil }) else { throw GeometryFailure(.kernel, "Could not allocate edge keys.") }
             let keys = strings.map { $0.map { UnsafePointer($0) } }
             return try keys.withUnsafeBufferPointer { buffer in
-                try self.makeSolid {
-                    let explicitEdges: Int32 = requiresExplicitTangentEdges ? 1 : 0
-                    if chamfer { return mcg_chamfer(target.pointer, buffer.baseAddress, buffer.count, radius, explicitEdges, $0) }
-                    return mcg_fillet(target.pointer, buffer.baseAddress, buffer.count, radius, explicitEdges, $0)
+                var shape: OpaquePointer?
+                var missing: OpaquePointer?
+                defer { if let missing { mcg_release_bytes(missing) } }
+                let explicitEdges: Int32 = requiresExplicitTangentEdges ? 1 : 0
+                let status = if chamfer {
+                    mcg_chamfer(target.pointer, buffer.baseAddress, buffer.count, radius, explicitEdges, &shape, &missing)
+                } else {
+                    mcg_fillet(target.pointer, buffer.baseAddress, buffer.count, radius, explicitEdges, &shape, &missing)
                 }
+                if status.code != MCG_OK {
+                    let bytes = mcg_byte_view(missing)
+                    let keys = UnsafeBufferPointer(start: bytes.data, count: bytes.count).split(separator: 0)
+                    throw GeometryFailure(status, missingTangentEdges: keys.map { String(decoding: $0, as: UTF8.self) })
+                }
+                guard let shape else { throw GeometryFailure(.kernel, "OCCT returned no solid.") }
+                return Solid(shape, didRelease: self.didRelease)
             }
         }
     }
@@ -485,7 +641,109 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Rotates around a directed world-space axis by a signed angle in radians.
+    public func rotate(_ solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>, angle: Double) async throws -> Solid {
+        try await run {
+            try self.makeSolid { mcg_rotate_about(solid.pointer, MCGPoint(origin), MCGPoint(normal), angle, $0) }
+        }
+    }
+
+    public func reflect(_ solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>) async throws -> Solid {
+        try await run {
+            try self.makeSolid { mcg_reflect(solid.pointer, MCGPoint(origin), MCGPoint(normal), $0) }
+        }
+    }
+
+    public func split(_ solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>, id: CADID) async throws
+        -> (negative: Solid, positive: Solid) {
+        try await run {
+            var negativeHandle: OpaquePointer?
+            var positiveHandle: OpaquePointer?
+            let status = id.description.withCString { seed in
+                mcg_split_body(solid.pointer, MCGPoint(origin), MCGPoint(normal), seed, &negativeHandle, &positiveHandle)
+            }
+            let negative = negativeHandle.map { Solid($0, didRelease: self.didRelease) }
+            let positive = positiveHandle.map { Solid($0, didRelease: self.didRelease) }
+            try Self.check(status)
+            guard let negative, let positive else {
+                throw GeometryFailure(.kernel, "OCCT returned an incomplete split.")
+            }
+            return (negative, positive)
+        }
+    }
+
+    func shell(_ solid: Solid, opening: String, frame: SketchFrame, thickness: Double, id: CADID) async throws -> Solid {
+        try await run {
+            try opening.withCString { key in
+                try id.description.withCString { seed in
+                    try self.makeSolid { mcg_shell(solid.pointer, key, frame.native, thickness, seed, $0) }
+                }
+            }
+        }
+    }
+
+    public func draftWallOrdinals(of solid: Solid, neutral: String) async throws -> [UInt32] {
+        try await run {
+            try neutral.withCString { key in
+                var count = 0
+                try Self.check(mcg_draft_wall_faces(solid.pointer, key, nil, 0, &count))
+                guard count > 0 else { return [] }
+                var ordinals = [UInt32](repeating: 0, count: count)
+                try ordinals.withUnsafeMutableBufferPointer { buffer in
+                    try Self.check(mcg_draft_wall_faces(solid.pointer, key, buffer.baseAddress, buffer.count, &count))
+                }
+                return ordinals
+            }
+        }
+    }
+
+    /// A positive angle in radians tapers material inward away from the neutral face.
+    func draft(_ solid: Solid, neutral: String, walls: [String], angle: Double, id: CADID) async throws -> Solid {
+        try await run {
+            let strings = walls.map { strdup($0) }
+            defer { strings.forEach { free($0) } }
+            guard strings.allSatisfy({ $0 != nil }) else { throw GeometryFailure(.kernel, "Could not allocate face keys.") }
+            let keys = strings.map { $0.map { UnsafePointer($0) } }
+            return try keys.withUnsafeBufferPointer { buffer in
+                try neutral.withCString { key in
+                    try id.description.withCString { seed in
+                        try self.makeSolid {
+                            mcg_draft_faces(solid.pointer, key, buffer.baseAddress, buffer.count, angle, seed, $0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public func clearance(between first: Solid, and second: Solid) async throws -> BodyClearance {
+        let (distance, volume, firstPoint, secondPoint, overlap) = try await run {
+            var result = MCGClearance()
+            var handle: OpaquePointer?
+            let status = mcg_clearance(first.pointer, second.pointer, &result, &handle)
+            let overlap = handle.map { Solid($0, didRelease: self.didRelease) }
+            try Self.check(status)
+            return (result.distance, result.overlapVolume, result.first.vector, result.second.vector, overlap)
+        }
+        let overlapMesh: DisplayMesh?
+        if let overlap {
+            do {
+                overlapMesh = try await displayMesh(for: overlap, includesReferences: false)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                overlapMesh = nil
+            }
+        } else {
+            overlapMesh = nil
+        }
+        return BodyClearance(distance: distance, overlapVolume: volume, firstPoint: firstPoint,
+                             secondPoint: secondPoint, overlapMesh: overlapMesh)
+    }
+
     public enum Measurement: Sendable { case length, area, vertex }
+    public enum DiameterSource: String, CaseIterable, Sendable { case edge = "Edge", face = "Face" }
 
     func stableReference(_ solid: Solid, key: String, isFace: Bool) async throws -> String? {
         try await run {
@@ -532,11 +790,140 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Returns the analytic diameter of a circular edge or cylindrical face in millimeters.
+    public func diameter(of solid: Solid, key: String, source: DiameterSource, meshOrdinal: UInt32? = nil) async throws -> Double {
+        try await run {
+            let type = source == .edge ? MCG_EDGE : MCG_FACE
+            var value = 0.0
+            try key.withCString {
+                try Self.check(mcg_measure_diameter(solid.pointer, type, $0, meshOrdinal ?? 0, &value))
+            }
+            return value
+        }
+    }
+
+    /// Returns one unit direction along an analytic straight edge in world coordinates.
+    public func lineDirection(ofEdge key: String, on solid: Solid, meshOrdinal: UInt32? = nil) async throws -> SIMD3<Double> {
+        try await run {
+            var direction = MCGPoint()
+            try key.withCString {
+                try Self.check(mcg_edge_line_direction(solid.pointer, $0, meshOrdinal ?? 0, &direction))
+            }
+            return direction.vector
+        }
+    }
+
+    /// Returns the oriented analytic trim endpoints of a straight edge in world coordinates.
+    public func lineEndpoints(ofEdge key: String, on solid: Solid, meshOrdinal: UInt32? = nil) async throws
+        -> (start: SIMD3<Double>, end: SIMD3<Double>) {
+        try await run {
+            var start = MCGPoint(), end = MCGPoint()
+            try key.withCString {
+                try Self.check(mcg_edge_line_endpoints(solid.pointer, $0, meshOrdinal ?? 0, &start, &end))
+            }
+            return (start.vector, end.vector)
+        }
+    }
+
+    public enum ProjectableEdge: Sendable {
+        case line(start: SIMD3<Double>, end: SIMD3<Double>)
+        case circle(center: SIMD3<Double>, normal: SIMD3<Double>, startDirection: SIMD3<Double>,
+                    radius: Double, sweep: Double, closed: Bool)
+        case spline(start: SIMD3<Double>, control1: SIMD3<Double>, control2: SIMD3<Double>, end: SIMD3<Double>)
+    }
+
+    /// Reads exact analytic trim geometry in world coordinates. A circular sweep follows the edge traversal.
+    public func projectionGeometry(ofEdge key: String, on solid: Solid, meshOrdinal: UInt32? = nil) async throws -> ProjectableEdge {
+        try await run {
+            var edge = MCGProjectedEdge()
+            try key.withCString {
+                try Self.check(mcg_edge_projection_geometry(solid.pointer, $0, meshOrdinal ?? 0, &edge))
+            }
+            switch edge.kind {
+            case MCG_LINE: return .line(start: edge.start.vector, end: edge.end.vector)
+            case MCG_CIRCLE, MCG_ARC:
+                return .circle(center: edge.center.vector, normal: edge.normal.vector, startDirection: edge.startDirection.vector,
+                               radius: edge.radius, sweep: edge.sweep, closed: edge.kind == MCG_CIRCLE)
+            case MCG_SPLINE:
+                return .spline(start: edge.start.vector, control1: edge.control1.vector,
+                               control2: edge.control2.vector, end: edge.end.vector)
+            default: throw GeometryFailure(.kernel, "OCCT returned an unsupported curve for edge projection.")
+            }
+        }
+    }
+
     public func frame(of face: String, on solid: Solid, preserving previous: SketchFrame? = nil,
                       preserveNormal: Bool = true) async throws -> SketchFrame {
         let plane = try await facePlane(face, on: solid)
         return try SketchFrame.planar(origin: plane.origin.vector, normal: plane.normal.vector, preserving: previous,
                                       preserveNormal: preserveNormal)
+    }
+
+    /// Returns an exact planar surface and solid-oriented normal for inspection.
+    public func plane(ofFace key: String, on solid: Solid, meshOrdinal: UInt32? = nil) async throws
+        -> (origin: SIMD3<Double>, normal: SIMD3<Double>) {
+        let plane = try await facePlane(key, on: solid, meshOrdinal: meshOrdinal)
+        return (plane.origin.vector, plane.normal.vector)
+    }
+
+    /// Returns the selectable straight boundary edges of a planar face in mesh order.
+    public func hingeEdgeOrdinals(on face: String, of solid: Solid) async throws -> [UInt32] {
+        try await run {
+            try face.withCString { name in
+                var count = 0
+                try Self.check(mcg_face_hinge_edges(solid.pointer, name, nil, 0, &count))
+                guard count > 0 else { return [] }
+                var ordinals = [UInt32](repeating: 0, count: count)
+                try ordinals.withUnsafeMutableBufferPointer { buffer in
+                    try Self.check(mcg_face_hinge_edges(solid.pointer, name, buffer.baseAddress, buffer.count, &count))
+                }
+                guard count == ordinals.count else {
+                    throw GeometryFailure(.kernel, "The hinge edge count changed while reading the face.")
+                }
+                return ordinals
+            }
+        }
+    }
+
+    public func faceHinge(face: String, edge: String, on solid: Solid) async throws -> SketchHinge {
+        try await run {
+            try face.withCString { faceName in
+                try edge.withCString { edgeName in
+                    var start = MCGPoint(), end = MCGPoint(), normal = MCGPoint()
+                    try Self.check(mcg_face_hinge(solid.pointer, faceName, edgeName, &start, &end, &normal))
+                    return SketchHinge(start: start.vector, end: end.vector, normal: normal.vector)
+                }
+            }
+        }
+    }
+
+    /// Places the sketch halfway between two parallel planar faces, measured along the first face's normal.
+    public func midplane(first: String, on firstSolid: Solid, second: String, on secondSolid: Solid,
+                         preserving previous: SketchFrame? = nil) async throws -> (frame: SketchFrame, spacing: Double) {
+        let firstPlane = try await plane(ofFace: first, on: firstSolid)
+        let secondPlane = try await plane(ofFace: second, on: secondSolid)
+        let normal = firstPlane.normal
+        let cross = simd_length(simd_cross(normal, secondPlane.normal))
+        guard cross <= sin(SketchSolver.angularTolerance) else {
+            throw GeometryFailure(.reference, "Choose two parallel faces for the midplane.", fields: .support)
+        }
+
+        // Sample both planes on the same normal through the sketch origin. This
+        // is independent of where OCCT locates either face's surface origin.
+        let anchor = previous?.origin ?? .zero
+        let firstPoint = anchor + simd_dot(firstPlane.origin - anchor, normal) * normal
+        let separation = simd_dot(secondPlane.origin - firstPoint, secondPlane.normal)
+            / simd_dot(normal, secondPlane.normal)
+        guard abs(separation) > SketchSolver.linearTolerance else {
+            throw GeometryFailure(.reference, "Choose faces on separate planes for the midplane.", fields: .support)
+        }
+        let middle = firstPoint + (separation / 2) * normal
+        do {
+            let frame = try SketchFrame.planar(origin: middle, normal: normal, preserving: previous)
+            return (frame, abs(separation))
+        } catch let failure as GeometryFailure {
+            throw GeometryFailure(.reference, failure.message, fields: .support)
+        }
     }
 
     public func contains(_ location: SIMD3<Double>, onPlanarFace face: String, of solid: Solid) async throws -> Bool {
@@ -569,10 +956,10 @@ public final class GeometryService: Sendable {
         return (layout, cutter)
     }
 
-    private func facePlane(_ face: String, on solid: Solid) async throws -> MCGPlane {
+    private func facePlane(_ face: String, on solid: Solid, meshOrdinal: UInt32? = nil) async throws -> MCGPlane {
         try await run {
             var plane = MCGPlane()
-            try face.withCString { try Self.check(mcg_face_plane(solid.pointer, $0, &plane)) }
+            try face.withCString { try Self.check(mcg_face_plane(solid.pointer, $0, meshOrdinal ?? 0, &plane)) }
             return plane
         }
     }
@@ -623,6 +1010,7 @@ public final class GeometryService: Sendable {
         public let name: String
         public let partKey: String
         public let instancePath: [String]
+        public let instanceNames: [String]
         public let slot: Int
         public let sourceUnit: String
         public let scale: Double
@@ -680,9 +1068,17 @@ public final class GeometryService: Sendable {
                 do { try remaining.include(bytes: view.count) }
                 catch { throw GeometryFailure(.file, error.localizedDescription) }
                 let rgba = info.hasColor == 0 ? nil : [info.r, info.g, info.b, info.a]
+                let path = String(cString: info.instancePath).split(separator: "/").map(String.init)
+                let instanceNames: [String] = path.count > 1 ? path.map { key in
+                    key.withCString { pointer in
+                        guard let name = mcg_import_instance_name(output, pointer) else { return "" }
+                        let trimmed = String(cString: name).trimmingCharacters(in: .whitespacesAndNewlines)
+                        return String(trimmed.unicodeScalars.prefix(128))
+                    }
+                } : []
                 solids.append(.init(payload: Data(bytes: bytes, count: view.count), name: name,
                                     partKey: String(cString: info.partKey),
-                                    instancePath: String(cString: info.instancePath).split(separator: "/").map(String.init),
+                                    instancePath: path, instanceNames: instanceNames,
                                     slot: info.slot, sourceUnit: String(cString: info.unit), scale: info.scale, rgba: rgba))
             }
             guard !solids.isEmpty else { throw GeometryFailure(.invalidShape, "No supported STEP solids could be imported.") }
@@ -861,6 +1257,12 @@ private extension SketchEntity {
             result.radius = radius
             result.startAngle = start
             result.sweep = sweep
+        case .spline(let start, let control1, let control2, let end):
+            result.kind = MCG_SPLINE
+            result.start = MCGPoint2(x: start.x, y: start.y)
+            result.control1 = MCGPoint2(x: control1.x, y: control1.y)
+            result.control2 = MCGPoint2(x: control2.x, y: control2.y)
+            result.end = MCGPoint2(x: end.x, y: end.y)
         }
         return result
     }

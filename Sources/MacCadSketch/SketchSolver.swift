@@ -46,8 +46,15 @@ public struct SketchSolver: Sendable {
     public func solve(_ draft: SketchDraft, drag: Drag? = nil) throws -> SketchSolution {
         let span = Self.performance.beginInterval("Sketch solve", id: Self.performance.makeSignpostID())
         defer { Self.performance.endInterval("Sketch solve", span) }
+        try Task.checkCancellation()
         let started = now()
-        let expired = { self.now() &- started >= 1_000_000_000 || Task.isCancelled }
+        let expired = { Task.isCancelled || self.now() &- started >= 1_000_000_000 }
+        let result = try solveDraft(draft, drag: drag, expired: expired)
+        try Task.checkCancellation()
+        return result
+    }
+
+    private func solveDraft(_ draft: SketchDraft, drag: Drag?, expired: () -> Bool) throws -> SketchSolution {
         guard draft.entities.allSatisfy({ $0.curve.isValid(in: draft.coordinateSpace) }),
               Set(draft.entities.map(\.id)).count == draft.entities.count,
               Set(draft.constraints.map(\.id)).count == draft.constraints.count else {
@@ -114,7 +121,7 @@ public struct SketchSolver: Sendable {
         var endpointSeed: [Double]?
         if canRetry(result), let drag, !expired() {
             var alternate = initial
-            if system.seedDraggedEndpoint(drag, into: &alternate) {
+            if system.seedDraggedPoint(drag, into: &alternate) {
                 // Dragging directly across a center or anchor can leave the
                 // linearization stationary. Try the requested side before giving up.
                 endpointSeed = alternate
@@ -141,7 +148,7 @@ public struct SketchSolver: Sendable {
 
     private func solve(_ system: Equations, from initial: [Double], drag: Drag?, expired: () -> Bool) throws -> SketchSolution {
         let draft = system.draft
-        var values = initial
+        var values = system.withLockedCurves(initial)
         var residual = try system.residual(values, drag: drag)
         var damping = 1e-8
         var lastStep: (factor: Factorization, maximum: Double)?
@@ -157,7 +164,7 @@ public struct SketchSolver: Sendable {
                     let target = nearby ? hard.scaled + [0, 0] : residual.scaled
                     let correction = lastStep.factor.step(target, damping: 1e-12)
                     if correction.allSatisfy({ abs($0) <= lastStep.maximum }) {
-                        let candidate = zip(values, correction).map(+)
+                        let candidate = system.withLockedCurves(zip(values, correction).map(+))
                         if let trial = try? system.residual(candidate, drag: drag), trial.accepted,
                            let candidateHard = try? system.residual(candidate, drag: nil),
                            nearby ? candidateHard.norm < hard.norm : trial.norm < residual.norm {
@@ -197,7 +204,7 @@ public struct SketchSolver: Sendable {
                 return solution(.nonconvergent, draft, residual)
             }
             let step = decomposition.step(residual.scaled, damping: damping)
-            let candidate = zip(values, step).map(+)
+            let candidate = system.withLockedCurves(zip(values, step).map(+))
             guard candidate.allSatisfy(\.isFinite) else { return solution(.nonconvergent, draft, residual) }
             if let trial = try? system.residual(candidate, drag: drag), trial.norm < residual.norm {
                 values = candidate
@@ -227,7 +234,7 @@ public struct SketchSolver: Sendable {
                         drag: Drag?, forRank: Bool = false, expired: () -> Bool) throws -> Factorization? {
         let rows = residual.values.count
         guard rows > 0, !values.isEmpty else { return Factorization(rows: rows, columns: values.count, matrix: []) }
-        let dependencies = system.variableRows(in: residual, drag: drag)
+        let dependencies = system.variableRows(in: residual, drag: drag, includingLockedCurves: forRank)
         var usedGroups = Array(repeating: Set<Int>(), count: rows)
         var groups: [[Int]] = []
         var groupByVariable = Array(repeating: 0, count: values.count)
@@ -256,7 +263,7 @@ public struct SketchSolver: Sendable {
             let lower = try system.residual(minus, drag: drag).scaled
             differences.append(upper.indices.map { row in
                 let difference = upper[row] - lower[row]
-                return residual.periods[row].map { difference.remainder(dividingBy: $0) } ?? difference
+                return residual.angles[row]?.period.map { difference.remainder(dividingBy: $0) } ?? difference
             })
         }
 
@@ -318,6 +325,7 @@ private struct SketchComponent {
 
         // The origin is a constant. Two relations using it do not couple their entities.
         let constraintOwners = try draft.constraints.map { constraint -> Int? in
+            try Task.checkCancellation()
             let members = try constraint.refs.compactMap(entityIndex)
             guard let owner = members.first else { return nil }
             for member in members.dropFirst() {
@@ -329,6 +337,7 @@ private struct SketchComponent {
         let constantGroup = draft.entities.count
         var components: [Int: Self] = [:]
         for index in draft.entities.indices {
+            try Task.checkCancellation()
             components[group(index), default: Self()].indices.append(index)
         }
         for (owner, constraint) in zip(constraintOwners, draft.constraints) {
@@ -343,9 +352,19 @@ private struct SketchComponent {
 }
 
 private struct Residual {
+    enum Angle {
+        case periodic(Double)
+        case signed
+
+        var period: Double? {
+            if case .periodic(let value) = self { return value }
+            return nil
+        }
+    }
+
     var values: [Double] = []
     var scales: [Double] = []
-    var periods: [Double?] = []
+    var angles: [Angle?] = []
     var constraintRows: [Range<Int>] = []
     var internalTangencySatisfied = true
     var nearbyDrag: (delta: Point2, tolerance: Double)?
@@ -358,15 +377,15 @@ private struct Residual {
             && (nearbyDrag.map { simd_length($0.delta) <= $0.tolerance } ?? true)
     }
 
-    mutating func add(_ value: Double, scale: Double, period: Double? = nil) {
+    mutating func add(_ value: Double, scale: Double, angle: Angle? = nil) {
         values.append(value)
         scales.append(scale)
-        periods.append(period)
+        angles.append(angle)
     }
 
     private func maximum(angle: Bool) -> Double {
         let constraintValueCount = nearbyDrag == nil ? values.count : values.count - 2
-        return zip(values.prefix(constraintValueCount), periods).lazy.filter { ($0.1 != nil) == angle }
+        return zip(values.prefix(constraintValueCount), angles).lazy.filter { ($0.1 != nil) == angle }
             .map { abs($0.0) }.max() ?? 0
     }
 }
@@ -381,6 +400,7 @@ private struct Equations {
     private let drivenRadii: [CADID: Double]
     private let tangentRadii: [CADID: Double]
     private let equalRadiusNeighbors: [CADID: [CADID]]
+    private let lockedCurves: Set<CADID>
     private var freeDiagonalAxes: [Int: Int] = [:]
     private var alternateEnclosures: [CADID: Bool] = [:]
     var preservesLineTangencySide = true
@@ -396,7 +416,10 @@ private struct Equations {
 
     init(_ draft: SketchDraft) {
         self.draft = draft
-        let coordinates = draft.entities.flatMap { $0.curve.points }
+        let coordinates = draft.entities.flatMap { entity -> [Point2] in
+            if case .spline(let a, let b, let c, let d) = entity.curve { return [a, b, c, d] }
+            return entity.curve.points
+        }
         if let head = coordinates.first {
             let low = coordinates.reduce(head, simd_min)
             let high = coordinates.reduce(head, simd_max)
@@ -421,24 +444,38 @@ private struct Equations {
             case .arc(let c, let r, let t, let sweep):
                 data += [c.x / scale, c.y / scale, r / scale, t, sweep]
                 steps += Array(repeating: min(1e-7, r / scale * 1e-4), count: 3) + [1e-7, min(1e-7, abs(sweep) / 4)]
+            case .spline(let a, let b, let c, let d):
+                for point in [a, b, c, d] {
+                    data += [point.x / scale, point.y / scale]
+                }
+                steps += Array(repeating: min(1e-7, simd_distance(a, d) / scale * 1e-4), count: 8)
             }
         }
         variables = data
         self.steps = steps
         self.positions = positions
         self.offsets = offsets
-        (drivenRadii, equalRadiusNeighbors) = Self.radiusConstraints(in: draft)
+        let sourceLocks = Set(draft.constraints.compactMap { constraint -> CADID? in
+            guard constraint.kind == .lockCurve, constraint.refs.first?.role == .entity else { return nil }
+            return constraint.refs.first?.entityId
+        })
+        lockedCurves = sourceLocks
+        let lockedRadii = sourceLocks.reduce(into: [CADID: Double]()) { radii, id in
+            if let index = positions[id], let radius = draft.entities[index].curve.radius { radii[id] = radius }
+        }
+        (drivenRadii, equalRadiusNeighbors) = Self.radiusConstraints(in: draft, lockedRadii: lockedRadii)
         tangentRadii = Self.tangencyRadii(in: draft, driven: drivenRadii)
     }
 
-    private static func radiusConstraints(in draft: SketchDraft) -> ([CADID: Double], [CADID: [CADID]]) {
-        var radii: [CADID: Double] = [:]
+    private static func radiusConstraints(in draft: SketchDraft, lockedRadii: [CADID: Double])
+        -> ([CADID: Double], [CADID: [CADID]]) {
+        var radii = lockedRadii
         var equal: [CADID: [CADID]] = [:]
         for constraint in draft.constraints {
             switch constraint.kind {
             case .radius:
                 guard let first = constraint.refs.first?.entityId, case .scalar(let value) = constraint.value,
-                      Curve.supportedRadiusRange.contains(value) else { continue }
+                      lockedRadii[first] == nil, Curve.supportedRadiusRange.contains(value) else { continue }
                 radii[first] = value
             case .equalRadius:
                 guard constraint.refs.count == 2, let first = constraint.refs[0].entityId,
@@ -512,7 +549,11 @@ private struct Equations {
         let tolerance = SketchSolver.linearTolerance / scale
         for index in draft.entities.indices {
             let start = offsets[index]
-            let count = draft.entities[index].curve.kind == .line ? 4 : 2
+            let count = switch draft.entities[index].curve.kind {
+            case .line: 4
+            case .circle, .arc: 2
+            case .spline: 8
+            }
             for offset in start..<(start + count) {
                 let excess = abs(result[offset]) - limit
                 if excess > 0 && excess <= tolerance {
@@ -520,7 +561,35 @@ private struct Equations {
                 }
             }
         }
+        return withLockedCurves(result)
+    }
+
+    private func variableRange(for entity: Int) -> Range<Int> {
+        offsets[entity]..<(entity + 1 < offsets.count ? offsets[entity + 1] : variables.count)
+    }
+
+    func withLockedCurves(_ values: [Double]) -> [Double] {
+        guard !lockedCurves.isEmpty else { return values }
+        var result = values
+        for id in lockedCurves {
+            guard let entity = positions[id] else { continue }
+            let range = variableRange(for: entity)
+            if !result[range].elementsEqual(variables[range]) {
+                result.replaceSubrange(range, with: variables[range])
+            }
+        }
         return result
+    }
+
+    private var lockedPoints: [SketchRef: Point2] {
+        var points: [SketchRef: Point2] = [:]
+        for id in lockedCurves {
+            guard let index = positions[id] else { continue }
+            for role in [SketchRef.Role.center, .start, .end, .control1, .control2] {
+                if let point = draft.entities[index].curve.point(role) { points[SketchRef(id, role)] = point }
+            }
+        }
+        return points
     }
 
     func seededArcJoints(from values: [Double]) -> [Double]? {
@@ -545,7 +614,8 @@ private struct Equations {
     func seededDistanceLinkages(from values: [Double], mirrored: Bool = false) -> [Double]? {
         let distances = draft.constraints.filter { $0.kind == .distance && $0.refs.count == 2 }
         guard !distances.isEmpty else { return nil }
-        var anchors: [SketchRef: Point2] = [.origin: .zero]
+        var anchors = lockedPoints
+        anchors[.origin] = .zero
         var lengths: [CADID: Double] = [:]
         var axes: [CADID: Int] = [:]
         var neighbors: [SketchRef: [SketchRef]] = [:]
@@ -652,7 +722,8 @@ private struct Equations {
         guard !dimensions.isEmpty || !diagonals.isEmpty else { return nil }
         var alignments: [CADID: Int] = [:]
         var lengths: [CADID: Double] = [:]
-        var fixedPoints: [SketchRef: Point2] = [.origin: .zero]
+        var fixedPoints = lockedPoints
+        fixedPoints[.origin] = .zero
         var links: [[SketchRef: [SketchRef]]] = [[:], [:]]
         func link(_ first: SketchRef, _ second: SketchRef, on axis: Int) {
             links[axis][first, default: []].append(second)
@@ -662,6 +733,9 @@ private struct Equations {
             switch (constraint.kind, constraint.refs.count) {
             case (.coincident, 2):
                 for axis in 0..<2 { link(constraint.refs[0], constraint.refs[1], on: axis) }
+            case (.horizontalAlignment, 2), (.verticalAlignment, 2):
+                let coordinate = constraint.kind == .horizontalAlignment ? 1 : 0
+                link(constraint.refs[0], constraint.refs[1], on: coordinate)
             case (.horizontal, 1), (.vertical, 1):
                 guard let id = constraint.refs[0].entityId else { continue }
                 let axis = constraint.kind == .horizontal ? 0 : 1
@@ -801,12 +875,16 @@ private struct Equations {
     }
 
     private func centerConstraints() -> (anchors: [SketchRef: Point2], links: [SketchRef: [SketchRef]]) {
-        var anchors: [SketchRef: Point2] = [:]
+        var anchors = lockedPoints.filter { $0.key.role == .center }
         var links: [SketchRef: [SketchRef]] = [:]
         var fixedPoints: [Point2: SketchRef] = [.zero: .origin]
         func link(_ first: SketchRef, _ second: SketchRef) {
             links[first, default: []].append(second)
             links[second, default: []].append(first)
+        }
+        for (ref, point) in anchors {
+            if let existing = fixedPoints[point] { link(existing, ref) }
+            else { fixedPoints[point] = ref }
         }
         for constraint in draft.constraints {
             switch (constraint.kind, constraint.refs.count) {
@@ -865,7 +943,7 @@ private struct Equations {
 
     private func seedDrivenArcChord(_ id: CADID, length: Double, joints: [SketchRef: [SketchRef]],
                                     into values: inout [Double]) {
-        guard let index = positions[id],
+        guard !lockedCurves.contains(id), let index = positions[id],
               case .arc(let center, let priorRadius, let angle, let sweep) = draft.entities[index].curve,
               let radius = drivenRadii[id], SketchConstraint.linearDimensionRange.contains(length),
               length < 2 * radius else { return }
@@ -891,18 +969,30 @@ private struct Equations {
         }
     }
 
-    func seedDraggedEndpoint(_ drag: SketchSolver.Drag, into values: inout [Double]) -> Bool {
+    private func splineOffset(of role: SketchRef.Role) -> Int? {
+        switch role {
+        case .start: 0
+        case .control1: 2
+        case .control2: 4
+        case .end: 6
+        default: nil
+        }
+    }
+
+    func seedDraggedPoint(_ drag: SketchSolver.Drag, into values: inout [Double]) -> Bool {
         let role = drag.reference.role
-        guard role == .start || role == .end, draft.coordinateSpace.contains(drag.position),
-              let id = drag.reference.entityId, let entity = positions[id] else { return false }
+        guard draft.coordinateSpace.contains(drag.position),
+              let id = drag.reference.entityId, !lockedCurves.contains(id), let entity = positions[id] else { return false }
         let start = offsets[entity]
         switch draft.entities[entity].curve {
         case .line:
+            guard role == .start || role == .end else { return false }
             let index = start + (role == .start ? 0 : 2)
             let destination = drag.position / scale
             values[index] = destination.x
             values[index + 1] = destination.y
         case .arc:
+            guard role == .start || role == .end else { return false }
             let center = Point2(values[start], values[start + 1]) * scale
             let offset = drag.position - center
             guard offset != .zero else { return false }
@@ -916,6 +1006,11 @@ private struct Equations {
             values[start + 4] = priorSweep > 0 ? magnitude : -magnitude
         case .circle:
             return false
+        case .spline:
+            guard let offset = splineOffset(of: role) else { return false }
+            let destination = drag.position / scale
+            values[start + offset] = destination.x
+            values[start + offset + 1] = destination.y
         }
         return true
     }
@@ -926,10 +1021,11 @@ private struct Equations {
         var seeds: [Int: Double] = [:]
         let (anchoredCenters, linkedCenters) = draft.constraints.contains { $0.kind == .tangentInside } ? centerConstraints() : ([:], [:])
         func offset(for ref: SketchRef) -> Int? {
-            guard let id = ref.entityId, let index = positions[id] else { return nil }
+            guard let id = ref.entityId, !lockedCurves.contains(id), let index = positions[id] else { return nil }
             switch draft.entities[index].curve {
             case .line: return offsets[index] + (ref.role == .end ? 2 : 0)
             case .arc, .circle: return offsets[index]
+            case .spline: return splineOffset(of: ref.role).map { offsets[index] + $0 }
             }
         }
         func centerReference(_ ref: SketchRef) -> SketchRef? {
@@ -1025,13 +1121,15 @@ private struct Equations {
     }
 
     func unpack(_ values: [Double]) -> SketchDraft {
-        var index = 0
         var result = draft
         let limit = draft.coordinateSpace.coordinateLimit
         let scaledLimit = limit / scale
         func coordinate(_ scaled: Double) -> Double {
             if abs(scaled) == scaledLimit { return scaled.sign == .minus ? -limit : limit }
             return scaled * scale
+        }
+        func point(at index: Int) -> Point2 {
+            Point2(coordinate(values[index]), coordinate(values[index + 1]))
         }
         func radius(_ id: CADID, _ scaled: Double) -> Double {
             // Restore the driving value if normalization alone rounded it.
@@ -1040,19 +1138,23 @@ private struct Equations {
         }
         for position in result.entities.indices {
             let id = result.entities[position].id
-            let p = Point2(coordinate(values[index]), coordinate(values[index + 1]))
+            let index = offsets[position]
+            if lockedCurves.contains(id) {
+                let range = variableRange(for: position)
+                if values[range].elementsEqual(variables[range]) { continue }
+            }
+            let p = point(at: index)
             switch result.entities[position].curve {
             case .line:
-                let end = Point2(coordinate(values[index + 2]), coordinate(values[index + 3]))
-                result.entities[position].curve = .line(p, end)
-                index += 4
+                result.entities[position].curve = .line(p, point(at: index + 2))
             case .circle:
                 result.entities[position].curve = .circle(center: p, radius: radius(id, values[index + 2]))
-                index += 3
             case .arc:
                 result.entities[position].curve = .arc(center: p, radius: radius(id, values[index + 2]),
                                                        startAngle: values[index + 3], sweep: values[index + 4])
-                index += 5
+            case .spline:
+                result.entities[position].curve = .spline(start: p, control1: point(at: index + 2),
+                                                           control2: point(at: index + 4), end: point(at: index + 6))
             }
         }
         return result
@@ -1131,7 +1233,7 @@ private struct Equations {
         func linear(_ value: Double) { result.add(value, scale: scale) }
         func difference(_ delta: Point2) { linear(delta.x); linear(delta.y) }
         func angle(_ value: Double, period: Double = 2 * .pi) {
-            result.add(value.remainder(dividingBy: period), scale: 1, period: period)
+            result.add(value.remainder(dividingBy: period), scale: 1, angle: .periodic(period))
         }
         func direction(_ ref: SketchRef) throws -> Double {
             let value = try vector(ref)
@@ -1169,6 +1271,10 @@ private struct Equations {
                                     outerOverride: alternateEnclosures[constraint.id]))
             case .horizontal: angle(try direction(refs[0]), period: .pi)
             case .vertical: angle(try direction(refs[0]) - .pi / 2, period: .pi)
+            case .horizontalAlignment, .verticalAlignment:
+                guard refs[0] != refs[1] else { throw invalid() }
+                let coordinate = kind == .horizontalAlignment ? 1 : 0
+                linear(try point(refs[0])[coordinate] - point(refs[1])[coordinate])
             case .parallel: angle(try direction(refs[1]) - direction(refs[0]), period: .pi)
             case .perpendicular: angle(try direction(refs[1]) - direction(refs[0]) - .pi / 2, period: .pi)
             case .equalLength: linear(try simd_length(vector(refs[0])) - simd_length(vector(refs[1])))
@@ -1184,6 +1290,22 @@ private struct Equations {
                 guard case .point(let position) = constraint.value,
                       draft.coordinateSpace.contains(position) else { throw invalid() }
                 difference(try point(refs[0]) - position)
+            case .lockCurve:
+                guard refs[0].role == .entity, let id = refs[0].entityId, let index = positions[id],
+                      draft.entities[index].construction else { throw invalid() }
+                let first = offsets[index]
+                switch draft.entities[index].curve.kind {
+                case .line:
+                    throw invalid()
+                case .spline:
+                    for variable in variableRange(for: index) { linear((values[variable] - variables[variable]) * scale) }
+                case .circle, .arc:
+                    for variable in first..<(first + 3) { linear((values[variable] - variables[variable]) * scale) }
+                    if draft.entities[index].curve.kind == .arc {
+                        angle(values[first + 3] - variables[first + 3])
+                        result.add(values[first + 4] - variables[first + 4], scale: 1, angle: .signed)
+                    }
+                }
             }
             result.constraintRows.append(start..<result.values.count)
         }
@@ -1203,11 +1325,13 @@ private struct Equations {
         return result
     }
 
-    func variableRows(in residual: Residual, drag: SketchSolver.Drag?) -> [[Int]] {
+    func variableRows(in residual: Residual, drag: SketchSolver.Drag?, includingLockedCurves: Bool) -> [[Int]] {
         var dependencies = Array(repeating: [Int](), count: variables.count)
         func include(_ entity: Int, rows: Range<Int>) {
-            let end = entity + 1 < offsets.count ? offsets[entity + 1] : variables.count
-            for variable in offsets[entity]..<end { dependencies[variable].append(contentsOf: rows) }
+            // Locked variables are constants during a solve. Their independent
+            // rows only participate when classifying rank and redundancy.
+            guard includingLockedCurves || !lockedCurves.contains(draft.entities[entity].id) else { return }
+            for variable in variableRange(for: entity) { dependencies[variable].append(contentsOf: rows) }
         }
         for (constraint, rows) in zip(draft.constraints, residual.constraintRows) {
             let entities = Set(constraint.refs.compactMap { ref in ref.entityId.flatMap { positions[$0] } })

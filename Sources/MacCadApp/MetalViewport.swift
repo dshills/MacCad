@@ -9,6 +9,7 @@ struct MetalViewport: NSViewRepresentable {
     var blueprintSplit: Double? = nil
     var section: ViewportSection? = nil
     var sectionGeometry: ViewportSectionGeometry? = nil
+    var focusedSectionBody: BodyVersion? = nil
     var changeSplit: ((Double?) -> Void)? = nil
     var toggleFeatureTrail: (() -> Void)? = nil
     @Environment(\.colorSchemeContrast) private var contrast
@@ -29,7 +30,8 @@ struct MetalViewport: NSViewRepresentable {
         viewport.changeSplit = changeSplit
         viewport.toggleFeatureTrail = toggleFeatureTrail
         viewport.update(increasedContrast: contrast == .increased, light: colorScheme == .light,
-                        blueprintSplit: blueprintSplit, section: section, sectionGeometry: sectionGeometry)
+                        blueprintSplit: blueprintSplit, section: section, sectionGeometry: sectionGeometry,
+                        focusedSectionBody: focusedSectionBody)
     }
 }
 
@@ -47,12 +49,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private(set) var meshUploadCount = 0
     private var displayedGeneration: UUID?
     private var displayedPicks: [SceneDocument.Pick] = []
+    private var displayedInspectedEdge: SceneDocument.Pick?
     private var displayedMeasurementSubshapes = false
     private var displayedHole: ModelCommand?
     private var displayedHoleGuide: HolePlacementGuide?
     private var displayedDatums: [ViewportDatum] = []
+    private var displayedPathPlane: ViewportPlaneGuide?
+    private var displayedInterference: UUID?
     private var sketches: [ViewportSketch] = []
     private var sketchPaths: [ViewportSketchPath] = []
+    private var cutLayout: SketchCutLayout?
     private var sketchProjection: ViewportSketchProjection?
     private var increasedContrast = false
     private var light = false
@@ -81,6 +87,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         delegate = self
         colorPixelFormat = .bgra8Unorm
         depthStencilPixelFormat = .depth32Float
+        depthStencilAttachmentTextureUsage = [.renderTarget, .shaderRead]
         clearColor = ViewportRenderer.background
         enableSetNeedsDisplay = true
         isPaused = true
@@ -94,10 +101,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     func update(increasedContrast: Bool, light: Bool, blueprintSplit: Double? = nil,
-                section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil) {
+                section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil,
+                focusedSectionBody: BodyVersion? = nil) {
         guard let document else { return }
         self.blueprintSplit = blueprintSplit
         self.section = section
+        renderer.focusedSectionBody = focusedSectionBody
         if self.sectionGeometry?.id != sectionGeometry?.id {
             do {
                 try renderer.setSection(sectionGeometry)
@@ -110,6 +119,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let lightChanged = light != self.light
         let rebuild = displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
             || lightChanged || measureSubshapes != displayedMeasurementSubshapes
+        let layout = document.viewportCutLayout
+        if layout != cutLayout {
+            cutLayout = layout
+            sketchProjection = nil
+        }
         if rebuild {
             let span = Self.signposts.beginInterval("Viewport buffers")
             defer { Self.signposts.endInterval("Viewport buffers", span) }
@@ -134,19 +148,25 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                     meshSources = sources
                     meshUploadCount += 1
                 }
-                let showingRoles = document.showsModelInputs && document.command?.accepts(.target) == true
+                let checkingInterference = document.measurementMode == .clearance
+                let showingRoles = checkingInterference || (document.showsModelInputs && document.command?.accepts(.target) == true)
                 let selection: IndexSet
-                if showingRoles {
+                if checkingInterference {
+                    selection = IndexSet(parts.indices.filter { parts[$0].id == document.clearanceBodies.first })
+                } else if showingRoles {
                     selection = IndexSet(parts.indices.filter { parts[$0].version == document.command?.target })
                 } else if measureSubshapes || document.confirmation != nil || document.showsUncommittedGeometry
-                            || document.isChoosingSketchPlane {
+                            || document.isChoosingSketchPlane || document.pathPlane != nil || document.midplane != nil
+                            || document.angledPlane != nil {
                     selection = IndexSet()
                 } else {
                     let focused = Set(document.focusedBodies.map(\.id))
                     selection = IndexSet(parts.indices.filter { focused.contains(parts[$0].id) })
                 }
-                let tool = showingRoles ? parts.firstIndex { $0.version == document.command?.tool } : nil
+                let tool: Int? = if checkingInterference { parts.firstIndex { $0.id == document.clearanceBodies.second } }
+                    else if showingRoles { parts.firstIndex { $0.version == document.command?.tool } } else { nil }
                 renderer.bodyAppearance = .init(selectedBodies: selection, tool: tool, showingRoles: showingRoles,
+                                                checkingInterference: checkingInterference,
                                                 changedBodies: document.changedBodyIndices(in: parts),
                                                 increasedContrast: increasedContrast, light: light)
                 sketches = document.viewportSketches
@@ -166,15 +186,20 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             }
             displayedGeneration = document.viewportGeneration
         }
+        renderer.bodyAppearance.showsTangentEdges = document.viewportShowsTangentEdges
         let holeCommand = document.showsModelInputs && document.command?.hole != nil ? document.command : nil
         let picks = renderingFailed ? [] : document.viewportSubshapePicks
-        if rebuild || picks != displayedPicks {
+        let inspectedEdge = renderingFailed ? nil : document.edgeInspection?.pick
+        if rebuild || picks != displayedPicks || inspectedEdge != displayedInspectedEdge {
             do {
-                try renderer.setSelection(picks, in: document.visibleGeometry, light: light, increasedContrast: increasedContrast)
+                try renderer.setSelection(picks, in: document.visibleGeometry, light: light, increasedContrast: increasedContrast,
+                                          inspectedEdge: inspectedEdge)
                 displayedPicks = picks
+                displayedInspectedEdge = inspectedEdge
             } catch {
                 try? renderer.setSelection([], in: [], light: light, increasedContrast: increasedContrast)
                 displayedPicks = []
+                displayedInspectedEdge = nil
             }
         }
         if rebuild || holeCommand != displayedHole {
@@ -186,9 +211,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             displayedHole = holeCommand
         }
         let datums = renderingFailed ? [] : document.sketchSupportDatums
-        if datums != displayedDatums || lightChanged {
-            renderer.setDatums(datums, light: light)
+        let pathPlane = renderingFailed ? nil : document.viewportPathPlane ?? document.viewportMidplane ?? document.viewportAngledPlane
+        if datums != displayedDatums || pathPlane != displayedPathPlane || lightChanged {
+            renderer.setDatums(datums, guide: pathPlane, light: light)
             displayedDatums = datums
+            displayedPathPlane = pathPlane
+        }
+        let interference = renderingFailed ? nil : document.viewportClearance?.overlapMesh
+        if interference?.id != displayedInterference || lightChanged {
+            renderer.setInterference(interference, light: light)
+            displayedInterference = interference?.id
         }
         needsDisplay = true
     }
@@ -219,10 +251,14 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                                    aspect: Float(drawableSize.width / drawableSize.height),
                                                    comparesBlueprint: blueprintSplit != nil)
         guard projection != sketchProjection else { return }
-        if sketches.isEmpty && sketchPaths.isEmpty { return }
         let paths = sketches.map { $0.tessellated(in: projection) }
+        var selectedPath = document.viewportSweepPath
+        if let segment = document.viewportPathPlaneSegment { selectedPath.insert(segment) }
+        if let projection = document.viewportSketchProjection { selectedPath.insert(projection.reference) }
         try renderer.setSketchPaths(paths, profile: document.viewportHighlightedProfile,
-                                    axis: document.command?.axis, invalid: document.profileIssues, light: light)
+                                    axis: document.command?.axis, invalid: document.profileIssues,
+                                    sweepPath: selectedPath,
+                                    layout: cutLayout?.outlines(in: projection) ?? [], light: light)
         sketchPaths = paths
         sketchProjection = projection
     }
@@ -258,7 +294,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         guard renderer.encode(on: command, pass: pass, camera: camera, aspect: aspect,
                               blueprintSplit: orbit == nil ? blueprintSplit : nil,
-                              section: orbit == nil ? section : nil, light: light) else { return }
+                              section: orbit == nil ? section : nil, light: light,
+                              contourWidth: Int(view.convertToBacking(NSSize(width: 1, height: 1)).width.rounded()))
+        else { return }
         command.present(drawable)
         command.commit()
     }
@@ -291,8 +329,25 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         defer { mouseDownPoint = nil; orbitOnly = false }
         guard let point = mouseDownPoint, !didDrag, !orbitOnly, !renderingFailed, let document,
               document.canPickInViewport, bounds.width > 0, bounds.height > 0,
-              let generation = displayedGeneration, generation == document.viewportGeneration,
-              sectionAllowsPicking(atX: point.x) else { return }
+              let generation = displayedGeneration, generation == document.viewportGeneration else { return }
+        let cursor = CGPoint(x: point.x, y: isFlipped ? point.y : bounds.height - point.y)
+        if document.isPickingPatternCenter {
+            guard drawableSize.width > 0, drawableSize.height > 0 else { return }
+            let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(drawableSize.width))
+            let blueprint = divider?.isBlueprint(atX: Double(cursor.x), width: Double(bounds.width)) == true
+            let viewport = CGRect(origin: .zero, size: bounds.size)
+            let pane = divider.map { divider in
+                let panes = viewport.divided(atDistance: divider.fraction * bounds.width, from: .minXEdge)
+                return blueprint ? panes.remainder : panes.slice
+            } ?? viewport
+            let matrix = document.camera.matrix(aspect: Float(drawableSize.width / drawableSize.height),
+                                                projection: blueprint ? .orthographic : nil,
+                                                relativeTo: document.camera.center)
+            document.pickPatternCenter(at: cursor, size: bounds.size, matrix: matrix, pane: pane,
+                                       section: divider == nil || blueprint ? section : nil, generation: generation)
+            return
+        }
+        guard sectionAllowsPicking(atX: point.x) else { return }
         do {
             try updateSketchPaths(for: document)
         } catch {
@@ -302,31 +357,96 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let command = document.command
         let repairingFace = document.faceRepair != nil
         let choosingSketchPlane = document.isChoosingSketchPlane
+        let choosingPathPlane = document.pathPlane
+        let choosingMidplane = document.midplane != nil
+        let choosingAngledPlane = document.angledPlane
+        let choosingModelPlaneFace = document.isPickingModelPlaneFace
+        let choosingDraftWalls = document.isPickingDraftWalls
+        let projectingSketchEdge = document.sketchEdgeProjection != nil
         let selectionKind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil { .body }
-        else if choosingSketchPlane || repairingFace || command?.hole != nil { .face }
-        else if command?.kind.usesEdges == true { .edge }
-        else { document.measurementMode?.pickKind }
-        let target = document.faceRepair?.body?.version
-            ?? (selectionKind == .edge || selectionKind == .face ? command?.target : nil)
+        else if let choosingAngledPlane { choosingAngledPlane.picking == .face ? .face : .edge }
+        else if choosingSketchPlane || choosingMidplane || repairingFace || choosingModelPlaneFace
+                    || choosingDraftWalls || command?.hole != nil { .face }
+        else if projectingSketchEdge || command?.kind.usesEdges == true { .edge }
+        else { document.measurementPickKind }
+        let target = if choosingAngledPlane?.picking == .edge { choosingAngledPlane?.body }
+            else if choosingModelPlaneFace { command?.kind == .shell || command?.kind == .draft ? command?.target : nil }
+            else { document.faceRepair?.body?.version ?? (selectionKind == .edge || selectionKind == .face ? command?.target : nil) }
+        let allowedFaces: Set<String>?
+        if choosingModelPlaneFace, command?.kind == .shell, let target {
+            let caps = document.part.shellOpenings(for: target)
+            allowedFaces = Set([caps.start, caps.end].compactMap { $0 })
+        } else if choosingDraftWalls, let command {
+            allowedFaces = Set(command.draftWallChoices)
+        } else {
+            allowedFaces = nil
+        }
         let choosingProfile = selectionKind == nil && command?.kind.usesProfile == true
         let selectableSketches: [ViewportSketchPath]
-        if choosingProfile, let command {
+        if let choosingPathPlane {
+            let pathRefs = Set(document.pathPlaneOptions(before: choosingPathPlane.sketchToReplace).flatMap { path in
+                document.sweepPathSegments(in: path.id).map {
+                    ViewportSketchPath.Reference(profile: path.id, entity: $0.id, isAxis: false)
+                }
+            })
+            selectableSketches = sketchPaths.filter { pathRefs.contains($0.reference) }
+        } else if choosingProfile, let command {
             let profiles = Set(sketchPaths.map(\.reference.profile)).filter { document.profileAvailableInViewport($0, for: command) }
-            selectableSketches = sketchPaths.filter { profiles.contains($0.reference.profile) }
+            if command.kind == .sweep, command.sweep.picking == .path {
+                let routeRefs = Set(profiles.flatMap { id in
+                    document.sweepPathSegments(in: id).map {
+                        ViewportSketchPath.Reference(profile: id, entity: $0.id, isAxis: false)
+                    }
+                })
+                selectableSketches = sketchPaths.filter { routeRefs.contains($0.reference) }
+            } else {
+                selectableSketches = sketchPaths.filter { profiles.contains($0.reference.profile) }
+            }
         } else {
             selectableSketches = !document.editing && document.measurementMode == nil ? sketchPaths : []
         }
-        let hit = ViewportPick.findSelection(point: SIMD2(Float(point.x), Float(isFlipped ? bounds.height - point.y : point.y)),
+        let hit = ViewportPick.findSelection(point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)),
                                              size: bounds.size, camera: document.camera, bodies: document.visibleGeometry,
-                                             sketches: selectableSketches, sketchesOnly: choosingProfile,
+                                             sketches: selectableSketches, sketchesOnly: choosingProfile || choosingPathPlane != nil,
                                              datums: displayedDatums,
                                              kind: selectionKind, target: target, split: blueprintSplit, section: section,
                                              sectionSurfaces: sectionGeometry?.surfaces ?? [],
-                                             planarFacesOnly: choosingSketchPlane || repairingFace || command?.hole != nil,
-                                             persistentEdgesOnly: command?.kind.usesEdges == true,
+                                             planarFacesOnly: choosingSketchPlane || choosingMidplane || choosingAngledPlane != nil
+                                                || repairingFace || choosingModelPlaneFace || command?.hole != nil,
+                                             persistentEdgesOnly: projectingSketchEdge || command?.kind.usesEdges == true,
+                                             projectableEdgesOnly: projectingSketchEdge,
+                                             persistentFacesOnly: choosingMidplane || choosingAngledPlane != nil
+                                                || choosingDraftWalls || (choosingModelPlaneFace && command?.kind == .draft),
+                                             allowedFaceKeys: allowedFaces,
+                                             allowedEdgeKeys: choosingAngledPlane == nil ? nil : document.angledPlaneEdgeKeys,
+                                             showsTangentEdges: document.viewportShowsTangentEdges,
                                              drawableSize: drawableSize)
         if choosingSketchPlane {
             if let hit { document.selectSketchSupport(hit, generation: generation) }
+            return
+        }
+        if choosingPathPlane != nil {
+            if case .sketch(let reference)? = hit { document.selectPathPlaneSegment(reference, generation: generation) }
+            return
+        }
+        if choosingMidplane {
+            if case .solid(let pick)? = hit { document.selectMidplaneFace(pick, generation: generation) }
+            return
+        }
+        if choosingAngledPlane != nil {
+            if case .solid(let pick)? = hit { document.selectAngledPlaneSupport(pick, generation: generation) }
+            return
+        }
+        if projectingSketchEdge {
+            if case .solid(let pick)? = hit { document.previewSketchProjection(pick, generation: generation) }
+            return
+        }
+        if selectionKind == .edge, command?.kind.usesEdges == true, event.modifierFlags.contains(.option) {
+            if case .solid(let pick)? = hit {
+                document.inspectCommandEdge(pick.key, generation: generation)
+            } else {
+                document.clearEdgeInspection()
+            }
             return
         }
         let additive = event.modifierFlags.contains(.shift)

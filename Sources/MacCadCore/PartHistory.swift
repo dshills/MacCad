@@ -35,13 +35,20 @@ public final class PartHistory {
                         deletingOrSuppressing: CADID? = nil) async throws -> Candidate {
         let base = current
         let evaluating = generation
-        try package.manifest.validate()
         var package = package
+        try package.manifest.resolveParameters()
+        try package.manifest.validateResolved()
+        let originals = Dictionary(uniqueKeysWithValues: base.package.manifest.features.map { ($0.id, $0.parameters) })
+        var changed = Set(package.manifest.features.compactMap { feature -> CADID? in
+            guard let old = originals[feature.id], old != feature.parameters else { return nil }
+            return feature.id
+        })
         if let editing, let index = package.manifest.features.firstIndex(where: { $0.id == editing }) {
             let previous = base.package.manifest.features.first { $0.id == editing }
             package.manifest.features[index].preserveLegacyTangentEdges(from: previous)
-            try await preserveReferences(in: &package, after: index, basedOn: base)
+            changed.insert(editing)
         }
+        if !changed.isEmpty { try await preserveReferences(in: &package, after: changed, basedOn: base) }
         let result = try await evaluator.evaluate(package, reusing: base)
         if let editing, let failure = result.geometryFailures[editing] { throw failure }
         if let editing, let message = result.states[editing]?.message { throw SketchError.invalid(message) }
@@ -64,7 +71,7 @@ public final class PartHistory {
         static let faces = Self(rawValue: 2)
     }
 
-    private func preserveReferences(in package: inout PartPackage, after editedIndex: Int,
+    private func preserveReferences(in package: inout PartPackage, after changed: Set<CADID>,
                                     basedOn base: PartEvaluation) async throws {
         let previousCuts = Dictionary(uniqueKeysWithValues: base.package.manifest.features.compactMap {
             feature -> (CADID, LegacyCutReferences)? in
@@ -83,13 +90,12 @@ public final class PartHistory {
             default: return []
             }
         }
-        let edited = package.manifest.features[editedIndex]
-        var affected = Set([edited.id])
-        var fromCut = [edited.id: cutReferences(edited)]
-        for index in package.manifest.features.indices.dropFirst(editedIndex + 1) {
+        var affected: Set<CADID> = []
+        var fromCut: [CADID: LegacyCutReferences] = [:]
+        for index in package.manifest.features.indices {
             var feature = package.manifest.features[index]
             let producers = feature.inputs.compactMap(\.producer)
-            guard producers.contains(where: affected.contains) else { continue }
+            guard changed.contains(feature.id) || producers.contains(where: affected.contains) else { continue }
             affected.insert(feature.id)
             fromCut[feature.id] = producers.reduce(cutReferences(feature)) { kinds, producer in
                 kinds.union(fromCut[producer] ?? [])
@@ -99,7 +105,8 @@ public final class PartHistory {
                 let version: BodyVersion, key: String, isFace: Bool
                 switch input {
                 case .face(let body, let reference): (version, key, isFace) = (body, reference, true)
-                case .edge(let body, let reference): (version, key, isFace) = (body, reference, false)
+                case .edge(let body, let reference), .projectedEdge(let body, let reference, _):
+                    (version, key, isFace) = (body, reference, false)
                 default: continue
                 }
                 guard affected.contains(version.featureId), let solid = base.versions[version]?.scene.solid else { continue }
@@ -112,7 +119,10 @@ public final class PartHistory {
                     continue
                 }
                 guard let stable, stable != key else { continue }
-                feature.inputs[inputIndex] = isFace ? .face(version, stable) : .edge(version, stable)
+                feature.inputs[inputIndex] = switch input {
+                case .projectedEdge(_, _, let entity): .projectedEdge(version, stable, entity)
+                default: isFace ? .face(version, stable) : .edge(version, stable)
+                }
             }
             package.manifest.features[index] = feature
         }

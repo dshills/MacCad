@@ -79,6 +79,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var revision: UInt64
     public var displayLengthUnit: LengthUnit
     public var features: [Feature]
+    public private(set) var parameters: [DocumentParameter]?
     public var bodies: [BodyRecord]
     public var sketchVisibility: [String: Bool]
     public var payloads: [PayloadRecord]
@@ -86,7 +87,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
 
     public init(occt: String, documentId: CADID = CADID()) {
         self.documentId = documentId; revision = 0; displayLengthUnit = .mm
-        features = []; bodies = []; sketchVisibility = [:]; payloads = []; writtenWithOCCT = occt
+        features = []; parameters = nil; bodies = []; sketchVisibility = [:]; payloads = []; writtenWithOCCT = occt
     }
 
     public mutating func reidentify(_ id: CADID) { documentId = id }
@@ -94,7 +95,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
         try object.requireKeys(["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
-                                "bodies", "sketchVisibility", "payloads", "writtenWithOCCT"])
+                                "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters"])
         guard try object.decode(Int.self, forKey: "schemaVersion") == 1 else {
             throw SketchError.invalid("This MacCad package version is unsupported.")
         }
@@ -102,6 +103,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         revision = try object.decode(UInt64.self, forKey: "revision")
         displayLengthUnit = try object.decode(LengthUnit.self, forKey: "displayLengthUnit")
         features = try object.decode([Feature].self, forKey: "features")
+        parameters = try object.decodeIfPresent([DocumentParameter].self, forKey: "parameters")
         bodies = try object.decode([BodyRecord].self, forKey: "bodies")
         sketchVisibility = try object.decode([String: Bool].self, forKey: "sketchVisibility")
         payloads = try object.decode([PayloadRecord].self, forKey: "payloads")
@@ -110,6 +112,32 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     public func validate() throws {
+        var resolved = self
+        try resolved.resolveParameters()
+        try resolved.validateResolved()
+    }
+
+    public mutating func setParameters(_ values: [DocumentParameter]) {
+        parameters = values.isEmpty ? nil : values
+    }
+
+    public func parameterValues() throws -> [String: ParameterValue] {
+        try DocumentParameter.values(of: parameters ?? [])
+    }
+
+    mutating func resolveParameters() throws {
+        let values = try parameterValues()
+        for index in features.indices where !features[index].expressions.isEmpty {
+            let feature = features[index]
+            do {
+                features[index].parameters = try feature.parameters.resolving(feature.expressions, parameters: values)
+            } catch {
+                throw SketchError.invalid("\(feature.name): \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func validateResolved() throws {
         var identities: Set<CADID> = [documentId]
         func define(_ id: CADID) throws {
             guard identities.insert(id).inserted else { throw SketchError.invalid("Duplicate document identity.") }
@@ -139,13 +167,35 @@ public struct PartManifest: Codable, Equatable, Sendable {
             }
             switch feature.parameters {
             case .sketch(let sketch):
-                guard feature.inputs.count == 1, feature.outputs.isEmpty else { throw invalidRoles() }
-                switch feature.inputs[0] {
+                let supports = feature.sketchPlaneInputs
+                let projections = feature.projectedEdgeInputs
+                guard feature.outputs.isEmpty,
+                      supports.count + projections.count == feature.inputs.count,
+                      supports.count == 1 || feature.isMidplaneSketch || feature.isAngledSketch,
+                      (sketch.planeAngle != nil) == feature.isAngledSketch else { throw invalidRoles() }
+                try SketchParameters.validatePlaneOffset(sketch.planeOffset)
+                if let angle = sketch.planeAngle { try SketchParameters.validatePlaneAngle(angle) }
+                switch supports[0] {
                 case .datum:
                     guard sketch.entities.allSatisfy({ $0.curve.isValid(in: .datum) }) else {
                         throw SketchError.invalid("Invalid datum sketch entity dimensions.")
                     }
-                case .face: break
+                case .face(_, let key):
+                    if feature.isMidplaneSketch, !supports.allSatisfy(Self.validModelPlane) {
+                        throw invalidRoles()
+                    }
+                    if feature.isAngledSketch {
+                        guard key.isProvenanceKey, case .edge(_, let hinge) = supports[1], hinge.isProvenanceKey else {
+                            throw invalidRoles()
+                        }
+                    }
+                case .pathNormal(let id, _, _):
+                    // Missing sketch and entity IDs are preserved for reference repair.
+                    if let producer = indexById[id] {
+                        guard case .sketch = features[producer].parameters else {
+                            throw GeometryFailure(.invalidInput, "A path-normal plane requires an upstream sketch.", fields: .support)
+                        }
+                    }
                 default: throw invalidRoles()
                 }
                 for entity in sketch.entities { try define(entity.id) }
@@ -156,9 +206,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
                         throw SketchError.invalid("A constraint references an unknown sketch entity.")
                     }
                 }
+                try validateSketchProjections(projections, sketch: sketch, expressions: feature.expressions)
             case .extrude(let parameters):
                 try parameters.validate()
-                try validateProfile(feature, mode: parameters.mode)
+                try validateProfile(feature, mode: parameters.mode, endsAtFace: parameters.extent == .toFace)
                 if case .circular(let pattern)? = parameters.pattern,
                    case .profile(let id)? = feature.inputs.first, let profile = indexById[id],
                    case .datum? = features[profile].inputs.first {
@@ -167,10 +218,44 @@ public struct PartManifest: Codable, Equatable, Sendable {
             case .revolve(let parameters):
                 guard (1e-6...2 * Double.pi).contains(abs(parameters.angle)) else { throw invalidRoles() }
                 try validateProfile(feature, mode: parameters.mode)
+            case .loft:
+                let profiles = try feature.validatedLoftProfiles()
+                // A removed sketch remains a repairable reference in the history.
+                for id in profiles {
+                    guard let producer = indexById[id] else { continue }
+                    guard case .sketch = features[producer].parameters else {
+                        throw GeometryFailure(.invalidInput, "A loft section must reference a sketch.", fields: .profile)
+                    }
+                }
+                if let output = feature.outputs.first {
+                    guard feature.outputs == [FeatureOutput(output.bodyId, .create, feature.loftOutputKey)] else {
+                        throw invalidRoles()
+                    }
+                }
+            case .sweep:
+                let profiles = try feature.validatedSweepProfiles()
+                for (id, field) in [(profiles.section, ModelInputError.Field.profile), (profiles.path, .path)] {
+                    guard let producer = indexById[id] else { continue }
+                    guard case .sketch = features[producer].parameters else {
+                        throw GeometryFailure(.invalidInput, "Sweep requires two sketch inputs.", fields: field)
+                    }
+                }
+                if let output = feature.outputs.first {
+                    guard feature.outputs == [FeatureOutput(output.bodyId, .create, feature.sweepOutputKey)] else {
+                        throw invalidRoles()
+                    }
+                }
             case .hole:
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
                       case .face(let support, _) = feature.inputs[1], support == target,
                       validUpdate(feature.outputs, target) else { throw invalidRoles() }
+            case .shell:
+                guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
+                      case .face(let support, let key) = feature.inputs[1], support == target, key.isProvenanceKey,
+                      validUpdate(feature.outputs, target) else { throw invalidRoles() }
+            case .draft:
+                let draft = try feature.validatedDraftInputs()
+                guard validUpdate(feature.outputs, draft.target) else { throw invalidRoles() }
             case .boolean:
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
                       case .tool(let tool) = feature.inputs[1], tool.bodyId != target.bodyId,
@@ -181,6 +266,26 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 guard [r.x, r.y, r.z, t.x, t.y, t.z].allSatisfy(\.isFinite),
                       feature.inputs.count == 1, case .target(let target) = feature.inputs[0],
                       validUpdate(feature.outputs, target) else { throw invalidRoles() }
+            case .bodyPattern(let parameters):
+                guard case .target? = feature.inputs.first,
+                      feature.outputs.allSatisfy({ $0.disposition == .create && $0.sweepCaps == nil }) else { throw invalidRoles() }
+                if parameters.plane != nil {
+                    guard feature.inputs.count == 1 else { throw invalidRoles() }
+                } else {
+                    guard feature.inputs.count == 2, case .face(_, let key) = feature.inputs[1],
+                          key.isProvenanceKey else { throw invalidRoles() }
+                }
+            case .bodyMirror:
+                guard feature.inputs.count == 2, case .target = feature.inputs[0],
+                      feature.outputs.allSatisfy(Self.validMirrorOutput) else { throw invalidRoles() }
+                guard Self.validModelPlane(feature.inputs[1]) else { throw invalidRoles() }
+            case .bodySplit:
+                guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
+                      Self.validModelPlane(feature.inputs[1]),
+                      validUpdate(feature.outputs.filter { $0.disposition == .update }, target),
+                      feature.outputs.filter({ $0.disposition == .create }).allSatisfy(Self.validSplitOutput) else {
+                    throw invalidRoles()
+                }
             case .fillet(let radius), .chamfer(let radius):
                 guard (0.001...100_000).contains(radius), feature.inputs.count >= 2,
                       case .target(let target) = feature.inputs[0],
@@ -205,9 +310,83 @@ public struct PartManifest: Codable, Equatable, Sendable {
         }
     }
 
-    private func validateProfile(_ feature: Feature, mode: ExtrudeParameters.Mode) throws {
-        guard feature.inputs.count == (mode == .newBody ? 1 : 2),
+    private static func validMirrorOutput(_ output: FeatureOutput) -> Bool {
+        let prefix = "mirror/"
+        guard output.disposition == .create, output.sweepCaps == nil, output.provenanceKey.hasPrefix(prefix) else { return false }
+        let source = String(output.provenanceKey.dropFirst(prefix.count))
+        return UUID(uuidString: source)?.uuidString.lowercased() == source
+    }
+
+    private static func validSplitOutput(_ output: FeatureOutput) -> Bool {
+        let prefix = "split/", suffix = "/positive"
+        let key = output.provenanceKey
+        guard output.sweepCaps == nil, key.count > prefix.count + suffix.count,
+              key.hasPrefix(prefix), key.hasSuffix(suffix) else { return false }
+        let source = String(key.dropFirst(prefix.count).dropLast(suffix.count))
+        return UUID(uuidString: source)?.uuidString.lowercased() == source
+    }
+
+    private static func validModelPlane(_ input: FeatureInput) -> Bool {
+        switch input {
+        case .datum: return true
+        case .face(_, let key): return key.isProvenanceKey
+        default: return false
+        }
+    }
+
+    private func validateSketchProjections(_ inputs: [FeatureInput], sketch: SketchParameters,
+                                           expressions: [FeatureExpression]) throws {
+        var unownedLocks = Set(sketch.constraints.lazy.filter { $0.kind == .lockCurve }.map(\.id))
+        guard !inputs.isEmpty || !unownedLocks.isEmpty else { return }
+        let entities = Dictionary(uniqueKeysWithValues: sketch.entities.map { ($0.id, $0) })
+        let fixed = Dictionary(grouping: sketch.constraints.filter { $0.kind == .fixPoint || $0.kind == .lockCurve }) {
+            $0.refs.first?.entityId
+        }
+        let driven = Set(expressions.compactMap { expression in
+            if case .sketchDimension(let dimension) = expression.field { return dimension.constraint }
+            return nil
+        })
+        var projectedEntities: Set<CADID> = []
+        var projectedKeys: [BodyVersion: Set<String>] = [:]
+        for input in inputs {
+            guard case .projectedEdge(let source, let key, let id) = input, key.isProvenanceKey,
+                  projectedEntities.insert(id).inserted, projectedKeys[source, default: []].insert(key).inserted,
+                  let entity = entities[id], entity.construction else {
+                throw SketchError.invalid("Each projected edge must have a distinct source and construction curve.")
+            }
+            let anchors = fixed[id] ?? []
+            switch entity.curve.kind {
+            case .line:
+                guard anchors.count == 2,
+                      Set(anchors.map(\.refs)) == Set([[SketchRef(id, .start)], [SketchRef(id, .end)]]),
+                      anchors.allSatisfy({ anchor in
+                          guard anchor.kind == .fixPoint, case .point(let point)? = anchor.value,
+                                let role = anchor.refs.first?.role, let end = entity.curve.point(role),
+                                !driven.contains(anchor.id) else { return false }
+                          return max(abs(end.x - point.x), abs(end.y - point.y)) <= SketchSolver.linearTolerance
+                      }) else {
+                    throw SketchError.invalid("A projected construction line requires two source-controlled endpoint constraints.")
+                }
+            case .circle, .arc, .spline:
+                guard anchors.count == 1, let anchor = anchors.first, anchor.kind == .lockCurve,
+                      anchor.refs == [SketchRef(id, .entity)], anchor.value == nil, !driven.contains(anchor.id) else {
+                    throw SketchError.invalid("A projected circle, arc, or spline requires one source-controlled curve lock.")
+                }
+                unownedLocks.remove(anchor.id)
+            }
+        }
+        guard unownedLocks.isEmpty else {
+            throw SketchError.invalid("A curve lock must belong to a projected circle, arc, or spline.")
+        }
+    }
+
+    private func validateProfile(_ feature: Feature, mode: ExtrudeParameters.Mode, endsAtFace: Bool = false) throws {
+        let sweepInputCount = mode == .newBody ? 1 : 2
+        guard feature.inputs.count == sweepInputCount + (endsAtFace ? 1 : 0),
               case .profile = feature.inputs[0] else { throw invalidRoles() }
+        if endsAtFace {
+            guard case .face(_, let key) = feature.inputs[sweepInputCount], key.isProvenanceKey else { throw invalidRoles() }
+        }
         let updates = feature.outputs.filter { $0.disposition == .update }
         if mode == .newBody {
             guard updates.isEmpty else { throw invalidRoles() }
