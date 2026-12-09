@@ -876,6 +876,64 @@ final class PhaseTwoTests: XCTestCase {
     }
 
     @MainActor
+    func testBlockingPathFollowsSuppressedAndDeletedInputsThroughReplay() async throws {
+        let part = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var stock = SketchDraft()
+        try stock.rectangle(.zero, Point2(30, 20))
+        let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: stock)),
+                              inputs: [.datum(.xy)], name: "Stock Outline")
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(outline.id)], name: "Stock Extrusion")
+        try await append(outline, to: part)
+        try await append(extrusion, to: part)
+        let body = try XCTUnwrap(part.current.bodies.first)
+        let raise = Feature(.transform(.init(translation: SIMD3(0, 0, 2))), inputs: [.target(body.version)], name: "Raise Stock")
+        try await append(raise, to: part)
+        let offset = Feature(.transform(.init(translation: SIMD3(3, 0, 0))), inputs: [.target(BodyVersion(body.id, raise.id))],
+                             name: "Offset Stock")
+        try await append(offset, to: part)
+
+        var isolated = SketchDraft()
+        try isolated.rectangle(Point2(50, 0), Point2(60, 10))
+        let separateOutline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: isolated)), inputs: [.datum(.xy)])
+        let separateExtrusion = Feature(.extrude(.init(distance: 4)), inputs: [.profile(separateOutline.id)])
+        try await append(separateOutline, to: part)
+        try await append(separateExtrusion, to: part)
+
+        var package = part.current.package
+        package.manifest.features[0].enabled = false
+        let suppressed = try await part.prepare(package, deletingOrSuppressing: outline.id)
+        XCTAssertEqual(suppressed.result.states[outline.id], .suppressed)
+        let path = suppressed.result.blockingPath(for: offset.id)
+        XCTAssertEqual(path.map(\.featureID), [raise.id, extrusion.id, outline.id])
+        XCTAssertEqual(path.map(\.field), [.target, .target, .profile])
+        XCTAssertEqual(path.map(\.reason), [.unavailableInput, .unavailableInput, .unavailableInput])
+        XCTAssertEqual(suppressed.result.blockingPath(for: raise.id), Array(path.dropFirst()))
+        XCTAssertEqual(suppressed.result.states[separateExtrusion.id], .valid)
+        XCTAssertTrue(suppressed.result.blockingPath(for: separateExtrusion.id).isEmpty)
+        XCTAssertTrue(part.current.blockingPath(for: offset.id).isEmpty, "Review must not alter the committed evaluation.")
+
+        try part.commit(suppressed)
+        part.undo()
+        XCTAssertEqual(part.current.states[offset.id], .valid)
+        XCTAssertTrue(part.current.blockingPath(for: offset.id).isEmpty)
+        part.redo()
+        XCTAssertEqual(part.current.blockingPath(for: offset.id), path)
+
+        var withoutOutline = part.current.package
+        withoutOutline.manifest.features.removeAll { $0.id == outline.id }
+        try part.commit(try await part.prepare(withoutOutline, deletingOrSuppressing: outline.id))
+        XCTAssertNil(part.current.states[outline.id])
+        XCTAssertEqual(part.current.blockingPath(for: offset.id), path)
+
+        let file = try folder().appendingPathComponent("Missing Stock Outline.maccad")
+        try await NativePackage.save(part.current.package, to: file)
+        let reopened = try await part.prepareOpen(NativePackage.open(file))
+        XCTAssertNil(reopened.states[outline.id])
+        XCTAssertEqual(reopened.blockingPath(for: offset.id), path)
+        XCTAssertEqual(reopened.states[separateExtrusion.id], .valid)
+    }
+
+    @MainActor
     func testCutFilletBlockedReferenceCancelKeepUndoAndReplace() async throws {
         let part = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         var rectangle = SketchDraft()
@@ -923,15 +981,22 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(broken.downstreamProblems.count, 1)
         try part.commit(broken)
         XCTAssertEqual(part.current.states[fillet.id]?.title, "Blocked")
+        let missingEdge = part.current.blockingPath(for: fillet.id)
+        XCTAssertEqual(missingEdge.map(\.featureID), [cut.id])
+        XCTAssertEqual(missingEdge.map(\.field), [.edges])
+        XCTAssertEqual(missingEdge.map(\.reason), [.missingReference])
+        XCTAssertEqual(part.current.states[cut.id], .valid)
         XCTAssertEqual(part.current.states[free.id], .valid)
         XCTAssertEqual(part.current.active[target.bodyId], cutVersion)
         XCTAssertEqual(part.current.upstreamFailures[cutVersion]?.map(\.id), [fillet.id])
         XCTAssertEqual(part.current.upstreamFailures.count, 1)
         part.undo()
         XCTAssertEqual(part.current.states[fillet.id], .valid)
+        XCTAssertTrue(part.current.blockingPath(for: fillet.id).isEmpty)
         XCTAssertTrue(part.current.upstreamFailures.isEmpty)
         part.redo()
         XCTAssertEqual(part.current.states[fillet.id]?.title, "Blocked")
+        XCTAssertEqual(part.current.blockingPath(for: fillet.id), missingEdge)
 
         let reduced = try XCTUnwrap(part.current.versions[cutVersion])
         let straightTop = try edge(in: reduced) { points in
@@ -942,6 +1007,7 @@ final class PhaseTwoTests: XCTestCase {
         try await NativePackage.save(part.current.package, to: file)
         let document = SceneDocument(geometry: geometry, recoveryRoot: directory)
         await document.openPart(file).value
+        XCTAssertEqual(document.part.blockingPath(for: fillet.id), missingEdge)
         document.selectFeature(fillet.id)
         document.editSelected()
         XCTAssertEqual(document.command?.edges, [circularFloor, retained])
@@ -962,6 +1028,7 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertTrue(document.canApplyPreview, document.error ?? "The repaired fillet should preview")
         document.applyPreview()
         XCTAssertEqual(document.part.states[fillet.id], .valid)
+        XCTAssertTrue(document.part.blockingPath(for: fillet.id).isEmpty)
         XCTAssertEqual(document.part.states[free.id], .valid)
         XCTAssertTrue(document.part.upstreamFailures.isEmpty)
         document.undo()
@@ -1006,12 +1073,18 @@ final class PhaseTwoTests: XCTestCase {
         changed.manifest.features[1].enabled = true
         try history.commit(try await history.prepare(changed, editing: earlier.id))
         XCTAssertEqual(history.current.states[fillet.id], .blocked("Move Original already consumed the target body version."))
+        let consumed = history.current.blockingPath(for: fillet.id)
+        XCTAssertEqual(consumed.map(\.featureID), [earlier.id])
+        XCTAssertEqual(consumed.map(\.field), [.target])
+        XCTAssertEqual(consumed.map(\.reason), [.consumedBody])
+        XCTAssertEqual(history.current.states[earlier.id], .valid)
 
         let directory = try folder()
         let file = directory.appendingPathComponent("Retarget Fillet.maccad")
         try await NativePackage.save(history.current.package, to: file)
         let document = SceneDocument(geometry: service, recoveryRoot: directory)
         await document.openPart(file).value
+        XCTAssertEqual(document.part.blockingPath(for: fillet.id), consumed)
         document.selectFeature(fillet.id)
         document.editSelected()
         XCTAssertNil(document.edgeTarget(for: try XCTUnwrap(document.command)))

@@ -18,6 +18,7 @@ public struct GeometryFailure: LocalizedError, Sendable {
     public let inputIndex: Int?
     public let affectedSketchEntities: Set<String>
     public let missingTangentEdges: [String]
+    private(set) var blockingReference: BlockingReference?
     public var errorDescription: String? { message }
 
     init(_ status: MCGStatus, missingTangentEdges: [String] = []) {
@@ -56,13 +57,22 @@ public struct GeometryFailure: LocalizedError, Sendable {
         self.missingTangentEdges = missingTangentEdges
     }
 
-    init(_ kind: Kind, _ message: String, fields: ModelInputError.Field..., sketchEntity: CADID? = nil) {
+    init(_ kind: Kind, _ message: String, fields: ModelInputError.Field..., sketchEntity: CADID? = nil,
+         blockingReference: BlockingReference? = nil) {
         self.kind = kind
         self.message = message
         self.fields = fields
         inputIndex = nil
         affectedSketchEntities = sketchEntity.map { [$0.description] } ?? []
         missingTangentEdges = []
+        self.blockingReference = blockingReference
+    }
+
+    func identifyingMissingReference(from producer: CADID, fallbackRole: ModelInputError.Field) -> Self {
+        var failure = self
+        failure.blockingReference = BlockingReference(featureID: producer, field: fields.first ?? fallbackRole,
+                                                      reason: .missingReference)
+        return failure
     }
 }
 
@@ -910,6 +920,12 @@ public final class GeometryService: Sendable {
                          preserving previous: SketchFrame? = nil) async throws -> (frame: SketchFrame, spacing: Double) {
         let firstPlane = try await plane(ofFace: first, on: firstSolid)
         let secondPlane = try await plane(ofFace: second, on: secondSolid)
+        return try Self.midplane(between: firstPlane, and: secondPlane, preserving: previous)
+    }
+
+    static func midplane(between firstPlane: (origin: SIMD3<Double>, normal: SIMD3<Double>),
+                         and secondPlane: (origin: SIMD3<Double>, normal: SIMD3<Double>),
+                         preserving previous: SketchFrame?) throws -> (frame: SketchFrame, spacing: Double) {
         let normal = firstPlane.normal
         let cross = simd_length(simd_cross(normal, secondPlane.normal))
         guard cross <= sin(SketchSolver.angularTolerance) else {

@@ -309,6 +309,7 @@ struct WorkspaceView: View {
     @State private var addSelection = false
     @State private var showsSubshapes = false
     @State private var showsFeatureReferences = false
+    @State private var showsIntermediateBlockers = false
     @State private var blueprintSplit: Double?
     @State private var viewportSection: ViewportSection?
     @State private var inlineScrub: CADID?
@@ -350,7 +351,10 @@ struct WorkspaceView: View {
         }
         .onChange(of: document.selectedRecord?.name, initial: true) { _, name in featureName = name ?? "" }
         .onChange(of: bodyRenameTarget, initial: true) { _, target in bodyRename.update(target) }
-        .onChange(of: document.selectedFeature) { _, _ in featureName = document.selectedRecord?.name ?? "" }
+        .onChange(of: document.selectedFeature) { _, _ in
+            featureName = document.selectedRecord?.name ?? ""
+            showsIntermediateBlockers = false
+        }
         .onChange(of: document.navigatorSearchRequest) { _, _ in navigatorSearchFocused = true }
         .onChange(of: document.canFindInNavigator) { _, available in
             if !available { navigatorSearchFocused = false }
@@ -1178,6 +1182,8 @@ struct WorkspaceView: View {
 
     private func downstreamReview(_ candidate: PartHistory.Candidate) -> some View {
         let issues = candidate.downstreamProblems
+        let proposedLinks = FeatureReferences.links(in: candidate.result)
+        let currentLinks = FeatureReferences.links(in: document.part)
         let section = blueprintSplit == nil ? viewportSection : nil
         let bodies = document.displayPart.visibleBodies
         let anyRetained = bodies.contains { section?.retainsAny(of: $0.scene.properties) ?? true }
@@ -1208,6 +1214,16 @@ struct WorkspaceView: View {
                             }
                             Text(issue.message).font(.caption).foregroundStyle(style.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if let blocker = candidate.result.blockingReference(for: issue.id) {
+                                let cause = proposedLinks[blocker.featureID]
+                                let title = cause?.title ?? currentLinks[blocker.featureID]?.title ?? "Deleted feature"
+                                let state = cause?.state?.title ?? "Deleted"
+                                let label = state == "Deleted" && title == "Deleted feature" ? title : "\(title) · \(state)"
+                                Label(label, systemImage: "arrow.turn.down.right")
+                                    .font(.caption).foregroundStyle(style.secondary)
+                                    .accessibilityLabel("\(blockingRole(blocker)). \(label)")
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             if let view = document.reviewFitView(for: issue.id, section: section) {
                                 Button(view == document.reviewView ? "Fit Affected Geometry" : "Fit \(view.rawValue) Geometry",
                                        systemImage: "viewfinder") {
@@ -1240,13 +1256,15 @@ struct WorkspaceView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(feature.name).font(.headline)
             if let state = document.part.states[feature.id], let message = state.message {
-                Label(message, systemImage: "exclamationmark.link").foregroundStyle(.orange)
+                Label(message, systemImage: "exclamationmark.link").foregroundStyle(style.count)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if case .importSTEP = feature.parameters {} else {
                 let blocked = document.part.states[feature.id]?.title == "Blocked"
                 Button(blocked ? "Replace Reference" : "Edit Feature", action: document.editSelected)
                     .buttonStyle(.borderedProminent)
                     .disabled(isInlineScrubbing)
+                if blocked { blockingTrail(for: feature.id) }
                 if !blocked && feature.isAngledSketch {
                     Button("Edit Angled Plane", action: document.editAngledPlane)
                         .disabled(isInlineScrubbing)
@@ -1292,6 +1310,64 @@ struct WorkspaceView: View {
         }
     }
 
+    @ViewBuilder private func blockingTrail(for feature: CADID) -> some View {
+        let path = document.part.blockingPath(for: feature)
+        if let direct = path.first {
+            let links = FeatureReferences.links(in: document.part)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Why Blocked").font(.subheadline.weight(.semibold))
+                blockingStep(direct, link: links[direct.featureID])
+                if path.count > 2 {
+                    DisclosureGroup("\(path.count - 2) intermediate \(path.count == 3 ? "step" : "steps")",
+                                    isExpanded: $showsIntermediateBlockers) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(Array(path.dropFirst().dropLast()), id: \.featureID) { step in
+                                blockingStep(step, link: links[step.featureID])
+                            }
+                        }
+                        .padding(.leading, 10)
+                    }
+                    .font(.caption)
+                }
+                if let earliest = path.last, path.count > 1 {
+                    blockingStep(earliest, link: links[earliest.featureID])
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func blockingStep(_ blocker: BlockingReference, link: FeatureReferences.Link?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(blockingRole(blocker)).foregroundStyle(style.secondary)
+            if let link {
+                featureLink(link, showingInNavigator: true)
+            } else {
+                Label("Deleted feature", systemImage: "exclamationmark.link").foregroundStyle(style.invalid)
+            }
+        }
+        .font(.caption)
+    }
+
+    private func blockingRole(_ blocker: BlockingReference) -> String {
+        let role: String = switch blocker.field {
+        case .profile: "Profile sketch"
+        case .path: "Path sketch"
+        case .axis: "Revolve axis"
+        case .target: "Target body"
+        case .tool: "Tool body"
+        case .edges: "Edge reference"
+        case .faces: "Face reference"
+        case .support: "Support"
+        default: "Input"
+        }
+        return switch blocker.reason {
+        case .unavailableInput: role
+        case .consumedBody: "\(role) consumed by"
+        case .missingReference: "\(role) unavailable on"
+        }
+    }
+
     private func featureReferences(_ feature: Feature) -> some View {
         DisclosureGroup("References", isExpanded: $showsFeatureReferences) {
             if showsFeatureReferences {
@@ -1333,9 +1409,17 @@ struct WorkspaceView: View {
         .font(.caption)
     }
 
-    private func featureLink(_ feature: FeatureReferences.Link) -> some View {
+    private func featureLink(_ feature: FeatureReferences.Link, showingInNavigator: Bool = false) -> some View {
         Button {
-            showsFeatureReferences = true
+            if showingInNavigator,
+               let record = document.part.package.manifest.features.first(where: { $0.id == feature.id }) {
+                if !NavigatorFilter(navigatorQuery).matches(record.name, record.parameters.title, feature.state?.title ?? "Pending") {
+                    navigatorQuery = ""
+                }
+                navigatorSearchFocused = false
+            } else {
+                showsFeatureReferences = true
+            }
             document.selectFeature(feature.id)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 5) {

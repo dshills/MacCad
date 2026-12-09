@@ -425,6 +425,20 @@ Changing `slot_span` to 36 mm and `wall_width` to 3 mm rebuilt the wall at 2,708
 
 Hosted tests covered exact linked-slot volume, nested offsets, edited direction and distance, rejection of constraints on generated curves, collapse diagnostics, stable generated and body IDs, detachment, and cold reopening. The full Xcode suite passed 423 tests in 76.7 seconds with three opt-in skips and zero failures. All MacCad test instances exited, hosted scratch was empty, and the recovery and system temporary file inventories matched their baselines after cleanup.
 
+## Blocking dependency trail
+
+### Native workflow
+
+In the Upstream Cause part, **Competing Move** pointed to **Raise Stock**, which had already consumed its chosen body version. Selecting Raise Stock from the explanation did not enable Undo. Suppressing **Stock Profile** opened downstream review with the proposed causes for Stock Extrusion, Raise Stock, Shift Stock, and Competing Move. Switching the viewport to Current kept those proposed causes in the review.
+
+After Keep Edit, filtering the navigator to **Shift Stock** still exposed the trail to Raise Stock, Stock Extrusion, and Stock Profile. Following the suppressed profile opened its inspector and cleared the filter that hid it. Save and reopen reconstructed the same trail. Unsuppress restored Shift Stock, and document Undo and Redo restored the blocked and valid states. **Independent Pad** stayed Valid throughout.
+
+In the final build, the revised review showed the cause name and state on one line. Cancel Change kept the original geometry. **Replace Reference** on Competing Move let the user select the available Main Stock version. Preview reported one 4,800 mm³ solid. Apply made the move Valid, and Undo restored its blocked state and the link to Raise Stock.
+
+### Xcode and cleanup
+
+Hosted tests covered a three-step trail with a suppressed or deleted profile, a consumed body version, a missing edge on a valid producer, candidate isolation, undo and redo, and cold native reopening. Xcode passed 424 tests in 76.4 seconds with three opt-in skips and zero failures. Every test instance exited. Hosted scratch was empty, and recovery and system temporary file inventories matched their baselines after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
