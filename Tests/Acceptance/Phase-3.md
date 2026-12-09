@@ -353,6 +353,16 @@ Hosted checks cover both ends of clockwise arcs, a disjoint arc on the same circ
 
 Xcode recorded 399 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. The run left no hosted scratch, new recovery entries, or new MacCad system temporary files.
 
+## Sketch Mirror
+
+In the native Bore Plate, **Mirror Sketch** opened from Command-K with Circle 7 selected. Choosing the nearer construction line placed the copy across the stock edge. Preview named Plate Stock and reported crossing or touching profile loops, with Apply unavailable. Picking the center construction line showed a dashed copy opposite the original. Cancel preserved the single bore in the draft and added no Undo entry.
+
+The toolbar and a canvas pick of the center line opened the valid preview again. **Apply Mirror** created Circle 8 at (46, 20) mm. Both radii showed `bore_radius`, and one Sketch Undo removed the copy. Redo restored it. After Finish Sketch, the same valid extrusion had two bores and measured 18,747.611 mm³. Changing `bore_radius` from 3 to 4 mm through the parameter editor previewed 18,395.752 mm³. Apply, Save, and Reopen retained that volume and the 60 × 40 × 8 mm bounds.
+
+Hosted checks verify exact arc sweep and spline handle reflection, constraint and formula replay with mixed units, and shared parameters driving both bores. They also verify the same body and rim references over a parameter edit, invalid downstream previews, and stable copied identities through Sketch Undo and Redo.
+
+Xcode recorded 404 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. The run left no hosted scratch, new recovery entries, or new MacCad system temporary files.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

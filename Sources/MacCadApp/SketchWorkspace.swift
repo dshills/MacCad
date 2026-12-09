@@ -90,6 +90,61 @@ struct SketchEdgeProjectionInspector: View {
     }
 }
 
+struct SketchMirrorInspector: View {
+    @ObservedObject var document: SceneDocument
+    let mirror: SketchMirrorDraft
+    let session: SketchSession
+    let style: WorkspaceStyle
+
+    private var copyCount: Int {
+        mirror.selection.subtracting([mirror.axis].compactMap { $0 }).count
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Mirror Sketch").font(.headline)
+            Picker("Mirror axis", selection: Binding(get: { mirror.axis }, set: document.chooseSketchMirrorAxis)) {
+                Text("Choose a line").tag(nil as CADID?)
+                ForEach(Array(session.draft.entities.enumerated()), id: \.element.id) { index, entity in
+                    if entity.curve.kind == .line {
+                        Text(entity.construction ? "Line \(index + 1) · Construction" : "Line \(index + 1)")
+                            .tag(Optional(entity.id))
+                    }
+                }
+            }.disabled(document.isWorking)
+            if mirror.axis == nil {
+                Text("Pick a line in the sketch or choose it above.")
+                    .font(.caption).foregroundStyle(style.secondary)
+            } else if copyCount == 0 {
+                Text("Choose a different axis to mirror the selected line.")
+                    .font(.caption).foregroundStyle(style.secondary)
+            } else {
+                LabeledContent("Curves to copy", value: "\(copyCount)")
+            }
+            if document.isWorking {
+                ProgressView("Checking Mirror…").controlSize(.small)
+            } else if let message = document.error {
+                Label(message, systemImage: "exclamationmark.circle.fill")
+                    .foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Cancel", action: document.cancelSketchMirror)
+                Spacer()
+                if mirror.preview != nil {
+                    Button("Apply Mirror", action: document.applySketchMirror)
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                        .disabled(!document.canApplySketchMirror)
+                } else {
+                    Button("Preview", action: document.previewSketchMirror)
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                        .disabled(mirror.axis == nil || copyCount == 0 || document.isWorking)
+                }
+            }
+        }
+        .padding(14)
+    }
+}
+
 @MainActor
 final class SketchTools: ObservableObject {
     struct DimensionRequest: Identifiable {
@@ -289,7 +344,7 @@ struct SketchCanvas: View {
             let rejection = document.rejectedSketchEdit
             ZStack(alignment: .topLeading) {
                 drawing(plane, marks: marks, trim: trim, extensionPreview: extensionPreview, rejection: rejection)
-                if tools.tool == .select {
+                if tools.tool == .select && document.sketchMirror == nil {
                     ForEach(marks) { mark in
                         let active = mark.id == activeConstraint
                         Button { tools.focus(mark.id) } label: {
@@ -441,6 +496,19 @@ struct SketchCanvas: View {
                 .accessibilityLabel(tool.rawValue)
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
             }
+            Button(action: document.beginSketchMirror) {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.left.and.right")
+                    if showsLabels { Text("Mirror") }
+                }
+                .font(.caption.weight(.medium))
+                .frame(minWidth: 30, minHeight: 26)
+                .padding(.horizontal, showsLabels ? 6 : 0)
+            }
+            .buttonStyle(.plain)
+            .disabled(!document.canBeginSketchMirror)
+            .help("Mirror selected sketch curves across a line")
+            .accessibilityLabel("Mirror Sketch")
             Divider().frame(height: 18).padding(.horizontal, 3)
             SketchConstraintMenu(document: document, tools: tools, session: session)
                 .controlSize(.small)
@@ -460,6 +528,7 @@ struct SketchCanvas: View {
         let emphasized = Set(tools.selection + related + [tools.highlightedReference, hoveredHandle].compactMap { $0 })
         let relatedEntities = Set(related.compactMap(\.entityId))
         let projected = session.projectedEntities
+        let mirror = document.sketchMirror
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let outline = session.supportOutline {
@@ -476,12 +545,14 @@ struct SketchCanvas: View {
                     || hover == SketchRef(entity.id, .entity)
                 let invalid = document.profileIssues.contains(entity.id.description)
                     || rejection?.entities.contains(entity.id) == true
-                let ink = if invalid { style.invalid }
+                let isMirrorAxis = mirror?.axis == entity.id
+                let ink = if isMirrorAxis { style.count }
+                    else if invalid { style.invalid }
                     else if chosen { style.linear }
                     else if projected.contains(entity.id) { style.linear.opacity(0.75) }
                     else { style.ink }
                 context.stroke(plane.path(for: entity.curve), with: .color(ink),
-                               style: StrokeStyle(lineWidth: invalid || chosen ? 2.4 : 1.6,
+                               style: StrokeStyle(lineWidth: invalid || chosen || isMirrorAxis ? 2.4 : 1.6,
                                                   dash: entity.construction ? [5, 4] : []))
                 if chosen && tools.tool == .select,
                    case .spline(let start, let control1, let control2, let end) = entity.curve {
@@ -502,6 +573,12 @@ struct SketchCanvas: View {
             if let extensionPreview {
                 context.stroke(plane.path(for: extensionPreview.added), with: .color(style.linear),
                                style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 4]))
+            }
+            if let preview = mirror?.preview {
+                for entity in preview.session.draft.entities where preview.copied.contains(entity.id) {
+                    context.stroke(plane.path(for: entity.curve), with: .color(style.linear),
+                                   style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
+                }
             }
             func drawHandle(_ ref: SketchRef, _ point: Point2, emphasized: Bool) {
                 let location = plane.screen(point)
@@ -528,7 +605,7 @@ struct SketchCanvas: View {
                 context.fill(marker, with: .color(style.paper))
                 context.stroke(marker, with: .color(style.linear), lineWidth: 1.5)
             }
-            if tools.tool == .select {
+            if tools.tool == .select && mirror == nil {
                 for mark in marks {
                     let color = if rejection?.constraints.contains(mark.id) == true { style.invalid }
                     else { mark.angular ? style.count : style.linear }
@@ -556,7 +633,7 @@ struct SketchCanvas: View {
                     didDrag = true
                     if ViewportNavigation.spaceHeld || NSEvent.modifierFlags.contains(.shift) {
                         panStart = plane.center
-                    } else if tools.tool == .select {
+                    } else if tools.tool == .select && document.sketchMirror == nil {
                         pointDrag = plane.pointDrag(at: value.startLocation, handles: handles, entities: session.draft.entities)
                     }
                 }
@@ -575,6 +652,10 @@ struct SketchCanvas: View {
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let location):
+                    if document.sketchMirror != nil {
+                        hover = mirrorAxis(at: location, plane: plane).map { SketchRef($0, .entity) }
+                        return
+                    }
                     if tools.tool == .trim {
                         if tools.pendingTrim == nil {
                             _ = try? previewTrim(at: location, plane: plane, fromHover: true)
@@ -683,6 +764,10 @@ struct SketchCanvas: View {
     }
 
     private func click(_ location: CGPoint, plane: Paper) {
+        if document.sketchMirror != nil {
+            if let axis = mirrorAxis(at: location, plane: plane) { document.chooseSketchMirrorAxis(axis) }
+            return
+        }
         if tools.tool == .extend {
             guard tools.pendingExtend == nil else { return }
             do { stageExtension(at: try extendEndpoint(at: location, plane: plane)) }
@@ -859,9 +944,14 @@ struct SketchCanvas: View {
         tools.select(hit.reference, additive: additive)
     }
 
-    private func closestEntity(_ point: Point2, limit: Double) -> (id: CADID, distance: Double)? {
+    private func mirrorAxis(at location: CGPoint, plane: Paper) -> CADID? {
+        closestEntity(plane.world(location), limit: Paper.pointHitRadius / plane.scale, among: document.sketchMirrorAxes)?.id
+    }
+
+    private func closestEntity(_ point: Point2, limit: Double,
+                               among entities: [SketchEntity]? = nil) -> (id: CADID, distance: Double)? {
         var nearest: (CADID, Double)?
-        for entity in session.draft.entities {
+        for entity in entities ?? session.draft.entities {
             let distance = entity.curve.distance(to: point, splineDeviation: limit / 32)
             if distance <= limit, nearest.map({ distance < $0.1 }) ?? true {
                 nearest = (entity.id, distance)

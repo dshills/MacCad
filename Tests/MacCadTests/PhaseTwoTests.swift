@@ -2244,6 +2244,221 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(reopened.sketches[profile.id]?.solution.sketch.entities.map(\.id), [arc.id, chord.id])
     }
 
+    func testSketchMirrorReflectsAnalyticCurvesAndRemapsDirectedConstraints() throws {
+        let axis = SketchEntity(.line(Point2(2, -4), Point2(2, 14)), construction: true)
+        let line = SketchEntity(.line(Point2(7, 3), Point2(11, 3)))
+        let next = SketchEntity(.line(Point2(11, 3), Point2(13, 5)))
+        let circle = SketchEntity(.circle(center: Point2(8, 9), radius: 2), construction: true)
+        let arc = SketchEntity(.arc(center: Point2(14, 10), radius: 3, startAngle: .pi / 4, sweep: .pi / 2))
+        let spline = SketchEntity(.spline(start: Point2(6, 13), control1: Point2(8, 14),
+                                         control2: Point2(10, 17), end: Point2(12, 16)))
+        let angle = SketchConstraint(.angle, [.init(line.id, .entity), .init(next.id, .entity)], .scalar(.pi / 4))
+        let joint = SketchConstraint(.coincident, [.init(line.id, .end), .init(next.id, .start)])
+        let fixed = SketchConstraint(.fixPoint, [.init(line.id, .start)], .point(Point2(7, 3)))
+        let horizontal = SketchConstraint(.horizontal, [.init(line.id, .entity)])
+        let entities = [axis, line, next, circle, arc, spline]
+        let constraints = [angle, joint, fixed, horizontal]
+        let original = SketchDraft(entities: entities, constraints: constraints)
+        let mirror = try original.mirror(Set(entities.map(\.id)), across: axis.id)
+        XCTAssertEqual(original, SketchDraft(entities: entities, constraints: constraints))
+        XCTAssertEqual(Array(mirror.draft.entities.prefix(entities.count)), entities)
+        XCTAssertEqual(Array(mirror.draft.constraints.prefix(constraints.count)), constraints)
+        XCTAssertNil(mirror.entityIDs[axis.id])
+        XCTAssertEqual(Set(mirror.entityIDs.keys), Set(entities.dropFirst().map(\.id)))
+        XCTAssertTrue(Set(mirror.entityIDs.values).isDisjoint(with: Set(entities.map(\.id))))
+        XCTAssertEqual(mirror.draft.entities.count, 11)
+
+        func copy(_ source: SketchEntity) throws -> SketchEntity {
+            let id = try XCTUnwrap(mirror.entityIDs[source.id])
+            return try XCTUnwrap(mirror.draft.entities.first { $0.id == id })
+        }
+        func copiedConstraint(_ source: SketchConstraint) throws -> SketchConstraint {
+            let id = try XCTUnwrap(mirror.constraintIDs[source.id])
+            XCTAssertNotEqual(id, source.id)
+            return try XCTUnwrap(mirror.draft.constraints.first { $0.id == id })
+        }
+        XCTAssertEqual(try copy(line).curve, .line(Point2(-3, 3), Point2(-7, 3)))
+        XCTAssertEqual(try copy(circle).curve, .circle(center: Point2(-4, 9), radius: 2))
+        XCTAssertTrue(try copy(circle).construction)
+        guard case .arc(let center, let radius, _, let sweep) = try copy(arc).curve else {
+            return XCTFail("The reflected arc should stay analytic.")
+        }
+        XCTAssertEqual(center, Point2(-10, 10))
+        XCTAssertEqual(radius, 3)
+        XCTAssertEqual(sweep, -.pi / 2, accuracy: 1e-12)
+        for role: SketchRef.Role in [.start, .end] {
+            let before = try XCTUnwrap(arc.curve.point(role))
+            let after = try XCTUnwrap(copy(arc).curve.point(role))
+            XCTAssertEqual(simd_distance(after, Point2(4 - before.x, before.y)), 0, accuracy: 1e-10)
+        }
+        XCTAssertEqual(try copy(spline).curve, .spline(start: Point2(-2, 13), control1: Point2(-4, 14),
+                                                      control2: Point2(-6, 17), end: Point2(-8, 16)))
+        let reflectedAngle = try copiedConstraint(angle)
+        XCTAssertEqual(reflectedAngle.refs, [.init(try copy(line).id, .entity), .init(try copy(next).id, .entity)])
+        guard case .scalar(let angleValue)? = reflectedAngle.value else { return XCTFail("Missing reflected angle.") }
+        XCTAssertEqual(angleValue, 7 * .pi / 4, accuracy: 1e-12)
+        XCTAssertEqual(try copiedConstraint(joint).refs, [.init(try copy(line).id, .end), .init(try copy(next).id, .start)])
+        XCTAssertEqual(try copiedConstraint(fixed).value, .point(Point2(-3, 3)))
+        XCTAssertEqual(try copiedConstraint(horizontal).kind, .horizontal)
+        XCTAssertTrue(try SketchSolver().solve(mirror.draft).status.accepted)
+    }
+
+    func testSketchMirrorSwapsDiagonalIntentAndRejectsUnsupportedCopies() throws {
+        let axis = SketchEntity(.line(.zero, Point2(6, 6)), construction: true)
+        let oblique = SketchEntity(.line(.zero, Point2(5, 2)), construction: true)
+        let line = SketchEntity(.line(Point2(5, 0), Point2(8, 0)))
+        let circle = SketchEntity(.circle(center: Point2(8, 4), radius: 1))
+        let horizontal = SketchConstraint(.horizontal, [.init(line.id, .entity)])
+        let alignment = SketchConstraint(.verticalAlignment, [.init(line.id, .end), .init(circle.id, .center)])
+        let draft = SketchDraft(entities: [axis, oblique, line, circle], constraints: [horizontal, alignment])
+        let mirrored = try draft.mirror([line.id, circle.id], across: axis.id)
+        let mirroredLine = try XCTUnwrap(mirrored.entityIDs[line.id])
+        let start = try XCTUnwrap(mirrored.draft.point(.init(mirroredLine, .start)))
+        let end = try XCTUnwrap(mirrored.draft.point(.init(mirroredLine, .end)))
+        XCTAssertEqual(simd_distance(start, Point2(0, 5)), 0, accuracy: 1e-12)
+        XCTAssertEqual(simd_distance(end, Point2(0, 8)), 0, accuracy: 1e-12)
+        XCTAssertEqual(mirrored.draft.constraints.first { $0.id == mirrored.constraintIDs[horizontal.id] }?.kind, .vertical)
+        XCTAssertEqual(mirrored.draft.constraints.first { $0.id == mirrored.constraintIDs[alignment.id] }?.kind, .horizontalAlignment)
+        XCTAssertTrue(try SketchSolver().solve(mirrored.draft).status.accepted)
+
+        XCTAssertThrowsError(try draft.mirror([line.id, circle.id], across: oblique.id))
+        XCTAssertThrowsError(try draft.mirror([line.id], across: axis.id))
+        XCTAssertThrowsError(try draft.mirror([axis.id], across: axis.id))
+        let coincident = SketchEntity(.circle(center: Point2(3, 3), radius: 1))
+        var symmetric = draft
+        symmetric.entities.append(coincident)
+        XCTAssertThrowsError(try symmetric.mirror([coincident.id], across: axis.id))
+
+        let offsetAxis = SketchEntity(.line(Point2(4, 0), Point2(4, 12)), construction: true)
+        let throughOrigin = SketchEntity(.line(.zero, Point2(0, 4)))
+        let originJoint = SketchConstraint(.coincident, [.origin, .init(throughOrigin.id, .start)])
+        let attached = SketchDraft(entities: [axis, offsetAxis, throughOrigin], constraints: [originJoint])
+        XCTAssertThrowsError(try attached.mirror([throughOrigin.id], across: offsetAxis.id))
+        let reflected = try attached.mirror([throughOrigin.id], across: axis.id)
+        let joint = try XCTUnwrap(reflected.constraintIDs[originJoint.id])
+        XCTAssertEqual(reflected.draft.constraints.first { $0.id == joint }?.refs.first, .origin)
+    }
+
+    func testSketchMirrorKeepsMixedUnitPointAndAngleFormulasEditable() throws {
+        let axis = SketchEntity(.line(Point2(10, -3), Point2(13, 1)), construction: true)
+        let circle = SketchEntity(.circle(center: Point2(10, 5), radius: 2))
+        let first = SketchEntity(.line(Point2(3, 8), Point2(7, 8)), construction: true)
+        let second = SketchEntity(.line(Point2(7, 8), Point2(9, 10)), construction: true)
+        let fixed = SketchConstraint(.fixPoint, [.init(circle.id, .center)], .point(Point2(10, 5)))
+        let angle = SketchConstraint(.angle, [.init(first.id, .entity), .init(second.id, .entity)], .scalar(.pi / 4))
+        let draft = SketchDraft(entities: [axis, circle, first, second], constraints: [fixed, angle])
+        let locale = Locale(identifier: "en_US_POSIX")
+        let original: [SketchDimensionField: ParameterFormula] = [
+            .coordinate(fixed.id, 0): try .init("bore_x + 0.3", unit: .cm, locale: locale),
+            .coordinate(fixed.id, 1): try .init("bore_y + 0.1", unit: .inch, locale: locale),
+            .scalar(angle.id): try .init("bend", unit: .mm, locale: locale)
+        ]
+        let values: [String: ParameterValue] = ["bore_x": .init(kind: .length, value: 7),
+                                                "bore_y": .init(kind: .length, value: 2.46),
+                                                "bend": .init(kind: .angle, value: .pi / 4)]
+        let mirror = try draft.mirror([circle.id, first.id, second.id], across: axis.id)
+        let formulas = try mirror.dimensionFormulas(copying: original, from: draft, parameters: values)
+        for (field, formula) in original { XCTAssertEqual(formulas[field], formula) }
+
+        let mirroredPoint = try XCTUnwrap(mirror.constraintIDs[fixed.id])
+        let mirroredAngle = try XCTUnwrap(mirror.constraintIDs[angle.id])
+        let x = try XCTUnwrap(formulas[.coordinate(mirroredPoint, 0)])
+        let y = try XCTUnwrap(formulas[.coordinate(mirroredPoint, 1)])
+        let transformedAngle = try XCTUnwrap(formulas[.scalar(mirroredAngle)])
+        XCTAssertEqual(try x.references(), ["bore_x", "bore_y"])
+        XCTAssertEqual(try y.references(), ["bore_x", "bore_y"])
+        XCTAssertEqual(try transformedAngle.references(), ["bend"])
+
+        func verify(_ inputs: [String: ParameterValue], point: Point2, angle: Double) throws {
+            func resolve(_ name: String) throws -> ParameterValue { try XCTUnwrap(inputs[name]) }
+            XCTAssertEqual(try x.evaluate(as: .length, resolve: resolve), point.x, accuracy: 1e-9)
+            XCTAssertEqual(try y.evaluate(as: .length, resolve: resolve), point.y, accuracy: 1e-9)
+            XCTAssertEqual(try transformedAngle.evaluate(as: .angle, resolve: resolve), angle, accuracy: 1e-12)
+        }
+        try verify(values, point: Point2(17.68, -0.76), angle: 7 * .pi / 4)
+        let edited = ["bore_x": ParameterValue(kind: .length, value: 9),
+                      "bore_y": ParameterValue(kind: .length, value: 3.46),
+                      "bend": ParameterValue(kind: .angle, value: .pi / 3)]
+        try verify(edited, point: Point2(18.08, 1.44), angle: 5 * .pi / 3)
+    }
+
+    @MainActor
+    func testSketchMirrorNamedBoresRebuildExistingExtrusionThroughReopen() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let frame = SketchFrame(.xy)
+        func boreRadius(_ radius: Int) throws -> DocumentParameter {
+            try DocumentParameter(name: "bore_radius", kind: .length, formula: .init("\(radius) mm", unit: .mm))
+        }
+        var setup = history.current.package
+        setup.manifest.setParameters(try [boreRadius(3)])
+        try history.commit(try await history.prepare(setup))
+
+        var draft = SketchDraft()
+        try draft.rectangle(Point2(-30, -20), Point2(30, 20))
+        let axis = SketchEntity(.line(Point2(5, -18), Point2(5, 18)), construction: true)
+        draft.entities.append(axis)
+        let source = try draft.positionedCircle(center: Point2(17, 4), radius: 3)
+        let radius = try XCTUnwrap(draft.constraints.first { $0.kind == .radius && $0.refs.first?.entityId == source })
+        let formula = try ParameterFormula("bore_radius", unit: .mm)
+        let formulas: [SketchDimensionField: ParameterFormula] = [.scalar(radius.id): formula]
+        let profile = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)],
+                              expressions: [.init(field: .sketchDimension(.scalar(radius.id)), formula: formula)])
+        try await append(profile, to: history)
+        try await append(Feature(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)]), to: history)
+        let original = try XCTUnwrap(history.current.bodies.first)
+
+        func verify(_ evaluation: PartEvaluation, centers: [Double], radius: Double) throws -> EvaluatedBody {
+            let body = try XCTUnwrap(evaluation.bodies.first)
+            XCTAssertEqual(body.version, original.version)
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            XCTAssertEqual(body.scene.properties.volume, (2_400 - Double(centers.count) * .pi * radius * radius) * 8,
+                           accuracy: 1e-7)
+            let mesh = body.scene.mesh
+            let topRims = mesh.circularEdges.filter { abs(mesh.worldPoint($0.center).z - 8) < 1e-9 }
+            XCTAssertEqual(topRims.count, centers.count)
+            for x in centers {
+                let center = SIMD3(x, 4, 8)
+                let rim = try XCTUnwrap(topRims.first { simd_distance(mesh.worldPoint($0.center), center) < 1e-9 })
+                XCTAssertEqual(rim.radius, radius, accuracy: 1e-9)
+            }
+            return body
+        }
+        _ = try verify(history.current, centers: [17], radius: 3)
+        let mirror = try draft.mirror([source], across: axis.id)
+        let mirroredCircle = try XCTUnwrap(mirror.entityIDs[source])
+        let mirroredRadius = try XCTUnwrap(mirror.constraintIDs[radius.id])
+        var mirrored = history.current.package
+        let copied = try mirror.dimensionFormulas(copying: formulas, from: draft, parameters: mirrored.manifest.parameterValues())
+        XCTAssertEqual(copied[.scalar(mirroredRadius)], formula)
+        mirrored.manifest.features[0].parameters = .sketch(.init(frame: frame, draft: mirror.draft))
+        mirrored.manifest.features[0].expressions = copied.map { .init(field: .sketchDimension($0.key), formula: $0.value) }
+        let mirroredCandidate = try await history.prepare(mirrored, editing: profile.id)
+        XCTAssertTrue(mirroredCandidate.downstreamProblems.isEmpty)
+        try history.commit(mirroredCandidate)
+        let beforeResize = try verify(history.current, centers: [-7, 17], radius: 3)
+        let expectedEdgeKeys = Set(beforeResize.scene.mesh.edgeReferences.values)
+
+        var enlarged = history.current.package
+        enlarged.manifest.setParameters(try [boreRadius(4)])
+        let changed = try await history.prepare(enlarged)
+        XCTAssertTrue(changed.downstreamProblems.isEmpty)
+        try history.commit(changed)
+        let enlargedBody = try verify(history.current, centers: [-7, 17], radius: 4)
+        XCTAssertEqual(Set(enlargedBody.scene.mesh.edgeReferences.values), expectedEdgeKeys)
+        history.undo()
+        _ = try verify(history.current, centers: [-7, 17], radius: 3)
+        history.redo()
+        _ = try verify(history.current, centers: [-7, 17], radius: 4)
+
+        let file = try folder().appendingPathComponent("Mirrored Bores.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        _ = try verify(reopened, centers: [-7, 17], radius: 4)
+        let restored = try XCTUnwrap(reopened.sketches[profile.id]?.solution.sketch)
+        XCTAssertEqual(Set(restored.entities.filter { $0.curve.kind == .circle }.map(\.id)), [source, mirroredCircle])
+        XCTAssertEqual(restored.constraints.first { $0.id == mirroredRadius }?.value, .scalar(4))
+    }
+
     func testSplineTrimKeepsAnalyticPolesAndFindsSmallCircularIntersections() throws {
         let spline = SketchEntity(.spline(start: .zero, control1: Point2(0, 16),
                                          control2: Point2(24, 16), end: Point2(24, 0)))

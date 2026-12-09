@@ -242,6 +242,86 @@ public enum SketchDimensionField: Codable, Hashable, Sendable {
     }
 }
 
+public extension SketchMirror {
+    func dimensionFormulas(copying originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,
+                           parameters: [String: ParameterValue]) throws -> [SketchDimensionField: ParameterFormula] {
+        guard !originals.isEmpty else { return originals }
+        let locale = Locale(identifier: "en_US_POSIX")
+        func resolve(_ name: String) throws -> ParameterValue {
+            guard let value = parameters[name] else { throw SketchError.invalid("Unknown parameter “\(name)”.") }
+            return value
+        }
+        func formulaError(_ error: Error, for constraint: SketchConstraint) -> ModelInputError {
+            ModelInputError("Cannot preserve the \(constraint.kind.title.lowercased()) formula while mirroring. \(error.localizedDescription)",
+                            fields: SketchDimensionField.fields(of: constraint).map(ModelInputError.Field.sketchDimension))
+        }
+
+        var copied = originals
+        for constraint in source.constraints {
+            guard let destination = constraintIDs[constraint.id] else { continue }
+            switch constraint.value {
+            case .scalar:
+                guard let formula = originals[.scalar(constraint.id)] else { continue }
+                if constraint.kind == .angle {
+                    do {
+                        let reflected = try ParameterFormula("360 deg - (\(formula.text))", unit: formula.lengthUnit, locale: locale)
+                        _ = try reflected.evaluate(as: .angle, resolve: resolve)
+                        copied[.scalar(destination)] = reflected
+                    } catch { throw formulaError(error, for: constraint) }
+                } else {
+                    copied[.scalar(destination)] = formula
+                }
+            case .point(let point):
+                let inputs = (0..<2).map { originals[.coordinate(constraint.id, $0)] }
+                guard inputs.contains(where: { $0 != nil }) else { continue }
+                do {
+                    let explicitInputs = try inputs.map { formula in
+                        try formula.map { try Dimensions.explicitLengthFormula($0.text, unit: $0.lengthUnit,
+                                                                               locale: locale, resolve: resolve) }
+                    }
+                    for axis in 0..<2 {
+                        let coefficients = Point2(reflectionX[axis], reflectionY[axis])
+                        let linked = (0..<2).filter { coefficients[$0] != 0 && explicitInputs[$0] != nil }
+                        guard !linked.isEmpty else { continue }
+                        let constant = (0..<2).filter { inputs[$0] == nil }.reduce(translation[axis]) {
+                            $0.addingProduct(coefficients[$1], point[$1])
+                        }
+                        let field = SketchDimensionField.coordinate(destination, axis)
+                        if linked.count == 1, let input = linked.first, coefficients[input] == 1, constant == 0 {
+                            copied[field] = inputs[input]
+                        } else {
+                            let terms = linked.compactMap { input in
+                                explicitInputs[input].map { (coefficients[input], "(\($0))") }
+                            }
+                            let reflected = try ParameterFormula(reflectedCoordinate(terms, constant: constant), unit: .mm, locale: locale)
+                            _ = try reflected.evaluate(as: .length, resolve: resolve)
+                            copied[field] = reflected
+                        }
+                    }
+                } catch { throw formulaError(error, for: constraint) }
+            case nil:
+                continue
+            }
+        }
+        return copied
+    }
+}
+
+private func reflectedCoordinate(_ terms: [(coefficient: Double, formula: String)], constant: Double) -> String {
+    var expression = constant == 0 ? "" : "\(constant) mm"
+    for term in terms {
+        if expression.isEmpty {
+            if term.coefficient < 0 { expression = "-" }
+        } else {
+            expression += term.coefficient < 0 ? " - " : " + "
+        }
+        let magnitude = abs(term.coefficient)
+        if magnitude != 1 { expression += "\(magnitude) * " }
+        expression += term.formula
+    }
+    return expression
+}
+
 extension Feature.Parameters {
     public var expressionFields: [(ModelInputError.Field, ParameterKind)] {
         func patternFields(_ pattern: CutPattern?) -> [(ModelInputError.Field, ParameterKind)] {

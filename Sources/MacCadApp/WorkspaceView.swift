@@ -854,15 +854,19 @@ struct WorkspaceView: View {
             let offsetFocus = modelFocus?.feature == session.id && modelFocus?.field == .planeOffset
                 ? modelFocus?.token : nil
             let projection = document.sketchEdgeProjection
+            let mirror = document.sketchMirror
+            let showsSketchInspector = projection == nil && mirror == nil
             ZStack(alignment: .topLeading) {
                 SketchInspector(document: document, tools: document.sketchTools, session: session,
                                 planeOffsetFocus: offsetFocus).id(session.id)
-                    .opacity(projection == nil ? 1 : 0)
-                    .allowsHitTesting(projection == nil)
-                    .disabled(projection != nil)
-                    .accessibilityHidden(projection != nil)
+                    .opacity(showsSketchInspector ? 1 : 0)
+                    .allowsHitTesting(showsSketchInspector)
+                    .disabled(!showsSketchInspector)
+                    .accessibilityHidden(!showsSketchInspector)
                 if let projection {
                     SketchEdgeProjectionInspector(document: document, projection: projection, style: style)
+                } else if let mirror {
+                    SketchMirrorInspector(document: document, mirror: mirror, session: session, style: style)
                 }
             }
         } else if let command = document.command, !isInlineScrubbing {

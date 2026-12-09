@@ -100,6 +100,19 @@ extension SketchConstraint {
     }
 }
 
+struct SketchMirrorDraft {
+    struct Preview {
+        let session: SketchSession
+        let copied: Set<CADID>
+        let documentRevision: UInt64
+    }
+
+    let id = UUID()
+    let selection: Set<CADID>
+    var axis: CADID?
+    var preview: Preview?
+}
+
 struct SketchEdgeProjectionDraft {
     let id = UUID()
     let entity: CADID

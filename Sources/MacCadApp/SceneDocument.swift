@@ -149,6 +149,7 @@ final class SceneDocument: ObservableObject {
     @Published var sketchDatum = DatumPlane.xy
     @Published private(set) var inspectingSolidDuringSketch = false
     @Published private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft?
+    @Published private(set) var sketchMirror: SketchMirrorDraft?
     @Published private(set) var part: PartEvaluation
     @Published private var settledPreview: PartHistory.Candidate?
     @Published private var transientPreview: PartHistory.Candidate?
@@ -319,7 +320,7 @@ final class SceneDocument: ObservableObject {
             || isEditingParameters || confirmation != nil || pendingImport != nil || fileFinalizing
     }
     private var canTraverseSketchHistory: Bool {
-        showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil
+        showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil && sketchMirror == nil
     }
     var canUndo: Bool { sketch == nil ? !editing && history.canUndo : canTraverseSketchHistory && sketchHistory.canUndo }
     var canRedo: Bool { sketch == nil ? !editing && history.canRedo : canTraverseSketchHistory && sketchHistory.canRedo }
@@ -424,12 +425,13 @@ final class SceneDocument: ObservableObject {
     enum Workspace: String, CaseIterable { case sketch = "Sketch", solid = "Solid" }
     var workspace: Workspace { showsSketchCanvas ? .sketch : .solid }
     var canSwitchWorkspace: Bool {
-        guard !commandSearch, !isWorking, !fileFinalizing, confirmation == nil, sketchEdgeProjection == nil else { return false }
+        guard !commandSearch, !isWorking, !fileFinalizing, confirmation == nil,
+              sketchEdgeProjection == nil, sketchMirror == nil else { return false }
         return sketch != nil || !editing
     }
     var showsSketchCanvas: Bool { sketch != nil && confirmation == nil && !inspectingSolidDuringSketch }
     var canChooseSketchTool: Bool {
-        showsSketchCanvas && !isWorking && !fileFinalizing && sketchTools.dimensionRequest == nil
+        showsSketchCanvas && !isWorking && !fileFinalizing && sketchTools.dimensionRequest == nil && sketchMirror == nil
     }
     var canFindCommand: Bool { !commandSearch && (!editing || canChooseSketchTool) }
     var canFindInNavigator: Bool { hasNavigatorEntries && !editing && !commandSearch && exportRequest == nil }
@@ -2078,6 +2080,7 @@ final class SceneDocument: ObservableObject {
         sketchHistory = SketchDraftHistory()
         canceledSketchGestures.removeAll()
         sketchEdgeProjection = nil
+        sketchMirror = nil
         inspectingSolidDuringSketch = false
         sketch = session
         sketchEditFeedback = SketchEditFeedback()
@@ -2235,6 +2238,89 @@ final class SceneDocument: ObservableObject {
         })
     }
 
+    var sketchMirrorAxes: [SketchEntity] {
+        sketch?.draft.entities.filter { $0.curve.kind == .line } ?? []
+    }
+
+    var canBeginSketchMirror: Bool {
+        canChooseSketchTool && solveDraft == nil && sketchTools.guides.isEmpty
+            && sketchTools.pendingTrim == nil && sketchTools.pendingExtend == nil
+            && sketchTools.selection.contains { $0.entityId != nil } && !sketchMirrorAxes.isEmpty
+    }
+
+    func beginSketchMirror() {
+        guard canBeginSketchMirror else { return }
+        let selection = Set(sketchTools.selection.compactMap(\.entityId))
+        let axes = sketchMirrorAxes.filter { $0.construction && (selection.count > 1 || !selection.contains($0.id)) }
+        sketchTools.choose(.select)
+        sketchMirror = SketchMirrorDraft(selection: selection, axis: axes.count == 1 ? axes.first?.id : nil)
+        error = nil
+    }
+
+    func chooseSketchMirrorAxis(_ axis: CADID?) {
+        guard !isWorking, let mirror = sketchMirror, mirror.axis != axis,
+              axis.map({ id in sketchMirrorAxes.contains { $0.id == id } }) ?? true else { return }
+        sketchMirror?.axis = axis
+        sketchMirror?.preview = nil
+        error = nil
+    }
+
+    func previewSketchMirror() {
+        guard !isWorking, let mirror = sketchMirror, let axis = mirror.axis, let source = sketch else { return }
+        sketchMirror?.preview = nil
+        run(previewing: true) { document in
+            let selected = mirror.selection.subtracting([axis])
+            guard selected.isDisjoint(with: source.projectedEntities) else {
+                throw SketchError.invalid("Make the selected projected curves independent before mirroring them.")
+            }
+            let reflected = try source.draft.mirror(selected, across: axis)
+            var proposed = source
+            proposed.draft = reflected.draft
+            proposed.dimensionFormulas = try reflected.dimensionFormulas(copying: source.dimensionFormulas,
+                                                                         from: source.draft, parameters: document.parameterValues)
+            let revision = document.part.package.manifest.revision
+            let candidate = try await document.prepareCandidate(for: document.sketchFeature(proposed))
+            if let problem = candidate.downstreamProblems.first {
+                let message = problem.state.message ?? "Review its inputs before mirroring."
+                throw SketchError.invalid("The mirror affects \(problem.name). \(message)")
+            }
+            guard let solved = candidate.result.sketches[source.id]?.solution, solved.status.accepted else {
+                throw SketchError.invalid("The mirrored sketch could not be solved.")
+            }
+            guard document.sketchMirror?.id == mirror.id, document.sketchMirror?.axis == axis,
+                  revision == document.part.package.manifest.revision else { return }
+            proposed.draft = solved.sketch
+            proposed.status = solved.status
+            proposed.degreesOfFreedom = solved.degreesOfFreedom
+            document.sketchMirror?.preview = .init(session: proposed, copied: Set(reflected.entityIDs.values),
+                                                    documentRevision: revision)
+        }
+    }
+
+    var canApplySketchMirror: Bool {
+        guard !isWorking, !fileFinalizing, let preview = sketchMirror?.preview else { return false }
+        return preview.session.id == sketch?.id && preview.documentRevision == part.package.manifest.revision
+    }
+
+    func applySketchMirror() {
+        guard canApplySketchMirror, let preview = sketchMirror?.preview, let sketch else { return }
+        sketchHistory.record(sketch, gesture: nil)
+        self.sketch = preview.session
+        sketchEditFeedback = SketchEditFeedback()
+        profileIssues = []
+        sketchTools.clearSelection()
+        sketchTools.selection = preview.session.draft.entities.filter { preview.copied.contains($0.id) }
+            .map { SketchRef($0.id, .entity) }
+        cancelSketchMirror()
+    }
+
+    func cancelSketchMirror() {
+        guard sketchMirror != nil else { return }
+        if isWorking && isPreviewing { cancelLoad() }
+        sketchMirror = nil
+        error = nil
+    }
+
     func editSketch(_ change: @escaping (inout SketchDraft) throws -> Void) {
         editSketchWithFormulas { draft, _ in try change(&draft) }
     }
@@ -2333,7 +2419,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func enqueueSketchEdit(_ edit: SketchEdit) {
-        guard sketch != nil, !isWorking else { return }
+        guard sketch != nil, !isWorking, sketchMirror == nil else { return }
         if let gesture = edit.gesture, canceledSketchGestures.contains(gesture) { return }
         if let key = edit.key, let previous = pendingSketchEdits.last, previous.key == key, previous.gesture == edit.gesture {
             pendingSketchEdits[pendingSketchEdits.count - 1] = edit
@@ -2510,7 +2596,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func finishSketch(applying edits: [CADID: SketchDimensionEdit] = [:], planeOffset: SketchDimensionInput? = nil) {
-        guard let session = sketch, !isWorking else { return }
+        guard let session = sketch, !isWorking, sketchMirror == nil else { return }
         let previous = solveDraft
         run { document in
             await previous?.value
@@ -2533,23 +2619,25 @@ final class SceneDocument: ObservableObject {
             guard document.sketchEditFeedback.dimensions.isEmpty else { return }
             if let planeOffset { try document.placeSketch(at: planeOffset) }
             guard let current = document.sketch, current.id == session.id else { return }
-            var expressions = current.draft.constraints.flatMap { constraint in
-                SketchDimensionField.fields(of: constraint).compactMap { field in
-                    current.dimensionFormulas[field].map { FeatureExpression(field: .sketchDimension(field), formula: $0) }
-                }
-            }
-            if let formula = current.planeOffset.formula { expressions.append(.init(field: .planeOffset, formula: formula)) }
-            if let formula = current.planeAngle?.formula { expressions.append(.init(field: .planeAngle, formula: formula)) }
-            let parameters = SketchParameters(frame: current.frame, draft: current.draft, planeOffset: current.planeOffset.value,
-                                              planeAngle: current.planeAngle?.value)
-            let feature = Feature(.sketch(parameters),
-                                  inputs: current.supports + current.projectedEdges,
-                                  name: current.name, id: current.id, enabled: current.enabled,
-                                  expressions: expressions)
+            let feature = document.sketchFeature(current)
             let candidate = try await document.prepareCandidate(for: feature)
             if !candidate.downstreamProblems.isEmpty { document.review(candidate) }
             else { try document.accept(candidate, selection: feature.id) }
         }
+    }
+
+    private func sketchFeature(_ session: SketchSession) -> Feature {
+        var expressions = session.draft.constraints.flatMap { constraint in
+            SketchDimensionField.fields(of: constraint).compactMap { field in
+                session.dimensionFormulas[field].map { FeatureExpression(field: .sketchDimension(field), formula: $0) }
+            }
+        }
+        if let formula = session.planeOffset.formula { expressions.append(.init(field: .planeOffset, formula: formula)) }
+        if let formula = session.planeAngle?.formula { expressions.append(.init(field: .planeAngle, formula: formula)) }
+        let parameters = SketchParameters(frame: session.frame, draft: session.draft, planeOffset: session.planeOffset.value,
+                                          planeAngle: session.planeAngle?.value)
+        return Feature(.sketch(parameters), inputs: session.supports + session.projectedEdges,
+                       name: session.name, id: session.id, enabled: session.enabled, expressions: expressions)
     }
 
     func canBegin(_ kind: ModelCommand.Kind) -> Bool {
@@ -4062,6 +4150,10 @@ final class SceneDocument: ObservableObject {
                 cancelSketchProjection()
                 return
             }
+            if sketchMirror != nil {
+                cancelSketchMirror()
+                return
+            }
             if faceRepair != nil {
                 cancelFaceRepair()
                 return
@@ -4919,6 +5011,7 @@ final class SceneDocument: ObservableObject {
         midplane = nil
         angledPlane = nil
         sketchEdgeProjection = nil
+        sketchMirror = nil
         inspectingSolidDuringSketch = false
         faceRepair = nil
         bodyPickRole = nil

@@ -62,6 +62,8 @@ Use **Trim** in the sketch toolbar to remove a line, arc, or circle span at its 
 
 Use **Extend** to lengthen a line or circular arc to the first boundary it reaches. Click an endpoint to preview the added span, or select the exact endpoint in **Entities** and choose **Preview Selected Endpoint**. Confirm with **Extend Endpoint**. If the edit would remove constraints, the preview names them and asks you to confirm that change. Use Sketch Undo to restore the prior geometry and dimensions.
 
+Select the curves for a symmetric layout, then choose **Mirror** in the sketch toolbar or search for **Mirror Sketch**. Pick a straight line as the axis, preview the copies, then choose **Apply Mirror**. Select all curves involved in the constraints you want to copy. The independent copies retain compatible constraints and share any named dimensions. If an oblique axis cannot preserve a horizontal or vertical constraint, MacCad identifies it before applying the mirror.
+
 ## Draw and edit a spline
 
 1. In Sketch, choose **Spline** from the floating toolbar or find it with **Command-K**. Click the start, the two control points, then the end. Snap the endpoints to existing curves to close a profile.

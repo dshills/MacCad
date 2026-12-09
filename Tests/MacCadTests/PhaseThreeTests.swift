@@ -4653,6 +4653,65 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testSketchMirrorPreviewChecksExistingSolidAndUndoKeepsCopiedIdentity() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var draft = SketchDraft()
+        try draft.rectangle(.zero, Point2(30, 20))
+        let axis = SketchEntity(.line(Point2(15, 0), Point2(15, 20)), construction: true)
+        let invalidAxis = SketchEntity(.line(Point2(4.5, 0), Point2(4.5, 20)), construction: true)
+        draft.entities += [axis, invalidAxis]
+        let hole = try draft.positionedCircle(center: Point2(8, 10), radius: 3)
+        let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        let extrude = Feature(.extrude(.init(distance: 8)), inputs: [.profile(sketch.id)])
+        try await append(sketch, to: history)
+        try await append(extrude, to: history)
+        let original = try XCTUnwrap(history.current.bodies.first)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        document.selectFeature(sketch.id)
+        document.editSelected()
+        let before = try XCTUnwrap(document.sketch?.draft)
+        document.sketchTools.select(.init(hole, .entity), additive: false)
+        XCTAssertEqual(CommandSearch.Command.matching("mirror sketch", in: document).first, .sketchMirror)
+        document.beginSketchMirror()
+        document.chooseSketchMirrorAxis(invalidAxis.id)
+        document.previewSketchMirror()
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplySketchMirror)
+        XCTAssertTrue(document.error?.contains("Extrude") == true, document.error ?? "")
+        XCTAssertEqual(document.sketch?.draft, before)
+
+        document.chooseSketchMirrorAxis(axis.id)
+        document.previewSketchMirror()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplySketchMirror, document.error ?? "")
+        XCTAssertEqual(document.sketch?.draft, before)
+        document.cancelCommand()
+        XCTAssertNil(document.sketchMirror)
+        XCTAssertFalse(document.canUndo)
+
+        document.beginSketchMirror()
+        document.chooseSketchMirrorAxis(axis.id)
+        document.previewSketchMirror()
+        await waitForWorker(document)
+        let preview = try XCTUnwrap(document.sketchMirror?.preview)
+        let copy = try XCTUnwrap(preview.copied.first)
+        document.applySketchMirror()
+        XCTAssertNil(document.sketchMirror)
+        XCTAssertEqual(document.sketchTools.selection, [.init(copy, .entity)])
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertFalse(document.canUndo)
+        document.redo()
+        XCTAssertTrue(document.sketch?.draft.entities.contains { $0.id == copy } == true)
+        document.finishSketch()
+        await waitForWorker(document)
+        let updated = try XCTUnwrap(document.part.bodies.first)
+        XCTAssertEqual(updated.version, original.version)
+        XCTAssertEqual(updated.scene.properties.volume, (600 - 18 * .pi) * 8, accuracy: 1e-7)
+    }
+
+    @MainActor
     func testLinkedSketchDimensionsSurviveDraftUndoAndUpdateAnExtrusion() async throws {
         let directory = try folder()
         let document = SceneDocument(geometry: geometry, recoveryRoot: directory)

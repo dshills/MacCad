@@ -682,3 +682,181 @@ public struct SketchDraft: Equatable, Sendable {
         ]
     }
 }
+
+public struct SketchMirror: Equatable, Sendable {
+    public let draft: SketchDraft
+    /// Original entity IDs mapped to the independent mirrored entities.
+    public let entityIDs: [CADID: CADID]
+    /// Original constraint IDs mapped to their mirrored constraints.
+    public let constraintIDs: [CADID: CADID]
+    /// The columns and translation of the affine map, in sketch coordinates.
+    public let reflectionX: Point2
+    public let reflectionY: Point2
+    public let translation: Point2
+}
+
+public extension SketchDraft {
+    func mirror(_ sourceIDs: Set<CADID>, across axisID: CADID) throws -> SketchMirror {
+        guard let axis = entities.first(where: { $0.id == axisID }),
+              case .line(let start, let end) = axis.curve, axis.curve.isValid(in: coordinateSpace) else {
+            throw SketchError.invalid("Choose a valid sketch line for the mirror axis.")
+        }
+        let sources = sourceIDs.subtracting([axisID])
+        guard !sources.isEmpty else { throw SketchError.invalid("Select curves to mirror besides the axis.") }
+        let selected = entities.filter { sources.contains($0.id) }
+        guard Set(selected.map(\.id)) == sources, selected.count == sources.count else {
+            throw SketchError.invalid("One or more selected curves are unavailable.")
+        }
+        let transform = SketchReflection(start: start, end: end)
+        var result = self
+        var entityIDs: [CADID: CADID] = [:]
+        var constraintIDs: [CADID: CADID] = [:]
+        for source in selected {
+            try Task.checkCancellation()
+            let curve = transform.curve(source.curve)
+            guard curve.isValid(in: coordinateSpace) else {
+                throw SketchError.invalid("The mirrored curve would exceed the sketch coordinate or size limits.")
+            }
+            guard !result.entities.contains(where: { curve.coincidesForMirror(with: $0.curve) }) else {
+                throw SketchError.invalid("A mirrored curve would coincide with geometry already in the sketch.")
+            }
+            let copy = SketchEntity(curve, construction: source.construction)
+            entityIDs[source.id] = copy.id
+            result.entities.append(copy)
+        }
+        for constraint in constraints where constraint.refs.contains(where: { $0.entityId.map(sources.contains) == true }) {
+            let copy = try transform.constraint(constraint, using: entityIDs, axisID: axisID)
+            constraintIDs[constraint.id] = copy.id
+            result.constraints.append(copy)
+        }
+        return SketchMirror(draft: result, entityIDs: entityIDs, constraintIDs: constraintIDs,
+                            reflectionX: transform.x, reflectionY: transform.y, translation: transform.translation)
+    }
+}
+
+private struct SketchReflection {
+    private static let roundoff = 16 * Double.ulpOfOne
+    let x: Point2
+    let y: Point2
+    let translation: Point2
+
+    init(start: Point2, end: Point2) {
+        let delta = end - start
+        let square = delta * delta
+        let lengthSquared = square.x + square.y
+        let diagonal = (square.x - square.y) / lengthSquared
+        let offDiagonal = (2 * delta.x * delta.y) / lengthSquared
+        // Keep exact zeros and sign changes on principal and diagonal axes,
+        // including axes whose coordinates have only floating-point noise.
+        if abs(offDiagonal) <= Self.roundoff {
+            let sign = diagonal > 0 ? 1.0 : -1.0
+            x = Point2(sign, 0)
+            y = Point2(0, -sign)
+        } else if abs(diagonal) <= Self.roundoff {
+            let sign = offDiagonal > 0 ? 1.0 : -1.0
+            x = Point2(0, sign)
+            y = Point2(sign, 0)
+        } else {
+            x = Point2(diagonal, offDiagonal)
+            y = Point2(offDiagonal, -diagonal)
+        }
+        let first = x * start.x, second = y * start.y
+        let offset = start - first - second
+        let noise = Self.roundoff * (simd_abs(start) + simd_abs(first) + simd_abs(second))
+        translation = Point2(abs(offset.x) <= noise.x ? 0 : offset.x, abs(offset.y) <= noise.y ? 0 : offset.y)
+    }
+
+    private func point(_ value: Point2) -> Point2 {
+        x * value.x + y * value.y + translation
+    }
+
+    func curve(_ source: Curve) -> Curve {
+        switch source {
+        case .line(let a, let b):
+            return .line(point(a), point(b))
+        case .circle(let center, let radius):
+            return .circle(center: point(center), radius: radius)
+        case .arc(let center, let radius, let angle, let sweep):
+            let direction = x * cos(angle) + y * sin(angle)
+            return .arc(center: point(center), radius: radius,
+                        startAngle: Curve.positiveAngle(atan2(direction.y, direction.x)), sweep: -sweep)
+        case .spline(let a, let b, let c, let d):
+            return .spline(start: point(a), control1: point(b), control2: point(c), end: point(d))
+        }
+    }
+
+    func constraint(_ source: SketchConstraint, using entityIDs: [CADID: CADID], axisID: CADID) throws -> SketchConstraint {
+        guard source.kind != .lockCurve else {
+            throw SketchError.invalid("Make the projected edge independent before mirroring it.")
+        }
+        let refs = try source.refs.map { ref -> SketchRef in
+            if let id = ref.entityId, let copy = entityIDs[id] { return SketchRef(copy, ref.role) }
+            if ref == .origin {
+                guard translation == .zero else {
+                    throw SketchError.invalid("The \(source.kind.title) constraint uses the origin. Choose an axis through the origin or edit the constraint.")
+                }
+                return ref
+            }
+            if ref.entityId == axisID {
+                throw SketchError.invalid("The \(source.kind.title) constraint uses the mirror axis. Choose an independent axis or edit the constraint.")
+            }
+            throw SketchError.invalid("The \(source.kind.title) constraint reaches outside the selection. Select all the curves it connects.")
+        }
+        let kind = try direction(for: source.kind)
+        var value = source.value
+        switch (kind, source.value) {
+        case (.angle, .scalar(let angle)):
+            let reflected = 2 * Double.pi - angle
+            guard reflected > 0, reflected < 2 * .pi else {
+                throw SketchError.invalid("The mirrored angle is outside the supported range.")
+            }
+            value = .scalar(reflected)
+        case (.fixPoint, .point(let anchor)):
+            value = .point(point(anchor))
+        default: break
+        }
+        return SketchConstraint(kind, refs, value)
+    }
+
+    private func direction(for kind: SketchConstraint.Kind) throws -> SketchConstraint.Kind {
+        let swapped: SketchConstraint.Kind
+        switch kind {
+        case .horizontal: swapped = .vertical
+        case .vertical: swapped = .horizontal
+        case .horizontalAlignment: swapped = .verticalAlignment
+        case .verticalAlignment: swapped = .horizontalAlignment
+        default: return kind
+        }
+        if x.y == 0 { return kind }
+        if x.x == 0 { return swapped }
+        throw SketchError.invalid("The \(kind.title) constraint needs a horizontal, vertical, or 45° mirror axis.")
+    }
+}
+
+private extension Curve {
+    func coincidesForMirror(with other: Curve) -> Bool {
+        // Compare whole curves at floating-point precision. A nearby curve
+        // must still be available for the normal sketch/profile validation.
+        func same(_ a: Double, _ b: Double) -> Bool {
+            abs(a - b) <= 16 * Double.ulpOfOne * max(1, abs(a), abs(b))
+        }
+        func same(_ a: Point2, _ b: Point2) -> Bool { same(a.x, b.x) && same(a.y, b.y) }
+        func sameDirection(_ a: Double, _ b: Double) -> Bool {
+            same(Point2(cos(a), sin(a)), Point2(cos(b), sin(b)))
+        }
+        switch (self, other) {
+        case (.line(let a, let b), .line(let c, let d)):
+            return (same(a, c) && same(b, d)) || (same(a, d) && same(b, c))
+        case (.circle(let a, let r), .circle(let b, let s)):
+            return same(r, s) && same(a, b)
+        case (.arc(let a, let r, let start, let sweep), .arc(let b, let s, let otherStart, let otherSweep)):
+            guard same(r, s), same(a, b) else { return false }
+            return (same(sweep, otherSweep) && sameDirection(start, otherStart))
+                || (same(sweep, -otherSweep) && sameDirection(start, otherStart + otherSweep))
+        case (.spline(let a, let b, let c, let d), .spline(let e, let f, let g, let h)):
+            return (same(a, e) && same(b, f) && same(c, g) && same(d, h))
+                || (same(a, h) && same(b, g) && same(c, f) && same(d, e))
+        default: return false
+        }
+    }
+}

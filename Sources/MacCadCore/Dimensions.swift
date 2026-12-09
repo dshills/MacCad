@@ -100,6 +100,12 @@ public enum Dimensions {
         return try parser.scanParameterReferences()
     }
 
+    static func explicitLengthFormula(_ text: String, unit: LengthUnit, locale: Locale,
+                                      resolve: @escaping (String) throws -> ParameterValue) throws -> String {
+        var parser = try DimensionExpression(text, defaultUnit: .length(unit), locale: locale, resolve: resolve)
+        return try parser.materializeLengthUnit(unit)
+    }
+
     public static func evaluateFormula(_ text: String, kind: ParameterKind, unit: LengthUnit, locale: Locale = .current,
                                        resolve: @escaping (String) throws -> ParameterValue) throws
         -> (value: Double, usesParameters: Bool) {
@@ -186,6 +192,7 @@ private struct DimensionExpression {
     private let defaultUnit: Unit?
     private let resolve: ((String) throws -> ParameterValue)?
     private var referenceRanges: [Range<String.Index>]?
+    private var implicitLengthRanges: [Range<String.Index>]?
     private(set) var hasArithmetic = false
     private(set) var usesParameters = false
 
@@ -210,14 +217,45 @@ private struct DimensionExpression {
         return referenceRanges ?? []
     }
 
+    // Convert only the scalar subexpressions that inherit the authoring unit.
+    // Multipliers and divisors remain dimensionless, even when a unit is promoted nearby.
+    mutating func materializeLengthUnit(_ unit: LengthUnit) throws -> String {
+        let source = remaining
+        implicitLengthRanges = []
+        let quantity = try evaluate()
+        if quantity.isBare { return "(\(source)) \(unit.rawValue)" }
+        guard quantity.powers == .length else { throw SketchError.invalid("The expression must give a length.") }
+        var rewritten = ""
+        var start = source.startIndex
+        for range in (implicitLengthRanges ?? []).sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            let operand = source[range]
+            guard let first = operand.firstIndex(where: { !$0.isWhitespace }),
+                  let last = operand.lastIndex(where: { !$0.isWhitespace }) else { continue }
+            rewritten.append(contentsOf: source[start..<first])
+            rewritten += "(\(source[first...last])) \(unit.rawValue)"
+            start = source.index(after: last)
+        }
+        rewritten.append(contentsOf: source[start...])
+        return rewritten
+    }
+
     private mutating func sum(depth: Int) throws -> Quantity {
+        let start = remaining.startIndex
         var left = try product(depth: depth)
-        while let operation = takeOperator(in: "+-") {
+        while true {
+            let end = remaining.startIndex
+            guard let operation = takeOperator(in: "+-") else { return left }
+            let rightStart = remaining.startIndex
             var right = try product(depth: depth)
             if referenceRanges != nil { continue }
             if left.powers != right.powers, let unit = defaultUnit {
-                if left.isBare && right.powers == unit.powers { left = try left.applying(unit) }
-                else if right.isBare && left.powers == unit.powers { right = try right.applying(unit) }
+                if left.isBare && right.powers == unit.powers {
+                    implicitLengthRanges?.append(start..<end)
+                    left = try left.applying(unit)
+                } else if right.isBare && left.powers == unit.powers {
+                    implicitLengthRanges?.append(rightStart..<remaining.startIndex)
+                    right = try right.applying(unit)
+                }
             }
             guard left.powers == right.powers else {
                 throw SketchError.invalid("Add or subtract values with compatible units.")
@@ -225,7 +263,6 @@ private struct DimensionExpression {
             left.value = try Self.finite(left.value + (operation == "+" ? right.value : -right.value))
             left.isBare = left.isBare && right.isBare
         }
-        return left
     }
 
     private mutating func product(depth: Int) throws -> Quantity {
