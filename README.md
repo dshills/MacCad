@@ -2,6 +2,8 @@
 
 MacCad is a native macOS mechanical CAD project for Apple Silicon and macOS 15 or later. The editable part workflow supports constrained sketches, extrude, revolve, Boolean operations, fillet, chamfer, rigid transforms, and native `.maccad` packages with feature history. MacCad opens and imports STEP assemblies and exports AP242 STEP and binary STL.
 
+![MacCad showing a flange with six countersunk holes and its editable circular pattern parameters](docs/screenshots/bolt-circle.jpg)
+
 ## Build and test
 
 Install Xcode with the macOS and Metal toolchains, CMake, and Ninja. The Xcode project is checked in. XcodeGen is needed only to regenerate it after changing `project.yml`.
@@ -33,6 +35,8 @@ python3 Scripts/with-maccad-scratch.py /bin/bash -c '
 2. Choose **Extrude**, preview 8 mm, and apply. The inspector should show one solid and approximately 18,571.681 mm³.
 3. Select the sketch in the feature navigator and choose **Edit Feature**. Click the width dimension on the sketch or edit it under **Driving dimensions**. Set it to 65 mm and apply the dimension. Finish the sketch. The viewport updates and the volume becomes approximately 20,171.681 mm³. Undo and redo switch between the committed widths.
 4. Use **File → Save** and reopen the `.maccad` package. The reopened file still has an editable, dimensioned sketch and the original body identity. If an upstream change removes a selected fillet edge, the inspector offers **Keep Edit** or **Cancel Change** and lets you replace the reference explicitly.
+
+![Fully constrained bracket sketch with a centered circle, dimension annotations, and editable driving dimensions](docs/screenshots/driving-sketch.jpg)
 
 **Replace Reference** keeps the edge slots of a Fillet or Chamfer. Pick replacements in order or choose the slot to repair. If you change the target body, the slots stay visible so you can assign edges on the new target.
 
@@ -84,6 +88,8 @@ Use **Trim** in the sketch toolbar to remove a line, arc, or circle span at its 
 - **File → Open** (**Command-O**) accepts both `.maccad` packages and STEP files. **File → Open STEP** and Finder **Open With → MacCad** also open STEP in a new untitled document. **Import STEP** adds solids to the current document as one undoable feature. **Cancel Import** stops a pending import. Partial imports name the skipped items, including external references, and require confirmation.
 - In the export dialog, choose **All Visible** or use **Choose Bodies** to select individual bodies, including hidden ones. Then choose the destination file. STEP preserves supported names and uniform colors. STL records coordinates in millimeters.
 - If the saved file changes externally, MacCad offers **Save a Copy**, **Reload**, or **Cancel**. The **Recover Unsaved Documents** menu offers committed snapshots from interrupted sessions.
+
+![Split viewport showing a shaded flange on the left and its hatched section with the cutting plane controls on the right](docs/screenshots/section-view.jpg)
 
 [Phase 3 acceptance evidence](Tests/Acceptance/Phase-3.md)
 
