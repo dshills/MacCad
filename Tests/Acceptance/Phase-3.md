@@ -244,6 +244,8 @@ After the tangency fixes, one warm-up and five measured Debug runs on an Apple M
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.
 
+On December 9, 2026, the Debug build at `4dd90dc` passed the hosted native pointer check. Hide Body reached the first updated Metal frame in **153.85 ms**, and Cancel Preparation in **246.35 ms**, both within the 250 ms limit. The worker was still busy at both pointer presses and both frame acknowledgments. Cancel preserved the original committed revision and solid. Both test windows closed, the MacCad test host exited, and `.build/test-scratch` was empty after the run.
+
 Run the opt-in hosted driver from the repository root.
 
 ```sh
@@ -260,6 +262,8 @@ After `hide-body-ready` appears in the output directory, click the eye beside Bo
 The development run measured 117 ms for Cancel Import and 101 ms for Cancel Export. The intervals start at the native pointer press and end at the first AppKit redraw of the changed progress overlay. The STEP reader and writer were held before the kernel call at both the press and redraw. The progress controls stayed above the visible feature trail during export. Clicking Fillet in the trail selected it while the writer remained held. After Cancel Export, the row showed **Canceling export…** and Fillet stayed selected. The committed plate and existing STEP destination stayed intact. The window closed normally.
 
 A debugger stopped at AppKit's negative-size validation during a repeat run. The title bar's `NSWindowSharingSessionRecipientIndicator` requested a size of −1 through `_positionSharingIndicator` after a window-sharing notification from the UI test session. Both cancellation operations still completed.
+
+On December 9, 2026, the Debug build at `4dd90dc` passed the hosted STEP cancellation check. Cancel Import reached the first AppKit redraw in **117.98 ms**, and Cancel Export in **94.89 ms**, both within the 250 ms limit. The reader and writer were still held at the relevant pointer press and redraw. The import row disappeared and the original plate stayed visible. The export row showed **Canceling export…**, Fillet stayed selected, and the existing STEP file retained its original bytes. Both hosted checks logged AppKit negative-size warnings and passed. The STEP test window closed, the MacCad test host exited, and `.build/test-scratch` was empty after the run.
 
 Run the exchange driver from the repository root.
 
