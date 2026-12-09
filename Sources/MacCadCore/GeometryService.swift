@@ -221,7 +221,7 @@ public struct DisplayMesh: Sendable {
         }
     }
 
-    /// Use the published name for an exact legacy match when displaying face selections.
+    /// Use the published name for an exact alias when displaying face selections.
     public func preferredFaceReference(_ key: String) -> String {
         legacyFaceReferences[key] ?? key
     }
@@ -266,6 +266,21 @@ public struct DisplayMesh: Sendable {
                 faceNames[ordinal] = preferred
                 if let legacy = mcg_legacy_face_key(shape, ordinal, key) {
                     legacyFaceNames[String(cString: legacy)] = preferred
+                }
+            }
+            let faceAliasCapacity = mcg_rigid_face_alias_capacity(shape)
+            if faceAliasCapacity > 0 {
+                var aliases = Array(repeating: MCGFaceAlias(), count: faceAliasCapacity)
+                var count = 0
+                let status = aliases.withUnsafeMutableBufferPointer {
+                    mcg_rigid_face_aliases(shape, $0.baseAddress, $0.count, &count)
+                }
+                if status.code == MCG_OK {
+                    for alias in aliases.prefix(count) {
+                        if let key = alias.key, let preferred = faceNames[alias.ordinal] {
+                            legacyFaceNames[String(cString: key)] = preferred
+                        }
+                    }
                 }
             }
             faceReferences = faceNames

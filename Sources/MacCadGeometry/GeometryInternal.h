@@ -54,6 +54,8 @@ struct MCGShape {
     // Equivalent lookup keys for retained and modified Boolean subshapes. Do not use
     // aliases as additional source ancestry in an operation's naming pass.
     std::vector<ShapeTag> referenceAliases;
+    // Exact source keys carried through rigid motion, kept out of history naming.
+    std::vector<ShapeTag> rigidReferenceAliases;
     // One unchanged key per face with unique direct ancestry through successive Booleans.
     std::vector<FaceLineage> faceLineage;
 };

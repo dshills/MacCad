@@ -1243,6 +1243,14 @@ struct WorkspaceView: View {
                 LabeledContent("Proposed position", value: "Before \(anchor.title)").font(.caption)
                 if let id = candidate.insertionContinuation, let nextFeature = proposedLinks[id] {
                     LabeledContent("Continues into", value: nextFeature.title).font(.caption)
+                    if document.canFitContinuation(section: section) {
+                        Button("Fit Continued Geometry", systemImage: "viewfinder") {
+                            document.fitContinuation(section: section)
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                        .help("Frame this feature in both Current and Proposed.")
+                    }
                 }
             } else if let move, let position, let feature = currentLinks[move.featureID] {
                 Text(feature.title).font(.subheadline.weight(.medium))

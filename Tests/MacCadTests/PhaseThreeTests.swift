@@ -4951,6 +4951,12 @@ final class PhaseThreeTests: XCTestCase {
         let move = Feature(.transform(.init(translation: SIMD3(20, 0, 0))), inputs: [.target(stock.version)],
                            name: "Move Stock")
         try await append(move, to: history)
+        let padProfile = Feature(.sketch(.init(frame: SketchFrame(.xy),
+                                              draft: try rectangle(Point2(200, 0), Point2(220, 10)))),
+                                 inputs: [.datum(.xy)], name: "Remote Profile")
+        let pad = Feature(.extrude(.init(distance: 3)), inputs: [.profile(padProfile.id)], name: "Remote Pad")
+        try await append(padProfile, to: history)
+        try await append(pad, to: history)
         let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
         await document.openCopy(history.current.package).value
         let baseline = document.part.package.manifest
@@ -4989,15 +4995,20 @@ final class PhaseThreeTests: XCTestCase {
         let proposed = try XCTUnwrap(document.visibleGeometry.first)
         XCTAssertEqual(proposed.scene.properties.minimum.x, 20, accuracy: 1e-6)
         XCTAssertEqual(proposed.scene.properties.volume, 12000 - 48 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(document.camera.center.x, 120, accuracy: 1e-6)
+        XCTAssertTrue(document.canFitContinuation())
+        document.fitContinuation()
         XCTAssertEqual(document.camera.center.x, 40, accuracy: 1e-6)
         document.setReviewView(.current)
+        XCTAssertEqual(document.camera.center.x, 40, accuracy: 1e-6)
         let current = try XCTUnwrap(document.visibleGeometry.first)
         XCTAssertEqual(current.scene.properties.volume, 12000, accuracy: 1e-6)
         document.keepChange()
         XCTAssertNil(document.featureInsertion)
         XCTAssertEqual(document.selectedFeature, hole)
-        XCTAssertEqual(document.part.package.manifest.features.map(\.id), [profile.id, extrusion.id, hole, move.id])
-        XCTAssertEqual(document.part.package.manifest.features.last?.inputs, [.target(BodyVersion(stock.id, hole))])
+        XCTAssertEqual(document.part.package.manifest.features.map(\.id), [profile.id, extrusion.id, hole, move.id, padProfile.id, pad.id])
+        XCTAssertEqual(document.part.package.manifest.features.first { $0.id == move.id }?.inputs,
+                       [.target(BodyVersion(stock.id, hole))])
         document.undo()
         XCTAssertEqual(document.part.package.manifest.features, baseline.features)
         document.redo()

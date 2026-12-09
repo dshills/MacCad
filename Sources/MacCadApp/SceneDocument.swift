@@ -4419,6 +4419,23 @@ final class SceneDocument: ObservableObject {
         viewportGeneration = UUID()
     }
 
+    func canFitContinuation(section: ViewportSection? = nil) -> Bool {
+        continuationBodies.contains { section?.retainsAny(of: $0.scene.properties) ?? true }
+    }
+
+    func fitContinuation(section: ViewportSection? = nil) {
+        var bounds = ViewBounds()
+        for body in continuationBodies { bounds.include(body, in: section, caps: []) }
+        guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
+        stopCameraTurn()
+        camera.fit(minimum: minimum, maximum: maximum)
+    }
+
+    private var continuationBodies: [EvaluatedBody] {
+        guard let confirmation, let id = confirmation.insertionContinuation else { return [] }
+        return reviewBodies(for: id, in: part) + reviewBodies(for: id, in: confirmation.result)
+    }
+
     func reviewFitView(for featureID: CADID, section: ViewportSection? = nil) -> ReviewView? {
         guard let confirmation, confirmation.downstreamProblems.contains(where: { $0.id == featureID }) else { return nil }
         func hasGeometry(in evaluation: PartEvaluation) -> Bool {

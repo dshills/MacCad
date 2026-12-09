@@ -155,6 +155,10 @@ const char *mcg_legacy_edge_key(const MCGShape *shape, uint32_t ordinal, const c
 typedef struct { const char *key; uint32_t ordinal; } MCGEdgeAlias;
 size_t mcg_edge_alias_capacity(const MCGShape *shape);
 MCGStatus mcg_edge_aliases(const MCGShape *shape, MCGEdgeAlias *aliases, size_t capacity, size_t *count);
+/* Exact earlier face keys carried through rigid moves. Keys remain valid for the lifetime of the shape. */
+typedef struct { const char *key; uint32_t ordinal; } MCGFaceAlias;
+size_t mcg_rigid_face_alias_capacity(const MCGShape *shape);
+MCGStatus mcg_rigid_face_aliases(const MCGShape *shape, MCGFaceAlias *aliases, size_t capacity, size_t *count);
 MCGStatus mcg_face_plane(const MCGShape *shape, const char *key, uint32_t meshOrdinal, MCGPlane *out);
 // Lists persistent straight boundary edges by their one-based mesh ordinals.
 // Pass NULL and zero capacity to query the count before allocating the buffer.

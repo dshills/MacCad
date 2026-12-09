@@ -915,6 +915,11 @@ const TopoDS_Shape *resolve(const MCGShape *shape, TopAbs_ShapeEnum type, const 
             match = &lineage.tag.shape;
         }
     }
+    if (!match) {
+        for (const auto &alias : shape->rigidReferenceAliases) {
+            if (alias.shape.ShapeType() == type && alias.key == key) { return &alias.shape; }
+        }
+    }
     return match;
 }
 
@@ -2675,6 +2680,12 @@ MCGStatus mcg_follow_face(const MCGShape *shape, const char *previousKey, const 
                 return status();
             }
         }
+        for (const auto &alias : shape->rigidReferenceAliases) {
+            if (alias.shape.ShapeType() == TopAbs_FACE && alias.key == previousKey) {
+                *out = mcg_subshape_key(shape, MCG_FACE, alias.ordinal);
+                return status();
+            }
+        }
         const Strings source{previousKey};
         const auto retained = subshapeKey("history", "retained", source);
         const auto modified = subshapeKey("history", "modified", source);
@@ -2716,7 +2727,7 @@ const char *mcg_legacy_edge_key(const MCGShape *shape, uint32_t ordinal, const c
 }
 
 size_t mcg_edge_alias_capacity(const MCGShape *shape) {
-    return shape ? shape->referenceAliases.size() : 0;
+    return shape ? shape->referenceAliases.size() + shape->rigidReferenceAliases.size() : 0;
 }
 
 MCGStatus mcg_edge_aliases(const MCGShape *shape, MCGEdgeAlias *aliases, size_t capacity, size_t *count) {
@@ -2729,8 +2740,36 @@ MCGStatus mcg_edge_aliases(const MCGShape *shape, MCGEdgeAlias *aliases, size_t 
         for (const auto &[key, owner] : unambiguousAliases(*shape, TopAbs_EDGE)) {
             if (owner) { aliases[(*count)++] = {owner->key.c_str(), owner->ordinal}; }
         }
+        for (const auto &alias : shape->rigidReferenceAliases) {
+            if (alias.shape.ShapeType() == TopAbs_EDGE) {
+                aliases[(*count)++] = {alias.key.c_str(), alias.ordinal};
+            }
+        }
         return status();
     });
+}
+
+size_t mcg_rigid_face_alias_capacity(const MCGShape *shape) {
+    if (!shape) { return 0; }
+    const auto &aliases = shape->rigidReferenceAliases;
+    return std::count_if(aliases.begin(), aliases.end(), [](const ShapeTag &alias) {
+        return alias.shape.ShapeType() == TopAbs_FACE;
+    });
+}
+
+MCGStatus mcg_rigid_face_aliases(const MCGShape *shape, MCGFaceAlias *aliases, size_t capacity, size_t *count) {
+    if (!count) { return status(MCG_INVALID_INPUT, "A face alias count is required."); }
+    *count = 0;
+    const auto required = mcg_rigid_face_alias_capacity(shape);
+    if (!shape || (required > 0 && !aliases) || capacity < required) {
+        return status(MCG_INVALID_INPUT, "A face alias buffer of the required capacity is needed.");
+    }
+    for (const auto &alias : shape->rigidReferenceAliases) {
+        if (alias.shape.ShapeType() == TopAbs_FACE) {
+            aliases[(*count)++] = {alias.key.c_str(), alias.ordinal};
+        }
+    }
+    return status();
 }
 
 MCGStatus mcg_face_plane(const MCGShape *shape, const char *key, uint32_t meshOrdinal, MCGPlane *out) {
@@ -2917,7 +2956,7 @@ using StockDescendants = std::array<std::vector<uint32_t>, 2>;
 
 void relocateBooleanGeometry(MCGShape &shape, const TopLoc_Location &location) {
     shape.solid.Move(location);
-    for (auto *tags : {&shape.tags, &shape.stableTags, &shape.referenceAliases}) {
+    for (auto *tags : {&shape.tags, &shape.stableTags, &shape.referenceAliases, &shape.rigidReferenceAliases}) {
         for (auto &tag : *tags) { tag.shape.Move(location); }
     }
     for (auto &lineage : shape.faceLineage) { lineage.tag.shape.Move(location); }
@@ -3855,7 +3894,7 @@ MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *
     relocateBooleanGeometry(stock, toLocal);
     BRepBuilderAPI_Copy copy(stock.solid, false, false);
     stock.solid = copy.Shape();
-    for (auto *tags : {&stock.tags, &stock.stableTags, &stock.referenceAliases}) {
+    for (auto *tags : {&stock.tags, &stock.stableTags, &stock.referenceAliases, &stock.rigidReferenceAliases}) {
         for (auto &tag : *tags) { tag.shape = copy.ModifiedShape(tag.shape); }
     }
     for (auto &lineage : stock.faceLineage) { lineage.tag.shape = copy.ModifiedShape(lineage.tag.shape); }
@@ -4654,6 +4693,55 @@ gp_Trsf worldAxisRotation(size_t axis, double angle) {
     return rotation;
 }
 
+void aliasRigidSubshapes(MCGShape &output, const MCGShape &input, const BRepBuilderAPI_Transform &operation) {
+    const auto originals = maps(input.solid), transformed = maps(output.solid);
+    for (size_t slot = 0; slot < selectable.size(); ++slot) {
+        const auto &source = originals[slot], &destination = transformed[slot];
+        if (source.Extent() != destination.Extent()) { continue; }
+
+        // Require a bijection from OCCT's exact history for this subshape type.
+        // The ordinals only index the resulting map and never identify a match.
+        std::vector<int> counterpart(source.Extent() + 1);
+        std::vector<bool> assigned(destination.Extent() + 1);
+        bool bijective = true;
+        for (int index = 1; index <= source.Extent(); ++index) {
+            const auto mapped = destination.FindIndex(operation.ModifiedShape(source(index)));
+            if (!mapped || assigned[mapped]) { bijective = false; break; }
+            counterpart[index] = mapped;
+            assigned[mapped] = true;
+        }
+        if (!bijective) { continue; }
+
+        const auto owners = [&](const MCGShape &body, const ShapeMap &shapes) {
+            std::map<std::string, int> result;
+            const auto record = [&](const ShapeTag &tag) {
+                if (tag.shape.ShapeType() != selectable[slot]) { return; }
+                const auto ordinal = shapes.FindIndex(tag.shape);
+                const auto [entry, inserted] = result.try_emplace(tag.key, ordinal);
+                if (!inserted && entry->second != ordinal) { entry->second = 0; }
+            };
+            for (const auto *tags : {&body.tags, &body.stableTags, &body.referenceAliases, &body.rigidReferenceAliases}) {
+                for (const auto &tag : *tags) { record(tag); }
+            }
+            if (selectable[slot] == TopAbs_FACE) {
+                for (const auto &lineage : body.faceLineage) {
+                    if (lineage.published) { record(lineage.tag); }
+                }
+            }
+            return result;
+        };
+
+        const auto used = owners(output, destination);
+        for (const auto &[key, original] : owners(input, source)) {
+            // A reserved output key already resolves through its usual lookup
+            // stream, or is ambiguous there. An alias must not change either.
+            if (!original || used.count(key)) { continue; }
+            const auto mapped = counterpart[original];
+            output.rigidReferenceAliases.push_back({destination(mapped), key, static_cast<uint32_t>(mapped)});
+        }
+    }
+}
+
 MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transform,
                                  const char *failure, MCGShape **out) {
     BRepBuilderAPI_Transform operation(target.solid, transform, true);
@@ -4665,6 +4753,7 @@ MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transfo
     result->solid = soleSolid(operation.Shape());
     result->bodyKey = target.bodyKey;
     mapHistory(*result, operation, {&target});
+    if (!transform.IsNegative()) { aliasRigidSubshapes(*result, target, operation); }
     if (!target.filletFaceKeys.empty()) {
         ShapeMap originalFaces, transformedFaces;
         TopExp::MapShapes(target.solid, TopAbs_FACE, originalFaces);

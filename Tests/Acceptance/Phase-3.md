@@ -465,6 +465,18 @@ Reopening kept the Hole and Move valid with the same volume. Reentering insertio
 
 Hosted tests covered historical body selection and framing, the full model comparison, continuation across an independent branch, unchanged projected-edge references, and native save and reopen. The full Xcode suite passed 429 tests in 76.6 seconds with three opt-in skips and zero failures. All MacCad test instances exited. Hosted scratch was empty, and the MacCad recovery and system temporary file inventories matched their baselines.
 
+## Rigid moves before edge finishes
+
+### Native workflow
+
+The baseline build marked **Rim Fillet** as Blocked after inserting a **Move / Rotate** that rotated the plate 90° about Z and translated it 120 mm along X. The review reported the selected edge as missing. Cancel restored the original valid fillet and left the fixture unchanged.
+
+The updated build kept **Rim Fillet** valid. **Fit Continued Geometry** framed its original and moved placements at the same scale. Undo restored the 100 × 80 × 10 mm plate, and Redo restored its 80 × 100 × 10 mm orientation. Both reported 78,596.239 mm³. The saved manifest retained the body ID, fillet ID, radius, and exact edge key. Its target and edge inputs named the inserted move as their producer. After reopening, **Edit Feature** showed the original edge selected and offered Preview.
+
+### Xcode and cleanup
+
+Hosted tests additionally checked exact transformed endpoints, planar face lookup and highlighting, and resolution of both older edge keys after a second move. The full suite passed 430 tests in 76.7 seconds with three opt-in skips and zero failures. All MacCad test instances exited. Hosted scratch, recovery, and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

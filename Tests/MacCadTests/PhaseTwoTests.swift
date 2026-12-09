@@ -1119,6 +1119,99 @@ final class PhaseTwoTests: XCTestCase {
     }
 
     @MainActor
+    func testFeatureHistoryInsertionKeepsExactEdgeAndFaceThroughRigidMove() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var outline = SketchDraft()
+        try outline.rectangle(Point2(2, -3), Point2(32, 17), dimensioned: true)
+        let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: outline)), inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(sketch.id)])
+        try await append(sketch, to: history)
+        try await append(extrusion, to: history)
+
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let topEdge = try edge(in: stock) { points in
+            points.count == 2 && points.allSatisfy { abs($0.z - 8) < 1e-8 && abs($0.y + 3) < 1e-8 }
+        }
+        var wallKey: String?
+        for ordinal in stock.scene.mesh.planarFaceKeys {
+            let key = try XCTUnwrap(stock.scene.mesh.faceReferences[ordinal])
+            let plane = try await geometry.plane(ofFace: key, on: stock.scene.solid)
+            if plane.normal.y < -0.99 { wallKey = key }
+        }
+        let stockWall = try XCTUnwrap(wallKey)
+        let fillet = Feature(.fillet(1), inputs: [.target(stock.version), .edge(stock.version, topEdge)])
+        try await append(fillet, to: history)
+        let rounded = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(rounded.scene.properties.volume, 4800 - 30 * (1 - .pi / 4), accuracy: 1e-5)
+
+        let move = Feature(.transform(.init(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(11, 17, 6))),
+                           inputs: [.target(stock.version)])
+        let movedVersion = BodyVersion(stock.id, move.id)
+        let continued = try await history.prepareInsertion(move, before: fillet.id, continuingBody: true)
+        XCTAssertEqual(continued.insertionContinuation, fillet.id)
+        XCTAssertTrue(continued.downstreamProblems.isEmpty, continued.downstreamProblems.map(\.message).joined(separator: "\n"))
+
+        func verify(_ part: PartEvaluation) async throws {
+            let savedFillet = try XCTUnwrap(part.package.manifest.features.first { $0.id == fillet.id })
+            XCTAssertEqual(savedFillet.inputs, [.target(movedVersion), .edge(movedVersion, topEdge)])
+            XCTAssertEqual(part.states[fillet.id], .valid)
+            XCTAssertEqual(part.active[stock.id], rounded.version)
+
+            let moved = try XCTUnwrap(part.versions[movedVersion])
+            let canonicalEdge = try edge(in: moved) { points in
+                points.count == 2 && points.allSatisfy { abs($0.x - 14) < 1e-8 && abs($0.z - 14) < 1e-8 }
+            }
+            XCTAssertNotEqual(canonicalEdge, topEdge)
+            let endpoints = try await geometry.lineEndpoints(ofEdge: topEdge, on: moved.scene.solid)
+            let expectedStart = SIMD3<Double>(14, 19, 14)
+            let expectedEnd = SIMD3<Double>(14, 49, 14)
+            let ordered = [endpoints.start, endpoints.end].sorted { $0.y < $1.y }
+            XCTAssertLessThan(simd_distance(ordered[0], expectedStart), 1e-7)
+            XCTAssertLessThan(simd_distance(ordered[1], expectedEnd), 1e-7)
+            let plane = try await geometry.plane(ofFace: stockWall, on: moved.scene.solid)
+            XCTAssertEqual(plane.origin.x, 14, accuracy: 1e-7)
+            XCTAssertLessThan(simd_distance(plane.normal, SIMD3(1, 0, 0)), 1e-7)
+
+            let result = try XCTUnwrap(part.versions[rounded.version])
+            XCTAssertEqual(result.scene.properties.volume, rounded.scene.properties.volume, accuracy: 1e-6)
+            XCTAssertLessThan(simd_distance(result.scene.properties.minimum, SIMD3(-6, 19, 6)), 1e-6)
+            XCTAssertLessThan(simd_distance(result.scene.properties.maximum, SIMD3(14, 49, 14)), 1e-6)
+        }
+
+        try await verify(continued.result)
+        try history.commit(continued)
+        history.undo()
+        XCTAssertNil(history.current.versions[movedVersion])
+        XCTAssertEqual(history.current.package.manifest.features.last?.inputs, fillet.inputs)
+        history.redo()
+        try await verify(history.current)
+
+        let file = try folder().appendingPathComponent("Inserted Rigid Move.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        try await verify(reopened)
+
+        let firstMove = try XCTUnwrap(reopened.versions[movedVersion])
+        let firstMoveEdge = try edge(in: firstMove) { points in
+            points.count == 2 && points.allSatisfy { abs($0.x - 14) < 1e-8 && abs($0.z - 14) < 1e-8 }
+        }
+        let secondMove = try await geometry.transform(firstMove.scene.solid, by: .init(translation: SIMD3(3, -2, 5)))
+        for key in [topEdge, firstMoveEdge] {
+            let endpoints = try await geometry.lineEndpoints(ofEdge: key, on: secondMove)
+            let ordered = [endpoints.start, endpoints.end].sorted { $0.y < $1.y }
+            XCTAssertLessThan(simd_distance(ordered[0], SIMD3(17, 17, 19)), 1e-7)
+            XCTAssertLessThan(simd_distance(ordered[1], SIMD3(17, 47, 19)), 1e-7)
+        }
+        let mesh = try await geometry.mesh(for: secondMove)
+        let preferredWall = mesh.preferredFaceReference(stockWall)
+        XCTAssertNotEqual(preferredWall, stockWall)
+        XCTAssertTrue(mesh.faceReferences.values.contains(preferredWall))
+        let wall = try await geometry.plane(ofFace: preferredWall, on: secondMove)
+        XCTAssertEqual(wall.origin.x, 17, accuracy: 1e-7)
+        XCTAssertLessThan(simd_distance(wall.normal, SIMD3(1, 0, 0)), 1e-7)
+    }
+
+    @MainActor
     func testBlockingPathFollowsSuppressedAndDeletedInputsThroughReplay() async throws {
         let part = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         var stock = SketchDraft()
