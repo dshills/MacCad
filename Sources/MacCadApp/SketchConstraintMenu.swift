@@ -19,8 +19,10 @@ struct SketchConstraintMenu: View {
 
     var body: some View {
         let projected = session.projectedEntities
+        let linkedOffset = session.outlineOffsetEntities
+        let selectsOffset = tools.selection.contains { $0.entityId.map(linkedOffset.contains) ?? false }
         let choices = session.draft.constraintChoices(for: tools.selection).filter { choice in
-            choice.references.contains { $0.entityId.map { !projected.contains($0) } == true }
+            !selectsOffset && choice.references.contains { $0.entityId.map { !projected.contains($0) } == true }
         }
         return Menu {
             ForEach(choices, id: \.kind) { choice in
@@ -38,7 +40,8 @@ struct SketchConstraintMenu: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .disabled(choices.isEmpty || document.isWorking)
-        .help(tools.selection.isEmpty ? "Select sketch points or curves"
+        .help(selectsOffset ? "Make the offset independent before constraining its curves"
+              : tools.selection.isEmpty ? "Select sketch points or curves"
               : choices.isEmpty ? "No additional constraint fits this selection" : "Constrain the selected sketch geometry")
         .popover(item: dimension, arrowEdge: .bottom) { request in
             SketchDrivingInput(choice: request.choice, unit: document.unit, parameters: document.parameterValues) { amount in

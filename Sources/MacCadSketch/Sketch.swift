@@ -434,10 +434,13 @@ public struct SketchDraft: Equatable, Sendable {
     public var entities: [SketchEntity]
     public var constraints: [SketchConstraint]
     public var coordinateSpace: SketchCoordinateSpace
-    public init(entities: [SketchEntity] = [], constraints: [SketchConstraint] = [], coordinateSpace: SketchCoordinateSpace = .datum) {
+    public var outlineOffsets: [SketchOutlineLink]
+    public init(entities: [SketchEntity] = [], constraints: [SketchConstraint] = [], coordinateSpace: SketchCoordinateSpace = .datum,
+                outlineOffsets: [SketchOutlineLink] = []) {
         self.entities = entities
         self.constraints = constraints
         self.coordinateSpace = coordinateSpace
+        self.outlineOffsets = outlineOffsets
     }
 
     public func point(_ ref: SketchRef) -> Point2? {
@@ -453,6 +456,8 @@ public struct SketchDraft: Equatable, Sendable {
 
     public func constraintChoices(for selection: [SketchRef]) -> [ConstraintChoice] {
         guard (1...2).contains(selection.count), Set(selection).count == selection.count else { return [] }
+        let linked = linkedOutlineEntities
+        guard !selection.contains(where: { $0.entityId.map(linked.contains) == true }) else { return [] }
         let curves = selection.map { ref in entities.first { $0.id == ref.entityId }?.curve }
         let points = zip(selection, curves).map { ref, curve in ref == .origin ? .zero : curve?.point(ref.role) }
         let lines: [Point2?] = zip(selection, curves).map { ref, curve in

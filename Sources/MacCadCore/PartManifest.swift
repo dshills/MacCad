@@ -199,6 +199,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 default: throw invalidRoles()
                 }
                 for entity in sketch.entities { try define(entity.id) }
+                for offset in sketch.outlineOffsets { try define(offset.id) }
+                if !sketch.outlineOffsets.isEmpty { try sketch.draft.validateOutlineOffsets() }
                 let localIds = Set(sketch.entities.map(\.id))
                 for constraint in sketch.constraints {
                     try define(constraint.id)

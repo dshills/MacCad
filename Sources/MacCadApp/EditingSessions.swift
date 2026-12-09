@@ -88,6 +88,8 @@ struct SketchSession {
         Set(projectedEdges.compactMap { if case .projectedEdge(_, _, let id) = $0 { id } else { nil } })
     }
 
+    var outlineOffsetEntities: Set<CADID> { Set(draft.outlineOffsets.flatMap(\.outputIDs)) }
+
     var visibleConstraints: [SketchConstraint] {
         let links = projectedEntities
         return draft.constraints.filter { !$0.anchorsProjectedCurve(in: links) }
@@ -123,6 +125,8 @@ struct SketchOutlineDraft {
     var boundary: CADID?
     var distance: String
     var direction = Direction.inward
+    var linked = true
+    var editingLink: CADID?
     var preview: SketchGeometryPreview?
 }
 

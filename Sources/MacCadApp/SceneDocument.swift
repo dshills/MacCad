@@ -2286,6 +2286,9 @@ final class SceneDocument: ObservableObject {
             guard selected.isDisjoint(with: source.projectedEntities) else {
                 throw SketchError.invalid("Make the selected projected curves independent before mirroring them.")
             }
+            guard selected.isDisjoint(with: source.outlineOffsetEntities) else {
+                throw SketchError.invalid("Make the selected offset independent before mirroring it.")
+            }
             let reflected = try source.draft.mirror(selected, across: axis)
             var proposed = source
             proposed.draft = reflected.draft
@@ -2330,8 +2333,19 @@ final class SceneDocument: ObservableObject {
         error = nil
     }
 
+    func editSketchOutline(_ id: CADID) {
+        guard canBeginSketchOutline, let sketch,
+              let link = sketch.draft.outlineOffsets.first(where: { $0.id == id }) else { return }
+        let distance = sketch.dimensionFormulas[.outlineOffset(id)]?.localized() ?? Dimensions.format(link.distance, unit: unit)
+        sketchTools.choose(.select)
+        sketchOutline = SketchOutlineDraft(boundary: link.seed, distance: distance,
+                                           direction: link.outward ? .outward : .inward, editingLink: id)
+        error = nil
+    }
+
     func setSketchOutlineBoundary(_ boundary: CADID?) {
-        guard boundary.map({ id in sketchOutlineOptions.contains { $0.id == id } }) ?? true,
+        guard sketchOutline?.editingLink == nil,
+              boundary.map({ id in sketchOutlineOptions.contains { $0.id == id } }) ?? true,
               sketchOutline?.boundary != boundary else { return }
         changeSketchOutline { $0.boundary = boundary }
     }
@@ -2344,6 +2358,11 @@ final class SceneDocument: ObservableObject {
     func setSketchOutlineDirection(_ direction: SketchOutlineDraft.Direction) {
         guard sketchOutline?.direction != direction else { return }
         changeSketchOutline { $0.direction = direction }
+    }
+
+    func setSketchOutlineLinked(_ linked: Bool) {
+        guard sketchOutline?.editingLink == nil, sketchOutline?.linked != linked else { return }
+        changeSketchOutline { $0.linked = linked }
     }
 
     private func changeSketchOutline(_ change: (inout SketchOutlineDraft) -> Void) {
@@ -2365,16 +2384,36 @@ final class SceneDocument: ObservableObject {
         guard !isWorking, let outline = sketchOutline, let boundary = outline.boundary, let source = sketch else { return }
         sketchOutline?.preview = nil
         run(previewing: true) { document in
-            let input = try SketchDimensionInput(outline.distance, kind: .length, unit: document.unit,
+            let original = source.draft.outlineOffsets.first { $0.id == outline.editingLink }
+            let unit = document.unit
+            let input: SketchDimensionInput
+            if let original, source.dimensionFormulas[.outlineOffset(original.id)] == nil,
+               outline.distance == Dimensions.format(original.distance, unit: unit) {
+                input = SketchDimensionInput(value: original.distance)
+            } else {
+                input = try SketchDimensionInput(outline.distance, kind: .length, unit: unit,
                                                  parameters: document.parameterValues)
+            }
             let outward = outline.direction == .outward
-            let offset = try source.draft.offsetOutline(from: boundary, distance: input.value, outward: outward)
+            let offset = if let id = outline.editingLink {
+                try source.draft.editingOutlineOffset(id, distance: input.value, outward: outward)
+            } else if outline.linked {
+                try source.draft.linkedOffsetOutline(from: boundary, distance: input.value, outward: outward)
+            } else {
+                try source.draft.offsetOutline(from: boundary, distance: input.value, outward: outward)
+            }
             var proposed = source
             proposed.draft = offset.draft
-            proposed.dimensionFormulas = try offset.dimensionFormulas(copying: source.dimensionFormulas, from: source.draft,
-                                                                      distance: input.value, distanceFormula: input.formula,
-                                                                      outward: outward,
-                                                                      parameters: document.parameterValues)
+            if outline.linked {
+                guard let id = outline.editingLink ?? offset.draft.outlineOffsets.last?.id else {
+                    throw SketchError.invalid("The offset could not be linked to its source.")
+                }
+                proposed.dimensionFormulas[.outlineOffset(id)] = input.formula
+            } else {
+                proposed.dimensionFormulas = try offset.dimensionFormulas(copying: source.dimensionFormulas, from: source.draft,
+                                                                          distance: input.value, distanceFormula: input.formula,
+                                                                          outward: outward, parameters: document.parameterValues)
+            }
             let preview = try await document.checkSketchGeometry(proposed, source: offset.sourceIDs,
                                                                   created: offset.copiedIDs, action: "offset")
             guard document.sketchOutline?.id == outline.id else { return }
@@ -2386,8 +2425,31 @@ final class SceneDocument: ObservableObject {
 
     func applySketchOutline() { applySketchGeometry(sketchOutline?.preview) }
 
+    func makeSketchOutlineIndependent(_ id: CADID) {
+        editSketchWithFormulas { draft, formulas in
+            draft.makeOutlineOffsetIndependent(id)
+            formulas[.outlineOffset(id)] = nil
+        }
+    }
+
+    func removeSketchOutline(_ id: CADID) {
+        let outputs = Set(sketch?.draft.outlineOffsets.first(where: { $0.id == id })?.outputIDs ?? [])
+        guard !outputs.isEmpty else { return }
+        sketchTools.selection.removeAll { $0.entityId.map(outputs.contains) ?? false }
+        editSketchWithFormulas { draft, formulas in
+            guard !draft.outlineOffsets.contains(where: { !outputs.isDisjoint(with: $0.sourceIDs) }) else {
+                throw SketchError.invalid("Remove or make dependent offsets independent before removing this offset.")
+            }
+            draft.outlineOffsets.removeAll { $0.id == id }
+            draft.entities.removeAll { outputs.contains($0.id) }
+            formulas[.outlineOffset(id)] = nil
+        }
+    }
+
     var sketchFilletOptions: [SketchEntity] {
-        sketch?.draft.entities.filter { !$0.construction && $0.curve.kind == .line } ?? []
+        guard let sketch else { return [] }
+        let offsets = sketch.outlineOffsetEntities
+        return sketch.draft.entities.filter { !$0.construction && $0.curve.kind == .line && !offsets.contains($0.id) }
     }
 
     var canBeginSketchFillet: Bool { canBeginSketchPreviewCommand && sketchFilletOptions.count >= 2 }
@@ -2443,8 +2505,8 @@ final class SceneDocument: ObservableObject {
             let corner = try source.draft.filletCorner(between: first, and: second, radius: radius.value)
             var proposed = source
             proposed.draft = corner.draft
-            let survivingConstraints = Set(corner.draft.constraints.map(\.id))
-            proposed.dimensionFormulas = source.dimensionFormulas.filter { survivingConstraints.contains($0.key.constraint) }
+            let survivingDimensions = Set(corner.draft.constraints.map(\.id) + corner.draft.outlineOffsets.map(\.id))
+            proposed.dimensionFormulas = source.dimensionFormulas.filter { survivingDimensions.contains($0.key.constraint) }
             proposed.dimensionFormulas[.scalar(corner.radiusConstraintID)] = radius.formula
             let preview = try await document.checkSketchGeometry(proposed, source: fillet.lines,
                                                                   created: [corner.arcID], action: "fillet")
@@ -2537,6 +2599,9 @@ final class SceneDocument: ObservableObject {
         guard !sketch.projectedEntities.contains(id) else {
             throw SketchError.invalid("Make the projected edge independent before extending it.")
         }
+        guard !sketch.outlineOffsetEntities.contains(id) else {
+            throw SketchError.invalid("Make the linked offset independent before extending it.")
+        }
         return try sketch.draft.previewExtend(id, endpoint: reference.role)
     }
 
@@ -2563,6 +2628,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func dragSketchPoint(_ point: SketchRef, to position: Point2, cursorTolerance: Double? = nil, gesture: UUID? = nil) {
+        if let id = point.entityId, sketch?.outlineOffsetEntities.contains(id) == true { return }
         enqueueSketchEdit(SketchEdit(key: .point(point), gesture: gesture,
                                      drag: .init(point, to: position, cursorTolerance: cursorTolerance)))
     }
@@ -2685,7 +2751,8 @@ final class SceneDocument: ObservableObject {
             guard sketchRevision == revision, !Task.isCancelled else { return false }
             if solution.status.accepted {
                 if !formulas.isEmpty {
-                    let fields = Set(solution.sketch.constraints.flatMap { SketchDimensionField.fields(of: $0) })
+                    let fields = Set(solution.sketch.constraints.flatMap { SketchDimensionField.fields(of: $0) }
+                                     + solution.sketch.outlineOffsets.map { .outlineOffset($0.id) })
                     formulas = formulas.filter { fields.contains($0.key) }
                 }
                 if solution.sketch != old || formulas != session.dimensionFormulas || projections != session.projectedEdges {
@@ -2812,6 +2879,10 @@ final class SceneDocument: ObservableObject {
             SketchDimensionField.fields(of: constraint).compactMap { field in
                 session.dimensionFormulas[field].map { FeatureExpression(field: .sketchDimension(field), formula: $0) }
             }
+        }
+        expressions += session.draft.outlineOffsets.compactMap { link in
+            let field = SketchDimensionField.outlineOffset(link.id)
+            return session.dimensionFormulas[field].map { FeatureExpression(field: .sketchDimension(field), formula: $0) }
         }
         if let formula = session.planeOffset.formula { expressions.append(.init(field: .planeOffset, formula: formula)) }
         if let formula = session.planeAngle?.formula { expressions.append(.init(field: .planeAngle, formula: formula)) }

@@ -226,10 +226,12 @@ public struct FeatureExpression: Codable, Equatable, Sendable {
 public enum SketchDimensionField: Codable, Hashable, Sendable {
     case scalar(CADID)
     case coordinate(CADID, Int)
+    case outlineOffset(CADID)
 
+    /// The identity of the constraint or outline link that owns this dimension.
     public var constraint: CADID {
         switch self {
-        case .scalar(let id), .coordinate(let id, _): id
+        case .scalar(let id), .coordinate(let id, _), .outlineOffset(let id): id
         }
     }
 
@@ -418,6 +420,7 @@ extension Feature.Parameters {
         case .sketch(let p):
             var fields: [(ModelInputError.Field, ParameterKind)] = [(.planeOffset, .length)]
             if p.planeAngle != nil { fields.append((.planeAngle, .angle)) }
+            fields += p.outlineOffsets.map { (.sketchDimension(.outlineOffset($0.id)), .length) }
             return fields + p.constraints.flatMap { constraint in
                 SketchDimensionField.fields(of: constraint).map {
                     (.sketchDimension($0), constraint.kind == .angle ? .angle : .length)
@@ -481,6 +484,14 @@ extension Feature.Parameters {
                 let resolved = value(.planeAngle, angle)
                 try SketchParameters.validatePlaneAngle(resolved)
                 p.planeAngle = resolved
+            }
+            for index in p.outlineOffsets.indices {
+                let field = ModelInputError.Field.sketchDimension(.outlineOffset(p.outlineOffsets[index].id))
+                guard let distance = values[field] else { continue }
+                guard SketchConstraint.linearDimensionRange.contains(distance) else {
+                    throw ModelInputError("Outline offset distance must be from 0.001 to 200,000 mm.", fields: field)
+                }
+                p.outlineOffsets[index].distance = distance
             }
             for index in p.constraints.indices {
                 let constraint = p.constraints[index]

@@ -424,24 +424,30 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public var frame: SketchFrame
     public var entities: [SketchEntity]
     public var constraints: [SketchConstraint]
+    public var outlineOffsets: [SketchOutlineLink]
     public var planeOffset: Double
     public var planeAngle: Double?
-    public var draft: SketchDraft { SketchDraft(entities: entities, constraints: constraints) }
+    public var draft: SketchDraft {
+        SketchDraft(entities: entities, constraints: constraints, outlineOffsets: outlineOffsets)
+    }
 
     public init(frame: SketchFrame, draft: SketchDraft, planeOffset: Double = 0, planeAngle: Double? = nil) {
         self.frame = frame
         entities = draft.entities
         constraints = draft.constraints
+        outlineOffsets = draft.outlineOffsets
         self.planeOffset = planeOffset
         self.planeAngle = planeAngle
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["frame", "entities", "constraints", "planeOffset", "planeAngle"])
+        try object.requireKeys(["frame", "entities", "constraints", "outlineOffsets", "planeOffset", "planeAngle"])
         self.init(frame: try object.decode(SketchFrame.self, forKey: "frame"),
                   draft: SketchDraft(entities: try object.decode([SketchEntity].self, forKey: "entities"),
-                                     constraints: try object.decode([SketchConstraint].self, forKey: "constraints")),
+                                     constraints: try object.decode([SketchConstraint].self, forKey: "constraints"),
+                                     outlineOffsets: try object.decodeIfPresent([SketchOutlineLink].self,
+                                                                                forKey: "outlineOffsets") ?? []),
                   planeOffset: try object.decodeIfPresent(Double.self, forKey: "planeOffset") ?? 0,
                   planeAngle: try object.decodeIfPresent(Double.self, forKey: "planeAngle"))
         try Self.validatePlaneOffset(planeOffset)
@@ -453,6 +459,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         try object.encode(frame, forKey: "frame")
         try object.encode(entities, forKey: "entities")
         try object.encode(constraints, forKey: "constraints")
+        if !outlineOffsets.isEmpty { try object.encode(outlineOffsets, forKey: "outlineOffsets") }
         if planeOffset != 0 { try object.encode(planeOffset, forKey: "planeOffset") }
         try object.encodeIfPresent(planeAngle, forKey: "planeAngle")
     }

@@ -154,20 +154,24 @@ struct SketchOutlineInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Offset Outline").font(.headline)
+            Text(outline.editingLink == nil ? "Offset Outline" : "Edit Outline Offset").font(.headline)
             Group {
-                Picker("Boundary", selection: Binding(get: { outline.boundary }, set: document.setSketchOutlineBoundary)) {
-                    Text("Choose a curve").tag(nil as CADID?)
-                    ForEach(Array(session.draft.entities.enumerated()), id: \.element.id) { index, entity in
-                        if !entity.construction && entity.curve.kind != .spline {
-                            Text("\(entity.curve.kind.rawValue.capitalized) \(index + 1)").tag(Optional(entity.id))
+                if outline.editingLink == nil {
+                    Picker("Boundary", selection: Binding(get: { outline.boundary }, set: { document.setSketchOutlineBoundary($0) })) {
+                        Text("Choose a curve").tag(nil as CADID?)
+                        ForEach(Array(session.draft.entities.enumerated()), id: \.element.id) { index, entity in
+                            if !entity.construction && entity.curve.kind != .spline {
+                                Text("\(entity.curve.kind.rawValue.capitalized) \(index + 1)").tag(Optional(entity.id))
+                            }
                         }
                     }
+                    if outline.boundary == nil {
+                        Text("Pick a curve on the closed boundary.").font(.caption).foregroundStyle(style.secondary)
+                    }
+                    Toggle("Link to Source", isOn: Binding(get: { outline.linked }, set: { document.setSketchOutlineLinked($0) }))
+                        .help("Rebuild the offset when the source or distance changes")
                 }
-                if outline.boundary == nil {
-                    Text("Pick a curve on the closed boundary.").font(.caption).foregroundStyle(style.secondary)
-                }
-                Picker("Direction", selection: Binding(get: { outline.direction }, set: document.setSketchOutlineDirection)) {
+                Picker("Direction", selection: Binding(get: { outline.direction }, set: { document.setSketchOutlineDirection($0) })) {
                     ForEach(SketchOutlineDraft.Direction.allCases, id: \.self) { direction in
                         Text(direction.rawValue).tag(direction)
                     }
@@ -175,7 +179,7 @@ struct SketchOutlineInspector: View {
                 HStack(spacing: 8) {
                     let label = "Distance (\(document.unit.rawValue))"
                     Text(label)
-                    TextField(label, text: Binding(get: { outline.distance }, set: document.setSketchOutlineDistance))
+                    TextField(label, text: Binding(get: { outline.distance }, set: { document.setSketchOutlineDistance($0) }))
                         .labelsHidden()
                         .accessibilityLabel(label)
                         .focused($distanceFocused)
@@ -710,12 +714,14 @@ struct SketchCanvas: View {
         let emphasized = Set(tools.selection + related + [tools.highlightedReference, hoveredHandle].compactMap { $0 })
         let relatedEntities = Set(related.compactMap(\.entityId))
         let projected = session.projectedEntities
+        let linked = session.outlineOffsetEntities
         let mirror = document.sketchMirror
         let outline = document.sketchOutline
         let fillet = document.sketchFillet
         let filletLines = fillet?.lines ?? []
         let filletReview = fillet?.review
         let geometryPreview = mirror?.preview ?? outline?.preview
+        let editingOffset = outline?.editingLink == nil ? nil : outline?.preview
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let outline = session.supportOutline {
@@ -726,8 +732,8 @@ struct SketchCanvas: View {
                 }
                 context.stroke(path, with: .color(style.secondary.opacity(0.68)), lineWidth: 1)
             }
-            let previewDraft = filletReview?.preview.session.draft
-            for entity in previewDraft?.entities ?? session.draft.entities {
+            let previewDraft = filletReview?.preview.session.draft ?? editingOffset?.session.draft
+            for entity in previewDraft?.entities ?? session.draft.entities where editingOffset?.created.contains(entity.id) != true {
                 let chosen = tools.selection.contains { $0.entityId == entity.id }
                     || tools.highlightedReference?.entityId == entity.id || relatedEntities.contains(entity.id)
                     || hover == SketchRef(entity.id, .entity)
@@ -743,7 +749,7 @@ struct SketchCanvas: View {
                     else if isFilletLine { style.linear }
                     else if isOutline { style.linear.opacity(0.75) }
                     else if chosen { style.linear }
-                    else if projected.contains(entity.id) { style.linear.opacity(0.75) }
+                    else if projected.contains(entity.id) || linked.contains(entity.id) { style.linear.opacity(0.75) }
                     else { style.ink }
                 context.stroke(plane.path(for: entity.curve), with: .color(ink),
                                style: StrokeStyle(lineWidth: invalid || chosen || isMirrorAxis || isOutline || isFilletLine || isFilletArc ? 2.4 : 1.6,
@@ -834,7 +840,8 @@ struct SketchCanvas: View {
                     if ViewportNavigation.spaceHeld || NSEvent.modifierFlags.contains(.shift) {
                         panStart = plane.center
                     } else if tools.tool == .select && !document.hasSketchPreviewCommand {
-                        pointDrag = plane.pointDrag(at: value.startLocation, handles: handles, entities: session.draft.entities)
+                        let editable = authoredSketchEntities
+                        pointDrag = plane.pointDrag(at: value.startLocation, handles: handles(in: editable), entities: editable)
                     }
                 }
                 if let panStart {
@@ -857,7 +864,8 @@ struct SketchCanvas: View {
                         return
                     }
                     if document.sketchOutline != nil {
-                        hover = copyReference(at: location, plane: plane, candidates: document.sketchOutlineOptions)
+                        hover = document.sketchOutline?.editingLink == nil
+                            ? copyReference(at: location, plane: plane, candidates: document.sketchOutlineOptions) : nil
                         return
                     }
                     if document.sketchFillet != nil {
@@ -877,7 +885,7 @@ struct SketchCanvas: View {
                     if tools.tool == .select {
                         hover = plane.selectionHit(at: location, handles: handles, entities: session.draft.entities)?.reference
                     } else {
-                        let hit = plane.drawingSnap(at: location, handles: handles, entities: session.draft.entities)
+                        let hit = drawingSnap(at: location, plane: plane)
                         snapHit = hit
                         if let hit, case .point(let reference) = hit.anchor { hover = reference }
                         else { hover = nil }
@@ -935,6 +943,16 @@ struct SketchCanvas: View {
     }
 
     private var handles: [(SketchRef, Point2)] { handles(in: session.draft.entities) }
+
+    private var authoredSketchEntities: [SketchEntity] {
+        let linked = session.outlineOffsetEntities
+        return session.draft.entities.filter { !linked.contains($0.id) }
+    }
+
+    private func drawingSnap(at location: CGPoint, plane: Paper) -> Paper.SnapHit? {
+        let editable = authoredSketchEntities
+        return plane.drawingSnap(at: location, handles: handles(in: editable), entities: editable)
+    }
 
     private func handles(in entities: [SketchEntity]) -> [(SketchRef, Point2)] {
         let related = session.draft.constraints.first { $0.id == activeConstraint }?.refs ?? []
@@ -1017,7 +1035,7 @@ struct SketchCanvas: View {
             select(at: location, plane: plane)
             return
         }
-        let nearest = plane.drawingSnap(at: location, handles: handles, entities: session.draft.entities)
+        let nearest = drawingSnap(at: location, plane: plane)
         tools.guides.append(nearest?.point ?? plane.world(location))
         tools.guideSnaps.append(nearest?.anchor)
         let tool = tools.tool
@@ -1039,6 +1057,10 @@ struct SketchCanvas: View {
         guard !session.projectedEntities.contains(curve.id) else {
             if fromHover { trimHover = nil }
             throw SketchError.invalid("Make the projected edge independent before trimming it.")
+        }
+        guard !session.outlineOffsetEntities.contains(curve.id) else {
+            if fromHover { trimHover = nil }
+            throw SketchError.invalid("Make the linked offset independent before trimming it.")
         }
         let draft = session.draft
         let plan: Result<SketchTrimPlan, Error>
@@ -1526,6 +1548,7 @@ struct SketchInspector: View {
                     VStack(alignment: .leading, spacing: 12) {
                         planeOffsetEditor
                         projectedEdges
+                        outlineOffsets
                         drivingDimensions
                         precision
                         DisclosureGroup("Entities") { entities }
@@ -1834,8 +1857,45 @@ struct SketchInspector: View {
         }
     }
 
+    @ViewBuilder private var outlineOffsets: some View {
+        if !session.draft.outlineOffsets.isEmpty {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Outline Offsets").font(.subheadline.weight(.semibold))
+                ForEach(Array(session.draft.outlineOffsets.enumerated()), id: \.element.id) { index, link in
+                    let unit = document.unit
+                    let length = "\(Dimensions.format(link.distance, unit: unit)) \(unit.rawValue)"
+                    let direction = link.outward ? "Outward" : "Inward"
+                    HStack {
+                        Button { document.editSketchOutline(link.id) } label: {
+                            Label("\(direction) · \(length)", systemImage: "link")
+                                .foregroundStyle(style.linear)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Edit the linked offset’s distance or direction")
+                        .accessibilityLabel("Edit offset \(index + 1), \(direction), \(length)")
+                        .disabled(!document.canBeginSketchOutline)
+                        Spacer(minLength: 4)
+                        Menu {
+                            Button("Make Independent") { document.makeSketchOutlineIndependent(link.id) }
+                            Button("Remove Offset", role: .destructive) { document.removeSketchOutline(link.id) }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .menuIndicator(.hidden).fixedSize().accessibilityLabel("Outline offset actions \(index + 1)")
+                        .disabled(document.isWorking || document.isSolvingSketchDraft)
+                    }
+                    if let formula = session.dimensionFormulas[.outlineOffset(link.id)] {
+                        Text(formula.localized()).font(.caption.monospaced()).foregroundStyle(style.secondary).lineLimit(2)
+                    }
+                }
+                Divider()
+            }
+        }
+    }
+
     private var entities: some View {
         let projected = session.projectedEntities
+        let offsets = session.outlineOffsetEntities
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 referenceSelection("Origin", reference: .origin, highlighted: tools.selection.contains(.origin))
@@ -1865,8 +1925,9 @@ struct SketchInspector: View {
                     HStack {
                         referenceSelection(title, reference: reference,
                                            highlighted: tools.selection.contains { $0.entityId == entity.id })
-                        if projected.contains(entity.id) {
-                            Image(systemName: "link").foregroundStyle(style.linear).help("Linked construction geometry")
+                        if projected.contains(entity.id) || offsets.contains(entity.id) {
+                            Image(systemName: "link").foregroundStyle(style.linear)
+                                .help(offsets.contains(entity.id) ? "Generated by an Outline Offset" : "Linked construction geometry")
                         } else {
                             Button {
                                 document.editSketch { draft in
@@ -1877,12 +1938,14 @@ struct SketchInspector: View {
                             } label: { Image(systemName: entity.construction ? "line.diagonal" : "pencil.line") }
                             .help("Toggle construction geometry").accessibilityLabel("Construction for \(entity.curve.kind.rawValue) \(index + 1)")
                         }
-                        Button {
-                            tools.selection.removeAll { $0.entityId == entity.id }
-                            expandedPoints.remove(entity.id)
-                            document.editSketch { $0.delete(entity.id) }
-                        } label: { Image(systemName: "trash") }
-                        .help("Delete entity").accessibilityLabel("Delete \(entity.curve.kind.rawValue) \(index + 1)")
+                        if !offsets.contains(entity.id) {
+                            Button {
+                                tools.selection.removeAll { $0.entityId == entity.id }
+                                expandedPoints.remove(entity.id)
+                                document.editSketch { $0.delete(entity.id) }
+                            } label: { Image(systemName: "trash") }
+                            .help("Delete entity").accessibilityLabel("Delete \(entity.curve.kind.rawValue) \(index + 1)")
+                        }
                     }
                     .onHover { highlight(reference, hovering: $0) }
                 }

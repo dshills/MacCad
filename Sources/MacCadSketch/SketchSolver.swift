@@ -49,7 +49,22 @@ public struct SketchSolver: Sendable {
         try Task.checkCancellation()
         let started = now()
         let expired = { Task.isCancelled || self.now() &- started >= 1_000_000_000 }
-        let result = try solveDraft(draft, drag: drag, expired: expired)
+        let result: SketchSolution
+        if draft.outlineOffsets.isEmpty {
+            result = try solveDraft(draft, drag: drag, expired: expired)
+        } else {
+            try draft.validateOutlineOffsets()
+            if let entity = drag?.reference.entityId, draft.linkedOutlineEntities.contains(entity) {
+                throw SketchError.invalid("Make the linked offset independent before dragging its curves.")
+            }
+            let authored = try solveDraft(draft.outlineSourceDraft, drag: drag, expired: expired)
+            // Generated curves follow the solved source without contributing any free variables.
+            let replayed = authored.status.accepted ? try draft.replayingOutlineOffsets(on: authored.sketch) : draft
+            let status: SketchSolution.Status = expired() ? .nonconvergent : authored.status
+            result = SketchSolution(status: status, sketch: status.accepted ? replayed : draft,
+                                    linearResidual: authored.linearResidual, angularResidual: authored.angularResidual,
+                                    degreesOfFreedom: status.accepted ? authored.degreesOfFreedom : nil)
+        }
         try Task.checkCancellation()
         return result
     }

@@ -84,6 +84,36 @@ public struct SketchOutlineOffset: Equatable, Sendable {
     public let copiedIDs: Set<CADID>
 }
 
+/// A one-way analytic offset. Each source curve is paired with a persistent generated curve.
+public struct SketchOutlineLink: Codable, Equatable, Identifiable, Sendable {
+    public let id: CADID
+    public let seed: CADID
+    public var distance: Double
+    public var outward: Bool
+    public let sourceIDs: [CADID]
+    public let outputIDs: [CADID]
+
+    public init(id: CADID = CADID(), seed: CADID, distance: Double, outward: Bool,
+                sourceIDs: [CADID], outputIDs: [CADID]) {
+        self.id = id
+        self.seed = seed
+        self.distance = distance
+        self.outward = outward
+        self.sourceIDs = sourceIDs
+        self.outputIDs = outputIDs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        try object.requireKeys(["id", "seed", "distance", "outward", "sourceIDs", "outputIDs"])
+        self.init(id: try object.decode(CADID.self, forKey: "id"), seed: try object.decode(CADID.self, forKey: "seed"),
+                  distance: try object.decode(Double.self, forKey: "distance"),
+                  outward: try object.decode(Bool.self, forKey: "outward"),
+                  sourceIDs: try object.decode([CADID].self, forKey: "sourceIDs"),
+                  outputIDs: try object.decode([CADID].self, forKey: "outputIDs"))
+    }
+}
+
 public struct SketchCornerFillet: Equatable, Sendable {
     public let draft: SketchDraft
     public let arcID: CADID
@@ -212,9 +242,132 @@ private struct SketchFilletArm {
 public extension SketchDraft {
     /// Copies one closed outline, using metric distance from its geometric interior or exterior.
     func offsetOutline(from seed: CADID, distance: Double, outward: Bool) throws -> SketchOutlineOffset {
+        let offset = try analyticOutlineOffset(from: seed, distance: distance, outward: outward)
+        var result = self
+        if case .circle(let center, let radius)? = offset.curves.first, offset.curves.count == 1 {
+            let copied = try result.positionedCircle(center: center, radius: radius)
+            return SketchOutlineOffset(draft: result, sourceIDs: [seed], copiedIDs: [copied])
+        }
+        let additions = offset.curves.map { SketchEntity($0) }
+        let ids = additions.map(\.id)
+        result.entities += additions
+        result.constraints += Self.outlineCoincidences(ids)
+        return SketchOutlineOffset(draft: result, sourceIDs: Set(offset.sourceIDs), copiedIDs: Set(ids))
+    }
+
+    /// Creates a linked copy without adding independent degrees of freedom.
+    func linkedOffsetOutline(from seed: CADID, distance: Double, outward: Bool) throws -> SketchOutlineOffset {
+        try validateOutlineOffsets()
+        let offset = try analyticOutlineOffset(from: seed, distance: distance, outward: outward)
+        let additions = offset.curves.map { SketchEntity($0) }
+        let ids = additions.map(\.id)
+        let link = SketchOutlineLink(seed: seed, distance: distance, outward: outward,
+                                     sourceIDs: offset.sourceIDs, outputIDs: ids)
+        var result = self
+        result.entities += additions
+        result.outlineOffsets.append(link)
+        return SketchOutlineOffset(draft: result, sourceIDs: Set(link.sourceIDs), copiedIDs: Set(link.outputIDs))
+    }
+
+    /// Changes the linked distance or direction while retaining its generated curve identities.
+    func editingOutlineOffset(_ id: CADID, distance: Double, outward: Bool) throws -> SketchOutlineOffset {
+        guard let index = outlineOffsets.firstIndex(where: { $0.id == id }) else {
+            throw SketchError.invalid("The linked offset is no longer available.")
+        }
+        var proposed = self
+        proposed.outlineOffsets[index].distance = distance
+        proposed.outlineOffsets[index].outward = outward
+        try proposed.validateOutlineOffsets()
+        let link = proposed.outlineOffsets[index]
+        let replayed = try proposed.replayingOutlineOffsets(on: proposed.outlineSourceDraft)
+        return SketchOutlineOffset(draft: replayed, sourceIDs: Set(link.sourceIDs), copiedIDs: Set(link.outputIDs))
+    }
+
+    /// Keeps the generated curves in place and releases them for direct editing.
+    mutating func makeOutlineOffsetIndependent(_ id: CADID) {
+        guard let index = outlineOffsets.firstIndex(where: { $0.id == id }) else { return }
+        let link = outlineOffsets.remove(at: index)
+        constraints += Self.outlineCoincidences(link.outputIDs)
+    }
+
+    /// Validates the dependency order and references without relying on cached generated coordinates.
+    func validateOutlineOffsets() throws {
+        guard !outlineOffsets.isEmpty else { return }
+        let invalid = SketchError.invalid("Invalid linked outline references or dependency order.")
+        let byID = Dictionary(entities.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let generated = linkedOutlineEntities
+        guard byID.count == entities.count,
+              Set(outlineOffsets.map(\.id)).count == outlineOffsets.count,
+              generated.count == outlineOffsets.reduce(0, { $0 + $1.outputIDs.count }) else { throw invalid }
+        guard !constraints.contains(where: { constraint in
+            constraint.refs.contains { $0.entityId.map(generated.contains) == true }
+        }) else { throw SketchError.invalid("Make the linked offset independent before constraining its curves.") }
+
+        var available = Set(byID.keys).subtracting(generated)
+        for link in outlineOffsets {
+            try Self.validateOutlineDistance(link.distance)
+            guard link.sourceIDs.first == link.seed,
+                  link.sourceIDs.count == link.outputIDs.count,
+                  Set(link.sourceIDs).count == link.sourceIDs.count else { throw invalid }
+            guard link.sourceIDs.allSatisfy(available.contains) else {
+                throw SketchError.invalid("The source boundary of a linked offset is unavailable. Make the offset independent before removing its source curves.")
+            }
+            for (sourceID, outputID) in zip(link.sourceIDs, link.outputIDs) {
+                guard let source = byID[sourceID], let output = byID[outputID],
+                      !source.construction, !output.construction, source.curve.kind == output.curve.kind,
+                      source.curve.kind != .spline,
+                      (source.curve.kind == .circle) == (link.sourceIDs.count == 1) else { throw invalid }
+            }
+            available.formUnion(link.outputIDs)
+        }
+    }
+}
+
+extension SketchDraft {
+    var linkedOutlineEntities: Set<CADID> { Set(outlineOffsets.flatMap(\.outputIDs)) }
+
+    var outlineSourceDraft: SketchDraft {
+        let generated = linkedOutlineEntities
+        return SketchDraft(entities: entities.filter { !generated.contains($0.id) }, constraints: constraints,
+                           coordinateSpace: coordinateSpace)
+    }
+
+    /// Solves forward through the ordered links and restores the original sketch entity order.
+    func replayingOutlineOffsets(on solved: SketchDraft) throws -> SketchDraft {
+        var result = solved
+        for link in outlineOffsets {
+            try Task.checkCancellation()
+            let offset = try result.analyticOutlineOffset(from: link.seed, distance: link.distance, outward: link.outward)
+            guard offset.sourceIDs == link.sourceIDs else {
+                throw SketchError.invalid("The source boundary of a linked offset has changed. Make the offset independent before changing its curves.")
+            }
+            result.entities += zip(offset.curves, link.outputIDs).map { SketchEntity($0, id: $1) }
+        }
+        let byID = Dictionary(uniqueKeysWithValues: result.entities.map { ($0.id, $0) })
+        result.entities = try entities.map { entity in
+            guard let replayed = byID[entity.id] else { throw SketchError.invalid("A linked offset curve is missing.") }
+            return replayed
+        }
+        result.outlineOffsets = outlineOffsets
+        return result
+    }
+
+    private static func outlineCoincidences(_ ids: [CADID]) -> [SketchConstraint] {
+        guard ids.count > 1 else { return [] }
+        return ids.indices.map { index in
+            let next = (index + 1) % ids.count
+            return SketchConstraint(.coincident, [SketchRef(ids[index], .end), SketchRef(ids[next], .start)])
+        }
+    }
+
+    private static func validateOutlineDistance(_ distance: Double) throws {
         guard SketchConstraint.linearDimensionRange.contains(distance) else {
             throw SketchError.invalid("Enter an offset distance from 0.001 to 200,000 mm.")
         }
+    }
+
+    private func analyticOutlineOffset(from seed: CADID, distance: Double, outward: Bool) throws -> (sourceIDs: [CADID], curves: [Curve]) {
+        try Self.validateOutlineDistance(distance)
         let boundaries = entities.filter { !$0.construction }
         guard let source = boundaries.first(where: { $0.id == seed }), source.curve.isValid(in: coordinateSpace) else {
             throw SketchError.invalid("Select a circle, line, or arc from the outline to offset.")
@@ -229,9 +382,7 @@ public extension SketchDraft {
             let others = boundaries.filter { $0.id != seed }.map(\.curve)
             try OffsetOutline.requireClear([source.curve], from: others, message: "The selected circle touches or crosses another curve.")
             try OffsetOutline.requireClear([copy], from: others, message: "The offset outline would touch or cross another curve.")
-            var result = self
-            let copied = try result.positionedCircle(center: center, radius: newRadius)
-            return SketchOutlineOffset(draft: result, sourceIDs: [seed], copiedIDs: [copied])
+            return ([seed], [copy])
         }
 
         let outline = try OffsetOutline(seed: source, boundaries: boundaries, space: coordinateSpace)
@@ -248,21 +399,14 @@ public extension SketchDraft {
             throw SketchError.invalid("The offset collapses the outline. Use a smaller distance.")
         }
 
-        let additions = copy.map { SketchEntity($0) }
-        var result = self
-        result.entities += additions
-        for index in additions.indices {
-            let next = (index + 1) % additions.count
-            result.constraints.append(SketchConstraint(.coincident,
-                [SketchRef(additions[index].id, .end), SketchRef(additions[next].id, .start)]))
-        }
-        return SketchOutlineOffset(draft: result, sourceIDs: outline.ids, copiedIDs: Set(additions.map(\.id)))
+        return (outline.orderedIDs, copy)
     }
 }
 
 private struct OffsetOutline {
     let curves: [Curve]
     let ids: Set<CADID>
+    let orderedIDs: [CADID]
     private static let tolerance = SketchSolver.linearTolerance
 
     init(seed: SketchEntity, boundaries: [SketchEntity], space: SketchCoordinateSpace) throws {
@@ -274,6 +418,7 @@ private struct OffsetOutline {
         guard supported(seed.curve) else { throw unsupported }
 
         var curves = [seed.curve]
+        var orderedIDs = [seed.id]
         var used: Set<CADID> = [seed.id]
         var current = seed.id
         while let end = curves.last?.point(.end) {
@@ -290,10 +435,12 @@ private struct OffsetOutline {
             guard supported(next.curve) else { throw unsupported }
             guard used.insert(next.id).inserted else { throw open }
             current = next.id
+            orderedIDs.append(next.id)
             curves.append(entry == .start ? next.curve : next.curve.trimmed(from: 1, to: 0))
         }
         self.curves = curves
         ids = used
+        self.orderedIDs = orderedIDs
     }
 
     func offset(distance: Double, outward: Bool, space: SketchCoordinateSpace) throws -> [Curve] {

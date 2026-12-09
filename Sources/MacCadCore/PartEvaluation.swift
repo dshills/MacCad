@@ -402,7 +402,7 @@ public struct PartEvaluator: Sendable {
             }
             result.sketches[feature.id] = EvaluatedSketch(supportFrame: supportFrame, frame: frame, solution: solution)
             // Reopening and later edits start from the most recently accepted branch and anchor coordinates.
-            if !feature.expressions.isEmpty || !projections.isEmpty {
+            if !feature.expressions.isEmpty || !projections.isEmpty || !sketch.outlineOffsets.isEmpty {
                 var accepted = sketch
                 accepted.entities = solution.sketch.entities
                 accepted.constraints = solution.sketch.constraints

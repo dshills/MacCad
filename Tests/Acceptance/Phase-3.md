@@ -413,6 +413,18 @@ Extruding the profile 10 mm produced one solid at 23,946.35 mm³. Changing `corn
 
 Hosted tests checked both selection orders, near-coincident endpoints, branch and collision rejection, consumed spans, the directed tangent branch after a radius edit, retained line and arc identity, and native package replay. The full Xcode suite passed 420 tests in 76.3 seconds with three opt-in skips and zero failures. Every test instance exited. The disposable native fixture and test bundles were removed, hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Linked outline offsets
+
+### Native workflow
+
+The vertical-slot sketch used an 8 mm cap radius, a 30 mm straight span, and `wall_width = 2 mm`. Picking one straight side in **Offset Outline** found the complete boundary. A 9 mm inward distance reported a collapsed radius and kept Apply unavailable. The named inward offset preview showed both outlines and 0 DOF. Apply, Sketch Undo, and Redo each treated the linked loop as one edit. An 8 mm extrusion produced one 16 × 46 × 8 mm solid at 1,663.717 mm³.
+
+Changing `slot_span` to 36 mm and `wall_width` to 3 mm rebuilt the wall at 2,708.177 mm³ and extended the outer depth to 52 mm. Document Undo and Redo restored both volumes. Reopening preserved the 3 mm link and its formula. **Edit Outline Offset** changed it to `wall_width - 0.5 mm` and rebuilt the same body at 2,288.23 mm³. The saved sketch retained the original R8 semicircles and the linked R5.5 semicircles. **Make Independent** released the copied geometry in place. Sketch Undo restored the link and 0 DOF.
+
+### Xcode and cleanup
+
+Hosted tests covered exact linked-slot volume, nested offsets, edited direction and distance, rejection of constraints on generated curves, collapse diagnostics, stable generated and body IDs, detachment, and cold reopening. The full Xcode suite passed 423 tests in 76.7 seconds with three opt-in skips and zero failures. All MacCad test instances exited, hosted scratch was empty, and the recovery and system temporary file inventories matched their baselines after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

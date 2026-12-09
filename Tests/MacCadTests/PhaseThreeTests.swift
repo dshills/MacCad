@@ -5011,7 +5011,10 @@ final class PhaseThreeTests: XCTestCase {
         try await append(extrude, to: history)
         let original = try XCTUnwrap(history.current.bodies.first)
         let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
-        await document.openCopy(history.current.package).value
+        var package = history.current.package
+        package.manifest.setParameters([.init(name: "wall_width", kind: .length,
+                                              formula: try ParameterFormula("2 mm", unit: .mm))])
+        await document.openCopy(package).value
         document.selectFeature(sketch.id)
         document.editSelected()
         let before = try XCTUnwrap(document.sketch?.draft)
@@ -5020,6 +5023,7 @@ final class PhaseThreeTests: XCTestCase {
 
         document.beginSketchOutline()
         XCTAssertEqual(document.sketchOutline?.boundary, boundary)
+        XCTAssertEqual(document.sketchOutline?.linked, true)
         document.previewSketchOutline()
         await waitForWorker(document)
         XCTAssertTrue(document.canApplySketchOutline, document.error ?? "")
@@ -5038,7 +5042,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(document.canUndo)
 
         document.beginSketchOutline()
-        document.setSketchOutlineDistance("2 mm")
+        document.setSketchOutlineDistance("wall_width")
         document.previewSketchOutline()
         await waitForWorker(document)
         let copies = try XCTUnwrap(document.sketchOutline?.preview?.created)
@@ -5050,11 +5054,35 @@ final class PhaseThreeTests: XCTestCase {
         document.redo()
         XCTAssertEqual(Set(document.sketch?.draft.entities.map(\.id) ?? []).subtracting(before.entities.map(\.id)), copies)
 
+        let link = try XCTUnwrap(document.sketch?.draft.outlineOffsets.first)
+        XCTAssertEqual(Set(link.outputIDs), copies)
+        XCTAssertEqual(document.sketch?.dimensionFormulas[.outlineOffset(link.id)]?.text, "wall_width")
+        document.editSketchOutline(link.id)
+        XCTAssertEqual(document.sketchOutline?.distance, "wall_width")
+        document.setSketchOutlineDistance("wall_width + 1 mm")
+        document.previewSketchOutline()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplySketchOutline, document.error ?? "")
+        document.applySketchOutline()
+        let edited = try XCTUnwrap(document.sketch?.draft.outlineOffsets.first)
+        XCTAssertEqual(edited.outputIDs, link.outputIDs)
+        XCTAssertEqual(edited.distance, 3)
+        let linkedDraft = try XCTUnwrap(document.sketch?.draft)
+
+        document.makeSketchOutlineIndependent(link.id)
+        for _ in 0..<200 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(document.sketch?.draft.outlineOffsets, [])
+        XCTAssertNil(document.sketch?.dimensionFormulas[.outlineOffset(link.id)])
+        XCTAssertEqual(document.sketch?.draft.entities, linkedDraft.entities)
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, linkedDraft)
+        XCTAssertEqual(document.sketch?.dimensionFormulas[.outlineOffset(link.id)]?.text, "wall_width + 1 mm")
+
         document.finishSketch()
         await waitForWorker(document)
         let body = try XCTUnwrap(document.part.bodies.first)
         XCTAssertEqual(body.version, original.version)
-        XCTAssertEqual(body.scene.properties.volume, (600 - 26 * 16) * 8, accuracy: 1e-7)
+        XCTAssertEqual(body.scene.properties.volume, (600 - 24 * 14) * 8, accuracy: 1e-7)
     }
 
     @MainActor
