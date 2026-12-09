@@ -1,0 +1,705 @@
+import MacCadCore
+import MacCadSketch
+import SwiftUI
+import simd
+
+struct SolidViewportWorkspace: View {
+    private struct SectionRequest: Equatable {
+        struct Source: Equatable {
+            let body: BodyVersion
+            let solid: ObjectIdentifier
+        }
+
+        let axis: ViewportSection.Axis
+        let offset: Double
+        let sources: [Source]
+    }
+
+    private struct SectionResult {
+        let request: SectionRequest
+        var geometry: ViewportSectionGeometry?
+        var error: String?
+    }
+
+    private struct BlueprintRequest: Equatable {
+        let feature: CADID
+        let mesh: UUID
+    }
+
+    private struct BlueprintResult {
+        let request: BlueprintRequest
+        let anchors: BlueprintAnchors
+    }
+
+    @ObservedObject var document: SceneDocument
+    @Binding var split: Double?
+    @Binding var section: ViewportSection?
+    let style: WorkspaceStyle
+    let trail: [Feature]
+    @State private var showHistory = true
+    @State private var trailPosition: CADID?
+    @State private var sectionResult: SectionResult?
+    @State private var blueprintResult: BlueprintResult?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let bodies = document.visibleGeometry
+        let bounds = bodies.map(\.scene.properties)
+        let activeSection = !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
+        let blueprintFeature = split != nil && activeSection == nil ? selectedBlueprintFeature(in: bodies) : nil
+        let blueprintRequest = blueprintFeature.flatMap { feature in
+            document.selectedFeature.map { BlueprintRequest(feature: $0, mesh: feature.mesh.id) }
+        }
+        let sampledBodies = activeSection.map { plane in bodies.filter { plane.intersects($0.scene.properties) } } ?? []
+        let request = activeSection.map {
+            SectionRequest(axis: $0.axis, offset: $0.offset,
+                           sources: sampledBodies.map { .init(body: $0.version, solid: ObjectIdentifier($0.scene.solid)) })
+        }
+        let result = sectionResult.flatMap { $0.request == request ? $0 : nil }
+        GeometryReader { geometry in
+            ZStack(alignment: .topTrailing) {
+                MetalViewport(document: document, blueprintSplit: split, section: activeSection, sectionGeometry: result?.geometry,
+                              changeSplit: { split = $0 }, toggleFeatureTrail: { showHistory.toggle() })
+                if !document.editing, document.measurementMode != nil,
+                   case .reading(let reading) = document.measurement, let span = reading.span {
+                    MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
+                                           camera: document.camera, split: split, section: activeSection, style: style)
+                }
+                if let split {
+                    if let blueprintFeature, let blueprintResult, blueprintResult.request == blueprintRequest {
+                        blueprintCallout(blueprintFeature, anchors: blueprintResult.anchors, split: split, bodies: bodies)
+                    }
+                    divider(width: geometry.size.width, height: geometry.size.height, fraction: split)
+                    HStack {
+                        lensLabel("Shaded")
+                        Spacer()
+                        lensLabel(activeSection == nil ? "Blueprint" : "Section")
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 12)
+                    .allowsHitTesting(false)
+                }
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .trailing, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Button {
+                                split = split == nil ? 0.5 : nil
+                            } label: {
+                                Image(systemName: split == nil ? "rectangle.split.2x1" : "rectangle")
+                            }
+                            .accessibilityLabel(split == nil ? "Show Blueprint split view" : "Show shaded view")
+                            .help(split == nil ? "Compare shaded and blueprint views" : "Return to a single view")
+                            Button {
+                                if section != nil {
+                                    section = nil
+                                } else if let extent = ViewportSection.Axis.y.extent(of: bounds) {
+                                    section = ViewportSection(offset: (extent.lowerBound + extent.upperBound) / 2,
+                                                              keepPositive: document.camera.eyeDirection.y <= 0)
+                                }
+                            } label: {
+                                Label("Section", systemImage: "square.split.bottomrightquarter")
+                                    .foregroundStyle(activeSection == nil ? Color.primary : style.linear)
+                            }
+                            .accessibilityLabel(section == nil ? "Show Section" : "Hide Section")
+                            .help("Inspect an interior section through visible bodies")
+                            .disabled(section == nil && bodies.isEmpty)
+                        }
+                        .padding(8)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                        if let activeSection {
+                            SectionControls(section: activeSection, bounds: bounds, unit: document.unit,
+                                            geometry: result?.geometry, error: result?.error,
+                                            eyeDirection: document.camera.eyeDirection, update: { section = $0 },
+                                            lookAtSection: { document.orient(activeSection.viewFromCutSide, animated: !reduceMotion) })
+                        }
+                    }
+                    ViewOrientationControl(camera: document.camera, style: style) {
+                        document.orient($0, animated: !reduceMotion)
+                    }
+                }
+                .padding(.trailing, 12)
+                .padding(.top, split == nil ? 12 : 40)
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let pick = document.holePatternPick {
+                    pickPrompt(pick.prompt, icon: "scope", tint: style.count)
+                } else if let role = document.bodyPickRole {
+                    pickPrompt("Click a visible body for the \(role.rawValue.lowercased()).", icon: "cursorarrow",
+                               tint: role == .target ? style.linear : style.count)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                let availableWidth = geometry.size.width - 24
+                if !trail.isEmpty, availableWidth >= 38 {
+                    featureRail(trail, maxWidth: min(availableWidth, 480))
+                        .padding(12)
+                }
+            }
+            .coordinateSpace(name: "Solid viewport")
+        }
+        .task(id: request) {
+            guard let request, let activeSection else { return }
+            await sample(request, plane: activeSection, bodies: sampledBodies)
+        }
+        .task(id: blueprintRequest) {
+            guard let blueprintFeature, let blueprintRequest else {
+                blueprintResult = nil
+                return
+            }
+            let geometry = document.geometry
+            let worker = Task.detached(priority: .userInitiated) { try? await blueprintFeature.makeAnchors(using: geometry) }
+            let anchors = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            if !Task.isCancelled { blueprintResult = anchors.map { BlueprintResult(request: blueprintRequest, anchors: $0) } }
+        }
+    }
+
+    private enum BlueprintAnchors: Sendable {
+        case hole(BlueprintHoleAnchors)
+        case fillet(BlueprintFilletAnchors)
+    }
+
+    private enum BlueprintFeature: Sendable {
+        case hole(HoleParameters, SketchFrame, EvaluatedBody)
+        case fillet(Double, BlueprintFilletPath)
+
+        var mesh: DisplayMesh {
+            switch self {
+            case .hole(_, _, let body): body.scene.mesh
+            case .fillet(_, let path): path.body.scene.mesh
+            }
+        }
+
+        func makeAnchors(using geometry: GeometryService) async throws -> BlueprintAnchors {
+            switch self {
+            case .hole(let parameters, let frame, let body):
+                .hole(BlueprintHoleAnchors(parameters: parameters, frame: frame, mesh: body.scene.mesh))
+            case .fillet(_, let path):
+                try await .fillet(path.anchors(using: geometry))
+            }
+        }
+    }
+
+    private func selectedBlueprintFeature(in bodies: [EvaluatedBody]) -> BlueprintFeature? {
+        guard document.measurementMode == nil, !document.editing, let feature = document.selectedRecord,
+              document.part.states[feature.id] == .valid,
+              let output = feature.outputs.first,
+              let body = bodies.first(where: { $0.id == output.bodyId }) else { return nil }
+        let source = BodyVersion(body.id, feature.id)
+        switch feature.parameters {
+        case .hole(let parameters):
+            guard let placement = BlueprintRigidPlacement(from: source, to: body.version, in: document.part),
+                  let frame = document.part.holeLayoutFrames[feature.id],
+                  let outward = document.part.holeOutwardNormals[feature.id],
+                  simd_dot(placement.direction(outward), SIMD3<Double>(document.camera.eyeDirection)) > 0.05 else { return nil }
+            return .hole(parameters, placement.frame(frame), body)
+        case .fillet(let radius):
+            return BlueprintFilletPath(from: source, to: body, in: document.part).map { .fillet(radius, $0) }
+        default:
+            return nil
+        }
+    }
+
+    @ViewBuilder private func blueprintCallout(_ feature: BlueprintFeature, anchors: BlueprintAnchors,
+                                                split: Double, bodies: [EvaluatedBody]) -> some View {
+        let camera = document.camera
+        let unit = document.unit
+        switch feature {
+        case .hole(let hole, _, let body):
+            if case .hole(let anchors) = anchors {
+                let diagnostics = document.selectedFeature.flatMap { document.part.patternCutDiagnostics[$0] }
+                let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics)
+                BlueprintCallout(camera: camera, split: split, style: style, lines: annotation.lines) { projection in
+                    anchors.visiblePoint(in: projection, on: body.version, bodies: bodies)
+                }
+            }
+        case .fillet(let radius, let path):
+            if case .fillet(let anchors) = anchors {
+                let value = Dimensions.format(radius, unit: unit)
+                BlueprintCallout(camera: camera, split: split, style: style,
+                                 lines: [String(localized: "R \(value) \(unit.rawValue)")]) { projection in
+                    anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
+                }
+            }
+        }
+    }
+
+    private func sample(_ request: SectionRequest, plane: ViewportSection, bodies: [EvaluatedBody]) async {
+        do {
+            // Clipping itself follows the slider on the GPU. Coalesce intermediate
+            // positions so a drag does not queue several Boolean jobs per body.
+            if !bodies.isEmpty { try await Task.sleep(for: .milliseconds(45)) }
+            var surfaces: [ViewportSectionGeometry.Slice] = []
+            for body in bodies {
+                if let surface = try await document.geometry.section(of: body.scene.solid, origin: plane.origin,
+                                                                    normal: plane.axis.normal) {
+                    surfaces.append(.init(body: body.version, surface: surface))
+                }
+            }
+            try Task.checkCancellation()
+            sectionResult = SectionResult(request: request, geometry: ViewportSectionGeometry(surfaces: surfaces))
+        } catch is CancellationError {
+        } catch {
+            if !Task.isCancelled { sectionResult = SectionResult(request: request, error: error.localizedDescription) }
+        }
+    }
+
+    private func lensLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+    }
+
+    private func pickPrompt(_ message: String, icon: String, tint: Color) -> some View {
+        Label(message, systemImage: icon)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
+            .padding(12)
+            .allowsHitTesting(false)
+    }
+
+    private func divider(width: CGFloat, height: CGFloat, fraction: Double) -> some View {
+        ZStack {
+            Rectangle().fill(style.ink.opacity(0.34)).frame(width: 1)
+            Image(systemName: "arrow.left.and.right")
+                .font(.caption.weight(.medium))
+                .frame(width: 27, height: 24)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+        }
+        .frame(width: 29, height: height)
+        .contentShape(Rectangle())
+        .position(x: width * fraction, y: height / 2)
+        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("Solid viewport"))
+            .onChanged { value in
+                guard width > 0 else { return }
+                split = bounded(value.location.x / width)
+            })
+        .accessibilityElement()
+        .accessibilityLabel("Blueprint divider")
+        .accessibilityValue("\(Int((fraction * 100).rounded())) percent shaded")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: split = bounded(fraction + 0.05)
+            case .decrement: split = bounded(fraction - 0.05)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func bounded(_ fraction: Double) -> Double { min(0.9, max(0.1, fraction)) }
+
+    private func featureRail(_ trail: [Feature], maxWidth: CGFloat) -> some View {
+        HStack(spacing: 3) {
+            if showHistory {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        ForEach(trail) { feature in
+                            HStack(spacing: 0) {
+                                if feature.id != trail.first?.id {
+                                    Image(systemName: "chevron.right").font(.system(size: 8))
+                                        .foregroundStyle(style.secondary).accessibilityHidden(true)
+                                }
+                                railNode(feature)
+                            }
+                            .id(feature.id)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .frame(height: 32)
+                .scrollIndicators(.hidden)
+                .defaultScrollAnchor(.trailing, for: .initialOffset)
+                .scrollPosition(id: $trailPosition, anchor: .trailing)
+                .onAppear { trailPosition = document.selectedFeature ?? trail.last?.id }
+                .onChange(of: document.selectedFeature) { _, id in if let id { trailPosition = id } }
+                .onChange(of: trail.last?.id) { _, id in if let id { trailPosition = id } }
+            }
+            Button { showHistory.toggle() } label: {
+                Image(systemName: showHistory ? "chevron.right" : "point.3.connected.trianglepath.dotted")
+                    .frame(width: 28, height: 27)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(showHistory ? "Collapse feature trail" : "Expand feature trail")
+            .help(showHistory ? "Collapse feature trail (Tab in the viewport)" : "Expand feature trail (Tab in the viewport)")
+        }
+        .padding(5)
+        .frame(maxWidth: showHistory ? min(maxWidth, CGFloat(trail.count) * 88 + 37) : nil)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(style.ink.opacity(0.08)))
+    }
+
+    private func railNode(_ feature: Feature) -> some View {
+        let selected = feature.id == document.selectedFeature
+        let state = document.part.states[feature.id]
+        let icon = switch state {
+        case .failed, .blocked: "exclamationmark.triangle"
+        case .suppressed: "minus.circle"
+        default: feature.parameters.workspaceIcon
+        }
+        return Button { document.selectFeature(feature.id) } label: {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                Text(feature.name).lineLimit(1)
+            }
+            .font(.caption2)
+            .foregroundStyle(selected ? style.linear : style.ink)
+            .frame(width: 72, height: 32)
+            .background(selected ? style.linear.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 5))
+        }
+        .buttonStyle(.plain)
+        .help("\(feature.name) · \(state?.title ?? "Pending")")
+        .accessibilityLabel("\(feature.name) in feature trail, \(state?.title ?? "Pending")")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
+struct BlueprintRigidPlacement {
+    private let rotation: simd_quatd
+    private let translation: SIMD3<Double>
+
+    init?(from source: BodyVersion, to destination: BodyVersion, in part: PartEvaluation) {
+        guard source.bodyId == destination.bodyId, part.versions[source] != nil else { return nil }
+        var current = destination
+        var rotation = simd_quatd(real: 1, imag: .zero)
+        var translation = SIMD3<Double>.zero
+        // Hole depths and seats may change with later material operations.
+        for feature in part.package.manifest.features.reversed() {
+            if current == source { break }
+            guard feature.id == current.featureId else { continue }
+            guard part.states[feature.id] == .valid, case .transform(let move) = feature.parameters,
+                  case .target(let previous) = feature.inputs.first, previous.bodyId == source.bodyId else { return nil }
+            let x = simd_quatd(angle: move.rotation.x, axis: SIMD3(1, 0, 0))
+            let y = simd_quatd(angle: move.rotation.y, axis: SIMD3(0, 1, 0))
+            let z = simd_quatd(angle: move.rotation.z, axis: SIMD3(0, 0, 1))
+            translation += rotation.act(move.translation)
+            rotation = simd_normalize(rotation * (z * y * x))
+            current = previous
+        }
+        guard current == source else { return nil }
+        self.rotation = rotation
+        self.translation = translation
+    }
+
+    func direction(_ vector: SIMD3<Double>) -> SIMD3<Double> { rotation.act(vector) }
+
+    func frame(_ sketch: SketchFrame) -> SketchFrame {
+        SketchFrame(origin: direction(sketch.origin) + translation,
+                    xDirection: direction(sketch.xDirection), yDirection: direction(sketch.yDirection))
+    }
+}
+
+struct BlueprintFilletPath: Sendable {
+    let body: EvaluatedBody
+    private let source: EvaluatedBody
+    private let downstream: [Solid]
+
+    init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation) {
+        guard source.bodyId == body.id, let original = part.versions[source],
+              !original.scene.mesh.filletFaceKeys.isEmpty else { return nil }
+        var current = body
+        var downstream: [Solid] = []
+        var onlyRigidMoves = true
+        for feature in part.package.manifest.features.reversed() {
+            if current.version == source { break }
+            guard feature.id == current.version.featureId else { continue }
+            let target = feature.inputs.compactMap { input -> BodyVersion? in
+                if case .target(let version) = input { return version }
+                return nil
+            }.first
+            guard part.states[feature.id] == .valid, let target, target.bodyId == body.id,
+                  let previous = part.versions[target] else { return nil }
+            if case .transform = feature.parameters {} else { onlyRigidMoves = false }
+            downstream.append(current.scene.solid)
+            current = previous
+        }
+        guard current.version == source else { return nil }
+        self.body = body
+        self.source = onlyRigidMoves ? body : original
+        self.downstream = onlyRigidMoves ? [] : Array(downstream.reversed())
+    }
+
+    func anchors(using geometry: GeometryService) async throws -> BlueprintFilletAnchors {
+        let mesh = body.scene.mesh
+        guard !downstream.isEmpty else { return BlueprintFilletAnchors(mesh: mesh) }
+        let original = source.scene.mesh
+        let keys = Set(original.filletFaceKeys.compactMap { original.faceReferences[$0] })
+        let surviving = try await geometry.survivingFaceKeys(keys, through: downstream)
+        let faces = Set(mesh.faceReferences.compactMap { surviving.contains($0.value) ? $0.key : nil })
+        return BlueprintFilletAnchors(mesh: mesh, faces: faces)
+    }
+}
+
+struct BlueprintProjection {
+    let camera: Camera
+    let split: Double
+    let size: CGSize
+    let drawableSize: CGSize
+    let pane: CGRect
+    private let transform: simd_double4x4
+    private let clipPlanes: [SIMD4<Double>]
+
+    init?(camera: Camera, split: Double, size: CGSize, displayScale: CGFloat) {
+        let pixelWidth = Int((size.width * displayScale).rounded())
+        let pixelHeight = Int((size.height * displayScale).rounded())
+        guard pixelHeight > 0, let divider = ViewportDivider(split, drawableWidth: pixelWidth) else { return nil }
+        self.camera = camera
+        self.split = split
+        self.size = size
+        drawableSize = CGSize(width: pixelWidth, height: pixelHeight)
+        let rect = CGRect(origin: .zero, size: size)
+        pane = rect.divided(atDistance: size.width * divider.fraction, from: .minXEdge).remainder
+        let matrix = camera.matrix(aspect: Float(pixelWidth) / Float(pixelHeight), projection: .orthographic,
+                                   relativeTo: camera.center)
+        transform = ViewportClip.preciseTransform(matrix)
+        clipPlanes = ViewportClip.frustum + [SIMD4(1, 0, 0, 1 - 2 * divider.fraction)]
+    }
+
+    func clippedCenter(of triangle: [SIMD3<Double>], relativeTo origin: SIMD3<Double>) -> CGPoint? {
+        let offset = origin - camera.center
+        let polygon = ViewportClip.polygon(triangle.map { transform * SIMD4($0 + offset, 1) }, against: clipPlanes)
+        guard polygon.count >= 3 else { return nil }
+        let center = polygon.reduce(SIMD4<Double>.zero, +) / Double(polygon.count)
+        let point = CGPoint(x: (center.x / center.w + 1) * size.width / 2,
+                            y: (1 - center.y / center.w) * size.height / 2)
+        return pane.contains(point) ? point : nil
+    }
+
+    func clippedMidpoint(from start: SIMD3<Double>, to end: SIMD3<Double>, relativeTo origin: SIMD3<Double>) -> CGPoint? {
+        let offset = origin - camera.center
+        let a = transform * SIMD4(start + offset, 1), b = transform * SIMD4(end + offset, 1)
+        guard let (first, last) = ViewportClip.segment(a, b, against: clipPlanes), first != last else { return nil }
+        let midpoint = (first + last) / 2
+        let point = CGPoint(x: (midpoint.x / midpoint.w + 1) * size.width / 2,
+                            y: (1 - midpoint.y / midpoint.w) * size.height / 2)
+        return pane.contains(point) ? point : nil
+    }
+
+    func pick(at point: CGPoint, kind: SceneDocument.Pick.Kind, in bodies: [EvaluatedBody], radius: Double = 0)
+        -> SceneDocument.Pick? {
+        let cursor = SIMD2(Float(point.x), Float(size.height - point.y))
+        guard case .solid(let hit)? = ViewportPick.findSelection(point: cursor, size: size, camera: camera,
+                                                                bodies: bodies, kind: kind, split: split,
+                                                                drawableSize: drawableSize, radius: radius) else { return nil }
+        return hit
+    }
+}
+
+struct BlueprintHoleAnchors: Sendable {
+    private let mesh: DisplayMesh
+    private let rims: [DisplayMesh.Edge]
+
+    init(parameters: HoleParameters, frame: SketchFrame, mesh: DisplayMesh) {
+        self.mesh = mesh
+        let guide = HolePlacementGuide(parameters: parameters, frame: frame)
+        let centers = guide.centers.map { frame.world($0) - mesh.origin }
+        let radius = guide.radii.last ?? parameters.diameter / 2
+        let edges = Dictionary(uniqueKeysWithValues: mesh.edges.map { ($0.key, $0) })
+        // Match real circular result edges to the entrance plane and positions.
+        // A buried shaft rim or a pattern position outside the stock has no leader.
+        let matching = mesh.circularEdges.compactMap { circle -> (index: Int, edge: DisplayMesh.Edge)? in
+            guard abs(circle.radius - radius) <= 1e-6,
+                  abs(simd_dot(frame.normal, circle.normal)) >= 1 - 1e-10,
+                  let index = centers.firstIndex(where: { simd_distance($0, circle.center) <= 1e-6 }),
+                  let edge = edges[circle.key] else { return nil }
+            return (index, edge)
+        }
+        rims = matching.sorted {
+            $0.index != $1.index ? $0.index < $1.index : $0.edge.key < $1.edge.key
+        }.map(\.edge)
+    }
+
+    func visiblePoint(in projection: BlueprintProjection, on version: BodyVersion, bodies: [EvaluatedBody]) -> CGPoint? {
+        let samplesPerRim = 6
+        let projected = rims.compactMap { rim -> (edge: UInt32, points: [CGPoint])? in
+            let points = mesh.edgePoints[rim.points]
+            let clipped = zip(points, points.dropFirst()).compactMap {
+                projection.clippedMidpoint(from: $0, to: $1, relativeTo: mesh.origin)
+            }
+            let count = min(samplesPerRim, clipped.count)
+            guard count > 0 else { return nil }
+            return (rim.key, (0..<count).map { clipped[$0 * clipped.count / count] })
+        }
+        // Try every visible instance before spending more samples on one rim.
+        for sample in 0..<samplesPerRim {
+            for rim in projected where rim.points.indices.contains(sample) {
+                let point = rim.points[sample]
+                if let hit = projection.pick(at: point, kind: .edge, in: bodies, radius: 0.05),
+                   hit.version == version, hit.meshOrdinal == rim.edge {
+                    return point
+                }
+            }
+        }
+        return nil
+    }
+}
+
+struct BlueprintFilletAnchors: Sendable {
+    private struct Candidate: Sendable {
+        let face: UInt32
+        let triangle: [SIMD3<Double>]
+        let normal: SIMD3<Float>
+    }
+
+    private let candidates: [Candidate]
+    private let origin: SIMD3<Double>
+
+    init(mesh: DisplayMesh, faces: Set<UInt32>? = nil) {
+        origin = mesh.origin
+        let faces = (faces ?? mesh.filletFaceKeys).sorted()
+        let faceCount = min(faces.count, 8)
+        guard faceCount > 0 else { candidates = []; return }
+        let sampledFaces = (0..<faceCount).map { faces[$0 * faces.count / faceCount] }
+        var triangles = Dictionary(uniqueKeysWithValues: sampledFaces.map { ($0, [Int]()) })
+        for (index, face) in mesh.faceKeys.enumerated() {
+            if index.isMultiple(of: 1024), Task.isCancelled { candidates = []; return }
+            triangles[face]?.append(index)
+        }
+        let samplesPerFace = 32 / faceCount
+        candidates = sampledFaces.flatMap { face -> [Candidate] in
+            let indices = triangles[face] ?? []
+            let count = min(indices.count, samplesPerFace)
+            return (0..<count).compactMap { sample in
+                let triangle = indices[sample * indices.count / count] * 3
+                let a = mesh.vertices[Int(mesh.indices[triangle])]
+                let b = mesh.vertices[Int(mesh.indices[triangle + 1])]
+                let c = mesh.vertices[Int(mesh.indices[triangle + 2])]
+                let normal = a.normal + b.normal + c.normal
+                guard simd_length_squared(normal) > 1e-6 else { return nil }
+                return Candidate(face: face, triangle: [a.position, b.position, c.position],
+                                 normal: simd_normalize(normal))
+            }
+        }
+    }
+
+    func visiblePoint(in projection: BlueprintProjection, on version: BodyVersion, bodies: [EvaluatedBody]) -> CGPoint? {
+        let camera = projection.camera
+        let projected = candidates.compactMap { candidate -> (face: UInt32, point: CGPoint, facing: Float)? in
+            let facing = simd_dot(candidate.normal, camera.eyeDirection)
+            guard facing > 0.05, let point = projection.clippedCenter(of: candidate.triangle, relativeTo: origin) else { return nil }
+            return (candidate.face, point, facing)
+        }.sorted { $0.facing > $1.facing }
+        for candidate in projected.prefix(8) {
+            if let hit = projection.pick(at: candidate.point, kind: .face, in: bodies),
+               hit.version == version, hit.meshOrdinal == candidate.face {
+                return candidate.point
+            }
+        }
+        return nil
+    }
+}
+
+private struct BlueprintCallout: View {
+    let camera: Camera
+    let split: Double
+    let style: WorkspaceStyle
+    let lines: [String]
+    let anchorPoint: (BlueprintProjection) -> CGPoint?
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Canvas { context, size in
+            guard let projection = BlueprintProjection(camera: camera, split: split, size: size, displayScale: displayScale),
+                  let anchor = anchorPoint(projection) else { return }
+            let pane = projection.pane
+
+            let text = context.resolve(Text(lines.joined(separator: "\n"))
+                .font(.system(.caption, design: .monospaced)).foregroundStyle(style.linear))
+            let margin: CGFloat = 8
+            let textSize = text.measure(in: size)
+            let boxSize = CGSize(width: textSize.width + 12, height: textSize.height + 8)
+            guard boxSize.width <= pane.width - 2 * margin, boxSize.height <= pane.height - 2 * margin else { return }
+            let x = min(pane.maxX - boxSize.width - margin, max(pane.minX + margin, anchor.x + 18))
+            let y = min(pane.maxY - boxSize.height - margin, max(pane.minY + margin, anchor.y - boxSize.height - 15))
+            let box = CGRect(origin: CGPoint(x: x, y: y), size: boxSize)
+            let contact = CGPoint(x: anchor.x < box.midX ? box.minX : box.maxX, y: box.midY)
+            var leader = Path()
+            leader.move(to: anchor)
+            leader.addLine(to: contact)
+            var ink = context
+            ink.clip(to: Path(pane))
+            ink.stroke(leader, with: .color(style.linear.opacity(0.8)), lineWidth: 1)
+            ink.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(style.paper.opacity(0.96)))
+            ink.draw(text, at: CGPoint(x: box.minX + 6, y: box.minY + 4), anchor: .topLeading)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct BlueprintHoleAnnotation {
+    let hole: HoleParameters
+    let unit: LengthUnit
+    let diagnostics: CutPatternDiagnostics?
+
+    var lines: [String] {
+        func length(_ value: Double) -> String { "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
+        let depth = switch hole.depth {
+        case .blind(let amount): "\(length(amount)) deep"
+        case .throughAll: "Through All"
+        }
+        let count: Int? = switch hole.pattern {
+        case .rectangular(let grid): grid.columns * grid.rows
+        case .circular(let pattern): pattern.count
+        case nil: nil
+        }
+        var result = ["Ø\(length(hole.diameter)) · \(depth)"]
+        switch hole.entrance {
+        case .standard: break
+        case .counterbore(let diameter, let depth): result.append("Counterbore Ø\(length(diameter)) · \(length(depth)) deep")
+        case .countersink(let diameter, let angle): result.append("Countersink Ø\(length(diameter)) · \(ModelCommand.angleText(angle))°")
+        }
+        if case .circular(let pattern) = hole.pattern {
+            result.append("PCD \(length(2 * simd_distance(pattern.center, hole.center)))")
+        }
+        if let count {
+            var patternNotes = ["\(count) pattern positions"]
+            if let missed = diagnostics?.positionsWithoutMaterial.count, missed > 0 {
+                patternNotes.append(missed == 1 ? "1 misses stock" : "\(missed) miss stock")
+            }
+            if let coincident = diagnostics?.coincidentPositions.count, coincident > 0 {
+                patternNotes.append(coincident == 1 ? "1 copy at seed" : "\(coincident) copies at seed")
+            }
+            result.append(contentsOf: patternNotes)
+        }
+        return result
+    }
+}
+
+extension SceneDocument {
+    var featureTrail: [Feature] {
+        let features = part.package.manifest.features
+        let records = Dictionary(uniqueKeysWithValues: features.map { ($0.id, $0) })
+        func upstream(from root: CADID?) -> Set<CADID> {
+            var identifiers: Set<CADID> = []
+            var pending = root.map { [$0] } ?? []
+            while let id = pending.popLast() {
+                guard let feature = records[id], identifiers.insert(id).inserted else { continue }
+                pending.append(contentsOf: feature.inputs.compactMap(\.producer))
+            }
+            return identifiers
+        }
+        let bodyRoot = focusedBody?.version.featureId ?? part.visibleBodies.last?.version.featureId
+        var included = upstream(from: bodyRoot)
+        if let selectedFeature, !included.contains(selectedFeature) { included = upstream(from: selectedFeature) }
+        return features.filter { included.contains($0.id) }
+    }
+}
+
+extension Feature.Parameters {
+    var workspaceIcon: String {
+        switch self {
+        case .sketch: "pencil.and.outline"
+        case .extrude(let parameters): parameters.mode == .cut ? "scissors" : "cube"
+        case .revolve: "arrow.trianglehead.clockwise.rotate.90"
+        case .hole: "circle.dotted.circle"
+        case .boolean: "square.on.square"
+        case .chamfer: "triangle"
+        case .transform: "move.3d"
+        case .fillet: "link"
+        case .importSTEP: "square.and.arrow.down"
+        }
+    }
+}

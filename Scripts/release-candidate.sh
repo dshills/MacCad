@@ -32,7 +32,7 @@ if [[ -z "$available" ]] || ! printf '%s\n' "$available" | grep -F -- "$identity
 fi
 
 source Dependencies/occt.env
-if [[ ! -f .build/occt/install/build-inventory.txt ]]; then Scripts/build-occt.sh; fi
+Scripts/build-occt.sh --ensure
 printf '%s  %s\n' "$OCCT_SHA256" .build/occt/source.tar.gz | shasum -a 256 -c -
 (cd Tests/Fixtures/Performance && shasum -a 256 -c SHA256SUMS)
 output="$(mktemp -d "$PWD/.build/release-candidate.XXXXXX")"
@@ -45,6 +45,7 @@ xcodebuild -project MacCad.xcodeproj -scheme MacCad -configuration Release \
 built_app="$derived/Build/Products/Release/MacCad.app"
 app="$output/MacCad.app"
 cp .build/occt/source.tar.gz "$output/OCCT-$OCCT_VERSION-source.tar.gz"
+cp "$OCCT_PATCH" "$output/OCCT-$OCCT_VERSION-surface-adaptor.patch"
 cp Tests/Fixtures/Performance/SHA256SUMS "$output/Fixture-SHA256SUMS"
 git ls-files -z -- Sources Config Dependencies project.yml MacCad.xcodeproj/project.pbxproj Scripts |
     xargs -0 shasum -a 256 > "$output/Source-SHA256SUMS"
@@ -82,5 +83,6 @@ ditto -c -k --keepParent "$app" "$output/MacCad.zip"
         otool -L "$binary" | sed '1d'
     done
 } > "$output/Build.txt"
-(cd "$output" && shasum -a 256 MacCad.zip MacCad.app/Contents/MacOS/MacCad "OCCT-$OCCT_VERSION-source.tar.gz" > SHA256SUMS)
+(cd "$output" && shasum -a 256 MacCad.zip MacCad.app/Contents/MacOS/MacCad \
+    "OCCT-$OCCT_VERSION-source.tar.gz" "OCCT-$OCCT_VERSION-surface-adaptor.patch" > SHA256SUMS)
 printf '%s\n' "$output"

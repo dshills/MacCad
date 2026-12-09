@@ -4,6 +4,20 @@ import MacCadCore
 import MacCadSketch
 
 public enum RecoveryStore {
+    private static let discardMarkerPrefix = "discarded-"
+    private static let discardMarkerLimit = 1024 * 1024
+
+    fileprivate struct DiscardKey: Codable, Hashable, Sendable {
+        let session: CADID
+        let item: UUID
+    }
+
+    public struct QuitDiscard: Sendable {
+        fileprivate let entry: Entry
+        fileprivate let directory: URL
+        fileprivate let lease: Lease
+    }
+
     public struct Entry: Codable, Sendable, Identifiable {
         public let id: CADID
         public let documentId: CADID
@@ -14,6 +28,7 @@ public enum RecoveryStore {
         fileprivate let item: UUID
 
         public var title: String { source?.deletingPathExtension().lastPathComponent ?? "Untitled" }
+        fileprivate var discardKey: DiscardKey { DiscardKey(session: id, item: item) }
     }
 
     public struct Offer: Sendable, Identifiable {
@@ -42,6 +57,8 @@ public enum RecoveryStore {
         }
 
         public func discard() throws { try RecoveryStore.removeEntry(entry, in: directory) }
+
+        public var quitDiscard: QuitDiscard { QuitDiscard(entry: entry, directory: directory, lease: lease) }
     }
 
     public actor Session {
@@ -63,6 +80,8 @@ public enum RecoveryStore {
             self.id = id
             self.beforePublication = beforePublication
         }
+
+        public var currentSnapshot: Entry? { entry }
 
         public func snapshot(_ package: PartPackage, source: URL?, generation: NativePackage.Generation?,
                              epoch requested: UInt64) throws {
@@ -95,14 +114,34 @@ public enum RecoveryStore {
             if let previous { try? FileManager.default.removeItem(at: payload(previous.item, in: directory)) }
         }
 
-        public func clear(through revision: UInt64, epoch requested: UInt64, all: Bool = false) throws {
-            guard requested >= epoch else { return }
+        public func prepareQuitDiscard(epoch requested: UInt64) throws -> QuitDiscard? {
+            try Task.checkCancellation()
+            guard requested >= epoch else { throw CancellationError() }
             epoch = requested
+            return entry.flatMap(discardCandidate)
+        }
+
+        @discardableResult
+        public func clear(through revision: UInt64, epoch requested: UInt64, all: Bool = false,
+                          claim: Claim? = nil) throws -> Entry? {
+            try Task.checkCancellation()
+            guard requested >= epoch else { throw CancellationError() }
+            // Fence canceled writes even if the cleanup later fails. Keep the prior catalog and
+            // revision watermark available until all selected entries are logically discarded.
+            epoch = requested
+            let current = entry.flatMap { all || $0.revision <= revision ? discardCandidate($0) : nil }
+            let discards = [current, claim?.quitDiscard].compactMap { $0 }
+            if !discards.isEmpty { try writeDiscardMarker(discards, in: root) }
+            if current != nil { entry = nil }
             if all { clearedThrough = revision }
             else { clearedThrough = max(clearedThrough, revision) }
-            guard let entry, all || entry.revision <= revision else { return }
-            try removeEntry(entry, in: root.appendingPathComponent(id.description, isDirectory: true))
-            self.entry = nil
+            return entry
+        }
+
+        private func discardCandidate(_ entry: Entry) -> QuitDiscard? {
+            guard let lease else { return nil }
+            return QuitDiscard(entry: entry, directory: root.appendingPathComponent(id.description, isDirectory: true),
+                               lease: lease)
         }
     }
 
@@ -111,18 +150,49 @@ public enum RecoveryStore {
         return base.appendingPathComponent("MacCad/Recovery-v1", isDirectory: true)
     }
 
+    public static func commitQuitDiscards(_ discards: [QuitDiscard], in root: URL = defaultRoot) async throws {
+        guard !discards.isEmpty else { return }
+        try await Task.detached(priority: .utility) {
+            try Self.writeDiscardMarker(discards, in: root)
+        }.value
+    }
+
+    private static func writeDiscardMarker(_ discards: [QuitDiscard], in root: URL) throws {
+        let rootPath = root.standardizedFileURL.path
+        guard discards.allSatisfy({ $0.directory.deletingLastPathComponent().standardizedFileURL.path == rootPath }) else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        let data = try JSONEncoder().encode(Set(discards.map { $0.entry.discardKey }))
+        guard data.count <= discardMarkerLimit else { throw CocoaError(.fileWriteOutOfSpace) }
+        let marker = root.appendingPathComponent(discardMarkerPrefix + UUID().uuidString + ".json")
+        // Publication is the commit point. An interrupted cleanup cannot re-offer a discarded snapshot.
+        try data.write(to: marker, options: .atomic)
+        var cleaned = true
+        for discard in discards {
+            do {
+                if try readEntry(discard.directory).discardKey == discard.entry.discardKey {
+                    try removeEntry(discard.entry, in: discard.directory)
+                }
+            } catch {
+                cleaned = false
+            }
+        }
+        if cleaned { try? FileManager.default.removeItem(at: marker) }
+    }
+
     public static func offers(in root: URL = defaultRoot) async -> [Offer] {
         let children = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
         var offers: [Offer] = []
         for directory in children {
             guard UUID(uuidString: directory.lastPathComponent) != nil,
                   let lease = try? Lease(directory, create: false),
-                  let entry = try? readEntry(directory), entry.id.description == directory.lastPathComponent else { continue }
+                  let entry = try? readEntry(directory), entry.id.description == directory.lastPathComponent,
+                  let isDiscarded = try? isDiscarded(entry, in: root), !isDiscarded else { continue }
             let claim = Claim(entry: entry, directory: directory, lease: lease)
             guard (try? await claim.load()) != nil else { continue }
             let divergent: Bool
             if let source = entry.source, let expected = entry.generation {
-                divergent = (try? await NativePackage.observedGeneration(at: source)) != expected
+                divergent = (try? await NativePackage.matchesRecoverySource(at: source, expected: expected)) != true
             } else { divergent = entry.source != nil }
             offers.append(Offer(entry: entry, divergent: divergent))
         }
@@ -134,20 +204,50 @@ public enum RecoveryStore {
         let lease = try Lease(directory, create: false)
         let entry = try readEntry(directory)
         guard entry.id == offer.id, entry.item == offer.entry.item else { throw CocoaError(.fileReadCorruptFile) }
+        guard try !isDiscarded(entry, in: root) else { throw CocoaError(.fileReadNoSuchFile) }
         return Claim(entry: entry, directory: directory, lease: lease)
     }
 
+    private static func isDiscarded(_ entry: Entry, in root: URL) throws -> Bool {
+        // Check after acquiring the session lock so a cleanup interrupted by app termination is visible.
+        let children = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        for url in children where url.pathExtension == "json" {
+            let name = url.deletingPathExtension().lastPathComponent
+            guard name.hasPrefix(discardMarkerPrefix),
+                  UUID(uuidString: String(name.dropFirst(discardMarkerPrefix.count))) != nil else { continue }
+            do {
+                let keys = try readRecord(Set<DiscardKey>.self, at: url, limit: discardMarkerLimit)
+                if keys.contains(entry.discardKey) { return true }
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileReadCorruptFile {
+                // Cleanup may remove another session's marker, and a damaged record cannot identify discarded snapshots.
+                continue
+            } catch is DecodingError {
+                continue
+            }
+        }
+        return false
+    }
+
     private static func readEntry(_ directory: URL) throws -> Entry {
-        let fd = open(catalog(in: directory).path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { throw CocoaError(.fileReadNoSuchFile) }
+        try readRecord(Entry.self, at: catalog(in: directory), limit: 65_536)
+    }
+
+    private static func readRecord<Record: Decodable>(_ type: Record.Type, at url: URL, limit: Int) throws -> Record {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else {
+            let failure = errno
+            if failure == ENOENT { throw CocoaError(.fileReadNoSuchFile) }
+            if failure == ELOOP { throw CocoaError(.fileReadCorruptFile) }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(failure))
+        }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? file.close() }
         var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, (1...65_536).contains(info.st_size),
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, (1...off_t(limit)).contains(info.st_size),
               let data = try file.read(upToCount: Int(info.st_size) + 1), data.count == info.st_size else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        return try JSONDecoder().decode(Entry.self, from: data)
+        return try JSONDecoder().decode(type, from: data)
     }
 
     private static func removeEntry(_ entry: Entry, in directory: URL) throws {

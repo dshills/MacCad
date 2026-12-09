@@ -3,10 +3,17 @@ import MacCadSketch
 
 @MainActor
 public final class PartHistory {
+    public struct DownstreamProblem: Identifiable, Sendable {
+        public let id: CADID
+        public let name: String
+        public let state: FeatureState
+        public var message: String { state.message ?? "Depends on the selected feature." }
+    }
+
     public struct Candidate: Sendable {
         fileprivate let generation: UUID
         public let result: PartEvaluation
-        public let downstreamProblems: [String]
+        public let downstreamProblems: [DownstreamProblem]
     }
 
     public let sessionId = CADID()
@@ -29,25 +36,90 @@ public final class PartHistory {
         let base = current
         let evaluating = generation
         try package.manifest.validate()
-        let result = try await evaluator.evaluate(package)
+        var package = package
+        if let editing, let index = package.manifest.features.firstIndex(where: { $0.id == editing }) {
+            let previous = base.package.manifest.features.first { $0.id == editing }
+            package.manifest.features[index].preserveLegacyTangentEdges(from: previous)
+            try await preserveReferences(in: &package, after: index, basedOn: base)
+        }
+        let result = try await evaluator.evaluate(package, reusing: base)
+        if let editing, let failure = result.geometryFailures[editing] { throw failure }
         if let editing, let message = result.states[editing]?.message { throw SketchError.invalid(message) }
         var affected: Set<CADID> = []
         if let removed = deletingOrSuppressing { affected.insert(removed) }
-        let problems = result.package.manifest.features.compactMap { feature -> String? in
+        let problems = result.package.manifest.features.compactMap { feature -> DownstreamProblem? in
             let depends = feature.inputs.contains { $0.producer.map(affected.contains) ?? false }
             if depends { affected.insert(feature.id) }
-            let changed = result.states[feature.id] != base.states[feature.id]
-            if depends, result.states[feature.id]?.message == nil {
-                return "\(feature.name): refers to the selected feature."
-            }
-            guard let message = result.states[feature.id]?.message, depends || changed else { return nil }
-            return "\(feature.name): \(message)"
+            guard let state = result.states[feature.id] else { return nil }
+            let newlyFailed = state.message != nil && state.title != base.states[feature.id]?.title
+            guard depends || newlyFailed else { return nil }
+            return DownstreamProblem(id: feature.id, name: feature.name, state: state)
         }
         return Candidate(generation: evaluating, result: result, downstreamProblems: problems)
     }
 
+    private struct LegacyCutReferences: OptionSet, Sendable {
+        let rawValue: Int
+        static let edges = Self(rawValue: 1)
+        static let faces = Self(rawValue: 2)
+    }
+
+    private func preserveReferences(in package: inout PartPackage, after editedIndex: Int,
+                                    basedOn base: PartEvaluation) async throws {
+        let previousCuts = Dictionary(uniqueKeysWithValues: base.package.manifest.features.compactMap {
+            feature -> (CADID, LegacyCutReferences)? in
+            switch feature.parameters {
+            case .extrude(let parameters) where parameters.mode == .cut: (feature.id, [.edges, .faces])
+            case .hole(let parameters):
+                (feature.id, parameters.coincidentCircularPattern == nil ? .edges : [.edges, .faces])
+            default: nil
+            }
+        })
+        func cutReferences(_ feature: Feature) -> LegacyCutReferences {
+            guard let prior = previousCuts[feature.id] else { return [] }
+            switch feature.parameters {
+            case .extrude(let parameters) where parameters.mode == .cut: return prior
+            case .hole: return prior
+            default: return []
+            }
+        }
+        let edited = package.manifest.features[editedIndex]
+        var affected = Set([edited.id])
+        var fromCut = [edited.id: cutReferences(edited)]
+        for index in package.manifest.features.indices.dropFirst(editedIndex + 1) {
+            var feature = package.manifest.features[index]
+            let producers = feature.inputs.compactMap(\.producer)
+            guard producers.contains(where: affected.contains) else { continue }
+            affected.insert(feature.id)
+            fromCut[feature.id] = producers.reduce(cutReferences(feature)) { kinds, producer in
+                kinds.union(fromCut[producer] ?? [])
+            }
+            for inputIndex in feature.inputs.indices {
+                let input = feature.inputs[inputIndex]
+                let version: BodyVersion, key: String, isFace: Bool
+                switch input {
+                case .face(let body, let reference): (version, key, isFace) = (body, reference, true)
+                case .edge(let body, let reference): (version, key, isFace) = (body, reference, false)
+                default: continue
+                }
+                guard affected.contains(version.featureId), let solid = base.versions[version]?.scene.solid else { continue }
+                let stable: String?
+                if isFace, let lineage = try await evaluator.geometry.faceLineageReference(solid, key: key) {
+                    stable = lineage
+                } else if fromCut[version.featureId]?.contains(isFace ? .faces : .edges) == true {
+                    stable = try await evaluator.geometry.stableReference(solid, key: key, isFace: isFace)
+                } else {
+                    continue
+                }
+                guard let stable, stable != key else { continue }
+                feature.inputs[inputIndex] = isFace ? .face(version, stable) : .edge(version, stable)
+            }
+            package.manifest.features[index] = feature
+        }
+    }
+
     public func prepareOpen(_ package: PartPackage) async throws -> PartEvaluation {
-        try await evaluator.evaluate(package)
+        try await evaluator.evaluate(package, reusing: nil, validatingRequiredImports: true)
     }
 
     public func open(_ loaded: PartEvaluation) {
@@ -62,11 +134,17 @@ public final class PartHistory {
         open(promoted)
     }
 
-    public func reidentify(_ id: CADID) {
+    /// An in-flight review can survive Save a Copy because it still edits the same content.
+    public func reidentify(_ id: CADID, preserving candidate: Candidate?) -> Candidate? {
+        let previousGeneration = generation
         current.reidentify(id)
         for index in past.indices { past[index].reidentify(id) }
         for index in future.indices { future[index].reidentify(id) }
         generation = UUID()
+        guard let candidate, candidate.generation == previousGeneration else { return nil }
+        var result = candidate.result
+        result.reidentify(id)
+        return Candidate(generation: generation, result: result, downstreamProblems: candidate.downstreamProblems)
     }
 
     public func commit(_ candidate: Candidate) throws {

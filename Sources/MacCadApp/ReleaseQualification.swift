@@ -1,8 +1,40 @@
 import AppKit
 import Foundation
 import QuartzCore
+import SwiftUI
 import simd
 import zlib
+
+struct ExchangeProgressStatus: Equatable {
+    let importing: Bool
+    let export: SceneDocument.ExportProgress?
+}
+
+/// Attached to the exchange progress overlay only by the hosted native test.
+struct ExchangeProgressRedrawProbe: NSViewRepresentable {
+    let status: ExchangeProgressStatus
+    let observe: (ExchangeProgressStatus, TimeInterval) -> Void
+
+    func makeNSView(context: Context) -> ProbeView { ProbeView() }
+
+    func updateNSView(_ view: ProbeView, context: Context) {
+        view.observe = observe
+        if view.status != status {
+            view.status = status
+            view.needsDisplay = true
+        }
+    }
+
+    final class ProbeView: NSView {
+        var status: ExchangeProgressStatus?
+        var observe: ((ExchangeProgressStatus, TimeInterval) -> Void)?
+
+        override func draw(_ dirtyRect: NSRect) {
+            guard window?.isVisible == true, let status else { return }
+            observe?(status, CACurrentMediaTime())
+        }
+    }
+}
 
 /// Only used when the executable is launched by the local qualification runner.
 struct QualificationOptions {
@@ -194,7 +226,7 @@ enum ReleaseQualification {
         let deadline = CACurrentMediaTime() + 8
         while CACurrentMediaTime() < deadline {
             if let time = presentations.first(for: generation) { return time }
-            document.qualificationViewport?.requestQualificationFrame()
+            document.solidViewport?.requestQualificationFrame()
             try await Task.sleep(for: .milliseconds(16))
         }
         throw failure

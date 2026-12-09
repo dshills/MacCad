@@ -83,16 +83,28 @@ targets:
       properties:
         CFBundleDocumentTypes:
           - CFBundleTypeName: MacCad Part
+            CFBundleTypeIconFile: AppIcon.icns
             CFBundleTypeRole: Editor
             LSHandlerRank: Owner
             LSTypeIsPackage: true
             LSItemContentTypes: [org.maccad.part]
+          - CFBundleTypeName: STEP Model
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.maccad.step-exchange]
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: org.maccad.part
             UTTypeDescription: MacCad Part
-            UTTypeConformsTo: [com.apple.package]
+            UTTypeIconFile: AppIcon.icns
+            UTTypeConformsTo: [com.apple.package, public.content]
             UTTypeTagSpecification:
               public.filename-extension: [maccad]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: org.maccad.step-exchange
+            UTTypeDescription: STEP Model
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [step, stp]
     sources: [Sources/MacCadApp]
     dependencies:
       - target: MacCadCore
@@ -102,9 +114,10 @@ targets:
         embed: false
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: org.maccad.app
         MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        CURRENT_PROJECT_VERSION: "2"
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.graphics-design
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
         SWIFT_INCLUDE_PATHS: ['$(MACCAD_GEOMETRY_HEADERS)']

@@ -27,21 +27,24 @@ public struct SketchFrame: Codable, Equatable, Sendable {
                   yDirection: try object.decode(SIMD3<Double>.self, forKey: "yDirection"))
         guard abs(simd_length(xDirection) - 1) < 1e-8, abs(simd_length(yDirection) - 1) < 1e-8,
               abs(simd_dot(xDirection, yDirection)) < 1e-8,
-              simd_reduce_max(simd_abs(origin)) <= 100_000 else {
+              Self.validOrigin(origin) else {
             throw SketchError.invalid("Invalid sketch frame.")
         }
     }
 
     public static func planar(origin: SIMD3<Double>, normal: SIMD3<Double>,
-                              preserving previous: SketchFrame?) throws -> SketchFrame {
+                              preserving previous: SketchFrame?, preserveNormal: Bool = true) throws -> SketchFrame {
         let length = simd_length(normal)
         guard length.isFinite, length > 0, [origin.x, origin.y, origin.z].allSatisfy(\.isFinite) else {
             throw GeometryFailure(.reference, "The support does not define a usable plane.")
         }
         let unit = normal / length
-        let direction = previous.map { simd_dot($0.normal, unit) < 0 ? -unit : unit } ?? unit
+        let direction = preserveNormal && (previous.map { simd_dot($0.normal, unit) < 0 } ?? false) ? -unit : unit
         let oldOrigin = previous?.origin ?? .zero
         let projectedOrigin = oldOrigin - simd_dot(oldOrigin - origin, direction) * direction
+        guard validOrigin(projectedOrigin) else {
+            throw GeometryFailure(.reference, "The projected sketch frame is outside the supported coordinate range.")
+        }
         func project(_ vector: SIMD3<Double>) -> SIMD3<Double> { vector - simd_dot(vector, direction) * direction }
         var x = project(previous?.xDirection ?? SIMD3(1, 0, 0))
         if previous == nil && simd_length(x) < 1e-6 { x = project(SIMD3(0, 1, 0)) }
@@ -51,6 +54,23 @@ public struct SketchFrame: Codable, Equatable, Sendable {
     }
 
     public func world(_ p: Point2) -> SIMD3<Double> { origin + p.x * xDirection + p.y * yDirection }
+
+    /// An explicitly chosen replacement may be perpendicular to the saved X axis.
+    /// Keep its projected origin and use the new face's canonical axes in that case.
+    public func reattached(to replacement: SketchFrame) throws -> SketchFrame {
+        let normal = simd_dot(self.normal, replacement.normal) < 0 ? -replacement.normal : replacement.normal
+        let projected = xDirection - simd_dot(xDirection, normal) * normal
+        let x = simd_length(projected) >= 1e-6 ? simd_normalize(projected) : replacement.xDirection
+        let origin = self.origin - simd_dot(self.origin - replacement.origin, normal) * normal
+        guard Self.validOrigin(origin) else {
+            throw GeometryFailure(.reference, "The projected sketch frame is outside the supported coordinate range.")
+        }
+        return SketchFrame(origin: origin, xDirection: x, yDirection: simd_cross(normal, x))
+    }
+
+    private static func validOrigin(_ value: SIMD3<Double>) -> Bool {
+        [value.x, value.y, value.z].allSatisfy { abs($0) <= SketchCoordinateSpace.faceFrameOriginLimit }
+    }
 }
 
 public struct BodyVersion: Hashable, Sendable {
@@ -146,25 +166,369 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     }
 }
 
+public struct RectangularCutPattern: Codable, Equatable, Sendable {
+    public static let spacingMagnitude = 0.001...100_000.0
+    public let columns: Int
+    public let rows: Int
+    public let columnSpacing: Double
+    public let rowSpacing: Double
+
+    public init(columns: Int, rows: Int, columnSpacing: Double, rowSpacing: Double) throws {
+        let range = 1...CutPattern.maximumInstances
+        guard range.contains(columns) else { throw ModelInputError("Enter a column count from 1 to \(range.upperBound).", fields: .columns) }
+        guard range.contains(rows) else { throw ModelInputError("Enter a row count from 1 to \(range.upperBound).", fields: .rows) }
+        guard (2...range.upperBound).contains(columns * rows) else {
+            throw ModelInputError("Rows and columns must make 2 to \(range.upperBound) positions.", fields: .columns, .rows)
+        }
+        func validSpacing(_ spacing: Double, count: Int) -> Bool {
+            count == 1 ? spacing == 0 : Self.spacingMagnitude.contains(abs(spacing))
+        }
+        guard validSpacing(columnSpacing, count: columns) else {
+            throw ModelInputError("Use a column step with magnitude 0.001 to 100,000 mm on a repeated axis.", fields: .columnSpacing)
+        }
+        guard validSpacing(rowSpacing, count: rows) else {
+            throw ModelInputError("Use a row step with magnitude 0.001 to 100,000 mm on a repeated axis.", fields: .rowSpacing)
+        }
+        self.columns = columns
+        self.rows = rows
+        self.columnSpacing = columnSpacing
+        self.rowSpacing = rowSpacing
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        try object.requireKeys(["columns", "rows", "columnSpacing", "rowSpacing"])
+        try self.init(columns: object.decode(Int.self, forKey: "columns"),
+                      rows: object.decode(Int.self, forKey: "rows"),
+                      columnSpacing: object.decode(Double.self, forKey: "columnSpacing"),
+                      rowSpacing: object.decode(Double.self, forKey: "rowSpacing"))
+    }
+}
+
+public struct CircularCutPattern: Equatable, Sendable {
+    public let count: Int
+    public let center: Point2
+    public let sweep: Double
+
+    public init(count: Int, center: Point2, sweep: Double) throws {
+        guard (2...CutPattern.maximumInstances).contains(count) else {
+            throw ModelInputError("A circular pattern needs 2 to \(CutPattern.maximumInstances) positions.", fields: .instances)
+        }
+        guard (1e-6...2 * Double.pi).contains(abs(sweep)) else {
+            throw ModelInputError("Enter a nonzero sweep up to 360° in either direction.", fields: .sweep)
+        }
+        self.count = count
+        self.center = center
+        self.sweep = sweep
+        try validateCenter(in: .planarFace)
+    }
+
+    public func validateCenter(in coordinates: SketchCoordinateSpace) throws {
+        let limit = coordinates.coordinateLimit
+        let label = Int(limit).formatted()
+        guard abs(center.x) <= limit else {
+            throw ModelInputError("Enter a pattern center X within ±\(label) mm.", fields: .patternCenterX)
+        }
+        guard abs(center.y) <= limit else {
+            throw ModelInputError("Enter a pattern center Y within ±\(label) mm.", fields: .patternCenterY)
+        }
+    }
+
+    private var isFullTurn: Bool { abs(sweep) == 2 * .pi }
+
+    public var angularStep: Double {
+        sweep / Double(isFullTurn ? count : count - 1)
+    }
+
+    public func angle(at position: Int) -> Double {
+        if !isFullTurn && position == count - 1 { return sweep }
+        return angularStep * Double(position)
+    }
+}
+
+public enum CutPattern: Codable, Equatable, Sendable {
+    public static let maximumInstances = 100
+    case rectangular(RectangularCutPattern)
+    case circular(CircularCutPattern)
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        if !object.contains("kind") {
+            self = .rectangular(try RectangularCutPattern(from: decoder))
+            return
+        }
+        guard try object.decode(String.self, forKey: "kind") == "circular" else {
+            throw SketchError.invalid("Unsupported cut pattern type.")
+        }
+        try object.requireKeys(["kind", "count", "center", "sweep"])
+        self = .circular(try CircularCutPattern(count: object.decode(Int.self, forKey: "count"),
+                                                center: object.decode(Point2.self, forKey: "center"),
+                                                sweep: object.decode(Double.self, forKey: "sweep")))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .rectangular(let pattern):
+            try pattern.encode(to: encoder)
+        case .circular(let pattern):
+            var object = encoder.container(keyedBy: WireKey.self)
+            try object.encode("circular", forKey: "kind")
+            try object.encode(pattern.count, forKey: "count")
+            try object.encode(pattern.center, forKey: "center")
+            try object.encode(pattern.sweep, forKey: "sweep")
+        }
+    }
+}
+
+public struct HoleParameters: Codable, Equatable, Sendable {
+    private static let entranceDepthRange = 0.001...100_000.0
+
+    public enum Depth: Equatable, Sendable {
+        case blind(Double)
+        case throughAll
+    }
+
+    public enum Entrance: Equatable, Sendable {
+        case standard
+        case counterbore(diameter: Double, depth: Double)
+        case countersink(diameter: Double, angle: Double)
+
+    }
+
+    public let frame: SketchFrame
+    public let center: Point2
+    public let diameter: Double
+    public let depth: Depth
+    public let entrance: Entrance
+    public let pattern: CutPattern?
+    // Original Hole records used the support plane without its boundary.
+    public private(set) var requiresCenterOnFace = true
+
+    public init(frame: SketchFrame, center: Point2, diameter: Double, depth: Depth,
+                entrance: Entrance = .standard, pattern: CutPattern? = nil) throws {
+        let limit = SketchCoordinateSpace.planarFace.coordinateLimit
+        guard abs(center.x) <= limit else {
+            throw ModelInputError("Enter a hole center X within ±\(Int(limit).formatted()) mm.", fields: .centerX)
+        }
+        guard abs(center.y) <= limit else {
+            throw ModelInputError("Enter a hole center Y within ±\(Int(limit).formatted()) mm.", fields: .centerY)
+        }
+        guard (0.002...100_000).contains(diameter) else {
+            throw ModelInputError("Enter a shaft diameter from 0.002 to 100,000 mm.", fields: .diameter)
+        }
+        self.frame = frame
+        self.center = center
+        self.diameter = diameter
+        self.depth = depth
+        self.entrance = entrance
+        self.pattern = pattern
+        if case .countersink(_, let angle) = entrance, !(angle > 0 && angle < .pi) {
+            throw ModelInputError("Enter a countersink included angle greater than 0° and less than 180°.", fields: .entranceAngle)
+        }
+        let seat = self.seat
+        if let seat {
+            guard Self.acceptsEntranceDiameter(seat.diameter, forShaft: diameter) else {
+                throw ModelInputError("The entrance diameter must be at most 100,000 mm and exceed the shaft diameter by at least 0.002 mm.",
+                                      fields: .entranceDiameter)
+            }
+            guard Self.entranceDepthRange.contains(seat.depth) else {
+                if case .countersink = entrance {
+                    throw ModelInputError("Adjust the included angle or entrance diameter so the countersink is 0.001 to 100,000 mm deep.",
+                                          fields: .entranceAngle, .entranceDiameter)
+                }
+                throw ModelInputError("Enter a counterbore depth from 0.001 to 100,000 mm.", fields: .entranceDepth)
+            }
+        }
+        if case .blind(let blindDepth) = depth {
+            guard (0.001...100_000).contains(blindDepth) else {
+                throw ModelInputError("Enter a blind depth from 0.001 to 100,000 mm.", fields: .blindDepth)
+            }
+            if let seat {
+                let minimum = seat.depth + Self.entranceDepthRange.lowerBound
+                guard blindDepth + seat.roundoff + minimum.ulp >= minimum else {
+                    throw ModelInputError("The blind depth must extend at least 0.001 mm past the entrance.", fields: .blindDepth)
+                }
+            }
+        }
+    }
+
+    public static func acceptsEntranceDiameter(_ entrance: Double, forShaft shaft: Double) -> Bool {
+        guard entrance.isFinite, shaft.isFinite, entrance <= 100_000 else { return false }
+        return (entrance - shaft) + (entrance.ulp + shaft.ulp) / 2 >= 0.002
+    }
+
+    var coincidentCircularPattern: CircularCutPattern? {
+        guard case .circular(let circle)? = pattern, circle.center == center else { return nil }
+        return circle
+    }
+
+    var seat: (diameter: Double, depth: Double, roundoff: Double)? {
+        switch entrance {
+        case .standard:
+            return nil
+        case .counterbore(let diameter, let depth):
+            return (diameter, depth, 0)
+        case .countersink(let outerDiameter, let angle):
+            let divisor = 2 * tan(angle / 2)
+            let depth = (outerDiameter - diameter) / divisor
+            guard depth.isFinite, divisor > 0 else { return (outerDiameter, depth, 0) }
+            // Subtracting two authored diameters magnifies their rounding in a shallow seat.
+            let roundoff = (outerDiameter.ulp + diameter.ulp) / (2 * divisor) + 4 * depth.ulp
+            let range = Self.entranceDepthRange
+            let nearestLimit = min(max(depth, range.lowerBound), range.upperBound)
+            let supportedDepth = abs(depth - nearestLimit) <= roundoff ? nearestLimit : depth
+            return (outerDiameter, supportedDepth, roundoff)
+        }
+    }
+
+    public func preservingLegacyPlacement(from previous: HoleParameters?) -> HoleParameters {
+        guard let previous, !previous.requiresCenterOnFace,
+              frame == previous.frame, center == previous.center else { return self }
+        var result = self
+        result.requiresCenterOnFace = false
+        return result
+    }
+
+    private enum DepthKind: String, Codable { case blind, throughAll }
+    private enum EntranceKind: String, Codable { case standard, counterbore, countersink }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        let depthKind = try object.decode(DepthKind.self, forKey: "depthKind")
+        let entranceKind = try object.decode(EntranceKind.self, forKey: "entrance")
+        var keys: Set<String> = ["frame", "center", "diameter", "depthKind", "entrance", "pattern", "centerOnFace"]
+        let depth: Depth
+        switch depthKind {
+        case .blind:
+            keys.insert("depth")
+            depth = .blind(try object.decode(Double.self, forKey: "depth"))
+        case .throughAll:
+            depth = .throughAll
+        }
+        let entrance: Entrance
+        switch entranceKind {
+        case .standard:
+            entrance = .standard
+        case .counterbore:
+            keys.formUnion(["entranceDiameter", "entranceDepth"])
+            entrance = .counterbore(diameter: try object.decode(Double.self, forKey: "entranceDiameter"),
+                                    depth: try object.decode(Double.self, forKey: "entranceDepth"))
+        case .countersink:
+            keys.formUnion(["entranceDiameter", "entranceAngle"])
+            entrance = .countersink(diameter: try object.decode(Double.self, forKey: "entranceDiameter"),
+                                    angle: try object.decode(Double.self, forKey: "entranceAngle"))
+        }
+        try object.requireKeys(keys)
+        try self.init(frame: object.decode(SketchFrame.self, forKey: "frame"),
+                      center: object.decode(Point2.self, forKey: "center"),
+                      diameter: object.decode(Double.self, forKey: "diameter"), depth: depth, entrance: entrance,
+                      pattern: object.decodeIfPresent(CutPattern.self, forKey: "pattern"))
+        requiresCenterOnFace = try object.decodeIfPresent(Bool.self, forKey: "centerOnFace") ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        try object.encode(frame, forKey: "frame")
+        try object.encode(center, forKey: "center")
+        if requiresCenterOnFace { try object.encode(true, forKey: "centerOnFace") }
+        try object.encode(diameter, forKey: "diameter")
+        switch depth {
+        case .blind(let value):
+            try object.encode(DepthKind.blind, forKey: "depthKind")
+            try object.encode(value, forKey: "depth")
+        case .throughAll:
+            try object.encode(DepthKind.throughAll, forKey: "depthKind")
+        }
+        switch entrance {
+        case .standard:
+            try object.encode(EntranceKind.standard, forKey: "entrance")
+        case .counterbore(let diameter, let depth):
+            try object.encode(EntranceKind.counterbore, forKey: "entrance")
+            try object.encode(diameter, forKey: "entranceDiameter")
+            try object.encode(depth, forKey: "entranceDepth")
+        case .countersink(let diameter, let angle):
+            try object.encode(EntranceKind.countersink, forKey: "entrance")
+            try object.encode(diameter, forKey: "entranceDiameter")
+            try object.encode(angle, forKey: "entranceAngle")
+        }
+        try object.encodeIfPresent(pattern, forKey: "pattern")
+    }
+}
+
 public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public enum Direction: String, CaseIterable, Codable, Sendable { case normal, reverse, symmetric }
     public enum Mode: String, CaseIterable, Codable, Sendable {
         case newBody, join, cut
         public var title: String { self == .newBody ? "New Body" : rawValue.capitalized }
     }
+    public enum Extent: String, CaseIterable, Codable, Sendable {
+        case distance, throughAll
+        public var title: String { self == .throughAll ? "Through All" : "Fixed Depth" }
+    }
+
     public var distance: Double
     public var direction: Direction
     public var mode: Mode
-    public init(distance: Double, direction: Direction = .normal, mode: Mode = .newBody) {
-        self.distance = distance; self.direction = direction; self.mode = mode
+    public var extent: Extent
+    public var pattern: CutPattern?
+
+    public init(distance: Double, direction: Direction = .normal, mode: Mode = .newBody,
+                extent: Extent = .distance, pattern: CutPattern? = nil) {
+        self.distance = distance
+        self.direction = direction
+        self.mode = mode
+        self.extent = extent
+        self.pattern = pattern
     }
+
+    func validate() throws {
+        guard (0.001...100_000).contains(distance) else { throw SketchError.invalid("Invalid extrusion distance.") }
+        guard mode == .cut || (extent == .distance && pattern == nil) else {
+            throw SketchError.invalid("Through All and cut patterns require a cut.")
+        }
+    }
+
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["distance", "direction", "mode"])
+        try object.requireKeys(["distance", "direction", "mode", "extent", "pattern"])
         self.init(distance: try object.decode(Double.self, forKey: "distance"),
                   direction: try object.decode(Direction.self, forKey: "direction"),
-                  mode: try object.decode(Mode.self, forKey: "mode"))
-        guard (0.001...100_000).contains(distance) else { throw SketchError.invalid("Invalid extrusion distance.") }
+                  mode: try object.decode(Mode.self, forKey: "mode"),
+                  extent: try object.decodeIfPresent(Extent.self, forKey: "extent") ?? .distance,
+                  pattern: try object.decodeIfPresent(CutPattern.self, forKey: "pattern"))
+        try validate()
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        try object.encode(distance, forKey: "distance")
+        try object.encode(direction, forKey: "direction")
+        try object.encode(mode, forKey: "mode")
+        if extent != .distance { try object.encode(extent, forKey: "extent") }
+        try object.encodeIfPresent(pattern, forKey: "pattern")
+    }
+
+    func sweepRange(frame: SketchFrame, target: SolidProperties?) -> (start: Double, distance: Double) {
+        guard extent == .throughAll, let target else {
+            let start = direction == .symmetric ? -distance / 2 : 0
+            return (start, direction == .reverse ? -distance : distance)
+        }
+
+        // Project the target's world bounds onto the sketch normal. Using bounds
+        // can extend the temporary tool past the stock, but never short of it.
+        let normal = frame.normal
+        let center = (target.minimum + target.maximum) / 2
+        let halfSize = (target.maximum - target.minimum) / 2
+        let projectedCenter = simd_dot(center - frame.origin, normal)
+        let projectedHalfSize = simd_dot(halfSize, simd_abs(normal))
+        let clearance = 0.01
+        let low = min(-clearance, projectedCenter - projectedHalfSize - clearance)
+        let high = max(clearance, projectedCenter + projectedHalfSize + clearance)
+        switch direction {
+        case .normal: return (0, high)
+        case .reverse: return (0, low)
+        case .symmetric: return (low, high - low)
+        }
     }
 }
 
@@ -261,27 +625,56 @@ public struct ImportedPart: Codable, Equatable, Sendable {
     }
 }
 
+struct SweepCapKeys: Codable, Equatable, Sendable {
+    let start: String
+    let end: String
+
+    init(start: String, end: String) {
+        self.start = start
+        self.end = end
+    }
+
+    init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        try object.requireKeys(["start", "end"])
+        self.init(start: try object.decode(String.self, forKey: "start"),
+                  end: try object.decode(String.self, forKey: "end"))
+        guard start != end, [start, end].allSatisfy({ key in
+            key.hasPrefix("shape/") && key.utf8.count == 70
+                && key.utf8.dropFirst(6).allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        }) else { throw SketchError.invalid("Invalid sweep cap provenance keys.") }
+    }
+}
+
 public struct FeatureOutput: Codable, Equatable, Sendable {
     public enum Disposition: String, Codable, Sendable { case create, update }
     public let bodyId: CADID
     public let disposition: Disposition
     public let provenanceKey: String
+    let sweepCaps: SweepCapKeys?
     public init(_ id: CADID, _ disposition: Disposition, _ key: String) {
-        bodyId = id; self.disposition = disposition; provenanceKey = key
+        self.init(id, disposition, key, sweepCaps: nil)
+    }
+    init(_ id: CADID, _ disposition: Disposition, _ key: String, sweepCaps: SweepCapKeys?) {
+        bodyId = id
+        self.disposition = disposition
+        provenanceKey = key
+        self.sweepCaps = sweepCaps
     }
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["bodyId", "disposition", "provenanceKey"])
+        try object.requireKeys(["bodyId", "disposition", "provenanceKey", "sweepCaps"])
         self.init(try object.decode(CADID.self, forKey: "bodyId"),
                   try object.decode(Disposition.self, forKey: "disposition"),
-                  try object.decode(String.self, forKey: "provenanceKey"))
+                  try object.decode(String.self, forKey: "provenanceKey"),
+                  sweepCaps: try object.decodeIfPresent(SweepCapKeys.self, forKey: "sweepCaps"))
         guard provenanceKey.isProvenanceKey else { throw SketchError.invalid("Invalid body provenance key.") }
     }
 }
 
 public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public enum Parameters: Equatable, Sendable {
-        case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters)
+        case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters), hole(HoleParameters)
         case boolean(BooleanOperation), fillet(Double), chamfer(Double), transform(RigidTransform)
         case importSTEP(String, [ImportedPart])
         public var title: String {
@@ -289,6 +682,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .sketch: return "Sketch"
             case .extrude(let p): return p.mode == .cut ? "Cut" : "Extrude"
             case .revolve: return "Revolve"
+            case .hole: return "Hole"
             case .boolean(let operation): return operation == .union ? "Boolean Union" : "Boolean Cut"
             case .fillet: return "Fillet"
             case .chamfer: return "Chamfer"
@@ -303,10 +697,25 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public var inputs: [FeatureInput]
     public var parameters: Parameters
     public var outputs: [FeatureOutput]
+    public private(set) var requiresExplicitTangentEdges = true
     public init(_ parameters: Parameters, inputs: [FeatureInput], name: String? = nil, id: CADID = CADID(),
                 enabled: Bool = true, outputs: [FeatureOutput] = []) {
         self.id = id; self.name = name ?? parameters.title; self.enabled = enabled
         self.inputs = inputs; self.parameters = parameters; self.outputs = outputs
+    }
+
+    mutating func preserveLegacyTangentEdges(from previous: Feature?) {
+        requiresExplicitTangentEdges = true
+        guard let previous, !previous.requiresExplicitTangentEdges, inputs.first == previous.inputs.first else { return }
+        switch (parameters, previous.parameters) {
+        case (.fillet, .fillet), (.chamfer, .chamfer):
+            requiresExplicitTangentEdges = edgeKeys != previous.edgeKeys
+        default: break
+        }
+    }
+
+    private var edgeKeys: Set<String> {
+        Set(inputs.compactMap { if case .edge(_, let key) = $0 { key } else { nil } })
     }
 
     public init(from decoder: Decoder) throws {
@@ -318,24 +727,28 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         inputs = try object.decode([FeatureInput].self, forKey: "inputs")
         outputs = try object.decode([FeatureOutput].self, forKey: "outputs")
         let body = try object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
-        switch try object.decode(String.self, forKey: "type") {
+        let type = try object.decode(String.self, forKey: "type")
+        switch type {
         case "sketch": parameters = .sketch(try object.decode(SketchParameters.self, forKey: "parameters"))
         case "extrude": parameters = .extrude(try object.decode(ExtrudeParameters.self, forKey: "parameters"))
         case "revolve": parameters = .revolve(try object.decode(RevolveParameters.self, forKey: "parameters"))
+        case "hole": parameters = .hole(try object.decode(HoleParameters.self, forKey: "parameters"))
         case "transform": parameters = .transform(try object.decode(RigidTransform.self, forKey: "parameters"))
         case "boolean":
             try body.requireKeys(["operation"])
             parameters = .boolean(try body.decode(BooleanOperation.self, forKey: "operation"))
-        case "chamfer":
-            try body.requireKeys(["distance"])
-            let distance = try body.decode(Double.self, forKey: "distance")
-            guard (0.001...100_000).contains(distance) else { throw SketchError.invalid("Invalid chamfer distance.") }
-            parameters = .chamfer(distance)
-        case "fillet":
-            try body.requireKeys(["radius"])
-            let radius = try body.decode(Double.self, forKey: "radius")
-            guard (0.001...100_000).contains(radius) else { throw SketchError.invalid("Invalid fillet radius.") }
-            parameters = .fillet(radius)
+        case "chamfer", "fillet":
+            let amountKey: WireKey = type == "fillet" ? "radius" : "distance"
+            try body.requireKeys([amountKey.stringValue, "explicitTangentEdges"])
+            let amount = try body.decode(Double.self, forKey: amountKey)
+            guard (0.001...100_000).contains(amount) else {
+                throw SketchError.invalid("Invalid \(type) \(amountKey.stringValue).")
+            }
+            parameters = type == "fillet" ? .fillet(amount) : .chamfer(amount)
+            requiresExplicitTangentEdges = body.contains("explicitTangentEdges")
+            if requiresExplicitTangentEdges, try !body.decode(Bool.self, forKey: "explicitTangentEdges") {
+                throw SketchError.invalid("The explicit tangent edge marker must be true.")
+            }
         case "importSTEP":
             try body.requireKeys(["sourceName", "solids"])
             parameters = .importSTEP(try body.decode(String.self, forKey: "sourceName"),
@@ -357,6 +770,9 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .revolve(let p):
             try object.encode("revolve", forKey: "type")
             try object.encode(p, forKey: "parameters")
+        case .hole(let p):
+            try object.encode("hole", forKey: "type")
+            try object.encode(p, forKey: "parameters")
         case .transform(let p):
             try object.encode("transform", forKey: "type")
             try object.encode(p, forKey: "parameters")
@@ -368,10 +784,12 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             try object.encode("chamfer", forKey: "type")
             var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
             try body.encode(distance, forKey: "distance")
+            if requiresExplicitTangentEdges { try body.encode(true, forKey: "explicitTangentEdges") }
         case .fillet(let radius):
             try object.encode("fillet", forKey: "type")
             var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
             try body.encode(radius, forKey: "radius")
+            if requiresExplicitTangentEdges { try body.encode(true, forKey: "explicitTangentEdges") }
         case .importSTEP(let name, let parts):
             try object.encode("importSTEP", forKey: "type")
             var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")

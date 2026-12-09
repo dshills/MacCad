@@ -4,8 +4,12 @@ frameworks="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
 resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
 mkdir -p "$frameworks" "$resources/OCCT" "$resources/Notices"
 
-if [[ ! -f "$MACCAD_OCCT/build-inventory.txt" ]]; then
-    echo "error: Build the pinned OCCT dependency with Scripts/build-occt.sh first."
+source "$SRCROOT/Dependencies/occt.env"
+patch_sha="$(shasum -a 256 "$SRCROOT/$OCCT_PATCH" | cut -d ' ' -f 1)"
+if [[ ! -f "$MACCAD_OCCT/build-inventory.txt" ]] ||
+   ! grep -Fxq "Source archive SHA-256: $OCCT_SHA256" "$MACCAD_OCCT/build-inventory.txt" ||
+   ! grep -Fxq "Surface adaptor patch SHA-256: $patch_sha" "$MACCAD_OCCT/build-inventory.txt"; then
+    echo "error: Run Scripts/build-occt.sh to build the current pinned OCCT dependency."
     exit 1
 fi
 

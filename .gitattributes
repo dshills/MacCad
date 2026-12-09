@@ -1,0 +1,4 @@
+# Preserve OCCT exchange output and the context prefix in the pinned patch.
+Tests/Fixtures/Exchange/*.step whitespace=-blank-at-eol,-blank-at-eof
+Tests/Fixtures/Exchange/*.brep whitespace=-blank-at-eol,-blank-at-eof
+Dependencies/occt-surface-adaptor.patch whitespace=-blank-at-eol

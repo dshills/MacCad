@@ -1,34 +1,85 @@
 #include "GeometryInternal.h"
 
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_Common.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <BRepLib_ToolTriangulatedShape.hxx>
+#include <BRepMesh_Context.hxx>
+#include <BRepMesh_DefaultRangeSplitter.hxx>
+#include <BRepMesh_DelaunayBaseMeshAlgo.hxx>
+#include <BRepMesh_DelaunayNodeInsertionMeshAlgo.hxx>
+#include <BRepMesh_FaceDiscret.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepMesh_MeshAlgoFactory.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <DESTEP_Parameters.hxx>
-#include <GCPnts_QuasiUniformDeflection.hxx>
+#include <GCPnts_TangentialDeflection.hxx>
+#include <Geom_BezierSurface.hxx>
+#include <Geom_BSplineSurface.hxx>
+#include <Geom_Plane.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
 #include <GProp_GProps.hxx>
+#include <Interface_EntityIterator.hxx>
+#include <Interface_Graph.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
 #include <NCollection_IndexedMap.hxx>
+#include <NCollection_Map.hxx>
 #include <Poly_Triangulation.hxx>
+#include <Precision.hxx>
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <STEPConstruct_ExternRefs.hxx>
+#include <STEPConstruct_Tool.hxx>
+#include <STEPConstruct_UnitContext.hxx>
+#include <StepAP214_AppliedExternalIdentificationAssignment.hxx>
+#include <StepBasic_ConversionBasedUnitAndLengthUnit.hxx>
 #include <StepBasic_DocumentFile.hxx>
+#include <StepBasic_ExternalSource.hxx>
+#include <StepBasic_Product.hxx>
+#include <StepBasic_ProductDefinitionFormation.hxx>
+#include <StepBasic_ProductDefinitionWithAssociatedDocuments.hxx>
+#include <StepBasic_SiUnitAndLengthUnit.hxx>
+#include <StepData_Protocol.hxx>
+#include <StepData_SelectNamed.hxx>
+#include <StepData_StepModel.hxx>
+#include <StepData_StepWriter.hxx>
+#include <StepGeom_Axis2Placement3d.hxx>
+#include <StepGeom_CartesianPoint.hxx>
+#include <StepGeom_CartesianTransformationOperator3d.hxx>
+#include <StepGeom_GeomRepContextAndGlobUnitAssCtxAndGlobUncertaintyAssCtx.hxx>
+#include <StepGeom_GeometricRepresentationContextAndGlobalUnitAssignedContext.hxx>
+#include <StepRepr_GlobalUnitAssignedContext.hxx>
+#include <StepRepr_ItemDefinedTransformation.hxx>
+#include <StepRepr_MappedItem.hxx>
+#include <StepRepr_NextAssemblyUsageOccurrence.hxx>
+#include <StepRepr_ProductDefinitionShape.hxx>
+#include <StepRepr_RepresentationRelationshipWithTransformation.hxx>
+#include <StepRepr_SpecifiedHigherUsageOccurrence.hxx>
+#include <StepShape_ContextDependentShapeRepresentation.hxx>
+#include <StepShape_Face.hxx>
+#include <StepShape_ShapeRepresentation.hxx>
+#include <StepShape_SolidModel.hxx>
+#include <StepVisual_StyledItem.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_Version.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDF_Label.hxx>
 #include <TDF_Tool.hxx>
 #include <TopoDS_Iterator.hxx>
+#include <TransferBRep.hxx>
+#include <Transfer_TransientProcess.hxx>
 #include <XCAFDoc_ColorTool.hxx>
 #include <Quantity_ColorRGBA.hxx>
 #include <optional>
@@ -40,47 +91,71 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_GraphNode.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
+#include <XSControl_TransferReader.hxx>
+#include <XSControl_WorkSession.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Cylinder.hxx>
+#include <gp_Lin.hxx>
+#include <gp_Pln.hxx>
+#include <gp_Vec.hxx>
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <fstream>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 struct MCGMesh {
+    MCGPoint origin{};
     std::vector<MCGVertex> vertices;
     std::vector<uint32_t> indices;
     std::vector<uint32_t> faceKeys;
+    std::vector<uint32_t> planarFaceKeys;
+    std::vector<uint32_t> filletFaceKeys;
     std::vector<MCGPoint> edgePoints;
     std::vector<MCGEdge> edges;
     std::vector<MCGPoint> corners;
+    std::vector<MCGCircularEdge> circularEdges;
 };
+struct MCGSTLMesh { std::vector<MCGSTLFacet> facets; };
 struct MCGBytes { std::string data; };
 
 struct MCGImport {
+    struct LengthUnit {
+        std::string name;
+        double millimeters;
+    };
     struct Item {
         std::unique_ptr<MCGShape> shape;
         std::string name, partKey, path;
         std::optional<Quantity_ColorRGBA> color;
         size_t slot;
+        LengthUnit unit;
     };
     std::vector<Item> items;
     std::vector<std::string> skipped;
-    std::string unit = "mm";
-    double scale = 1;
 };
 
 namespace maccad {
-MCGStatus status(MCGCode code, const char *message) {
+MCGStatus status(MCGCode code, const char *message, MCGInputRole input, size_t inputNumber) {
     MCGStatus result{};
     result.code = code;
+    result.input = input;
+    result.inputNumber = inputNumber;
     std::snprintf(result.message, sizeof(result.message), "%s", message ? message : "Kernel failure");
     return result;
 }
@@ -89,33 +164,116 @@ bool dimension(double value) {
     return std::isfinite(value) && value >= 0.001 && value <= 100000.0;
 }
 
-bool inEnvelope(MCGPoint point) {
-    return std::abs(point.x) <= 100000.0 && std::abs(point.y) <= 100000.0
-        && std::abs(point.z) <= 100000.0;
+bool inEnvelope(MCGPoint point, double limit = 100000) {
+    return std::abs(point.x) <= limit && std::abs(point.y) <= limit && std::abs(point.z) <= limit;
 }
 
 MCGPoint point(const gp_Pnt &value) {
     return { value.X(), value.Y(), value.Z() };
 }
 
-MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result) {
-    if (shape.IsNull() || !BRepCheck_Analyzer(shape).IsValid()) {
+namespace {
+template <typename Spline>
+bool polesOnPlane(const Spline &spline, const gp_Pln &plane) {
+    double scale = 1.0;
+    double deviation = 0.0;
+    for (int u = 1; u <= spline.NbUPoles(); ++u) {
+        for (int v = 1; v <= spline.NbVPoles(); ++v) {
+            const auto &pole = spline.Pole(u, v);
+            scale = std::max({scale, std::abs(pole.X()), std::abs(pole.Y()), std::abs(pole.Z())});
+            const double distance = plane.Distance(pole);
+            if (!std::isfinite(distance)) { return false; }
+            deviation = std::max(deviation, distance);
+        }
+    }
+    // A spline with coplanar control poles is planar. Allow coordinate roundoff,
+    // up to OCCT's linear precision, without flattening small real curvature.
+    const double roundoff = 64 * std::numeric_limits<double>::epsilon() * scale;
+    return deviation <= std::min(roundoff, 1e-7);
+}
+
+std::optional<gp_Pln> splinePlane(const BRepAdaptor_Surface &surface, GeomAbs_SurfaceType type) {
+    const double firstU = surface.FirstUParameter(), lastU = surface.LastUParameter();
+    const double firstV = surface.FirstVParameter(), lastV = surface.LastVParameter();
+    for (const double fraction : {0.5, 0.25, 0.75}) {
+        try {
+            gp_Pnt origin;
+            gp_Vec du, dv;
+            surface.D1(firstU + fraction * (lastU - firstU), firstV + fraction * (lastV - firstV), origin, du, dv);
+            if (du.Magnitude() <= gp::Resolution() || dv.Magnitude() <= gp::Resolution()) { continue; }
+            const gp_Vec normal = du.Normalized().Crossed(dv.Normalized());
+            if (normal.Magnitude() <= 1e-12) { continue; }
+            const gp_Pln candidate(origin, gp_Dir(normal));
+            const bool planar = type == GeomAbs_BSplineSurface ? polesOnPlane(*surface.BSpline(), candidate)
+                                                               : polesOnPlane(*surface.Bezier(), candidate);
+            if (planar) { return candidate; }
+        } catch (const Standard_Failure &) {
+            // Try another parameter away from a singularity or knot.
+        }
+    }
+    return std::nullopt;
+}
+}
+
+bool supportPlane(const TopoDS_Face &face, gp_Pln &plane) {
+    const BRepAdaptor_Surface surface(face);
+    const auto type = surface.GetType();
+    if (type == GeomAbs_Plane) {
+        plane = surface.Plane();
+    } else if (type == GeomAbs_BSplineSurface || type == GeomAbs_BezierSurface) {
+        const auto candidate = splinePlane(surface, type);
+        if (!candidate) { return false; }
+        plane = *candidate;
+    } else {
+        return false;
+    }
+    // Analytic planes may have an indirect parameter frame. Use the UV normal
+    // before orienting it by the enclosing solid.
+    const auto &axes = plane.Position();
+    auto normal = axes.XDirection().Crossed(axes.YDirection());
+    if (face.Orientation() == TopAbs_REVERSED) { normal.Reverse(); }
+    plane = gp_Pln(plane.Location(), normal);
+    return true;
+}
+
+MCGPoint relativePoint(MCGPoint world, MCGPoint origin) {
+    return {world.x - origin.x, world.y - origin.y, world.z - origin.z};
+}
+
+MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double coordinateLimit, MCGCode emptyCode) {
+    if (shape.IsNull()) { return status(emptyCode, "The shape contains no closed solid."); }
+    if (!BRepCheck_Analyzer(shape).IsValid()) {
         return status(MCG_INVALID_SHAPE, "The shape failed OCCT topology validation.");
     }
     ShapeMap solids;
     TopExp::MapShapes(shape, TopAbs_SOLID, solids);
     if (solids.IsEmpty()) {
-        return status(MCG_INVALID_SHAPE, "The shape contains no closed solid.");
+        return status(emptyCode, "The shape contains no closed solid.");
     }
     Bnd_Box bounds;
     for (int index = 1; index <= solids.Extent(); ++index) {
+        const auto &solid = solids(index);
+        Bnd_Box solidBounds;
+        BRepBndLib::AddOptimal(solid, solidBounds, false, false);
+        if (solidBounds.IsVoid() || solidBounds.IsOpen()) {
+            return status(MCG_INVALID_SHAPE, "The shape has unbounded properties.");
+        }
+        const auto first = solidBounds.CornerMin();
+        const auto last = solidBounds.CornerMax();
+        const gp_Pnt center = first.Translated(gp_Vec(first, last) * 0.5);
+        // Integrate about a local plane. OCCT's point-based integral can lose
+        // a small cut's volume on trimmed periodic surfaces.
+        const gp_Pln reference(center, gp_Dir(0, 0, 1));
         GProp_GProps volume;
-        BRepGProp::VolumeProperties(solids(index), volume, true);
+        const double error = BRepGProp::VolumePropertiesGK(solid, volume, reference, 1e-12, true, true);
+        if (!std::isfinite(error) || error < 0 || !std::isfinite(volume.Mass())) {
+            BRepGProp::VolumeProperties(solid, volume, true);
+        }
         if (!std::isfinite(volume.Mass()) || volume.Mass() <= 0) {
             return status(MCG_INVALID_SHAPE, "A solid has no finite positive volume.");
         }
         result.volume += volume.Mass();
-        BRepBndLib::AddOptimal(solids(index), bounds, false, false);
+        bounds.Add(solidBounds);
     }
     if (!std::isfinite(result.volume) || bounds.IsVoid() || bounds.IsOpen()) {
         return status(MCG_INVALID_SHAPE, "The shape has unbounded properties.");
@@ -123,7 +281,7 @@ MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result) {
     result.solidCount = static_cast<size_t>(solids.Extent());
     result.minimum = point(bounds.CornerMin());
     result.maximum = point(bounds.CornerMax());
-    return inEnvelope(result.minimum) && inEnvelope(result.maximum)
+    return inEnvelope(result.minimum, coordinateLimit) && inEnvelope(result.maximum, coordinateLimit)
         ? status() : status(MCG_INVALID_SHAPE, "The shape exceeds the modeling envelope.");
 }
 
@@ -135,6 +293,36 @@ MCGStatus publish(TopoDS_Shape shape, MCGShape **out) {
     }
     return check;
 }
+
+std::array<int, 3> facetNodes(const Poly_Triangle &triangle, bool reverse) {
+    std::array<int, 3> nodes;
+    triangle.Get(nodes[0], nodes[1], nodes[2]);
+    if (reverse) { std::swap(nodes[1], nodes[2]); }
+    return nodes;
+}
+
+class PlanarRangeSplitter : public BRepMesh_DefaultRangeSplitter {
+protected:
+    void computeTolerance(double lengthU, double lengthV) override {
+        BRepMesh_DefaultRangeSplitter::computeTolerance(lengthU, lengthV);
+        // OCCT's range-scaled tolerance can merge the vertices of a small
+        // opening on a large face. Planar UV coordinates are in millimeters.
+        constexpr double maximumWeld = 0.00001;
+        myTolerance.first = std::min(myTolerance.first, maximumWeld);
+        myTolerance.second = std::min(myTolerance.second, maximumWeld);
+    }
+};
+
+class PlanarMeshFactory : public BRepMesh_MeshAlgoFactory {
+public:
+    occ::handle<IMeshTools_MeshAlgo> GetAlgo(GeomAbs_SurfaceType type,
+                                           const IMeshTools_Parameters &parameters) const override {
+        if (type == GeomAbs_Plane) {
+            return new BRepMesh_DelaunayNodeInsertionMeshAlgo<PlanarRangeSplitter, BRepMesh_DelaunayBaseMeshAlgo>();
+        }
+        return BRepMesh_MeshAlgoFactory::GetAlgo(type, parameters);
+    }
+};
 
 bool appendFace(MCGMesh &mesh, const TopoDS_Face &face, uint32_t key) {
     TopLoc_Location location;
@@ -150,26 +338,21 @@ bool appendFace(MCGMesh &mesh, const TopoDS_Face &face, uint32_t key) {
     const gp_Trsf transform = location.Transformation();
     const bool reversed = face.Orientation() == TopAbs_REVERSED;
     for (int index = 1; index <= triangles->NbNodes(); ++index) {
-        const gp_Pnt p = triangles->Node(index).Transformed(transform);
+        const auto world = point(triangles->Node(index).Transformed(transform));
+        if (!inEnvelope(world)) { return false; }
+        const auto local = relativePoint(world, mesh.origin);
         gp_Dir n = triangles->Normal(index).Transformed(transform);
         if (reversed) {
             n.Reverse();
         }
-        if (!inEnvelope(point(p))) {
-            return false;
-        }
         mesh.vertices.push_back({
-            static_cast<float>(p.X()), static_cast<float>(p.Y()), static_cast<float>(p.Z()),
+            local.x, local.y, local.z,
             static_cast<float>(n.X()), static_cast<float>(n.Y()), static_cast<float>(n.Z())
         });
     }
+    const bool reverseWinding = reversed != transform.IsNegative();
     for (int index = 1; index <= triangles->NbTriangles(); ++index) {
-        int a, b, c;
-        triangles->Triangle(index).Get(a, b, c);
-        if (reversed != transform.IsNegative()) {
-            std::swap(b, c);
-        }
-        for (int vertex : {a, b, c}) {
+        for (int vertex : facetNodes(triangles->Triangle(index), reverseWinding)) {
             mesh.indices.push_back(static_cast<uint32_t>(firstVertex + vertex - 1));
         }
         mesh.faceKeys.push_back(key);
@@ -177,24 +360,179 @@ bool appendFace(MCGMesh &mesh, const TopoDS_Face &face, uint32_t key) {
     return true;
 }
 
-bool appendEdge(MCGMesh &mesh, const TopoDS_Edge &edge, uint32_t key, double linear) {
+struct STLNode {
+    MCGPoint world;
+    MCGSTLPoint rounded;
+};
+
+using STLVertex = std::array<float, 3>;
+using STLEdge = std::pair<STLVertex, STLVertex>;
+
+struct STLEdgeHash {
+    size_t operator()(const STLEdge &edge) const {
+        size_t hash = 0;
+        for (const auto *end : {&edge.first, &edge.second}) {
+            for (const float coordinate : *end) {
+                hash ^= std::hash<float>{}(coordinate) + 0x9e3779b9 + (hash << 6) + (hash >> 2);
+            }
+        }
+        return hash;
+    }
+};
+
+class STLBoundaries {
+    struct Incidence {
+        MCGPoint sourceStart;
+        MCGPoint sourceEnd;
+        unsigned count = 1;
+        bool merged = false;
+    };
+    std::unordered_map<STLEdge, Incidence, STLEdgeHash> edges;
+
+    static bool sameSourcePoint(MCGPoint a, MCGPoint b) {
+        return std::max({std::abs(a.x - b.x), std::abs(a.y - b.y), std::abs(a.z - b.z)}) <= Precision::Confusion();
+    }
+
+public:
+    bool merges(const STLNode &a, const STLNode &b) {
+        const STLVertex first{a.rounded.x, a.rounded.y, a.rounded.z};
+        const STLVertex second{b.rounded.x, b.rounded.y, b.rounded.z};
+        const bool ordered = first < second;
+        const auto start = ordered ? a.world : b.world;
+        const auto end = ordered ? b.world : a.world;
+        const auto [record, added] = edges.try_emplace(std::minmax(first, second), Incidence{start, end});
+        if (added) { return false; }
+        auto &edge = record->second;
+        edge.merged |= !sameSourcePoint(start, edge.sourceStart) || !sameSourcePoint(end, edge.sourceEnd);
+        return ++edge.count > 2 && edge.merged;
+    }
+};
+
+MCGStatus appendSTLFace(MCGSTLMesh &mesh, STLBoundaries &boundaries, const TopoDS_Face &face) {
+    TopLoc_Location location;
+    const auto &triangles = BRep_Tool::Triangulation(face, location);
+    if (triangles.IsNull() || triangles->NbTriangles() == 0) {
+        return status(MCG_KERNEL_ERROR, "A face could not be tessellated for STL.");
+    }
+    const auto transform = location.Transformation();
+    const bool reverseWinding = (face.Orientation() == TopAbs_REVERSED) != transform.IsNegative();
+    std::vector<STLNode> worldNodes;
+    worldNodes.reserve(static_cast<size_t>(triangles->NbNodes()));
+    for (int index = 1; index <= triangles->NbNodes(); ++index) {
+        const auto world = point(triangles->Node(index).Transformed(transform));
+        if (!inEnvelope(world)) { return status(MCG_INVALID_SHAPE, "An STL vertex exceeds the modeling envelope."); }
+        worldNodes.push_back({world, {static_cast<float>(world.x), static_cast<float>(world.y), static_cast<float>(world.z)}});
+    }
+
+    for (int index = 1; index <= triangles->NbTriangles(); ++index) {
+        const auto [i, j, k] = facetNodes(triangles->Triangle(index), reverseWinding);
+        const auto a = triangles->Node(i), b = triangles->Node(j), c = triangles->Node(k);
+        const gp_Vec ab(a, b), ac(a, c);
+        const double longestEdge = std::max({ab.Magnitude(), ac.Magnitude(), b.Distance(c)});
+        const double scale = std::max({1.0, a.XYZ().Modulus(), b.XYZ().Modulus(), c.XYZ().Modulus()});
+        const double roundoff = 64 * std::numeric_limits<double>::epsilon() * scale;
+        // Pole and seam nodes in the source triangulation can coincide within
+        // double-precision roundoff. Their zero-area facets carry no surface.
+        if (ab.Crossed(ac).Magnitude() <= roundoff * longestEdge) { continue; }
+
+        const auto &na = worldNodes[i - 1], &nb = worldNodes[j - 1], &nc = worldNodes[k - 1];
+        const auto &qa = na.rounded, &qb = nb.rounded, &qc = nc.rounded;
+        const gp_Pnt wa(qa.x, qa.y, qa.z), wb(qb.x, qb.y, qb.z), wc(qc.x, qc.y, qc.z);
+        const auto roundedNormal = gp_Vec(wa, wb).Crossed(gp_Vec(wa, wc));
+        const auto sourceNormal = ab.Transformed(transform).Crossed(ac.Transformed(transform));
+        if (roundedNormal.Dot(sourceNormal) <= 0) {
+            return status(MCG_INVALID_SHAPE, "STL precision would collapse or reverse triangles. Export as STEP to preserve the geometry.");
+        }
+        // Separate walls can share rounded edges while every individual face
+        // still has positive area and its original winding.
+        if (boundaries.merges(na, nb) || boundaries.merges(nb, nc) || boundaries.merges(nc, na)) {
+            return status(MCG_INVALID_SHAPE, "STL precision would merge solid boundaries. Export as STEP to preserve the geometry.");
+        }
+        const auto norm = roundedNormal.Magnitude();
+        mesh.facets.push_back({{static_cast<float>(roundedNormal.X() / norm), static_cast<float>(roundedNormal.Y() / norm),
+                                static_cast<float>(roundedNormal.Z() / norm)}, qa, qb, qc});
+    }
+    return status();
+}
+
+bool hasCurvedEdgeBelowDeflection(const TopoDS_Shape &shape, double deflection) {
+    ShapeMap edges;
+    TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+    for (int index = 1; index <= edges.Extent(); ++index) {
+        const auto edge = TopoDS::Edge(edges(index));
+        if (BRep_Tool::Degenerated(edge) || !BRep_Tool::IsGeometric(edge) ||
+            BRepAdaptor_Curve(edge).GetType() == GeomAbs_Line) { continue; }
+        Bnd_Box bounds;
+        BRepBndLib::AddOptimal(edge, bounds, false, false);
+        if (!bounds.IsVoid() && !bounds.IsOpen() && bounds.SquareExtent() <= deflection * deflection) { return true; }
+    }
+    return false;
+}
+
+template <typename Append>
+MCGStatus tessellateFaces(const MCGShape &shape, const IMeshTools_Parameters &parameters, Append append) {
+    // OCCT stores triangulations on the shape. Mesh a private topological copy.
+    BRepBuilderAPI_Copy copy(shape.solid, true, false);
+    BRepMesh_IncrementalMesh mesher;
+    mesher.SetShape(copy.Shape());
+    auto &meshParameters = mesher.ChangeParameters();
+    meshParameters = parameters;
+    if (meshParameters.MinSize < Precision::Confusion()) {
+        const double interior = parameters.DeflectionInterior < Precision::Confusion()
+            ? parameters.Deflection : parameters.DeflectionInterior;
+        meshParameters.MinSize = std::max(Precision::Confusion(),
+            IMeshTools_Parameters::RelMinSize() * std::min(parameters.Deflection, interior));
+    }
+    // A short curved edge relies on angular sampling for its contour. Lower
+    // OCCT's size floor where it could mask a feature at the 0.001 mm scale.
+    constexpr double fineMinimumEdge = 0.0001;
+    if (meshParameters.MinSize > fineMinimumEdge && hasCurvedEdgeBelowDeflection(shape.solid, parameters.Deflection)) {
+        meshParameters.MinSize = fineMinimumEdge;
+    }
+    const occ::handle<BRepMesh_Context> context = new BRepMesh_Context();
+    context->SetFaceDiscret(new BRepMesh_FaceDiscret(new PlanarMeshFactory()));
+    mesher.Perform(context);
+    if (!mesher.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not tessellate the shape."); }
+    ShapeMap faces;
+    TopExp::MapShapes(shape.solid, TopAbs_FACE, faces);
+    for (int index = 1; index <= faces.Extent(); ++index) {
+        // The copy history identifies each face but can normalize its orientation.
+        // Winding comes from the face as it occurs in the original solid's shell.
+        const auto &source = faces(index);
+        const auto face = TopoDS::Face(copy.ModifiedShape(source).Oriented(source.Orientation()));
+        const auto check = append(face, static_cast<uint32_t>(index));
+        if (check.code != MCG_OK) { return check; }
+    }
+    return status();
+}
+
+bool appendEdge(MCGMesh &mesh, const TopoDS_Edge &edge, uint32_t key, const IMeshTools_Parameters &parameters) {
     if (BRep_Tool::Degenerated(edge)) {
         return true;
     }
     BRepAdaptor_Curve curve(edge);
-    GCPnts_QuasiUniformDeflection samples(curve, linear);
-    if (!samples.IsDone() || samples.NbPoints() < 2) {
+    // Keep the outline and its pick segments accurate as the user zooms into
+    // a curved edge whose entire diameter can fit within the linear tolerance.
+    GCPnts_TangentialDeflection samples(curve, std::max(parameters.Angle, Precision::Angular()),
+                                       std::max(parameters.Deflection, Precision::Confusion()));
+    if (samples.NbPoints() < 2) {
         return false;
     }
     const size_t first = mesh.edgePoints.size();
     for (int index = 1; index <= samples.NbPoints(); ++index) {
-        auto vertex = point(samples.Value(index));
+        const auto vertex = point(samples.Value(index));
         if (!inEnvelope(vertex)) {
             return false;
         }
-        mesh.edgePoints.push_back(vertex);
+        mesh.edgePoints.push_back(relativePoint(vertex, mesh.origin));
     }
     mesh.edges.push_back({first, mesh.edgePoints.size() - first, key});
+    if (curve.GetType() == GeomAbs_Circle) {
+        const auto circle = curve.Circle();
+        const auto &normal = circle.Axis().Direction();
+        mesh.circularEdges.push_back({key, relativePoint(point(circle.Location()), mesh.origin),
+                                     {normal.X(), normal.Y(), normal.Z()}, circle.Radius()});
+    }
     return true;
 }
 
@@ -212,6 +550,14 @@ MCGStatus mcg_configure_resources(const char *directory) {
         return status(MCG_INVALID_INPUT, "The bundled OCCT resources could not be configured.");
     }
     return guarded([&] {
+        // Other OCCT algorithms also dispatch on these descriptors. Catch
+        // process-wide aliasing before an operation reaches an unchecked cast.
+        const auto &plane = STANDARD_TYPE(Geom_Plane);
+        const auto &trimmed = STANDARD_TYPE(Geom_RectangularTrimmedSurface);
+        if (!plane || !trimmed || plane == trimmed) {
+            return status(MCG_KERNEL_ERROR, "OCCT could not distinguish plane and trimmed surface types. "
+                          "Restart MacCad to retry.");
+        }
         static std::string configured;
         if (configured != directory) {
             if (setenv("CSF_OCCTResourcePath", directory, 1) != 0) {
@@ -246,54 +592,682 @@ MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out) {
     });
 }
 
-MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A mesh output is required."); }
-    *out = nullptr;
-    if (!shape || !std::isfinite(linear) || linear <= 0 || !std::isfinite(angular) || angular <= 0) {
-        return status(MCG_INVALID_INPUT, "A shape and positive meshing tolerances are required.");
-    }
+static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Parameters &parameters, MCGMesh **out) {
     return guarded([&] {
-        // OCCT stores triangulations on the shape. Mesh a private topological copy.
-        BRepBuilderAPI_Copy copy(shape->solid, true, false);
-        BRepMesh_IncrementalMesh mesher(copy.Shape(), linear, false, angular, false);
-        if (!mesher.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not tessellate the shape."); }
         auto mesh = std::make_unique<MCGMesh>();
-        ShapeMap faces;
-        TopExp::MapShapes(shape->solid, TopAbs_FACE, faces);
-        for (int index = 1; index <= faces.Extent(); ++index) {
-            // The copy history identifies each face but can normalize its orientation.
-            // Winding comes from the face as it occurs in the original solid's shell.
-            const auto &source = faces(index);
-            const auto face = TopoDS::Face(copy.ModifiedShape(source).Oriented(source.Orientation()));
-            if (!appendFace(*mesh, face, static_cast<uint32_t>(index))) {
+        Bnd_Box bounds;
+        BRepBndLib::AddOptimal(shape.solid, bounds, false, false);
+        if (!bounds.IsVoid()) {
+            if (bounds.IsOpen()) { return status(MCG_INVALID_SHAPE, "The display geometry is unbounded."); }
+            const auto minimum = bounds.CornerMin(), maximum = bounds.CornerMax();
+            mesh->origin = point(gp_Pnt((minimum.XYZ() + maximum.XYZ()) * 0.5));
+        }
+        const auto tessellation = tessellateFaces(shape, parameters, [&](const TopoDS_Face &face, uint32_t key) {
+            if (!appendFace(*mesh, face, key)) {
                 return status(MCG_KERNEL_ERROR, "A face could not be converted to display triangles.");
             }
-        }
+            gp_Pln plane;
+            if (supportPlane(face, plane)) {
+                mesh->planarFaceKeys.push_back(key);
+            }
+            return status();
+        });
+        if (tessellation.code != MCG_OK) { return tessellation; }
+        mesh->filletFaceKeys = shape.filletFaceKeys;
         ShapeMap edges;
-        TopExp::MapShapes(shape->solid, TopAbs_EDGE, edges);
+        TopExp::MapShapes(shape.solid, TopAbs_EDGE, edges);
         for (int index = 1; index <= edges.Extent(); ++index) {
-            if (!appendEdge(*mesh, TopoDS::Edge(edges(index)), static_cast<uint32_t>(index), linear)) {
+            if (!appendEdge(*mesh, TopoDS::Edge(edges(index)), static_cast<uint32_t>(index), parameters)) {
                 return status(MCG_KERNEL_ERROR, "An edge could not be sampled.");
             }
         }
         ShapeMap corners;
-        TopExp::MapShapes(shape->solid, TopAbs_VERTEX, corners);
+        TopExp::MapShapes(shape.solid, TopAbs_VERTEX, corners);
         for (int index = 1; index <= corners.Extent(); ++index) {
             const auto corner = point(BRep_Tool::Pnt(TopoDS::Vertex(corners(index))));
             if (!inEnvelope(corner)) { return status(MCG_INVALID_SHAPE, "A vertex exceeds the modeling envelope."); }
-            mesh->corners.push_back(corner);
+            mesh->corners.push_back(relativePoint(corner, mesh->origin));
         }
         *out = mesh.release();
         return status();
     });
 }
 
+MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A mesh output is required."); }
+    *out = nullptr;
+    if (!shape || !std::isfinite(linear) || linear <= 0 || !std::isfinite(angular) || angular <= 0) {
+        return status(MCG_INVALID_INPUT, "A shape and positive meshing tolerances are required.");
+    }
+    IMeshTools_Parameters parameters;
+    parameters.Deflection = linear;
+    parameters.Angle = angular;
+    return tessellateDisplay(*shape, parameters, out);
+}
+
+MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLMesh **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "An STL mesh output is required."); }
+    *out = nullptr;
+    if (!shape) { return status(MCG_MISSING_INPUT, "An STL export requires a solid."); }
+    return guarded([&] {
+        auto mesh = std::make_unique<MCGSTLMesh>();
+        STLBoundaries boundaries;
+        IMeshTools_Parameters parameters;
+        parameters.Deflection = parameters.DeflectionInterior = 0.1;
+        parameters.Angle = parameters.AngleInterior = 0.25;
+        const auto check = tessellateFaces(*shape, parameters, [&](const TopoDS_Face &face, uint32_t) {
+            return appendSTLFace(*mesh, boundaries, face);
+        });
+        if (check.code != MCG_OK) { return check; }
+        if (mesh->facets.empty()) { return status(MCG_INVALID_SHAPE, "There are no valid triangles to export."); }
+        *out = mesh.release();
+        return status();
+    });
+}
+
+MCGSTLView mcg_stl_view(const MCGSTLMesh *mesh) {
+    return mesh ? MCGSTLView{mesh->facets.data(), mesh->facets.size()} : MCGSTLView{};
+}
+
+void mcg_release_stl_mesh(MCGSTLMesh *mesh) { delete mesh; }
+
 MCGMeshView mcg_mesh_view(const MCGMesh *mesh) {
     return mesh ? MCGMeshView{
+        mesh->origin,
         mesh->vertices.data(), mesh->vertices.size(), mesh->indices.data(), mesh->indices.size(),
-        mesh->faceKeys.data(), mesh->edgePoints.data(), mesh->edgePoints.size(),
-        mesh->edges.data(), mesh->edges.size(), mesh->corners.data(), mesh->corners.size()
+        mesh->faceKeys.data(), mesh->planarFaceKeys.data(), mesh->planarFaceKeys.size(),
+        mesh->filletFaceKeys.data(), mesh->filletFaceKeys.size(),
+        mesh->edgePoints.data(), mesh->edgePoints.size(),
+        mesh->edges.data(), mesh->edges.size(), mesh->corners.data(), mesh->corners.size(),
+        mesh->circularEdges.data(), mesh->circularEdges.size()
     } : MCGMeshView{};
+}
+
+namespace {
+int coordinateAxis(const gp_Dir &direction) {
+    for (int axis = 1; axis <= 3; ++axis) {
+        if (std::abs(direction.Coord(axis)) == 1 && direction.Coord(axis % 3 + 1) == 0
+            && direction.Coord((axis + 1) % 3 + 1) == 0) { return axis; }
+    }
+    return 0;
+}
+
+bool isTiltedConvexBox(const TopoDS_Shape &shape, int axis, ShapeMap &vertices, ShapeMap &edges) {
+    if (shape.ShapeType() != TopAbs_SOLID) { return false; }
+    ShapeMap faces, shells;
+    TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    if (faces.Extent() != 6) { return false; }
+    TopExp::MapShapes(shape, TopAbs_SHELL, shells);
+    if (shells.Extent() != 1 || !BRep_Tool::IsClosed(shells(1))) { return false; }
+    TopExp::MapShapes(shape, TopAbs_VERTEX, vertices);
+    TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+    if (vertices.Extent() != 8 || edges.Extent() != 12) { return false; }
+
+    double scale = 1;
+    for (const auto &vertex : vertices) {
+        const auto p = BRep_Tool::Pnt(TopoDS::Vertex(vertex));
+        scale = std::max({scale, std::abs(p.X()), std::abs(p.Y()), std::abs(p.Z())});
+    }
+    const double roundoff = 16 * std::numeric_limits<double>::epsilon() * scale;
+    bool tilted = false;
+    for (const auto &item : faces) {
+        const auto face = TopoDS::Face(item);
+        if (BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane) { return false; }
+        gp_Pln support;
+        if (!supportPlane(face, support)) { return false; }
+        const auto normal = support.Axis().Direction();
+        tilted |= coordinateAxis(normal) != axis && normal.Coord(axis) != 0;
+
+        ShapeMap wires, perimeter, faceVertices;
+        TopExp::MapShapes(face, TopAbs_WIRE, wires);
+        TopExp::MapShapes(face, TopAbs_EDGE, perimeter);
+        TopExp::MapShapes(face, TopAbs_VERTEX, faceVertices);
+        if (wires.Extent() != 1 || perimeter.Extent() != 4 || faceVertices.Extent() != 4) { return false; }
+        // Each of the six supporting planes must contain its four face vertices
+        // and leave the other four strictly on the material side.
+        for (const auto &vertex : vertices) {
+            const auto p = BRep_Tool::Pnt(TopoDS::Vertex(vertex));
+            const auto offset = gp_Vec(support.Location(), p).Dot(gp_Vec(normal));
+            if (faceVertices.Contains(vertex) ? std::abs(offset) > roundoff : offset >= -roundoff) { return false; }
+        }
+    }
+    if (!tilted) { return false; }
+    for (const auto &item : edges) {
+        const auto edge = TopoDS::Edge(item);
+        if (BRep_Tool::Degenerated(edge) || !BRep_Tool::IsGeometric(edge)) { return false; }
+        const BRepAdaptor_Curve curve(edge);
+        if (curve.GetType() != GeomAbs_Line) { return false; }
+        TopoDS_Vertex first, last;
+        TopExp::Vertices(edge, first, last);
+        if (first.IsNull() || last.IsNull() || first.IsSame(last)
+            || curve.Value(curve.FirstParameter()).Distance(BRep_Tool::Pnt(first)) > roundoff
+            || curve.Value(curve.LastParameter()).Distance(BRep_Tool::Pnt(last)) > roundoff) { return false; }
+    }
+    return true;
+}
+
+double sectionTurn(MCGPoint2 a, MCGPoint2 b, MCGPoint2 c) {
+    return std::fma(b.x - a.x, c.y - a.y, -(b.y - a.y) * (c.x - a.x));
+}
+
+std::vector<MCGPoint2> sectionOutline(std::vector<MCGPoint2> points) {
+    std::sort(points.begin(), points.end(), [](auto a, auto b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    points.erase(std::unique(points.begin(), points.end(), [](auto a, auto b) { return a.x == b.x && a.y == b.y; }), points.end());
+    if (points.size() < 3) { return {}; }
+    std::vector<MCGPoint2> outline;
+    const auto append = [&](MCGPoint2 p, size_t floor) {
+        while (outline.size() > floor && sectionTurn(outline[outline.size() - 2], outline.back(), p) <= 0) {
+            outline.pop_back();
+        }
+        outline.push_back(p);
+    };
+    for (const auto p : points) { append(p, 1); }
+    const auto lower = outline.size();
+    for (auto it = points.rbegin() + 1; it != points.rend(); ++it) { append(*it, lower); }
+    outline.pop_back();
+    return outline;
+}
+
+void appendSectionCap(MCGMesh &mesh, const std::vector<MCGPoint2> &outline, int axis, const gp_Dir &normal,
+                      std::optional<double> radius = std::nullopt) {
+    const int u = axis % 3 + 1, v = (axis + 1) % 3 + 1;
+    const auto first = static_cast<uint32_t>(mesh.vertices.size());
+    const auto face = static_cast<uint32_t>(mesh.planarFaceKeys.size() + 1);
+    std::vector<MCGPoint> boundary;
+    boundary.reserve(outline.size());
+    for (const auto p : outline) {
+        gp_Pnt local;
+        local.SetCoord(u, p.x);
+        local.SetCoord(v, p.y);
+        mesh.vertices.push_back({local.X(), local.Y(), local.Z(),
+                                 static_cast<float>(normal.X()), static_cast<float>(normal.Y()), static_cast<float>(normal.Z())});
+        boundary.push_back(point(local));
+    }
+    const bool reverse = normal.Coord(axis) < 0;
+    for (uint32_t i = 2; i < outline.size(); ++i) {
+        mesh.indices.insert(mesh.indices.end(), {first, first + (reverse ? i : i - 1), first + (reverse ? i - 1 : i)});
+        mesh.faceKeys.push_back(face);
+    }
+    mesh.planarFaceKeys.push_back(face);
+    const auto nextEdge = [&] { return static_cast<uint32_t>(mesh.edges.size() + 1); };
+    if (radius) {
+        const auto rim = nextEdge();
+        mesh.edges.push_back({mesh.edgePoints.size(), boundary.size() + 1, rim});
+        mesh.corners.push_back(boundary.front());
+        mesh.edgePoints.insert(mesh.edgePoints.end(), boundary.begin(), boundary.end());
+        mesh.edgePoints.push_back(boundary.front());
+        mesh.circularEdges.push_back({rim, {}, {normal.X(), normal.Y(), normal.Z()}, *radius});
+    } else {
+        for (uint32_t i = 0; i < boundary.size(); ++i) {
+            mesh.edges.push_back({mesh.edgePoints.size(), 2, nextEdge()});
+            mesh.edgePoints.push_back(boundary[i]);
+            mesh.edgePoints.push_back(boundary[(i + 1) % boundary.size()]);
+        }
+        mesh.corners.insert(mesh.corners.end(), boundary.begin(), boundary.end());
+    }
+}
+
+std::unique_ptr<MCGMesh> makeSectionCap(const std::vector<MCGPoint2> &outline, const gp_Pnt &anchor,
+                                      int axis, const gp_Dir &normal, std::optional<double> radius = std::nullopt) {
+    auto mesh = std::make_unique<MCGMesh>();
+    mesh->origin = point(anchor);
+    appendSectionCap(*mesh, outline, axis, normal, radius);
+    return mesh;
+}
+
+std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, MCGMesh *&out) {
+    const auto normal = plane.Axis().Direction();
+    const int axis = coordinateAxis(normal);
+    ShapeMap vertices, edges;
+    if (!axis || !isTiltedConvexBox(shape, axis, vertices, edges)) { return std::nullopt; }
+
+    const double offset = plane.Location().Coord(axis);
+    const int u = axis % 3 + 1, v = (axis + 1) % 3 + 1;
+    auto anchor = BRep_Tool::Pnt(TopoDS::Vertex(vertices(1)));
+    for (const auto &vertex : vertices) {
+        const auto p = BRep_Tool::Pnt(TopoDS::Vertex(vertex));
+        if (std::abs(p.Coord(axis) - offset) < std::abs(anchor.Coord(axis) - offset)) { anchor = p; }
+    }
+    anchor.SetCoord(axis, offset);
+
+    std::vector<MCGPoint2> points;
+    for (const auto &vertex : vertices) {
+        const auto p = BRep_Tool::Pnt(TopoDS::Vertex(vertex));
+        if (p.Coord(axis) == offset) { points.push_back({p.Coord(u) - anchor.Coord(u), p.Coord(v) - anchor.Coord(v)}); }
+    }
+    for (const auto &item : edges) {
+        TopoDS_Vertex first, last;
+        TopExp::Vertices(TopoDS::Edge(item), first, last);
+        auto a = BRep_Tool::Pnt(first), b = BRep_Tool::Pnt(last);
+        double sa = a.Coord(axis) - offset, sb = b.Coord(axis) - offset;
+        if (!((sa < 0 && sb > 0) || (sa > 0 && sb < 0))) { continue; }
+        // Start interpolation at the nearer endpoint and keep the cap in
+        // section-local coordinates, including at a distant world placement.
+        if (std::abs(sb) < std::abs(sa)) { std::swap(a, b); std::swap(sa, sb); }
+        const auto t = sa / (sa - sb);
+        points.push_back({std::fma(t, b.Coord(u) - a.Coord(u), a.Coord(u) - anchor.Coord(u)),
+                          std::fma(t, b.Coord(v) - a.Coord(v), a.Coord(v) - anchor.Coord(v))});
+    }
+    const auto outline = sectionOutline(std::move(points));
+    if (outline.size() < 3) { return status(); }
+
+    double twiceArea = 0;
+    for (size_t i = 2; i < outline.size(); ++i) {
+        twiceArea += sectionTurn(outline.front(), outline[i - 1], outline[i]);
+    }
+    if (twiceArea <= 0) { return status(); }
+    auto mesh = makeSectionCap(outline, anchor, axis, normal);
+    area = twiceArea / 2;
+    out = mesh.release();
+    return status();
+}
+
+std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, MCGMesh *&out) {
+    const auto normal = plane.Axis().Direction();
+    const int axis = coordinateAxis(normal);
+    if (!axis || shape.ShapeType() != TopAbs_SOLID) { return std::nullopt; }
+    ShapeMap faces, shells;
+    TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    if (faces.Extent() != 1) { return std::nullopt; }
+    TopExp::MapShapes(shape, TopAbs_SHELL, shells);
+    if (shells.Extent() != 1 || !BRep_Tool::IsClosed(shells(1))) { return std::nullopt; }
+    const auto face = TopoDS::Face(faces(1));
+    const BRepAdaptor_Surface surface(face);
+    if (surface.GetType() != GeomAbs_Sphere) { return std::nullopt; }
+
+    const double pi = std::acos(-1.0);
+    const double roundoff = 64 * std::numeric_limits<double>::epsilon() * pi;
+    if (std::abs(surface.LastUParameter() - surface.FirstUParameter() - 2 * pi) > roundoff
+        || std::abs(surface.FirstVParameter() + pi / 2) > roundoff
+        || std::abs(surface.LastVParameter() - pi / 2) > roundoff) { return std::nullopt; }
+    ShapeMap wires, edges;
+    TopExp::MapShapes(face, TopAbs_WIRE, wires);
+    TopExp::MapShapes(face, TopAbs_EDGE, edges);
+    if (wires.Extent() != 1 || edges.Extent() != 3) { return std::nullopt; }
+    int poles = 0, seams = 0;
+    for (const auto &item : edges) {
+        const auto edge = TopoDS::Edge(item);
+        if (BRep_Tool::Degenerated(edge)) { ++poles; }
+        else if (BRep_Tool::IsClosed(edge, face)) { ++seams; }
+    }
+    if (poles != 2 || seams != 1) { return std::nullopt; }
+
+    const auto sphere = surface.Sphere();
+    auto center = sphere.Location();
+    const double offset = plane.Location().Coord(axis);
+    const double distance = std::abs(offset - center.Coord(axis));
+    const double radius = sphere.Radius();
+    if (distance >= radius) { return status(); }
+    // Factoring the circle equation preserves the small positive disk at a
+    // near-pole cut. Sampling is only for display, never for the reported area.
+    const double squareRadius = (radius - distance) * (radius + distance);
+    const double sectionRadius = std::sqrt(squareRadius);
+    const auto step = GCPnts_TangentialDeflection::ArcAngularStep(sectionRadius, 0.1, 0.25, 0);
+    const auto count = static_cast<uint32_t>(std::ceil(2 * pi / step));
+    std::vector<MCGPoint2> outline;
+    outline.reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const double angle = i * (2 * pi / count);
+        outline.push_back({sectionRadius * std::cos(angle), sectionRadius * std::sin(angle)});
+    }
+    center.SetCoord(axis, offset);
+    auto mesh = makeSectionCap(outline, center, axis, normal, sectionRadius);
+    area = pi * squareRadius;
+    out = mesh.release();
+    return status();
+}
+
+struct CylindricalTubeWall {
+    gp_Cylinder surface;
+    ShapeMap rims;
+    double length = 0;
+};
+
+bool collectTubeWall(const TopoDS_Face &face, const BRepAdaptor_Surface &surface, CylindricalTubeWall &wall) {
+    const double turn = 2 * std::acos(-1.0);
+    // STEP stores the p-curve coordinates at decimal precision. A closed seam
+    // and the two full circular 3D rims below still establish complete coverage.
+    if (std::abs(surface.LastUParameter() - surface.FirstUParameter() - turn) > Precision::Angular()) {
+        return false;
+    }
+    ShapeMap wires, edges;
+    TopExp::MapShapes(face, TopAbs_WIRE, wires);
+    TopExp::MapShapes(face, TopAbs_EDGE, edges);
+    if (wires.Extent() != 1 || edges.Extent() != 3) { return false; }
+    for (const auto &item : edges) {
+        const auto edge = TopoDS::Edge(item);
+        if (!BRep_Tool::IsGeometric(edge) || BRep_Tool::Degenerated(edge)) { return false; }
+        const BRepAdaptor_Curve curve(edge);
+        if (curve.GetType() == GeomAbs_Circle && BRep_Tool::IsClosed(edge)
+            && std::abs(curve.LastParameter() - curve.FirstParameter() - turn) <= 1e-13) {
+            wall.rims.Add(edge);
+        } else if (curve.GetType() != GeomAbs_Line || !BRep_Tool::IsClosed(edge, face)) { return false; }
+    }
+    wall.surface = surface.Cylinder();
+    wall.length = surface.LastVParameter() - surface.FirstVParameter();
+    return wall.rims.Extent() == 2;
+}
+
+std::optional<gp_Pnt> tubeEndCenter(const TopoDS_Face &cap, const CylindricalTubeWall &outer,
+                                   const CylindricalTubeWall &inner, double roundoff) {
+    const auto axis = outer.surface.Axis();
+    const auto support = BRepAdaptor_Surface(cap).Plane();
+    if (!support.Axis().IsParallel(axis, 1e-13)) { return std::nullopt; }
+    ShapeMap wires;
+    TopExp::MapShapes(cap, TopAbs_WIRE, wires);
+    if (wires.Extent() != 2) { return std::nullopt; }
+    std::optional<gp_Pnt> center;
+    bool hasInnerRim = false;
+    for (const auto &wire : wires) {
+        ShapeMap edges;
+        TopExp::MapShapes(wire, TopAbs_EDGE, edges);
+        if (edges.Extent() != 1) { return std::nullopt; }
+        const auto &edge = edges(1);
+        const bool isOuter = outer.rims.Contains(edge), isInner = inner.rims.Contains(edge);
+        if (isOuter == isInner || (isOuter && center) || (isInner && hasInnerRim)) { return std::nullopt; }
+        const auto ring = BRepAdaptor_Curve(TopoDS::Edge(edge)).Circle();
+        const double radius = isOuter ? outer.surface.Radius() : inner.surface.Radius();
+        if (std::abs(ring.Radius() - radius) > roundoff || !ring.Axis().IsParallel(axis, 1e-13)
+            || gp_Lin(axis).Distance(ring.Location()) > roundoff || support.Distance(ring.Location()) > roundoff) {
+            return std::nullopt;
+        }
+        if (isOuter) { center = ring.Location(); }
+        else { hasInnerRim = true; }
+    }
+    return center;
+}
+
+std::optional<MCGStatus> parallelTubeSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, MCGMesh *&out) {
+    const auto normal = plane.Axis().Direction();
+    const int axis = coordinateAxis(normal);
+    if (!axis || shape.ShapeType() != TopAbs_SOLID) { return std::nullopt; }
+    ShapeMap faces, shells;
+    TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    if (faces.Extent() != 4) { return std::nullopt; }
+    TopExp::MapShapes(shape, TopAbs_SHELL, shells);
+    if (shells.Extent() != 1 || !BRep_Tool::IsClosed(shells(1))) { return std::nullopt; }
+
+    std::array<CylindricalTubeWall, 2> walls;
+    std::array<TopoDS_Face, 2> caps;
+    size_t wallCount = 0, capCount = 0;
+    for (const auto &item : faces) {
+        const auto face = TopoDS::Face(item);
+        const BRepAdaptor_Surface surface(face);
+        if (surface.GetType() == GeomAbs_Cylinder && wallCount < walls.size()) {
+            if (!collectTubeWall(face, surface, walls[wallCount++])) { return std::nullopt; }
+        } else if (surface.GetType() == GeomAbs_Plane && capCount < caps.size()) {
+            caps[capCount++] = face;
+        } else { return std::nullopt; }
+    }
+    const bool outerFirst = walls[0].surface.Radius() > walls[1].surface.Radius();
+    const auto &outer = walls[outerFirst ? 0 : 1], &inner = walls[outerFirst ? 1 : 0];
+    const auto tubeAxis = outer.surface.Axis();
+    const double outerRadius = outer.surface.Radius(), innerRadius = inner.surface.Radius();
+    const double roundoff = 32 * std::numeric_limits<double>::epsilon()
+        * std::max({1.0, outerRadius, tubeAxis.Location().XYZ().Modulus(), inner.surface.Location().XYZ().Modulus(),
+                    BRepAdaptor_Surface(caps[0]).Plane().Location().XYZ().Modulus(),
+                    BRepAdaptor_Surface(caps[1]).Plane().Location().XYZ().Modulus()});
+    if (tubeAxis.Direction().Dot(normal) != 0 || outerRadius - innerRadius <= roundoff
+        || !tubeAxis.IsParallel(inner.surface.Axis(), 1e-13)
+        || gp_Lin(tubeAxis).Distance(inner.surface.Location()) > roundoff) { return std::nullopt; }
+    const auto first = tubeEndCenter(caps[0], outer, inner, roundoff);
+    const auto last = tubeEndCenter(caps[1], outer, inner, roundoff);
+    if (!first || !last) { return std::nullopt; }
+    const auto endSpan = gp_Vec(*first, *last).Dot(gp_Vec(tubeAxis.Direction()));
+    if (outer.length <= roundoff || std::abs(std::abs(endSpan) - outer.length) > roundoff
+        || std::abs(inner.length - outer.length) > roundoff) { return std::nullopt; }
+    const double span = std::copysign(outer.length, endSpan);
+    const double distance = std::abs(plane.Location().Coord(axis) - first->Coord(axis));
+    if (distance >= outerRadius) { return status(); }
+
+    // A plane parallel to both walls cuts one rectangle or two disjoint
+    // rectangles. Work in this plane's coordinates even at a distant placement.
+    const double outerChord = std::sqrt((outerRadius - distance) * (outerRadius + distance));
+    const double innerChord = distance >= innerRadius ? 0 : std::sqrt((innerRadius - distance) * (innerRadius + distance));
+    const gp_Vec across(normal.Crossed(tubeAxis.Direction()));
+    const gp_Vec along = gp_Vec(tubeAxis.Direction()) * span;
+    const int u = axis % 3 + 1, v = (axis + 1) % 3 + 1;
+    auto anchor = *first;
+    anchor.SetCoord(axis, plane.Location().Coord(axis));
+    auto mesh = std::make_unique<MCGMesh>();
+    mesh->origin = point(anchor);
+    const auto appendStrip = [&](double left, double right) {
+        const auto corner = [&](double side, const gp_Vec &end) {
+            return MCGPoint2{std::fma(side, across.Coord(u), end.Coord(u)), std::fma(side, across.Coord(v), end.Coord(v))};
+        };
+        const gp_Vec start;
+        std::vector<MCGPoint2> outline{corner(left, start), corner(right, start), corner(right, along), corner(left, along)};
+        if (sectionTurn(outline[0], outline[1], outline[2]) < 0) { std::swap(outline[1], outline[3]); }
+        appendSectionCap(*mesh, outline, axis, normal);
+    };
+    double width = 2 * outerChord;
+    if (innerChord == 0) { appendStrip(-outerChord, outerChord); }
+    else {
+        appendStrip(-outerChord, -innerChord);
+        appendStrip(innerChord, outerChord);
+        width = 2 * (outerRadius - innerRadius) * (outerRadius + innerRadius) / (outerChord + innerChord);
+    }
+    area = std::abs(span) * width;
+    out = mesh.release();
+    return status();
+}
+
+TopoDS_Face sectionRectangle(const gp_Pln &plane, const std::array<gp_Pnt, 4> &corners) {
+    BRepBuilderAPI_MakePolygon border(corners[0], corners[1], corners[2], corners[3], true);
+    if (!border.IsDone()) { throw std::runtime_error("OCCT could not construct the section outline."); }
+    const BRepBuilderAPI_MakeFace face(plane, border.Wire());
+    if (!face.IsDone()) { throw std::runtime_error("OCCT could not construct the section face."); }
+    return face.Face();
+}
+
+std::optional<TopoDS_Shape> cartesianBoxSection(const ShapeMap &faces, const gp_Pln &plane) {
+    const int axis = coordinateAxis(plane.Axis().Direction());
+    if (!axis) { return std::nullopt; }
+    std::array<std::array<double, 2>, 3> bounds{};
+    std::array<size_t, 3> counts{};
+    for (const auto &face : faces) {
+        const BRepAdaptor_Surface surface(TopoDS::Face(face));
+        if (surface.GetType() != GeomAbs_Plane) { return std::nullopt; }
+        const auto support = surface.Plane();
+        const int match = coordinateAxis(support.Axis().Direction());
+        if (!match || counts[match - 1] == 2) { return std::nullopt; }
+        bounds[match - 1][counts[match - 1]++] = support.Location().Coord(match);
+    }
+    for (auto &extent : bounds) {
+        if (extent[0] == extent[1]) { return std::nullopt; }
+        if (extent[0] > extent[1]) { std::swap(extent[0], extent[1]); }
+    }
+    const double offset = plane.Location().Coord(axis);
+    if (offset < bounds[axis - 1][0] || offset > bounds[axis - 1][1]) { return TopoDS_Shape{}; }
+    const auto u = axis % 3 + 1;
+    const auto v = (axis + 1) % 3 + 1;
+    const auto corner = [&](size_t i, size_t j) {
+        gp_Pnt p = plane.Location();
+        p.SetCoord(u, bounds[u - 1][i]);
+        p.SetCoord(v, bounds[v - 1][j]);
+        return p;
+    };
+    return sectionRectangle(plane, {corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)});
+}
+
+std::optional<TopoDS_Shape> parallelCylinderSection(const ShapeMap &faces, const gp_Pln &plane) {
+    std::optional<gp_Cylinder> cylinder;
+    std::vector<gp_Circ> caps;
+    for (const auto &face : faces) {
+        const BRepAdaptor_Surface surface(TopoDS::Face(face));
+        if (surface.GetType() == GeomAbs_Cylinder && !cylinder) {
+            cylinder = surface.Cylinder();
+            continue;
+        }
+        if (surface.GetType() != GeomAbs_Plane) { return std::nullopt; }
+        ShapeMap edges;
+        TopExp::MapShapes(face, TopAbs_EDGE, edges);
+        if (edges.Extent() != 1 || !BRep_Tool::IsClosed(edges(1))) { return std::nullopt; }
+        const BRepAdaptor_Curve edge(TopoDS::Edge(edges(1)));
+        if (edge.GetType() != GeomAbs_Circle
+            || std::abs(edge.LastParameter() - edge.FirstParameter() - 2 * std::acos(-1.0)) > 1e-13) {
+            return std::nullopt;
+        }
+        caps.push_back(edge.Circle());
+    }
+    if (!cylinder || caps.size() != 2) { return std::nullopt; }
+    const auto axis = cylinder->Axis();
+    const auto normal = plane.Axis().Direction();
+    if (axis.Direction().Dot(normal) != 0) { return std::nullopt; }
+    const double radius = cylinder->Radius();
+    for (const auto &cap : caps) {
+        const double roundoff = 64 * std::numeric_limits<double>::epsilon()
+            * std::max({1.0, radius, cap.Location().XYZ().Modulus(), axis.Location().XYZ().Modulus()});
+        if (std::abs(radius - cap.Radius()) > roundoff || gp_Lin(axis).Distance(cap.Location()) > roundoff
+            || !axis.IsParallel(cap.Axis(), 1e-13)) { return std::nullopt; }
+    }
+    const auto fromFirstCap = gp_Vec(caps[0].Location(), plane.Location());
+    const double offset = fromFirstCap.Dot(gp_Vec(normal));
+    if (std::abs(offset) >= radius) { return TopoDS_Shape{}; }
+    // Factor the chord equation to retain its precision at tangency.
+    const double halfChord = std::sqrt((radius - std::abs(offset)) * (radius + std::abs(offset)));
+    const auto chord = gp_Vec(normal.Crossed(axis.Direction())) * halfChord;
+    const auto first = caps[0].Location().Translated(gp_Vec(normal) * offset);
+    const auto length = gp_Vec(caps[0].Location(), caps[1].Location()).Dot(gp_Vec(axis.Direction()));
+    const auto last = first.Translated(gp_Vec(axis.Direction()) * length);
+    return sectionRectangle(plane, {first.Translated(-chord), first.Translated(chord),
+                                    last.Translated(chord), last.Translated(-chord)});
+}
+
+TopoDS_Shape booleanSection(const TopoDS_Shape &shape, const gp_Pln &plane) {
+    const BRepBuilderAPI_MakeFace face(plane);
+    // At tangency OCCT can clear a shared solid's Free flag even when
+    // the Boolean is non-destructive. Keep section topology private.
+    BRepBuilderAPI_Copy input(shape, false, false);
+    NCollection_List<TopoDS_Shape> arguments, tools;
+    arguments.Append(input.Shape());
+    tools.Append(face.Face());
+    BRepAlgoAPI_Common intersection;
+    intersection.SetArguments(arguments);
+    intersection.SetTools(tools);
+    intersection.SetNonDestructive(true);
+    intersection.Build();
+    if (!intersection.IsDone() || intersection.HasErrors()) {
+        throw std::runtime_error("OCCT could not compute the section.");
+    }
+    return intersection.Shape();
+}
+
+std::optional<TopoDS_Shape> prismaticSection(const TopoDS_Shape &shape, const ShapeMap &faces, const gp_Pln &plane) {
+    const int axis = coordinateAxis(plane.Axis().Direction());
+    if (!axis) { return std::nullopt; }
+    const auto parallelToPlaneNormal = [&](const gp_Dir &direction) {
+        return coordinateAxis(direction) == axis;
+    };
+    std::vector<double> levels;
+    double tolerance = Precision::Confusion();
+    for (const auto &item : faces) {
+        const auto face = TopoDS::Face(item);
+        const BRepAdaptor_Surface surface(face);
+        if (surface.GetType() == GeomAbs_Plane) {
+            const auto support = surface.Plane();
+            const auto direction = support.Axis().Direction();
+            if (parallelToPlaneNormal(direction)) {
+                levels.push_back(support.Location().Coord(axis));
+            } else if (direction.Coord(axis) != 0) {
+                return std::nullopt;
+            }
+        } else if (surface.GetType() != GeomAbs_Cylinder
+                   || !parallelToPlaneNormal(surface.Cylinder().Axis().Direction())) {
+            return std::nullopt;
+        }
+        tolerance = std::max(tolerance, BRep_Tool::Tolerance(face));
+    }
+    if (levels.size() < 2) { return std::nullopt; }
+    std::sort(levels.begin(), levels.end());
+    if (levels.front() == levels.back()) { return std::nullopt; }
+    const double offset = plane.Location().Coord(axis);
+    if (offset < levels.front() || offset > levels.back()) { return TopoDS_Shape{}; }
+    const auto upper = std::lower_bound(levels.begin(), levels.end(), offset);
+    // An exact boundary plane intersects the closed solid itself.
+    if (*upper == offset) { return std::nullopt; }
+    const double low = *std::prev(upper);
+    const double high = *upper;
+    tolerance = 2 * std::max({tolerance, BRep_Tool::MaxTolerance(shape, TopAbs_EDGE),
+                              BRep_Tool::MaxTolerance(shape, TopAbs_VERTEX)});
+    if (std::min(offset - low, high - offset) > tolerance || high - low <= 2 * tolerance) {
+        return std::nullopt;
+    }
+
+    // Every side surface is parallel to the section axis. Between these two
+    // transverse faces the footprint is constant, including any inner wires.
+    // Sample away from the Boolean coincidence tolerance and put it on the requested plane.
+    const double midpoint = low + (high - low) * 0.5;
+    auto sample = plane.Location();
+    sample.SetCoord(axis, midpoint);
+    const auto result = booleanSection(shape, gp_Pln(sample, plane.Axis().Direction()));
+    if (result.IsNull()) { return TopoDS_Shape{}; }
+    gp_Trsf translation;
+    translation.SetTranslation(gp_Vec(sample, plane.Location()));
+    return result.Moved(TopLoc_Location(translation));
+}
+
+TopoDS_Shape sectionIntersection(const TopoDS_Shape &shape, const gp_Pln &plane) {
+    ShapeMap faces, shells;
+    TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    if (faces.Extent() == 3 || faces.Extent() == 6) {
+        TopExp::MapShapes(shape, TopAbs_SHELL, shells);
+        if (shells.Extent() == 1) {
+            // Exact analytic sections avoid OCCT's Boolean coincidence tolerance.
+            const auto exact = faces.Extent() == 6 ? cartesianBoxSection(faces, plane)
+                                                   : parallelCylinderSection(faces, plane);
+            if (exact) { return *exact; }
+        }
+    }
+    if (const auto section = prismaticSection(shape, faces, plane)) { return *section; }
+    return booleanSection(shape, plane);
+}
+}
+
+MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, MCGMesh **out) {
+    if (!area || !out) { return status(MCG_INVALID_INPUT, "Section outputs are required."); }
+    *area = 0;
+    *out = nullptr;
+    const auto &n = plane.normal;
+    if (!shape || !inEnvelope(plane.origin) || !std::isfinite(n.x) || !std::isfinite(n.y) || !std::isfinite(n.z)
+        || std::abs(std::hypot(n.x, n.y, n.z) - 1) > 1e-8) {
+        return status(MCG_INVALID_INPUT, "A solid and a valid section plane are required.");
+    }
+    return guarded([&] {
+        const auto &p = plane.origin;
+        const gp_Pln section(gp_Pnt(p.x, p.y, p.z), gp_Dir(n.x, n.y, n.z));
+        if (const auto exact = sphereSectionMesh(shape->solid, section, *area, *out)) { return *exact; }
+        if (const auto exact = tiltedBoxSectionMesh(shape->solid, section, *area, *out)) { return *exact; }
+        if (const auto exact = parallelTubeSectionMesh(shape->solid, section, *area, *out)) { return *exact; }
+        const auto intersection = sectionIntersection(shape->solid, section);
+        if (intersection.IsNull()) { return status(); }
+        ShapeMap faces;
+        TopExp::MapShapes(intersection, TopAbs_FACE, faces);
+        if (faces.IsEmpty()) { return status(); }
+
+        // The Boolean can include lower-dimensional contact at the plane. Only the
+        // planar regions represent cut material. Keep their inner wires for voids.
+        TopoDS_Compound regions;
+        const BRep_Builder builder;
+        builder.MakeCompound(regions);
+        for (int i = 1; i <= faces.Extent(); ++i) { builder.Add(regions, faces(i)); }
+        GProp_GProps properties;
+        // Nonadaptive quadrature can miss the curvature of trimmed spline
+        // boundaries, with different errors after a rigid rotation.
+        BRepGProp::SurfaceProperties(regions, properties, 1e-10);
+        if (!std::isfinite(properties.Mass()) || properties.Mass() <= 0) {
+            return status(MCG_INVALID_SHAPE, "The section could not be measured.");
+        }
+        // A near-tangent cut can be much smaller than the body's features.
+        // Keep its outline while allowing the usual display chord deflection.
+        IMeshTools_Parameters parameters;
+        parameters.Deflection = 0.1;
+        parameters.Angle = 0.25;
+        parameters.MinSize = Precision::Confusion();
+        const auto result = tessellateDisplay(MCGShape{regions}, parameters, out);
+        if (result.code == MCG_OK) { *area = properties.Mass(); }
+        return result;
+    });
 }
 
 void mcg_release_mesh(MCGMesh *mesh) { delete mesh; }
@@ -318,7 +1292,21 @@ MCGByteView mcg_byte_view(const MCGBytes *bytes) {
 
 void mcg_release_bytes(MCGBytes *bytes) { delete bytes; }
 
-MCGStatus mcg_decode_brep(const uint8_t *data, size_t count, MCGShape **out) {
+// Older files can wrap one solid in compounds. Keep cumulative locations and
+// orientation, and require every wrapper to contain only the same body.
+static TopoDS_Shape singlePayloadSolid(TopoDS_Shape shape) {
+    while (!shape.IsNull() && (shape.ShapeType() == TopAbs_COMPOUND || shape.ShapeType() == TopAbs_COMPSOLID)) {
+        TopoDS_Iterator members(shape);
+        if (!members.More()) { return {}; }
+        const auto member = members.Value();
+        members.Next();
+        if (members.More()) { return {}; }
+        shape = member;
+    }
+    return !shape.IsNull() && shape.ShapeType() == TopAbs_SOLID ? shape : TopoDS_Shape{};
+}
+
+static MCGStatus decodeBRep(const uint8_t *data, size_t count, MCGShape **out, bool requiringSingleSolid) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!data || count == 0 || count > 256 * 1024 * 1024) {
@@ -329,6 +1317,10 @@ MCGStatus mcg_decode_brep(const uint8_t *data, size_t count, MCGShape **out) {
         TopoDS_Shape shape;
         BRep_Builder builder;
         BRepTools::Read(shape, stream, builder);
+        if (requiringSingleSolid && !shape.IsNull()) {
+            shape = singlePayloadSolid(std::move(shape));
+            if (shape.IsNull()) { return status(MCG_INVALID_SHAPE, "An imported body payload must contain exactly one solid."); }
+        }
         MCGShape *decoded = nullptr;
         const auto result = publish(std::move(shape), &decoded);
         if (result.code != MCG_OK) { return result; }
@@ -337,6 +1329,83 @@ MCGStatus mcg_decode_brep(const uint8_t *data, size_t count, MCGShape **out) {
         *out = owned.release();
         return status();
     });
+}
+
+MCGStatus mcg_decode_brep(const uint8_t *data, size_t count, MCGShape **out) {
+    return decodeBRep(data, count, out, false);
+}
+
+MCGStatus mcg_decode_imported_brep(const uint8_t *data, size_t count, MCGShape **out) {
+    return decodeBRep(data, count, out, true);
+}
+
+namespace {
+constexpr std::string_view stepBodyLabel = "MacCad-Body-";
+
+std::string stepNameLiteral(const char *name) {
+    constexpr char hex[] = "0123456789ABCDEF";
+    std::string quoted = "'";
+    for (const unsigned char byte : std::string_view(name)) {
+        if (byte < 0x20 || byte == 0x7F) {
+            quoted += "\\X\\";
+            quoted += hex[byte >> 4];
+            quoted += hex[byte & 15];
+        } else {
+            const auto character = static_cast<char>(byte);
+            if (character == '\'' || character == '\\') { quoted += character; }
+            quoted += character;
+        }
+    }
+    return quoted + "'";
+}
+
+struct STEPBodyName {
+    std::string quoted;
+    bool written = false;
+};
+
+bool requiresSTEPBoundaryPrecision(const TopoDS_Shape &shape) {
+    Bnd_Box bounds;
+    BRepBndLib::AddOptimal(shape, bounds, false, false);
+    if (bounds.IsVoid() || bounds.IsOpen()) { return false; }
+    const auto innerLimit = 100000.0 - Precision::Confusion();
+    return !inEnvelope(point(bounds.CornerMin()), innerLimit) || !inEnvelope(point(bounds.CornerMax()), innerLimit);
+}
+
+bool writeSTEPWithBodyNames(STEPCAFControl_Writer &writer, std::ostream &output,
+                           std::map<std::string, STEPBodyName, std::less<>> &names, bool boundaryPrecision) {
+    const auto model = writer.ChangeWriter().Model();
+    if (!model) { return false; }
+    const auto protocol = occ::down_cast<StepData_Protocol>(model->Protocol());
+    if (!protocol) { return false; }
+    StepData_StepWriter step(model);
+    // A legal body near the envelope can cross it when the default STEP
+    // decimal format rounds its translated coordinates or rotated axes.
+    if (boundaryPrecision) { step.FloatWriter().SetFormat("%.15E", true); }
+    step.SendModel(protocol);
+    size_t remaining = names.size();
+    const auto prefix = "'" + std::string(stepBodyLabel);
+    // Keep complete string tokens intact. OCCT recognizes directives in raw
+    // labels and can wrap a long label through a multibyte character or escape.
+    for (int lineIndex = 1; lineIndex <= step.NbLines() && output; ++lineIndex) {
+        const auto source = step.Line(lineIndex);
+        std::string_view line(source->ToCString(), source->Length());
+        for (size_t start; (start = line.find(prefix)) != std::string_view::npos;) {
+            const auto end = line.find('\'', start + 1);
+            if (end == std::string_view::npos) { return false; }
+            const auto name = names.find(line.substr(start, end - start + 1));
+            if (name == names.end()) { return false; }
+            output << line.substr(0, start) << name->second.quoted;
+            if (!name->second.written) {
+                name->second.written = true;
+                --remaining;
+            }
+            line.remove_prefix(end + 1);
+        }
+        output << line << '\n';
+    }
+    return output.good() && remaining == 0;
+}
 }
 
 MCGStatus mcg_write_step(const MCGShape *shape, const char *path) {
@@ -350,12 +1419,27 @@ MCGStatus mcg_export_step(const MCGExportItem *items, size_t count, const char *
         const auto document = exchangeDocument();
         const auto tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
         const auto colors = XCAFDoc_DocumentTool::ColorTool(document->Main());
+        ShapeMap exportedShapes;
+        std::map<std::string, STEPBodyName, std::less<>> names;
+        bool boundaryPrecision = false;
         for (size_t index = 0; index < count; ++index) {
             const auto &item = items[index];
             if (!item.shape || !item.name) { return status(MCG_INVALID_INPUT, "An export body is missing."); }
+            auto shape = item.shape->solid;
+            boundaryPrecision = boundaryPrecision || requiresSTEPBoundaryPrecision(shape);
+            if (exportedShapes.Contains(shape)) {
+                // XDE collapses equal shape keys into one product. Keep each
+                // selected body distinct with its own topology for export.
+                BRepBuilderAPI_Copy copy(shape, false, false);
+                shape = copy.Shape();
+                if (shape.IsNull()) { return status(MCG_FILE_ERROR, "A coincident body could not be prepared for STEP export."); }
+            }
+            exportedShapes.Add(shape);
             const auto label = tool->NewShape();
-            tool->SetShape(label, item.shape->solid);
-            TDataStd_Name::Set(label, TCollection_ExtendedString(item.name, true));
+            tool->SetShape(label, shape);
+            const auto placeholder = std::string(stepBodyLabel) + std::to_string(index + 1);
+            names.emplace("'" + placeholder + "'", STEPBodyName{stepNameLiteral(item.name)});
+            TDataStd_Name::Set(label, TCollection_ExtendedString(placeholder.c_str()));
             if (item.hasColor) {
                 colors->SetColor(label, Quantity_ColorRGBA(static_cast<float>(item.r), static_cast<float>(item.g),
                                                           static_cast<float>(item.b), static_cast<float>(item.a)),
@@ -370,7 +1454,7 @@ MCGStatus mcg_export_step(const MCGExportItem *items, size_t count, const char *
             return status(MCG_FILE_ERROR, "OCCT could not transfer the solids to STEP.");
         }
         std::ofstream output(path, std::ios::binary);
-        if (!output || writer.WriteStream(output) != IFSelect_RetDone) {
+        if (!output || !writeSTEPWithBodyNames(writer, output, names, boundaryPrecision)) {
             return status(MCG_FILE_ERROR, "OCCT could not write the STEP file.");
         }
         output.close();
@@ -418,21 +1502,41 @@ MCGStatus mcg_read_step(const uint8_t *data, size_t count, MCGShape **out) {
 }
 
 namespace {
+constexpr int maximumSTEPAssemblyDepth = 64;
+
 std::string labelEntry(const TDF_Label &label) {
     TCollection_AsciiString entry;
     TDF_Tool::Entry(label, entry);
     return entry.ToCString();
 }
 
-std::string labelName(const TDF_Label &label) {
-    occ::handle<TDataStd_Name> attribute;
-    if (!label.FindAttribute(TDataStd_Name::GetID(), attribute)) { return {}; }
-    const auto &name = attribute->Get();
+std::string utf8Name(const TCollection_ExtendedString &name) {
     std::string result(name.LengthOfCString() + 1, '\0');
     char *buffer = result.data();
     result.resize(name.ToUTF8CString(buffer));
-    if (result.rfind("=>", 0) == 0) { return {}; }
     return result;
+}
+
+std::string sourceName(const occ::handle<TCollection_HAsciiString> &source,
+                       const occ::handle<StepData_StepModel> &model) {
+    if (!source || source->UsefullLength() == 0) { return {}; }
+    return utf8Name(TCollection_ExtendedString(source->String(), model->SourceCodePage() != Resource_FormatType_NoConversion));
+}
+
+std::string labelName(const TDF_Label &label) {
+    occ::handle<TDataStd_Name> attribute;
+    return label.FindAttribute(TDataStd_Name::GetID(), attribute) ? utf8Name(attribute->Get()) : std::string{};
+}
+
+bool transferSTEPWithSourceNames(STEPCAFControl_Reader &reader, const occ::handle<TDocStd_Document> &document) {
+    // The STEP reader fills product and occurrence names. Suppress the fallback
+    // labels XDE generates before that happens, so source names need no filtering.
+    struct ScopedAutoNaming {
+        const bool previous = XCAFDoc_ShapeTool::AutoNaming();
+        ScopedAutoNaming() { XCAFDoc_ShapeTool::SetAutoNaming(false); }
+        ~ScopedAutoNaming() { XCAFDoc_ShapeTool::SetAutoNaming(previous); }
+    } autoNaming;
+    return reader.Transfer(document);
 }
 
 using Color = std::optional<Quantity_ColorRGBA>;
@@ -444,39 +1548,348 @@ Color labelColor(const occ::handle<XCAFDoc_ColorTool> &tool, const TDF_Label &la
     return std::nullopt;
 }
 
+Color occurrenceStyle(const occ::handle<XCAFDoc_ColorTool> &colors, const TDF_Label &instance,
+                      const NCollection_Sequence<TDF_Label> &occurrences) {
+    // A shape and pose can identify several siblings. Use the actual usage
+    // labels and prefer a style specific to a longer occurrence path.
+    auto color = labelColor(colors, instance);
+    if (occurrences.Length() < 2) { return color; }
+    NCollection_Sequence<TDF_Label> usage;
+    usage.Append(occurrences.Last());
+    for (int index = occurrences.Length() - 1; index > 0; --index) {
+        usage.Prepend(occurrences.Value(index));
+        occ::handle<XCAFDoc_GraphNode> style;
+        if (XCAFDoc_ShapeTool::FindSHUO(usage, style)) {
+            if (const auto specified = labelColor(colors, style->Label())) { color = specified; }
+        }
+    }
+    return color;
+}
+
+std::optional<bool> prepareSTEPStyles(const occ::handle<StepData_StepModel> &model) {
+    if (!model) { return false; }
+    bool hasStyles = false;
+    for (int index = 1; index <= model->NbEntities(); ++index) {
+        const auto entity = model->Value(index);
+        if (const auto style = occ::down_cast<StepVisual_StyledItem>(entity);
+            style && occ::down_cast<StepShape_Face>(style->ItemAP242().Value())) {
+            // This importer preserves uniform body colors. XDE may promote a
+            // contextual face style to the whole occurrence during transfer.
+            style->SetStyles({});
+        }
+        auto usage = occ::down_cast<StepRepr_SpecifiedHigherUsageOccurrence>(entity);
+        if (!usage) { continue; }
+        hasStyles = true;
+        // OCCT reads higher usages recursively. Bound the chain before transfer
+        // with the same depth limit as the assembly it describes.
+        for (int depth = 0; usage; ++depth) {
+            if (depth >= maximumSTEPAssemblyDepth) { return std::nullopt; }
+            usage = occ::down_cast<StepRepr_SpecifiedHigherUsageOccurrence>(usage->UpperUsage());
+        }
+    }
+    return hasStyles;
+}
+
+using LengthUnit = MCGImport::LengthUnit;
+using ShapeUnits = NCollection_DataMap<TopoDS_Shape, std::optional<LengthUnit>, TopTools_ShapeMapHasher>;
+
+struct UnresolvedSTEPUnit : std::runtime_error { using std::runtime_error::runtime_error; };
+
+std::optional<LengthUnit> supportedLengthUnit(const occ::handle<StepBasic_NamedUnit> &unit) {
+    if (const auto si = occ::down_cast<StepBasic_SiUnitAndLengthUnit>(unit)) {
+        if (si->Name() != StepBasic_sunMetre) { return std::nullopt; }
+        if (!si->HasPrefix()) { return LengthUnit{"m", 1000}; }
+        switch (si->Prefix()) {
+        case StepBasic_spExa: return LengthUnit{"Em", 1e21};
+        case StepBasic_spPeta: return LengthUnit{"Pm", 1e18};
+        case StepBasic_spTera: return LengthUnit{"Tm", 1e15};
+        case StepBasic_spGiga: return LengthUnit{"Gm", 1e12};
+        case StepBasic_spMega: return LengthUnit{"Mm", 1e9};
+        case StepBasic_spKilo: return LengthUnit{"km", 1e6};
+        case StepBasic_spHecto: return LengthUnit{"hm", 1e5};
+        case StepBasic_spDeca: return LengthUnit{"dam", 1e4};
+        case StepBasic_spDeci: return LengthUnit{"dm", 100};
+        case StepBasic_spCenti: return LengthUnit{"cm", 10};
+        case StepBasic_spMilli: return LengthUnit{"mm", 1};
+        case StepBasic_spMicro: return LengthUnit{"µm", 0.001};
+        case StepBasic_spNano: return LengthUnit{"nm", 1e-6};
+        case StepBasic_spPico: return LengthUnit{"pm", 1e-9};
+        case StepBasic_spFemto: return LengthUnit{"fm", 1e-12};
+        case StepBasic_spAtto: return LengthUnit{"am", 1e-15};
+        default: return std::nullopt;
+        }
+    }
+    const auto conversion = occ::down_cast<StepBasic_ConversionBasedUnitAndLengthUnit>(unit);
+    if (!conversion || !conversion->Name() || !conversion->ConversionFactor()) { return std::nullopt; }
+    auto name = std::string(conversion->Name()->ToCString());
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+    if (name == "in" || name == "inch" || name == "inches") { return LengthUnit{"in", 25.4}; }
+    if (name == "ft" || name == "foot" || name == "feet") { return LengthUnit{"ft", 304.8}; }
+    if (name == "yd" || name == "yard" || name == "yards") { return LengthUnit{"yd", 914.4}; }
+    if (name == "mil" || name == "mils" || name == "thou") { return LengthUnit{"mil", 0.0254}; }
+    if (name.find("centimet") == 0) { return LengthUnit{"cm", 10}; }
+    if (name.find("micromet") == 0) { return LengthUnit{"µm", 0.001}; }
+    if (name == "metre" || name == "meter") { return LengthUnit{"m", 1000}; }
+    if (name == "mm" || name.find("millimet") == 0) { return LengthUnit{"mm", 1}; }
+    return std::nullopt;
+}
+
+std::optional<LengthUnit> contextLengthUnit(const occ::handle<StepRepr_RepresentationContext> &context) {
+    auto units = occ::down_cast<StepRepr_GlobalUnitAssignedContext>(context);
+    if (const auto geometric = occ::down_cast<StepGeom_GeometricRepresentationContextAndGlobalUnitAssignedContext>(context)) {
+        units = geometric->GlobalUnitAssignedContext();
+    } else if (const auto withUncertainty = occ::down_cast<StepGeom_GeomRepContextAndGlobUnitAssCtxAndGlobUncertaintyAssCtx>(context)) {
+        units = withUncertainty->GlobalUnitAssignedContext();
+    }
+    if (!units || !units->Units()) { return std::nullopt; }
+    std::optional<LengthUnit> result;
+    for (int index = 1; index <= units->NbUnits(); ++index) {
+        const auto unit = units->UnitsValue(index);
+        if (!unit || (!unit->IsKind(STANDARD_TYPE(StepBasic_SiUnitAndLengthUnit)) &&
+                      !unit->IsKind(STANDARD_TYPE(StepBasic_ConversionBasedUnitAndLengthUnit)))) { continue; }
+        const auto normalized = supportedLengthUnit(unit);
+        if (!normalized || (result && result->name != normalized->name)) { return std::nullopt; }
+        STEPConstruct_UnitContext calculator;
+        // A standard unit name must agree with the conversion OCCT actually uses.
+        if (calculator.ComputeFactors(unit) != 0 || !calculator.LengthDone() ||
+            !std::isfinite(calculator.LengthFactor()) ||
+            std::abs(calculator.LengthFactor() - normalized->millimeters) > normalized->millimeters * 1e-9) {
+            return std::nullopt;
+        }
+        result = normalized;
+    }
+    return result;
+}
+
+struct STEPSourceData {
+    ShapeUnits solidUnits;
+    ShapeUnits definitionUnits;
+    NCollection_Map<TDF_Label> unresolvedPlacements;
+    NCollection_DataMap<TDF_Label, std::string> mappedNames;
+};
+
+struct STEPExternalFile {
+    occ::handle<StepBasic_ProductDefinition> product;
+    std::string name;
+    bool reported = false;
+};
+
+struct UntransferredComponent {
+    std::string issue;
+    std::optional<size_t> externalFile;
+};
+
+using UntransferredOccurrences = NCollection_DataMap<TDF_Label, std::vector<UntransferredComponent>>;
+
+void recordSourceUnit(ShapeUnits &map, const TopoDS_Shape &shape, const std::optional<LengthUnit> &unit) {
+    const auto unplaced = shape.Located(TopLoc_Location());
+    if (auto previous = map.ChangeSeek(unplaced)) {
+        if (!unit || (*previous && (*previous)->name != unit->name)) { previous->reset(); }
+    } else {
+        map.Bind(unplaced, unit);
+    }
+}
+
+TopoDS_Shape transferredShape(const occ::handle<Transfer_TransientProcess> &process,
+                              const occ::handle<Standard_Transient> &entity) {
+    if (!process || !entity) { return {}; }
+    const int index = process->MapIndex(entity);
+    return index > 0 ? TransferBRep::ShapeResult(process->MapItem(index)) : TopoDS_Shape();
+}
+
+bool placementNeedsLength(const occ::handle<StepGeom_CartesianPoint> &origin) {
+    if (!origin) { return false; }
+    for (int coordinate = 1; coordinate <= origin->NbCoordinates(); ++coordinate) {
+        if (origin->CoordinatesValue(coordinate) != 0) { return true; }
+    }
+    return false;
+}
+
+bool hasUnresolvedPlacementUnit(const StepShape_ContextDependentShapeRepresentation &placement) {
+    const auto relationship = occ::down_cast<StepRepr_RepresentationRelationshipWithTransformation>(
+        placement.RepresentationRelation());
+    if (!relationship || !relationship->Rep1() || !relationship->Rep2()) { return false; }
+    const auto transformation = relationship->TransformationOperator();
+    const auto missingUnit = [](const occ::handle<StepRepr_Representation> &representation,
+                                const occ::handle<StepGeom_CartesianPoint> &origin) {
+        return placementNeedsLength(origin) && !contextLengthUnit(representation->ContextOfItems());
+    };
+    if (const auto cartesian = occ::down_cast<StepGeom_CartesianTransformationOperator3d>(transformation.Value())) {
+        return missingUnit(relationship->Rep2(), cartesian->LocalOrigin());
+    }
+    const auto frame = transformation.ItemDefinedTransformation();
+    if (!frame) { return false; }
+    auto first = occ::down_cast<StepGeom_Axis2Placement3d>(frame->TransformItem1());
+    auto second = occ::down_cast<StepGeom_Axis2Placement3d>(frame->TransformItem2());
+    if (!first || !second) { return false; }
+    const auto contains = [](const occ::handle<StepRepr_Representation> &representation,
+                             const occ::handle<StepGeom_Axis2Placement3d> &axis) {
+        for (int index = 1; index <= representation->NbItems(); ++index) {
+            if (representation->ItemsValue(index) == axis) { return true; }
+        }
+        return false;
+    };
+    // Mirror OCCT's correction when the two frames clearly belong to the
+    // opposite representations. Otherwise each consumes its own context.
+    const auto source = relationship->Rep1(), target = relationship->Rep2();
+    if ((!contains(source, first) || !contains(target, second)) && contains(source, second) && contains(target, first)) {
+        std::swap(first, second);
+    }
+    return missingUnit(source, first->Location()) || missingUnit(target, second->Location());
+}
+
+STEPSourceData readSTEPSourceData(const STEPCAFControl_Reader &reader,
+                                  const occ::handle<XCAFDoc_ShapeTool> &shapes) {
+    STEPSourceData result;
+    const auto model = reader.Reader().StepModel();
+    const auto session = reader.Reader().WS();
+    const auto process = session->TransferReader()->TransientProcess();
+    if (!model || !process) { return result; }
+    const auto &labels = reader.GetShapeLabelMap();
+    const STEPConstruct_Tool tool(session);
+    for (int index = 1; index <= model->NbEntities(); ++index) {
+        const auto entity = model->Value(index);
+        if (const auto placement = occ::down_cast<StepShape_ContextDependentShapeRepresentation>(entity)) {
+            if (const auto association = placement->RepresentedProductRelation()) {
+                const auto usage = occ::down_cast<StepRepr_NextAssemblyUsageOccurrence>(
+                    association->Definition().ProductDefinitionRelationship());
+                if (usage && hasUnresolvedPlacementUnit(*placement)) {
+                    const auto label = STEPCAFControl_Reader::FindInstance(usage, shapes, tool, labels);
+                    if (!label.IsNull()) { result.unresolvedPlacements.Add(label); }
+                }
+            }
+        }
+        if (const auto mapped = occ::down_cast<StepRepr_MappedItem>(entity)) {
+            const auto shape = transferredShape(process, mapped);
+            if (!shape.IsNull()) {
+                // XDE leaves geometric mapping labels unnamed. Keep the location
+                // in the lookup so differently placed uses of one shape stay distinct.
+                if (const auto label = labels.Seek(shape)) {
+                    const auto name = sourceName(mapped->Name(), model);
+                    if (auto previous = result.mappedNames.ChangeSeek(*label)) {
+                        if (*previous != name) { previous->clear(); }
+                    } else {
+                        result.mappedNames.Bind(*label, name);
+                    }
+                }
+            }
+        }
+        const auto representation = occ::down_cast<StepShape_ShapeRepresentation>(entity);
+        if (!representation) { continue; }
+        const auto unit = contextLengthUnit(representation->ContextOfItems());
+        for (int item = 1; item <= representation->NbItems(); ++item) {
+            // Assembly placement items can have a different unit from the source solid.
+            const auto solid = occ::down_cast<StepShape_SolidModel>(representation->ItemsValue(item));
+            if (!solid) { continue; }
+            const auto shape = transferredShape(process, solid);
+            if (!shape.IsNull() && shape.ShapeType() == TopAbs_SOLID) {
+                recordSourceUnit(result.solidUnits, shape, unit);
+            }
+        }
+        const auto definition = transferredShape(process, representation);
+        if (!definition.IsNull()) {
+            const auto label = labels.Seek(definition.Located(TopLoc_Location()));
+            if (label && !XCAFDoc_ShapeTool::IsAssembly(*label)) {
+                recordSourceUnit(result.definitionUnits, definition, unit);
+            }
+        }
+    }
+    return result;
+}
+
+struct STEPSolidColors {
+    const occ::handle<XCAFDoc_ColorTool> &tool;
+    const TDF_Label &definition;
+    TopLoc_Location toDefinition;
+    Color occurrence;
+    Color fallback;
+
+    Color forSolid(const TopoDS_Shape &solid) const {
+        if (occurrence) { return occurrence; }
+        // Only consult styles attached to the whole solid. A face's style cannot
+        // determine a uniform body color.
+        TDF_Label label;
+        if (tool->ShapeTool()->FindSubShape(definition, solid.Moved(toDefinition), label)) {
+            if (const auto color = labelColor(tool, label)) { return color; }
+        }
+        return fallback;
+    }
+};
+
+struct STEPAssemblyColors {
+    Color occurrence;
+    Color definition;
+};
+
+struct STEPPlacement {
+    TopLoc_Location location;
+    std::optional<std::string> unresolvedUnit;
+};
+
+void skipSTEPItem(MCGImport &result, const std::string &name, const char *reason) {
+    const auto label = name.empty() ? "STEP item " + std::to_string(result.items.size() + result.skipped.size() + 1) : name;
+    result.skipped.push_back(label + " (" + reason + ")");
+}
+
 void collectSolids(const TopoDS_Shape &shape, const std::string &name, const std::string &partKey,
-                   const std::string &path, const Color &color, size_t &slot, MCGImport &result, int depth) {
-    if (depth > 64 || result.items.size() + result.skipped.size() >= 10000) {
+                   const std::string &path, const STEPSolidColors &colors, const ShapeUnits &solidUnits,
+                   const std::optional<LengthUnit> *definitionUnit, const std::optional<std::string> &placement,
+                   size_t &slot, MCGImport &result, int depth) {
+    if (depth > maximumSTEPAssemblyDepth || result.items.size() + result.skipped.size() >= 10000) {
         throw std::runtime_error("The STEP assembly exceeds the supported import limits.");
     }
     if (shape.IsNull()) {
-        result.skipped.push_back(name + " (missing geometry)");
+        skipSTEPItem(result, name, "missing geometry");
     } else if (shape.ShapeType() == TopAbs_SOLID) {
         const size_t current = slot++;
         MCGProperties measured{};
         try {
-            if (properties(shape, measured).code == MCG_OK) {
-                result.items.push_back({std::make_unique<MCGShape>(MCGShape{shape}), name, partKey, path, color, current});
+            auto evaluated = shape;
+            const auto &transform = shape.Location().Transformation();
+            // STEP mapped items can carry a scale in the location. Bake it into
+            // the B-rep so exact bounds and subsequent modeling use the same size.
+            if (transform.IsNegative() || std::abs(transform.ScaleFactor() - 1.0) > TopLoc_Location::ScalePrec()) {
+                evaluated = BRepBuilderAPI_Transform(shape.Located(TopLoc_Location()), transform).Shape();
+            }
+            if (properties(evaluated, measured).code == MCG_OK) {
+                if (placement) {
+                    throw UnresolvedSTEPUnit("Could not resolve the STEP source length unit for assembly placement" +
+                                             (placement->empty() ? "." : " " + *placement + "."));
+                }
+                // Prefer the representation of the solid itself over its enclosing product definition.
+                const auto source = solidUnits.Seek(shape.Located(TopLoc_Location()));
+                const auto unit = source ? source : definitionUnit;
+                if (!unit || !*unit) {
+                    throw UnresolvedSTEPUnit("Could not resolve the STEP source length unit for " +
+                                             (name.empty() ? "an imported solid." : name + "."));
+                }
+                result.items.push_back({std::make_unique<MCGShape>(MCGShape{evaluated}), name, partKey, path,
+                                        colors.forSolid(shape), current, **unit});
                 return;
             }
         } catch (const Standard_Failure &) {
             // A single invalid component should not prevent a partial import.
         }
-        result.skipped.push_back(name + " (invalid solid)");
+        skipSTEPItem(result, name, "invalid solid");
     } else if (shape.ShapeType() == TopAbs_COMPOUND || shape.ShapeType() == TopAbs_COMPSOLID) {
         TopoDS_Iterator child(shape);
-        if (!child.More()) { result.skipped.push_back(name + " (empty shape)"); }
+        if (!child.More()) { skipSTEPItem(result, name, "empty shape"); }
         for (; child.More(); child.Next()) {
-            collectSolids(child.Value(), name, partKey, path, color, slot, result, depth + 1);
+            collectSolids(child.Value(), name, partKey, path, colors, solidUnits, definitionUnit, placement,
+                          slot, result, depth + 1);
         }
     } else {
-        result.skipped.push_back(name + " (unsupported geometry)");
+        skipSTEPItem(result, name, "unsupported geometry");
     }
 }
 
-void walkAssembly(const TDF_Label &instance, const TopLoc_Location &parentLocation, const std::string &parentPath,
-                  const Color &inherited, const occ::handle<XCAFDoc_ColorTool> &colors, MCGImport &result, int depth) {
-    if (depth > 64 || result.items.size() + result.skipped.size() >= 10000) {
+void walkAssembly(const TDF_Label &instance, const STEPPlacement &parent, const std::string &parentPath,
+                  const STEPAssemblyColors &inherited, NCollection_Sequence<TDF_Label> &occurrences,
+                  const occ::handle<XCAFDoc_ColorTool> &colors,
+                  const STEPSourceData &sourceData, const NCollection_Map<TDF_Label> &externalDefinitions,
+                  const UntransferredOccurrences &untransferred, std::vector<STEPExternalFile> &externalFiles,
+                  MCGImport &result, int depth) {
+    if (depth > maximumSTEPAssemblyDepth || result.items.size() + result.skipped.size() >= 10000) {
         throw std::runtime_error("The STEP assembly exceeds the supported import limits.");
     }
     const auto entry = labelEntry(instance);
@@ -485,53 +1898,221 @@ void walkAssembly(const TDF_Label &instance, const TopLoc_Location &parentLocati
     const bool reference = XCAFDoc_ShapeTool::GetReferredShape(instance, definition);
     if (!reference) { definition = instance; }
     auto name = labelName(instance);
+    if (name.empty()) {
+        if (const auto mapped = sourceData.mappedNames.Seek(instance)) { name = *mapped; }
+    }
     if (name.empty()) { name = labelName(definition); }
     const auto local = XCAFDoc_ShapeTool::GetLocation(instance);
-    const auto location = parentLocation * local;
-    const auto transform = location.Transformation();
+    STEPPlacement placement{parent.location * local, parent.unresolvedUnit};
+    if (!placement.unresolvedUnit && sourceData.unresolvedPlacements.Contains(instance)) { placement.unresolvedUnit = name; }
+    const auto transform = placement.location.Transformation();
     for (int row = 1; row <= 3; ++row) {
         for (int col = 1; col <= 4; ++col) {
             if (!std::isfinite(transform.Value(row, col))) {
-                result.skipped.push_back(name + " (nonfinite placement)");
+                skipSTEPItem(result, name, "nonfinite placement");
                 return;
             }
         }
     }
-    auto color = labelColor(colors, instance);
-    if (!color) { color = labelColor(colors, definition); }
-    if (!color) { color = inherited; }
-    NCollection_Sequence<TDF_Label> members;
-    if (XCAFDoc_ShapeTool::GetComponents(definition, members) && !members.IsEmpty()) {
-        for (const auto &member : members) { walkAssembly(member, location, path, color, colors, result, depth + 1); }
-        return;
-    }
-    auto shape = XCAFDoc_ShapeTool::GetShape(instance);
-    if (!shape.IsNull()) {
-        shape.Move(parentLocation);
-        Quantity_ColorRGBA placedColor;
-        if (colors->GetInstanceColor(shape, XCAFDoc_ColorSurf, placedColor)
-            || colors->GetInstanceColor(shape, XCAFDoc_ColorGen, placedColor)) {
-            color = placedColor;
+    STEPAssemblyColors style{reference ? occurrenceStyle(colors, instance, occurrences) : Color{},
+                             labelColor(colors, definition)};
+    // A uniform occurrence override remains an override on its descendants.
+    // A closer occurrence style takes precedence over an inherited one.
+    if (!style.occurrence) { style.occurrence = inherited.occurrence; }
+    if (!style.definition) { style.definition = inherited.definition; }
+    if (const auto missing = untransferred.Seek(definition)) {
+        if (missing->size() > 10000 - result.items.size() - result.skipped.size()) {
+            throw std::runtime_error("The STEP assembly exceeds the supported import limits.");
+        }
+        for (const auto &child : *missing) {
+            result.skipped.push_back(reference && !name.empty() ? name + " / " + child.issue : child.issue);
+            if (child.externalFile) { externalFiles[*child.externalFile].reported = true; }
         }
     }
+    NCollection_Sequence<TDF_Label> members;
+    if (XCAFDoc_ShapeTool::GetComponents(definition, members) && !members.IsEmpty()) {
+        for (const auto &member : members) {
+            occurrences.Append(member);
+            walkAssembly(member, placement, path, style, occurrences, colors, sourceData, externalDefinitions,
+                         untransferred, externalFiles, result, depth + 1);
+            occurrences.Remove(occurrences.Length());
+        }
+        return;
+    }
+    // An external-only definition can have an empty transferred label.
+    if (externalDefinitions.Contains(definition)) { return; }
+    auto shape = XCAFDoc_ShapeTool::GetShape(instance);
+    if (!shape.IsNull()) { shape.Move(parent.location); }
     size_t slot = 0;
-    collectSolids(shape, name, labelEntry(definition), path, color, slot, result, 0);
+    const auto definitionShape = XCAFDoc_ShapeTool::GetShape(definition);
+    const auto source = definitionShape.IsNull() ? nullptr : sourceData.definitionUnits.Seek(definitionShape.Located(TopLoc_Location()));
+    TopLoc_Location toDefinition;
+    if (!shape.IsNull() && !definitionShape.IsNull()) {
+        toDefinition = definitionShape.Location() * shape.Location().Inverted();
+    }
+    const STEPSolidColors solidColors{colors, definition, toDefinition, style.occurrence, style.definition};
+    collectSolids(shape, name, labelEntry(definition), path, solidColors, sourceData.solidUnits, source, placement.unresolvedUnit,
+                  slot, result, 0);
 }
 
-void readSourceUnit(STEPControl_Reader &reader, MCGImport &result) {
-    NCollection_Sequence<TCollection_AsciiString> lengths, angles, solidAngles;
-    reader.FileUnits(lengths, angles, solidAngles);
-    if (lengths.IsEmpty()) { throw std::runtime_error("STEP source length units could not be resolved."); }
-    auto unit = std::string(lengths.First().ToCString());
-    std::transform(unit.begin(), unit.end(), unit.begin(), [](unsigned char c) { return std::tolower(c); });
-    if (unit == "inch" || unit == "inches") { result.unit = "in"; result.scale = 25.4; }
-    else if (unit == "foot" || unit == "feet") { result.unit = "ft"; result.scale = 304.8; }
-    else if (unit.find("centimet") == 0) { result.unit = "cm"; result.scale = 10; }
-    else if (unit.find("micromet") == 0) { result.unit = "µm"; result.scale = 0.001; }
-    else if (unit == "metre" || unit == "meter") { result.unit = "m"; result.scale = 1000; }
-    else if (unit != "mm" && unit.find("millimet") != 0) {
-        throw std::runtime_error("The STEP source length unit is not supported.");
+std::string isolateExternalReference(const STEPConstruct_ExternRefs &references, int index) {
+    std::string name;
+    const auto remember = [&](const char *value) {
+        if (name.empty() && value && *value) { name = value; }
+    };
+    const auto clearName = [&](const occ::handle<TCollection_HAsciiString> &field) {
+        if (!field) { return; }
+        remember(field->ToCString());
+        field->Clear();
+    };
+    // Read identifiers directly. FileName() probes the filesystem and XDE Transfer can follow them.
+    if (const auto file = references.DocFile(index)) {
+        auto associations = references.Graph().Sharings(file);
+        for (associations.Start(); associations.More(); associations.Next()) {
+            const auto assignment = occ::down_cast<StepAP214_AppliedExternalIdentificationAssignment>(associations.Value());
+            if (!assignment) { continue; }
+            if (const auto identity = assignment->AssignedId()) {
+                const char *value = identity->ToCString();
+                if (value && value[0] != '#') { remember(value); }
+                identity->Clear();
+            }
+            if (const auto source = assignment->Source()) {
+                const auto token = occ::down_cast<StepData_SelectNamed>(source->SourceId().Value());
+                if (token && token->Kind() == 6) {
+                    remember(token->String());
+                    token->SetString("");
+                }
+            }
+        }
+        clearName(file->Id());
+        clearName(file->Name());
+    } else if (const auto definition = occ::down_cast<StepBasic_ProductDefinitionWithAssociatedDocuments>(references.ProdDef(index));
+               definition && definition->DocIds()) {
+        for (int i = 1; i <= definition->NbDocIds(); ++i) {
+            if (const auto document = definition->DocIdsValue(i)) { clearName(document->Name()); }
+        }
     }
+    return name.empty() ? "External reference" : name;
+}
+
+struct STEPExternalDefinitions {
+    NCollection_DataMap<occ::handle<StepBasic_ProductDefinition>, size_t> byProduct;
+    NCollection_Map<TDF_Label> labels;
+};
+
+bool hasEmbeddedSTEPGeometry(const TopoDS_Shape &shape, int depth = 0) {
+    if (shape.IsNull()) { return false; }
+    if (shape.ShapeType() != TopAbs_COMPOUND && shape.ShapeType() != TopAbs_COMPSOLID) { return true; }
+    if (depth > maximumSTEPAssemblyDepth) { throw std::runtime_error("The STEP assembly exceeds the supported import limits."); }
+    for (TopoDS_Iterator child(shape); child.More(); child.Next()) {
+        if (hasEmbeddedSTEPGeometry(child.Value(), depth + 1)) { return true; }
+    }
+    return false;
+}
+
+STEPExternalDefinitions externalOnlySTEPDefinitions(const STEPCAFControl_Reader &reader,
+                                                   const std::vector<STEPExternalFile> &files) {
+    STEPExternalDefinitions result;
+    const auto process = reader.Reader().WS()->TransferReader()->TransientProcess();
+    const auto &shapes = reader.GetShapeLabelMap();
+    for (size_t index = 0; index < files.size(); ++index) {
+        const auto &product = files[index].product;
+        if (!product || result.byProduct.IsBound(product)) { continue; }
+        const auto shape = transferredShape(process, product);
+        // Associated documents can accompany a complete embedded product.
+        if (hasEmbeddedSTEPGeometry(shape)) { continue; }
+        result.byProduct.Bind(product, index);
+        if (!shape.IsNull()) {
+            if (const auto label = shapes.Seek(shape.Located(TopLoc_Location()))) { result.labels.Add(*label); }
+        }
+    }
+    return result;
+}
+
+std::string productName(const occ::handle<StepBasic_ProductDefinition> &definition,
+                       const occ::handle<StepData_StepModel> &model) {
+    const auto formation = definition ? definition->Formation() : nullptr;
+    const auto product = formation ? formation->OfProduct() : nullptr;
+    if (!product) { return {}; }
+    auto name = sourceName(product->Name(), model);
+    return name.empty() ? sourceName(product->Id(), model) : name;
+}
+
+UntransferredOccurrences reportUntransferredProducts(STEPCAFControl_Reader &reader,
+                                                     const STEPExternalDefinitions &external,
+                                                     const std::vector<STEPExternalFile> &files, MCGImport &result) {
+    auto &step = reader.ChangeReader();
+    const auto model = step.StepModel();
+    const auto process = step.WS()->TransferReader()->TransientProcess();
+    // Products with no transferred geometry cannot appear among XDE roots.
+    const int roots = step.NbRootsForTransfer();
+    for (int index = 1; index <= roots; ++index) {
+        const auto definition = occ::down_cast<StepBasic_ProductDefinition>(step.RootForTransfer(index));
+        if (!definition || external.byProduct.IsBound(definition) || !transferredShape(process, definition).IsNull()) { continue; }
+        if (result.skipped.size() >= 10000) { throw std::runtime_error("The STEP assembly exceeds the supported import limits."); }
+        auto name = productName(definition, model);
+        if (name.empty()) { name = "STEP product #" + std::to_string(model->IdentLabel(definition)); }
+        result.skipped.push_back(name + " (unresolved geometry)");
+    }
+
+    // Missing geometry and external-only components can leave no label at
+    // all. Group them by definition for expansion at every placed parent.
+    UntransferredOccurrences missing;
+    const auto &labels = reader.GetShapeLabelMap();
+    size_t count = result.skipped.size();
+    for (int index = 1; index <= model->NbEntities(); ++index) {
+        const auto occurrence = occ::down_cast<StepRepr_NextAssemblyUsageOccurrence>(model->Value(index));
+        if (!occurrence) { continue; }
+        const auto child = occurrence->RelatedProductDefinition();
+        const auto file = child ? external.byProduct.Seek(child) : nullptr;
+        if (!file && !transferredShape(process, occurrence).IsNull()) { continue; }
+        const auto parent = transferredShape(process, occurrence->RelatingProductDefinition());
+        if (parent.IsNull()) { continue; }
+        const auto label = labels.Seek(parent.Located(TopLoc_Location()));
+        if (!label) { continue; }
+        if (++count > 10000) { throw std::runtime_error("The STEP assembly exceeds the supported import limits."); }
+        auto name = sourceName(occurrence->Description(), model);
+        if (name.empty()) { name = sourceName(occurrence->Name(), model); }
+        if (name.empty()) { name = productName(child, model); }
+        if (name.empty()) { name = "STEP occurrence #" + std::to_string(model->IdentLabel(occurrence)); }
+        UntransferredComponent component;
+        if (file) {
+            component = {name + " [" + files[*file].name + "] (external reference)", *file};
+        } else {
+            component = {name + " (unresolved geometry)", std::nullopt};
+        }
+        if (auto children = missing.ChangeSeek(*label)) { children->push_back(std::move(component)); }
+        else { missing.Bind(*label, {std::move(component)}); }
+    }
+    return missing;
+}
+
+MCGStatus stepImportFailure(MCGCode code, const char *message, std::string_view issue, size_t count) {
+    if (issue.empty()) { return status(code, message); }
+    std::string details = std::string(message) + " Skipped ";
+    const auto categoryStart = issue.rfind(" (");
+    const auto category = categoryStart == std::string_view::npos ? std::string_view{} : issue.substr(categoryStart);
+    auto name = issue.substr(0, categoryStart);
+    if (name.empty()) { name = "an item"; }
+    std::string ending(category);
+    if (count > 1) { ending += " and " + std::to_string(count - 1) + " more"; }
+    ending += '.';
+
+    // Preserve the reason and cut a long source label at a UTF-8 boundary.
+    constexpr size_t capacity = sizeof(MCGStatus{}.message) - 1;
+    constexpr std::string_view ellipsis = "…";
+    if (details.size() + ending.size() + ellipsis.size() > capacity) { return status(code, message); }
+    const auto room = capacity - details.size() - ending.size();
+    if (name.size() > room) {
+        size_t length = room - ellipsis.size();
+        while (length > 0 && (static_cast<unsigned char>(name[length]) & 0xC0) == 0x80) { --length; }
+        details += name.substr(0, length);
+        details += ellipsis;
+    } else {
+        details += name;
+    }
+    details += ending;
+    return status(code, details.c_str());
 }
 }
 
@@ -547,21 +2128,17 @@ MCGStatus mcg_import_step(const uint8_t *data, size_t count, MCGImport **out) {
         if (reader.ReadStream("input.step", stream) != IFSelect_RetDone) {
             return status(MCG_FILE_ERROR, "OCCT could not read the STEP file.");
         }
+        const auto occurrenceStyles = prepareSTEPStyles(reader.Reader().StepModel());
+        if (!occurrenceStyles) {
+            return status(MCG_FILE_ERROR, "The STEP occurrence style hierarchy exceeds the supported assembly depth.");
+        }
+        reader.SetSHUOMode(*occurrenceStyles);
         auto result = std::make_unique<MCGImport>();
         STEPConstruct_ExternRefs references(reader.Reader().WS());
         references.LoadExternRefs();
+        std::vector<STEPExternalFile> files;
         for (int index = 1; index <= references.NbExternRefs(); ++index) {
-            const char *name = references.FileName(index);
-            result->skipped.push_back(std::string(name && *name ? name : "External reference") + " (external reference)");
-            // OCCT follows external filenames during XDE transfer. Clear those
-            // fields before transfer so only embedded geometry is considered.
-            const auto file = references.DocFile(index);
-            if (!file.IsNull()) {
-                const auto id = file->Id();
-                const auto alias = file->Name();
-                if (!id.IsNull()) { id->Clear(); }
-                if (!alias.IsNull()) { alias->Clear(); }
-            }
+            files.push_back({references.ProdDef(index), isolateExternalReference(references, index)});
         }
         STEPConstruct_ExternRefs remaining(reader.Reader().WS());
         remaining.LoadExternRefs();
@@ -569,17 +2146,43 @@ MCGStatus mcg_import_step(const uint8_t *data, size_t count, MCGImport **out) {
             const char *name = remaining.FileName(index);
             if (name && *name) { return status(MCG_FILE_ERROR, "The STEP input contains external files that cannot be isolated."); }
         }
-        readSourceUnit(reader.ChangeReader(), *result);
         const auto document = exchangeDocument();
         XCAFDoc_DocumentTool::SetLengthUnit(document, 0.001);
-        if (!reader.Transfer(document)) {
-            return status(MCG_FILE_ERROR, "OCCT could not transfer the STEP geometry.");
+        if (!transferSTEPWithSourceNames(reader, document)) {
+            const auto issue = files.empty() ? std::string{} : files.front().name + " (external reference)";
+            return stepImportFailure(MCG_FILE_ERROR, "OCCT could not transfer the STEP geometry.", issue, files.size());
         }
+        const auto external = externalOnlySTEPDefinitions(reader, files);
+        const auto untransferred = reportUntransferredProducts(reader, external, files, *result);
         NCollection_Sequence<TDF_Label> roots;
         const auto colors = XCAFDoc_DocumentTool::ColorTool(document->Main());
-        XCAFDoc_DocumentTool::ShapeTool(document->Main())->GetFreeShapes(roots);
-        for (const auto &root : roots) { walkAssembly(root, {}, {}, {}, colors, *result, 0); }
-        if (result->items.empty()) { return status(MCG_INVALID_SHAPE, "The STEP file contains no supported closed solids."); }
+        const auto shapes = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+        shapes->GetFreeShapes(roots);
+        const auto sourceData = readSTEPSourceData(reader, shapes);
+        try {
+            NCollection_Sequence<TDF_Label> occurrences;
+            for (const auto &root : roots) {
+                walkAssembly(root, {}, {}, {}, occurrences, colors, sourceData, external.labels, untransferred,
+                             files, *result, 0);
+            }
+        } catch (const UnresolvedSTEPUnit &error) {
+            return status(MCG_FILE_ERROR, error.what());
+        }
+        for (size_t index = 0; index < files.size(); ++index) {
+            const auto &file = files[index];
+            const auto externalOnly = file.product ? external.byProduct.Seek(file.product) : nullptr;
+            if (!file.reported && (!file.product || (externalOnly && *externalOnly == index))) {
+                if (result->items.size() + result->skipped.size() >= 10000) {
+                    return status(MCG_FILE_ERROR, "The STEP assembly exceeds the supported import limits.");
+                }
+                result->skipped.push_back(file.name + " (external reference)");
+            }
+        }
+        if (result->items.empty()) {
+            const auto issue = result->skipped.empty() ? std::string_view{} : std::string_view(result->skipped.front());
+            return stepImportFailure(MCG_INVALID_SHAPE, "The STEP file contains no supported closed solids.", issue,
+                                     result->skipped.size());
+        }
         *out = result.release();
         return status();
     });
@@ -593,8 +2196,8 @@ const char *mcg_import_skip(const MCGImport *result, size_t index) {
 MCGImportInfo mcg_import_info(const MCGImport *result, size_t index) {
     if (!result || index >= result->items.size()) { return {}; }
     const auto &item = result->items[index];
-    MCGImportInfo info{item.name.c_str(), item.partKey.c_str(), item.path.c_str(), result->unit.c_str(),
-                       item.slot, result->scale};
+    MCGImportInfo info{item.name.c_str(), item.partKey.c_str(), item.path.c_str(), item.unit.name.c_str(),
+                       item.slot, item.unit.millimeters};
     if (item.color) {
         const auto &rgb = item.color->GetRGB();
         info.r = rgb.Red();

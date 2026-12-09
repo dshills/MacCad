@@ -5,6 +5,17 @@ root="$PWD"
 source Dependencies/occt.env
 work="$root/.build/occt"
 archive="$work/source.tar.gz"
+inventory="$work/install/build-inventory.txt"
+patch_sha="$(shasum -a 256 "$OCCT_PATCH" | cut -d ' ' -f 1)"
+if [[ $# -gt 1 || (${1:-} != "" && "$1" != "--ensure") ]]; then
+    echo "Usage: $0 [--ensure]" >&2
+    exit 2
+fi
+if [[ ${1:-} == "--ensure" && -f "$inventory" ]] &&
+   grep -Fxq "Source archive SHA-256: $OCCT_SHA256" "$inventory" &&
+   grep -Fxq "Surface adaptor patch SHA-256: $patch_sha" "$inventory"; then
+    exit 0
+fi
 mkdir -p "$work"
 
 if [[ ! -f "$archive" ]]; then
@@ -28,6 +39,20 @@ if [[ ! -f "$work/source/.maccad-source-sha256" ]] ||
     trap - EXIT
 fi
 
+# Regenerate the patched file from the verified archive so an already built
+# checkout can apply an updated patch without reusing its old source changes.
+surface="src/ModelingData/TKG3d/GeomAdaptor/GeomAdaptor_Surface.cxx"
+patched="$(mktemp "$work/surface.XXXXXX")"
+trap 'rm -f "$patched"' EXIT
+tar -xOzf "$archive" "OCCT-$OCCT_COMMIT/$surface" > "$patched"
+patch -s -f -F 0 "$patched" < "$OCCT_PATCH"
+if ! cmp -s "$patched" "$work/source/$surface"; then
+    chmod 644 "$patched"
+    mv "$patched" "$work/source/$surface"
+fi
+rm -f "$patched"
+trap - EXIT
+
 cmake -S "$work/source" -B "$work/build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_INSTALL_PREFIX="$work/install" \
@@ -45,6 +70,7 @@ cmake --install "$work/build"
 
 {
     printf 'OCCT %s (%s)\nSource archive SHA-256: %s\n' "$OCCT_VERSION" "$OCCT_COMMIT" "$OCCT_SHA256"
+    printf 'Surface adaptor patch SHA-256: %s\n' "$patch_sha"
     xcrun clang++ --version
     printf '\nCMake settings\n'
     grep -E '^(BUILD_|USE_|CMAKE_OSX_|CMAKE_BUILD_TYPE|INSTALL_NAME_DIR|CMAKE_INSTALL_RPATH)[^/]*=' "$work/build/CMakeCache.txt"
@@ -52,4 +78,4 @@ cmake --install "$work/build"
     find "$work/install/lib" -maxdepth 1 -type f -name '*.dylib' -exec basename {} \; | LC_ALL=C sort
     printf '\nInstalled resources\n'
     (cd "$work/install" && find resources -type f | LC_ALL=C sort)
-} > "$work/install/build-inventory.txt"
+} > "$inventory"

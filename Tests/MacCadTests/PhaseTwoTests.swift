@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 @testable import MacCadCore
 import MacCadPersistence
@@ -7,6 +8,561 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor
+    func testRejectedDrivingDimensionMarksItsConstraintAndRetainsSolvedGeometry() async throws {
+        let directory = try folder()
+        let document = SceneDocument(geometry: geometry, recoveryRoot: directory)
+        var draft = SketchDraft()
+        let sides = try draft.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        document.showSketch(SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft))
+        let width = try XCTUnwrap(draft.constraints.firstIndex { $0.kind == .length })
+
+        document.editSketch { $0.constraints[width].value = .scalar(-3) }
+        for _ in 0..<200 where document.rejectedSketchEdit == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let rejection = try XCTUnwrap(document.rejectedSketchEdit)
+        XCTAssertEqual(rejection.constraints, [draft.constraints[width].id])
+        XCTAssertEqual(rejection.entities, [sides[0]])
+        XCTAssertEqual(document.sketch?.draft, draft)
+
+        document.editSketch { $0.constraints[width].value = .scalar(65) }
+        for _ in 0..<200 where document.rejectedSketchEdit != nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(document.rejectedSketchEdit)
+        XCTAssertNil(document.error)
+        XCTAssertEqual(document.sketch?.draft.constraints[width].value, .scalar(65))
+        XCTAssertEqual(document.part.package.manifest.revision, 0)
+    }
+
+    @MainActor
+    func testFinishSketchAppliesPendingDimensionsAsOneAcceptedEdit() async throws {
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        var draft = SketchDraft()
+        try draft.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let width = try XCTUnwrap(draft.constraints.first { $0.kind == .length })
+        let anchor = try XCTUnwrap(draft.constraints.first { $0.kind == .fixPoint })
+        let session = SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft)
+        document.showSketch(session)
+
+        document.finishSketch(applying: [width.id: .scalar(-3), anchor.id: .point(x: 3, y: -5)])
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(document.sketch?.draft, draft)
+        XCTAssertEqual(document.part.package.manifest.revision, 0)
+        XCTAssertEqual(document.rejectedSketchEdit?.constraints, [width.id, anchor.id])
+
+        document.finishSketch(applying: [width.id: .scalar(65), anchor.id: .point(x: 3, y: -5)])
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(document.sketch)
+        let saved = try XCTUnwrap(document.part.sketches[session.id]?.solution.sketch, document.error ?? "")
+        XCTAssertEqual(saved.constraints.first { $0.id == width.id }?.value, .scalar(65))
+        XCTAssertEqual(saved.constraints.first { $0.id == anchor.id }?.value, .point(Point2(3, -5)))
+        XCTAssertEqual(document.part.package.manifest.revision, 1)
+        document.undo()
+        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
+    }
+
+    @MainActor
+    func testFinishSketchKeepsTheDraftWhenAWidthScrubIsRejected() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let points = [Point2.zero, Point2(30, 0), Point2(15, 20)]
+        let lines = points.indices.map { SketchEntity(.line(points[$0], points[($0 + 1) % points.count])) }
+        let lengths = [30.0, 25, 25]
+        let dimensions = zip(lines, lengths).map { line, length in
+            SketchConstraint(.length, [SketchRef(line.id, .entity)], .scalar(length))
+        }
+        let joints = lines.indices.map { index in
+            SketchConstraint(.coincident, [SketchRef(lines[index].id, .end), SketchRef(lines[(index + 1) % lines.count].id, .start)])
+        }
+        let constraints = dimensions + joints + [
+            SketchConstraint(.horizontal, [SketchRef(lines[0].id, .entity)]),
+            SketchConstraint(.fixPoint, [SketchRef(lines[0].id, .start)], .point(.zero))
+        ]
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: SketchDraft(entities: lines, constraints: constraints))),
+                              inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)])
+        try await append(profile, to: history)
+        try await append(stock, to: history)
+        var impossible = dimensions[0]
+        impossible.value = .scalar(55)
+
+        for acknowledgeRejection in [false, true] {
+            let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+            await document.openCopy(history.current.package).value
+            let committed = document.part.package.manifest
+            let body = try XCTUnwrap(document.part.bodies.first)
+            document.selectFeature(profile.id)
+            document.editSelected()
+            document.replaceSketchConstraint(impossible.id, with: impossible, scrubbing: true)
+            if acknowledgeRejection {
+                for _ in 0..<400 where document.rejectedSketchEdit == nil {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+                XCTAssertEqual(document.rejectedSketchEdit?.constraints, [impossible.id])
+            } else {
+                document.applySketchDimension(dimensions[1].id, edit: .scalar(26))
+            }
+            document.finishSketch()
+            for _ in 0..<400 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(document.sketch?.id, profile.id)
+            XCTAssertEqual(document.sketch?.draft.constraints.first { $0.id == impossible.id }?.value, .scalar(30))
+            XCTAssertEqual(document.rejectedSketchEdit?.constraints, [impossible.id])
+            XCTAssertNotNil(document.error)
+            XCTAssertEqual(document.part.package.manifest, committed)
+            XCTAssertTrue(document.part.bodies.first?.scene.solid === body.scene.solid)
+
+            let sideLength = acknowledgeRejection ? 25.0 : 26
+            document.finishSketch(applying: [dimensions[1].id: .scalar(27)])
+            for _ in 0..<400 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(document.sketch?.draft.constraints.first { $0.id == dimensions[1].id }?.value, .scalar(sideLength))
+            XCTAssertEqual(document.part.package.manifest, committed)
+
+            var impossibleSide = dimensions[2]
+            impossibleSide.value = .scalar(1)
+            document.replaceSketchConstraint(impossibleSide.id, with: impossibleSide, scrubbing: true)
+            for _ in 0..<400 where document.rejectedSketchEdit?.constraints.contains(impossibleSide.id) != true {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTAssertEqual(document.rejectedSketchEdit?.constraints, [impossible.id, impossibleSide.id])
+            if acknowledgeRejection {
+                document.clearRejectedSketchEdit(for: impossibleSide.id)
+                XCTAssertEqual(document.rejectedSketchEdit?.constraints, [impossible.id])
+                document.replaceSketchConstraint(impossible.id, with: dimensions[0], scrubbing: false)
+            } else {
+                document.finishSketch(applying: [impossible.id: .scalar(20)])
+                for _ in 0..<400 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+                XCTAssertEqual(document.sketch?.draft.constraints.first { $0.id == impossible.id }?.value, .scalar(20))
+                XCTAssertEqual(document.rejectedSketchEdit?.constraints, [impossibleSide.id])
+                XCTAssertEqual(document.part.package.manifest, committed)
+                document.clearRejectedSketchEdit(for: impossibleSide.id)
+            }
+
+            document.finishSketch()
+            for _ in 0..<400 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertNil(document.sketch)
+            XCTAssertEqual(document.part.package.manifest.revision, committed.revision + 1)
+            XCTAssertEqual(document.part.states[stock.id], .valid)
+            let result = try XCTUnwrap(document.part.bodies.first)
+            XCTAssertEqual(result.id, body.id)
+            let semiperimeter = (20 + sideLength + 25) / 2
+            let area = sqrt(semiperimeter * (semiperimeter - 20) * (semiperimeter - sideLength) * (semiperimeter - 25))
+            XCTAssertEqual(result.scene.properties.volume, acknowledgeRejection ? 2_400 : 8 * area, accuracy: 1e-5)
+            document.undo()
+            XCTAssertEqual(try XCTUnwrap(document.part.bodies.first).scene.properties.volume, 2_400, accuracy: 1e-8)
+        }
+    }
+
+    @MainActor
+    func testRejectedAnchorXSurvivesAnAcceptedYEdit() async throws {
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        let guide = SketchEntity(.circle(center: .zero, radius: 5), construction: true)
+        let circle = SketchEntity(.circle(center: Point2(8, 0), radius: 3))
+        let anchor = SketchConstraint(.fixPoint, [SketchRef(circle.id, .center)], .point(Point2(8, 0)))
+        let draft = SketchDraft(entities: [guide, circle], constraints: [
+            SketchConstraint(.fixPoint, [SketchRef(guide.id, .center)], .point(.zero)),
+            SketchConstraint(.radius, [SketchRef(guide.id, .entity)], .scalar(5)),
+            anchor,
+            SketchConstraint(.tangent, [SketchRef(guide.id, .entity), SketchRef(circle.id, .entity)])
+        ])
+        let session = SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft)
+        document.showSketch(session)
+        document.scrubSketchCoordinate(anchor.id, axis: 0, to: 2)
+        document.applySketchDimension(anchor.id, edit: .point(x: nil, y: 1))
+        document.finishSketch(applying: [anchor.id: .point(x: nil, y: 2)])
+        for _ in 0..<400 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(document.sketch?.id, session.id)
+        XCTAssertEqual(document.sketch?.draft.constraints.first { $0.id == anchor.id }?.value, .point(Point2(8, 1)))
+        XCTAssertNotNil(document.sketchEditFeedback.message(for: .coordinate(anchor.id, 0)))
+        XCTAssertNil(document.sketchEditFeedback.message(for: .coordinate(anchor.id, 1)))
+        XCTAssertEqual(document.part.package.manifest.revision, 0)
+
+        document.clearRejectedSketchEdit(for: anchor.id, field: .coordinate(anchor.id, 1))
+        XCTAssertNotNil(document.sketchEditFeedback.message(for: .coordinate(anchor.id, 0)))
+        document.finishSketch(applying: [anchor.id: .point(x: 9, y: 2)])
+        for _ in 0..<400 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(document.sketch)
+        let saved = try XCTUnwrap(document.part.sketches[session.id]?.solution.sketch)
+        XCTAssertEqual(saved.constraints.first { $0.id == anchor.id }?.value, .point(Point2(9, 2)))
+        XCTAssertEqual(document.part.package.manifest.revision, 1)
+    }
+
+    @MainActor
+    func testTypedSketchCoordinatesMergeWithQueuedScrubsOnApplyAndFinish() async throws {
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        var draft = SketchDraft()
+        let sides = try draft.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let anchor = try XCTUnwrap(draft.constraints.first { $0.kind == .fixPoint })
+        let session = SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft)
+        document.showSketch(session)
+
+        document.scrubSketchCoordinate(anchor.id, axis: 1, to: -2)
+        document.applySketchDimension(anchor.id, edit: .point(x: 3, y: nil))
+        func anchorValue() -> SketchConstraint.Value? {
+            document.sketch?.draft.constraints.first { $0.id == anchor.id }?.value
+        }
+        let afterApply = SketchConstraint.Value.point(Point2(3, -2))
+        for _ in 0..<200 where anchorValue() != afterApply {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(anchorValue(), afterApply)
+        XCTAssertEqual(document.part.package.manifest.revision, 0)
+
+        document.scrubSketchCoordinate(anchor.id, axis: 0, to: 7)
+        document.finishSketch(applying: [anchor.id: .point(x: nil, y: -5)])
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(document.sketch)
+        let saved = try XCTUnwrap(document.part.sketches[session.id]?.solution.sketch, document.error ?? "")
+        XCTAssertEqual(saved.constraints.first { $0.id == anchor.id }?.value, .point(Point2(7, -5)))
+        let placedAnchor = try XCTUnwrap(saved.point(SketchRef(sides[0], .start)))
+        XCTAssertEqual(simd_distance(placedAnchor, Point2(7, -5)), 0, accuracy: 1e-5)
+        XCTAssertEqual(document.part.package.manifest.revision, 1)
+        document.undo()
+        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
+    }
+
+    @MainActor
+    func testFinishingSketchDrainsRapidEditsInOrderAndCancelClearsTheQueue() async throws {
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        var draft = SketchDraft()
+        let sides = try draft.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let width = try XCTUnwrap(draft.constraints.first { $0.kind == .length })
+        let anchor = try XCTUnwrap(draft.constraints.first { $0.kind == .fixPoint })
+        let circle = SketchEntity(.circle(center: Point2(12, 10), radius: 3))
+        let center = SketchRef(circle.id, .center)
+        let session = SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft)
+        document.showSketch(session)
+        document.editSketch { $0.entities.append(circle) }
+        for value in [61.0, 62, 66] {
+            var replacement = width
+            replacement.value = .scalar(value)
+            document.replaceSketchConstraint(width.id, with: replacement, scrubbing: true)
+        }
+        document.editSketch { draft in
+            if let index = draft.entities.firstIndex(where: { $0.id == circle.id }) {
+                draft.entities[index].construction = true
+            }
+        }
+        document.dragSketchPoint(center, to: Point2(15, 10))
+        document.dragSketchPoint(center, to: Point2(19, 15))
+        document.dragSketchPoint(SketchRef(sides[0], .start), to: Point2(-10, 0))
+        document.scrubSketchCoordinate(anchor.id, axis: 0, to: 1)
+        document.scrubSketchCoordinate(anchor.id, axis: 0, to: 3)
+        document.scrubSketchCoordinate(anchor.id, axis: 1, to: -2)
+        document.scrubSketchCoordinate(anchor.id, axis: 1, to: -5)
+        document.switchWorkspace(to: .solid)
+        XCTAssertEqual(document.workspace, .solid)
+        XCTAssertEqual(document.sketch?.id, session.id)
+        XCTAssertFalse(document.dirty)
+        document.switchWorkspace(to: .sketch)
+        XCTAssertEqual(document.workspace, .sketch)
+        document.finishSketch()
+        for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+
+        let finished = try XCTUnwrap(document.part.sketches[session.id]?.solution.sketch, document.error ?? "")
+        XCTAssertEqual(finished.entities.count, 5)
+        XCTAssertEqual(finished.entities.last?.construction, true)
+        XCTAssertEqual(finished.constraints.count, draft.constraints.count)
+        XCTAssertEqual(finished.constraints.first { $0.id == width.id }?.value, .scalar(66))
+        XCTAssertEqual(finished.constraints.first { $0.id == anchor.id }?.value, .point(Point2(3, -5)))
+        let placedAnchor = try XCTUnwrap(finished.point(SketchRef(sides[0], .start)))
+        XCTAssertLessThan(simd_distance(placedAnchor, Point2(3, -5)), 1e-5)
+        let dragged = try XCTUnwrap(finished.point(center))
+        XCTAssertEqual(dragged.x, 19, accuracy: 1e-5)
+        XCTAssertEqual(dragged.y, 15, accuracy: 1e-5)
+        XCTAssertEqual(document.part.package.manifest.revision, 1)
+
+        document.switchWorkspace(to: .sketch)
+        XCTAssertEqual(document.sketch?.id, session.id)
+        document.editSketch { $0.delete(circle.id) }
+        document.cancelEditing()
+        document.editSelected()
+        document.finishSketch()
+        for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(document.part.sketches[session.id]?.solution.sketch.entities.last?.id, circle.id)
+    }
+
+    @MainActor
+    func testSketchEscapeCancelsTheActiveInteractionAndPreservesTheDraft() async throws {
+        let directory = try folder()
+        let document = SceneDocument(geometry: geometry, recoveryRoot: directory)
+        let bottom = SketchEntity(.line(.zero, Point2(70, 0)))
+        let side = SketchEntity(.line(Point2(60, 0), Point2(60, 40)))
+        let length = SketchConstraint(.length, [.init(bottom.id, .entity)], .scalar(70))
+        let draft = SketchDraft(entities: [bottom, side], constraints: [length])
+        let session = SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft)
+        document.showSketch(session)
+        let tools = document.sketchTools
+
+        tools.choose(.arc)
+        tools.guides = [Point2(40, 10), Point2(50, 20)]
+        tools.guideRefs = [nil, nil]
+        document.cancelCommand()
+        XCTAssertEqual(tools.tool, .select)
+        XCTAssertTrue(tools.guides.isEmpty)
+        XCTAssertTrue(tools.guideRefs.isEmpty)
+        XCTAssertEqual(document.sketch?.draft, draft)
+
+        let selected = SketchRef(side.id, .entity)
+        tools.select(selected, additive: false)
+        let drivingLength = try XCTUnwrap(draft.constraintChoices(for: [selected]).first { $0.kind == .length })
+        tools.dimensionRequest = .init(choice: drivingLength, menu: UUID())
+        document.cancelCommand()
+        XCTAssertNil(tools.dimensionRequest)
+        XCTAssertEqual(tools.selection, [selected])
+        document.cancelCommand()
+        XCTAssertTrue(tools.selection.isEmpty)
+
+        tools.choose(.trim)
+        let pending = try draft.previewTrim(bottom.id, near: Point2(65, 0))
+        XCTAssertEqual(pending.releasedConstraints, [length])
+        tools.pendingTrim = pending
+        document.cancelCommand()
+        XCTAssertNil(tools.pendingTrim)
+        XCTAssertEqual(tools.tool, .trim)
+        XCTAssertEqual(document.sketch?.draft, draft)
+
+        document.switchWorkspace(to: .solid)
+        XCTAssertFalse(document.showsSketchCanvas)
+        document.cancelCommand()
+        XCTAssertTrue(document.showsSketchCanvas)
+        XCTAssertEqual(document.sketch?.id, session.id)
+        XCTAssertEqual(tools.tool, .trim)
+
+        document.finishSketch()
+        XCTAssertTrue(document.isWorking)
+        document.cancelCommand()
+        XCTAssertFalse(document.isWorking)
+        await Task.yield()
+        XCTAssertEqual(document.sketch?.draft, draft)
+        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
+
+        document.finishSketch()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(document.sketch)
+        XCTAssertEqual(document.part.package.manifest.features.map(\.id), [session.id])
+        XCTAssertTrue(document.canUndo)
+    }
+
+    @MainActor
+    func testSketchCommandSearchUsesDraftToolsAndPreservesPendingInteractions() throws {
+        let directory = try folder()
+        let document = SceneDocument(geometry: geometry, recoveryRoot: directory)
+        typealias Command = CommandSearch.Command
+        XCTAssertTrue(document.canFindCommand)
+        XCTAssertEqual(Command.matching("fillet", in: document), [.modeling(.fillet)])
+
+        let bottom = SketchEntity(.line(.zero, Point2(70, 0)))
+        let side = SketchEntity(.line(Point2(60, 0), Point2(60, 40)))
+        let length = SketchConstraint(.length, [.init(bottom.id, .entity)], .scalar(70))
+        let draft = SketchDraft(entities: [bottom, side], constraints: [length])
+        let session = SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft)
+        document.showSketch(session)
+        let tools = document.sketchTools
+        let selected = SketchRef(side.id, .entity)
+        tools.select(selected, additive: false)
+        tools.choose(.trim)
+        let trim = try draft.previewTrim(bottom.id, near: Point2(65, 0))
+        tools.pendingTrim = trim
+
+        document.showCommandSearch()
+        XCTAssertTrue(document.commandSearch)
+        XCTAssertTrue(Command.matching("fillet", in: document).isEmpty)
+        XCTAssertEqual(Command.matching("circle", in: document), [.sketchTool(.circle)])
+        document.cancelCommand()
+        XCTAssertFalse(document.commandSearch)
+        XCTAssertEqual(tools.tool, .trim)
+        XCTAssertEqual(tools.pendingTrim?.releasedConstraints, trim.releasedConstraints)
+
+        document.showCommandSearch()
+        let circle = try XCTUnwrap(Command.matching("draw circle", in: document).first)
+        circle.run(in: document)
+        XCTAssertFalse(document.commandSearch)
+        XCTAssertEqual(tools.tool, .circle)
+        XCTAssertNil(tools.pendingTrim)
+        XCTAssertEqual(tools.selection, [selected])
+        XCTAssertEqual(document.sketch?.id, session.id)
+        XCTAssertEqual(document.sketch?.draft, draft)
+
+        let drivingLength = try XCTUnwrap(draft.constraintChoices(for: [selected]).first { $0.kind == .length })
+        tools.dimensionRequest = .init(choice: drivingLength, menu: UUID())
+        XCTAssertFalse(document.canFindCommand)
+        document.showCommandSearch()
+        XCTAssertFalse(document.commandSearch)
+        XCTAssertNotNil(tools.dimensionRequest)
+        document.cancelCommand()
+        XCTAssertNil(tools.dimensionRequest)
+        XCTAssertTrue(document.canFindCommand)
+
+        document.switchWorkspace(to: .solid)
+        XCTAssertFalse(document.canFindCommand)
+        XCTAssertTrue(Command.matching("", in: document).isEmpty)
+        document.switchWorkspace(to: .sketch)
+        XCTAssertTrue(document.canFindCommand)
+        XCTAssertEqual(document.sketch?.draft, draft)
+    }
+
+    @MainActor
+    func testFixedPointCanvasMarkKeepsItsAnchorAndLeavesPointHitsAvailable() throws {
+        let center = Point2(12, 6)
+        let paper = Paper(size: CGSize(width: 420, height: 320), center: center, zoom: 1)
+        var draft = SketchDraft()
+        let circle = try draft.positionedCircle(center: center, radius: 3)
+        let fixed = try XCTUnwrap(draft.constraints.first { $0.kind == .fixPoint })
+        let centerRef = SketchRef(circle, .center)
+        let point = paper.screen(center)
+        let neighbor = CGPoint(x: point.x - 21, y: point.y - 15)
+        let neighborStart = paper.world(neighbor)
+        draft.entities.append(SketchEntity(.line(neighborStart, neighborStart + Point2(-4, 0)), construction: true))
+
+        let initial = SketchDimensionMark.layout(for: draft, in: paper, unit: .mm, active: nil)
+        let mark = try XCTUnwrap(initial.first { $0.id == fixed.id })
+        XCTAssertTrue(mark.fixedPoint)
+        XCTAssertTrue(initial.contains { $0.kind == .radius })
+        XCTAssertEqual(mark.path.boundingRect,
+                       CGRect(x: min(point.x, mark.labelPosition.x), y: min(point.y, mark.labelPosition.y),
+                              width: abs(point.x - mark.labelPosition.x), height: abs(point.y - mark.labelPosition.y)))
+
+        let size = SketchDimensionMark.relationMarkSize
+        let marker = CGRect(x: mark.labelPosition.x - size.width / 2, y: mark.labelPosition.y - size.height / 2,
+                            width: size.width, height: size.height)
+        let reserved = marker.insetBy(dx: -8, dy: -8)
+        XCTAssertFalse(reserved.contains(point))
+        XCTAssertFalse(reserved.contains(neighbor))
+        XCTAssertEqual(paper.pointHits([(centerRef, center)], at: point, preferOrigin: false).first?.0, centerRef)
+
+        let tools = SketchTools()
+        let previous = tools.focusRequest
+        tools.focus(mark.id)
+        XCTAssertEqual(tools.focusedConstraint, fixed.id)
+        XCTAssertNotEqual(tools.focusRequest, previous)
+        let emphasized = SketchDimensionMark.layout(for: draft, in: paper, unit: .mm, active: fixed.id)
+        XCTAssertEqual(emphasized.first { $0.id == fixed.id }?.labelPosition, mark.labelPosition)
+    }
+
+    func testSketchAnnotationsRelocateWithoutCapturingPointsOrMovingClearLabels() throws {
+        let center = Point2(12, 6)
+        let paper = Paper(size: CGSize(width: 420, height: 320), center: center, zoom: 1)
+        let first = SketchEntity(.circle(center: center, radius: 3))
+        let unchanged = SketchEntity(.circle(center: center + Point2(0, 23 / paper.scale), radius: 3))
+        let radius = SketchConstraint(.radius, [.init(first.id, .entity)], .scalar(3))
+        let otherRadius = SketchConstraint(.radius, [.init(unchanged.id, .entity)], .scalar(3))
+        var draft = SketchDraft(entities: [first, unchanged], constraints: [radius, otherRadius])
+        let before = SketchDimensionMark.layout(for: draft, in: paper, unit: .mm, active: nil)
+        let oldPosition = try XCTUnwrap(before.first { $0.id == radius.id }).labelPosition
+        let clearLabel = try XCTUnwrap(before.first { $0.id == otherRadius.id }).labelPosition
+        let coveredCenter = paper.world(oldPosition)
+        let added = SketchEntity(.circle(center: coveredCenter, radius: 2))
+        draft.entities.append(added)
+
+        let marks = SketchDimensionMark.layout(for: draft, in: paper, unit: .mm, active: nil)
+        let moved = try XCTUnwrap(marks.first { $0.id == radius.id })
+        XCTAssertNotEqual(moved.labelPosition, oldPosition)
+        let halo = Paper.pointHitRadius
+        XCTAssertFalse(moved.labelFrame.insetBy(dx: -halo, dy: -halo).contains(oldPosition))
+        XCTAssertTrue(moved.path.boundingRect.insetBy(dx: -0.01, dy: -0.01).contains(moved.labelPosition))
+        XCTAssertEqual(marks.first { $0.id == otherRadius.id }?.labelPosition, clearLabel)
+        let centerRef = SketchRef(added.id, .center)
+        XCTAssertEqual(paper.pointHits([(centerRef, coveredCenter)], at: oldPosition, preferOrigin: false).first?.0, centerRef)
+    }
+
+    func testSketchAnnotationUsesNearestVisiblePlacementAtViewportEdge() throws {
+        let paper = Paper(size: CGSize(width: 420, height: 320), center: .zero, zoom: 1)
+        let center = CGPoint(x: 386, y: 125)
+        let circle = SketchEntity(.circle(center: paper.world(center), radius: 3))
+        let radius = SketchConstraint(.radius, [.init(circle.id, .entity)], .scalar(3))
+        let joint = paper.world(CGPoint(x: 80, y: 100))
+        let first = SketchEntity(.line(joint, joint + Point2(5, 0)))
+        let second = SketchEntity(.line(joint, joint + Point2(0, -5)))
+        let coincide = SketchConstraint(.coincident, [.init(first.id, .start), .init(second.id, .start)])
+        let draft = SketchDraft(entities: [circle, first, second], constraints: [radius, coincide])
+
+        let marks = SketchDimensionMark.layout(for: draft, in: paper, unit: .mm, active: nil)
+        let mark = try XCTUnwrap(marks.first { $0.id == radius.id })
+        XCTAssertEqual(mark.labelFrame.maxX, paper.size.width - 4, accuracy: 1e-6)
+        XCTAssertEqual(mark.labelPosition.y, center.y - sin(.pi / 5) * (3 * paper.scale + 46), accuracy: 1e-6)
+        let halo = Paper.pointHitRadius
+        XCTAssertFalse(mark.labelFrame.insetBy(dx: -halo, dy: -halo).contains(center))
+        let relation = try XCTUnwrap(marks.first { $0.id == coincide.id })
+        XCTAssertFalse(relation.labelFrame.insetBy(dx: -halo, dy: -halo).contains(paper.screen(joint)))
+        XCTAssertTrue(relation.path.isEmpty)
+    }
+
+    func testSketchSnapUsesVisibleScreenDistanceAndGivesOriginTheTie() throws {
+        let paper = Paper(size: CGSize(width: 90, height: 90), center: .zero, zoom: 1)
+        let point = SketchRef(CADID(), .start)
+        let offscreen = SketchRef(CADID(), .end)
+        let handles: [(SketchRef, Point2)] = [(.origin, .zero), (point, Point2(8, 0)), (offscreen, Point2(46, 0))]
+        XCTAssertEqual(paper.pointHits(handles, at: CGPoint(x: 49, y: 45), preferOrigin: true).map(\.0), [.origin, point])
+        XCTAssertEqual(paper.pointHits(handles, at: CGPoint(x: 50, y: 45), preferOrigin: true).map(\.0), [point, .origin])
+        XCTAssertTrue(paper.pointHits(handles, at: CGPoint(x: 89, y: 45), preferOrigin: true).isEmpty)
+        XCTAssertTrue(paper.pointHits(handles, at: CGPoint(x: 45, y: 54), preferOrigin: true).isEmpty)
+    }
+
+    func testSketchSelectionPrefersOriginAtConstructionCrossing() throws {
+        let paper = Paper(size: CGSize(width: 180, height: 180), center: .zero, zoom: 1)
+        let line = SketchEntity(.line(Point2(-20, 0), Point2(20, 0)), construction: true)
+        let center = Point2(7, 6)
+        let circle = SketchEntity(.circle(center: center, radius: 2))
+        let circleRef = SketchRef(circle.id, .center)
+        let handles: [(SketchRef, Point2)] = [(.origin, .zero), (circleRef, center),
+                                              (.init(line.id, .start), Point2(-20, 0)),
+                                              (.init(line.id, .end), Point2(20, 0))]
+
+        func pickedPoint(at screen: CGPoint) -> SketchRef? {
+            let hits = paper.pointHits(handles, at: screen, preferOrigin: false)
+            let cursor = paper.world(screen)
+            let distance = min(line.curve.distance(to: cursor), circle.curve.distance(to: cursor))
+            return paper.preferredPoint(from: hits, at: cursor,
+                                        curveDistance: distance <= 8 / paper.scale ? distance : nil)?.0
+        }
+
+        let origin = paper.screen(.zero)
+        let originRef = try XCTUnwrap(pickedPoint(at: origin))
+        XCTAssertEqual(originRef, .origin)
+        XCTAssertEqual(pickedPoint(at: CGPoint(x: origin.x + 1, y: origin.y)), .origin)
+        XCTAssertNil(pickedPoint(at: CGPoint(x: origin.x + 2, y: origin.y)))
+        let selectedCenter = try XCTUnwrap(pickedPoint(at: paper.screen(center)))
+        let draft = SketchDraft(entities: [line, circle])
+        let choice = try XCTUnwrap(draft.constraintChoices(for: [selectedCenter, originRef])
+            .first { $0.kind == .concentric })
+        XCTAssertEqual(choice.references, [circleRef, .origin])
+    }
+
+    @MainActor
+    func testSketchPointSelectionIdentifiesExactCoincidentEndpoints() async throws {
+        let arc = SketchEntity(.arc(center: Point2(30, 30), radius: 10, startAngle: 0, sweep: .pi))
+        let line = SketchEntity(.line(Point2(20, 30), Point2(40, 30)))
+        let circle = SketchEntity(.circle(center: .zero, radius: 5))
+        let start = SketchRef(arc.id, .start), end = SketchRef(arc.id, .end)
+        let lineStart = SketchRef(line.id, .start), lineEnd = SketchRef(line.id, .end)
+        XCTAssertEqual(arc.pointHandles.map(\.reference), [start, end, .init(arc.id, .center)])
+        XCTAssertEqual(line.pointHandles.map(\.reference), [lineStart, lineEnd])
+        XCTAssertEqual(circle.pointHandles.map(\.reference), [.init(circle.id, .center)])
+
+        let draft = SketchDraft(entities: [arc, line], constraints: [
+            .init(.fixPoint, [.init(arc.id, .center)], .point(Point2(30, 30))),
+            .init(.radius, [.init(arc.id, .entity)], .scalar(10)),
+            .init(.coincident, [start, lineEnd]), .init(.coincident, [end, lineStart])
+        ])
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        let session = SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft)
+        document.showSketch(session)
+        let tools = document.sketchTools
+        tools.select(lineEnd, additive: false)
+        tools.select(start, additive: false)
+        tools.select(end, additive: true)
+        XCTAssertEqual(tools.selection, [start, end])
+        let choice = try XCTUnwrap(draft.constraintChoices(for: tools.selection).first { $0.kind == .distance })
+        let dimension = CADID()
+        document.addSketchConstraint(choice, amount: 15, id: dimension)
+        document.finishSketch()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        let evaluated = try XCTUnwrap(document.part.sketches[session.id]?.solution, document.error ?? "No solved sketch")
+        let value = try XCTUnwrap(evaluated.sketch.constraints.first { $0.id == dimension })
+        XCTAssertEqual(value.refs, [start, end])
+        XCTAssertEqual(value.value, .scalar(15))
+        XCTAssertEqual(evaluated.degreesOfFreedom, 1)
+        let a = try XCTUnwrap(evaluated.sketch.point(start)), b = try XCTUnwrap(evaluated.sketch.point(end))
+        XCTAssertEqual(simd_distance(a, b), 15, accuracy: 1e-8)
+    }
+
     private var geometry: GeometryService {
         GeometryService(resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT"))
     }
@@ -87,7 +643,10 @@ final class PhaseTwoTests: XCTestCase {
         let circularFloor = try edge(in: cutBody) { points in
             points.count > 4 && points.allSatisfy { abs($0.z - 6) < 1e-4 }
         }
-        let fillet = Feature(.fillet(0.4), inputs: [.target(cutVersion), .edge(cutVersion, circularFloor)])
+        let retained = try edge(in: cutBody) { points in
+            points.count == 2 && points.allSatisfy { abs($0.z) < 1e-4 && abs($0.y - 40) < 1e-4 }
+        }
+        let fillet = Feature(.fillet(0.4), inputs: [.target(cutVersion), .edge(cutVersion, circularFloor), .edge(cutVersion, retained)])
         try await append(fillet, to: part)
         var isolated = SketchDraft()
         try isolated.rectangle(Point2(90, 0), Point2(110, 20), dimensioned: true)
@@ -114,8 +673,11 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(part.current.states[fillet.id]?.title, "Blocked")
         XCTAssertEqual(part.current.states[free.id], .valid)
         XCTAssertEqual(part.current.active[target.bodyId], cutVersion)
+        XCTAssertEqual(part.current.upstreamFailures[cutVersion]?.map(\.id), [fillet.id])
+        XCTAssertEqual(part.current.upstreamFailures.count, 1)
         part.undo()
         XCTAssertEqual(part.current.states[fillet.id], .valid)
+        XCTAssertTrue(part.current.upstreamFailures.isEmpty)
         part.redo()
         XCTAssertEqual(part.current.states[fillet.id]?.title, "Blocked")
 
@@ -123,12 +685,278 @@ final class PhaseTwoTests: XCTestCase {
         let straightTop = try edge(in: reduced) { points in
             points.count == 2 && points.allSatisfy { abs($0.z - 5) < 1e-4 && abs($0.y) < 1e-4 }
         }
-        var repaired = part.current.package
-        let index = try XCTUnwrap(repaired.manifest.features.firstIndex { $0.id == fillet.id })
-        repaired.manifest.features[index].inputs = [.target(cutVersion), .edge(cutVersion, straightTop)]
-        try part.commit(try await part.prepare(repaired, editing: fillet.id))
-        XCTAssertEqual(part.current.states[fillet.id], .valid)
-        XCTAssertEqual(part.current.states[free.id], .valid)
+        let directory = try folder()
+        let file = directory.appendingPathComponent("Two-edge Fillet.maccad")
+        try await NativePackage.save(part.current.package, to: file)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: directory)
+        await document.openPart(file).value
+        document.selectFeature(fillet.id)
+        document.editSelected()
+        XCTAssertEqual(document.command?.edges, [circularFloor, retained])
+        XCTAssertEqual(document.command?.replacingEdgeIndex, 0)
+        document.select(nil, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.command?.edges, [circularFloor, retained])
+        XCTAssertEqual(document.command?.replacingEdgeIndex, 0)
+        document.selectCommandEdge(retained, toggling: true)
+        XCTAssertEqual(document.command?.edges, [circularFloor, retained])
+        document.select(.init(kind: .edge, version: cutVersion, key: straightTop), additive: false,
+                        generation: document.viewportGeneration)
+        XCTAssertEqual(document.command?.edges, [straightTop, retained])
+        XCTAssertNil(document.command?.replacingEdgeIndex)
+        XCTAssertEqual(document.part.states[fillet.id]?.title, "Blocked")
+
+        document.previewCommand()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "The repaired fillet should preview")
+        document.applyPreview()
+        XCTAssertEqual(document.part.states[fillet.id], .valid)
+        XCTAssertEqual(document.part.states[free.id], .valid)
+        XCTAssertTrue(document.part.upstreamFailures.isEmpty)
+        document.undo()
+        XCTAssertEqual(document.part.states[fillet.id]?.title, "Blocked")
+        XCTAssertEqual(document.part.upstreamFailures[cutVersion]?.map(\.id), [fillet.id])
+    }
+
+    @MainActor
+    func testRetargetingBlockedFilletKeepsEachEdgeRepairSlot() async throws {
+        let service = geometry
+        let shape = try await service.box(width: 10, depth: 8, height: 2)
+        let bytes = try await service.encodeBRep(shape)
+        let shared = CADID()
+        let first = ImportedPart(bodyId: CADID(), partKey: "Shared Stock", payload: shared, instancePath: ["Original"])
+        let second = ImportedPart(bodyId: CADID(), partKey: "Shared Stock", payload: shared, instancePath: ["Replacement"])
+        let outputs = [first, second].map {
+            FeatureOutput($0.bodyId, .create, Provenance.imported(partKey: $0.partKey, instancePath: $0.instancePath, slot: $0.bodySlot))
+        }
+        let imported = Feature(.importSTEP("Shared Stock.step", [first, second]), inputs: [], outputs: outputs)
+        var manifest = PartManifest(occt: service.version)
+        manifest.features = [imported]
+        manifest.bodies = [BodyRecord(id: first.bodyId, name: "Original"), BodyRecord(id: second.bodyId, name: "Replacement")]
+        manifest.payloads = [PayloadRecord(path: first.payloadPath, bytes: bytes)]
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        history.open(try await history.prepareOpen(.init(manifest: manifest, geometry: [first.payloadPath: bytes])))
+        let original = try XCTUnwrap(history.current.bodies.first { $0.id == first.bodyId })
+        let alternative = try XCTUnwrap(history.current.bodies.first { $0.id == second.bodyId })
+        let firstEdge = try edge(in: original) { points in
+            points.count == 2 && points.allSatisfy { abs($0.z - 2) < 1e-8 && abs($0.y) < 1e-8 }
+        }
+        let secondEdge = try edge(in: original) { points in
+            points.count == 2 && points.allSatisfy { abs($0.z - 2) < 1e-8 && abs($0.y - 8) < 1e-8 }
+        }
+        let keys = [firstEdge, secondEdge]
+        XCTAssertTrue(keys.allSatisfy(alternative.scene.mesh.edgeReferences.values.contains))
+        let earlier = Feature(.transform(.init(translation: SIMD3(20, 0, 0))), inputs: [.target(original.version)],
+                              name: "Move Original", enabled: false)
+        try await append(earlier, to: history)
+        let fillet = Feature(.fillet(0.3), inputs: [.target(original.version)] + keys.map { .edge(original.version, $0) })
+        try await append(fillet, to: history)
+        var changed = history.current.package
+        changed.manifest.features[1].enabled = true
+        try history.commit(try await history.prepare(changed, editing: earlier.id))
+        XCTAssertEqual(history.current.states[fillet.id], .blocked("Move Original already consumed the target body version."))
+
+        let directory = try folder()
+        let file = directory.appendingPathComponent("Retarget Fillet.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        await document.openPart(file).value
+        document.selectFeature(fillet.id)
+        document.editSelected()
+        XCTAssertNil(document.edgeTarget(for: try XCTUnwrap(document.command)))
+        document.select(nil, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.command?.edges, keys)
+
+        document.setCommandBody(alternative.version, for: .target)
+        let retargeted = try XCTUnwrap(document.command)
+        XCTAssertEqual(retargeted.edges, keys)
+        XCTAssertEqual(retargeted.missingEdgeIndices(in: alternative), [0, 1])
+        XCTAssertTrue(retargeted.resolvedEdgeKeys(in: alternative).isEmpty)
+        XCTAssertEqual(retargeted.replacingEdgeIndex, 0)
+        document.previewCommand()
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.edges])
+
+        document.selectCommandEdge(firstEdge, toggling: false)
+        XCTAssertEqual(document.command?.edgeSlots.map(\.body), [alternative.version, original.version])
+        XCTAssertEqual(document.command?.missingEdgeIndices(in: alternative), [1])
+        XCTAssertEqual(document.command?.replacingEdgeIndex, 1)
+        document.selectCommandEdge(firstEdge, toggling: true)
+        XCTAssertEqual(document.command?.missingEdgeIndices(in: alternative), [1])
+        document.selectCommandEdge(secondEdge, toggling: true)
+        XCTAssertEqual(document.command?.edgeSlots.map(\.body), [alternative.version, alternative.version])
+        XCTAssertNil(document.command?.replacingEdgeIndex)
+
+        document.previewCommand()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "The two repaired edges should preview.")
+        let movedOriginal = BodyVersion(first.bodyId, earlier.id)
+        document.setCommandBody(movedOriginal, for: .target)
+        XCTAssertNil(document.preview)
+        XCTAssertTrue(document.canPickInViewport)
+        XCTAssertEqual(document.command?.replacingEdgeIndex, 0)
+        document.setCommandBody(alternative.version, for: .target)
+        XCTAssertNil(document.command?.replacingEdgeIndex)
+        document.previewCommand()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Returning to the repaired target should restore its edges.")
+        document.applyPreview()
+        XCTAssertEqual(document.part.states[fillet.id], .valid)
+        XCTAssertEqual(document.part.active[first.bodyId], BodyVersion(first.bodyId, earlier.id))
+        let repairedInputs: [FeatureInput] = [.target(alternative.version)] + keys.map { .edge(alternative.version, $0) }
+        XCTAssertEqual(document.part.package.manifest.features.last?.inputs, repairedInputs)
+        document.undo()
+        XCTAssertEqual(document.part.states[fillet.id]?.title, "Blocked")
+        XCTAssertEqual(document.part.package.manifest.features.last?.inputs, fillet.inputs)
+    }
+
+    @MainActor
+    func testPlainBackgroundClickClearsPendingFilletAndChamferEdges() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var rectangle = SketchDraft()
+        try rectangle.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let profile = Feature(.sketch(SketchParameters(frame: SketchFrame(.xy), draft: rectangle)), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        try await append(Feature(.extrude(ExtrudeParameters(distance: 8)), inputs: [.profile(profile.id)]), to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let first = try edge(in: stock) { points in
+            points.count == 2 && points.allSatisfy { abs($0.z - 8) < 1e-4 && abs($0.y) < 1e-4 }
+        }
+        let second = try edge(in: stock) { points in
+            points.count == 2 && points.allSatisfy { abs($0.z - 8) < 1e-4 && abs($0.y - 40) < 1e-4 }
+        }
+        let directory = try folder()
+        let file = directory.appendingPathComponent("Stock.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: directory)
+        await document.openPart(file).value
+
+        for kind in [ModelCommand.Kind.fillet, .chamfer] {
+            document.beginCommand(kind)
+            document.select(.init(kind: .edge, version: stock.version, key: first), additive: false,
+                            generation: document.viewportGeneration)
+            document.select(.init(kind: .edge, version: stock.version, key: second), additive: true,
+                            generation: document.viewportGeneration)
+            document.select(nil, additive: true, generation: document.viewportGeneration)
+            XCTAssertEqual(document.command?.edges, [first, second])
+            XCTAssertEqual(document.picks.map(\.key), [first, second])
+
+            document.select(nil, additive: false, generation: document.viewportGeneration)
+            XCTAssertEqual(document.command?.edges, [])
+            XCTAssertTrue(document.picks.isEmpty)
+            XCTAssertEqual(document.command?.target, stock.version)
+            document.previewCommand()
+            XCTAssertEqual(document.inputIssue?.fields, [.edges])
+            XCTAssertFalse(document.canApplyPreview)
+
+            document.select(.init(kind: .edge, version: stock.version, key: first), additive: false,
+                            generation: document.viewportGeneration)
+            for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(document.command?.edges, [first])
+            XCTAssertNil(document.inputIssue)
+            XCTAssertTrue(document.canApplyPreview, document.error ?? "Reselected edge should preview")
+            document.cancelEditing()
+        }
+    }
+
+    @MainActor
+    func testBlueprintFilletLeaderUsesItsVisibleGeneratedFace() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        var draft = SketchDraft()
+        try draft.rectangle(.zero, Point2(60, 40))
+        let sketch = Feature(.sketch(SketchParameters(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        try await append(sketch, to: history)
+        try await append(Feature(.extrude(ExtrudeParameters(distance: 8)), inputs: [.profile(sketch.id)]), to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let edgeKey = try edge(in: stock) { points in
+            points.count == 2 && points.allSatisfy { abs($0.z - 8) < 1e-4 && abs($0.y) < 1e-4 }
+        }
+        let fillet = Feature(.fillet(1.5), inputs: [.target(stock.version), .edge(stock.version, edgeKey)])
+        try await append(fillet, to: history)
+        let rounded = try XCTUnwrap(history.current.bodies.first)
+        let anchors = BlueprintFilletAnchors(mesh: rounded.scene.mesh)
+        XCTAssertFalse(rounded.scene.mesh.filletFaceKeys.isEmpty)
+
+        var camera = Camera()
+        camera.fit(minimum: rounded.scene.properties.minimum, maximum: rounded.scene.properties.maximum)
+        camera.angles = Camera.Orientation.top.angles
+        let size = CGSize(width: 513, height: 409)
+        let split = 0.321
+        let blueprint = try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: 2))
+        let anchor = try XCTUnwrap(anchors.visiblePoint(in: blueprint, on: rounded.version, bodies: [rounded]))
+        XCTAssertTrue(blueprint.pane.contains(anchor))
+        guard case .solid(let hit)? = ViewportPick.findSelection(point: SIMD2(Float(anchor.x), Float(size.height - anchor.y)),
+                                                                size: size, camera: camera, bodies: [rounded],
+                                                                kind: .face, split: split, drawableSize: blueprint.drawableSize,
+                                                                radius: 0) else { return XCTFail("Expected a generated fillet face.") }
+        XCTAssertEqual(hit.version, rounded.version)
+        XCTAssertTrue(rounded.scene.mesh.filletFaceKeys.contains(try XCTUnwrap(hit.meshOrdinal)))
+
+        camera.projection = .perspective
+        let comparison = try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: 2))
+        XCTAssertEqual(anchors.visiblePoint(in: comparison, on: rounded.version, bodies: [rounded]), anchor)
+        let clipped = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.68, size: size, displayScale: 2))
+        let clippedAnchor = try XCTUnwrap(anchors.visiblePoint(in: clipped, on: rounded.version, bodies: [rounded]))
+        XCTAssertTrue(clipped.pane.contains(clippedAnchor))
+        let clippedHit = try XCTUnwrap(clipped.pick(at: clippedAnchor, kind: .face, in: [rounded]))
+        XCTAssertTrue(rounded.scene.mesh.filletFaceKeys.contains(try XCTUnwrap(clippedHit.meshOrdinal)))
+        let narrow = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.95, size: size, displayScale: 2))
+        XCTAssertNil(anchors.visiblePoint(in: narrow, on: rounded.version, bodies: [rounded]))
+
+        let front = try await service.box(width: 64, depth: 44, height: 1)
+        let cover = try await service.transform(front, by: RigidTransform(translation: SIMD3(-2, -2, 10)))
+        let coverScene = try await service.scene(for: cover)
+        let occluder = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: coverScene, rgba: nil)
+        XCTAssertNil(anchors.visiblePoint(in: comparison, on: rounded.version, bodies: [rounded, occluder]))
+
+        let move = RigidTransform(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(90, 20, 10))
+        try await append(Feature(.transform(move), inputs: [.target(rounded.version)]), to: history)
+        let moved = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertNotNil(BlueprintRigidPlacement(from: rounded.version, to: moved.version, in: history.current))
+        XCTAssertEqual(moved.scene.mesh.filletFaceKeys.count, rounded.scene.mesh.filletFaceKeys.count)
+        XCTAssertEqual(moved.scene.properties.volume, rounded.scene.properties.volume, accuracy: 1e-8)
+        camera.fit(minimum: moved.scene.properties.minimum, maximum: moved.scene.properties.maximum)
+        let movedLens = try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: 2))
+        let movedAnchors = BlueprintFilletAnchors(mesh: moved.scene.mesh)
+        let movedAnchor = try XCTUnwrap(movedAnchors.visiblePoint(in: movedLens, on: moved.version, bodies: [moved]))
+        let movedHit = try XCTUnwrap(movedLens.pick(at: movedAnchor, kind: .face, in: [moved]))
+        XCTAssertEqual(movedHit.version, moved.version)
+        XCTAssertTrue(moved.scene.mesh.filletFaceKeys.contains(try XCTUnwrap(movedHit.meshOrdinal)))
+
+        var support: (String, SketchFrame)?
+        for ordinal in moved.scene.mesh.planarFaceKeys {
+            guard let key = moved.scene.mesh.faceReferences[ordinal] else { continue }
+            let frame = try await service.frame(of: key, on: moved.scene.solid)
+            if frame.normal.z > 0.9 {
+                support = (key, frame)
+                break
+            }
+        }
+        let (key, frame) = try XCTUnwrap(support)
+        let pocket = try HoleParameters(frame: frame, center: Point2(70, 50), diameter: 8, depth: .blind(4))
+        try await append(Feature(.hole(pocket), inputs: [.target(moved.version), .face(moved.version, key)]), to: history)
+        let cutBody = try XCTUnwrap(history.current.bodies.first)
+        let afterCut = try XCTUnwrap(BlueprintFilletPath(from: rounded.version, to: cutBody, in: history.current))
+        let surviving = try await afterCut.anchors(using: service)
+        let retainedAnchor = try XCTUnwrap(surviving.visiblePoint(in: movedLens, on: cutBody.version, bodies: [cutBody]))
+        let retainedPick = try XCTUnwrap(movedLens.pick(at: retainedAnchor, kind: .face, in: [cutBody]))
+        XCTAssertEqual(retainedPick.version, cutBody.version)
+        let retainedFace = try XCTUnwrap(retainedPick.meshOrdinal)
+        let originalFace = try XCTUnwrap(movedHit.meshOrdinal)
+        let (retainedArea, _) = try await service.measure(cutBody.scene.solid, key: "", kind: .area, meshOrdinal: retainedFace)
+        let (originalArea, _) = try await service.measure(moved.scene.solid, key: "", kind: .area, meshOrdinal: originalFace)
+        XCTAssertEqual(retainedArea, originalArea, accuracy: 1e-8)
+
+        var strip = SketchDraft()
+        try strip.rectangle(Point2(87, 17), Point2(94, 82))
+        let removal = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: strip)), inputs: [.datum(.xy)])
+        try await append(removal, to: history)
+        try await append(Feature(.extrude(.init(distance: 20, mode: .cut)), inputs: [.profile(removal.id), .target(cutBody.version)]),
+                         to: history)
+        let final = try XCTUnwrap(history.current.bodies.first)
+        let afterRemoval = try XCTUnwrap(BlueprintFilletPath(from: rounded.version, to: final, in: history.current))
+        let removed = try await afterRemoval.anchors(using: service)
+        XCTAssertNil(removed.visiblePoint(in: movedLens, on: final.version, bodies: [final]))
     }
 
     func testConstraintStatusDragAndResiduals() throws {
@@ -142,9 +970,12 @@ final class PhaseTwoTests: XCTestCase {
         let datum = SketchEntity(.line(.zero, Point2(10, 0)), construction: true)
         var draft = SketchDraft(entities: [circle, line, datum])
         let solver = SketchSolver()
-        XCTAssertEqual(try solver.solve(draft).status, .underconstrained)
+        let free = try solver.solve(draft)
+        XCTAssertEqual(free.status, .underconstrained)
+        XCTAssertEqual(free.degreesOfFreedom, 11)
         let drag = try solver.solve(draft, drag: SketchSolver.Drag(center, to: Point2(20, 17)))
         XCTAssertEqual(try XCTUnwrap(drag.sketch.point(center)).y, 17, accuracy: 1e-5)
+        XCTAssertEqual(drag.degreesOfFreedom, free.degreesOfFreedom)
 
         draft.constraints = [
             .init(.coincident, [center, .origin]), .init(.radius, [circleRef], .scalar(8)),
@@ -155,6 +986,7 @@ final class PhaseTwoTests: XCTestCase {
         ]
         let solved = try solver.solve(draft)
         XCTAssertEqual(solved.status, .fullyConstrained)
+        XCTAssertEqual(solved.degreesOfFreedom, 0)
         XCTAssertLessThanOrEqual(solved.linearResidual, 1e-5)
         XCTAssertLessThanOrEqual(solved.angularResidual, 1e-6)
         XCTAssertEqual(try XCTUnwrap(solved.sketch.point(end)).y, 10 * sin(.pi / 3), accuracy: 1e-5)
@@ -165,7 +997,1390 @@ final class PhaseTwoTests: XCTestCase {
         redundant.constraints[redundant.constraints.count - 1].value = .scalar(2)
         let rejected = try solver.solve(redundant)
         XCTAssertFalse(rejected.status.accepted)
+        XCTAssertNil(rejected.degreesOfFreedom)
         XCTAssertEqual(rejected.sketch.entities, solved.sketch.entities)
+    }
+
+    func testDraggingConstrainedEndpointsToTheOppositeSide() throws {
+        let solver = SketchSolver()
+        let roles: [(SketchRef.Role, SketchRef.Role)] = [(.start, .end), (.end, .start)]
+        let origin = Point2(90_000, -10_000)
+        for (dragged, other) in roles {
+            let freePoint = origin + Point2(10, 0)
+            let line = SketchEntity(dragged == .start ? .line(freePoint, origin) : .line(origin, freePoint))
+            let point = SketchRef(line.id, dragged), anchor = SketchRef(line.id, other)
+            let draft = SketchDraft(entities: [line], constraints: [
+                .init(.fixPoint, [anchor], .point(origin)),
+                .init(.length, [.init(line.id, .entity)], .scalar(10))
+            ])
+
+            let destination = origin - Point2(10, 0)
+            let result = try solver.solve(draft, drag: .init(point, to: destination))
+            XCTAssertEqual(result.status, .underconstrained)
+            XCTAssertEqual(result.degreesOfFreedom, 1)
+            XCTAssertEqual(simd_distance(try XCTUnwrap(result.sketch.point(point)), destination), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(try XCTUnwrap(result.sketch.point(anchor)), origin), 0, accuracy: 1e-8)
+            XCTAssertEqual(result.sketch.constraints, draft.constraints)
+
+            let rejected = try solver.solve(result.sketch, drag: .init(point, to: origin + Point2(9, 0)))
+            XCTAssertFalse(rejected.status.accepted)
+            XCTAssertEqual(rejected.sketch, result.sketch)
+        }
+
+        for sweep in [Double.pi / 4, -Double.pi / 4] {
+            for (dragged, other) in roles {
+                let start = dragged == .start ? Double.pi / 2 : Double.pi / 2 - sweep
+                let arc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: start, sweep: sweep))
+                let point = SketchRef(arc.id, dragged), opposite = SketchRef(arc.id, other)
+                let draft = SketchDraft(entities: [arc], constraints: [
+                    .init(.fixPoint, [.init(arc.id, .center)], .point(.zero)),
+                    .init(.radius, [.init(arc.id, .entity)], .scalar(10))
+                ])
+                let destination = Point2(0, -10)
+                let result = try solver.solve(draft, drag: .init(point, to: destination))
+                XCTAssertEqual(result.status, .underconstrained)
+                XCTAssertEqual(result.degreesOfFreedom, 2)
+                XCTAssertEqual(result.sketch.constraints, draft.constraints)
+                XCTAssertEqual(simd_distance(try XCTUnwrap(result.sketch.point(point)), destination), 0, accuracy: 1e-8)
+                XCTAssertEqual(simd_distance(try XCTUnwrap(result.sketch.point(opposite)),
+                                             try XCTUnwrap(draft.point(opposite))), 0, accuracy: 1e-8)
+                guard case .arc(_, let radius, _, let solvedSweep) = result.sketch.entities[0].curve else {
+                    return XCTFail("Expected the constrained arc.")
+                }
+                XCTAssertEqual(radius, 10, accuracy: 1e-8)
+                XCTAssertEqual(solvedSweep, (sweep < 0 ? -1.25 : 1.25) * .pi, accuracy: 1e-8)
+            }
+        }
+    }
+
+    func testSketchPointerDragFindsNearbyFeasiblePointAtScreenPrecision() throws {
+        let solver = SketchSolver()
+        let anchor = Point2(90_000, -10_000)
+        let line = SketchEntity(.line(anchor, anchor + Point2(40, 0)), construction: true)
+        let start = SketchRef(line.id, .start), end = SketchRef(line.id, .end)
+        let draft = SketchDraft(entities: [line], constraints: [
+            .init(.fixPoint, [start], .point(anchor)),
+            .init(.length, [.init(line.id, .entity)], .scalar(40))
+        ])
+        let cursor = anchor + Point2(-40.12, 0.06)
+        let tolerance = 0.25
+        let exact = try solver.solve(draft, drag: .init(end, to: cursor))
+        XCTAssertFalse(exact.status.accepted)
+        XCTAssertEqual(exact.sketch, draft)
+
+        let nearby = try solver.solve(draft, drag: .init(end, to: cursor, cursorTolerance: tolerance))
+        XCTAssertEqual(nearby.status, .underconstrained)
+        XCTAssertEqual(nearby.degreesOfFreedom, 1)
+        XCTAssertEqual(nearby.sketch.constraints, draft.constraints)
+        let nearbyStart = try XCTUnwrap(nearby.sketch.point(start))
+        let nearbyEnd = try XCTUnwrap(nearby.sketch.point(end))
+        XCTAssertLessThanOrEqual(simd_distance(nearbyEnd, cursor), tolerance)
+        XCTAssertEqual(simd_distance(nearbyStart, anchor), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(nearbyStart, nearbyEnd), 40, accuracy: 1e-8)
+
+        let impossible = try solver.solve(nearby.sketch, drag: .init(end, to: anchor + Point2(42, 0),
+                                                                   cursorTolerance: tolerance))
+        XCTAssertFalse(impossible.status.accepted)
+        XCTAssertEqual(impossible.sketch, nearby.sketch)
+
+        let circle = SketchEntity(.circle(center: anchor + Point2(40, 2), radius: 2))
+        let center = SketchRef(circle.id, .center)
+        let coupled = SketchDraft(entities: [line, circle], constraints: [
+            .init(.fixPoint, [start], .point(anchor)),
+            .init(.horizontal, [.init(line.id, .entity)]),
+            .init(.length, [.init(line.id, .entity)], .scalar(40)),
+            .init(.radius, [.init(circle.id, .entity)], .scalar(2)),
+            .init(.tangent, [.init(line.id, .entity), .init(circle.id, .entity)])
+        ])
+        let coupledCursor = anchor + Point2(25, 2.18)
+        let tangentDrag = try solver.solve(coupled, drag: .init(center, to: coupledCursor, cursorTolerance: tolerance))
+        XCTAssertEqual(tangentDrag.status, .underconstrained)
+        XCTAssertEqual(tangentDrag.degreesOfFreedom, 1)
+        XCTAssertEqual(tangentDrag.sketch.constraints, coupled.constraints)
+        let tangentCenter = try XCTUnwrap(tangentDrag.sketch.point(center))
+        XCTAssertLessThanOrEqual(simd_distance(tangentCenter, coupledCursor), tolerance)
+        XCTAssertEqual(tangentCenter.y, anchor.y + 2, accuracy: SketchSolver.linearTolerance)
+    }
+
+    func testDrivenArcChordCanLeaveSemicircleWithoutFlippingItsBranch() throws {
+        let solver = SketchSolver()
+        let origin = Point2(90_000, -10_000)
+        for initialSweep in [Double.pi, -.pi, .pi + 0.01, -(.pi + 0.01)] {
+            let arc = SketchEntity(.arc(center: origin, radius: 10, startAngle: 0.4, sweep: initialSweep))
+            let start = SketchRef(arc.id, .start)
+            let end = SketchRef(arc.id, .end)
+            var draft = SketchDraft(entities: [arc], constraints: [
+                .init(.fixPoint, [.init(arc.id, .center)], .point(origin)),
+                .init(.radius, [.init(arc.id, .entity)], .scalar(10))
+            ])
+            let choice = try XCTUnwrap(draft.constraintChoices(for: [end, start]).first { $0.kind == .distance })
+            let chord = SketchConstraint(.distance, choice.references, .scalar(15))
+            draft.constraints.append(chord)
+
+            let shortened = try solver.solve(draft)
+            XCTAssertEqual(shortened.status, .underconstrained)
+            XCTAssertEqual(shortened.degreesOfFreedom, 1)
+            guard case .arc(let center, let radius, _, let sweep) = shortened.sketch.entities.first?.curve else {
+                return XCTFail("Expected a solved arc")
+            }
+            XCTAssertEqual(simd_distance(center, origin), 0, accuracy: 1e-8)
+            XCTAssertEqual(radius, 10, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(try XCTUnwrap(shortened.sketch.point(start)),
+                                         try XCTUnwrap(shortened.sketch.point(end))), 15, accuracy: 1e-8)
+            let minor = 2 * asin(0.75)
+            let expected = abs(initialSweep) > .pi ? 2 * .pi - minor : minor
+            XCTAssertEqual(sweep, initialSweep < 0 ? -expected : expected, accuracy: 1e-8)
+
+            var edited = shortened.sketch
+            edited.constraints[2].value = .scalar(19.999999)
+            let lengthened = try solver.solve(edited)
+            XCTAssertEqual(lengthened.status, .underconstrained)
+            XCTAssertEqual(lengthened.degreesOfFreedom, 1)
+            let a = try XCTUnwrap(lengthened.sketch.point(start))
+            let b = try XCTUnwrap(lengthened.sketch.point(end))
+            XCTAssertEqual(simd_distance(a, b), 19.999999, accuracy: 1e-8)
+
+            edited = lengthened.sketch
+            edited.constraints[2].value = .scalar(21)
+            let impossible = try solver.solve(edited)
+            XCTAssertFalse(impossible.status.accepted)
+            XCTAssertEqual(impossible.sketch.entities, lengthened.sketch.entities)
+        }
+    }
+
+    func testDrivingAClosingLinePreservesTheCircularSegment() throws {
+        let solver = SketchSolver()
+        let center = Point2(300, -120)
+        let cases: [(SketchConstraint.Kind, Double)] = [(.length, .pi), (.distance, -(.pi + 0.01))]
+        for (kind, sweep) in cases {
+            let arc = SketchEntity(.arc(center: center, radius: 10, startAngle: .pi / 2 - sweep / 2, sweep: sweep))
+            let line = SketchEntity(.line(try XCTUnwrap(arc.curve.point(.end)), try XCTUnwrap(arc.curve.point(.start))))
+            let arcStart = SketchRef(arc.id, .start), arcEnd = SketchRef(arc.id, .end)
+            let lineStart = SketchRef(line.id, .start), lineEnd = SketchRef(line.id, .end)
+            let lineEntity = SketchRef(line.id, .entity)
+            var draft = SketchDraft(entities: [arc, line], constraints: [
+                .init(.fixPoint, [.init(arc.id, .center)], .point(center)),
+                .init(.radius, [.init(arc.id, .entity)], .scalar(10)),
+                .init(.coincident, [arcEnd, lineStart]), .init(.coincident, [arcStart, lineEnd]),
+                .init(.horizontal, [lineEntity])
+            ])
+            let choice = try XCTUnwrap(draft.constraintChoices(for: kind == .length ? [lineEntity] : [lineStart, lineEnd])
+                .first { $0.kind == kind })
+            let dimensionIndex = draft.constraints.count
+            draft.constraints.append(.init(kind, choice.references, .scalar(15)))
+
+            for target in [15.0, 19.9999, 2.0] {
+                draft.constraints[dimensionIndex].value = .scalar(target)
+                let solved = try solver.solve(draft)
+                XCTAssertEqual(solved.status, .fullyConstrained)
+                guard case .arc(let solvedCenter, let radius, let start, let solvedSweep) = solved.sketch.entities[0].curve else {
+                    return XCTFail("Expected a circular segment.")
+                }
+                let minor = 2 * asin(target / 20)
+                let expected = sweep > 0 ? minor : -(2 * .pi - minor)
+                XCTAssertEqual(solvedSweep, expected, accuracy: 1e-8)
+                XCTAssertEqual(sin(start + solvedSweep / 2), 1, accuracy: 1e-8)
+                XCTAssertEqual(radius, 10, accuracy: 1e-8)
+                XCTAssertEqual(simd_distance(solvedCenter, center), 0, accuracy: 1e-8)
+                let a = try XCTUnwrap(solved.sketch.point(lineStart)), b = try XCTUnwrap(solved.sketch.point(lineEnd))
+                XCTAssertEqual(a.y, b.y, accuracy: 1e-8)
+                XCTAssertEqual(simd_distance(a, b), target, accuracy: 1e-8)
+                XCTAssertEqual(simd_distance(a, try XCTUnwrap(solved.sketch.point(arcEnd))), 0, accuracy: 1e-8)
+                XCTAssertEqual(simd_distance(b, try XCTUnwrap(solved.sketch.point(arcStart))), 0, accuracy: 1e-8)
+                draft = solved.sketch
+            }
+            let prior = draft.entities
+            draft.constraints[dimensionIndex].value = .scalar(21)
+            let impossible = try solver.solve(draft)
+            XCTAssertFalse(impossible.status.accepted)
+            XCTAssertEqual(impossible.sketch.entities, prior)
+        }
+    }
+
+    func testIndependentSketchGroupsSolveAndPreserveAtomicEdits() throws {
+        final class TestClock: @unchecked Sendable {
+            private let lock = NSLock()
+            private var time: UInt64 = 0
+
+            func advance() -> UInt64 {
+                lock.withLock {
+                    time += 10_000_000
+                    return time
+                }
+            }
+        }
+
+        var draft = SketchDraft()
+        var rectangles: [[CADID]] = []
+        for index in 0..<100 {
+            let corner = Point2(Double(index % 20) * 18, Double(index / 20) * 12)
+            rectangles.append(try draft.rectangle(corner, corner + Point2(10, 7), dimensioned: true))
+        }
+        let solver = SketchSolver()
+        let first = try solver.solve(draft)
+        XCTAssertEqual(first.status, .fullyConstrained)
+        XCTAssertEqual(first.degreesOfFreedom, 0)
+        let bottom = SketchRef(rectangles[0][0], .entity)
+        let width = try XCTUnwrap(draft.constraints.firstIndex { $0.kind == .length && $0.refs == [bottom] })
+        draft.constraints[width].value = .scalar(11)
+
+        let circle = SketchEntity(.circle(center: Point2(8, 9), radius: 3), construction: true)
+        let center = SketchRef(circle.id, .center)
+        let destination = Point2(9, 10)
+        draft.entities.append(circle)
+        let edited = try solver.solve(draft, drag: .init(center, to: destination))
+        XCTAssertEqual(edited.status, .underconstrained)
+        XCTAssertEqual(edited.degreesOfFreedom, 3)
+        XCTAssertLessThanOrEqual(edited.linearResidual, SketchSolver.linearTolerance)
+        XCTAssertLessThanOrEqual(edited.angularResidual, SketchSolver.angularTolerance)
+        XCTAssertEqual(try XCTUnwrap(edited.sketch.point(.init(rectangles[0][0], .end))).x, 11, accuracy: 1e-5)
+        XCTAssertLessThanOrEqual(simd_distance(try XCTUnwrap(edited.sketch.point(center)), destination), 1e-5)
+        XCTAssertEqual(Array(edited.sketch.entities.dropFirst(4).dropLast()), Array(first.sketch.entities.dropFirst(4)))
+
+        var invalid = edited.sketch
+        invalid.constraints[width].value = .scalar(12)
+        let lastBottom = SketchRef(rectangles[99][0], .entity)
+        invalid.constraints.append(.init(.length, [lastBottom], .scalar(5)))
+        let rejected = try solver.solve(invalid)
+        XCTAssertFalse(rejected.status.accepted)
+        XCTAssertEqual(rejected.sketch, invalid, "A failed group must prevent solved changes in all other groups.")
+        XCTAssertNil(rejected.degreesOfFreedom)
+
+        let clock = TestClock()
+        let expired = try SketchSolver(now: { clock.advance() }).solve(draft)
+        XCTAssertEqual(expired.status, .nonconvergent)
+        XCTAssertEqual(expired.sketch, draft, "The solve deadline is shared by the entire sketch.")
+    }
+
+    func testDimensionEditPropagatesThroughAConnectedProfileWithinTheSolveDeadline() throws {
+        var draft = SketchDraft()
+        var position = Point2.zero
+        for index in 0..<140 {
+            let horizontal = index.isMultiple(of: 2)
+            let end = position + (horizontal ? Point2(4, 0) : Point2(0, 3))
+            let line = SketchEntity(.line(position, end))
+            let start = SketchRef(line.id, .start)
+            let entity = SketchRef(line.id, .entity)
+            if let previous = draft.entities.last {
+                draft.constraints.append(.init(.coincident, [.init(previous.id, .end), start]))
+            } else {
+                draft.constraints.append(.init(.fixPoint, [start], .point(position)))
+            }
+            draft.entities.append(line)
+            draft.constraints.append(.init(horizontal ? .horizontal : .vertical, [entity]))
+            draft.constraints.append(.init(.length, [entity], .scalar(horizontal ? 4 : 3)))
+            position = end
+        }
+        let solver = SketchSolver()
+        let original = try solver.solve(draft)
+        XCTAssertEqual(original.status, .fullyConstrained)
+        let firstLine = try XCTUnwrap(draft.entities.first)
+        let lastLine = try XCTUnwrap(draft.entities.last)
+        let dimension = try XCTUnwrap(draft.constraints.firstIndex {
+            $0.kind == .length && $0.refs == [SketchRef(firstLine.id, .entity)]
+        })
+        draft.constraints[dimension].value = .scalar(5)
+        let edited = try solver.solve(draft)
+        XCTAssertEqual(edited.status, .fullyConstrained)
+        XCTAssertEqual(edited.degreesOfFreedom, 0)
+        XCTAssertLessThanOrEqual(edited.linearResidual, SketchSolver.linearTolerance)
+        XCTAssertLessThanOrEqual(edited.angularResidual, SketchSolver.angularTolerance)
+        let start = try XCTUnwrap(edited.sketch.point(.init(firstLine.id, .start)))
+        let first = try XCTUnwrap(edited.sketch.point(.init(firstLine.id, .end)))
+        let last = try XCTUnwrap(edited.sketch.point(.init(lastLine.id, .end)))
+        XCTAssertEqual(simd_length(start), 0, accuracy: 1e-7)
+        XCTAssertEqual(simd_distance(start, first), 5, accuracy: 1e-7)
+        XCTAssertEqual(last.x, position.x + 1, accuracy: 1e-6)
+        XCTAssertEqual(last.y, position.y, accuracy: 1e-6)
+    }
+
+    func testOppositeRectangleCornersKeepBothSnapReferences() throws {
+        let support = SketchEntity(.line(Point2(10, 0), Point2(0, 8)), construction: true)
+        let start = SketchRef(support.id, .start), end = SketchRef(support.id, .end)
+        var sketch = SketchDraft(entities: [support], constraints: [
+            SketchConstraint(.fixPoint, [start], .point(Point2(10, 0))),
+            SketchConstraint(.fixPoint, [end], .point(Point2(0, 8)))
+        ])
+        let rectangle = try sketch.rectangle(Point2(10, 0), Point2(0, 8), snapA: start, snapB: end)
+        XCTAssertEqual(try SketchSolver().solve(sketch).degreesOfFreedom, 0)
+        sketch.constraints[1].value = .point(Point2(-3, 12))
+        let edited = try SketchSolver().solve(sketch)
+        XCTAssertEqual(edited.status, .fullyConstrained)
+        let opposite = try XCTUnwrap(edited.sketch.point(SketchRef(rectangle[3], .start)))
+        XCTAssertEqual(opposite.x, -3, accuracy: 1e-5)
+        XCTAssertEqual(opposite.y, 12, accuracy: 1e-5)
+    }
+
+    func testExtrudingAnalyticArcsPreservesShallowSweepsAndSeamCrossings() async throws {
+        let service = geometry
+        let frame = SketchFrame(.xy)
+        let radius = 2_000.0
+        let sweep = 0.000002
+        let folder = try folder()
+        let circularGeometry = try NSRegularExpression(
+            pattern: #"\b(?:CIRCLE|CYLINDRICAL_SURFACE)\s*\(\s*'[^']*'\s*,\s*#\d+\s*,\s*([-+0-9.Ee]+)\s*\)"#
+        )
+        for sign in [1.0, -1.0] {
+            let arc = Curve.arc(center: Point2(0, -radius), radius: radius,
+                                startAngle: .pi / 2 - sign * sweep / 2, sweep: sign * sweep)
+            XCTAssertTrue(arc.isValid)
+            let start = try XCTUnwrap(arc.point(.start)), end = try XCTUnwrap(arc.point(.end))
+            let lowerStart = Point2(start.x, -1), lowerEnd = Point2(end.x, -1)
+            let sketch = SketchDraft(entities: [SketchEntity(arc), SketchEntity(.line(end, lowerEnd)),
+                                                SketchEntity(.line(lowerEnd, lowerStart)), SketchEntity(.line(lowerStart, start))])
+            let solids = try await service.extrude(sketch, frame: frame, distance: 5)
+            let body = try XCTUnwrap(solids.first?.solid)
+            let properties = try await service.properties(of: body)
+            XCTAssertEqual(solids.count, 1)
+            XCTAssertEqual(properties.volume, 5 * abs(start.x - end.x), accuracy: 1e-8)
+            XCTAssertEqual(properties.maximum.z, 5, accuracy: 1e-7)
+
+            let url = folder.appendingPathComponent("Shallow \(sign).step")
+            try await service.writeSTEP([.init(solid: body, name: "Shallow Arc")], to: url)
+            let step = try String(contentsOf: url, encoding: .utf8)
+            let radii = circularGeometry.matches(in: step, range: NSRange(step.startIndex..., in: step)).compactMap { match in
+                Range(match.range(at: 1), in: step).flatMap { Double(step[$0]) }
+            }
+            XCTAssertGreaterThanOrEqual(radii.count, 3, "Expected the circular edges and cylindrical surface in STEP.")
+            for exported in radii { XCTAssertEqual(exported, radius, accuracy: 1e-8) }
+        }
+
+        for sign in [1.0, -1.0] {
+            let start = sign > 0 ? 2 * Double.pi - 0.3 : 0.3
+            let arc = Curve.arc(center: .zero, radius: 12, startAngle: start, sweep: sign * 0.6)
+            let a = try XCTUnwrap(arc.point(.start)), b = try XCTUnwrap(arc.point(.end))
+            let sector = SketchDraft(entities: [SketchEntity(arc), SketchEntity(.line(b, .zero)), SketchEntity(.line(.zero, a))])
+            let solids = try await service.extrude(sector, frame: frame, distance: 3)
+            let body = try XCTUnwrap(solids.first?.solid)
+            let properties = try await service.properties(of: body)
+            XCTAssertEqual(properties.volume, 3 * 0.5 * 12 * 12 * 0.6, accuracy: 1e-7)
+        }
+    }
+
+    @MainActor
+    func testThreePointArcBelowAngularToleranceExtrudesAndReopens() async throws {
+        let service = geometry
+        let directory = try folder()
+        let frame = SketchFrame(.xy)
+        let shorter = try Curve.through(Point2(-0.002, 0), Point2(0, 5e-11), Point2(0.002, 0))
+        XCTAssertTrue(shorter.isValid)
+        XCTAssertThrowsError(try Curve.through(Point2(-0.002, 0), .zero, Point2(0.002, 0)))
+
+        for sign in [-1.0, 1.0] {
+            let start = Point2(sign * 0.01, 0), end = Point2(-sign * 0.01, 0)
+            let arc = try Curve.through(start, Point2(0, 1.25e-9), end)
+            guard case .arc(_, let radius, _, let sweep) = arc else { return XCTFail("Expected a circular arc.") }
+            XCTAssertTrue(arc.isValid)
+            XCTAssertEqual(radius, 40_000, accuracy: 1e-7)
+            XCTAssertEqual(sweep, sign * 5e-7, accuracy: 1e-14)
+
+            let lowerStart = Point2(start.x, -1), lowerEnd = Point2(end.x, -1)
+            let entities = [SketchEntity(arc), SketchEntity(.line(end, lowerEnd)),
+                            SketchEntity(.line(lowerEnd, lowerStart)), SketchEntity(.line(lowerStart, start))]
+            let joints = entities.indices.map { index in
+                SketchConstraint(.coincident, [SketchRef(entities[index].id, .end),
+                                               SketchRef(entities[(index + 1) % entities.count].id, .start)])
+            }
+            let draft = SketchDraft(entities: entities, constraints: joints)
+            let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+            let sketch = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)])
+            let extrusion = Feature(.extrude(.init(distance: 3)), inputs: [.profile(sketch.id)])
+            try await append(sketch, to: history)
+            try await append(extrusion, to: history)
+            let body = try XCTUnwrap(history.current.bodies.first)
+            XCTAssertEqual(body.scene.properties.volume, 0.06, accuracy: 1e-7)
+
+            let file = directory.appendingPathComponent("Shallow Arc \(sign).maccad")
+            try await NativePackage.save(history.current.package, to: file)
+            let reopened = try await history.prepareOpen(NativePackage.open(file))
+            let replayed = try XCTUnwrap(reopened.bodies.first)
+            XCTAssertEqual(replayed.version, body.version)
+            XCTAssertEqual(replayed.scene.properties.volume, 0.06, accuracy: 1e-7)
+            let solvedArc = reopened.sketches[sketch.id]?.solution.sketch.entities.first?.curve
+            guard case .arc(_, _, _, let replayedSweep)? = solvedArc else { return XCTFail("The sketch lost its analytic arc.") }
+            XCTAssertEqual(replayedSweep.bitPattern, sweep.bitPattern)
+
+            let step = directory.appendingPathComponent("Shallow Arc \(sign).step")
+            try await service.writeSTEP([.init(solid: replayed.scene.solid, name: "Shallow Arc")], to: step)
+            XCTAssertTrue(try String(contentsOf: step, encoding: .utf8).contains("CYLINDRICAL_SURFACE"))
+        }
+    }
+
+    @MainActor
+    func testCoCircularArcsWithSharedEndpointsSweepAndReplaySeparateFaces() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        // One directed arc crosses the angle seam. Both are needed to close the disk.
+        let arcs = [SketchEntity(.arc(center: .zero, radius: 2, startAngle: 0.3, sweep: .pi)),
+                    SketchEntity(.arc(center: .zero, radius: 2, startAngle: 0.3, sweep: -.pi))]
+        let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: SketchDraft(entities: arcs))), inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 3)), inputs: [.profile(sketch.id)])
+        try await append(sketch, to: history)
+        try await append(extrusion, to: history)
+        XCTAssertEqual(history.current.bodies.count, 1)
+        let body = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(body.scene.properties.volume, 12 * .pi, accuracy: 1e-7)
+        let mesh = body.scene.mesh
+        XCTAssertEqual(mesh.planarFaceKeys.count, 2)
+        let sides = mesh.faceReferences.filter { !mesh.planarFaceKeys.contains($0.key) }
+        XCTAssertEqual(sides.count, 2)
+        XCTAssertEqual(Set(sides.values).count, 2)
+
+        let file = try folder().appendingPathComponent("Co-circular sketch.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        let restored = try XCTUnwrap(reopened.bodies.first)
+        XCTAssertEqual(restored.version, body.version)
+        XCTAssertEqual(restored.scene.properties.volume, 12 * .pi, accuracy: 1e-7)
+        XCTAssertEqual(Set(restored.scene.mesh.faceReferences.values), Set(mesh.faceReferences.values))
+        guard case .sketch(let stored)? = reopened.package.manifest.features.first?.parameters else {
+            return XCTFail("Expected the original sketch in the reopened part.")
+        }
+        XCTAssertEqual(stored.entities, arcs)
+    }
+
+    func testCoCircularProfileRejectsOverlapAndTouchingSeparateLoops() async throws {
+        let service = geometry
+        let frame = SketchFrame(.xy)
+        let cases: [(Curve, Curve, String)] = [
+            (.arc(center: .zero, radius: 2, startAngle: 0, sweep: .pi),
+             .arc(center: .zero, radius: 2, startAngle: .pi / 2, sweep: .pi), "overlap"),
+            (.arc(center: .zero, radius: 2, startAngle: .pi / 2, sweep: .pi / 2),
+             .arc(center: .zero, radius: 2, startAngle: .pi / 2, sweep: -.pi / 2), "touch")
+        ]
+        for (first, second, problem) in cases {
+            let arcs = [SketchEntity(first), SketchEntity(second)]
+            let chords = try [first, second].map { curve in
+                SketchEntity(.line(try XCTUnwrap(curve.point(.end)), try XCTUnwrap(curve.point(.start))))
+            }
+            do {
+                _ = try await service.extrude(SketchDraft(entities: arcs + chords), frame: frame, distance: 3)
+                XCTFail("Edges in separate loops cannot \(problem).")
+            } catch let failure as GeometryFailure {
+                XCTAssertEqual(failure.kind, .unsupportedTopology)
+                XCTAssertEqual(failure.affectedSketchEntities, Set(arcs.map { $0.id.description }))
+                XCTAssertTrue(failure.message.contains(problem), failure.message)
+            }
+        }
+    }
+
+    func testAdjacentTangentArcsAllowACuspButRejectASecondIntersection() async throws {
+        let service = geometry
+        let frame = SketchFrame(.xy)
+        let first = SketchEntity(.arc(center: .zero, radius: 2, startAngle: 0, sweep: .pi / 2))
+
+        func profile(with second: SketchEntity) throws -> SketchDraft {
+            let end = try XCTUnwrap(second.curve.point(.end))
+            return SketchDraft(entities: [first, second, SketchEntity(.line(end, Point2(3, 3))),
+                                          SketchEntity(.line(Point2(3, 3), Point2(3, 0))),
+                                          SketchEntity(.line(Point2(3, 0), Point2(2, 0)))])
+        }
+
+        let tangent = SketchEntity(.arc(center: Point2(0, 3), radius: 1, startAngle: -.pi / 2, sweep: .pi / 2))
+        let solids = try await service.extrude(profile(with: tangent), frame: frame, distance: 3)
+        XCTAssertEqual(solids.count, 1)
+        let scene = try await service.scene(for: XCTUnwrap(solids.first?.solid))
+        XCTAssertEqual(scene.properties.volume, 3 * (9 - 5 * .pi / 4), accuracy: 1e-7)
+        XCTAssertEqual(Set(scene.mesh.faceReferences.values).count, 7)
+
+        // The arcs still meet at (0, 2), but the displaced support also crosses
+        // the first arc about 0.0013 mm away from that shared endpoint.
+        let shift = 0.001
+        let start = atan2(-1, -shift)
+        let crossing = SketchEntity(.arc(center: Point2(shift, 3), radius: hypot(shift, 1), startAngle: start, sweep: -start))
+        do {
+            _ = try await service.extrude(profile(with: crossing), frame: frame, distance: 3)
+            XCTFail("A second intersection away from the common endpoint must reject the profile.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .unsupportedTopology)
+            XCTAssertEqual(failure.affectedSketchEntities, Set([first.id.description, crossing.id.description]))
+        }
+
+        let circles = [SketchEntity(.circle(center: .zero, radius: 2)),
+                       SketchEntity(.circle(center: Point2(0, 3), radius: 1))]
+        do {
+            _ = try await service.extrude(SketchDraft(entities: circles), frame: frame, distance: 3)
+            XCTFail("Tangent contact between separate loops must reject the profile.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .unsupportedTopology)
+            XCTAssertEqual(failure.affectedSketchEntities, Set(circles.map { $0.id.description }))
+        }
+    }
+
+    func testAdjacentLineAndArcRejectASecondCrossingNearTheirJoint() async throws {
+        let service = geometry
+        let frame = SketchFrame(.xy)
+        for (center, sign) in [(Point2.zero, 1.0), (Point2(18_000, -12_000), -1.0)] {
+            let arc = SketchEntity(.arc(center: center, radius: 2, startAngle: sign > 0 ? 0 : .pi / 2,
+                                        sweep: sign * .pi / 2))
+            let joint = center + Point2(0, 2)
+            let corner = center + Point2(3, 0)
+            for rise in [0.0, 8e-6, -8e-6] {
+                let lineEnd = center + Point2(3, 2 + rise)
+                let line = SketchEntity(.line(joint, lineEnd))
+                let sketch = SketchDraft(entities: [arc, line, SketchEntity(.line(lineEnd, corner)),
+                                                    SketchEntity(.line(corner, center + Point2(2, 0)))])
+                if rise >= 0 {
+                    let solids = try await service.extrude(sketch, frame: frame, distance: 3)
+                    XCTAssertEqual(solids.count, 1)
+                    let properties = try await service.properties(of: XCTUnwrap(solids.first?.solid))
+                    let expected = 3 * (6 - Double.pi + 1.5 * rise)
+                    XCTAssertEqual(properties.volume, expected, accuracy: 1e-8)
+                    continue
+                }
+
+                // The second intersection is 0.00001067 mm beyond the joint.
+                do {
+                    _ = try await service.extrude(sketch, frame: frame, distance: 3)
+                    XCTFail("An adjacent arc and line cannot cross again after their shared endpoint.")
+                } catch let failure as GeometryFailure {
+                    XCTAssertEqual(failure.kind, .unsupportedTopology)
+                    XCTAssertEqual(failure.affectedSketchEntities, Set([arc.id.description, line.id.description]))
+                    XCTAssertTrue(failure.message.contains("cross"), failure.message)
+                }
+            }
+        }
+    }
+
+    func testCurveHitDistanceUsesSignedArcSweepAndEndpoints() {
+        let circle = Curve.circle(center: .zero, radius: 10)
+        XCTAssertEqual(circle.distance(to: Point2(0, 12)), 2, accuracy: 1e-10)
+        let clockwise = Curve.arc(center: .zero, radius: 10, startAngle: 0, sweep: -.pi / 2)
+        XCTAssertEqual(clockwise.distance(to: Point2(0, -12)), 2, accuracy: 1e-10)
+        XCTAssertEqual(clockwise.distance(to: Point2(-10, 0)), 10 * sqrt(2), accuracy: 1e-10)
+        let throughZero = Curve.arc(center: .zero, radius: 10, startAngle: 7 * .pi / 4, sweep: .pi / 2)
+        XCTAssertEqual(throughZero.distance(to: Point2(9, 0)), 1, accuracy: 1e-10)
+        let segment = Curve.line(.zero, Point2(10, 0))
+        XCTAssertEqual(segment.distance(to: Point2(12, 3)), sqrt(13), accuracy: 1e-10)
+    }
+
+    func testTrimmingTheMiddleOfALinePreservesTheOutsideEndpointsAndReferences() throws {
+        let line = SketchEntity(.line(Point2(-10, 0), Point2(10, 0)), construction: true)
+        let limits = [SketchEntity(.line(Point2(-3, -4), Point2(-3, 4))),
+                      SketchEntity(.line(Point2(4, -4), Point2(4, 4))),
+                      SketchEntity(.line(Point2(0, 4), Point2(0, 7)))]
+        let start = SketchConstraint(.fixPoint, [.init(line.id, .start)], .point(Point2(-10, 0)))
+        let end = SketchConstraint(.fixPoint, [.init(line.id, .end)], .point(Point2(10, 0)))
+        let length = SketchConstraint(.length, [.init(line.id, .entity)], .scalar(20))
+        var draft = SketchDraft(entities: [line] + limits, constraints: [start, end, length])
+        let trim = try draft.previewTrim(line.id, near: Point2(0, 0.05))
+        XCTAssertEqual(trim.removed, .line(Point2(-3, 0), Point2(4, 0)))
+        XCTAssertEqual(trim.releasedConstraints, [length])
+        let original = draft
+        XCTAssertThrowsError(try draft.applyTrim(trim))
+        XCTAssertEqual(draft, original)
+        let joints = try draft.applyTrim(trim, releasingConstraints: true)
+        XCTAssertTrue(joints.isEmpty)
+        XCTAssertEqual(draft.entities[0].id, line.id)
+        XCTAssertEqual(draft.entities[0].curve, .line(Point2(-10, 0), Point2(-3, 0)))
+        XCTAssertEqual(draft.entities[1].curve, .line(Point2(4, 0), Point2(10, 0)))
+        XCTAssertTrue(draft.entities.prefix(2).allSatisfy(\.construction))
+        XCTAssertEqual(draft.constraints, [start, .init(.fixPoint, [.init(draft.entities[1].id, .end)],
+                                                       .point(Point2(10, 0)), id: end.id)])
+        XCTAssertThrowsError(try draft.applyTrim(trim, releasingConstraints: true))
+    }
+
+    func testTrimHandlesCircleWrapAndSignedArcIntersections() throws {
+        let circle = SketchEntity(.circle(center: .zero, radius: 10))
+        let secant = SketchEntity(.line(Point2(0, -12), Point2(0, 12)))
+        let radius = SketchConstraint(.radius, [.init(circle.id, .entity)], .scalar(10))
+        let center = SketchConstraint(.fixPoint, [.init(circle.id, .center)], .point(.zero))
+        var draft = SketchDraft(entities: [circle, secant], constraints: [radius, center])
+        let trim = try draft.previewTrim(circle.id, near: Point2(10, 0))
+        XCTAssertTrue(trim.releasedConstraints.isEmpty)
+        try draft.applyTrim(trim)
+        XCTAssertEqual(draft.entities[0].id, circle.id)
+        XCTAssertEqual(draft.entities[0].curve, .arc(center: .zero, radius: 10, startAngle: .pi / 2, sweep: .pi))
+        XCTAssertEqual(draft.constraints, [radius, center])
+
+        let clockwise = SketchEntity(.arc(center: .zero, radius: 10, startAngle: .pi / 2, sweep: -.pi))
+        let cutter = SketchEntity(.circle(center: Point2(8, 0), radius: 6))
+        var arcs = SketchDraft(entities: [clockwise, cutter])
+        XCTAssertThrowsError(try arcs.previewTrim(clockwise.id, near: Point2(8, 6)))
+        let middle = try arcs.previewTrim(clockwise.id, near: Point2(10, 0))
+        try arcs.applyTrim(middle)
+        let firstEnd = try XCTUnwrap(arcs.entities[0].curve.point(.end))
+        let secondStart = try XCTUnwrap(arcs.entities[1].curve.point(.start))
+        XCTAssertLessThan(simd_distance(firstEnd, Point2(8, 6)), 1e-10)
+        XCTAssertLessThan(simd_distance(secondStart, Point2(8, -6)), 1e-10)
+        for entity in arcs.entities.prefix(2) {
+            guard case .arc(_, _, _, let sweep) = entity.curve else { return XCTFail("Expected an arc.") }
+            XCTAssertLessThan(sweep, 0)
+        }
+        let tangent = SketchEntity(.line(Point2(10, -12), Point2(10, 12)))
+        XCTAssertThrowsError(try SketchDraft(entities: [circle, tangent]).previewTrim(circle.id, near: Point2(-10, 0)))
+    }
+
+    func testTrimDistinguishesAnOffsetTangentFromANearbySecant() throws {
+        let center = Point2(-22_520, 25_982)
+        let radius = 10_000.0
+        let circle = SketchEntity(.circle(center: center, radius: radius))
+        let a = Point2(-1_688, 22_858), b = Point2(-47_944, 57_550)
+        let tangent = SketchEntity(.line(a, b))
+        let contact = Point2(-16_520, 33_982)
+        let farSide = center - Point2(radius, 0)
+        let exact = SketchDraft(entities: [circle, tangent])
+        XCTAssertThrowsError(try exact.previewTrim(circle.id, near: farSide))
+        let tangentSpan = try exact.previewTrim(tangent.id, near: a)
+        let cut = try XCTUnwrap(tangentSpan.removed.point(.end))
+        XCTAssertEqual(simd_distance(cut, contact), 0, accuracy: 1e-9)
+
+        let shift = Point2(0, 1.0 / 134_217_728)
+        let outside = SketchEntity(.line(a + shift, b + shift))
+        XCTAssertThrowsError(try SketchDraft(entities: [circle, outside]).previewTrim(circle.id, near: farSide))
+
+        let gap = shift.y * 0.8
+        let chord = 2 * sqrt(gap * (2 * radius - gap))
+        for curve in [Curve.line(a - shift, b - shift), .line(b - shift, a - shift)] {
+            var crossing = SketchDraft(entities: [circle, SketchEntity(curve)])
+            let trim = try crossing.previewTrim(circle.id, near: farSide)
+            try crossing.applyTrim(trim)
+            let span = crossing.entities[0].curve
+            XCTAssertEqual(span.radius, radius)
+            let start = try XCTUnwrap(span.point(.start)), end = try XCTUnwrap(span.point(.end))
+            XCTAssertEqual(simd_distance(start, end), chord, accuracy: SketchSolver.linearTolerance)
+        }
+    }
+
+    @MainActor
+    func testTrimAnOverhangJoinsTheCornerAndExtrudesTheClosedProfile() async throws {
+        let bottom = SketchEntity(.line(.zero, Point2(70, 0)))
+        let right = SketchEntity(.line(Point2(60, 0), Point2(60, 40)))
+        let top = SketchEntity(.line(Point2(60, 40), Point2(0, 40)))
+        let left = SketchEntity(.line(Point2(0, 40), .zero))
+        let alignment = SketchConstraint(.horizontal, [.init(bottom.id, .entity)])
+        let length = SketchConstraint(.length, [.init(bottom.id, .entity)], .scalar(70))
+        let draft = SketchDraft(entities: [bottom, right, top, left], constraints: [alignment, length])
+        let folder = try folder()
+        let document = SceneDocument(geometry: geometry, recoveryRoot: folder)
+        let session = SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft)
+        document.showSketch(session)
+        let trim = try draft.previewTrim(bottom.id, near: Point2(66, 0))
+        document.trimSketch(trim, releasingConstraints: false)
+        for _ in 0..<100 where document.error == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(document.sketch?.draft, draft)
+        XCTAssertNotNil(document.error)
+        document.trimSketch(trim, releasingConstraints: true)
+        document.finishSketch()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        let solved = try XCTUnwrap(document.part.sketches[session.id]?.solution.sketch, document.error ?? "")
+        XCTAssertEqual(solved.entities.first?.id, bottom.id)
+        XCTAssertEqual(solved.entities.first?.curve, .line(.zero, Point2(60, 0)))
+        XCTAssertFalse(solved.constraints.contains(length))
+        XCTAssertTrue(solved.constraints.contains(alignment))
+        XCTAssertEqual(solved.constraints.first(where: { $0.kind == .coincident })?.refs,
+                       [.init(bottom.id, .end), .init(right.id, .start)])
+
+        document.beginCommand(.extrude)
+        document.previewCommand()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        XCTAssertEqual(try XCTUnwrap(document.part.bodies.first).scene.properties.volume, 19_200, accuracy: 1e-6)
+        let file = folder.appendingPathComponent("Trimmed Plate.maccad")
+        let saved = await document.savePart(to: file).value
+        XCTAssertTrue(saved, document.error ?? "")
+        let reopened = SceneDocument(geometry: geometry, recoveryRoot: folder)
+        await reopened.openPart(file).value
+        XCTAssertEqual(reopened.part.sketches[session.id]?.solution.sketch, solved)
+        XCTAssertEqual(try XCTUnwrap(reopened.part.bodies.first).scene.properties.volume, 19_200, accuracy: 1e-6)
+    }
+
+    func testTangentAndConcentricConstraintsPreserveTheirAnalyticGeometry() throws {
+        let solver = SketchSolver()
+        let baseline = SketchEntity(.line(Point2(-10, 0), Point2(10, 0)), construction: true)
+        let hub = SketchEntity(.circle(center: Point2(0, 1), radius: 6), construction: true)
+        let circle = SketchEntity(.circle(center: Point2(7, -1), radius: 2))
+        let line = SketchRef(baseline.id, .entity), circleRef = SketchRef(circle.id, .entity)
+        let hubRef = SketchRef(hub.id, .entity)
+        let circleCenter = SketchRef(circle.id, .center)
+        let lineConstraints = [
+            SketchConstraint(.fixPoint, [SketchRef(baseline.id, .start)], .point(Point2(-10, 0))),
+            SketchConstraint(.fixPoint, [SketchRef(baseline.id, .end)], .point(Point2(10, 0))),
+            SketchConstraint(.radius, [circleRef], .scalar(2))
+        ]
+        let tangent = try solver.solve(SketchDraft(entities: [baseline, circle], constraints: lineConstraints + [
+            SketchConstraint(.tangent, [circleRef, line])
+        ]))
+        XCTAssertEqual(tangent.degreesOfFreedom, 1)
+        let start = try XCTUnwrap(tangent.sketch.point(SketchRef(baseline.id, .start)))
+        let end = try XCTUnwrap(tangent.sketch.point(SketchRef(baseline.id, .end)))
+        let direction = simd_normalize(end - start)
+        let offset = try XCTUnwrap(tangent.sketch.point(circleCenter)) - start
+        let radius = try XCTUnwrap(tangent.sketch.entities.last?.curve.radius)
+        XCTAssertEqual(direction.x * offset.y - direction.y * offset.x, -radius, accuracy: 1e-5)
+        XCTAssertLessThanOrEqual(tangent.linearResidual, SketchSolver.linearTolerance)
+
+        let hubConstraints = [
+            SketchConstraint(.concentric, [hubRef, .origin]),
+            SketchConstraint(.radius, [hubRef], .scalar(6)),
+            SketchConstraint(.radius, [circleRef], .scalar(2))
+        ]
+        for (kind, spacing) in [(SketchConstraint.Kind.tangent, 8.0), (.tangentInside, 4.0)] {
+            let solution = try solver.solve(SketchDraft(entities: [hub, circle], constraints: hubConstraints + [
+                SketchConstraint(kind, [hubRef, circleRef])
+            ]))
+            XCTAssertEqual(solution.degreesOfFreedom, 1)
+            XCTAssertEqual(simd_length(try XCTUnwrap(solution.sketch.point(circleCenter))), spacing, accuracy: 1e-5)
+        }
+        let concentric = try solver.solve(SketchDraft(entities: [hub, circle], constraints: hubConstraints + [
+            SketchConstraint(.concentric, [hubRef, circleCenter])
+        ]))
+        XCTAssertEqual(concentric.degreesOfFreedom, 0)
+        XCTAssertLessThanOrEqual(simd_length(try XCTUnwrap(concentric.sketch.point(circleCenter))), 1e-5)
+    }
+
+    func testDrivingRadiusKeepsAClosedProfileAtTheSupportedLimits() throws {
+        for start in [0.0, .pi] {
+            for sweep in [Double.pi, -.pi] {
+                try checkDrivingRadiusRoundTrip(start: start, sweep: sweep)
+            }
+        }
+    }
+
+    private func checkDrivingRadiusRoundTrip(start: Double, sweep: Double) throws {
+        let initialRadius = 0.001001
+        let arc = SketchEntity(.arc(center: .zero, radius: initialRadius, startAngle: start, sweep: sweep))
+        let arcStart = SketchRef(arc.id, .start), arcEnd = SketchRef(arc.id, .end)
+        let chord = SketchEntity(.line(try XCTUnwrap(arc.curve.point(.end)), try XCTUnwrap(arc.curve.point(.start))))
+        let chordStart = SketchRef(chord.id, .start), chordEnd = SketchRef(chord.id, .end)
+        let guideCenter = Point2(10, 2)
+        let guide = SketchEntity(.circle(center: guideCenter, radius: initialRadius), construction: true)
+        let radius = SketchConstraint(.radius, [.init(arc.id, .entity)], .scalar(initialRadius))
+        let draft = SketchDraft(entities: [arc, chord, guide], constraints: [
+            radius,
+            .init(.fixPoint, [.init(arc.id, .center)], .point(.zero)),
+            .init(.horizontal, [.init(chord.id, .entity)]),
+            .init(.coincident, [arcEnd, chordStart]),
+            .init(.coincident, [arcStart, chordEnd]),
+            .init(.equalRadius, [.init(arc.id, .entity), .init(guide.id, .entity)]),
+            .init(.fixPoint, [.init(guide.id, .center)], .point(guideCenter))
+        ])
+        let solver = SketchSolver()
+        var current = try solver.solve(draft)
+        let limit = SketchCoordinateSpace.worldLimit
+
+        for target in [limit, 0.001, limit, 0.001] {
+            XCTAssertEqual(current.status, .underconstrained)
+            var edited = current.sketch
+            edited.constraints[0].value = .scalar(target)
+            let solved = try solver.solve(edited)
+            XCTAssertEqual(solved.status, .underconstrained)
+            XCTAssertEqual(solved.degreesOfFreedom, 1)
+            XCTAssertEqual(solved.sketch.constraints, edited.constraints)
+            XCTAssertEqual(solved.sketch.entities[0].curve.radius, target)
+            XCTAssertEqual(solved.sketch.entities[2].curve.radius, target)
+            guard case .arc(let center, _, _, let solvedSweep) = solved.sketch.entities[0].curve else {
+                return XCTFail("Expected the resized semicircle.")
+            }
+            XCTAssertEqual(simd_length(center), 0, accuracy: SketchSolver.linearTolerance)
+            XCTAssertEqual(solvedSweep, sweep, accuracy: SketchSolver.angularTolerance)
+            let solvedGuideCenter = try XCTUnwrap(solved.sketch.point(.init(guide.id, .center)))
+            XCTAssertEqual(simd_distance(solvedGuideCenter, guideCenter), 0, accuracy: SketchSolver.linearTolerance)
+            for (first, second) in [(arcEnd, chordStart), (arcStart, chordEnd)] {
+                let a = try XCTUnwrap(solved.sketch.point(first)), b = try XCTUnwrap(solved.sketch.point(second))
+                XCTAssertLessThanOrEqual(simd_distance(a, b), SketchSolver.linearTolerance)
+                XCTAssertTrue(SketchCoordinateSpace.datum.contains(b))
+            }
+            var reopened = solved.sketch
+            let encoded = try JSONEncoder().encode(solved.sketch.entities)
+            reopened.entities = try JSONDecoder().decode([SketchEntity].self, from: encoded)
+            current = try solver.solve(reopened)
+        }
+        XCTAssertEqual(current.status, .underconstrained)
+
+        var unsupported = current.sketch
+        unsupported.constraints[0].value = .scalar(limit.nextUp)
+        XCTAssertThrowsError(try solver.solve(unsupported))
+    }
+
+    func testInternalTangencyAcceptsCloseDistinctRadiiAndPreservesDirection() throws {
+        let solver = SketchSolver()
+        let center = Point2(90_000, 200)
+        let guide = SketchEntity(.circle(center: center, radius: 10), construction: true)
+        let start = center + Point2(0.1, 0)
+        let profiles: [(Curve, Int)] = [(.circle(center: start, radius: 9.9), 1),
+                                         (.arc(center: start, radius: 9.9, startAngle: .pi, sweep: -.pi), 3)]
+        for (curve, expectedDOF) in profiles {
+            let profile = SketchEntity(curve)
+            let guideRef = SketchRef(guide.id, .entity), profileRef = SketchRef(profile.id, .entity)
+            let guideCenter = SketchRef(guide.id, .center), profileCenter = SketchRef(profile.id, .center)
+            let tangent = SketchConstraint(.tangentInside, [guideRef, profileRef])
+            let radius = SketchConstraint(.radius, [profileRef], .scalar(9.9))
+            let initial = SketchDraft(entities: [guide, profile], constraints: [
+                .init(.fixPoint, [guideCenter], .point(center)), .init(.radius, [guideRef], .scalar(10)), radius, tangent
+            ])
+            var solved = try solver.solve(initial)
+            for next in [9.999991, 9.999999, 10.000001, 10.000000001] {
+                var edited = solved.sketch
+                edited.constraints[2].value = .scalar(next)
+                solved = try solver.solve(edited)
+                XCTAssertEqual(solved.status, .underconstrained)
+                XCTAssertEqual(solved.degreesOfFreedom, expectedDOF)
+                XCTAssertEqual(solved.sketch.constraints, edited.constraints)
+                XCTAssertEqual(try XCTUnwrap(solved.sketch.entities[0].curve.radius), 10, accuracy: 1e-12)
+                XCTAssertEqual(try XCTUnwrap(solved.sketch.entities[1].curve.radius), next, accuracy: 1e-12)
+                let separation = try XCTUnwrap(solved.sketch.point(profileCenter)) - XCTUnwrap(solved.sketch.point(guideCenter))
+                XCTAssertGreaterThan(separation.x, 0)
+                XCTAssertEqual(separation.y, 0, accuracy: 1e-12)
+                XCTAssertEqual(simd_length(separation), abs(10 - next), accuracy: 4e-11)
+            }
+            var menuDraft = solved.sketch
+            menuDraft.constraints.removeLast()
+            XCTAssertTrue(menuDraft.constraintChoices(for: [guideRef, profileRef]).contains { $0.kind == .tangentInside })
+
+            var equalRadii = solved.sketch
+            equalRadii.constraints[2].value = .scalar(10)
+            XCTAssertThrowsError(try solver.solve(equalRadii))
+
+            var sameCenter = solved.sketch
+            sameCenter.constraints += [.init(.concentric, [guideRef, profileRef])]
+            XCTAssertThrowsError(try solver.solve(sameCenter))
+
+            var equalRadiusRelation = solved.sketch
+            equalRadiusRelation.constraints.remove(at: 2)
+            equalRadiusRelation.constraints += [.init(.equalRadius, [guideRef, profileRef])]
+            XCTAssertThrowsError(try solver.solve(equalRadiusRelation))
+        }
+    }
+
+    func testInternalTangencyCanChangeEnclosingCurveWhenAnArcRadiusIsFixedByItsPoints() throws {
+        let solver = SketchSolver()
+        for anchor in [Point2.zero, Point2(90_000, -10_000)] {
+            let guide = SketchEntity(.arc(center: anchor, radius: 5, startAngle: 0, sweep: .pi / 2), construction: true)
+            let circle = SketchEntity(.circle(center: anchor + Point2(5, 0), radius: 10))
+            let guideRef = SketchRef(guide.id, .entity), circleRef = SketchRef(circle.id, .entity)
+            let guideCenter = SketchRef(guide.id, .center), circleCenter = SketchRef(circle.id, .center)
+            let endpoint: SketchRef.Role = anchor == .zero ? .start : .end
+            let guidePoint = try XCTUnwrap(guide.curve.point(endpoint))
+            let centerPin: SketchConstraint = anchor == .zero ? .init(.concentric, [guideRef, .origin])
+                : .init(.fixPoint, [guideCenter], .point(anchor))
+            let pair = anchor == .zero ? [guideRef, circleRef] : [circleRef, guideRef]
+            let draft = SketchDraft(entities: [guide, circle], constraints: [
+                centerPin, .init(.fixPoint, [.init(guide.id, endpoint)], .point(guidePoint)),
+                .init(.radius, [circleRef], .scalar(10)), .init(.tangentInside, pair)
+            ])
+            var solved = try solver.solve(draft)
+            XCTAssertEqual(solved.status, .underconstrained)
+
+            for target in [8.0, 2.0, 3.0, 10.0] {
+                var edited = solved.sketch
+                edited.constraints[2].value = .scalar(target)
+                solved = try solver.solve(edited)
+                XCTAssertEqual(solved.status, .underconstrained)
+                XCTAssertEqual(solved.degreesOfFreedom, 2)
+                XCTAssertEqual(solved.sketch.constraints, edited.constraints)
+                XCTAssertEqual(solved.sketch.entities[1].curve.radius, target)
+                XCTAssertEqual(try XCTUnwrap(solved.sketch.entities[0].curve.radius), 5, accuracy: 1e-8)
+                let center = try XCTUnwrap(solved.sketch.point(guideCenter))
+                let point = try XCTUnwrap(solved.sketch.point(.init(guide.id, endpoint)))
+                XCTAssertEqual(simd_distance(center, anchor), 0, accuracy: 1e-8)
+                XCTAssertEqual(simd_distance(point, guidePoint), 0, accuracy: 1e-8)
+                let separation = try XCTUnwrap(solved.sketch.point(circleCenter)) - center
+                XCTAssertEqual(separation.x, abs(target - 5), accuracy: 1e-8)
+                XCTAssertEqual(separation.y, 0, accuracy: 1e-8)
+            }
+
+            var coincidentSupports = solved.sketch
+            coincidentSupports.constraints[2].value = .scalar(5)
+            XCTAssertThrowsError(try solver.solve(coincidentSupports))
+        }
+    }
+
+    func testInternalTangencyFromEqualSizeCurvesKeepsOrChangesTheEnclosingBranchAfterCenterEdits() throws {
+        let solver = SketchSolver()
+        let guide = SketchEntity(.circle(center: .zero, radius: 5), construction: true)
+        let guideRef = SketchRef(guide.id, .entity)
+        let initialCenter = Point2(2, 0)
+        let curves: [(Curve, Int)] = [
+            (.circle(center: initialCenter, radius: 5), 0),
+            (.arc(center: initialCenter, radius: 5, startAngle: .pi, sweep: -.pi), 2)
+        ]
+        for (curve, remainingFreedom) in curves {
+            let profile = SketchEntity(curve)
+            let profileRef = SketchRef(profile.id, .entity)
+            let center = SketchRef(profile.id, .center)
+            var draft = SketchDraft(entities: [guide, profile], constraints: [
+                .init(.concentric, [guideRef, .origin]),
+                .init(.radius, [guideRef], .scalar(5)),
+                .init(.fixPoint, [center], .point(initialCenter))
+            ])
+            let choice = try XCTUnwrap(draft.constraintChoices(for: [guideRef, profileRef]).first {
+                $0.kind == .tangentInside
+            })
+            draft.constraints.append(.init(choice.kind, choice.references))
+            // Keep the guide on the outside while possible, then keep the new
+            // enclosure when both orientations are feasible again.
+            for (x, radius) in [(2.0, 3.0), (3.0, 2.0), (8.0, 13.0), (3.0, 8.0)] {
+                draft.constraints[2].value = .point(Point2(x, 0))
+                let solved = try solver.solve(draft)
+                XCTAssertEqual(solved.degreesOfFreedom, remainingFreedom)
+                XCTAssertEqual(solved.sketch.constraints, draft.constraints)
+                XCTAssertEqual(try XCTUnwrap(solved.sketch.entities[1].curve.radius), radius, accuracy: 1e-8)
+                let location = try XCTUnwrap(solved.sketch.point(center))
+                XCTAssertEqual(simd_distance(location, Point2(x, 0)), 0, accuracy: 1e-8)
+                XCTAssertLessThanOrEqual(solved.linearResidual, SketchSolver.linearTolerance)
+                draft = solved.sketch
+            }
+            draft.constraints[2].value = .point(.zero)
+            XCTAssertThrowsError(try solver.solve(draft))
+        }
+    }
+
+    func testLineTangencyKeepsThePriorSideAndCanCrossWhenAnEditRequiresIt() throws {
+        let solver = SketchSolver()
+        let baseline = SketchEntity(.line(.zero, Point2(60, 0)), construction: true)
+        let line = SketchRef(baseline.id, .entity)
+        let pins = [
+            SketchConstraint(.fixPoint, [.init(baseline.id, .start)], .point(.zero)),
+            SketchConstraint(.fixPoint, [.init(baseline.id, .end)], .point(Point2(60, 0)))
+        ]
+        let initialCenter = Point2(30, 5)
+        let curves: [Curve] = [.circle(center: initialCenter, radius: 5),
+                               .arc(center: initialCenter, radius: 5, startAngle: .pi, sweep: -.pi)]
+        for curve in curves {
+            let entity = SketchEntity(curve)
+            let round = SketchRef(entity.id, .entity)
+            let center = SketchRef(entity.id, .center)
+            let tangent = SketchConstraint(.tangent, [round, line])
+            let fixedCenter = SketchConstraint(.fixPoint, [center], .point(initialCenter))
+            let input = SketchDraft(entities: [baseline, entity], constraints: pins + [tangent, fixedCenter])
+            let initial = try solver.solve(input)
+            var edited = initial.sketch
+            edited.constraints[3].value = .point(Point2(30, 8))
+            let sameSide = try solver.solve(edited)
+            XCTAssertEqual(sameSide.status, curve.kind == .arc ? .underconstrained : .fullyConstrained)
+            XCTAssertEqual(try XCTUnwrap(sameSide.sketch.point(center)).y, 8, accuracy: 1e-6)
+            XCTAssertEqual(try XCTUnwrap(sameSide.sketch.entities.last?.curve.radius), 8, accuracy: 1e-6)
+
+            edited = sameSide.sketch
+            edited.constraints[3].value = .point(Point2(30, -8))
+            let crossed = try solver.solve(edited)
+            XCTAssertEqual(crossed.status, sameSide.status)
+            XCTAssertEqual(crossed.sketch.constraints, edited.constraints)
+            XCTAssertEqual(try XCTUnwrap(crossed.sketch.point(center)).y, -8, accuracy: 1e-6)
+            XCTAssertEqual(try XCTUnwrap(crossed.sketch.entities.last?.curve.radius), 8, accuracy: 1e-6)
+            XCTAssertLessThanOrEqual(crossed.linearResidual, SketchSolver.linearTolerance)
+            if case .arc(_, _, let start, let sweep) = crossed.sketch.entities.last?.curve {
+                XCTAssertEqual(start, .pi, accuracy: 1e-10)
+                XCTAssertEqual(sweep, -.pi, accuracy: 1e-10)
+            }
+
+            var impossible = crossed.sketch
+            impossible.constraints[3].value = .point(Point2(30, 0))
+            let rejected = try solver.solve(impossible)
+            XCTAssertFalse(rejected.status.accepted)
+            XCTAssertEqual(rejected.sketch.entities, crossed.sketch.entities)
+
+            let radius = SketchConstraint(.radius, [round], .scalar(5))
+            let draggable = SketchDraft(entities: [baseline, entity], constraints: pins + [tangent, radius])
+            let dragged = try solver.solve(draggable, drag: .init(center, to: Point2(35, -5)))
+            XCTAssertTrue(dragged.status.accepted)
+            let draggedCenter = try XCTUnwrap(dragged.sketch.point(center))
+            XCTAssertEqual(draggedCenter.x, 35, accuracy: 1e-6)
+            XCTAssertEqual(draggedCenter.y, -5, accuracy: 1e-6)
+            XCTAssertEqual(dragged.sketch.constraints, draggable.constraints)
+            let badDrag = try solver.solve(dragged.sketch, drag: .init(center, to: Point2(35, -3)))
+            XCTAssertFalse(badDrag.status.accepted)
+            XCTAssertEqual(badDrag.sketch, dragged.sketch)
+        }
+    }
+
+    func testConstraintChoicesFollowSelectionAndNormalizeDuplicateReferences() throws {
+        let line = SketchEntity(.line(.zero, Point2(10, 0)))
+        let vertical = SketchEntity(.line(Point2(10, 0), Point2(10, 4)))
+        let circle = SketchEntity(.circle(center: Point2(3, 3), radius: 5))
+        let arc = SketchEntity(.arc(center: Point2(9, 4), radius: 5, startAngle: 0, sweep: .pi))
+        var sketch = SketchDraft(entities: [line, vertical, circle, arc])
+        let straight = SketchRef(line.id, .entity)
+        let upright = SketchRef(vertical.id, .entity)
+        let round = SketchRef(circle.id, .entity)
+        let roundArc = SketchRef(arc.id, .entity)
+        let center = SketchRef(circle.id, .center)
+        let end = SketchRef(arc.id, .end)
+
+        let unary = sketch.constraintChoices(for: [straight])
+        XCTAssertEqual(Set(unary.map(\.kind)), [.horizontal, .vertical, .length])
+        XCTAssertEqual(unary.first { $0.kind == .length }?.currentValue, .scalar(10))
+        XCTAssertEqual(sketch.constraintChoices(for: [round]).map(\.kind), [.radius])
+        XCTAssertEqual(sketch.constraintChoices(for: [round, straight]).map(\.kind), [.tangent])
+        XCTAssertEqual(Set(sketch.constraintChoices(for: [roundArc, round]).map(\.kind)),
+                       [.equalRadius, .concentric, .tangent, .tangentInside])
+        XCTAssertEqual(sketch.constraintChoices(for: [straight, end]).first { $0.kind == .midpoint }?.references,
+                       [end, straight])
+        XCTAssertEqual(sketch.constraintChoices(for: [center]).first?.currentValue, .point(Point2(3, 3)))
+        XCTAssertTrue(sketch.constraintChoices(for: [.origin]).isEmpty)
+        XCTAssertTrue(sketch.constraintChoices(for: [straight, straight]).isEmpty)
+        let reverseAngle = sketch.constraintChoices(for: [upright, straight]).first { $0.kind == .angle }
+        XCTAssertEqual(reverseAngle?.references, [upright, straight])
+        XCTAssertEqual(reverseAngle?.currentValue, .scalar(3 * .pi / 2))
+
+        sketch.constraints = [.init(.concentric, [round, roundArc]), .init(.angle, [straight, upright], .scalar(.pi / 2))]
+        XCTAssertFalse(sketch.constraintChoices(for: [.init(arc.id, .center), center]).contains { $0.kind == .concentric })
+        XCTAssertFalse(sketch.constraintChoices(for: [upright, straight]).contains { $0.kind == .angle })
+    }
+
+    @MainActor
+    func testQueuedConstraintMenuRechecksDuplicateBeforePublishing() async throws {
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        let first = SketchEntity(.circle(center: .zero, radius: 10), construction: true)
+        let second = SketchEntity(.circle(center: Point2(19, 8), radius: 5))
+        let left = SketchRef(first.id, .entity), right = SketchRef(second.id, .entity)
+        let draft = SketchDraft(entities: [first, second], constraints: [
+            .init(.fixPoint, [.init(first.id, .center)], .point(.zero)),
+            .init(.radius, [left], .scalar(10)),
+            .init(.radius, [right], .scalar(5))
+        ])
+        let choice = try XCTUnwrap(draft.constraintChoices(for: [left, right]).first { $0.kind == .tangent })
+        document.showSketch(SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft))
+        let firstRequest = CADID()
+        document.addSketchConstraint(choice, amount: nil, id: firstRequest)
+        document.addSketchConstraint(choice, amount: nil, id: CADID())
+        for _ in 0..<200 where document.error == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let solved = try XCTUnwrap(document.sketch)
+        XCTAssertNotNil(document.error)
+        XCTAssertEqual(solved.draft.constraints.filter { $0.kind == .tangent }.map(\.id), [firstRequest])
+        XCTAssertEqual(solved.degreesOfFreedom, 1)
+        let center = try XCTUnwrap(solved.draft.point(.init(second.id, .center)))
+        XCTAssertEqual(simd_distance(.zero, center), 15, accuracy: SketchSolver.linearTolerance)
+        XCTAssertFalse(document.dirty)
+    }
+
+    func testZoomKeepsTheCursorAnchoredDuringProjectionChanges() {
+        let size = CGSize(width: 800, height: 540)
+        let anchor = CGPoint(x: 610, y: 155)
+        let ndc = SIMD2(Float(2 * anchor.x / size.width - 1), Float(2 * anchor.y / size.height - 1))
+        let aspect = Float(size.width / size.height)
+        for progress: Float in [0, 0.5, 1] {
+            var camera = Camera()
+            camera.interpolateProjection(to: .perspective, from: 0, progress: progress)
+            let before = camera.matrix(aspect: aspect)
+            let worldPoints = [Float(0.1), 0.4, 0.85].map { before.inverse * SIMD4(ndc.x, ndc.y, $0, 1) }
+            camera.zoom(0.35, anchoredAt: anchor, in: size)
+            let after = camera.matrix(aspect: aspect)
+            for world in worldPoints {
+                let point = after * (world / world.w)
+                XCTAssertEqual(point.x / point.w, ndc.x, accuracy: 1e-5)
+                XCTAssertEqual(point.y / point.w, ndc.y, accuracy: 1e-5)
+            }
+        }
+    }
+
+    @MainActor
+    func testCloseZoomKeepsTheSurfaceUnderThePointerInEitherPane() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var draft = SketchDraft()
+        try draft.rectangle(.zero, Point2(60, 40))
+        let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        try await append(outline, to: history)
+        try await append(Feature(.extrude(.init(distance: 10)), inputs: [.profile(outline.id)]), to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let placement = SIMD3<Double>(90_000, 91_000, 92_000)
+        try await append(Feature(.transform(.init(translation: placement)), inputs: [.target(stock.version)]), to: history)
+
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let viewport = try DrawableViewport(document: document)
+        let size = CGSize(width: 801, height: 541)
+        let drawable = CGSize(width: 1601, height: 1083)
+        let aspect = Float(drawable.width / drawable.height)
+        viewport.frame.size = size
+        viewport.drawableSize = drawable
+        document.camera.projection = .perspective
+        let initial = document.camera
+        let revision = document.part.package.manifest.revision
+        let surface = placement + SIMD3<Double>(57, 3, 10)
+
+        for isBlueprint in [false, true] {
+            document.camera = initial
+            let split = isBlueprint ? 0.2 : 0.8
+            let projection: Camera.Projection? = isBlueprint ? .orthographic : nil
+            viewport.update(increasedContrast: false, light: false, blueprintSplit: split)
+            func screenPoint() throws -> CGPoint {
+                let camera = document.camera
+                let matrix = camera.matrix(aspect: aspect, projection: projection, relativeTo: camera.center)
+                return try XCTUnwrap(camera.screenPoint(surface, matrix: matrix, size: size))
+            }
+            let screen = try screenPoint()
+            let anchor = CGPoint(x: screen.x, y: size.height - screen.y)
+            let divider = try XCTUnwrap(ViewportDivider(split, drawableWidth: Int(drawable.width)))
+            XCTAssertEqual(divider.isBlueprint(atX: Double(anchor.x), width: Double(size.width)), isBlueprint)
+
+            for _ in 0..<12 { viewport.zoom(0.25, atViewportPoint: anchor) }
+            XCTAssertEqual(document.camera.scale, 0.08, accuracy: 1e-6)
+            let result = try screenPoint()
+            XCTAssertEqual(result.x, screen.x, accuracy: 0.002)
+            XCTAssertEqual(result.y, screen.y, accuracy: 0.002)
+            guard case .solid(let hit)? = ViewportPick.findSelection(
+                point: SIMD2(Float(anchor.x), Float(anchor.y)), size: size, camera: document.camera,
+                bodies: document.visibleGeometry, kind: .body, split: split, drawableSize: drawable, radius: 0
+            ) else { return XCTFail("The zoomed surface must still be pickable.") }
+            XCTAssertEqual(simd_distance(try XCTUnwrap(hit.location), surface), 0, accuracy: 1e-4)
+            let axialShift = simd_dot(document.camera.center - initial.center, SIMD3<Double>(initial.eyeDirection))
+            if isBlueprint { XCTAssertEqual(axialShift, 0, accuracy: 1e-5) }
+            else { XCTAssertGreaterThan(axialShift, 20) }
+            viewport.zoom(log(document.camera.scale / initial.scale), atViewportPoint: anchor)
+            XCTAssertEqual(document.camera.scale, initial.scale, accuracy: 1e-6)
+            let restored = try screenPoint()
+            XCTAssertEqual(restored.x, screen.x, accuracy: 0.002)
+            XCTAssertEqual(restored.y, screen.y, accuracy: 0.002)
+        }
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+        XCTAssertFalse(document.canUndo)
+        document.cancelOperations()
+    }
+
+    func testProjectionKeepsTheFocusPlaneStillAndPreservesDepthOrder() {
+        var camera = Camera()
+        camera.angles = Camera.Orientation.right.angles
+        camera.fit(minimum: SIMD3(100, 30, -10), maximum: SIMD3(140, 60, 10))
+        let focus = SIMD4<Float>(0, 8, 4, 1)
+        let foreground = focus + SIMD4(10, 0, 0, 0)
+        let background = focus - SIMD4(10, 0, 0, 0)
+        for aspect: Float in [0.6, 1, 1.8] {
+            let orthographic = camera.matrix(aspect: aspect, relativeTo: camera.center)
+            let fixed = orthographic * focus
+            var prior = fixed.x
+            for progress: Float in [0, 0.25, 0.5, 0.75, 1] {
+                camera.interpolateProjection(to: .perspective, from: 0, progress: progress)
+                let transform = camera.matrix(aspect: aspect, relativeTo: camera.center)
+                let focused = transform * focus
+                let near = transform * foreground
+                let far = transform * background
+                XCTAssertEqual(focused.w, 1, accuracy: 1e-6)
+                XCTAssertEqual(focused.x, fixed.x, accuracy: 1e-6)
+                XCTAssertEqual(focused.y, fixed.y, accuracy: 1e-6)
+                XCTAssertGreaterThanOrEqual(near.x / near.w, prior)
+                XCTAssertGreaterThanOrEqual(near.z / near.w, 0)
+                XCTAssertLessThan(near.z / near.w, far.z / far.w)
+                XCTAssertLessThanOrEqual(far.z / far.w, 1)
+                let local = transform.inverse * near
+                XCTAssertLessThan(simd_distance(local / local.w, foreground), 1e-4)
+                prior = near.x / near.w
+            }
+            camera.projection = .orthographic
+        }
+    }
+
+    @MainActor
+    func testChangingProjectionReversesFromTheCurrentLensAndRestoresTheSavedSketchView() async throws {
+        let document = SceneDocument(geometry: geometry)
+        document.camera.interpolateProjection(to: .perspective, from: 0, progress: 0.4)
+        let start = document.camera.perspectiveAmount
+        document.setProjection(.orthographic)
+        XCTAssertEqual(document.camera.projection, .orthographic)
+        XCTAssertEqual(document.camera.perspectiveAmount, start)
+        for _ in 0..<100 where document.camera.perspectiveAmount != 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(document.camera.perspectiveAmount, 0)
+
+        document.setProjection(.perspective)
+        document.beginSketch()
+        XCTAssertEqual(document.camera.perspectiveAmount, 1)
+        document.switchWorkspace(to: .solid)
+        document.setProjection(.orthographic)
+        document.cancelEditing()
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(document.camera.projection, .perspective)
+        XCTAssertEqual(document.camera.perspectiveAmount, 1)
+        document.setProjection(.orthographic, animated: false)
+        XCTAssertEqual(document.camera.projection, .orthographic)
+        XCTAssertEqual(document.camera.perspectiveAmount, 0)
+        XCTAssertFalse(document.canUndo)
+        XCTAssertFalse(document.dirty)
+    }
+
+    func testIsometricScaleAndOrientationCubeFollowTheCamera() {
+        var camera = Camera()
+        let axes: [SIMD3<Float>] = [SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)]
+        let lengths = axes.map { simd_length(camera.projectedOffset($0)) }
+        XCTAssertTrue(lengths.allSatisfy { abs($0 - sqrt(2.0 / 3.0)) < 1e-6 })
+        XCTAssertEqual(Set(ViewCubeFace.visibleFaces(camera: camera, size: 76).map(\.orientation)), [.right, .front, .top])
+        for orientation in Camera.Orientation.allCases where orientation != .isometric {
+            camera.angles = orientation.angles
+            XCTAssertEqual(camera.standardOrientation, orientation)
+            XCTAssertEqual(ViewCubeFace.visibleFaces(camera: camera, size: 76).map(\.orientation), [orientation])
+        }
+    }
+
+    func testCameraTurnTakesTheShortPathAcrossTheYawSeam() {
+        let start = SIMD2<Float>(170 * .pi / 180, 0)
+        let destination = SIMD2<Float>(-170 * .pi / 180, .pi / 6)
+        XCTAssertEqual(Camera.turn(from: start, to: destination, progress: 0), start)
+        let midpoint = Camera.turn(from: start, to: destination, progress: 0.5)
+        XCTAssertEqual(midpoint.x, .pi, accuracy: 1e-6)
+        XCTAssertEqual(midpoint.y, .pi / 12, accuracy: 1e-6)
+        XCTAssertEqual(Camera.turn(from: start, to: destination, progress: 1), destination)
+    }
+
+    func testSketchPanAndPinchKeepWorldCoordinatesStable() {
+        let paper = Paper(size: CGSize(width: 750, height: 550), center: Point2(-20, 6), zoom: 2.4)
+        let target = Point2(5.25, -1.75)
+        let screen = paper.screen(target)
+        let dragged = paper.panned(by: CGSize(width: 147, height: -33))
+        XCTAssertEqual(dragged.screen(target).x, screen.x + 147, accuracy: 1e-8)
+        XCTAssertEqual(dragged.screen(target).y, screen.y - 33, accuracy: 1e-8)
+        for factor in [0.25, 3.0, 100_000] {
+            let changed = paper.magnified(by: factor, around: screen)
+            XCTAssertEqual(changed.screen(target).x, screen.x, accuracy: 1e-8)
+            XCTAssertEqual(changed.screen(target).y, screen.y, accuracy: 1e-8)
+        }
+    }
+
+    func testSketchCurveDrawingTracksTheAnalyticPickAtHighZoom() {
+        let radius = 25.0
+        let angle = Double.pi / 512
+        let center = radius * Point2(cos(angle), sin(angle))
+        let paper = Paper(size: CGSize(width: 800, height: 600), center: center, zoom: 6_000)
+        let crop = CGRect(origin: .zero, size: paper.size).insetBy(dx: -3.01, dy: -3.01)
+        XCTAssertGreaterThan(radius * paper.scale * (1 - cos(angle)), 8)
+        let curves: [Curve] = [
+            .circle(center: .zero, radius: radius),
+            .arc(center: .zero, radius: radius, startAngle: 0.08, sweep: -0.16),
+        ]
+        for curve in curves {
+            let spans = paper.curveSpans(for: curve)
+            let vertices = spans.flatMap { $0 }
+            XCTAssertFalse(vertices.isEmpty)
+            XCTAssertLessThan(vertices.count, 16)
+            XCTAssertTrue(vertices.allSatisfy(crop.contains))
+            for span in spans {
+                for (a, b) in zip(span, span.dropFirst()) {
+                    let midpoint = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+                    XCTAssertLessThanOrEqual(curve.distance(to: paper.world(midpoint)) * paper.scale, 0.25001)
+                }
+            }
+        }
+
+        let strip = Paper(size: CGSize(width: 800, height: 100), center: .zero, zoom: 90)
+        let strips = strip.curveSpans(for: .circle(center: .zero, radius: 2))
+        XCTAssertTrue(strips.contains { span in span.allSatisfy { $0.x < 400 } })
+        XCTAssertTrue(strips.contains { span in span.allSatisfy { $0.x > 400 } })
+        for span in strips {
+            XCTAssertTrue(span.allSatisfy { $0.x < 400 } || span.allSatisfy { $0.x > 400 })
+        }
+    }
+
+    @MainActor
+    func testFitSelectionFramesAThousandthMillimeterStepInOneWideBody() async throws {
+        let geometry = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let far = 90_000.0
+        let inset = far - 0.001
+        let points = [Point2.zero, Point2(far, 0), Point2(far, 20), Point2(inset, 20),
+                      Point2(inset, 10), Point2(0, 10)]
+        let draft = SketchDraft(entities: points.indices.map { index in
+            SketchEntity(.line(points[index], points[(index + 1) % points.count]))
+        })
+        let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        try await append(sketch, to: history)
+        try await append(Feature(.extrude(.init(distance: 8)), inputs: [.profile(sketch.id)]), to: history)
+        let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let document = SceneDocument(geometry: geometry, recoveryRoot: directory)
+        await document.openCopy(history.current.package).value
+        let body = try XCTUnwrap(document.visibleGeometry.first)
+        let mesh = body.scene.mesh
+        let original = document.camera
+        let revision = document.part.package.manifest.revision
+        XCTAssertFalse(document.canFitSelection)
+        XCTAssertGreaterThan(original.radius, 40_000)
+
+        document.measure()
+        document.setMeasurementMode(.distance)
+        for (index, x) in [inset, far].enumerated() {
+            let point = SIMD3<Double>(x, 20, 8)
+            let offset = try XCTUnwrap(mesh.corners.firstIndex { simd_distance(mesh.worldPoint($0), point) < 1e-8 })
+            let ordinal = UInt32(offset + 1)
+            let pick = SceneDocument.Pick(kind: .vertex, version: body.version,
+                                          key: mesh.vertexReferences[ordinal] ?? "", meshOrdinal: ordinal)
+            document.select(pick, additive: index != 0, generation: document.viewportGeneration)
+        }
+        XCTAssertEqual(document.picks.count, 2)
+        XCTAssertTrue(document.canFitSelection)
+        document.fitSelection()
+        XCTAssertEqual(document.camera.center.x, (inset + far) / 2, accuracy: 1e-8)
+        XCTAssertEqual(document.camera.center.y, 20, accuracy: 1e-8)
+        XCTAssertEqual(document.camera.center.z, 8, accuracy: 1e-8)
+        XCTAssertLessThan(document.camera.radius, 0.002)
+        XCTAssertEqual(document.camera.angles, original.angles)
+        XCTAssertEqual(document.picks.count, 2)
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+
+        document.fit()
+        XCTAssertEqual(document.camera.center, original.center)
+        XCTAssertEqual(document.camera.radius, original.radius)
+    }
+
+    @MainActor
+    func testFitAndPointerInputInSketchTargetTheCanvasAndKeepSolidCamera() throws {
+        let document = SceneDocument(geometry: geometry)
+        let viewport = try DrawableViewport(document: document)
+        viewport.frame.size = CGSize(width: 800, height: 600)
+        XCTAssertTrue(viewport.acceptsFirstResponder)
+        XCTAssertNotNil(viewport.hitTest(CGPoint(x: 400, y: 300)))
+        document.camera.angles = Camera.Orientation.back.angles
+        document.camera.fit(minimum: SIMD3(0, 0, 0), maximum: SIMD3(26, 10, 3))
+        let solidCamera = document.camera
+        document.sketchDatum = .xz
+        document.switchWorkspace(to: .sketch)
+        XCTAssertEqual(document.sketch?.support, .datum(.xz))
+        XCTAssertFalse(viewport.acceptsFirstResponder)
+        XCTAssertNil(viewport.hitTest(CGPoint(x: 400, y: 300)))
+        let prior = document.sketchFitRequest
+        document.fit()
+        XCTAssertNotEqual(document.sketchFitRequest, prior)
+        XCTAssertEqual(document.camera.center, solidCamera.center)
+        XCTAssertEqual(document.camera.radius, solidCamera.radius)
+        XCTAssertEqual(document.camera.angles, solidCamera.angles)
+        XCTAssertFalse(document.dirty)
+
+        let session = document.sketch?.id
+        let sketchFit = document.sketchFitRequest
+        document.switchWorkspace(to: .solid)
+        XCTAssertTrue(viewport.acceptsFirstResponder)
+        XCTAssertNotNil(viewport.hitTest(CGPoint(x: 400, y: 300)))
+        XCTAssertFalse(document.canPickInViewport)
+        document.orient(.front, animated: false)
+        document.fit()
+        XCTAssertEqual(document.sketchFitRequest, sketchFit)
+        XCTAssertEqual(document.camera.angles, Camera.Orientation.front.angles)
+        document.switchWorkspace(to: .sketch)
+        XCTAssertEqual(document.sketch?.id, session)
+        XCTAssertFalse(viewport.acceptsFirstResponder)
+        document.cancelEditing()
+        XCTAssertEqual(document.camera.center, solidCamera.center)
+        XCTAssertEqual(document.camera.angles, solidCamera.angles)
+        XCTAssertFalse(document.canUndo)
+        XCTAssertTrue(viewport.acceptsFirstResponder)
+    }
+
+    func testTrackpadComparisonStartsOnlyWithAnInwardEdgeGesture() {
+        func start(at x: CGFloat, pan: Bool = false, zoom: Bool = false, canCompare: Bool = true) -> ViewportScrollMode {
+            ViewportScrollMode.begin(atX: x, width: 1000, pan: pan, zoom: zoom, canCompare: canCompare)
+        }
+        func step(_ state: ViewportScrollMode, dx: CGFloat, dy: CGFloat) -> ViewportScrollMode {
+            guard case .pendingComparison(let prior) = state else { return state }
+            return ViewportScrollMode.edgeIntent(CGPoint(x: prior.x + dx, y: prior.y + dy), pan: false, zoom: false)
+        }
+        let edge = start(at: 980)
+        XCTAssertEqual(edge, .pendingComparison(.zero))
+        XCTAssertEqual(start(at: 900), .orbit)
+        XCTAssertEqual(start(at: 980, canCompare: false), .orbit)
+        let jitter = step(edge, dx: 0.5, dy: 1)
+        XCTAssertEqual(jitter, .pendingComparison(CGPoint(x: 0.5, y: 1)))
+        XCTAssertEqual(step(jitter, dx: -6, dy: 0), .comparison)
+        XCTAssertEqual(step(jitter, dx: 6, dy: 0), .orbit)
+        XCTAssertEqual(step(jitter, dx: -2, dy: 9), .orbit)
+        XCTAssertEqual(start(at: 980, pan: true), .pan)
+        XCTAssertEqual(start(at: 980, zoom: true), .zoom)
+        XCTAssertEqual(ViewportScrollMode.movedDivider(1, by: -250, width: 1000), 0.75, accuracy: 1e-10)
+        XCTAssertEqual(ViewportScrollMode.movedDivider(0.75, by: 400, width: 1000), 1, accuracy: 1e-10)
+        XCTAssertEqual(ViewportScrollMode.zoomAmount(for: 1, precise: false), 0.08)
+        XCTAssertEqual(ViewportScrollMode.zoomAmount(for: 500, precise: true), 0.25)
+        XCTAssertEqual(ViewportScrollMode.zoomAmount(for: -500, precise: true), -0.25)
     }
 
     func testCoincidentDistanceAngularWrapAndArcEncoding() throws {
@@ -188,6 +2403,235 @@ final class PhaseTwoTests: XCTestCase {
         let arc = SketchEntity(.arc(center: .zero, radius: 8, startAngle: -1e-16, sweep: .pi))
         let decoded = try JSONDecoder().decode(SketchEntity.self, from: JSONEncoder().encode(arc))
         XCTAssertEqual(decoded.curve, .arc(center: .zero, radius: 8, startAngle: 0, sweep: .pi))
+    }
+
+    func testPointDistanceFoldsAValidStraightJointAndMaintainsItsBranch() throws {
+        let solver = SketchSolver()
+        let cases: [(Point2, Double, Double)] = [(.zero, 1, 0), (Point2(150, -50), -1, 0),
+                                                (Point2(90_000, -10_000), 1, -0.001)]
+        for (anchor, direction, initialBend) in cases {
+            let hinge = anchor + Point2(10 * direction, 0)
+            let tip = hinge + 10 * Point2(cos(initialBend) * direction, sin(initialBend))
+            let base = SketchEntity(.line(anchor, hinge))
+            let link = SketchEntity(.line(hinge, tip))
+            let closure = SketchEntity(.line(tip, anchor))
+            let pin = SketchRef(base.id, .start), end = SketchRef(link.id, .end)
+            let baseRef = SketchRef(base.id, .entity), linkRef = SketchRef(link.id, .entity)
+            let draft = SketchDraft(entities: [base, link, closure], constraints: [
+                .init(.fixPoint, [pin], .point(anchor)), .init(.horizontal, [baseRef]),
+                .init(.length, [baseRef], .scalar(10)), .init(.length, [linkRef], .scalar(10)),
+                .init(.coincident, [.init(base.id, .end), .init(link.id, .start)]),
+                .init(.coincident, [end, .init(closure.id, .start)]),
+                .init(.coincident, [pin, .init(closure.id, .end)])
+            ])
+            let initial = try solver.solve(draft)
+            XCTAssertEqual(initial.status, .underconstrained)
+            XCTAssertEqual(initial.degreesOfFreedom, 1)
+            let anchorRef: SketchRef = anchor == .zero ? .origin : pin
+            let choice = try XCTUnwrap(initial.sketch.constraintChoices(for: [end, anchorRef]).first { $0.kind == .distance })
+            for references in [choice.references, Array(choice.references.reversed())] {
+                var edited = initial.sketch
+                let dimension = edited.constraints.count
+                edited.constraints.append(.init(.distance, references, .scalar(19.9999)))
+                var side: FloatingPointSign? = initialBend == 0 ? nil : initialBend.sign
+
+                for target in [19.9999, 15.0, 3.0, 19.9999] {
+                    edited.constraints[dimension].value = .scalar(target)
+                    let solved = try solver.solve(edited)
+                    XCTAssertEqual(solved.status, .fullyConstrained)
+                    XCTAssertEqual(solved.degreesOfFreedom, 0)
+                    XCTAssertEqual(solved.sketch.constraints, edited.constraints)
+                    let pivot = try XCTUnwrap(solved.sketch.point(.init(base.id, .end)))
+                    let point = try XCTUnwrap(solved.sketch.point(end))
+                    let expectedX = direction * target * target / 20
+                    let expectedY = sqrt(target * target - expectedX * expectedX)
+                    XCTAssertEqual(pivot.x - anchor.x, 10 * direction, accuracy: 1e-5)
+                    XCTAssertEqual(point.x - anchor.x, expectedX, accuracy: 1e-5)
+                    XCTAssertEqual(abs(point.y - anchor.y), expectedY, accuracy: 1e-7)
+                    XCTAssertEqual(simd_distance(point, anchor), target, accuracy: SketchSolver.linearTolerance)
+                    XCTAssertEqual(simd_distance(try XCTUnwrap(solved.sketch.point(.init(closure.id, .start))), point),
+                                   0, accuracy: 1e-8)
+                    let bend = (point.y - anchor.y).sign
+                    if let side { XCTAssertEqual(bend, side) }
+                    side = bend
+                    edited = solved.sketch
+                }
+                let prior = edited.entities
+                edited.constraints[dimension].value = .scalar(21)
+                let impossible = try solver.solve(edited)
+                XCTAssertFalse(impossible.status.accepted)
+                XCTAssertEqual(impossible.sketch.entities, prior)
+            }
+        }
+    }
+
+    func testPointDistanceChangesBranchesWhenAGuideRequiresIt() throws {
+        let base = SketchEntity(.line(.zero, Point2(10, 0)))
+        let initialDistance = 19.9999
+        let x = initialDistance * initialDistance / 20
+        let y = -sqrt(initialDistance * initialDistance - x * x)
+        let arm = SketchEntity(.line(Point2(10, 0), Point2(x, y)))
+        let guideStart = Point2(-5, 2)
+        let guideEnd = Point2(x + sqrt(9 - (2 - y) * (2 - y)), 2)
+        let guide = SketchEntity(.line(guideStart, guideEnd), construction: true)
+        let baseRef = SketchRef(base.id, .entity), armRef = SketchRef(arm.id, .entity)
+        let tip = SketchRef(arm.id, .end), stop = SketchRef(guide.id, .end)
+        let draft = SketchDraft(entities: [base, arm, guide], constraints: [
+            .init(.fixPoint, [SketchRef(base.id, .start)], .point(.zero)),
+            .init(.horizontal, [baseRef]),
+            .init(.length, [baseRef], .scalar(10)), .init(.length, [armRef], .scalar(10)),
+            .init(.coincident, [.init(base.id, .end), .init(arm.id, .start)]),
+            .init(.fixPoint, [.init(guide.id, .start)], .point(guideStart)),
+            .init(.horizontal, [.init(guide.id, .entity)]),
+            .init(.distance, [tip, stop], .scalar(3)),
+            .init(.distance, [.origin, tip], .scalar(initialDistance))
+        ])
+        let solver = SketchSolver()
+        let prior = try solver.solve(draft)
+        XCTAssertEqual(prior.status, .fullyConstrained)
+        XCTAssertLessThan(try XCTUnwrap(prior.sketch.point(tip)).y, 0)
+
+        var edited = prior.sketch
+        edited.constraints[8].value = .scalar(19.8)
+        let solved = try solver.solve(edited)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        XCTAssertEqual(solved.degreesOfFreedom, 0)
+        let point = try XCTUnwrap(solved.sketch.point(tip))
+        XCTAssertGreaterThan(point.y, 0)
+        XCTAssertEqual(simd_length(point), 19.8, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(point, try XCTUnwrap(solved.sketch.point(stop))), 3, accuracy: 1e-8)
+    }
+
+    func testMinimumWidthEditBuildsASolidFarFromTheSketchOrigin() async throws {
+        let offset = Point2(90_000, 200)
+        var draft = SketchDraft()
+        try draft.rectangle(offset, offset + Point2(8, 10), dimensioned: true)
+        let width = try XCTUnwrap(draft.constraints.firstIndex { $0.kind == .length })
+        draft.constraints[width].value = .scalar(0.001)
+        let solved = try SketchSolver().solve(draft)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        XCTAssertEqual(solved.degreesOfFreedom, 0)
+        XCTAssertLessThanOrEqual(solved.linearResidual, SketchSolver.linearTolerance)
+        let first = try XCTUnwrap(solved.sketch.entities.first?.curve)
+        let start = try XCTUnwrap(first.point(.start)), end = try XCTUnwrap(first.point(.end))
+        XCTAssertEqual(simd_distance(start, end), 0.001, accuracy: 1e-9)
+        XCTAssertTrue(Curve.line(Point2(1_000, 0), Point2(1_000.001, 0)).isValid)
+        XCTAssertFalse(Curve.line(Point2(0, 90_000), Point2(0.000999999, 90_000)).isValid)
+
+        let service = geometry
+        let bodies = try await service.extrude(solved.sketch, frame: SketchFrame(.xy), distance: 10)
+        let solid = try XCTUnwrap(bodies.first?.solid)
+        let measured = try await service.properties(of: solid)
+        XCTAssertEqual(bodies.count, 1)
+        XCTAssertEqual(measured.solidCount, 1)
+        XCTAssertEqual(measured.volume, 0.1, accuracy: 1e-7)
+        XCTAssertEqual(measured.minimum.x, offset.x, accuracy: 1e-8)
+    }
+
+    func testMinimumAlignedLengthMovesTheWholeJoinedSide() throws {
+        let solver = SketchSolver()
+        let minimum = SketchConstraint.linearDimensionRange.lowerBound
+        let cases: [(Point2, Point2, Int)] = [
+            (.zero, Point2(0.00101, 2_000), 1),
+            (Point2(3_000, 1_000), Point2(1, 100), 1),
+            (.zero, Point2(0.001001, 8), 0)
+        ]
+        for (anchor, size, axis) in cases {
+            var draft = SketchDraft()
+            let lines = try draft.rectangle(anchor, anchor + size, dimensioned: true)
+            let dimension = try XCTUnwrap(draft.constraints.firstIndex {
+                $0.kind == .length && $0.refs == [SketchRef(lines[axis], .entity)]
+            })
+            let initial = try solver.solve(draft)
+            XCTAssertEqual(initial.status, .fullyConstrained)
+            draft = initial.sketch
+            draft.constraints[dimension].value = .scalar(minimum)
+
+            let solved = try solver.solve(draft)
+            XCTAssertEqual(solved.status, .fullyConstrained)
+            XCTAssertEqual(solved.degreesOfFreedom, 0)
+            XCTAssertEqual(solved.sketch.constraints, draft.constraints)
+            for edge in lines.indices {
+                let start = try XCTUnwrap(solved.sketch.point(.init(lines[edge], .start)))
+                let end = try XCTUnwrap(solved.sketch.point(.init(lines[edge], .end)))
+                let next = try XCTUnwrap(solved.sketch.point(.init(lines[(edge + 1) % lines.count], .start)))
+                let expected = edge % 2 == axis ? minimum : size[1 - axis]
+                XCTAssertEqual(simd_distance(start, end), expected, accuracy: 1e-9)
+                XCTAssertEqual(simd_distance(end, next), 0, accuracy: 1e-9)
+            }
+            let savedAnchor = try XCTUnwrap(solved.sketch.point(.init(lines[0], .start)))
+            XCTAssertEqual(simd_distance(savedAnchor, anchor), 0, accuracy: 1e-9)
+        }
+    }
+
+    func testRectangleDiagonalDrivesTheExactWidthWithoutFlippingSides() throws {
+        let solver = SketchSolver()
+        let cases: [(Point2, Double, Double)] = [(.zero, 1, 40), (Point2(90_000, -10_000), -1, 5_000)]
+        for (anchor, direction, height) in cases {
+            var draft = SketchDraft()
+            let sides = try draft.rectangle(anchor, anchor + Point2(60, height), dimensioned: true)
+            if direction < 0 {
+                for index in draft.entities.indices {
+                    guard case .line(let a, let b) = draft.entities[index].curve else { return XCTFail("Expected a side.") }
+                    draft.entities[index].curve = .line(Point2(2 * anchor.x - a.x, a.y), Point2(2 * anchor.x - b.x, b.y))
+                }
+            }
+            let widthDimension = SketchRef(sides[0], .entity)
+            draft.constraints.removeAll { $0.kind == .length && $0.refs == [widthDimension] }
+            let corner: SketchRef = anchor == .zero ? .origin : SketchRef(sides[0], .start)
+            let opposite = SketchRef(sides[2], .start)
+            let selected = direction > 0 ? [corner, opposite] : [opposite, corner]
+            let distanceIndex = draft.constraints.count
+            draft.constraints.append(.init(.distance, selected, .scalar(hypot(60, height))))
+            var current = try solver.solve(draft)
+            XCTAssertEqual(current.status, .fullyConstrained)
+
+            for width in [0.01, 18.0, 0.001, 0.01] {
+                let diagonal = hypot(width, height)
+                var edited = current.sketch
+                edited.constraints[distanceIndex].value = .scalar(diagonal)
+                current = try solver.solve(edited)
+                XCTAssertEqual(current.status, .fullyConstrained)
+                XCTAssertEqual(current.degreesOfFreedom, 0)
+                XCTAssertEqual(current.sketch.constraints, edited.constraints)
+                let end = try XCTUnwrap(current.sketch.point(opposite))
+                let widthPrecision = height == 40 ? 1e-9 : 5e-7
+                XCTAssertEqual(end.x - anchor.x, direction * width, accuracy: widthPrecision)
+                XCTAssertEqual(end.y - anchor.y, height, accuracy: 1e-9)
+                XCTAssertEqual(simd_distance(anchor, end), diagonal, accuracy: 1e-9)
+                for index in sides.indices {
+                    let next = sides[(index + 1) % sides.count]
+                    let a = try XCTUnwrap(current.sketch.point(.init(sides[index], .end)))
+                    let b = try XCTUnwrap(current.sketch.point(.init(next, .start)))
+                    XCTAssertEqual(simd_distance(a, b), 0, accuracy: 1e-9)
+                }
+            }
+            var impossible = current.sketch
+            impossible.constraints[distanceIndex].value = .scalar(height)
+            XCTAssertThrowsError(try solver.solve(impossible))
+        }
+    }
+
+    func testMinimumConstructionAxisWorksAtAnOffsetButAShortAxisIsRejected() async throws {
+        let service = geometry
+        let start = Point2(1_000, 0)
+        let end = Point2(1_000.001, 0)
+        let axis = SketchEntity(.line(start, end), construction: true)
+        var draft = SketchDraft(entities: [axis])
+        try draft.rectangle(Point2(1_000, 2), Point2(1_003, 4))
+        let bodies = try await service.revolve(draft, frame: SketchFrame(.xy), axis: axis.id, angle: 2 * .pi)
+        let shape = try XCTUnwrap(bodies.first?.solid)
+        let measured = try await service.properties(of: shape)
+        XCTAssertEqual(bodies.count, 1)
+        XCTAssertEqual(measured.volume, 36 * .pi, accuracy: 1e-8)
+
+        draft.entities[0].curve = .line(start, Point2(1_000.00099, 0))
+        do {
+            _ = try await service.revolve(draft, frame: SketchFrame(.xy), axis: axis.id, angle: 2 * .pi)
+            XCTFail("The construction axis is genuinely below the minimum.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.fields, [.axis])
+        }
     }
 
     func testSmallConstrainedLineIsIndependentOfDistantGeometry() throws {
@@ -256,32 +2700,74 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertFalse(history.canUndo)
     }
 
-    func testSharedCurvePairDoesNotSilentlyChooseOneOfTwoLongitudinalEdges() async throws {
+    @MainActor
+    func testSharedCurvePairReferencesEachLongitudinalEdgeByItsSketchEndpoints() async throws {
         let service = geometry
-        let sketch = SketchDraft(entities: [
-            SketchEntity(.arc(center: .zero, radius: 5, startAngle: 0, sweep: .pi)),
-            SketchEntity(.line(Point2(-5, 0), Point2(5, 0)))
-        ])
-        let solids = try await service.extrude(sketch, frame: SketchFrame(.xy), distance: 8)
-        let solid = try XCTUnwrap(solids.first?.solid)
-        let scene = try await service.scene(for: solid)
-        let longitudinal = scene.mesh.edges.filter { edge in
-            let endpoints = scene.mesh.edgePoints[edge.points]
-            return endpoints.contains { $0.z < 1e-5 } && endpoints.contains { $0.z > 7.99 }
-        }
+        let frame = SketchFrame(.xy)
+        let arc = SketchEntity(.arc(center: .zero, radius: 5, startAngle: 0, sweep: .pi))
+        let chord = SketchEntity(.line(Point2(5, 0), Point2(-5, 0)))
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let profile = Feature(.sketch(.init(frame: frame, draft: SketchDraft(entities: [arc, chord]))), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        let extrude = Feature(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)])
+        try await append(extrude, to: history)
+        let original = try XCTUnwrap(history.current.bodies.first)
+        let solid = original.scene.solid
+        let mesh = original.scene.mesh
+        let longitudinal = try mesh.edges.compactMap { edge -> (key: String, x: Double)? in
+            let endpoints = mesh.edgePoints[edge.points].map(mesh.worldPoint)
+            guard endpoints.contains(where: { $0.z < 1e-5 }), endpoints.contains(where: { $0.z > 7.99 }) else { return nil }
+            return (try XCTUnwrap(mesh.edgeReferences[edge.key]), try XCTUnwrap(endpoints.first).x)
+        }.sorted { $0.x < $1.x }
         XCTAssertEqual(longitudinal.count, 2)
-        // The version 1 format uses the incident entity set for a generated vertex edge.
-        // These two edges have the same set, so neither is offered as a persistent pick.
-        XCTAssertTrue(longitudinal.allSatisfy { scene.mesh.edgeReferences[$0.key] == nil })
+        XCTAssertEqual(Set(longitudinal.map(\.key)).count, 2)
+        for edge in longitudinal {
+            let (length, location) = try await service.measure(solid, key: edge.key, kind: .length)
+            XCTAssertEqual(length, 8, accuracy: 1e-8)
+            XCTAssertEqual(location.x, edge.x, accuracy: 1e-8)
+        }
+        let entities = [arc.id, chord.id].sorted().map { "\"\($0)\"" }.joined(separator: ",")
+        let legacy = "[\"profile\",\"lateral\",[\(entities)]]"
+        let absoluteLegacyKey = "shape/" + SHA256.hash(data: Data(legacy.utf8)).map { String(format: "%02x", $0) }.joined()
+        do {
+            _ = try await service.measure(solid, key: absoluteLegacyKey, kind: .length)
+            XCTFail("The legacy ambiguous key must never bind to one endpoint.")
+        } catch let error as GeometryFailure {
+            XCTAssertEqual(error.kind, .reference)
+        }
+
+        let selected = try XCTUnwrap(longitudinal.first)
+        let chamfer = Feature(.chamfer(0.4), inputs: [.target(original.version), .edge(original.version, selected.key)])
+        try await append(chamfer, to: history)
+        var edited = history.current.package
+        let largerArc = SketchEntity(.arc(center: .zero, radius: 6, startAngle: 0, sweep: .pi), id: arc.id)
+        let largerChord = SketchEntity(.line(Point2(6, 0), Point2(-6, 0)), id: chord.id)
+        edited.manifest.features[0].parameters = .sketch(.init(frame: frame, draft: SketchDraft(entities: [largerChord, largerArc])))
+        let candidate = try await history.prepare(edited, editing: profile.id)
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+        try history.commit(candidate)
+        let file = try folder().appendingPathComponent("Reordered Arc.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        XCTAssertEqual(reopened.states[chamfer.id], .valid)
+        XCTAssertEqual(reopened.package.manifest.features.last?.inputs, chamfer.inputs)
+        let replayed = try XCTUnwrap(reopened.versions[original.version])
+        for (edge, expected) in zip(longitudinal, [-6.0, 6.0]) {
+            let (length, location) = try await service.measure(replayed.scene.solid, key: edge.key, kind: .length)
+            XCTAssertEqual(length, 8, accuracy: 1e-8)
+            XCTAssertEqual(location.x, expected, accuracy: 1e-8)
+        }
+        let beveled = try XCTUnwrap(reopened.bodies.first)
+        XCTAssertLessThan(beveled.scene.properties.volume, replayed.scene.properties.volume)
     }
 
     func testAVisibleForegroundFaceOccludesAnotherTargetBody() async throws {
         let service = geometry
         var square = SketchDraft()
         try square.rectangle(.zero, Point2(20, 20))
-        func body(at z: Double) async throws -> EvaluatedBody {
+        func body(at z: Double, thickness: Double = 5) async throws -> EvaluatedBody {
             let frame = SketchFrame(origin: SIMD3(0, 0, z), xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
-            let models = try await service.extrude(square, frame: frame, distance: 5)
+            let models = try await service.extrude(square, frame: frame, distance: thickness)
             return EvaluatedBody(version: BodyVersion(CADID(), CADID()),
                                  scene: try await service.scene(for: XCTUnwrap(models.first?.solid)))
         }
@@ -295,6 +2781,1240 @@ final class PhaseTwoTests: XCTestCase {
                                        kind: .face, target: back.version))
         XCTAssertEqual(ViewportPick.find(point: point, size: size, camera: camera, bodies: [back, front],
                                          kind: .face, target: nil)?.version, front.version)
+        XCTAssertEqual(ViewportPick.find(point: point, size: size, camera: camera, bodies: [back, front],
+                                         kind: .body, target: nil)?.version, front.version)
+        XCTAssertNil(ViewportPick.find(point: point, size: size, camera: camera, bodies: [back, front],
+                                       kind: .body, target: back.version))
+        let coincident = try await body(at: 10)
+        XCTAssertEqual(ViewportPick.find(point: point, size: size, camera: camera, bodies: [front, coincident],
+                                         kind: .body, target: nil)?.version, coincident.version)
+        XCTAssertEqual(ViewportPick.find(point: point, size: size, camera: camera, bodies: [coincident, front],
+                                         kind: .body, target: nil)?.version, front.version)
+        let cover = try await body(at: 5.001, thickness: 0.001)
+        XCTAssertNil(ViewportPick.find(point: point, size: size, camera: camera, bodies: [back, cover],
+                                       kind: .face, target: back.version))
+        XCTAssertEqual(ViewportPick.find(point: point, size: size, camera: camera, bodies: [back, cover],
+                                         kind: .face, target: nil)?.version, cover.version)
+    }
+
+    @MainActor
+    func testPickingTheAssemblyFixtureAndADenseSolid() async throws {
+        let directory = try folder()
+        let service = geometry
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Performance/plates-100-v1.step")
+        await document.openSTEP(fixture).value
+        XCTAssertEqual(document.part.visibleBodies.count, 100)
+        let size = CGSize(width: 1440, height: 900)
+        let clock = ContinuousClock()
+        func screen(_ location: SIMD3<Double>, camera: Camera) -> SIMD2<Float> {
+            let clip = camera.matrix(aspect: Float(size.width / size.height)) * SIMD4(SIMD3<Float>(location), 1)
+            return (SIMD2(clip.x, clip.y) / clip.w + 1) * SIMD2<Float>(Float(size.width), Float(size.height)) / 2
+        }
+        func measure(_ name: String, bodies: [EvaluatedBody], camera: Camera,
+                     points: [(SIMD3<Double>, BodyVersion)]) {
+            var times: [Double] = []
+            for (location, version) in points {
+                let point = screen(location, camera: camera)
+                let start = clock.now
+                let pick = ViewportPick.find(point: point, size: size, camera: camera, bodies: bodies, kind: nil, target: nil)
+                let duration = start.duration(to: clock.now).components
+                times.append(Double(duration.seconds) * 1000 + Double(duration.attoseconds) / 1e15)
+                XCTAssertEqual(pick?.version, version)
+                XCTAssertEqual(pick?.kind, .face)
+            }
+            let triangles = bodies.reduce(0) { $0 + $1.scene.mesh.faceKeys.count }
+            print("Pick benchmark \(name) triangles=\(triangles) median ms=\(times.sorted()[times.count / 2])")
+        }
+
+        var camera = document.camera
+        camera.angles = Camera.Orientation.top.angles
+        let assembly = document.part.visibleBodies
+        measure("plates-100", bodies: assembly, camera: camera, points: assembly.prefix(24).map { body in
+            let p = body.scene.properties
+            return (SIMD3((p.minimum.x + p.maximum.x) / 2, (p.minimum.y + p.maximum.y) / 2, p.maximum.z), body.version)
+        })
+
+        let viewport = try DrawableViewport(document: document)
+        viewport.update(increasedContrast: false, light: false)
+        let uploads = viewport.meshUploadCount
+        XCTAssertEqual(uploads, 1)
+        var updates: [Double] = []
+        for body in assembly.prefix(24) {
+            document.selectBody(body.id)
+            let start = clock.now
+            viewport.update(increasedContrast: false, light: false)
+            let duration = start.duration(to: clock.now).components
+            updates.append(Double(duration.seconds) * 1000 + Double(duration.attoseconds) / 1e15)
+        }
+        print("Selection update benchmark plates-100 median ms=\(updates.sorted()[updates.count / 2])")
+        XCTAssertEqual(viewport.meshUploadCount, uploads)
+        document.beginCommand(.boolean)
+        document.setCommandBody(assembly.last?.version, for: .target)
+        viewport.update(increasedContrast: false, light: false)
+        XCTAssertEqual(viewport.meshUploadCount, uploads, "Role colors reuse the input buffers.")
+        document.cancelEditing()
+        document.toggleBodyVisibility(assembly[0].id)
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(document.isWorking)
+        viewport.update(increasedContrast: false, light: false)
+        XCTAssertEqual(viewport.meshUploadCount, uploads + 1, "Changing visibility updates the displayed mesh list.")
+
+        let axis = SketchEntity(.line(Point2(0, -30), Point2(0, 30)), construction: true)
+        let profile = SketchDraft(entities: [
+            SketchEntity(.arc(center: .zero, radius: 25, startAngle: -.pi / 2, sweep: .pi)),
+            SketchEntity(.line(Point2(0, 25), Point2(0, -25))), axis
+        ])
+        let solids = try await service.revolve(profile, frame: SketchFrame(.xy), axis: axis.id, angle: 2 * .pi)
+        let solid = try XCTUnwrap(solids.first?.solid)
+        let properties = try await service.properties(of: solid)
+        let mesh = try await service.mesh(for: solid, linear: 0.003, angular: 0.035)
+        XCTAssertGreaterThan(mesh.faceKeys.count, 10_000)
+        let dense = EvaluatedBody(version: BodyVersion(CADID(), CADID()),
+                                  scene: SolidScene(solid: solid, properties: properties, mesh: mesh))
+        camera.fit(minimum: properties.minimum, maximum: properties.maximum)
+        camera.angles = Camera.Orientation.top.angles
+        measure("dense sphere", bodies: [dense], camera: camera, points: (0..<24).map { index in
+            let x = Double(index % 6) * 3 - 7.5, y = Double(index / 6) * 2.5 - 3.75
+            return (SIMD3(x, y, sqrt(25 * 25 - x * x - y * y)), dense.version)
+        })
+    }
+
+    func testLinePickingFindsVisibleFragmentsBesideCoveringBodies() async throws {
+        let service = geometry
+        func plate(from low: Point2, to high: Point2, start: Double, thickness: Double) async throws -> EvaluatedBody {
+            var profile = SketchDraft()
+            try profile.rectangle(low, high)
+            let outputs = try await service.extrude(profile, frame: SketchFrame(.xy), start: start, distance: thickness)
+            let solid = try XCTUnwrap(outputs.first?.solid)
+            let scene = try await service.scene(for: solid)
+            return EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
+        }
+        let target = try await plate(from: .zero, to: Point2(100, 40), start: 0, thickness: 1)
+        let cover = try await plate(from: Point2(0, -5), to: Point2(50, 5), start: 2, thickness: 2)
+        let farCover = try await plate(from: Point2(51, -5), to: Point2(100, 5), start: 2, thickness: 2)
+        let bridge = try await plate(from: Point2(49, -6), to: Point2(52, 6), start: 2, thickness: 2)
+        var camera = Camera()
+        camera.fit(minimum: SIMD3(0, -6, 0), maximum: SIMD3(100, 40, 4))
+        camera.angles = Camera.Orientation.top.angles
+        let size = CGSize(width: 640, height: 640)
+        let clip = camera.matrix(aspect: 1) * SIMD4<Float>(50, 0, 1, 1)
+        let boundary = SIMD2((clip.x / clip.w + 1) * 320, (clip.y / clip.w + 1) * 320)
+        let bodies = [target, cover, farCover]
+        func pick(_ displacement: Float, from bodies: [EvaluatedBody]) -> SceneDocument.Pick? {
+            ViewportPick.find(point: boundary + SIMD2(displacement, 0), size: size, camera: camera, bodies: bodies,
+                              kind: .edge, target: target.version, persistentEdgesOnly: true)
+        }
+        let edge = try XCTUnwrap(pick(-3, from: [target]))
+        XCTAssertEqual(pick(1, from: bodies), edge)
+        XCTAssertEqual(pick(-3, from: bodies), edge)
+        XCTAssertEqual(pick(-7.99, from: bodies), edge)
+        XCTAssertNil(pick(-8.01, from: bodies))
+        XCTAssertNil(pick(-3, from: bodies + [bridge]))
+
+        let reference = ViewportSketchPath.Reference(profile: CADID(), entity: CADID(), isAxis: false)
+        let path = ViewportSketchPath(reference: reference, points: [SIMD3(0, 0, 1.5), SIMD3(100, 0, 1.5)])
+        let drawnSketch = ViewportPick.findSelection(point: boundary + SIMD2(-3, 0), size: size, camera: camera, bodies: bodies,
+                                                     sketches: [path], sketchesOnly: true)
+        XCTAssertEqual(drawnSketch, .sketch(reference))
+    }
+
+    func testFaceOnlyToolsCanPickTheVisibleSilhouetteWithinEightPoints() async throws {
+        var square = SketchDraft()
+        try square.rectangle(.zero, Point2(100, 80))
+        let solids = try await geometry.extrude(square, frame: SketchFrame(.xy), distance: 10)
+        let scene = try await geometry.scene(for: XCTUnwrap(solids.first?.solid))
+        let body = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
+        let minimum = scene.properties.minimum
+        let maximum = scene.properties.maximum
+        var camera = Camera()
+        camera.fit(minimum: minimum, maximum: maximum)
+        camera.angles = Camera.Orientation.top.angles
+        let size = CGSize(width: 512, height: 512)
+        let rim = SIMD3<Float>(Float(maximum.x), Float((minimum.y + maximum.y) / 2), Float(maximum.z))
+
+        func pick(_ offset: Float, kind: SceneDocument.Pick.Kind? = nil) -> SceneDocument.Pick? {
+            let clip = camera.matrix(aspect: 1) * SIMD4(rim, 1)
+            let x = (clip.x / clip.w + 1) * 256
+            return ViewportPick.find(point: SIMD2(x + offset, 256), size: size, camera: camera, bodies: [body],
+                                     kind: kind, target: nil, planarFacesOnly: kind == .face)
+        }
+
+        for projection in Camera.Projection.allCases {
+            camera.projection = projection
+            let location = try XCTUnwrap(pick(7.9, kind: .face)?.location)
+            XCTAssertEqual(location.x, maximum.x, accuracy: 0.0001)
+            XCTAssertEqual(location.z, maximum.z, accuracy: 0.0001)
+            XCTAssertNil(pick(8.1, kind: .face))
+            XCTAssertEqual(pick(-0.9)?.kind, .edge)
+            XCTAssertEqual(pick(-1.1)?.kind, .face)
+        }
+    }
+
+    func testFilteredFacePickingFindsAnOpeningInsideAProjectedTriangle() async throws {
+        let service = geometry
+        func plate(_ low: Point2, _ high: Point2, bottom: Double, top: Double) async throws -> EvaluatedBody {
+            var draft = SketchDraft()
+            try draft.rectangle(low, high)
+            let solids = try await service.extrude(draft, frame: SketchFrame(.xy), start: bottom, distance: top - bottom)
+            let solid = try XCTUnwrap(solids.first?.solid)
+            return EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: try await service.scene(for: solid))
+        }
+        let target = try await plate(.zero, Point2(100, 40), bottom: 0, top: 1)
+        // The aperture is wholly inside one triangle of the target's top face.
+        let covers = try await [plate(.zero, Point2(60, 40), bottom: 2, top: 4),
+                                plate(Point2(61, 0), Point2(100, 40), bottom: 2.2, top: 6),
+                                plate(Point2(60, 0), Point2(61, 8), bottom: 2.4, top: 8),
+                                plate(Point2(60, 9), Point2(61, 40), bottom: 2.6, top: 10)]
+        let bodies = [target] + covers
+        let plane = ViewportSection(axis: .z, offset: 3, keepPositive: false)
+        var caps: [ViewportSectionGeometry.Slice] = []
+        for cover in covers {
+            let section = try await service.section(of: cover.scene.solid, origin: plane.origin, normal: plane.axis.normal)
+            caps.append(.init(body: cover.version, surface: try XCTUnwrap(section)))
+        }
+
+        var camera = Camera()
+        camera.fit(minimum: .zero, maximum: SIMD3(100, 40, 10))
+        camera.angles = Camera.Orientation.top.angles
+        let size = CGSize(width: 640, height: 640)
+        func screen(_ position: SIMD3<Float>) -> SIMD2<Float> {
+            let clip = camera.matrix(aspect: 1) * SIMD4(position, 1)
+            return (SIMD2(clip.x, clip.y) / clip.w + 1) * 320
+        }
+        let opening = screen(SIMD3(60.5, 8.5, 1))
+        let side = screen(SIMD3(60, 8.5, 1))
+        let corner = screen(SIMD3(60, 8, 1))
+        func pick(_ point: SIMD2<Float>, from models: [EvaluatedBody], clipped: Bool = false) -> SceneDocument.Pick? {
+            ViewportPick.find(point: point, size: size, camera: camera, bodies: models, kind: .face, target: target.version,
+                              split: clipped ? 0.5 : nil, section: clipped ? plane : nil,
+                              sectionSurfaces: clipped ? caps : [], planarFacesOnly: true)
+        }
+        func useLocation(_ hit: SceneDocument.Pick?, _ expected: SIMD3<Double>, tolerance: Double = 1e-5) throws {
+            let location = try XCTUnwrap(hit?.location)
+            XCTAssertEqual(simd_distance(location, expected), 0, accuracy: tolerance)
+        }
+        for clipped in [false, true] {
+            let face = try XCTUnwrap(pick(opening, from: bodies, clipped: clipped))
+            let beside = pick(side + SIMD2(-3, 0), from: bodies, clipped: clipped)
+            let diagonal = pick(corner + SIMD2(-3, -3), from: bodies, clipped: clipped)
+            XCTAssertEqual(beside, face)
+            XCTAssertEqual(diagonal, face)
+            try useLocation(beside, SIMD3(60, 8.5, 1))
+            try useLocation(diagonal, SIMD3(60, 8, 1))
+            XCTAssertEqual(pick(side + SIMD2(-7.99, 0), from: bodies, clipped: clipped), face)
+            XCTAssertNil(pick(side + SIMD2(-8.01, 0), from: bodies, clipped: clipped))
+        }
+        let plug = try await plate(Point2(59, 7), Point2(62, 10), bottom: 3, top: 9)
+        XCTAssertNil(pick(opening, from: bodies + [plug]))
+
+        let ramp = SketchDraft(entities: [SketchEntity(.line(.zero, Point2(100, 0))),
+                                          SketchEntity(.line(Point2(100, 0), Point2(0, 2.5))),
+                                          SketchEntity(.line(Point2(0, 2.5), .zero))])
+        let wedge = try await service.extrude(ramp, frame: SketchFrame(.xz), start: -40, distance: 40)
+        let wedgeScene = try await service.scene(for: XCTUnwrap(wedge.first?.solid))
+        let slopedCover = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: wedgeScene)
+        let front = pick(side + SIMD2(1, 0), from: [target, slopedCover])
+        let crossing = pick(side + SIMD2(-3, 0), from: [target, slopedCover])
+        XCTAssertNotNil(front)
+        XCTAssertEqual(crossing, front)
+        try useLocation(crossing, SIMD3(60, 8.5, 1), tolerance: 0.02)
+    }
+
+    @MainActor
+    func testDatumPickUsesVisiblePlaneInteriorOutlineAndEightPointRadius() async throws {
+        let size = CGSize(width: 512, height: 512)
+        let datums = DatumPlane.allCases.map { ViewportDatum(plane: $0, halfWidth: 10) }
+        let solid = try await geometry.box(width: 8, depth: 8, height: 5)
+        let body = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: try await geometry.scene(for: solid))
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+
+        func screen(_ position: SIMD3<Float>) -> SIMD2<Float> {
+            let clip = camera.matrix(aspect: 1) * SIMD4(position, 1)
+            return SIMD2(clip.x / clip.w + 1, clip.y / clip.w + 1) * 256
+        }
+
+        for lens in Camera.Projection.allCases {
+            camera.projection = lens
+            let corner = screen(SIMD3(10, 6, 0))
+            XCTAssertEqual(ViewportPick.findSelection(point: corner + SIMD2(7.9, 0), size: size, camera: camera,
+                                                       bodies: [], datums: datums, kind: .face), .datum(.xy))
+            XCTAssertNil(ViewportPick.findSelection(point: corner + SIMD2(8.1, 0), size: size, camera: camera,
+                                                     bodies: [], datums: datums, kind: .face))
+            let exposed = screen(SIMD3(-6, -6, 0))
+            XCTAssertEqual(ViewportPick.findSelection(point: exposed, size: size, camera: camera, bodies: [body],
+                                                       datums: datums, kind: .face), .datum(.xy))
+            XCTAssertNil(ViewportPick.findSelection(point: exposed, size: size, camera: camera, bodies: [body],
+                                                     datums: datums, kind: .edge))
+            let cursor = screen(SIMD3(4, 4, 0))
+            guard case .solid(let visible)? = ViewportPick.findSelection(point: cursor, size: size, camera: camera,
+                                                                          bodies: [body], datums: datums, kind: .face) else {
+                return XCTFail("The solid face should occlude the datum plane.")
+            }
+            XCTAssertEqual(visible.version, body.version)
+            XCTAssertEqual(try XCTUnwrap(visible.location).z, 5, accuracy: 1e-4)
+        }
+        camera.projection = .orthographic
+        let edgeOn = screen(SIMD3(5, 0, 0))
+        XCTAssertEqual(ViewportPick.findSelection(point: edgeOn, size: size, camera: camera, bodies: [],
+                                                   datums: datums, kind: .face), .datum(.xz))
+    }
+
+    @MainActor
+    func testPickingSketchSupportKeepsTheCameraAndPersistsTheDatum() async throws {
+        let folder = try folder()
+        let document = SceneDocument(geometry: geometry, recoveryRoot: folder)
+        document.orient(.right, animated: false)
+        let size = CGSize(width: 512, height: 512)
+        let camera = document.camera.matrix(aspect: 1)
+        let orientation = document.camera.angles
+        let idleGeneration = document.viewportGeneration
+
+        document.chooseSketchPlane()
+        document.orient(.top, animated: false)
+        document.selectSketchSupport(.datum(.xy), generation: idleGeneration)
+        XCTAssertNil(document.sketch)
+        document.cancelEditing()
+        XCTAssertEqual(document.camera.matrix(aspect: 1), camera)
+        XCTAssertFalse(document.editing)
+        XCTAssertFalse(document.canUndo)
+
+        document.chooseSketchPlane()
+        let clip = document.camera.matrix(aspect: 1) * SIMD4<Float>(0, 7, 7, 1)
+        let cursor = SIMD2(clip.x / clip.w + 1, clip.y / clip.w + 1) * 256
+        let support = try XCTUnwrap(ViewportPick.findSelection(point: cursor, size: size, camera: document.camera,
+                                                               bodies: [], datums: document.sketchSupportDatums, kind: .face))
+        XCTAssertEqual(support, .datum(.yz))
+        document.selectSketchSupport(support, generation: document.viewportGeneration)
+        XCTAssertEqual(document.sketch?.frame, SketchFrame(.yz))
+        XCTAssertFalse(document.isChoosingSketchPlane)
+        document.editSketch { try $0.rectangle(.zero, Point2(20, 12)) }
+        document.finishSketch()
+        for _ in 0..<200 where document.editing { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(document.editing, document.error ?? "")
+        XCTAssertEqual(document.camera.angles, orientation)
+        let feature = try XCTUnwrap(document.part.package.manifest.features.last)
+        XCTAssertEqual(feature.inputs, [.datum(.yz)])
+
+        document.beginCommand(.extrude)
+        document.changeCommand { $0.amount = "6" }
+        document.previewCommand()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let file = folder.appendingPathComponent("YZ support.maccad")
+        try await NativePackage.save(document.part.package, to: file)
+        await document.openPart(file).value
+        XCTAssertEqual(document.part.states[feature.id], .valid)
+        let body = try XCTUnwrap(document.part.bodies.first)
+        XCTAssertEqual(body.scene.properties.maximum, SIMD3<Double>(6, 20, 12))
+        XCTAssertEqual(body.scene.properties.volume, 1440, accuracy: 1e-6)
+
+        document.orient(.right, animated: false)
+        document.chooseSketchPlane()
+        let facePoint = document.camera.matrix(aspect: 1) * SIMD4<Float>(6, 10, 6, 1)
+        let faceCursor = SIMD2(facePoint.x / facePoint.w + 1, facePoint.y / facePoint.w + 1) * 256
+        let face = try XCTUnwrap(ViewportPick.findSelection(point: faceCursor, size: size, camera: document.camera,
+                                                            bodies: [body], datums: document.sketchSupportDatums,
+                                                            kind: .face, planarFacesOnly: true))
+        guard case .solid(let pickedFace) = face else { return XCTFail("Expected the visible extruded face.") }
+        document.selectSketchSupport(face, generation: document.viewportGeneration)
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(document.sketch?.support, .face(body.version, pickedFace.key))
+        XCTAssertFalse(document.isChoosingSketchPlane)
+        document.cancelEditing()
+        XCTAssertFalse(document.canUndo)
+    }
+
+    func testSolidViewportSketchPathsRespectDepthAndTakePrecedenceOverEdges() async throws {
+        let solid = try await geometry.box(width: 30, depth: 20, height: 5)
+        let scene = try await geometry.scene(for: solid)
+        let body = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
+        let reference = ViewportSketchPath.Reference(profile: CADID(), entity: CADID(), isAxis: false)
+        let size = CGSize(width: 512, height: 512)
+        var camera = Camera()
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        camera.angles = Camera.Orientation.top.angles
+
+        for progress: Float in [0, 0.5, 1] {
+            camera.interpolateProjection(to: .perspective, from: 0, progress: progress)
+            let centerOfEdge = SIMD3<Float>(0, 10, 5)
+            let clip = camera.matrix(aspect: 1) * SIMD4(centerOfEdge, 1)
+            let cursor = SIMD2(clip.x / clip.w + 1, clip.y / clip.w + 1) * 256
+            let onEdge = ViewportSketchPath(reference: reference, points: [SIMD3(0, 5, 5), SIMD3(0, 15, 5)])
+            let hit = ViewportPick.findSelection(point: cursor, size: size, camera: camera, bodies: [body], sketches: [onEdge])
+            XCTAssertEqual(hit, .sketch(reference))
+            let hidden = ViewportSketchPath(reference: reference, points: [SIMD3(15, 4, 0), SIMD3(15, 16, 0)])
+            XCTAssertNil(ViewportPick.findSelection(point: SIMD2(256, 256), size: size, camera: camera, bodies: [body],
+                                                    sketches: [hidden], sketchesOnly: true))
+            XCTAssertNil(ViewportPick.findSelection(point: cursor + SIMD2<Float>(8.2, 0), size: size, camera: camera,
+                                                    bodies: [], sketches: [onEdge], sketchesOnly: true))
+        }
+    }
+
+    @MainActor
+    func testNearFullRevolveKeepsRepresentableCapsAndRejectsCollapsedEdits() async throws {
+        let service = geometry
+        let frame = SketchFrame(.xy)
+        let axis = SketchEntity(.line(.zero, Point2(0, 10)), construction: true)
+        var section = SketchDraft(entities: [axis])
+        try section.rectangle(Point2(10, 0), Point2(30, 10))
+        let turn = 2 * Double.pi
+        let partial = turn - 2e-12
+        let collapsed = turn - 8e-13
+
+        for sign in [-1.0, 1.0] {
+            let partialOutputs = try await service.revolve(section, frame: frame, axis: axis.id, angle: sign * partial)
+            let swept = try XCTUnwrap(partialOutputs.first)
+            let keys = try XCTUnwrap(swept.sweepCaps)
+            XCTAssertNotEqual(keys.start, keys.end)
+            let start = try await service.frame(of: keys.start, on: swept.solid)
+            let end = try await service.frame(of: keys.end, on: swept.solid)
+            XCTAssertEqual(start.normal.z, sign, accuracy: 1e-8)
+            XCTAssertEqual(end.normal.z, -sign, accuracy: 1e-8)
+            let properties = try await service.properties(of: swept.solid)
+            XCTAssertEqual(properties.volume, 4_000 * partial, accuracy: 2e-10)
+
+            let fullOutputs = try await service.revolve(section, frame: frame, axis: axis.id, angle: sign * turn)
+            let full = try XCTUnwrap(fullOutputs.first)
+            XCTAssertNil(full.sweepCaps)
+            let fullProperties = try await service.properties(of: full.solid)
+            XCTAssertEqual(fullProperties.volume, 4_000 * turn, accuracy: 2e-10)
+        }
+
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let profile = Feature(.sketch(.init(frame: frame, draft: section)), inputs: [.datum(.xy)])
+        let sweep = Feature(.revolve(.init(angle: partial, axisEntityId: axis.id)), inputs: [.profile(profile.id)])
+        try await append(profile, to: history)
+        try await append(sweep, to: history)
+        let original = try XCTUnwrap(history.current.bodies.first)
+        let output = try XCTUnwrap(history.current.package.manifest.features[1].outputs.first)
+        let originalCaps = try XCTUnwrap(output.sweepCaps)
+        let support = try await service.frame(of: originalCaps.start, on: original.scene.solid)
+        var detail = SketchDraft()
+        try detail.rectangle(Point2(15, 2), Point2(20, 5))
+        let dependent = Feature(.sketch(.init(frame: support, draft: detail)), inputs: [.face(original.version, originalCaps.start)])
+        try await append(dependent, to: history)
+        let committed = history.current.package
+
+        for sign in [-1.0, 1.0] {
+            var edit = committed
+            edit.manifest.features[1].parameters = .revolve(.init(angle: sign * collapsed, axisEntityId: axis.id))
+            do {
+                _ = try await history.prepare(edit, editing: sweep.id)
+                XCTFail("A collapsed partial sweep must fail before publication.")
+            } catch let failure as GeometryFailure {
+                XCTAssertEqual(failure.kind, .invalidInput)
+                XCTAssertEqual(failure.fields, [.amount])
+                XCTAssertTrue(failure.message.contains("separate end faces"))
+            }
+            XCTAssertEqual(history.current.package.manifest, committed.manifest)
+            XCTAssertEqual(history.current.states[dependent.id], .valid)
+            XCTAssertTrue(history.current.bodies.first?.scene.solid === original.scene.solid)
+        }
+
+        let file = try folder().appendingPathComponent("Partial turn.maccad")
+        try await NativePackage.save(committed, to: file)
+        let replayed = try await history.prepareOpen(NativePackage.open(file))
+        XCTAssertEqual(replayed.bodies.first?.version, original.version)
+        XCTAssertEqual(replayed.package.manifest.features[1].outputs.first?.sweepCaps, originalCaps)
+        XCTAssertEqual(replayed.states[dependent.id], .valid)
+    }
+
+    @MainActor
+    func testRevolveNewBodyAllowsContactAndRejectsOverlappingOutputs() async throws {
+        let service = geometry
+        let frame = SketchFrame(.xy)
+        let axis = SketchEntity(.line(Point2(0, -5), Point2(0, 15)), construction: true)
+        var symmetric = SketchDraft(entities: [axis])
+        try symmetric.rectangle(Point2(10, 0), Point2(20, 10))
+        try symmetric.rectangle(Point2(-20, 0), Point2(-10, 10))
+
+        // Quarter turns are separate. Half turns share faces, but have disjoint interiors.
+        for angle in [Double.pi / 2, Double.pi] {
+            let outputs = try await service.revolve(symmetric, frame: frame, axis: axis.id, angle: angle)
+            XCTAssertEqual(outputs.count, 2)
+            XCTAssertEqual(Set(outputs.map(\.profileKey)).count, 2)
+            for output in outputs {
+                let measured = try await service.properties(of: output.solid)
+                XCTAssertEqual(measured.volume, 1_500 * angle, accuracy: 1e-6)
+            }
+        }
+
+        // Even overlapping world bounds can enclose separate radial bands.
+        var bands = SketchDraft(entities: [axis])
+        try bands.rectangle(Point2(10, 0), Point2(20, 10))
+        try bands.rectangle(Point2(30, 0), Point2(35, 10))
+        let disjoint = try await service.revolve(bands, frame: frame, axis: axis.id, angle: 2 * Double.pi)
+        XCTAssertEqual(disjoint.count, 2)
+
+        for angle in [3 * Double.pi / 2, 2 * Double.pi] {
+            do {
+                _ = try await service.revolve(symmetric, frame: frame, axis: axis.id, angle: angle)
+                XCTFail("Positive-volume overlap must reject the whole New Body sweep.")
+            } catch let failure as GeometryFailure {
+                XCTAssertEqual(failure.kind, .unsupportedTopology)
+                XCTAssertEqual(failure.fields, [.profile])
+                XCTAssertTrue(failure.message.contains("overlap"))
+            }
+        }
+        let tools = try await service.revolve(symmetric, frame: frame, axis: axis.id, angle: 2 * Double.pi,
+                                              mode: .join, outputs: [])
+        XCTAssertEqual(tools.count, 2)
+
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let sketch = Feature(.sketch(.init(frame: frame, draft: symmetric)), inputs: [.datum(.xy)])
+        try await append(sketch, to: history)
+        let feature = Feature(.revolve(.init(angle: .pi / 2, axisEntityId: axis.id)), inputs: [.profile(sketch.id)])
+        try await append(feature, to: history)
+        let committed = history.current.package.manifest
+        let committedBodies = history.current.bodies.map(\.id)
+        var overlapping = history.current.package
+        overlapping.manifest.features[1].parameters = .revolve(.init(angle: 2 * .pi, axisEntityId: axis.id))
+        do {
+            _ = try await history.prepare(overlapping, editing: feature.id)
+            XCTFail("An invalid edit must be rejected before it can be applied.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .unsupportedTopology)
+        }
+        XCTAssertEqual(history.current.package.manifest, committed)
+        XCTAssertEqual(history.current.bodies.map(\.id), committedBodies)
+
+        // Older manifests with this geometry retain their identities, but fail normal replay.
+        let replayed = try await history.prepareOpen(overlapping)
+        guard case .failed(let message)? = replayed.states[feature.id] else {
+            return XCTFail("Expected an older overlapping sweep to fail during replay.")
+        }
+        XCTAssertTrue(message.contains("overlap"))
+        XCTAssertTrue(replayed.bodies.isEmpty)
+        XCTAssertEqual(replayed.package.manifest.bodies.map(\.id), committedBodies)
+    }
+
+    func testRevolveFindsThinOverlapAboveHalfTurnWithoutFillingSectionHoles() async throws {
+        let service = geometry
+        let rotation = 0.7, tilt = 0.9
+        let remote = SketchFrame(origin: SIMD3(69_000, 23_456, -22_222),
+                                 xDirection: SIMD3(cos(rotation), sin(rotation), 0),
+                                 yDirection: SIMD3(-sin(rotation) * cos(tilt), cos(rotation) * cos(tilt), sin(tilt)))
+        let axis = SketchEntity(.line(Point2(3, -5), Point2(3, 15)), construction: true)
+        var mirrored = SketchDraft(entities: [axis])
+        try mirrored.rectangle(Point2(13, 0), Point2(23, 10))
+        try mirrored.rectangle(Point2(-17, 0), Point2(-7, 10))
+        var hollow = SketchDraft(entities: [axis])
+        try hollow.positionedCircle(center: Point2(18, 5), radius: 4)
+        try hollow.positionedCircle(center: Point2(18, 5), radius: 2)
+        try hollow.positionedCircle(center: Point2(-12, 5), radius: 1)
+
+        let beyondHalfTurn = Double.pi + 1e-8
+        for frame in [SketchFrame(.xy), remote] {
+            for sign in [-1.0, 1.0] {
+                let touching = try await service.revolve(mirrored, frame: frame, axis: axis.id, angle: sign * .pi)
+                XCTAssertEqual(touching.count, 2)
+                for body in touching {
+                    let volume = try await service.properties(of: body.solid).volume
+                    XCTAssertEqual(volume, 1_500 * .pi, accuracy: 1e-6)
+                }
+
+                // The two 1e-8-rad overlap wedges each have 0.000015 mm³ of common volume.
+                do {
+                    _ = try await service.revolve(mirrored, frame: frame, axis: axis.id, angle: sign * beyondHalfTurn)
+                    XCTFail("Positive-volume overlap must reject both New Body outputs.")
+                } catch let failure as GeometryFailure {
+                    XCTAssertEqual(failure.kind, .unsupportedTopology)
+                    XCTAssertEqual(failure.fields, [.profile])
+                    XCTAssertTrue(failure.message.contains("overlap"), failure.message)
+                }
+
+                let separate = try await service.revolve(hollow, frame: frame, axis: axis.id, angle: sign * beyondHalfTurn)
+                var volumes: [Double] = []
+                for body in separate { volumes.append(try await service.properties(of: body.solid).volume) }
+                XCTAssertEqual(volumes.count, 2)
+                for (actual, factor) in zip(volumes.sorted(), [15.0, 180.0]) {
+                    XCTAssertEqual(actual, factor * .pi * beyondHalfTurn, accuracy: 1e-6)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testHistoricalExtrudeFittingUsesEarlierSketchesWhilePreviewIncludesLaterVisibleSketches() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let frame = SketchFrame(.xy)
+        var profileDraft = SketchDraft()
+        try profileDraft.rectangle(.zero, Point2(10, 6))
+        let profile = Feature(.sketch(.init(frame: frame, draft: profileDraft)), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)])
+        try await append(extrusion, to: history)
+        var laterDraft = SketchDraft()
+        try laterDraft.rectangle(Point2(90, 0), Point2(110, 6))
+        let later = Feature(.sketch(.init(frame: frame, draft: laterDraft)), inputs: [.datum(.xy)])
+        try await append(later, to: history)
+
+        let folder = try folder()
+        let file = folder.appendingPathComponent("Historical Input Overlays.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: folder)
+        await document.openPart(file).value
+        func displayedProfiles() -> Set<CADID> { Set(document.viewportSketches.map(\.reference.profile)) }
+        XCTAssertEqual(displayedProfiles(), [later.id])
+        document.selectFeature(extrusion.id)
+        document.editSelected()
+        XCTAssertEqual(document.command?.profile, profile.id)
+        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        XCTAssertEqual(displayedProfiles(), [profile.id])
+        document.fit()
+        XCTAssertEqual(document.camera.center, SIMD3(5, 3, 0))
+
+        document.previewCommand()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertEqual(displayedProfiles(), [later.id])
+        document.showCommandInputs()
+        XCTAssertEqual(displayedProfiles(), [profile.id])
+        document.cancelEditing()
+        XCTAssertEqual(displayedProfiles(), [later.id])
+        XCTAssertFalse(document.dirty)
+    }
+
+    @MainActor
+    func testViewportSketchSelectionDrivesExtrudeAndRevolve() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var section = SketchDraft()
+        let edges = try section.rectangle(.zero, Point2(12, 6))
+        let firstAxis = SketchEntity(.line(Point2(-3, -2), Point2(-3, 8)), construction: true)
+        let secondAxis = SketchEntity(.line(Point2(-8, -2), Point2(-8, 8)), construction: true)
+        section.entities += [firstAxis, secondAxis]
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: section)), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        var separate = SketchDraft()
+        try separate.rectangle(Point2(20, 0), Point2(28, 9))
+        let other = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: separate)), inputs: [.datum(.xy)])
+        try await append(other, to: history)
+        let folder = try folder()
+        let file = folder.appendingPathComponent("Viewport profiles.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: folder)
+        await document.openPart(file).value
+        let outline = try XCTUnwrap(document.viewportSketches.first { $0.reference.entity == edges[0] }?.reference)
+        XCTAssertEqual(document.viewportSketches.count, 8)
+        document.selectSketchPath(outline, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.selectedFeature, profile.id)
+        document.selectSketchPath(outline, additive: true, generation: document.viewportGeneration)
+        XCTAssertNil(document.selectedFeature)
+        XCTAssertFalse(document.canUndo)
+
+        document.beginCommand(.extrude)
+        XCTAssertEqual(document.command?.profile, other.id)
+        document.selectSketchPath(outline, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.command?.profile, profile.id)
+        document.previewCommand()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        XCTAssertEqual(try XCTUnwrap(document.part.bodies.first).scene.properties.volume, 576, accuracy: 1e-6)
+        XCTAssertFalse(document.viewportSketches.contains { $0.reference.profile == profile.id })
+        document.undo()
+
+        document.beginCommand(.revolve)
+        XCTAssertEqual(document.command?.axis, firstAxis.id)
+        let axis = try XCTUnwrap(document.viewportSketches.first { $0.reference.entity == secondAxis.id }?.reference)
+        XCTAssertTrue(axis.isAxis)
+        document.selectSketchPath(axis, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.command?.axis, secondAxis.id)
+        document.previewCommand()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let turned = try XCTUnwrap(document.part.bodies.first)
+        XCTAssertEqual(turned.scene.properties.volume, 2016 * .pi, accuracy: 1e-5)
+
+        let mesh = turned.scene.mesh
+        let faceKeys = mesh.planarFaceKeys.sorted().compactMap { mesh.faceReferences[$0] }
+        XCTAssertEqual(faceKeys.count, 2, "Planar face keys \(mesh.planarFaceKeys), persistent faces \(mesh.faceReferences.keys.sorted())")
+        let firstFace = SceneDocument.Pick(kind: .face, version: turned.version, key: try XCTUnwrap(faceKeys.first))
+        let secondFace = SceneDocument.Pick(kind: .face, version: turned.version, key: try XCTUnwrap(faceKeys.last))
+        document.select(firstFace, additive: false, generation: document.viewportGeneration)
+        XCTAssertTrue(document.canSketchOnFace)
+        XCTAssertTrue(document.canBegin(.hole))
+        document.select(secondFace, additive: true, generation: document.viewportGeneration)
+        XCTAssertFalse(document.canSketchOnFace)
+        XCTAssertFalse(document.canBegin(.hole))
+        document.beginSketch(onFace: true)
+        document.beginCommand(.hole)
+        XCTAssertFalse(document.editing)
+
+        document.select(secondFace, additive: true, generation: document.viewportGeneration)
+        document.beginSketch(onFace: true)
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(document.sketch?.support, .face(turned.version, firstFace.key))
+        document.cancelEditing()
+        XCTAssertEqual(document.picks, [firstFace])
+
+        let frame = try await geometry.frame(of: firstFace.key, on: turned.scene.solid)
+        let farFrame = try await geometry.frame(of: secondFace.key, on: turned.scene.solid)
+        XCTAssertEqual(frame.normal.y, frame.origin.y > 3 ? 1 : -1, accuracy: 1e-8)
+        XCTAssertEqual(farFrame.normal.y, farFrame.origin.y > 3 ? 1 : -1, accuracy: 1e-8)
+        let onAnnulus = SIMD3<Double>(5, frame.origin.y, 0)
+        document.select(.init(kind: .face, version: turned.version, key: firstFace.key, location: onAnnulus),
+                        additive: false, generation: document.viewportGeneration)
+        document.beginCommand(.hole)
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        document.changeCommand {
+            $0.hole?.diameter = "2"
+            $0.hole?.depthKind = .throughAll
+        }
+        document.previewCommand()
+        for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        XCTAssertEqual(try XCTUnwrap(document.part.bodies.first).scene.properties.volume, 2010 * .pi, accuracy: 1e-5)
+        let saved = await document.savePart(to: file).value
+        XCTAssertTrue(saved, document.error ?? "")
+        let replay = SceneDocument(geometry: geometry, recoveryRoot: folder)
+        await replay.openPart(file).value
+        XCTAssertNil(replay.error)
+        XCTAssertEqual(replay.part.package.manifest.features.last?.inputs.last, .face(turned.version, firstFace.key))
+        XCTAssertEqual(replay.part.bodies.first?.id, turned.id)
+        XCTAssertEqual(try XCTUnwrap(replay.part.bodies.first).scene.properties.volume, 2010 * .pi, accuracy: 1e-5)
+    }
+
+    @MainActor
+    func testSolidViewportSketchCurvesStayOnTheirAnalyticPickInBothLenses() throws {
+        let size = CGSize(width: 1_000, height: 800)
+        let aspect: Float = 1.25
+        let frame = SketchFrame(.xy)
+        let center = Point2(49_000, -32_000)
+        let radius = 1_000.0
+        let angle = Double.pi / 64
+        let normal = Point2(cos(angle), sin(angle))
+        let focus = frame.world(center + radius * normal)
+        var camera = Camera()
+        camera.fit(minimum: focus - SIMD3(repeating: 2), maximum: focus + SIMD3(repeating: 2))
+        camera.angles = SIMD2(-.pi / 2, .pi / 3)
+        camera.projection = .perspective
+        let projection = ViewportSketchProjection(camera: camera, size: size, aspect: aspect, comparesBlueprint: true)
+        let reference = ViewportSketchPath.Reference(profile: CADID(), entity: CADID(), isAxis: false)
+        let curves: [Curve] = [.circle(center: center, radius: radius),
+                               .arc(center: center, radius: radius, startAngle: angle + .pi / 128, sweep: -.pi)]
+        for curve in curves {
+            let sketch = ViewportSketch(reference: reference, curve: curve, frame: frame)
+            let paths = [sketch.tessellated(in: projection)]
+            let oldPath = ViewportSketchPath(reference: reference, points: curve.points.map(frame.world))
+            XCTAssertFalse(paths[0].spans.isEmpty)
+            XCTAssertLessThan(paths[0].spans.flatMap { $0 }.count, 256, "Cull the distant part of the sketch.")
+            for (split, lens) in [(0.75, Camera.Projection.perspective), (0.25, .orthographic)] {
+                func pick(_ world: SIMD3<Double>, paths: [ViewportSketchPath], radius: Double) throws -> ViewportPick.Selection? {
+                    let matrix = camera.matrix(aspect: aspect, projection: lens, relativeTo: camera.center)
+                    let screen = try XCTUnwrap(camera.screenPoint(world, matrix: matrix, size: size))
+                    return ViewportPick.findSelection(point: SIMD2(Float(screen.x), Float(size.height - screen.y)),
+                                                      size: size, camera: camera, bodies: [], sketches: paths,
+                                                      sketchesOnly: true, split: split, radius: radius)
+                }
+                XCTAssertNil(try pick(focus, paths: [oldPath], radius: 8))
+                XCTAssertEqual(try pick(focus, paths: paths, radius: 0.25), .sketch(reference))
+                XCTAssertNil(try pick(frame.world(center + (radius - 0.2) * normal), paths: paths, radius: 8))
+            }
+        }
+    }
+
+    @MainActor
+    func testEditingNewBodyExposesTheAlternativeProfileBehindTheCommittedSolid() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+
+        func addProfile(_ start: Point2, _ end: Point2) async throws -> Feature {
+            var draft = SketchDraft()
+            try draft.rectangle(start, end)
+            let feature = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+            try await append(feature, to: history)
+            return feature
+        }
+
+        let separate = try await addProfile(Point2(-30, 0), Point2(-15, 20))
+        let stock = Feature(.extrude(.init(distance: 5)), inputs: [.profile(separate.id)])
+        try await append(stock, to: history)
+        let primary = try await addProfile(.zero, Point2(60, 40))
+        let alternative = try await addProfile(Point2(18, 12), Point2(38, 28))
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(primary.id)])
+        try await append(extrusion, to: history)
+
+        let directory = try folder()
+        let file = directory.appendingPathComponent("Overlapping Profiles.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        await document.openPart(file).value
+        document.orient(.top, animated: false)
+        let committed = document.visibleGeometry
+        let revision = document.part.package.manifest.revision
+        XCTAssertEqual(committed.map(\.version.featureId), [stock.id, extrusion.id])
+
+        document.selectFeature(extrusion.id)
+        document.editSelected()
+        let editor = try XCTUnwrap(document.command)
+        XCTAssertEqual(editor.mode, .newBody)
+        XCTAssertEqual(editor.profile, primary.id)
+        XCTAssertEqual(document.visibleGeometry.map(\.version.featureId), [stock.id])
+
+        let size = CGSize(width: 512, height: 512)
+        let camera = document.camera
+        let cursor = try XCTUnwrap(camera.screenPoint(SIMD3(28, 12, 0),
+                                                       matrix: camera.matrix(aspect: 1, relativeTo: camera.center), size: size))
+        let point = SIMD2(Float(cursor.x), Float(size.height - cursor.y))
+        let projection = ViewportSketchProjection(camera: camera, size: size, aspect: 1, comparesBlueprint: false)
+        let paths = document.viewportSketches
+            .filter { document.profileAvailableInViewport($0.reference.profile, for: editor) }
+            .map { $0.tessellated(in: projection) }
+        func profileHit(among bodies: [EvaluatedBody]) -> ViewportPick.Selection? {
+            ViewportPick.findSelection(point: point, size: size, camera: camera,
+                                       bodies: bodies, sketches: paths, sketchesOnly: true)
+        }
+
+        XCTAssertNil(profileHit(among: committed), "The original sweep blocks the sketch behind it.")
+        guard case .sketch(let hit)? = profileHit(among: document.visibleGeometry) else {
+            return XCTFail("The input view should expose the alternative profile.")
+        }
+        XCTAssertEqual(hit.profile, alternative.id)
+        document.selectSketchPath(hit, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.command?.profile, alternative.id)
+        document.previewCommand()
+        for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected a preview from the selected profile.")
+        XCTAssertEqual(try XCTUnwrap(document.previewBodies.first).scene.properties.volume, 2_560, accuracy: 1e-6)
+
+        document.showCommandInputs()
+        XCTAssertEqual(document.visibleGeometry.map(\.version.featureId), [stock.id])
+        XCTAssertTrue(document.previewBodies.isEmpty)
+        document.cancelEditing()
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+        XCTAssertEqual(document.visibleGeometry.map(\.version), committed.map(\.version))
+        XCTAssertEqual(try XCTUnwrap(document.visibleGeometry.last).scene.properties.volume, 19_200, accuracy: 1e-6)
+    }
+
+    @MainActor
+    func testAmbiguousTopologyCanBeInspectedButDoesNotBecomeAModelingInput() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var stockOutline = SketchDraft()
+        try stockOutline.rectangle(.zero, Point2(60, 40))
+        let frame = SketchFrame(.xy)
+        let stock = Feature(.sketch(.init(frame: frame, draft: stockOutline)), inputs: [.datum(.xy)])
+        try await append(stock, to: history)
+        try await append(Feature(.extrude(.init(distance: 10)), inputs: [.profile(stock.id)]), to: history)
+        let target = try XCTUnwrap(history.current.bodies.first)
+        var slot = SketchDraft()
+        try slot.rectangle(Point2(28, -5), Point2(32, 45))
+        let profile = Feature(.sketch(.init(frame: frame, draft: slot)), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        try await append(Feature(.extrude(.init(distance: 4, mode: .cut)), inputs: [.profile(profile.id), .target(target.version)]),
+                         to: history)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let body = try XCTUnwrap(document.visibleGeometry.first)
+        let revision = document.part.package.manifest.revision
+        let size = CGSize(width: 600, height: 600)
+        func screen(_ point: SIMD3<Double>, in camera: Camera) -> SIMD2<Float> {
+            let transform = ViewportClip.preciseTransform(camera.matrix(aspect: 1, relativeTo: camera.center))
+            let projected = transform * SIMD4(point - camera.center, 1)
+            return SIMD2<Float>(SIMD2(projected.x, projected.y) / projected.w + 1) * 300
+        }
+
+        var camera = document.camera
+        camera.angles = Camera.Orientation.bottom.angles
+        func face(atX x: Double) throws -> SceneDocument.Pick {
+            try XCTUnwrap(ViewportPick.find(point: screen(SIMD3(x, 20, 0), in: camera), size: size, camera: camera,
+                                          bodies: [body], kind: .face, target: nil))
+        }
+        let left = try face(atX: 14), right = try face(atX: 46)
+        XCTAssertTrue(left.key.isEmpty && right.key.isEmpty)
+        XCTAssertNotEqual(left.meshOrdinal, right.meshOrdinal)
+        func select(_ pick: SceneDocument.Pick, additive: Bool = false) {
+            document.select(pick, additive: additive, generation: document.viewportGeneration)
+        }
+        select(left)
+        select(right, additive: true)
+        XCTAssertEqual(document.picks, [left, right])
+        select(right, additive: true)
+        XCTAssertEqual(document.picks, [left])
+        XCTAssertNil(document.error)
+        XCTAssertFalse(document.canSketchOnFace)
+        XCTAssertFalse(document.canBegin(.hole))
+        document.fitSelection()
+        XCTAssertLessThan(simd_distance(document.camera.center, SIMD3(14, 20, 0)), 1e-7)
+        document.measure()
+        for _ in 0..<200 {
+            if case .reading = document.measurement { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guard case .reading(let reading) = document.measurement else { return XCTFail("Expected an area reading.") }
+        XCTAssertEqual(reading.mode, .area)
+        XCTAssertEqual(reading.magnitude, 1_120, accuracy: 1e-8)
+        document.finishMeasurement()
+        XCTAssertEqual(document.picks, [left])
+
+        camera.angles = Camera.Orientation.front.angles
+        let edgePoint = screen(SIMD3(14, 0, 0), in: camera)
+        let edge = try XCTUnwrap(ViewportPick.find(point: edgePoint, size: size, camera: camera, bodies: [body],
+                                                 kind: .edge, target: body.version))
+        XCTAssertTrue(edge.key.isEmpty)
+        XCTAssertNil(ViewportPick.find(point: edgePoint, size: size, camera: camera, bodies: [body],
+                                       kind: .edge, target: body.version, persistentEdgesOnly: true))
+        select(edge)
+        document.beginCommand(.chamfer)
+        XCTAssertEqual(document.command?.edges, [])
+        document.cancelEditing()
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+    }
+
+    @MainActor
+    func testFitAllFramesTheRetainedSectionAndTheFullBlueprintComparison() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let corners = [Point2.zero, Point2(60, 0), Point2(60, 60)]
+        let triangle = SketchDraft(entities: corners.indices.map { index in
+            SketchEntity(.line(corners[index], corners[(index + 1) % corners.count]))
+        })
+        let stock = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: triangle)), inputs: [.datum(.xy)])
+        try await append(stock, to: history)
+        try await append(Feature(.extrude(.init(distance: 10)), inputs: [.profile(stock.id)]), to: history)
+        var distant = SketchDraft()
+        try distant.rectangle(Point2(800, 0), Point2(812, 12))
+        let remote = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: distant)), inputs: [.datum(.xy)])
+        try await append(remote, to: history)
+        try await append(Feature(.extrude(.init(distance: 10)), inputs: [.profile(remote.id)]), to: history)
+        let circle = SketchDraft(entities: [SketchEntity(.circle(center: Point2(40, 55), radius: 12))])
+        let circleFeature = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: circle)), inputs: [.datum(.xy)])
+        try await append(circleFeature, to: history)
+
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        XCTAssertEqual(document.visibleGeometry.count, 2)
+        XCTAssertEqual(document.viewportSketches.count, 1)
+        let viewport = try DrawableViewport(document: document)
+        let uncut = document.camera
+        let revision = document.part.package.manifest.revision
+        let local = try XCTUnwrap(document.visibleGeometry.first)
+        func select(_ kind: SceneDocument.Pick.Kind, _ key: String) {
+            document.select(.init(kind: kind, version: local.version, key: key), additive: false,
+                            generation: document.viewportGeneration)
+        }
+        func checkCenter(_ expected: SIMD3<Double>) {
+            for axis in 0..<3 { XCTAssertEqual(document.camera.center[axis], expected[axis], accuracy: 1e-7) }
+        }
+
+        document.selectFeature(circleFeature.id)
+        XCTAssertTrue(document.canFitSelection)
+        document.fitSelection()
+        checkCenter(SIMD3(40, 55, 0))
+        XCTAssertEqual(document.camera.radius, sqrt(288), accuracy: 1e-5)
+
+        var plane = ViewportSection(axis: .x, offset: 10, keepPositive: false)
+        viewport.update(increasedContrast: false, light: false, section: plane)
+        XCTAssertFalse(document.canFitSelection, "The section cuts the entire selected circle away.")
+        document.fit()
+        for axis in 0..<3 { XCTAssertEqual(document.camera.center[axis], 5, accuracy: 1e-7) }
+        XCTAssertEqual(document.camera.radius, sqrt(300) / 2, accuracy: 1e-6)
+
+        document.selectBody(local.id)
+        document.fitSelection()
+        checkCenter(SIMD3(5, 5, 5))
+        let mesh = local.scene.mesh
+        let top = try XCTUnwrap(mesh.faceReferences.first { ordinal, _ in
+            let triangles = mesh.faceKeys.indices.filter { mesh.faceKeys[$0] == ordinal }
+            return !triangles.isEmpty && triangles.allSatisfy { triangle in
+                mesh.indices[(triangle * 3)..<(triangle * 3 + 3)].allSatisfy {
+                    abs(mesh.worldPoint(mesh.vertices[Int($0)].position).z - 10) < 1e-7
+                }
+            }
+        }?.value)
+        select(.face, top)
+        document.fitSelection()
+        checkCenter(SIMD3(5, 5, 10))
+        let diagonal = try XCTUnwrap(mesh.edges.first { edge in
+            let points = mesh.edgePoints[edge.points].map(mesh.worldPoint)
+            return points.contains { simd_distance($0, SIMD3(0, 0, 10)) < 1e-7 }
+                && points.contains { simd_distance($0, SIMD3(60, 60, 10)) < 1e-7 }
+        })
+        select(.edge, try XCTUnwrap(mesh.edgeReferences[diagonal.key]))
+        document.fitSelection()
+        checkCenter(SIMD3(5, 5, 10))
+        let corner = try XCTUnwrap(mesh.corners.firstIndex { simd_distance(mesh.worldPoint($0), SIMD3(60, 60, 10)) < 1e-7 })
+        select(.vertex, try XCTUnwrap(mesh.vertexReferences[UInt32(corner + 1)]))
+        XCTAssertFalse(document.canFitSelection)
+        let clipped = document.camera
+        document.fitSelection()
+        XCTAssertEqual(document.camera, clipped)
+
+        plane.offset = 34
+        viewport.update(increasedContrast: false, light: false, section: plane)
+        document.selectFeature(circleFeature.id)
+        XCTAssertTrue(document.canFitSelection)
+        document.fitSelection()
+        checkCenter(SIMD3(31, 55, 0))
+        XCTAssertEqual(document.camera.radius, sqrt(468) / 2, accuracy: 1e-6)
+        document.fit()
+        XCTAssertEqual(document.camera.center.x, 17, accuracy: 1e-7)
+        XCTAssertEqual(document.camera.center.y, (55 + sqrt(108)) / 2, accuracy: 1e-7)
+
+        plane.offset = 100
+        plane.keepPositive = true
+        viewport.update(increasedContrast: false, light: false, section: plane)
+        document.fit()
+        XCTAssertEqual(document.camera.center.x, 806, accuracy: 1e-7)
+        XCTAssertEqual(document.camera.radius, sqrt(388) / 2, accuracy: 1e-6)
+
+        viewport.update(increasedContrast: false, light: false, blueprintSplit: 0.5, section: plane)
+        document.fitSelection()
+        checkCenter(SIMD3(40, 55, 0))
+        document.fit()
+        XCTAssertEqual(document.camera, uncut)
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+    }
+
+    @MainActor
+    func testSectionPickingUsesItsLensAndTreatsTheCapAsOcclusion() async throws {
+        let service = geometry
+        let solid = try await service.box(width: 100, depth: 80, height: 10)
+        let scene = try await service.scene(for: solid)
+        let body = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene, rgba: nil)
+        var camera = Camera()
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        camera.angles = Camera.Orientation.top.angles
+        let size = CGSize(width: 512, height: 512)
+        let plane = ViewportSection(axis: .z, offset: 5, keepPositive: false)
+        let slice = try await service.section(of: solid, origin: plane.origin, normal: plane.axis.normal)
+        let cap = try XCTUnwrap(slice)
+        let surfaces = [ViewportSectionGeometry.Slice(body: body.version, surface: cap)]
+        func pick(_ x: Float, _ caps: [ViewportSectionGeometry.Slice], kind: SceneDocument.Pick.Kind = .face) -> SceneDocument.Pick? {
+            ViewportPick.find(point: SIMD2(x, 256), size: size, camera: camera, bodies: [body],
+                              kind: kind, target: nil, split: 0.5, section: plane, sectionSurfaces: caps)
+        }
+        XCTAssertEqual(try XCTUnwrap(pick(220, surfaces)?.location).z, 10, accuracy: 1e-4)
+        XCTAssertEqual(try XCTUnwrap(pick(292, [])?.location).z, 0, accuracy: 1e-4)
+        XCTAssertNil(pick(292, surfaces))
+        let selected = try XCTUnwrap(pick(292, surfaces, kind: .body))
+        XCTAssertEqual(selected.version, body.version)
+        XCTAssertEqual(selected.kind, .body)
+        XCTAssertTrue(selected.key.isEmpty)
+        XCTAssertEqual(try XCTUnwrap(selected.location).z, 5, accuracy: 1e-5)
+
+        let document = SceneDocument(geometry: service)
+        let viewport = try DrawableViewport(document: document)
+        viewport.frame.size = size
+        viewport.drawableSize = size
+        viewport.update(increasedContrast: false, light: false, blueprintSplit: 0.51, section: plane)
+        XCTAssertTrue(viewport.sectionAllowsPicking(atX: 260), "The shaded lens remains interactive.")
+        XCTAssertFalse(viewport.sectionAllowsPicking(atX: 261), "Use the same rounded pixel boundary as Metal.")
+        XCTAssertFalse(viewport.sectionAllowsPicking(atX: 292), "Defer picks through the cap while it is absent.")
+        viewport.update(increasedContrast: false, light: false, section: plane)
+        XCTAssertFalse(viewport.sectionAllowsPicking(atX: 220), "The single lens is sectioned throughout.")
+        viewport.update(increasedContrast: false, light: false, section: plane, sectionGeometry: .init(surfaces: surfaces))
+        XCTAssertTrue(viewport.sectionAllowsPicking(atX: 220))
+        var movedPlane = plane
+        movedPlane.offset = 14
+        viewport.update(increasedContrast: false, light: false, section: movedPlane)
+        XCTAssertFalse(viewport.sectionAllowsPicking(atX: 220))
+        viewport.update(increasedContrast: false, light: false, section: movedPlane, sectionGeometry: .init(surfaces: []))
+        XCTAssertTrue(viewport.sectionAllowsPicking(atX: 220), "An empty section is complete.")
+    }
+
+    @MainActor
+    func testRevolveRepairsAMissingAxisAndReturnsToTheSameDraft() async throws {
+        let service = geometry
+        for editingExisting in [true, false] {
+            let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+            let frame = SketchFrame(.xy)
+            let removed = SketchEntity(.line(.zero, Point2(0, 10)), construction: true)
+            var profileDraft = SketchDraft(entities: editingExisting ? [removed] : [])
+            try profileDraft.rectangle(Point2(10, 0), Point2(20, 10))
+            let profile = Feature(.sketch(.init(frame: frame, draft: profileDraft)), inputs: [.datum(.xy)])
+            try await append(profile, to: history)
+            let existing = Feature(.revolve(.init(angle: .pi / 6, axisEntityId: removed.id)), inputs: [.profile(profile.id)])
+            var originalBody: CADID?
+            if editingExisting {
+                try await append(existing, to: history)
+                originalBody = try XCTUnwrap(history.current.bodies.first?.id)
+                var package = history.current.package
+                profileDraft.entities.removeAll { $0.id == removed.id }
+                package.manifest.features[0].parameters = .sketch(.init(frame: frame, draft: profileDraft))
+                let missing = try await history.prepare(package, editing: profile.id)
+                XCTAssertEqual(missing.downstreamProblems.map(\.id), [existing.id])
+                try history.commit(missing)
+            }
+
+            let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+            await document.openCopy(history.current.package).value
+            if editingExisting {
+                XCTAssertEqual(document.part.states[existing.id]?.title, "Blocked")
+                document.selectFeature(existing.id)
+                document.editSelected()
+            } else {
+                document.selectFeature(profile.id)
+                XCTAssertTrue(document.canBegin(.revolve))
+                document.beginCommand(.revolve)
+            }
+            XCTAssertEqual(document.command?.profile, profile.id)
+            XCTAssertEqual(document.command?.axis, editingExisting ? removed.id : nil)
+            XCTAssertTrue(document.canEditProblemProfile)
+            let angle = (editingExisting ? 72.125 : 108.125) / 180 * Double.pi
+            let text = ModelCommand.angleText(angle)
+            document.changeCommand { $0.amount = text }
+            document.previewCommand()
+            XCTAssertEqual(document.inputIssue?.fields, [.axis])
+            XCTAssertTrue(document.profileIssues.isEmpty)
+            let draft = try XCTUnwrap(document.command)
+            let revision = document.part.package.manifest.revision
+
+            document.editProblemProfile()
+            XCTAssertEqual(document.sketch?.id, profile.id)
+            XCTAssertNil(document.command)
+            document.cancelSketchEditing()
+            XCTAssertEqual(document.command, draft)
+            XCTAssertEqual(document.inputIssue?.fields, [.axis])
+            XCTAssertEqual(document.part.package.manifest.revision, revision)
+
+            document.editProblemProfile()
+            let axis = SketchEntity(.line(.zero, Point2(0, 10)), construction: true)
+            document.editSketch { $0.entities.append(axis) }
+            document.finishSketch()
+            for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertNil(document.sketch)
+            XCTAssertEqual(document.command, draft)
+            XCTAssertTrue(document.canEditProblemProfile)
+            XCTAssertEqual(document.axes(in: profile.id).map(\.id), [axis.id])
+            XCTAssertNil(document.preview)
+            document.selectSketchPath(.init(profile: profile.id, entity: axis.id, isAxis: true),
+                                      additive: false, generation: document.viewportGeneration)
+            XCTAssertEqual(document.command?.axis, axis.id)
+            XCTAssertEqual(document.command?.amount, text)
+            XCTAssertFalse(document.canEditProblemProfile)
+            document.previewCommand()
+            for _ in 0..<200 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+            document.applyPreview()
+            XCTAssertEqual(document.part.states[draft.id], .valid)
+            let body = try XCTUnwrap(document.part.bodies.first)
+            XCTAssertEqual(body.scene.properties.volume, 1_500 * angle, accuracy: 1e-6)
+            if let originalBody { XCTAssertEqual(body.id, originalBody) }
+
+            document.undo()
+            XCTAssertEqual(document.part.states[draft.id]?.title, editingExisting ? "Blocked" : nil)
+            XCTAssertEqual(document.axes(in: profile.id).map(\.id), [axis.id])
+        }
+    }
+
+    @MainActor
+    func testEditProfileRestoresTheFailedExtrudeDraftAfterCancelAndFinish() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let corners = [Point2.zero, Point2(60, 0), Point2(60, 40), Point2(0, 40)]
+        let segments = corners.indices.map { SketchEntity(.line(corners[$0], corners[($0 + 1) % corners.count])) }
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: SketchDraft(entities: Array(segments.dropLast())))),
+                              inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        document.beginCommand(.extrude)
+        document.changeCommand {
+            $0.amount = Dimensions.format(12.125, unit: .mm) + " mm"
+            $0.direction = .symmetric
+        }
+        let draft = try XCTUnwrap(document.command)
+        let revision = document.part.package.manifest.revision
+        document.previewCommand()
+        for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        let originalError = try XCTUnwrap(document.error)
+        let openEndpoints = document.profileIssues
+        XCTAssertFalse(openEndpoints.isEmpty)
+        XCTAssertNil(document.preview)
+
+        document.editProblemProfile()
+        XCTAssertEqual(document.sketch?.id, profile.id)
+        XCTAssertEqual(document.profileIssues, openEndpoints)
+        XCTAssertNil(document.command)
+        document.cancelSketchEditing()
+        XCTAssertNil(document.sketch)
+        XCTAssertEqual(document.command, draft)
+        XCTAssertEqual(document.error, originalError)
+        XCTAssertEqual(document.profileIssues, openEndpoints)
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+
+        document.editProblemProfile()
+        document.editSketch { $0.entities.append(segments[3]) }
+        document.finishSketch()
+        for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(document.sketch)
+        XCTAssertEqual(document.workspace, .solid)
+        XCTAssertEqual(document.command, draft)
+        XCTAssertNil(document.error)
+        XCTAssertTrue(document.profileIssues.isEmpty)
+        XCTAssertNil(document.preview)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.part.package.manifest.revision, revision + 1)
+        document.previewCommand()
+        for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        let body = try XCTUnwrap(document.preview?.result.bodies.first, document.error ?? "")
+        XCTAssertEqual(body.scene.properties.volume, 29_100, accuracy: 1e-6)
+        XCTAssertEqual(body.scene.properties.minimum.z, -6.0625, accuracy: 1e-6)
+        document.applyPreview()
+        XCTAssertEqual(document.part.package.manifest.revision, revision + 2)
+        document.undo()
+        XCTAssertTrue(document.part.bodies.isEmpty)
+        XCTAssertEqual(document.part.sketches[profile.id]?.solution.sketch.entities.count, 4)
+    }
+
+    @MainActor
+    func testEditProfileWaitsForDownstreamReviewBeforeResumingTheCommand() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let corners = [Point2.zero, Point2(60, 0), Point2(60, 40), Point2(0, 40)]
+        let segments = corners.indices.map { SketchEntity(.line(corners[$0], corners[($0 + 1) % corners.count])) }
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: SketchDraft(entities: segments))),
+                              inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        let stock = Feature(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)])
+        try await append(stock, to: history)
+        let body = try XCTUnwrap(history.current.bodies.first)
+        let outside = SketchDraft(entities: [SketchEntity(.circle(center: Point2(90, 50), radius: 2))])
+        let cutter = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: outside)), inputs: [.datum(.xy)])
+        try await append(cutter, to: history)
+        let cut = Feature(.extrude(.init(distance: 3, mode: .cut)), inputs: [.profile(profile.id), .target(body.version)])
+        try await append(cut, to: history)
+
+        var damaged = history.current.package
+        damaged.manifest.features[0].parameters =
+            .sketch(.init(frame: SketchFrame(.xy), draft: SketchDraft(entities: Array(segments.dropLast()))))
+        damaged.manifest.features[3].inputs[0] = .profile(cutter.id)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(damaged).value
+        XCTAssertEqual(document.part.states[cut.id]?.title, "Blocked")
+        let revision = document.part.package.manifest.revision
+        document.selectFeature(profile.id)
+        document.beginCommand(.extrude)
+        let draft = try XCTUnwrap(document.command)
+        document.previewCommand()
+        for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        let initialError = try XCTUnwrap(document.error)
+        XCTAssertFalse(document.profileIssues.isEmpty)
+
+        for keep in [false, true] {
+            document.editProblemProfile()
+            document.editSketch { $0.entities.append(segments[3]) }
+            document.finishSketch()
+            for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+            let review = try XCTUnwrap(document.confirmation, document.error ?? "")
+            XCTAssertEqual(review.downstreamProblems.map(\.id), [cut.id])
+            XCTAssertEqual(review.result.states[cut.id]?.title, "Failed")
+            XCTAssertNil(document.command)
+            XCTAssertEqual(document.sketch?.id, profile.id)
+            XCTAssertEqual(document.part.package.manifest.revision, revision)
+            if keep { document.keepChange() }
+            else { document.cancelCommand() }
+            XCTAssertNil(document.confirmation)
+            XCTAssertNil(document.sketch)
+            XCTAssertNil(document.preview)
+            XCTAssertEqual(document.command, draft)
+            XCTAssertEqual(document.part.package.manifest.revision, revision + (keep ? 1 : 0))
+            XCTAssertEqual(document.error, keep ? nil : initialError)
+        }
     }
 
     @MainActor
@@ -307,6 +4027,17 @@ final class PhaseTwoTests: XCTestCase {
         try await NativePackage.save(part.current.package, to: file)
         let replay = try await NativePackage.open(file)
         XCTAssertEqual(replay.manifest.features, [feature])
+        let extrude = Feature(.extrude(.init(distance: 8)), inputs: [.profile(feature.id)])
+        let committed = part.current.package.manifest
+        do {
+            try await append(extrude, to: part)
+            XCTFail("An open sketch cannot be extruded.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.affectedSketchEntities, Set(line.entities.map { $0.id.description }))
+            XCTAssertTrue(failure.message.contains("open endpoints"))
+            XCTAssertEqual(part.current.package.manifest, committed)
+        }
+
         let manifest = file.appendingPathComponent("manifest.json")
         let data = try Data(contentsOf: manifest)
         let duplicateKey = Data("{\"revision\":0,".utf8) + Data(data.dropFirst())
@@ -326,9 +4057,9 @@ final class PhaseTwoTests: XCTestCase {
         try history.commit(candidate)
     }
 
-    private func edge(in body: EvaluatedBody, matching predicate: ([SIMD3<Float>]) -> Bool) throws -> String {
+    private func edge(in body: EvaluatedBody, matching predicate: ([SIMD3<Double>]) -> Bool) throws -> String {
         let mesh = body.scene.mesh
-        for edge in mesh.edges where predicate(Array(mesh.edgePoints[edge.points])) {
+        for edge in mesh.edges where predicate(mesh.edgePoints[edge.points].map(mesh.worldPoint)) {
             if let key = mesh.edgeReferences[edge.key] { return key }
         }
         throw SketchError.invalid("Test edge has no unique provenance.")

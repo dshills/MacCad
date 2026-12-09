@@ -7,6 +7,21 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor
+private final class MacCadWindow: NSWindow {
+    weak var sceneDocument: SceneDocument?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1b}",
+           event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+           attachedSheet == nil, let document = sceneDocument, document.sketch != nil || document.command != nil {
+            if !event.isARepeat, !ModelDimensionField.cancelFocusedValue(in: self) { document.cancelCommand() }
+            return
+        }
+        super.sendEvent(event)
+    }
+}
+
+@MainActor
 final class DocumentWindow: NSWindowController, NSWindowDelegate {
     let sceneDocument: SceneDocument
     var didClose: (() -> Void)?
@@ -15,21 +30,23 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     private var closeApproved = false
     private var checkingClose = false
 
-    init(document: SceneDocument, openSTEP: @escaping () -> Void, exportSTEP: @escaping () -> Void, exportSTL: @escaping () -> Void,
+    init(document: SceneDocument, openSTEP: @escaping () -> Void,
+         exportToFile: @escaping (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void,
          save: @escaping () -> Task<Bool, Never>?) {
         self.sceneDocument = document
         self.save = save
         let visible = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1090, height: 750)
         let startingSize = NSSize(width: min(1050, visible.width - 40), height: min(690, visible.height - 60))
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: startingSize),
-                              styleMask: [.titled, .closable, .resizable, .miniaturizable],
-                              backing: .buffered, defer: false)
+        let window = MacCadWindow(contentRect: NSRect(origin: .zero, size: startingSize),
+                                  styleMask: [.titled, .closable, .resizable, .miniaturizable],
+                                  backing: .buffered, defer: false)
         super.init(window: window)
+        window.sceneDocument = document
         window.delegate = self
         window.title = "MacCad"
         window.minSize = NSSize(width: 790, height: 460)
         window.contentViewController = NSHostingController(rootView:
-            WorkspaceView(document: document, openSTEP: openSTEP, exportSTEP: exportSTEP, exportSTL: exportSTL))
+            WorkspaceView(document: document, openSTEP: openSTEP, exportToFile: exportToFile))
         window.setContentSize(startingSize)
         window.center()
         document.$url.sink { [weak window] url in
@@ -51,14 +68,28 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
 
     var needsCloseCheck: Bool { sceneDocument.dirty || sceneDocument.editing || sceneDocument.saving }
 
+    static func canRequestClose(_ document: SceneDocument, hasAttachedSheet: Bool) -> Bool {
+        !hasAttachedSheet && !document.saving && !document.fileFinalizing
+    }
+
+    var canRequestClose: Bool {
+        guard let window, !checkingClose else { return false }
+        return Self.canRequestClose(sceneDocument, hasAttachedSheet: window.attachedSheet != nil)
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if closeApproved || !needsCloseCheck { return true }
-        guard !checkingClose, !sceneDocument.fileFinalizing else { return false }
+        if closeApproved { return true }
+        guard canRequestClose else { return false }
+        if !needsCloseCheck && !sceneDocument.hasPendingSaveRecovery { return true }
         Task { [weak self] in
             guard let self, await confirmClose(), sceneDocument.beginCloseFinalization() else { return }
-            guard await sceneDocument.discardRecovery() else {
-                sceneDocument.abortCloseFinalization()
-                return
+            if sceneDocument.dirty {
+                guard await sceneDocument.discardRecovery() else {
+                    sceneDocument.abortCloseFinalization()
+                    return
+                }
+            } else {
+                await sceneDocument.finishPendingSaveRecovery()
             }
             closeApproved = true
             sender.close()
@@ -67,8 +98,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     }
 
     func confirmClose() async -> Bool {
-        guard let window, !checkingClose, window.attachedSheet == nil,
-              !sceneDocument.saving, !sceneDocument.fileFinalizing else { return false }
+        guard let window, canRequestClose else { return false }
         checkingClose = true
         defer { checkingClose = false }
         if sceneDocument.editing {
@@ -106,9 +136,11 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
 
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    private static let stepExtensions = ["step", "stp"]
+
     private var windows: [DocumentWindow] = []
     private var quitting = false
-    private var opening: [URL: DocumentWindow] = [:]
+    private var opening: [URL: (location: NativeDocumentLocation, window: DocumentWindow)] = [:]
     private lazy var geometry = GeometryService(
         resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT", isDirectory: true)
     )
@@ -143,7 +175,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitting else { return .terminateLater }
-        guard windows.contains(where: \.needsCloseCheck) else { return .terminateNow }
+        guard windows.contains(where: { $0.needsCloseCheck || $0.sceneDocument.hasPendingSaveRecovery }) else {
+            return .terminateNow
+        }
         quitting = true
         Task {
             defer { quitting = false }
@@ -176,12 +210,22 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 }
                 locked.append(document)
             }
-            for document in locked {
-                guard await document.discardRecovery() else {
-                    locked.forEach { $0.abortCloseFinalization() }
-                    sender.reply(toApplicationShouldTerminate: false)
-                    return
+            if locked.allSatisfy({ !$0.dirty }) {
+                for document in locked { await document.finishPendingSaveRecovery() }
+                sender.reply(toApplicationShouldTerminate: true)
+                return
+            }
+            do {
+                var discards: [RecoveryStore.QuitDiscard] = []
+                for document in locked {
+                    discards.append(contentsOf: try await document.prepareRecoveryForQuit())
                 }
+                try await RecoveryStore.commitQuitDiscards(discards)
+            } catch {
+                locked.forEach { $0.abortCloseFinalization() }
+                (current?.sceneDocument ?? locked.last)?.report(error)
+                sender.reply(toApplicationShouldTerminate: false)
+                return
             }
             sender.reply(toApplicationShouldTerminate: true)
         }
@@ -192,20 +236,26 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windows.first { $0.window === NSApp.keyWindow } ?? windows.first { $0.window === NSApp.mainWindow }
     }
 
+    private var closeTarget: DocumentWindow? {
+        guard let active = NSApp?.keyWindow ?? NSApp?.mainWindow else { return nil }
+        return windows.first { $0.window === active }
+    }
+
     private func createWindow(presentations: ViewportPresentations? = nil) -> DocumentWindow {
         let document = SceneDocument(geometry: geometry)
         document.qualificationPresentations = presentations
         let controller = DocumentWindow(document: document, openSTEP: { [weak self] in self?.openSTEP() },
-                                        exportSTEP: { [weak self, weak document] in
-            if let document { self?.exportGeometry(document, format: .step) }
-        }, exportSTL: { [weak self, weak document] in
-            if let document { self?.exportGeometry(document, format: .stl) }
+                                        exportToFile: { [weak self, weak document] format, name, bodies in
+            guard let document else { return }
+            self?.chooseExportDestination(document, format: format, fileName: name, bodies: bodies)
         }, save: { [weak self, weak document] in
             guard let self, let document else { return nil }
             return self.save(document)
         })
         controller.didClose = { [weak self, weak controller] in
-            self?.windows.removeAll { $0 === controller }
+            guard let self, let controller else { return }
+            self.windows.removeAll { $0 === controller }
+            self.opening = self.opening.filter { $0.value.window !== controller }
         }
         windows.append(controller)
         controller.showWindow(nil)
@@ -213,54 +263,64 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return controller
     }
 
-    @objc private func newWindow() { _ = createWindow() }
+    @objc private func newWindow() {
+        guard !quitting else { return }
+        _ = createWindow()
+    }
 
-    @objc private func openPartPanel() {
+    @objc private func openFilePanel() {
+        guard !quitting else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.macCadPart]
+        panel.allowedContentTypes = [.macCadPart] + stepFileTypes
         panel.treatsFilePackagesAsDirectories = false
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url { openPart(at: url) }
+        if panel.runModal() == .OK, let url = panel.url { openFile(at: url) }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard !quitting else { return }
-        for url in urls where url.pathExtension.lowercased() == "maccad" { openPart(at: url) }
+        for url in urls { openFile(at: url) }
+    }
+
+    private var stepFileTypes: [UTType] {
+        Self.stepExtensions.compactMap { UTType(filenameExtension: $0) }
+    }
+
+    private func openFile(at url: URL) {
+        guard !quitting else { return }
+        let suffix = url.pathExtension.lowercased()
+        if suffix == "maccad" {
+            openPart(at: url)
+        } else if Self.stepExtensions.contains(suffix) {
+            createWindow().sceneDocument.openSTEP(url, asNewDocument: true)
+        }
     }
 
     private func openPart(at url: URL) {
-        let canonical = url.standardizedFileURL.resolvingSymlinksInPath()
-        if let existing = boundWindow(at: canonical) ?? opening[canonical] {
+        let location = NativeDocumentLocation(url)
+        if let existing = windowClaiming(location) {
             existing.window?.makeKeyAndOrderFront(nil)
             return
         }
         let window = createWindow()
-        opening[canonical] = window
-        let operation = window.sceneDocument.openPart(canonical)
+        opening[location.url] = (location, window)
+        let operation = window.sceneDocument.openPart(location.url)
         Task { [weak self, weak window] in
             await operation.value
-            guard self?.opening[canonical] === window else { return }
-            self?.opening[canonical] = nil
+            guard self?.opening[location.url]?.window === window else { return }
+            self?.opening[location.url] = nil
         }
     }
 
-    private func boundWindow(at url: URL, ignoring document: SceneDocument? = nil) -> DocumentWindow? {
-        let canonical = url.standardizedFileURL.resolvingSymlinksInPath()
-        let identity = try? FileManager.default.attributesOfItem(atPath: canonical.path)
-        return windows.first { window in
-            let other = window.sceneDocument
-            guard other !== document, let bound = other.url else { return false }
-            if bound == canonical { return true }
-            guard let device = identity?[.systemNumber] as? NSNumber,
-                  let inode = identity?[.systemFileNumber] as? NSNumber,
-                  let generation = other.fileGeneration else { return false }
-            return device.int32Value == generation.device && inode.uint64Value == generation.inode
-        }
+    private func windowClaiming(_ location: NativeDocumentLocation, ignoring document: SceneDocument? = nil) -> DocumentWindow? {
+        windows.first { $0.sceneDocument !== document && $0.sceneDocument.ownsNativeLocation(location) }
+            ?? opening.values.first { $0.window.sceneDocument !== document && $0.location.matches(location) }?.window
     }
 
     @objc private func duplicate() {
-        guard let source = current?.sceneDocument else { return }
-        createWindow().sceneDocument.openCopy(source.part.package)
+        guard !quitting, let source = current?.sceneDocument, source.canDuplicate else { return }
+        let contents = source.part.package
+        createWindow().sceneDocument.openCopy(contents)
     }
 
     @objc private func saveCopy() {
@@ -288,8 +348,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func recovery() { Task { await presentRecovery(automatically: false) } }
 
     private func presentRecovery(automatically: Bool) async {
+        guard !quitting else { return }
         let offers = await RecoveryStore.offers()
-        if automatically && offers.isEmpty { return }
+        guard !quitting, !automatically || !offers.isEmpty else { return }
         let alert = NSAlert()
         alert.messageText = offers.isEmpty ? "No documents to recover." : "Recover Unsaved Documents"
         guard !offers.isEmpty else {
@@ -309,11 +370,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         alert.addButton(withTitle: "Discard Snapshot")
         alert.addButton(withTitle: "Later")
         let action = alert.runModal()
-        guard action != .alertThirdButtonReturn, offers.indices.contains(options.indexOfSelectedItem) else { return }
+        guard !quitting, action != .alertThirdButtonReturn,
+              offers.indices.contains(options.indexOfSelectedItem) else { return }
         do {
             let claim = try RecoveryStore.claim(offers[options.indexOfSelectedItem])
             if action == .alertFirstButtonReturn {
                 let package = try await claim.load()
+                guard !quitting else { return }
                 createWindow().sceneDocument.openCopy(package, claim: claim)
             } else if action == .alertSecondButtonReturn {
                 try claim.discard()
@@ -327,6 +390,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let document = current?.sceneDocument { _ = save(document) }
     }
 
+    @objc func closeDocument() {
+        guard !quitting, let closeTarget, closeTarget.canRequestClose else { return }
+        closeTarget.window?.performClose(nil)
+    }
+
     @objc private func undo() {
         if let editor = NSApp.keyWindow?.firstResponder as? NSTextView { editor.undoManager?.undo() }
         else { current?.sceneDocument.undo() }
@@ -335,7 +403,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let editor = NSApp.keyWindow?.firstResponder as? NSTextView { editor.undoManager?.redo() }
         else { current?.sceneDocument.redo() }
     }
-    @objc private func cancelCommand() { current?.sceneDocument.cancelEditing() }
+    @objc private func cancelCommand() {
+        guard let current else { return }
+        if let window = current.window, ModelDimensionField.cancelFocusedValue(in: window) { return }
+        current.sceneDocument.cancelCommand()
+    }
 
     private func save(_ document: SceneDocument, asCopy: Bool = false) -> Task<Bool, Never>? {
         guard document.canSave else { return nil }
@@ -374,7 +446,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         panel.nameFieldStringValue = base + (asCopy ? " Copy" : "") + ".maccad"
         guard panel.runModal() == .OK, let chosen = panel.url else { return nil }
         let canonical = chosen.standardizedFileURL
-        guard boundWindow(at: canonical, ignoring: document) == nil, opening[canonical] == nil else {
+        guard windowClaiming(NativeDocumentLocation(canonical), ignoring: document) == nil else {
             document.report(SketchError.invalid("That document is already open. Choose another destination."))
             return nil
         }
@@ -385,54 +457,41 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func importSTEP() { if let document = current?.sceneDocument { chooseSTEP(addingTo: document) } }
 
     private func chooseSTEP(addingTo document: SceneDocument?) {
+        guard !quitting else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = ["step", "stp"].compactMap { UTType(filenameExtension: $0) }
+        panel.allowedContentTypes = stepFileTypes
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        (document ?? createWindow().sceneDocument).openSTEP(url)
+        if let document { document.openSTEP(url) }
+        else { openFile(at: url) }
     }
 
     @objc private func exportCurrent() {
-        if let document = current?.sceneDocument { exportGeometry(document, format: .step) }
+        if let current, current.window?.attachedSheet == nil { current.sceneDocument.chooseExport(.step) }
     }
 
     @objc private func exportSTL() {
-        if let document = current?.sceneDocument { exportGeometry(document, format: .stl) }
+        if let current, current.window?.attachedSheet == nil { current.sceneDocument.chooseExport(.stl) }
     }
 
-    private func exportGeometry(_ document: SceneDocument, format: SceneDocument.ExchangeFormat) {
-        guard !document.editing, !document.isExporting else { return }
-        let scope = document.exportScope()
-        let groups = [("All Visible", scope.visible), ("Selected Bodies", scope.selected)].filter { !$0.1.isEmpty }
-        guard !groups.isEmpty else {
-            document.report(SketchError.invalid("Show a body or explicitly select a hidden body to export."))
-            return
-        }
+    private func chooseExportDestination(_ document: SceneDocument, format: SceneDocument.ExchangeFormat,
+                                         fileName: String, bodies: [GeometryService.ExchangeBody]) {
+        guard !bodies.isEmpty, let window = windows.first(where: { $0.sceneDocument === document })?.window else { return }
         let panel = NSSavePanel()
         let suffix = format.rawValue.lowercased()
         panel.allowedContentTypes = [UTType(filenameExtension: suffix) ?? .data]
-        panel.nameFieldStringValue = (document.url?.deletingPathExtension().lastPathComponent ?? document.entry?.name ?? "Model") + "." + suffix
-        let options = NSPopUpButton()
-        groups.forEach { options.addItem(withTitle: "\($0.0) (\($0.1.count))") }
-        options.setAccessibilityLabel("Export scope")
-        let accessory = NSStackView(views: [NSTextField(labelWithString: format == .stl ? "Export STL (mm)" : "Export STEP"), options])
-        accessory.spacing = 10
-        panel.accessoryView = accessory
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        if !scope.problems.isEmpty {
-            let alert = NSAlert()
-            alert.messageText = "Some features failed or are blocked."
-            alert.informativeText = scope.problems.joined(separator: "\n") + "\n\nExport the eligible bodies from this revision?"
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Export")
-            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        panel.nameFieldStringValue = fileName
+        panel.beginSheetModal(for: window) { [weak document] response in
+            guard response == .OK, let url = panel.url else { return }
+            document?.exportGeometry(bodies, format: format, to: url)
         }
-        document.exportGeometry(groups[options.indexOfSelectedItem].1, format: format, to: url)
     }
 
     @objc private func model(_ sender: NSMenuItem) {
         current?.sceneDocument.beginCommand(ModelCommand.Kind.allCases[sender.tag])
     }
+
+    @objc private func findCommand() { current?.sceneDocument.showCommandSearch() }
 
     @objc private func selectBodyFromNavigator() {
         guard let controller = current, let window = controller.window else { return }
@@ -445,14 +504,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard !records.isEmpty else { return }
         let choice = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 270, height: 26))
         choice.setAccessibilityLabel("Body")
-        let names = Dictionary(grouping: records, by: \.name)
-        var numbering: [String: Int] = [:]
+        let names = document.bodyDisplayNames
         for record in records {
-            let occurrence = numbering[record.name, default: 0] + 1
-            numbering[record.name] = occurrence
-            let total = names[record.name]?.count ?? 1
-            let suffix = total > 1 ? " (\(occurrence) of \(total))" : ""
-            let title = record.name + suffix + (record.visible ? "" : " (hidden)")
+            let title = names.label(for: record.id, includingVisibility: true)
             choice.menu?.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
         }
         if let selected = records.firstIndex(where: { $0.id == document.selectedBody }) {
@@ -473,21 +527,34 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func measure() { current?.sceneDocument.measure() }
 
     @objc private func fit() { current?.sceneDocument.fit() }
+    @objc private func fitSelection() { current?.sceneDocument.fitSelection() }
+
+    @objc private func newSketch() {
+        guard let document = current?.sceneDocument else { return }
+        document.beginSketch(plane: document.sketchDatum)
+    }
+
+    @objc private func switchWorkspace(_ sender: NSMenuItem) {
+        guard SceneDocument.Workspace.allCases.indices.contains(sender.tag) else { return }
+        current?.sceneDocument.switchWorkspace(to: SceneDocument.Workspace.allCases[sender.tag])
+    }
 
     @objc private func orient(_ sender: NSMenuItem) {
         guard Camera.Orientation.allCases.indices.contains(sender.tag) else { return }
-        current?.sceneDocument.camera.angles = Camera.Orientation.allCases[sender.tag].angles
+        current?.sceneDocument.orient(Camera.Orientation.allCases[sender.tag],
+                                      animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard !quitting else { return false }
         switch menuItem.action {
+        case #selector(closeDocument): return closeTarget?.canRequestClose == true
         case #selector(saveCopy), #selector(saveCurrent):
             return current?.sceneDocument.canSave == true
         case #selector(revert):
             guard let document = current?.sceneDocument else { return false }
             return document.url != nil && !document.editing && !document.saving
-        case #selector(duplicate): return current != nil
+        case #selector(duplicate): return current?.sceneDocument.canDuplicate == true
         case #selector(importSTEP): return current?.sceneDocument.editing == false
         case #selector(undo):
             if let editor = NSApp.keyWindow?.firstResponder as? NSTextView { return editor.undoManager?.canUndo == true }
@@ -497,15 +564,26 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return current?.sceneDocument.canRedo == true
         case #selector(cancelCommand): return current != nil
         case #selector(exportCurrent), #selector(exportSTL):
-            guard let document = current?.sceneDocument else { return false }
-            return document.entry != nil && !document.isWorking && !document.isExporting
+            return current?.sceneDocument.canChooseExport == true && current?.window?.attachedSheet == nil
         case #selector(selectBodyFromNavigator):
             guard let document = current?.sceneDocument else { return false }
             return !document.editing && !document.part.bodies.isEmpty
         case #selector(measure): return current?.sceneDocument.editing == false
+        case #selector(findCommand): return current?.sceneDocument.canFindCommand == true
+        case #selector(newSketch): return current?.sceneDocument.editing == false && current?.sceneDocument.commandSearch == false
         case #selector(model): return current?.sceneDocument.canBegin(ModelCommand.Kind.allCases[menuItem.tag]) == true
-        case #selector(fit), #selector(orient):
+        case #selector(switchWorkspace):
+            guard let document = current?.sceneDocument,
+                  SceneDocument.Workspace.allCases.indices.contains(menuItem.tag) else { return false }
+            let active = document.workspace == SceneDocument.Workspace.allCases[menuItem.tag]
+            menuItem.state = active ? .on : .off
+            return !active && document.canSwitchWorkspace
+        case #selector(fit):
             return current != nil
+        case #selector(fitSelection):
+            return current?.sceneDocument.canFitSelection == true
+        case #selector(orient):
+            return current.map { !$0.sceneDocument.showsSketchCanvas } ?? false
         default:
             return true
         }
@@ -534,7 +612,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let file = menu("File")
         _ = add("New", #selector(newWindow), key: "n", to: file)
-        _ = add("Open…", #selector(openPartPanel), key: "o", to: file)
+        _ = add("Open…", #selector(openFilePanel), key: "o", to: file)
         _ = add("Save", #selector(saveCurrent), key: "s", to: file)
         _ = add("Save a Copy…", #selector(saveCopy), to: file)
         _ = add("Duplicate", #selector(duplicate), to: file)
@@ -546,7 +624,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         _ = add("Export STEP…", #selector(exportCurrent), key: "e", to: file)
         _ = add("Export STL…", #selector(exportSTL), to: file)
         file.addItem(.separator())
-        file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        _ = add("Close", #selector(closeDocument), key: "w", to: file)
 
         let edit = menu("Edit")
         _ = add("Undo", #selector(undo), key: "z", to: edit)
@@ -559,13 +637,21 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Cancel Command", #selector(cancelCommand), key: "\u{1b}", to: edit).keyEquivalentModifierMask = []
 
         let modeling = menu("Model")
+        _ = add("Find Command…", #selector(findCommand), key: "k", to: modeling)
+        _ = add("New Sketch", #selector(newSketch), to: modeling)
+        modeling.addItem(.separator())
         for (index, kind) in ModelCommand.Kind.allCases.enumerated() {
             add(kind.rawValue + "…", #selector(model(_:)), to: modeling).tag = index
         }
         modeling.addItem(.separator())
         _ = add("Measure", #selector(measure), to: modeling)
         let view = menu("View")
+        for (index, workspace) in SceneDocument.Workspace.allCases.enumerated() {
+            add(workspace.rawValue + " Workspace", #selector(switchWorkspace(_:)), key: String(index + 1), to: view).tag = index
+        }
+        view.addItem(.separator())
         _ = add("Fit All", #selector(fit), key: "0", to: view)
+        add("Fit Selection", #selector(fitSelection), key: "0", to: view).keyEquivalentModifierMask = [.command, .shift]
         add("Select Body…", #selector(selectBodyFromNavigator), key: "b", to: view).keyEquivalentModifierMask = [.command, .option]
         view.addItem(.separator())
         for (index, orientation) in Camera.Orientation.allCases.enumerated() {

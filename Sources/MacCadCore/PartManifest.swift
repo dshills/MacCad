@@ -39,6 +39,40 @@ public struct PayloadRecord: Codable, Equatable, Sendable {
     }
 }
 
+public struct ImportedGeometryBudget: Sendable {
+    public static let maximumPayloadBytes = 256 * 1024 * 1024
+    static let maximumRequiredBytes = 1024 * 1024 * 1024
+    private static let maximumPayloadCount = 10_000
+
+    private var remainingBytes = Self.maximumRequiredBytes
+    private var remainingPayloads = Self.maximumPayloadCount
+
+    public init() {}
+
+    public init(payloads: [PayloadRecord]) throws {
+        guard payloads.count <= remainingPayloads else { throw Self.payloadCountError }
+        remainingPayloads -= payloads.count
+        for payload in payloads where payload.purpose == .importedBRep { try reserveBytes(payload.lengthBytes) }
+    }
+
+    public mutating func include(bytes: Int) throws {
+        guard remainingPayloads > 0 else { throw Self.payloadCountError }
+        try reserveBytes(bytes)
+        remainingPayloads -= 1
+    }
+
+    private mutating func reserveBytes(_ bytes: Int) throws {
+        guard bytes > 0 else { throw SketchError.invalid("An imported geometry payload is empty.") }
+        guard bytes <= Self.maximumPayloadBytes else { throw SketchError.invalid("A required payload exceeds 256 MiB.") }
+        guard bytes <= remainingBytes else { throw SketchError.invalid("Required geometry exceeds 1 GiB.") }
+        remainingBytes -= bytes
+    }
+
+    private static var payloadCountError: SketchError {
+        .invalid("A package may declare at most 10,000 payloads.")
+    }
+}
+
 public struct PartManifest: Codable, Equatable, Sendable {
     public private(set) var schemaVersion = 1
     public private(set) var documentId: CADID
@@ -88,7 +122,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let sketches = Set(features.compactMap { feature -> String? in
             if case .sketch = feature.parameters { return feature.id.description }; return nil
         })
-        guard payloads.count <= 10_000 else { throw SketchError.invalid("A package may declare at most 10,000 payloads.") }
+        _ = try ImportedGeometryBudget(payloads: payloads)
         guard Set(sketchVisibility.keys).isSubset(of: sketches),
               !writtenWithOCCT.isEmpty,
               Set(payloads.map(\.path)).count == payloads.count, payloads.allSatisfy(\.isWellFormed) else {
@@ -107,7 +141,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
             case .sketch(let sketch):
                 guard feature.inputs.count == 1, feature.outputs.isEmpty else { throw invalidRoles() }
                 switch feature.inputs[0] {
-                case .datum, .face: break
+                case .datum:
+                    guard sketch.entities.allSatisfy({ $0.curve.isValid(in: .datum) }) else {
+                        throw SketchError.invalid("Invalid datum sketch entity dimensions.")
+                    }
+                case .face: break
                 default: throw invalidRoles()
                 }
                 for entity in sketch.entities { try define(entity.id) }
@@ -119,11 +157,20 @@ public struct PartManifest: Codable, Equatable, Sendable {
                     }
                 }
             case .extrude(let parameters):
-                guard (0.001...100_000).contains(parameters.distance) else { throw invalidRoles() }
+                try parameters.validate()
                 try validateProfile(feature, mode: parameters.mode)
+                if case .circular(let pattern)? = parameters.pattern,
+                   case .profile(let id)? = feature.inputs.first, let profile = indexById[id],
+                   case .datum? = features[profile].inputs.first {
+                    try pattern.validateCenter(in: .datum)
+                }
             case .revolve(let parameters):
                 guard (1e-6...2 * Double.pi).contains(abs(parameters.angle)) else { throw invalidRoles() }
                 try validateProfile(feature, mode: parameters.mode)
+            case .hole:
+                guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
+                      case .face(let support, _) = feature.inputs[1], support == target,
+                      validUpdate(feature.outputs, target) else { throw invalidRoles() }
             case .boolean:
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
                       case .tool(let tool) = feature.inputs[1], tool.bodyId != target.bodyId,
@@ -144,7 +191,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 guard feature.inputs.isEmpty, !parts.isEmpty,
                       parts.count == feature.outputs.count,
                       Set(parts.map(\.bodyId)) == Set(feature.outputs.map(\.bodyId)),
-                      feature.outputs.allSatisfy({ $0.disposition == .create }) else { throw invalidRoles() }
+                      feature.outputs.allSatisfy({ $0.disposition == .create && $0.sweepCaps == nil }) else { throw invalidRoles() }
                 for part in parts { referencedPayloads.insert(part.payloadPath) }
             }
             guard Set(feature.outputs.map(\.provenanceKey)).count == feature.outputs.count else { throw invalidRoles() }
@@ -161,11 +208,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
     private func validateProfile(_ feature: Feature, mode: ExtrudeParameters.Mode) throws {
         guard feature.inputs.count == (mode == .newBody ? 1 : 2),
               case .profile = feature.inputs[0] else { throw invalidRoles() }
+        let updates = feature.outputs.filter { $0.disposition == .update }
         if mode == .newBody {
-            guard feature.outputs.allSatisfy({ $0.disposition == .create }) else { throw invalidRoles() }
+            guard updates.isEmpty else { throw invalidRoles() }
         } else {
+            // Created outputs reserve their identities while the sweep updates a target.
             guard case .target(let target) = feature.inputs[1],
-                  validUpdate(feature.outputs, target) else { throw invalidRoles() }
+                  validUpdate(updates, target) else { throw invalidRoles() }
         }
     }
 

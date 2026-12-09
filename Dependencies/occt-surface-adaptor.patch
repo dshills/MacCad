@@ -1,0 +1,52 @@
+--- a/src/ModelingData/TKG3d/GeomAdaptor/GeomAdaptor_Surface.cxx
++++ b/src/ModelingData/TKG3d/GeomAdaptor/GeomAdaptor_Surface.cxx
+@@ -65,6 +65,7 @@
+ #include <Standard_NoSuchObject.hxx>
+ #include <Standard_NullObject.hxx>
+ #include <Standard_NumericError.hxx>
++#include <Standard_TypeMismatch.hxx>
+ #include <NCollection_Array2.hxx>
+ #include <Standard_Integer.hxx>
+ #include <NCollection_Array1.hxx>
+@@ -563,22 +564,29 @@
+ 
+   if (mySurface != S)
+   {
++    const occ::handle<Standard_Type>& TheType = S->DynamicType();
++    const bool isTrimmed = TheType == STANDARD_TYPE(Geom_RectangularTrimmedSurface);
++    const auto aTrimmed = isTrimmed ? occ::down_cast<Geom_RectangularTrimmedSurface>(S)
++                                    : occ::handle<Geom_RectangularTrimmedSurface>();
++    // An OCCT descriptor can compare equal even when the C++ type disagrees.
++    // A plane remains evaluable. Other mismatches must not dereference a null cast.
++    const bool mayBePlane = !aTrimmed && (isTrimmed || TheType == STANDARD_TYPE(Geom_Plane));
++    const auto aPlane = mayBePlane ? occ::down_cast<Geom_Plane>(S) : occ::handle<Geom_Plane>();
++    if (mayBePlane && !aPlane)
++    {
++      throw Standard_TypeMismatch("OCCT could not resolve the surface type.");
++    }
++
+     mySurface     = S;
+     mySurfaceData = std::monostate{};
+-
+-    const occ::handle<Standard_Type>& TheType = S->DynamicType();
+-    if (TheType == STANDARD_TYPE(Geom_RectangularTrimmedSurface))
+-    {
+-      Load(occ::down_cast<Geom_RectangularTrimmedSurface>(S)->BasisSurface(),
+-           UFirst,
+-           ULast,
+-           VFirst,
+-           VLast);
+-    }
+-    else if (TheType == STANDARD_TYPE(Geom_Plane))
++    if (aTrimmed)
++    {
++      Load(aTrimmed->BasisSurface(), UFirst, ULast, VFirst, VLast);
++    }
++    else if (aPlane)
+     {
+       mySurfaceType = GeomAbs_Plane;
+-      mySurfaceData = occ::down_cast<Geom_Plane>(S)->Pln();
++      mySurfaceData = aPlane->Pln();
+     }
+     else if (TheType == STANDARD_TYPE(Geom_CylindricalSurface))
+     {

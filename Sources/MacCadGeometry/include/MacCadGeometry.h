@@ -10,6 +10,7 @@ extern "C" {
 
 typedef struct MCGShape MCGShape;
 typedef struct MCGMesh MCGMesh;
+typedef struct MCGSTLMesh MCGSTLMesh;
 typedef struct MCGBytes MCGBytes;
 typedef struct MCGSolids MCGSolids;
 typedef struct MCGImport MCGImport;
@@ -20,12 +21,25 @@ typedef enum {
     MCG_INVALID_SHAPE = 2,
     MCG_FILE_ERROR = 3,
     MCG_KERNEL_ERROR = 4,
-    MCG_REFERENCE_ERROR = 5
+    MCG_REFERENCE_ERROR = 5,
+    MCG_MISSING_INPUT = 6,
+    MCG_UNSUPPORTED_TOPOLOGY = 7,
+    MCG_EMPTY_RESULT = 8,
+    MCG_MULTIPLE_RESULTS = 9,
+    MCG_NO_MATERIAL_EFFECT = 10
 } MCGCode;
+
+typedef enum {
+    MCG_INPUT_NONE, MCG_INPUT_PROFILE, MCG_INPUT_AXIS, MCG_INPUT_TARGET,
+    MCG_INPUT_TOOL, MCG_INPUT_EDGES, MCG_INPUT_SUPPORT, MCG_INPUT_AMOUNT
+} MCGInputRole;
 
 typedef struct {
     MCGCode code;
+    MCGInputRole input;
+    size_t inputNumber; /* One-based position within the input role, or zero if unspecified. */
     char message[256];
+    char sketchEntities[4][37];
 } MCGStatus;
 
 typedef struct { double x, y, z; } MCGPoint;
@@ -46,23 +60,40 @@ typedef struct {
     MCGPoint minimum, maximum;
 } MCGProperties;
 
-typedef struct { float x, y, z, nx, ny, nz; } MCGVertex;
+typedef struct {
+    double x, y, z;
+    float nx, ny, nz;
+} MCGVertex;
 typedef struct {
     size_t first, count;
     uint32_t key;
 } MCGEdge;
 typedef struct {
+    uint32_t key;
+    MCGPoint center, normal;
+    double radius;
+} MCGCircularEdge;
+typedef struct {
+    MCGPoint origin;
+    // Vertex positions, edge points, and corners are relative to origin.
     const MCGVertex *vertices;
     size_t vertexCount;
     const uint32_t *indices;
     size_t indexCount;
     const uint32_t *faceKeys;
+    const uint32_t *planarFaceKeys;
+    size_t planarFaceCount;
+    const uint32_t *filletFaceKeys;
+    size_t filletFaceCount;
     const MCGPoint *edgePoints;
     size_t edgePointCount;
     const MCGEdge *edges;
     size_t edgeCount;
     const MCGPoint *corners;
     size_t cornerCount;
+    // Circular edge centers are relative to the same mesh origin.
+    const MCGCircularEdge *circularEdges;
+    size_t circularEdgeCount;
 } MCGMeshView;
 typedef struct {
     const uint8_t *data;
@@ -75,30 +106,94 @@ typedef struct {
 MCGStatus mcg_configure_resources(const char *directory);
 const char *mcg_version(void);
 MCGStatus mcg_make_box(double width, double depth, double height, MCGShape **out);
+// A temporary cutter may extend past the modeling envelope. Publish only the Boolean result.
+typedef enum { MCG_SWEEP_NEW_BODY, MCG_SWEEP_JOIN, MCG_SWEEP_CUT, MCG_SWEEP_THROUGH_CUT } MCGSweepMode;
 MCGStatus mcg_extrude(const MCGCurve *curves, size_t count, MCGFrame frame, double start,
-                      double distance, MCGSolids **out);
+                      double distance, MCGSweepMode mode, MCGSolids **out);
 MCGStatus mcg_revolve(const MCGCurve *curves, size_t count, MCGFrame frame, MCGPoint2 a, MCGPoint2 b,
-                     double angle, MCGSolids **out);
+                      double angle, MCGSweepMode mode, MCGSolids **out);
+typedef enum { MCG_HOLE_STANDARD, MCG_HOLE_COUNTERBORE, MCG_HOLE_COUNTERSINK } MCGHoleEntrance;
+typedef struct {
+    MCGPoint2 center;
+    double diameter, length, entranceDiameter, entranceDepth;
+    MCGHoleEntrance entrance;
+} MCGHoleTool;
+MCGStatus mcg_make_hole_tool(MCGFrame frame, MCGHoleTool hole, const char *seed, MCGShape **out);
+typedef struct { const char *start, *end; } MCGSweepCapKeys;
 size_t mcg_solid_count(const MCGSolids *solids);
-MCGShape *mcg_take_solid(MCGSolids *solids, size_t index);
+const char *mcg_profile_key(const MCGSolids *solids, size_t index);
+MCGStatus mcg_take_solid(MCGSolids *solids, size_t index, MCGSweepCapKeys capKeys, MCGShape **out);
+MCGSweepCapKeys mcg_sweep_cap_keys(const MCGShape *shape);
 void mcg_release_solids(MCGSolids *solids);
-const char *mcg_body_key(const MCGShape *shape);
 const char *mcg_subshape_key(const MCGShape *shape, MCGSubshape type, uint32_t ordinal);
+const char *mcg_face_lineage_key(const MCGShape *shape, const char *key);
+const char *mcg_legacy_face_key(const MCGShape *shape, uint32_t ordinal, const char *current);
+MCGStatus mcg_follow_face(const MCGShape *shape, const char *previousKey, const char **out);
+const char *mcg_stable_subshape_key(const MCGShape *shape, MCGSubshape type, const char *key);
+/* Returns an earlier unambiguous name for the same edge, when it differs. */
+const char *mcg_legacy_edge_key(const MCGShape *shape, uint32_t ordinal, const char *current);
+/* The alias names remain valid for the lifetime of the shape. */
+typedef struct { const char *key; uint32_t ordinal; } MCGEdgeAlias;
+size_t mcg_edge_alias_capacity(const MCGShape *shape);
+MCGStatus mcg_edge_aliases(const MCGShape *shape, MCGEdgeAlias *aliases, size_t capacity, size_t *count);
 MCGStatus mcg_face_plane(const MCGShape *shape, const char *key, MCGPlane *out);
+MCGStatus mcg_planar_face_contains(const MCGShape *shape, const char *key, MCGPoint location, int32_t *contains);
+MCGStatus mcg_closest_point_on_planar_face(const MCGShape *shape, const char *key, MCGPoint location, MCGPoint *out);
 MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
-MCGStatus mcg_fillet(const MCGShape *target, const char *const *edges, size_t count, double radius, MCGShape **out);
+typedef struct {
+    uint32_t columns, rows;
+    MCGPoint columnStep, rowStep;
+} MCGCutGrid;
+MCGStatus mcg_cut_grid(const MCGShape *target, const MCGShape *const *tools,
+                       size_t count, MCGCutGrid grid, MCGShape **out);
+typedef struct {
+    uint32_t positions;
+    MCGPoint center, normal;
+    double sweep;
+    MCGPoint2 sketchCenter;
+    MCGFrame sketchFrame;
+} MCGCutCircle;
+MCGStatus mcg_cut_circle(const MCGShape *target, const MCGShape *const *tools,
+                         size_t count, MCGCutCircle circle, MCGShape **out);
+// The caller has established that the Hole's rotation axis is exactly its shaft axis.
+MCGStatus mcg_cut_coincident_hole(const MCGShape *target, const MCGShape *tool,
+                                  uint32_t positions, MCGShape **out);
+typedef enum {
+    MCG_CUT_POSITION_UNCLASSIFIED, MCG_CUT_POSITION_NO_STOCK, MCG_CUT_POSITION_COINCIDENT
+} MCGCutPositionEffect;
+typedef struct {
+    const MCGCutPositionEffect *positions;
+    size_t count;
+} MCGCutPatternDiagnostics;
+// Position order includes the seed. The view is valid for the lifetime of the shape.
+MCGCutPatternDiagnostics mcg_cut_pattern_diagnostics(const MCGShape *shape);
+MCGStatus mcg_fillet(const MCGShape *target, const char *const *edges, size_t count, double radius,
+                     int32_t explicitTangentEdges, MCGShape **out);
 MCGStatus mcg_join(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
-MCGStatus mcg_chamfer(const MCGShape *target, const char *const *edges, size_t count, double distance, MCGShape **out);
+MCGStatus mcg_chamfer(const MCGShape *target, const char *const *edges, size_t count, double distance,
+                      int32_t explicitTangentEdges, MCGShape **out);
 MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGShape **out);
-MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, double *value, MCGPoint *position);
+// A mesh ordinal addresses the subshape in the mesh of this exact shape handle.
+// Persistent feature references use provenance keys.
+MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, uint32_t meshOrdinal,
+                      double *value, MCGPoint *position);
 MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out);
 MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out);
+// Returns only the planar intersection faces. A miss has area zero and no mesh.
+MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, MCGMesh **out);
 MCGMeshView mcg_mesh_view(const MCGMesh *mesh);
 void mcg_release_mesh(MCGMesh *mesh);
+typedef struct { float x, y, z; } MCGSTLPoint;
+typedef struct { MCGSTLPoint normal, a, b, c; } MCGSTLFacet;
+typedef struct { const MCGSTLFacet *facets; size_t count; } MCGSTLView;
+MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLMesh **out);
+MCGSTLView mcg_stl_view(const MCGSTLMesh *mesh);
+void mcg_release_stl_mesh(MCGSTLMesh *mesh);
 MCGStatus mcg_encode_brep(const MCGShape *shape, MCGBytes **out);
 MCGByteView mcg_byte_view(const MCGBytes *bytes);
 void mcg_release_bytes(MCGBytes *bytes);
 MCGStatus mcg_decode_brep(const uint8_t *data, size_t count, MCGShape **out);
+MCGStatus mcg_decode_imported_brep(const uint8_t *data, size_t count, MCGShape **out);
 MCGStatus mcg_write_step(const MCGShape *shape, const char *path);
 MCGStatus mcg_read_step(const uint8_t *data, size_t count, MCGShape **out);
 typedef struct {

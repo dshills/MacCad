@@ -8,8 +8,6 @@ import MacCadSketch
 public enum NativePackage {
     private static let performance = OSSignposter(subsystem: "org.maccad.app", category: "performance")
     private static let manifestLimit = 32 * 1024 * 1024
-    private static let payloadLimit = 256 * 1024 * 1024
-    private static let requiredLimit = 1024 * 1024 * 1024
 
     public struct Generation: Codable, Equatable, Sendable {
         public let device: Int32
@@ -21,6 +19,36 @@ public enum NativePackage {
 
     public struct Conflict: LocalizedError, Sendable {
         public var errorDescription: String? { "The saved document changed, moved, or was removed." }
+    }
+
+    struct StagedPackageChanged: LocalizedError, Sendable {
+        var errorDescription: String? { "The staged document changed before it could be saved." }
+    }
+
+    private struct InvalidRequiredGeometry: LocalizedError, Sendable {
+        let detail: String
+        var errorDescription: String? { detail }
+    }
+
+    private struct FileVersion: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let changedSeconds: Int
+        let changedNanoseconds: Int
+
+        init(_ metadata: stat) {
+            device = metadata.st_dev
+            inode = metadata.st_ino
+            changedSeconds = metadata.st_ctimespec.tv_sec
+            changedNanoseconds = metadata.st_ctimespec.tv_nsec
+        }
+    }
+
+    private struct ReplacementVersion {
+        let package: FileVersion
+        let manifest: FileVersion
+        let directories: [String: FileVersion]
+        let payloads: [String: FileVersion]
     }
 
     public enum Expectation: Sendable {
@@ -47,6 +75,16 @@ public enum NativePackage {
             try coordinated(url, writing: false) { access in
                 guard let generation = try generationIfPresent(access) else { return nil }
                 return generation
+            }
+        }.value
+    }
+
+    static func matchesRecoverySource(at url: URL, expected: Generation) async throws -> Bool {
+        try await Task.detached(priority: .utility) {
+            try coordinated(url, writing: false) { access in
+                guard try generationIfPresent(access) == expected else { return false }
+                let version = try validateReplacement(access)
+                return try generation(access) == expected && matchesReplacementVersion(version, at: access)
             }
         }.value
     }
@@ -78,8 +116,12 @@ public enum NativePackage {
               fstatat(directory, "manifest.json", &manifest, AT_SYMLINK_NOFOLLOW) == 0 else { throw posixError() }
         let data = try boundedRead("manifest.json", from: directory, limit: manifestLimit)
         return Generation(device: info.st_dev, inode: info.st_ino,
-                          manifestDigest: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+                          manifestDigest: manifestDigest(data),
                           seconds: manifest.st_mtimespec.tv_sec, nanoseconds: manifest.st_mtimespec.tv_nsec)
+    }
+
+    private static func manifestDigest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     private static func generationIfPresent(_ url: URL) throws -> Generation? {
@@ -94,29 +136,43 @@ public enum NativePackage {
     private static func read(_ url: URL) throws -> PartPackage {
         let directory = try fileDescriptor(url, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         defer { close(directory) }
+        let manifest = try readManifest(from: directory)
+        let required = manifest.payloads.filter { $0.purpose == .importedBRep }
+        let geometry = try readRequiredGeometry(required, from: directory)
+        // Derived geometry is disposable. This reader always recomputes it from the manifest.
+        return PartPackage(manifest: manifest, geometry: geometry)
+    }
+
+    private static func readManifest(from directory: Int32) throws -> PartManifest {
         let data = try boundedRead("manifest.json", from: directory, limit: manifestLimit)
         var scanner = JSONKeyScanner(bytes: Array(data))
         try scanner.validate()
-        let manifest = try JSONDecoder().decode(PartManifest.self, from: data)
-        let required = manifest.payloads.filter { $0.purpose == .importedBRep }
-        try checkBudget(required)
+        return try JSONDecoder().decode(PartManifest.self, from: data)
+    }
+
+    private static func readRequiredGeometry(_ required: [PayloadRecord], from directory: Int32) throws -> [String: Data] {
+        guard !required.isEmpty else { return [:] }
         var geometry: [String: Data] = [:]
-        if !required.isEmpty {
+        do {
             let payloadDirectory = openat(directory, "geometry", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
             guard payloadDirectory >= 0 else { throw posixError() }
             defer { close(payloadDirectory) }
             for payload in required {
                 let name = String(payload.path.dropFirst("geometry/".count))
-                let bytes = try boundedRead(name, from: payloadDirectory, limit: payloadLimit,
+                let bytes = try boundedRead(name, from: payloadDirectory, limit: ImportedGeometryBudget.maximumPayloadBytes,
                                             expectedSize: payload.lengthBytes)
                 guard PayloadRecord(path: payload.path, bytes: bytes).sha256 == payload.sha256 else {
                     throw SketchError.invalid("An imported geometry digest does not match the manifest.")
                 }
                 geometry[payload.path] = bytes
             }
+        } catch let failure as SketchError {
+            throw InvalidRequiredGeometry(detail: failure.localizedDescription)
+        } catch let failure as NSError where failure.domain == NSPOSIXErrorDomain &&
+            [Int(ENOENT), Int(ENOTDIR), Int(ELOOP)].contains(failure.code) {
+            throw InvalidRequiredGeometry(detail: "A required imported geometry file is missing or invalid.")
         }
-        // Derived geometry is disposable. This reader always recomputes it from the manifest.
-        return PartPackage(manifest: manifest, geometry: geometry)
+        return geometry
     }
 
     static func write(_ snapshot: PartPackage, to url: URL, expecting: Expectation,
@@ -126,7 +182,6 @@ public enum NativePackage {
         manifest.payloads.removeAll { $0.purpose == .derivedBRep }
         try manifest.validate()
         let required = manifest.payloads
-        try checkBudget(required)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(manifest)
@@ -147,17 +202,18 @@ public enum NativePackage {
             try bytes.write(to: stage.appendingPathComponent(payload.path))
         }
         try data.write(to: stage.appendingPathComponent("manifest.json"))
-        _ = try read(stage)
+        let stagedVersion = try validateReplacement(stage)
         let stagedGeneration = try generation(stage)
+        guard stagedGeneration.manifestDigest == manifestDigest(data) else { throw StagedPackageChanged() }
         try checkpoint?(.staged)
         try coordinated(url, writing: true) { destination in
-            try replace(destination, with: stage, expecting: expecting, checkpoint: checkpoint)
+            try replace(destination, with: stage, stagedVersion: stagedVersion, expecting: expecting, checkpoint: checkpoint)
         }
         try? checkpoint?(.afterReplacement)
         return stagedGeneration
     }
 
-    private static func replace(_ destination: URL, with stage: URL, expecting: Expectation,
+    private static func replace(_ destination: URL, with stage: URL, stagedVersion: ReplacementVersion, expecting: Expectation,
                                 checkpoint: (@Sendable (WriteStage) throws -> Void)?) throws {
         try stage.withUnsafeFileSystemRepresentation { from in
             try destination.withUnsafeFileSystemRepresentation { to in
@@ -171,11 +227,17 @@ public enum NativePackage {
                 }
                 if case .absent = expecting, exists { throw Conflict() }
                 let flags: UInt32
+                let version: ReplacementVersion?
                 if exists {
                     guard info.st_mode & S_IFMT == S_IFDIR else {
                         throw SketchError.invalid("The save destination is not a document package.")
                     }
-                    try validateReplacement(destination)
+                    do { version = try validateReplacement(destination) }
+                    catch let failure as InvalidRequiredGeometry {
+                        // Imported geometry can change independently of the manifest generation.
+                        guard case .matching = expecting else { throw failure }
+                        throw Conflict()
+                    }
                     var current = stat()
                     guard lstat(to, &current) == 0, current.st_dev == info.st_dev, current.st_ino == info.st_ino else {
                         throw SketchError.invalid("The save destination changed before replacement.")
@@ -183,6 +245,7 @@ public enum NativePackage {
                     flags = UInt32(RENAME_SWAP)
                 } else {
                     flags = UInt32(RENAME_EXCL)
+                    version = nil
                 }
                 try checkpoint?(.beforeReplacement)
                 switch expecting {
@@ -191,14 +254,31 @@ public enum NativePackage {
                 case .matching(let expected):
                     guard exists, (try? generation(destination)) == expected else { throw Conflict() }
                 }
+                if let version, !matchesReplacementVersion(version, at: destination) { throw Conflict() }
+                guard matchesReplacementVersion(stagedVersion, at: stage) else { throw StagedPackageChanged() }
                 try Task.checkCancellation()
                 guard renameatx_np(AT_FDCWD, from, AT_FDCWD, to, flags) == 0 else { throw posixError() }
             }
         }
     }
 
-    private static func validateReplacement(_ url: URL) throws {
-        let existing = try read(url).manifest
+    private static func validateReplacement(_ url: URL) throws -> ReplacementVersion {
+        let package = try fileDescriptor(url, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        defer { close(package) }
+        var packageMetadata = stat()
+        guard fstat(package, &packageMetadata) == 0 else { throw posixError() }
+        guard let manifest = regularFileVersion("manifest.json", in: package) else {
+            throw SketchError.invalid("A package manifest is missing or is not a regular file.")
+        }
+        let existing = try readManifest(from: package)
+        let required = existing.payloads.filter { $0.purpose == .importedBRep }
+        let requiredNames = required.map { String($0.path.dropFirst("geometry/".count)) }
+        // Capture metadata before hashing. The final check can detect changes without reading payloads twice.
+        let payloads = payloadVersions(requiredNames, in: package)
+        _ = try readRequiredGeometry(required, from: package)
+        guard let payloads else {
+            throw InvalidRequiredGeometry(detail: "A required imported geometry file changed during validation.")
+        }
         let files = FileManager.default
         let root = try files.contentsOfDirectory(atPath: url.path)
         let allowedRoot: Set<String> = ["manifest.json", "geometry", "cache", ".DS_Store"]
@@ -212,10 +292,14 @@ public enum NativePackage {
                 throw SketchError.invalid("A destination package entry is not a regular file.")
             }
         }
+        var directories: [String: FileVersion] = [:]
         for name in ["geometry", "cache"] where root.contains(name) {
             let directory = url.appendingPathComponent(name, isDirectory: true)
             let fd = try fileDescriptor(directory, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
             defer { close(fd) }
+            var directoryMetadata = stat()
+            guard fstat(fd, &directoryMetadata) == 0 else { throw posixError() }
+            directories[name] = FileVersion(directoryMetadata)
             var allowed = Set(existing.payloads.filter { $0.path.hasPrefix(name + "/") }
                 .map { String($0.path.dropFirst(name.count + 1)) })
             allowed.insert(".DS_Store")
@@ -231,6 +315,44 @@ public enum NativePackage {
                 }
             }
         }
+        return ReplacementVersion(package: FileVersion(packageMetadata), manifest: manifest,
+                                  directories: directories, payloads: payloads)
+    }
+
+    private static func matchesReplacementVersion(_ expected: ReplacementVersion, at url: URL) -> Bool {
+        guard let package = try? fileDescriptor(url, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW) else { return false }
+        defer { close(package) }
+        guard regularFileVersion("manifest.json", in: package) == expected.manifest,
+              payloadVersions(expected.payloads.keys, in: package) == expected.payloads else { return false }
+        // Directory change times fence additions and renames without another directory listing or payload read.
+        for (name, version) in expected.directories {
+            var metadata = stat()
+            guard fstatat(package, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0,
+                  metadata.st_mode & S_IFMT == S_IFDIR, FileVersion(metadata) == version else { return false }
+        }
+        var metadata = stat()
+        return lstat(url.path, &metadata) == 0 && metadata.st_mode & S_IFMT == S_IFDIR &&
+            FileVersion(metadata) == expected.package
+    }
+
+    private static func payloadVersions(_ names: some Collection<String>, in package: Int32) -> [String: FileVersion]? {
+        guard !names.isEmpty else { return [:] }
+        let geometry = openat(package, "geometry", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard geometry >= 0 else { return nil }
+        defer { close(geometry) }
+        var versions: [String: FileVersion] = [:]
+        for name in names {
+            guard let version = regularFileVersion(name, in: geometry) else { return nil }
+            versions[name] = version
+        }
+        return versions
+    }
+
+    private static func regularFileVersion(_ name: String, in directory: Int32) -> FileVersion? {
+        var metadata = stat()
+        guard fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0,
+              metadata.st_mode & S_IFMT == S_IFREG else { return nil }
+        return FileVersion(metadata)
     }
 
     private static func coordinated<T>(_ url: URL, writing: Bool, body: (URL) throws -> T) throws -> T {
@@ -267,7 +389,8 @@ public enum NativePackage {
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
         var info = stat()
-        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {
+        guard fstat(descriptor, &info) == 0 else { throw posixError() }
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {
             throw SketchError.invalid("A package entry is empty or is not a regular file.")
         }
         guard info.st_size <= limit else {
@@ -281,15 +404,6 @@ public enum NativePackage {
             throw SketchError.invalid("A package entry changed while it was being read.")
         }
         return result
-    }
-
-    private static func checkBudget(_ records: [PayloadRecord]) throws {
-        var total = 0
-        for record in records {
-            guard record.lengthBytes <= payloadLimit else { throw SketchError.invalid("A required payload exceeds 256 MiB.") }
-            total += record.lengthBytes
-            guard total <= requiredLimit else { throw SketchError.invalid("Required geometry exceeds 1 GiB.") }
-        }
     }
 
     private static func posixError() -> NSError { NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
