@@ -6,7 +6,7 @@ struct CommandSearch: View {
         case modeling(ModelCommand.Kind)
         case sketchTool(SketchTools.Tool)
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, clearance, fit, fitSelection
-        case tangentEdges, projectEdge, sketchMirror, sketchOutline, sketchFillet, featureMove
+        case tangentEdges, projectEdge, sketchMirror, sketchOutline, sketchFillet, featureMove, featureInsert
 
         var title: String {
             switch self {
@@ -30,6 +30,7 @@ struct CommandSearch: View {
             case .sketchOutline: "Offset Outline"
             case .sketchFillet: "Sketch Fillet"
             case .featureMove: "Move Feature in History"
+            case .featureInsert: "Insert Before…"
             }
         }
 
@@ -75,6 +76,7 @@ struct CommandSearch: View {
             case .sketchOutline: "sketch profile contour inset outset inward outward wall rim"
             case .sketchFillet: "round radius corner tangent sketch profile"
             case .featureMove: "reorder timeline earlier later dependency"
+            case .featureInsert: "add feature earlier in history timeline rollback marker"
             }
         }
 
@@ -118,6 +120,9 @@ struct CommandSearch: View {
             case .featureMove:
                 guard document.selectedRecord != nil else { return "Select a feature" }
                 return document.canMoveSelectedFeature ? nil : "The selected feature has no other positions allowed by its references"
+            case .featureInsert:
+                guard document.selectedRecord != nil else { return "Select a feature" }
+                return document.canInsertBeforeSelectedFeature ? nil : "Choose where to insert a feature in history"
             case .fitSelection:
                 return document.canFitSelection ? nil : "Select a visible sketch, body, or subshape"
             case .clearance:
@@ -133,10 +138,12 @@ struct CommandSearch: View {
             let entries: [Self]
             if document.showsSketchCanvas {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [.sketchFillet, .sketchMirror, .sketchOutline, .projectEdge]
-            } else if !document.editing {
+            } else if document.canStartFeature {
                 let modeling = ModelCommand.Kind.allCases.map(Self.modeling)
-                entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch] + modeling
-                    + [.edit, .featureMove, .measure, .measureAngle, .clearance, .fit, .fitSelection, .tangentEdges]
+                let sketching: [Self] = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch]
+                let historyAndInspection: [Self] = document.featureInsertion == nil
+                    ? [.edit, .featureMove, .featureInsert, .measure, .measureAngle, .clearance] : []
+                entries = sketching + modeling + historyAndInspection + [.fit, .fitSelection, .tangentEdges]
             } else {
                 return []
             }
@@ -187,6 +194,7 @@ struct CommandSearch: View {
             case .sketchOutline: document.beginSketchOutline()
             case .sketchFillet: document.beginSketchFillet()
             case .featureMove: document.beginFeatureMove()
+            case .featureInsert: document.beginFeatureInsertion()
             }
         }
     }

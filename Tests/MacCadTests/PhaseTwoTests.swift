@@ -1009,6 +1009,116 @@ final class PhaseTwoTests: XCTestCase {
     }
 
     @MainActor
+    func testFeatureHistoryInsertionContinuesExactConsumerAndReopens() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let frame = SketchFrame(.xy)
+        var stock = SketchDraft()
+        try stock.rectangle(.zero, Point2(30, 20), dimensioned: true)
+        let outline = Feature(.sketch(.init(frame: frame, draft: stock)), inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(outline.id)])
+        try await append(outline, to: history)
+        try await append(extrusion, to: history)
+
+        let source = try XCTUnwrap(history.current.bodies.first)
+        let topEdge = try edge(in: source) { points in
+            points.count == 2 && points.allSatisfy { abs($0.z - 8) < 1e-8 && abs($0.y) < 1e-8 }
+        }
+        let lift = Feature(.transform(.init(translation: SIMD3(0, 0, 4))), inputs: [.target(source.version)],
+                           name: "Lift Stock")
+        let (layout, guide, _, _) = try await projectedMidpointCircle(from: source, edge: topEdge, offset: 10)
+
+        var separate = SketchDraft()
+        try separate.rectangle(Point2(50, 0), Point2(60, 10))
+        let padOutline = Feature(.sketch(.init(frame: frame, draft: separate)), inputs: [.datum(.xy)])
+        let pad = Feature(.extrude(.init(distance: 4)), inputs: [.profile(padOutline.id)])
+        for feature in [padOutline, pad, lift, layout] { try await append(feature, to: history) }
+
+        let original = history.current
+        let liftedVersion = BodyVersion(source.id, lift.id)
+        let lifted = try XCTUnwrap(original.versions[liftedVersion])
+        let padBody = try XCTUnwrap(original.bodies.first { $0.version.featureId == pad.id })
+        let prefix = try XCTUnwrap(original.historyPrefix(before: padOutline.id))
+        XCTAssertEqual(prefix.package.manifest.features.map(\.id), [outline.id, extrusion.id])
+        XCTAssertEqual(prefix.package.manifest.bodies.map(\.id), [source.id])
+        XCTAssertEqual(prefix.active, [source.id: source.version])
+        XCTAssertEqual(Set(prefix.versions.keys), [source.version])
+        XCTAssertNil(prefix.states[lift.id])
+        XCTAssertNil(prefix.sketches[layout.id])
+        XCTAssertNil(original.historyPrefix(before: CADID()))
+        XCTAssertEqual(original.active[source.id], liftedVersion)
+        let historical = try XCTUnwrap(prefix.bodies.first)
+        XCTAssertEqual(historical.scene.properties.volume, 30 * 20 * 8, accuracy: 1e-6)
+        XCTAssertEqual(lifted.scene.properties.maximum.z - historical.scene.properties.maximum.z, 4, accuracy: 1e-6)
+
+        let shift = Feature(.transform(.init(translation: SIMD3(10, 0, 0))),
+                            inputs: [.target(source.version)], name: "Shift Stock")
+        let shiftedVersion = BodyVersion(source.id, shift.id)
+        let forward = Feature(.transform(.init(translation: SIMD3(5, 0, 0))), inputs: [.target(liftedVersion)])
+        do {
+            _ = try await history.prepareInsertion(forward, before: padOutline.id, continuingBody: true)
+            XCTFail("An inserted feature cannot target a version produced after its anchor.")
+        } catch {
+            XCTAssertEqual(history.current.package.manifest, original.package.manifest)
+        }
+
+        let withoutContinuation = try await history.prepareInsertion(shift, before: padOutline.id, continuingBody: false)
+        XCTAssertNil(withoutContinuation.insertionContinuation)
+        XCTAssertEqual(withoutContinuation.result.package.manifest.features.first { $0.id == lift.id }?.inputs,
+                       lift.inputs)
+        XCTAssertEqual(withoutContinuation.result.active[source.id], shiftedVersion)
+        XCTAssertEqual(withoutContinuation.downstreamProblems.map(\.id), [lift.id])
+        XCTAssertEqual(withoutContinuation.result.blockingReference(for: lift.id),
+                       BlockingReference(featureID: shift.id, field: .target, reason: .consumedBody))
+        XCTAssertEqual(withoutContinuation.result.states[layout.id], .valid)
+        XCTAssertEqual(withoutContinuation.result.active[padBody.id], padBody.version)
+
+        let continued = try await history.prepareInsertion(shift, before: padOutline.id, continuingBody: true)
+        XCTAssertEqual(continued.insertionContinuation, lift.id)
+        XCTAssertTrue(continued.downstreamProblems.isEmpty)
+        XCTAssertEqual(history.current.package.manifest, original.package.manifest)
+
+        func verify(_ part: PartEvaluation) throws {
+            XCTAssertEqual(part.package.manifest.features.map(\.id),
+                           [outline.id, extrusion.id, shift.id, padOutline.id, pad.id, lift.id, layout.id])
+            XCTAssertEqual(part.package.manifest.bodies, original.package.manifest.bodies)
+            XCTAssertEqual(part.active, original.active)
+            for feature in part.package.manifest.features {
+                XCTAssertEqual(part.states[feature.id], .valid)
+            }
+            let rewiredLift = try XCTUnwrap(part.package.manifest.features.first { $0.id == lift.id })
+            XCTAssertEqual(rewiredLift.inputs, [.target(shiftedVersion)])
+            let unchangedLayout = try XCTUnwrap(part.package.manifest.features.first { $0.id == layout.id })
+            XCTAssertEqual(unchangedLayout.projectedEdgeInputs, [.projectedEdge(source.version, topEdge, guide)])
+            let originalStock = try XCTUnwrap(part.versions[source.version])
+            XCTAssertTrue(originalStock.scene.mesh.edgeReferences.values.contains(topEdge))
+            let rebuilt = try XCTUnwrap(part.versions[liftedVersion])
+            XCTAssertEqual(rebuilt.scene.properties.minimum.x, lifted.scene.properties.minimum.x + 10, accuracy: 1e-6)
+            XCTAssertEqual(rebuilt.scene.properties.minimum.z, lifted.scene.properties.minimum.z, accuracy: 1e-6)
+            XCTAssertEqual(rebuilt.scene.properties.volume, lifted.scene.properties.volume, accuracy: 1e-6)
+            let independent = try XCTUnwrap(part.versions[padBody.version])
+            XCTAssertEqual(independent.scene.properties.minimum, padBody.scene.properties.minimum)
+            XCTAssertEqual(independent.scene.properties.volume, padBody.scene.properties.volume, accuracy: 1e-6)
+        }
+
+        try verify(continued.result)
+        try history.commit(continued)
+        XCTAssertThrowsError(try history.commit(withoutContinuation))
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.features, original.package.manifest.features)
+        XCTAssertNil(history.current.versions[shiftedVersion])
+        XCTAssertEqual(try XCTUnwrap(history.current.versions[liftedVersion]).scene.properties.minimum.x,
+                       lifted.scene.properties.minimum.x, accuracy: 1e-6)
+        history.redo()
+        try verify(history.current)
+
+        let file = try folder().appendingPathComponent("Inserted Feature.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        XCTAssertEqual(reopened.package.manifest, history.current.package.manifest)
+        try verify(reopened)
+    }
+
+    @MainActor
     func testBlockingPathFollowsSuppressedAndDeletedInputsThroughReplay() async throws {
         let part = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         var stock = SketchDraft()

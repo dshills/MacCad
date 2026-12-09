@@ -451,6 +451,20 @@ Moving **Competing Move** before **Raise Stock** changed which feature consumed 
 
 Hosted tests covered refused dependency crossings, a retained fillet key and body identity after moving an independent branch, a competing consumer whose blocker changed while its state stayed Blocked, and rejection of a stale candidate. The full Xcode suite passed 427 tests in 76.4 seconds with three opt-in skips and zero failures. All MacCad test instances exited and hosted scratch was empty. Removing one empty native test session lock restored the recovery inventory. The system temporary file inventory matched its baseline.
 
+## Insert Before
+
+### Native workflow
+
+Selecting **Insert Before…** on **Move Stock** exposed the earlier stock and hid the later move from the authoring navigator. On the stock's top face, a 4 mm **Through All** Hole was previewed with **Continue Body History** off. Proposed review reported **Move Stock** as Blocked because **Hole** consumed the target. Current displayed the original, unperforated body at its moved position. **Cancel Insertion** restored the selected **Move Stock** feature and its valid state.
+
+With continuation enabled, review identified **Move Stock** as the continuing feature. Proposed showed the hole on the moved stock, and Current showed stock at the same position without the hole. **Insert Feature** added the Hole before the Move. One Undo restored the original three features and 28,800 mm³ volume. Redo restored both valid features and the 28,649.204 mm³ result. The saved manifest retained the body ID, wired the Move to the Hole output, and kept the Hole's input on the original extrusion.
+
+Reopening kept the Hole and Move valid with the same volume. Reentering insertion framed the whole historical solid without using Fit. A new dimensioned rectangle opened Current and Proposed review from Finish Sketch. Cancel left the saved part intact.
+
+### Xcode and cleanup
+
+Hosted tests covered historical body selection and framing, the full model comparison, continuation across an independent branch, unchanged projected-edge references, and native save and reopen. The full Xcode suite passed 429 tests in 76.6 seconds with three opt-in skips and zero failures. All MacCad test instances exited. Hosted scratch was empty, and the MacCad recovery and system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

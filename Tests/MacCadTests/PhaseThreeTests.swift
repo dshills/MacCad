@@ -4939,6 +4939,72 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testFeatureInsertionAuthorsHoleOnHistoricalBodyAndReviewsFullReplay() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(40, 25)))),
+                              inputs: [.datum(.xy)], name: "Stock Profile")
+        let extrusion = Feature(.extrude(.init(distance: 12)), inputs: [.profile(profile.id)], name: "Stock")
+        try await append(profile, to: history)
+        try await append(extrusion, to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let top = try await planarFace(on: stock, normal: SIMD3(0, 0, 1), offset: 12, with: geometry)
+        let move = Feature(.transform(.init(translation: SIMD3(20, 0, 0))), inputs: [.target(stock.version)],
+                           name: "Move Stock")
+        try await append(move, to: history)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let baseline = document.part.package.manifest
+        let movedVersion = BodyVersion(stock.id, move.id)
+
+        document.selectFeature(move.id)
+        XCTAssertEqual(CommandSearch.Command.matching("insert before", in: document).first, .featureInsert)
+        document.beginFeatureInsertion()
+        XCTAssertEqual(document.visibleGeometry.first?.version, stock.version)
+        XCTAssertEqual(document.camera.center.x, 20, accuracy: 1e-6)
+        XCTAssertTrue(document.canStartFeature)
+        XCTAssertFalse(document.canUndo)
+        document.cancelEditing()
+        XCTAssertEqual(document.selectedFeature, move.id)
+        XCTAssertEqual(document.visibleGeometry.first?.version, movedVersion)
+
+        document.beginFeatureInsertion()
+        document.select(.init(kind: .face, version: stock.version, key: top), additive: false,
+                        generation: document.viewportGeneration)
+        XCTAssertTrue(document.canBegin(.hole))
+        document.beginCommand(.hole)
+        await waitForWorker(document)
+        let hole = try XCTUnwrap(document.command?.id)
+        document.changeCommand {
+            $0.hole?.diameter = "4 mm"
+            $0.hole?.depthKind = .throughAll
+        }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertEqual(document.preview?.insertionContinuation, move.id)
+        document.applyPreview()
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.confirmation?.downstreamProblems.count, 0)
+        XCTAssertEqual(document.visibleGeometry.first?.version, movedVersion)
+        let proposed = try XCTUnwrap(document.visibleGeometry.first)
+        XCTAssertEqual(proposed.scene.properties.minimum.x, 20, accuracy: 1e-6)
+        XCTAssertEqual(proposed.scene.properties.volume, 12000 - 48 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(document.camera.center.x, 40, accuracy: 1e-6)
+        document.setReviewView(.current)
+        let current = try XCTUnwrap(document.visibleGeometry.first)
+        XCTAssertEqual(current.scene.properties.volume, 12000, accuracy: 1e-6)
+        document.keepChange()
+        XCTAssertNil(document.featureInsertion)
+        XCTAssertEqual(document.selectedFeature, hole)
+        XCTAssertEqual(document.part.package.manifest.features.map(\.id), [profile.id, extrusion.id, hole, move.id])
+        XCTAssertEqual(document.part.package.manifest.features.last?.inputs, [.target(BodyVersion(stock.id, hole))])
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        document.redo()
+        XCTAssertEqual(document.part.active[stock.id], movedVersion)
+    }
+
+    @MainActor
     func testSketchFilletPreviewKeepsTheDraftAndAppliesOneUndoableCorner() async throws {
         var draft = SketchDraft()
         let lines = try draft.rectangle(.zero, Point2(60, 40), dimensioned: true)

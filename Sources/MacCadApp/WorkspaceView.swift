@@ -336,6 +336,10 @@ struct WorkspaceView: View {
         VStack(spacing: 0) {
             actions.background(style.window)
             Divider()
+            if let insertion = document.featureInsertion {
+                insertionBar(anchor: insertion.anchor, continuingBody: insertion.continuingBody)
+                Divider()
+            }
             GeometryReader { geometry in
                 let ledgerWidth = if document.isEditingParameters {
                     max(300, min(460, geometry.size.width - 365))
@@ -367,7 +371,10 @@ struct WorkspaceView: View {
             if let error { AccessibilityNotification.Announcement("Error. " + error).post() }
         }
         .onChange(of: document.canApplyPreview) { _, preview in
-            if preview { AccessibilityNotification.Announcement("Preview ready. Apply or cancel.").post() }
+            if preview {
+                let action = document.featureInsertion == nil ? "Apply or cancel." : "Review the insertion or cancel."
+                AccessibilityNotification.Announcement("Preview ready. " + action).post()
+            }
         }
         .sheet(isPresented: $document.commandSearch) {
             CommandSearch(document: document)
@@ -380,6 +387,32 @@ struct WorkspaceView: View {
                 document.exportRequest = nil
             }
         }
+    }
+
+    private func insertionBar(anchor: CADID, continuingBody: Bool) -> some View {
+        let name = document.part.package.manifest.features.first { $0.id == anchor }?.name ?? "Selected Feature"
+        return HStack(spacing: 12) {
+            Label("Inserting Before \(name)", systemImage: "arrow.turn.down.right")
+                .font(.callout.weight(.semibold))
+                .lineLimit(1)
+                .help("Inserting Before \(name)")
+                .accessibilityIdentifier("feature-insertion-anchor")
+            Spacer(minLength: 0)
+            Toggle("Continue Body History", isOn: Binding(get: { continuingBody }, set: document.setInsertionContinuesBody))
+                .toggleStyle(.checkbox)
+                .fixedSize()
+                .disabled(!document.canStartFeature)
+                .help("Pass the new body version to its next modifying feature when possible.")
+            if document.canStartFeature {
+                Button("Cancel Insertion", action: document.cancelEditing)
+                    .keyboardShortcut(.cancelAction)
+                    .fixedSize()
+            }
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(style.linear.opacity(0.10))
     }
 
     private func openExportSavePanel() {
@@ -446,7 +479,7 @@ struct WorkspaceView: View {
                 } else {
                     ledgerStatus("Preview · Uncommitted", icon: "eye", color: style.count)
                 }
-            } else if document.measurementMode == nil, !document.editing {
+            } else if document.measurementMode == nil, document.canStartFeature {
                 let bodies = document.inspectedBodies
                 if bodies.count == 1, let body = bodies.first {
                     ledgerStatus(volume(body.scene.properties.volume), icon: "cube", color: style.linear)
@@ -552,15 +585,15 @@ struct WorkspaceView: View {
             } else {
                 Picker("Datum", selection: $document.sketchDatum) {
                     ForEach(DatumPlane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().accessibilityLabel("Sketch datum plane").disabled(document.editing)
+                }.labelsHidden().accessibilityLabel("Sketch datum plane").disabled(!document.canStartFeature)
                 Button { document.beginSketch(plane: document.sketchDatum) } label: { Image(systemName: "square.and.pencil") }
-                    .disabled(document.editing)
+                    .disabled(!document.canStartFeature)
                     .help("New sketch on the selected datum").accessibilityLabel("New Sketch")
                 Button(action: document.chooseSketchPlane) { Image(systemName: "viewfinder") }
-                    .disabled(document.editing)
+                    .disabled(!document.canStartFeature)
                     .help("Choose a datum, planar face, or construction plane").accessibilityLabel("Pick Sketch Plane")
                 Button("Sketch on Face") { document.beginSketch(onFace: true) }
-                    .disabled(document.editing || !document.canSketchOnFace)
+                    .disabled(!document.canStartFeature || !document.canSketchOnFace)
                     .help("Select one planar face to sketch on it")
                 Divider().frame(height: 18)
                 Button("Extrude") { document.beginCommand(.extrude) }.disabled(!document.canBegin(.extrude))
@@ -651,22 +684,23 @@ struct WorkspaceView: View {
     }
 
     private var navigatorList: some View {
-        let upstreamFailures = document.part.upstreamFailures
-        let records = document.part.package.manifest.bodies
+        let part = document.authoringPart
+        let upstreamFailures = part.upstreamFailures
+        let records = part.package.manifest.bodies
         let recordsByID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
         let names = BodyDisplayNames(records)
         let filter = NavigatorFilter(navigatorQuery)
-        let history = document.part.package.manifest.features
+        let history = part.package.manifest.features
         let features = history.filter { feature in
-            filter.matches(feature.name, feature.parameters.title, document.part.states[feature.id]?.title ?? "Pending")
+            filter.matches(feature.name, feature.parameters.title, part.states[feature.id]?.title ?? "Pending")
         }
         let hasAssemblies = history.contains { feature in
             guard case .importSTEP(_, let parts) = feature.parameters else { return false }
-            return parts.contains { $0.instancePath.count > 1 && document.part.active[$0.bodyId] != nil }
+            return parts.contains { $0.instancePath.count > 1 && part.active[$0.bodyId] != nil }
         }
         let assembly = groupBodiesByAssembly && hasAssemblies
-            ? AssemblyNavigator(features: history, activeBodies: Set(document.part.active.keys)) : nil
-        let bodies = document.part.bodies.filter { body in
+            ? AssemblyNavigator(features: history, activeBodies: Set(part.active.keys)) : nil
+        let bodies = part.bodies.filter { body in
             let name = names.label(for: body.id)
             let visibility = recordsByID[body.id]?.visible == false ? "Hidden" : "Visible"
             if let path = assembly?.labelsByBody[body.id] {
@@ -682,7 +716,7 @@ struct WorkspaceView: View {
                 }
                 if !filter.isActive || !features.isEmpty {
                     Text("Features").font(.headline).accessibilityAddTraits(.isHeader)
-                    if document.part.package.manifest.features.isEmpty {
+                    if history.isEmpty {
                         Text("Start a sketch on a datum plane.").foregroundStyle(.secondary).font(.caption)
                     }
                 }
@@ -695,17 +729,17 @@ struct WorkspaceView: View {
                                 .foregroundStyle(selectionColor(document.selectedFeature == feature.id))
                                 .lineLimit(1)
                         }
-                        .buttonStyle(.borderless).disabled(document.editing)
-                        .accessibilityLabel("\(feature.name), \(document.part.states[feature.id]?.title ?? "Pending")")
+                        .buttonStyle(.borderless).disabled(!document.canStartFeature)
+                        .accessibilityLabel("\(feature.name), \(part.states[feature.id]?.title ?? "Pending")")
                         .accessibilityAddTraits(document.selectedFeature == feature.id ? .isSelected : [])
                         Spacer(minLength: 0)
                         if case .sketch = feature.parameters {
                             Button { document.toggleSketchVisibility(feature.id) } label: {
-                                Image(systemName: document.part.sketchVisible(feature.id) ? "eye" : "eye.slash")
-                            }.buttonStyle(.borderless).disabled(document.editing).accessibilityLabel((document.part.sketchVisible(feature.id) ? "Hide " : "Show ") + feature.name)
+                                Image(systemName: part.sketchVisible(feature.id) ? "eye" : "eye.slash")
+                            }.buttonStyle(.borderless).disabled(document.editing).accessibilityLabel((part.sketchVisible(feature.id) ? "Hide " : "Show ") + feature.name)
                         }
                     }
-                    if let state = document.part.states[feature.id], state != .valid {
+                    if let state = part.states[feature.id], state != .valid {
                         Label(state.title, systemImage: state == .suppressed ? "minus.circle" : "exclamationmark.triangle")
                             .font(.caption).foregroundStyle(contrast == .increased ? Color.primary : Color.secondary)
                             .accessibilityHidden(true)
@@ -722,7 +756,7 @@ struct WorkspaceView: View {
                                 .controlSize(.small)
                         }
                     }
-                    if document.part.bodies.isEmpty {
+                    if part.bodies.isEmpty {
                         Text(document.entry?.name ?? "No bodies").foregroundStyle(.secondary)
                     }
                 }
@@ -796,6 +830,7 @@ struct WorkspaceView: View {
                         .foregroundStyle(second && contrast != .increased ? style.count : selectionColor(selected))
                 }
                 .buttonStyle(.borderless)
+                .disabled(!document.canStartFeature)
                 .accessibilityLabel("\(name), \(hidden ? "hidden" : "visible")")
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 Spacer()
@@ -819,8 +854,8 @@ struct WorkspaceView: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(contrast == .increased ? Color.primary : style.count)
-                .disabled(document.editing)
-                .help(document.part.states[feature.id]?.message ?? feature.name)
+                .disabled(!document.canStartFeature)
+                .help(document.authoringPart.states[feature.id]?.message ?? feature.name)
                 .padding(.leading, 17)
             }
         }
@@ -897,7 +932,8 @@ struct WorkspaceView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         if let feature = document.selectedRecord { featureInspector(feature).id("selectedFeature") }
-                        if let id = document.selectedBody, let version = document.part.active[id], let body = document.part.versions[version] {
+                        let part = document.authoringPart
+                        if let id = document.selectedBody, let version = part.active[id], let body = part.versions[version] {
                             bodyInspector(body)
                         }
                         properties
@@ -953,7 +989,7 @@ struct WorkspaceView: View {
 
     private func pathPlaneInspector(_ draft: PathPlaneDraft) -> some View {
         let paths = document.pathPlaneOptions(before: draft.sketchToReplace)
-        let labels = FeatureReferences.links(in: document.part)
+        let labels = FeatureReferences.links(in: document.authoringPart)
         let segments = paths.contains(where: { $0.id == draft.path }) ? document.sweepPathSegments(in: draft.path) : []
         return VStack(alignment: .leading, spacing: 10) {
             Text(draft.sketchToReplace == nil ? "Normal to Path" : "Replace Path Reference")
@@ -1188,17 +1224,27 @@ struct WorkspaceView: View {
         let proposedLinks = FeatureReferences.links(in: candidate.result)
         let currentLinks = FeatureReferences.links(in: document.part)
         let move = document.featureMove
+        let insertion = document.featureInsertion
         let position = move.flatMap { draft in
             draft.destination.map { featureMovePosition($0, in: featureMoveNeighbors(draft), links: currentLinks) }
         }
+        let title = if insertion != nil { "Review Feature Insertion" }
+            else if move != nil { "Review Feature Move" } else { "Downstream Features" }
+        let applyTitle = if insertion != nil { issues.isEmpty ? "Insert Feature" : "Keep Insertion" }
+            else if move != nil { issues.isEmpty ? "Apply Move" : "Keep Move" } else { "Keep Edit" }
         let section = blueprintSplit == nil ? viewportSection : nil
         let bodies = document.displayPart.visibleBodies
         let anyRetained = bodies.contains { section?.retainsAny(of: $0.scene.properties) ?? true }
         return VStack(alignment: .leading, spacing: 10) {
-            Label(move == nil ? "Downstream Features" : "Review Feature Move",
+            Label(title,
                   systemImage: issues.isEmpty ? "arrow.up.arrow.down" : "exclamationmark.triangle")
                 .font(.headline)
-            if let move, let position, let feature = currentLinks[move.featureID] {
+            if let insertion, let anchor = currentLinks[insertion.anchor] {
+                LabeledContent("Proposed position", value: "Before \(anchor.title)").font(.caption)
+                if let id = candidate.insertionContinuation, let nextFeature = proposedLinks[id] {
+                    LabeledContent("Continues into", value: nextFeature.title).font(.caption)
+                }
+            } else if let move, let position, let feature = currentLinks[move.featureID] {
                 Text(feature.title).font(.subheadline.weight(.medium))
                 LabeledContent("Proposed position", value: position)
                     .font(.caption)
@@ -1214,7 +1260,7 @@ struct WorkspaceView: View {
             if document.removedBodyCount > 0 {
                 removedBodySummary
             }
-            if !issues.isEmpty || move == nil {
+            if !issues.isEmpty || (move == nil && insertion == nil) {
                 Text("\(issues.count) affected \(issues.count == 1 ? "feature" : "features")")
                     .font(.caption).foregroundStyle(style.secondary)
             }
@@ -1262,10 +1308,13 @@ struct WorkspaceView: View {
                     .buttonStyle(.borderless)
             }
             HStack {
-                Button("Cancel Change", action: document.cancelSketchEditing).keyboardShortcut(.cancelAction)
+                if insertion != nil {
+                    Button("Cancel Insertion", action: document.cancelEditing).keyboardShortcut(.cancelAction)
+                } else {
+                    Button("Cancel Change", action: document.cancelSketchEditing).keyboardShortcut(.cancelAction)
+                }
                 Spacer()
-                Button(move == nil ? "Keep Edit" : issues.isEmpty ? "Apply Move" : "Keep Move",
-                       action: document.keepChange).buttonStyle(.borderedProminent)
+                Button(applyTitle, action: document.keepChange).buttonStyle(.borderedProminent)
             }
         }.padding(14)
     }
@@ -1325,32 +1374,33 @@ struct WorkspaceView: View {
     }
 
     private func featureInspector(_ feature: Feature) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let part = document.authoringPart
+        return VStack(alignment: .leading, spacing: 8) {
             Text(feature.name).font(.headline)
-            if let state = document.part.states[feature.id], let message = state.message {
+            if let state = part.states[feature.id], let message = state.message {
                 Label(message, systemImage: "exclamationmark.link").foregroundStyle(style.count)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if case .importSTEP = feature.parameters {} else {
-                let blocked = document.part.states[feature.id]?.title == "Blocked"
+                let blocked = part.states[feature.id]?.title == "Blocked"
                 Button(blocked ? "Replace Reference" : "Edit Feature", action: document.editSelected)
                     .buttonStyle(.borderedProminent)
-                    .disabled(isInlineScrubbing)
+                    .disabled(document.editing)
                 if blocked { blockingTrail(for: feature.id) }
                 if !blocked && feature.isAngledSketch {
                     Button("Edit Angled Plane", action: document.editAngledPlane)
-                        .disabled(isInlineScrubbing)
+                        .disabled(document.editing)
                 } else if !blocked && feature.isMidplaneSketch {
                     Button("Replace Midplane Faces", action: document.replaceSketchMidplane)
-                        .disabled(isInlineScrubbing)
+                        .disabled(document.editing)
                 } else if !blocked && feature.inputs.contains(where: { if case .face = $0 { true } else { false } }) {
                     Button("Replace Face", action: document.replaceSelectedFace)
-                        .disabled(isInlineScrubbing)
+                        .disabled(document.editing)
                 }
             }
-            if !document.editing, case .sketch = feature.parameters {
-                if case .pathNormal? = feature.inputs.first {
-                    if document.part.states[feature.id]?.title != "Blocked" {
+            if document.canStartFeature, case .sketch = feature.parameters {
+                if !document.editing, case .pathNormal? = feature.inputs.first {
+                    if part.states[feature.id]?.title != "Blocked" {
                         Button("Replace Path Reference", action: document.replaceSketchPathPlane)
                     }
                 }
@@ -1358,9 +1408,14 @@ struct WorkspaceView: View {
                     Button("Sketch Normal to Path", action: document.choosePathPlane)
                 }
             }
-            if document.part.package.manifest.features.count > 1 {
+            if document.featureInsertion == nil {
+                Button("Insert Before…", systemImage: "arrow.turn.down.right", action: document.beginFeatureInsertion)
+                    .disabled(!document.canInsertBeforeSelectedFeature)
+                    .help("Add a feature at this point in history")
+            }
+            if part.package.manifest.features.count > 1 {
                 Button("Move in History…", systemImage: "arrow.up.arrow.down", action: document.beginFeatureMove)
-                    .disabled(isInlineScrubbing || !document.canMoveSelectedFeature)
+                    .disabled(document.editing || !document.canMoveSelectedFeature)
             }
             TextField("Feature name", text: $featureName)
                 .focused($renameFocus, equals: .feature)
@@ -1369,17 +1424,17 @@ struct WorkspaceView: View {
                     featureName = accepted
                     renameFocus = nil
                 }
-                .disabled(isInlineScrubbing)
+                .disabled(document.editing)
             HStack {
                 Button(feature.enabled ? "Suppress" : "Unsuppress", action: document.toggleSuppressed)
                 Button("Delete", role: .destructive, action: document.deleteSelected)
-            }.disabled(isInlineScrubbing)
+            }.disabled(document.editing)
             featureParameters(feature)
-            if !document.editing, let feedback = document.part.patternCutDiagnostics[feature.id],
+            if document.canStartFeature, let feedback = part.patternCutDiagnostics[feature.id],
                let pattern = cutPattern(of: feature.parameters) {
                 patternFeedback(feedback, pattern: pattern)
             }
-            if !document.editing {
+            if document.canStartFeature {
                 featureReferences(feature)
             }
             Divider()
@@ -1387,9 +1442,10 @@ struct WorkspaceView: View {
     }
 
     @ViewBuilder private func blockingTrail(for feature: CADID) -> some View {
-        let path = document.part.blockingPath(for: feature)
+        let part = document.authoringPart
+        let path = part.blockingPath(for: feature)
         if let direct = path.first {
-            let links = FeatureReferences.links(in: document.part)
+            let links = FeatureReferences.links(in: part)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Why Blocked").font(.subheadline.weight(.semibold))
                 blockingStep(direct, link: links[direct.featureID])
@@ -1447,7 +1503,7 @@ struct WorkspaceView: View {
     private func featureReferences(_ feature: Feature) -> some View {
         DisclosureGroup("References", isExpanded: $showsFeatureReferences) {
             if showsFeatureReferences {
-                let references = FeatureReferences(feature, in: document.part)
+                let references = FeatureReferences(feature, in: document.authoringPart)
                 VStack(alignment: .leading, spacing: 8) {
                     if !references.inputs.isEmpty {
                         Text("Inputs").fontWeight(.semibold)
@@ -1488,7 +1544,7 @@ struct WorkspaceView: View {
     private func featureLink(_ feature: FeatureReferences.Link, showingInNavigator: Bool = false) -> some View {
         Button {
             if showingInNavigator,
-               let record = document.part.package.manifest.features.first(where: { $0.id == feature.id }) {
+               let record = document.authoringPart.package.manifest.features.first(where: { $0.id == feature.id }) {
                 if !NavigatorFilter(navigatorQuery).matches(record.name, record.parameters.title, feature.state?.title ?? "Pending") {
                     navigatorQuery = ""
                 }
@@ -1511,7 +1567,7 @@ struct WorkspaceView: View {
         .buttonStyle(.borderless)
         .foregroundStyle(style.linear)
         .help(feature.state?.message ?? "Select \(feature.title)")
-        .disabled(document.editing)
+        .disabled(!document.canStartFeature)
     }
 
     private struct FeatureValue: Identifiable {
@@ -1535,7 +1591,7 @@ struct WorkspaceView: View {
         let values = featureValues(feature)
         let draft = if isInlineScrubbing, document.command?.id == feature.id {
             document.command
-        } else if !document.editing, case .valid? = document.part.states[feature.id] {
+        } else if !document.editing, case .valid? = document.authoringPart.states[feature.id] {
             document.modelDraft(for: feature)
         } else {
             nil as ModelCommand?
@@ -1948,7 +2004,8 @@ struct WorkspaceView: View {
                 Button("Show Inputs", action: document.showCommandInputs)
                     .disabled(document.preview == nil && !document.isPreviewing)
                 if document.preview != nil || document.isPreviewing {
-                    Button("Apply", action: document.applyPreview).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    Button(document.featureInsertion == nil ? "Apply" : "Review Insertion", action: document.applyPreview)
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                         .disabled(!document.canApplyPreview)
                 } else {
                     if document.isPlacingHolePoint {
@@ -2108,10 +2165,11 @@ struct WorkspaceView: View {
 
     private func profileOptions(_ command: ModelCommand, section: Int? = nil,
                                 sweepRole: SweepCommandDraft.Picking? = nil) -> some View {
-        let earlier = document.part.package.manifest.features.prefix { $0.id != command.id }
+        let part = document.authoringPart
+        let earlier = part.package.manifest.features.prefix { $0.id != command.id }
         let profiles = earlier.enumerated().filter { item in
             if let sweepRole { return document.sweepSketchAvailable(item.element.id, as: sweepRole, in: command) }
-            return document.part.sketches[item.element.id] != nil
+            return part.sketches[item.element.id] != nil
         }
         let byName = Dictionary(grouping: profiles, by: { $0.element.name })
         let selection = if let section { command.loftProfiles[section] }
@@ -2119,7 +2177,7 @@ struct WorkspaceView: View {
             else { command.profile }
         return Group {
             if let profile = selection, !profiles.contains(where: { $0.element.id == profile }) {
-                let source = document.part.package.manifest.features.first { $0.id == profile }
+                let source = part.package.manifest.features.first { $0.id == profile }
                 Text(source.map { "Unavailable · \($0.name)" } ?? "Missing sketch")
                     .tag(Optional(profile)).disabled(true)
             }
@@ -2146,7 +2204,8 @@ struct WorkspaceView: View {
             document.changeCommand { $0.setHoleSeedPlacement(selection, unit: unit) }
         })
         return VStack(alignment: .leading, spacing: 8) {
-            if let target = command.target, let body = document.part.package.manifest.bodies.first(where: { $0.id == target.bodyId }) {
+            if let target = command.target,
+               let body = document.authoringPart.package.manifest.bodies.first(where: { $0.id == target.bodyId }) {
                 LabeledContent("Target", value: document.bodyDisplayNames.label(for: body.id, includingVisibility: true))
                     .modelInput(.target, issue: document.inputIssue, tint: style.invalid)
                     .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
@@ -2364,7 +2423,7 @@ struct WorkspaceView: View {
 
     private func numericInput(_ field: ModelInputError.Field, for command: ModelCommand) -> ModelNumericInput? {
         let sketchSpace = if command.kind.usesProfile {
-            command.profile.flatMap { document.part.sketches[$0]?.solution.sketch.coordinateSpace } ?? .datum
+            command.profile.flatMap { document.authoringPart.sketches[$0]?.solution.sketch.coordinateSpace } ?? .datum
         } else { SketchCoordinateSpace.datum }
         return ModelNumericInput(field, for: command, sketchSpace: sketchSpace)
     }
@@ -2445,7 +2504,7 @@ struct WorkspaceView: View {
         let names = document.bodyDisplayNames
         return Group {
             if let version, !bodies.contains(where: { $0.version == version }) {
-                let source = document.part.package.manifest.bodies.contains { $0.id == version.bodyId }
+                let source = document.authoringPart.package.manifest.bodies.contains { $0.id == version.bodyId }
                 Text(source ? "Unavailable · \(names.label(for: version.bodyId))" : "Missing body")
                     .tag(Optional(version)).disabled(true)
             }
@@ -2544,7 +2603,7 @@ struct WorkspaceView: View {
     }
 
     private func shellFields(_ command: ModelCommand) -> some View {
-        let openings = command.target.map { document.part.shellOpenings(for: $0) }
+        let openings = command.target.map { document.authoringPart.shellOpenings(for: $0) }
         let opening = Binding(get: { command.shellOpening }, set: { document.setShellOpening($0) })
         let unit = document.unit
         let independentFloor = Binding(get: { command.hasIndependentShellFloor }, set: { enabled in
@@ -2632,7 +2691,7 @@ struct WorkspaceView: View {
     }
 
     private func draftFields(_ command: ModelCommand) -> some View {
-        let target = command.target.flatMap { document.part.versions[$0] }
+        let target = command.target.flatMap { document.authoringPart.versions[$0] }
         let references = target?.scene.mesh.faceReferences ?? [:]
         let neutralChoices = target?.scene.mesh.planarFaceKeys.sorted().filter { references[$0] != nil } ?? []
         let missing = command.draftWalls.filter { !command.draftWallChoices.contains($0) }
@@ -2826,8 +2885,10 @@ struct WorkspaceView: View {
                     Button("Rename") { renameBody(target) }
                 }
                 .id(body.id)
+                .disabled(document.editing)
             }
-            if !document.editing, let source = FeatureReferences.links(in: document.part)[body.version.featureId] {
+            if document.canStartFeature,
+               let source = FeatureReferences.links(in: document.authoringPart)[body.version.featureId] {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Latest feature").foregroundStyle(.secondary)
                     featureLink(source)
@@ -3096,6 +3157,7 @@ struct WorkspaceView: View {
         Divider()
         HStack {
             Button("Open STEP", action: openSTEP)
+                .disabled(document.featureInsertion != nil)
             Menu("Export") {
                 Button("STEP…") { document.chooseExport(.step) }
                 Button("STL…") { document.chooseExport(.stl) }

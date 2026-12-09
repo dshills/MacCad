@@ -593,7 +593,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(editParameters): return current?.sceneDocument.canEditParameters == true
         case #selector(findCommand): return current?.sceneDocument.canFindCommand == true
         case #selector(findInNavigator): return current?.sceneDocument.canFindInNavigator == true
-        case #selector(newSketch): return current?.sceneDocument.editing == false && current?.sceneDocument.commandSearch == false
+        case #selector(newSketch): return current?.sceneDocument.canStartFeature == true && current?.sceneDocument.commandSearch == false
         case #selector(model): return current?.sceneDocument.canBegin(ModelCommand.Kind.allCases[menuItem.tag]) == true
         case #selector(switchWorkspace):
             guard let document = current?.sceneDocument,

@@ -115,6 +115,12 @@ struct FeatureMoveDraft {
     var destination: Int?
 }
 
+struct FeatureInsertionDraft {
+    let anchor: CADID
+    let prefix: PartEvaluation
+    var continuingBody = true
+}
+
 struct SketchMirrorDraft {
     let id = UUID()
     let selection: Set<CADID>

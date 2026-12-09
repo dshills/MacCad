@@ -14,6 +14,8 @@ public final class PartHistory {
         fileprivate let generation: UUID
         public let result: PartEvaluation
         public let downstreamProblems: [DownstreamProblem]
+        /// The existing consumer redirected to the newly inserted body version.
+        public let insertionContinuation: CADID?
     }
 
     public let sessionId = CADID()
@@ -45,8 +47,54 @@ public final class PartHistory {
         return try await prepare(package, editing: nil, deletingOrSuppressing: nil, reviewingOrder: true)
     }
 
+    public func prepareInsertion(_ feature: Feature, before anchor: CADID, continuingBody: Bool) async throws -> Candidate {
+        var package = current.package
+        guard let boundary = package.manifest.features.firstIndex(where: { $0.id == anchor }) else {
+            throw SketchError.invalid("Choose a feature to insert before.")
+        }
+        guard !package.manifest.features.contains(where: { $0.id == feature.id }) else {
+            throw SketchError.invalid("An inserted feature needs a new identity.")
+        }
+        var continuation: CADID?
+        if continuingBody, feature.enabled, let version = insertionTarget(of: feature),
+           let consumer = current.consumer(of: version),
+           let index = package.manifest.features[boundary...].firstIndex(where: { $0.id == consumer }) {
+            let replacement = BodyVersion(version.bodyId, feature.id)
+            package.manifest.features[index].inputs = package.manifest.features[index].inputs.map { input in
+                switch input {
+                case .target(let source) where source == version: .target(replacement)
+                case .tool(let source) where source == version: .tool(replacement)
+                case .face(let source, let key) where source == version: .face(replacement, key)
+                case .edge(let source, let key) where source == version: .edge(replacement, key)
+                case .projectedEdge(let source, let key, let id) where source == version: .projectedEdge(replacement, key, id)
+                default: input
+                }
+            }
+            continuation = consumer
+        }
+        package.manifest.features.insert(feature, at: boundary)
+        for output in feature.outputs where output.disposition == .create {
+            package.manifest.bodies.append(BodyRecord(id: output.bodyId, name: "Body \(package.manifest.bodies.count + 1)"))
+        }
+        return try await prepare(package, editing: feature.id, deletingOrSuppressing: nil,
+                                 reviewingOrder: true, insertionContinuation: continuation)
+    }
+
+    private func insertionTarget(of feature: Feature) -> BodyVersion? {
+        switch feature.parameters {
+        case .extrude(let parameters) where parameters.mode != .newBody: break
+        case .revolve(let parameters) where parameters.mode != .newBody: break
+        case .hole, .shell, .draft, .boolean, .transform, .bodySplit, .fillet, .chamfer: break
+        default: return nil
+        }
+        return feature.inputs.compactMap { input -> BodyVersion? in
+            if case .target(let version) = input { return version }
+            return nil
+        }.first
+    }
+
     private func prepare(_ package: PartPackage, editing: CADID?, deletingOrSuppressing: CADID?,
-                         reviewingOrder: Bool) async throws -> Candidate {
+                         reviewingOrder: Bool, insertionContinuation: CADID? = nil) async throws -> Candidate {
         let base = current
         let evaluating = generation
         var package = package
@@ -62,7 +110,10 @@ public final class PartHistory {
             package.manifest.features[index].preserveLegacyTangentEdges(from: previous)
             changed.insert(editing)
         }
-        if !changed.isEmpty { try await preserveReferences(in: &package, after: changed, basedOn: base) }
+        // Insertion redirects a specific version and replays the saved reference keys as authored.
+        if insertionContinuation == nil, !changed.isEmpty {
+            try await preserveReferences(in: &package, after: changed, basedOn: base)
+        }
         let result = try await evaluator.evaluate(package, reusing: base)
         if let editing, let failure = result.geometryFailures[editing] { throw failure }
         if let editing, let message = result.states[editing]?.message { throw SketchError.invalid(message) }
@@ -82,7 +133,8 @@ public final class PartHistory {
             guard depends || newlyFailed else { return nil }
             return DownstreamProblem(id: feature.id, name: feature.name, state: state)
         }
-        return Candidate(generation: evaluating, result: result, downstreamProblems: problems)
+        return Candidate(generation: evaluating, result: result, downstreamProblems: problems,
+                         insertionContinuation: insertionContinuation)
     }
 
     private struct LegacyCutReferences: OptionSet, Sendable {
@@ -174,7 +226,8 @@ public final class PartHistory {
         guard let candidate, candidate.generation == previousGeneration else { return nil }
         var result = candidate.result
         result.reidentify(id)
-        return Candidate(generation: generation, result: result, downstreamProblems: candidate.downstreamProblems)
+        return Candidate(generation: generation, result: result, downstreamProblems: candidate.downstreamProblems,
+                         insertionContinuation: candidate.insertionContinuation)
     }
 
     public func commit(_ candidate: Candidate) throws {

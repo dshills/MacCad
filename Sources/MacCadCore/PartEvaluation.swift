@@ -154,6 +154,45 @@ public struct PartEvaluation: Sendable {
         }
         return package.manifest.bodies.compactMap { available[$0.id] }
     }
+
+    /// A historical view for choosing geometry and profiles before inserting a feature.
+    public func historyPrefix(before anchor: CADID) -> PartEvaluation? {
+        let features = package.manifest.features
+        guard let boundary = features.firstIndex(where: { $0.id == anchor }) else { return nil }
+        let prefix = Array(features[..<boundary])
+        let featureIDs = Set(prefix.map(\.id))
+        let createdBodies = Set(prefix.flatMap { feature in
+            feature.outputs.filter { $0.disposition == .create }.map(\.bodyId)
+        })
+        let payloadPaths = Set(prefix.flatMap { feature -> [String] in
+            guard case .importSTEP(_, let parts) = feature.parameters else { return [] }
+            return parts.map(\.payloadPath)
+        })
+        let featureKeys = Set(featureIDs.map(\.description))
+        var result = self
+        result.package.manifest.features = prefix
+        result.package.manifest.bodies = package.manifest.bodies.filter { createdBodies.contains($0.id) }
+        result.package.manifest.sketchVisibility = package.manifest.sketchVisibility.filter { featureKeys.contains($0.key) }
+        result.package.manifest.payloads = package.manifest.payloads.filter { payloadPaths.contains($0.path) }
+        result.package.geometry = package.geometry.filter { payloadPaths.contains($0.key) }
+        result.active = Dictionary(uniqueKeysWithValues: bodies(before: anchor).map { ($0.id, $0.version) })
+        result.states = states.filter { featureIDs.contains($0.key) }
+        result.sketches = sketches.filter { featureIDs.contains($0.key) }
+        result.versions = versions.filter { featureIDs.contains($0.key.featureId) }
+        result.holeLayoutFrames = holeLayoutFrames.filter { featureIDs.contains($0.key) }
+        result.holeOutwardNormals = holeOutwardNormals.filter { featureIDs.contains($0.key) }
+        result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
+        result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
+        result.geometryFailures = geometryFailures.filter { featureIDs.contains($0.key) }
+        result.consumers = consumers.filter { featureIDs.contains($0.value) }
+        return result
+    }
+
+    func consumer(of version: BodyVersion) -> CADID? {
+        guard let consumer = consumers[version], states[consumer] == .valid else { return nil }
+        return consumer
+    }
+
     public func sketchVisible(_ id: CADID) -> Bool {
         if let preference = package.manifest.sketchVisibility[id.description] { return preference }
         return !package.manifest.features.contains { states[$0.id] == .valid && $0.inputs.contains(.profile(id)) }

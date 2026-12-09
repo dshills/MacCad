@@ -160,6 +160,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var reviewView = ReviewView.proposed
     @Published private(set) var isEditingParameters = false
     @Published private(set) var featureMove: FeatureMoveDraft?
+    @Published private(set) var featureInsertion: FeatureInsertionDraft?
     @Published private(set) var sketch: SketchSession?
     @Published private(set) var sketchDraftRestore = UUID()
     @Published private(set) var sketchSupportDatums: [ViewportDatum] = []
@@ -316,12 +317,14 @@ final class SceneDocument: ObservableObject {
     var isChoosingSketchPlane: Bool { !sketchSupportDatums.isEmpty }
     var isSolvingSketchDraft: Bool { solveDraft != nil }
     var isRebuildingSketch: Bool { sketch != nil && (isWorking || isSolvingSketchDraft) }
-    var hasNavigatorEntries: Bool { !part.package.manifest.features.isEmpty || !part.active.isEmpty }
-    var editing: Bool {
-        sketch != nil || isChoosingSketchPlane || pathPlane != nil || midplane != nil || angledPlane != nil
-            || command != nil || faceRepair != nil || isWorking
-            || isEditingParameters || featureMove != nil || confirmation != nil || pendingImport != nil || fileFinalizing
+    var authoringPart: PartEvaluation { featureInsertion?.prefix ?? part }
+    var hasNavigatorEntries: Bool { !authoringPart.package.manifest.features.isEmpty || !authoringPart.active.isEmpty }
+    var canStartFeature: Bool {
+        sketch == nil && !isChoosingSketchPlane && pathPlane == nil && midplane == nil && angledPlane == nil
+            && command == nil && faceRepair == nil && !isWorking
+            && !isEditingParameters && featureMove == nil && confirmation == nil && pendingImport == nil && !fileFinalizing
     }
+    var editing: Bool { featureInsertion != nil || !canStartFeature }
     private var canTraverseSketchHistory: Bool {
         showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil && !hasSketchPreviewCommand
     }
@@ -430,14 +433,14 @@ final class SceneDocument: ObservableObject {
     var canSwitchWorkspace: Bool {
         guard !commandSearch, !isWorking, !fileFinalizing, confirmation == nil,
               sketchEdgeProjection == nil, !hasSketchPreviewCommand else { return false }
-        return sketch != nil || !editing
+        return sketch != nil || canStartFeature
     }
     var showsSketchCanvas: Bool { sketch != nil && confirmation == nil && !inspectingSolidDuringSketch }
     var canChooseSketchTool: Bool {
         showsSketchCanvas && !isWorking && !fileFinalizing && sketchTools.dimensionRequest == nil && !hasSketchPreviewCommand
     }
-    var canFindCommand: Bool { !commandSearch && (!editing || canChooseSketchTool) }
-    var canFindInNavigator: Bool { hasNavigatorEntries && !editing && !commandSearch && exportRequest == nil }
+    var canFindCommand: Bool { !commandSearch && (canStartFeature || canChooseSketchTool) }
+    var canFindInNavigator: Bool { hasNavigatorEntries && canStartFeature && !commandSearch && exportRequest == nil }
 
     func findInNavigator() {
         if canFindInNavigator { navigatorSearchRequest = UUID() }
@@ -513,19 +516,20 @@ final class SceneDocument: ObservableObject {
     }
     var displayPart: PartEvaluation {
         if let confirmation { return reviewView == .proposed ? confirmation.result : part }
-        return showsUncommittedGeometry ? preview?.result ?? part : part
+        return showsUncommittedGeometry ? preview?.result ?? authoringPart : authoringPart
     }
     var legacyViewportScene: SolidScene? {
-        showsModelInputs && part.bodies.isEmpty ? entry?.scene : nil
+        featureInsertion == nil && showsModelInputs && part.bodies.isEmpty ? entry?.scene : nil
     }
-    var selectedRecord: Feature? { part.package.manifest.features.first { $0.id == selectedFeature } }
+    var selectedRecord: Feature? { authoringPart.package.manifest.features.first { $0.id == selectedFeature } }
     var canSketchOnFace: Bool { planarSupport != nil }
     func report(_ failure: Error) { error = failure.localizedDescription }
     var focusedBodies: [EvaluatedBody] {
-        if let selectedBody, let version = part.active[selectedBody], let body = part.versions[version] { return [body] }
+        let evaluation = authoringPart
+        if let selectedBody, let version = evaluation.active[selectedBody], let body = evaluation.versions[version] { return [body] }
         guard let feature = selectedRecord else { return [] }
-        return outputBodies(of: feature, in: part).compactMap { output in
-            part.active[output.id].flatMap { part.versions[$0] }
+        return outputBodies(of: feature, in: evaluation).compactMap { output in
+            evaluation.active[output.id].flatMap { evaluation.versions[$0] }
         }
     }
 
@@ -536,7 +540,7 @@ final class SceneDocument: ObservableObject {
 
     var inspectedBodies: [EvaluatedBody] {
         guard selectedFeature == nil && selectedBody == nil else { return focusedBodies }
-        return showsBodyIsolation ? visibleGeometry : part.bodies
+        return showsBodyIsolation ? visibleGeometry : authoringPart.bodies
     }
 
     var previewBodies: [EvaluatedBody] {
@@ -617,17 +621,17 @@ final class SceneDocument: ObservableObject {
     var visibleGeometry: [EvaluatedBody] {
         if let faceRepair { return faceRepair.body.map { [$0] } ?? [] }
         if let projection = sketchEdgeProjection, let sketch {
-            let visible = Set(part.package.manifest.bodies.filter(\.visible).map(\.id))
-            return part.bodies(before: sketch.id).filter { visible.contains($0.id) || projection.body == $0.version }
+            let visible = Set(authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
+            return authoringPart.bodies(before: sketch.id).filter { visible.contains($0.id) || projection.body == $0.version }
         }
         if let angledPlane {
-            let visible = Set(part.package.manifest.bodies.filter(\.visible).map(\.id))
+            let visible = Set(authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
             return angledPlaneBodies(before: angledPlane.sketchToReplace).filter {
                 visible.contains($0.id) || $0.version == angledPlane.body
             }
         }
         if let midplane {
-            let visible = Set(part.package.manifest.bodies.filter(\.visible).map(\.id))
+            let visible = Set(authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
             let selected = [midplane.first.body, midplane.second.body].compactMap { $0 }
             return midplaneBodies(before: midplane.sketchToReplace).filter {
                 visible.contains($0.id) || selected.contains($0.version)
@@ -635,8 +639,8 @@ final class SceneDocument: ObservableObject {
         }
         if showsModelInputs, let command {
             // The edited result can occlude its own profile or axis.
-            let available = part.bodies(before: command.id)
-            let visible = Set(part.package.manifest.bodies.filter(\.visible).map(\.id))
+            let available = authoringPart.bodies(before: command.id)
+            let visible = Set(authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
             let selectedSupport: BodyVersion? = if command.kind == .shell || command.kind == .draft {
                 command.target
             } else if command.picksModelFace && !isPickingModelPlaneFace {
@@ -1602,7 +1606,7 @@ final class SceneDocument: ObservableObject {
             stopCameraTurn()
             inspectingSolidDuringSketch = workspace == .solid
             viewportGeneration = UUID()
-        } else if let selectedRecord, case .sketch = selectedRecord.parameters {
+        } else if featureInsertion == nil, let selectedRecord, case .sketch = selectedRecord.parameters {
             editSelected()
         } else {
             beginSketch(plane: sketchDatum, onFace: canSketchOnFace)
@@ -1610,7 +1614,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func chooseSketchPlane() {
-        guard !editing else { return }
+        guard canStartFeature else { return }
         finishMeasurement()
         saveViewForEditing()
         let halfWidth = max(0.001, camera.radius * camera.scale * 0.55)
@@ -1620,11 +1624,11 @@ final class SceneDocument: ObservableObject {
     }
 
     var canChoosePathPlane: Bool {
-        (!editing || (isChoosingSketchPlane && !isWorking)) && !pathPlaneOptions(before: nil).isEmpty
+        (canStartFeature || (isChoosingSketchPlane && !isWorking)) && !pathPlaneOptions(before: nil).isEmpty
     }
 
     func pathPlaneOptions(before sketch: CADID?) -> [Feature] {
-        part.package.manifest.features.prefix { $0.id != sketch }.filter { !sweepPathSegments(in: $0.id).isEmpty }
+        authoringPart.package.manifest.features.prefix { $0.id != sketch }.filter { !sweepPathSegments(in: $0.id).isEmpty }
     }
 
     func choosePathPlane() {
@@ -1682,7 +1686,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func pathPlaneFrame(path: CADID, segment: CADID, endpoint: SketchPathEndpoint) -> SketchFrame? {
-        guard let source = part.sketches[path],
+        guard let source = authoringPart.sketches[path],
               let curve = sweepPathSegments(in: path).first(where: { $0.id == segment })?.curve else { return nil }
         return try? SketchFrame.perpendicularToPath(curve, at: endpoint, in: source.frame)
     }
@@ -1719,7 +1723,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var canChooseMidplane: Bool {
-        guard !editing || (isChoosingSketchPlane && !isWorking) else { return false }
+        guard canStartFeature || (isChoosingSketchPlane && !isWorking) else { return false }
         return midplaneBodies(before: nil).reduce(0) { count, body in
             let mesh = body.scene.mesh
             return count + mesh.planarFaceKeys.filter { mesh.faceReferences[$0] != nil }.count
@@ -1727,7 +1731,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func midplaneBodies(before feature: CADID?) -> [EvaluatedBody] {
-        let bodies = feature.map { part.bodies(before: $0) } ?? part.bodies
+        let bodies = feature.map { authoringPart.bodies(before: $0) } ?? authoringPart.bodies
         return bodies.filter { body in
             let mesh = body.scene.mesh
             return mesh.planarFaceKeys.contains { mesh.faceReferences[$0] != nil }
@@ -1856,7 +1860,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var canChooseAngledPlane: Bool {
-        (!editing || (isChoosingSketchPlane && !isWorking)) && !angledPlaneBodies(before: nil).isEmpty
+        (canStartFeature || (isChoosingSketchPlane && !isWorking)) && !angledPlaneBodies(before: nil).isEmpty
     }
 
     func angledPlaneBodies(before feature: CADID?) -> [EvaluatedBody] {
@@ -2043,7 +2047,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func beginSketch(plane: DatumPlane = .xy, onFace: Bool = false) {
-        guard !editing else { return }
+        guard canStartFeature else { return }
         if onFace {
             guard let pick = planarSupport, let body = part.versions[pick.version] else { return }
             beginSketch(on: pick, in: body)
@@ -2095,7 +2099,7 @@ final class SceneDocument: ObservableObject {
 
     var sketchProjectionBodies: [EvaluatedBody] {
         guard let sketch else { return [] }
-        return part.bodies(before: sketch.id).filter { body in
+        return authoringPart.bodies(before: sketch.id).filter { body in
             let mesh = body.scene.mesh
             return mesh.edges.contains { $0.isProjectable && $0.role != .seam && mesh.edgeReferences[$0.key] != nil }
         }
@@ -2870,7 +2874,7 @@ final class SceneDocument: ObservableObject {
             guard let current = document.sketch, current.id == session.id else { return }
             let feature = document.sketchFeature(current)
             let candidate = try await document.prepareCandidate(for: feature)
-            if !candidate.downstreamProblems.isEmpty { document.review(candidate) }
+            if document.featureInsertion != nil || !candidate.downstreamProblems.isEmpty { document.review(candidate) }
             else { try document.accept(candidate, selection: feature.id) }
         }
     }
@@ -2894,22 +2898,22 @@ final class SceneDocument: ObservableObject {
     }
 
     func canBegin(_ kind: ModelCommand.Kind) -> Bool {
-        guard !editing else { return false }
+        guard canStartFeature else { return false }
         switch kind {
-        case .extrude, .revolve: return !part.sketches.isEmpty
-        case .loft: return part.sketches.count >= Feature.loftSectionCount.lowerBound
-        case .sweep: return part.sketches.count >= 2
-        case .cut: return !part.sketches.isEmpty && !part.bodies.isEmpty
+        case .extrude, .revolve: return !authoringPart.sketches.isEmpty
+        case .loft: return authoringPart.sketches.count >= Feature.loftSectionCount.lowerBound
+        case .sweep: return authoringPart.sketches.count >= 2
+        case .cut: return !authoringPart.sketches.isEmpty && !authoringPart.bodies.isEmpty
         case .hole: return planarSupport != nil
-        case .shell: return part.bodies.contains { canShell($0.version) }
-        case .boolean: return part.bodies.count >= 2
-        case .chamfer, .fillet, .transform, .bodyPattern, .bodyMirror, .bodySplit, .draft: return !part.bodies.isEmpty
+        case .shell: return authoringPart.bodies.contains { canShell($0.version) }
+        case .boolean: return authoringPart.bodies.count >= 2
+        case .chamfer, .fillet, .transform, .bodyPattern, .bodyMirror, .bodySplit, .draft: return !authoringPart.bodies.isEmpty
         }
     }
 
     func axes(in profile: CADID?) -> [SketchEntity] {
         guard let profile else { return [] }
-        return part.sketches[profile]?.solution.sketch.entities.filter {
+        return authoringPart.sketches[profile]?.solution.sketch.entities.filter {
             if case .line = $0.curve { return $0.construction }
             return false
         } ?? []
@@ -2922,7 +2926,7 @@ final class SceneDocument: ObservableObject {
             beginHole()
             return
         }
-        let profiles = part.package.manifest.features.filter { part.sketches[$0.id] != nil }
+        let profiles = authoringPart.package.manifest.features.filter { authoringPart.sketches[$0.id] != nil }
         if kind == .sweep {
             var draft = ModelCommand(kind: .sweep, amount: Dimensions.format(1, unit: unit)).usingParameters(parameterValues)
             draft.profile = profiles.last { $0.id == selectedFeature && sweepSectionCenter(for: $0.id) != nil }?.id
@@ -2959,16 +2963,16 @@ final class SceneDocument: ObservableObject {
             ?? profiles.last
         let support: BodyVersion?
         if profile?.inputs.count == 1, case .face(let version, _) = profile?.inputs.first, kind.usesProfile {
-            support = part.active[version.bodyId]
+            support = authoringPart.active[version.bodyId]
         } else {
             support = nil
         }
         let focused = focusedBodies
-        let suggested = focused.first?.version ?? support ?? part.visibleBodies.first {
+        let suggested = focused.first?.version ?? support ?? authoringPart.visibleBodies.first {
             kind != .shell || canShell($0.version)
         }?.version
         let target = focused.count > 1 || (kind == .shell && !canShell(suggested)) ? nil : suggested
-        let tool = kind == .boolean ? part.visibleBodies.first { $0.id != target?.bodyId }?.version : nil
+        let tool = kind == .boolean ? authoringPart.visibleBodies.first { $0.id != target?.bodyId }?.version : nil
         let splitOffset = kind == .bodySplit ? centeredSplitOffset(target, on: .yz) : nil
         let amount = if kind == .revolve { "360" }
             else if kind == .draft { "1.5" }
@@ -2988,7 +2992,7 @@ final class SceneDocument: ObservableObject {
         }
         if kind == .bodyPattern {
             command?.patternKind = .rectangular
-            if let target, let bounds = part.versions[target]?.scene.properties {
+            if let target, let bounds = authoringPart.versions[target]?.scene.properties {
                 let width = bounds.maximum.x - bounds.minimum.x
                 let step = min(100_000, width + max(width * 0.15, 1))
                 command?.columnSpacing = Dimensions.format(step, unit: unit)
@@ -3008,8 +3012,8 @@ final class SceneDocument: ObservableObject {
     }
 
     private var planarSupport: Pick? {
-        guard picks.count == 1, let pick = picks.first, pick.kind == .face, part.active[pick.version.bodyId] == pick.version,
-              let mesh = part.versions[pick.version]?.scene.mesh,
+        guard picks.count == 1, let pick = picks.first, pick.kind == .face, authoringPart.active[pick.version.bodyId] == pick.version,
+              let mesh = authoringPart.versions[pick.version]?.scene.mesh,
               mesh.planarFaceKeys.contains(where: { mesh.faceReferences[$0] == pick.key }) else { return nil }
         return pick
     }
@@ -3081,7 +3085,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func sweepEndFaceBodies(for command: ModelCommand) -> [EvaluatedBody] {
-        part.bodies(before: command.id).filter {
+        authoringPart.bodies(before: command.id).filter {
             let mesh = $0.scene.mesh
             return mesh.planarFaceKeys.contains { mesh.faceReferences[$0] != nil }
         }
@@ -3089,7 +3093,7 @@ final class SceneDocument: ObservableObject {
 
     func sweepEndFaceLabel(_ support: FeatureInput?, before feature: CADID) -> String {
         guard case .face(let version, let key)? = support else { return "Select a planar face" }
-        guard let body = part.bodies(before: feature).first(where: { $0.version == version }),
+        guard let body = authoringPart.bodies(before: feature).first(where: { $0.version == version }),
               modelPlaneFaceKey(key, on: body) != nil else { return "Unavailable end face" }
         return modelPlaneLabel(.face(version, key))
     }
@@ -3187,7 +3191,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func showFaceRepair(_ source: FaceReferenceRepair.Source, before feature: CADID, preferredBody: CADID?) {
-        let bodies = part.bodies(before: feature).filter { body in
+        let bodies = authoringPart.bodies(before: feature).filter { body in
             let mesh = body.scene.mesh
             return mesh.planarFaceKeys.contains { mesh.faceReferences[$0] != nil }
         }
@@ -3607,8 +3611,8 @@ final class SceneDocument: ObservableObject {
     }
 
     func loftProfileAvailable(_ id: CADID, at index: Int, in command: ModelCommand) -> Bool {
-        part.sketches[id] != nil &&
-        part.package.manifest.features.prefix { $0.id != command.id }.contains { $0.id == id } &&
+        authoringPart.sketches[id] != nil &&
+        authoringPart.package.manifest.features.prefix { $0.id != command.id }.contains { $0.id == id } &&
         !command.loftProfiles.enumerated().contains { $0.offset != index && $0.element == id }
     }
 
@@ -3679,12 +3683,12 @@ final class SceneDocument: ObservableObject {
     }
 
     func sweepPathSegments(in sketch: CADID?) -> [SketchEntity] {
-        guard let sketch, let evaluated = part.sketches[sketch] else { return [] }
+        guard let sketch, let evaluated = authoringPart.sketches[sketch] else { return [] }
         return evaluated.solution.sketch.entities.filter(SweepParameters.isPathSegment)
     }
 
     func sweepSketchAvailable(_ id: CADID, as role: SweepCommandDraft.Picking, in command: ModelCommand) -> Bool {
-        guard part.package.manifest.features.prefix(while: { $0.id != command.id }).contains(where: { $0.id == id }) else {
+        guard authoringPart.package.manifest.features.prefix(while: { $0.id != command.id }).contains(where: { $0.id == id }) else {
             return false
         }
         switch role {
@@ -3743,7 +3747,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func sweepSectionCenter(for id: CADID?) -> SIMD3<Double>? {
-        guard let id, let section = part.sketches[id] else { return nil }
+        guard let id, let section = authoringPart.sketches[id] else { return nil }
         let curves = section.solution.sketch.entities.filter { !$0.construction }
         guard curves.count == 1, case .circle(let center, _) = curves[0].curve else { return nil }
         return section.frame.world(center)
@@ -3751,7 +3755,7 @@ final class SceneDocument: ObservableObject {
 
     private func sweepCenterInPath(for command: ModelCommand) -> Point2? {
         guard let center = sweepSectionCenter(for: command.profile), let path = command.sweep.pathSketch,
-              let frame = part.sketches[path]?.frame else { return nil }
+              let frame = authoringPart.sketches[path]?.frame else { return nil }
         let offset = center - frame.origin
         return Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
     }
@@ -3916,7 +3920,7 @@ final class SceneDocument: ObservableObject {
     @discardableResult
     func setBodyPatternFace(_ version: BodyVersion, key: String, preserving frame: SketchFrame? = nil) -> Task<Void, Never>? {
         guard let command, command.kind == .bodyPattern, canPickModelPlaneFace,
-              let body = part.bodies(before: command.id).first(where: { $0.version == version }),
+              let body = authoringPart.bodies(before: command.id).first(where: { $0.version == version }),
               let key = modelPlaneFaceKey(key, on: body) else { return nil }
         if !isPickingModelPlaneFace { toggleModelPlaneFacePicking() }
         guard isPickingModelPlaneFace else { return nil }
@@ -3945,7 +3949,7 @@ final class SceneDocument: ObservableObject {
 
     func setDraftNeutral(_ reference: String, choosing: Bool = true) {
         guard let command, command.kind == .draft, canPickModelPlaneFace, let target = command.target,
-              let body = part.bodies(before: command.id).first(where: { $0.version == target }),
+              let body = authoringPart.bodies(before: command.id).first(where: { $0.version == target }),
               let key = modelPlaneFaceKey(reference, on: body) else { return }
         if choosing && !isPickingModelPlaneFace { toggleModelPlaneFacePicking() }
         guard !choosing || isPickingModelPlaneFace else { return }
@@ -4006,7 +4010,7 @@ final class SceneDocument: ObservableObject {
 
     func setSweepEndFace(_ version: BodyVersion, key: String) {
         guard let command, command.isToFace, canPickModelPlaneFace,
-              let body = part.bodies(before: command.id).first(where: { $0.version == version }),
+              let body = authoringPart.bodies(before: command.id).first(where: { $0.version == version }),
               let reference = modelPlaneFaceKey(key, on: body) else { return }
         let resumePreview = stopModelPlacement()
         changeCommand { $0.endFace = .face(version, reference) }
@@ -4157,7 +4161,7 @@ final class SceneDocument: ObservableObject {
            let profile = command.profile, let sketch = part.sketches[profile] {
             try pattern.validateCenter(in: sketch.solution.sketch.coordinateSpace)
         }
-        let available = command.needsTarget || command.isToFace ? part.bodies(before: command.id) : []
+        let available = command.needsTarget || command.isToFace ? authoringPart.bodies(before: command.id) : []
         for (index, input) in feature.inputs.enumerated() {
             switch input {
             case .profile(let profile) where part.sketches[profile] == nil:
@@ -4267,7 +4271,7 @@ final class SceneDocument: ObservableObject {
     var canEditCommandProfile: Bool { commandProfile != nil }
 
     private var commandProfile: Feature? {
-        guard let command, command.kind.usesProfile,
+        guard featureInsertion == nil, let command, command.kind.usesProfile,
               let profile = command.editingProfile, part.sketches[profile] != nil else { return nil }
         return part.package.manifest.features.prefix { $0.id != command.id }.first { $0.id == profile }
     }
@@ -4307,7 +4311,7 @@ final class SceneDocument: ObservableObject {
 
     func applyPreview() {
         guard canApplyPreview, let candidate = preview else { return }
-        if !candidate.downstreamProblems.isEmpty { review(candidate) }
+        if featureInsertion != nil || !candidate.downstreamProblems.isEmpty { review(candidate) }
         else { commit(candidate) }
     }
 
@@ -4317,7 +4321,39 @@ final class SceneDocument: ObservableObject {
         reviewCamera = saved
         reviewView = .proposed
         confirmation = candidate
+        if featureInsertion != nil, command != nil {
+            stopCameraTurn()
+            cancelProjectionTransition()
+            camera = saved
+            var bounds = ViewBounds()
+            for body in part.visibleBodies + candidate.result.visibleBodies { bounds.include(body.scene.properties) }
+            if let minimum = bounds.minimum, let maximum = bounds.maximum {
+                camera.fit(minimum: minimum, maximum: maximum)
+            }
+        }
         viewportGeneration = UUID()
+    }
+
+    var canInsertBeforeSelectedFeature: Bool { !editing && selectedRecord != nil }
+
+    func beginFeatureInsertion() {
+        guard canInsertBeforeSelectedFeature, let anchor = selectedFeature,
+              let prefix = part.historyPrefix(before: anchor) else { return }
+        finishMeasurement()
+        exitBodyIsolation()
+        saveViewForEditing()
+        featureInsertion = FeatureInsertionDraft(anchor: anchor, prefix: prefix)
+        picks = []
+        selectedFeature = nil
+        selectedBody = nil
+        error = nil
+        fit()
+        viewportGeneration = UUID()
+    }
+
+    func setInsertionContinuesBody(_ enabled: Bool) {
+        guard canStartFeature else { return }
+        featureInsertion?.continuingBody = enabled
     }
 
     var canMoveSelectedFeature: Bool {
@@ -4518,7 +4554,7 @@ final class SceneDocument: ObservableObject {
         cancelLoad()
         restoreReviewCamera()
         closeEditor(restoringSketchSelection: sketch != nil || isChoosingSketchPlane || pathPlane != nil
-                    || midplane != nil || angledPlane != nil)
+                    || midplane != nil || angledPlane != nil || featureInsertion != nil)
         error = nil
     }
 
@@ -4614,7 +4650,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func selectBody(_ id: CADID) {
-        guard part.active[id] != nil else { return }
+        guard authoringPart.active[id] != nil else { return }
         if measurementMode == .clearance {
             setClearanceBodies(ClearanceBodyPair(first: id))
             return
@@ -4625,7 +4661,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func selectFeature(_ id: CADID) {
-        guard part.package.manifest.features.contains(where: { $0.id == id }) else { return }
+        guard authoringPart.package.manifest.features.contains(where: { $0.id == id }) else { return }
         picks = []
         selectedBody = nil
         selectedFeature = id
@@ -4640,7 +4676,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func commandBodies(for command: ModelCommand) -> [EvaluatedBody] {
-        let bodies = part.bodies(before: command.id)
+        let bodies = authoringPart.bodies(before: command.id)
         return command.kind == .shell ? bodies.filter { canShell($0.version) } : bodies
     }
 
@@ -4702,7 +4738,7 @@ final class SceneDocument: ObservableObject {
 
     func edgeTarget(for command: ModelCommand) -> EvaluatedBody? {
         guard command.kind.usesEdges, let version = command.target else { return nil }
-        return part.bodies(before: command.id).first { $0.version == version }
+        return authoringPart.bodies(before: command.id).first { $0.version == version }
     }
 
     var missingTangentEdgeCount: Int { tangentEdgeAdditions.count }
@@ -4825,7 +4861,7 @@ final class SceneDocument: ObservableObject {
                 }
             }
         } else {
-            guard !reference.isAxis, part.sketches[id] != nil, part.sketchVisible(id) else { return }
+            guard !reference.isAxis, authoringPart.sketches[id] != nil, authoringPart.sketchVisible(id) else { return }
             if additive && selectedFeature == id {
                 selectedFeature = nil
             } else {
@@ -4836,15 +4872,15 @@ final class SceneDocument: ObservableObject {
 
     func profileAvailableInViewport(_ id: CADID, for command: ModelCommand) -> Bool {
         if command.kind == .loft {
-            return (part.sketchVisible(id) || command.editingProfile == id)
+            return (authoringPart.sketchVisible(id) || command.editingProfile == id)
                 && loftProfileAvailable(id, at: command.loftSectionIndex, in: command)
         }
         if command.kind == .sweep {
-            return (part.sketchVisible(id) || command.editingProfile == id)
+            return (authoringPart.sketchVisible(id) || command.editingProfile == id)
                 && sweepSketchAvailable(id, as: command.sweep.picking, in: command)
         }
-        guard part.sketches[id] != nil, part.sketchVisible(id) || command.profile == id else { return false }
-        return part.package.manifest.features.prefix { $0.id != command.id }.contains { $0.id == id }
+        guard authoringPart.sketches[id] != nil, authoringPart.sketchVisible(id) || command.profile == id else { return false }
+        return authoringPart.package.manifest.features.prefix { $0.id != command.id }.contains { $0.id == id }
     }
 
     func select(_ pick: Pick?, additive: Bool, generation: UUID) {
@@ -4927,7 +4963,7 @@ final class SceneDocument: ObservableObject {
         }
         if let pick {
             if command == nil { selectedFeature = nil }
-            let isInspectionPick = command == nil && pick.meshOrdinal != nil && part.active[pick.version.bodyId] == pick.version
+            let isInspectionPick = command == nil && pick.meshOrdinal != nil && authoringPart.active[pick.version.bodyId] == pick.version
             guard !pick.key.isEmpty || isInspectionPick else {
                 selectedBody = pick.version.bodyId
                 let message = "This subshape has no unique persistent reference. Select a different one."
@@ -5253,6 +5289,12 @@ final class SceneDocument: ObservableObject {
             package.manifest.features[index] = edited
         } else {
             edited.name = availableFeatureName(edited.name)
+            if let insertion = featureInsertion {
+                let candidate = try await history.prepareInsertion(edited, before: insertion.anchor,
+                                                                    continuingBody: insertion.continuingBody)
+                try Task.checkCancellation()
+                return candidate
+            }
             package.manifest.features.append(edited)
         }
         let candidate = try await history.prepare(package, editing: feature.id)
@@ -5321,6 +5363,7 @@ final class SceneDocument: ObservableObject {
         command = nil
         isEditingParameters = false
         featureMove = nil
+        featureInsertion = nil
         parameterPreviewManifest = nil
         automaticPreview = false
         inputIssue = nil
