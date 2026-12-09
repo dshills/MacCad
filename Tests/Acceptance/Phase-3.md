@@ -377,6 +377,18 @@ Hosted checks cover a clockwise concave boundary, exact planar and tangent arc j
 
 In the final native build, a 2 mm inset on the vertical slot previewed and applied in Sketch. An 8 mm extrusion of that wall previewed 1,042.124 mm³, matching its analytic area. Xcode recorded 410 passes, three opt-in skips, and zero failures. All test instances exited. The run left no hosted scratch, new recovery entries, or new MacCad system temporary files.
 
+## Independent Shell floor thickness
+
+### Native workflow
+
+On a 40 × 25 × 12 mm enclosure blank, Shell opened the end cap with `wall_gap = 2 mm` and `base_floor = 4 mm`. The preview showed one solid at 5,952 mm³ and retained the exterior dimensions. Setting the floor to 12 mm marked Floor Thickness, disabled Apply, and kept the 5,952 mm³ preview visible. Look at Opening showed the cavity from Top while the invalid floor was still in the editor.
+
+Changing `base_floor` from 4 to 5 mm rebuilt the shell at 6,708 mm³. Undo restored 5,952 mm³ and Redo restored 6,708 mm³. Reopening the saved part showed a valid Shell at 6,708 mm³. Edit Feature restored the end-cap selection and both named fields. The saved manifest retained the original body ID.
+
+### Xcode and cleanup
+
+Hosted tests covered independent named wall and floor edits from both caps, stable floor references, exact rounded geometry, recovery from an invalid floor draft, and the legacy shared thickness. The full suite passed 413 tests in 76.8 seconds with three opt-in skips and zero failures. All MacCad instances exited. The disposable native part and test results were removed, hosted scratch was empty, and the recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

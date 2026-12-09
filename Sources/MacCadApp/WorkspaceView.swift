@@ -1523,8 +1523,13 @@ struct WorkspaceView: View {
             } else {
                 opening = "Unavailable opening"
             }
-            return [FeatureValue("Opening", .text(opening)),
-                    FeatureValue("Thickness", .length(parameters.thickness), input: .amount)]
+            let wallLabel = parameters.floorThickness == nil ? "Wall & Floor Thickness" : "Wall Thickness"
+            var values = [FeatureValue("Opening", .text(opening)),
+                          FeatureValue(wallLabel, .length(parameters.thickness), input: .amount)]
+            if let floor = parameters.floorThickness {
+                values.append(FeatureValue("Floor Thickness", .length(floor), input: .floorThickness))
+            }
+            return values
         case .draft(let parameters):
             let neutral = feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
             return [FeatureValue("Neutral face", .text(neutral)),
@@ -2342,6 +2347,10 @@ struct WorkspaceView: View {
     private func shellFields(_ command: ModelCommand) -> some View {
         let openings = command.target.map { document.part.shellOpenings(for: $0) }
         let opening = Binding(get: { command.shellOpening }, set: { document.setShellOpening($0) })
+        let unit = document.unit
+        let independentFloor = Binding(get: { command.hasIndependentShellFloor }, set: { enabled in
+            document.changeCommand { $0.setIndependentShellFloor(enabled, unit: unit) }
+        })
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
                 Picker("Opening", selection: opening) {
@@ -2368,11 +2377,18 @@ struct WorkspaceView: View {
             Button("Look at Opening", systemImage: "viewfinder") {
                 document.lookAtShellOpening(animated: !reduceMotion)
             }.disabled(!document.canLookAtShellOpening)
-            LabeledContent("Thickness (\(document.unit.rawValue))") {
-                commandDimension("Shell thickness", command, input: .amount).frame(maxWidth: 130)
+            LabeledContent("Wall Thickness (\(unit.rawValue))") {
+                commandDimension("Wall thickness", command, input: .amount).frame(maxWidth: 130)
             }
-            Text("The walls and floor share this thickness.")
-                .font(.caption).foregroundStyle(.secondary)
+            Toggle("Independent Floor Thickness", isOn: independentFloor)
+            if command.hasIndependentShellFloor {
+                LabeledContent("Floor Thickness (\(unit.rawValue))") {
+                    commandDimension("Floor thickness", command, input: .floorThickness).frame(maxWidth: 130)
+                }
+            } else {
+                Text("The floor uses the wall thickness.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 

@@ -399,7 +399,9 @@ extension Feature.Parameters {
         case .bodyPattern(let p): return patternFields(p.pattern)
         case .revolve, .draft: return [(.amount, .angle)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
-        case .fillet, .chamfer, .bodyMirror, .bodySplit, .shell: return [(.amount, .length)]
+        case .fillet, .chamfer, .bodyMirror, .bodySplit: return [(.amount, .length)]
+        case .shell(let p):
+            return p.floorThickness == nil ? [(.amount, .length)] : [(.amount, .length), (.floorThickness, .length)]
         case .transform:
             return (0..<3).map { (.rotation($0), .angle) } + (0..<3).map { (.translation($0), .length) }
         case .hole(let p):
@@ -512,7 +514,9 @@ extension Feature.Parameters {
             return .bodyPattern(try BodyPatternParameters(faceFrame: frame, pattern: pattern))
         case .bodyMirror(let p): return .bodyMirror(try BodyMirrorParameters(offset: value(.amount, p.offset)))
         case .bodySplit(let p): return .bodySplit(try BodySplitParameters(offset: value(.amount, p.offset)))
-        case .shell(let p): return .shell(try ShellParameters(thickness: value(.amount, p.thickness)))
+        case .shell(let p):
+            return .shell(try ShellParameters(thickness: value(.amount, p.thickness),
+                                              floorThickness: p.floorThickness.map { value(.floorThickness, $0) }))
         case .draft(let p): return .draft(try DraftParameters(angle: value(.amount, p.angle)))
         case .sweep(let p):
             return .sweep(try SweepParameters(pathEntityIds: p.pathEntityIds,

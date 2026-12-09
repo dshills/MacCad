@@ -968,6 +968,60 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testShellCommandEditsIndependentFloorAndKeepsTheLastValidPreview() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(40, 25)))),
+                              inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        try await append(Feature(.extrude(.init(distance: 12)), inputs: [.profile(profile.id)]), to: history)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let stock = try XCTUnwrap(document.part.bodies.first)
+        document.selectBody(stock.id)
+        document.beginCommand(.shell)
+        XCTAssertFalse(try XCTUnwrap(document.command).hasIndependentShellFloor)
+        let opening = document.command?.shellOpening
+
+        document.changeCommand { command in
+            command.amount = "2 mm"
+            command.setIndependentShellFloor(true, unit: .mm)
+        }
+        XCTAssertEqual(try document.command?.dimensionValue(.floorThickness, unit: .mm), 2)
+        document.changeCommand { $0.shellFloorThickness = "4 mm" }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let preview = try XCTUnwrap(document.previewBodies.first)
+        XCTAssertEqual(preview.scene.properties.volume, 5_952, accuracy: 1e-6)
+
+        document.changeCommand { $0.shellFloorThickness = "12 mm" }
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.floorThickness])
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === preview.scene.solid)
+
+        document.changeCommand { $0.setIndependentShellFloor(false, unit: .mm) }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertEqual(try XCTUnwrap(document.previewBodies.first).scene.properties.volume, 4_440, accuracy: 1e-6)
+
+        document.changeCommand {
+            $0.setIndependentShellFloor(true, unit: .mm)
+            $0.shellFloorThickness = "4 mm"
+        }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let record = try XCTUnwrap(document.selectedRecord)
+        let draft = try XCTUnwrap(document.modelDraft(for: record))
+        XCTAssertEqual(draft.shellOpening, opening)
+        XCTAssertTrue(draft.hasIndependentShellFloor)
+        XCTAssertEqual(try draft.dimensionValue(.amount, unit: .mm), 2)
+        XCTAssertEqual(try draft.dimensionValue(.floorThickness, unit: .mm), 4)
+        XCTAssertEqual(try XCTUnwrap(document.part.bodies.first).id, stock.id)
+    }
+
+    @MainActor
     func testLoftCommandKeepsTheLastValidPreviewWhileEditingSectionOrder() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         let stations: [(offset: Double, radius: Double)] = [(0, 10), (15, 6), (30, 8)]
@@ -1378,6 +1432,100 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(reopenedDrill.scene.properties.volume, shellVolume(height: 12, thickness: 3) - 3 * .pi, accuracy: 1e-6)
     }
 
+    func testLegacyShellParametersKeepTheFloorLinkedToTheWall() throws {
+        let legacy = Data(#"{"thickness":2}"#.utf8)
+        let parameters = try JSONDecoder().decode(ShellParameters.self, from: legacy)
+        XCTAssertEqual(parameters.thickness, 2)
+        XCTAssertNil(parameters.floorThickness)
+        XCTAssertEqual(parameters.effectiveFloorThickness, 2)
+
+        let encoded = try JSONEncoder().encode(parameters)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Double])
+        XCTAssertEqual(object, ["thickness": 2])
+        for floor in [0, -1, Double.infinity] {
+            XCTAssertThrowsError(try ShellParameters(thickness: 2, floorThickness: floor)) { error in
+                XCTAssertEqual((error as? ModelInputError)?.fields, [.floorThickness])
+            }
+        }
+    }
+
+    @MainActor
+    func testShellIndependentFloorKeepsBothCapOrientationsThroughNamedEditsAndReopen() async throws {
+        let service = geometry
+        let height = 12.0
+        let expressions = [
+            FeatureExpression(field: .amount, formula: try ParameterFormula("wall", unit: .mm)),
+            FeatureExpression(field: .floorThickness, formula: try ParameterFormula("floor", unit: .mm))
+        ]
+        func length(_ name: String, _ millimeters: Int) throws -> DocumentParameter {
+            .init(name: name, kind: .length, formula: try ParameterFormula("\(millimeters) mm", unit: .mm))
+        }
+
+        for opensAtStart in [false, true] {
+            let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+            let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(40, 30)))),
+                                  inputs: [.datum(.xy)])
+            let stock = Feature(.extrude(.init(distance: height)), inputs: [.profile(outline.id)])
+            try await append(outline, to: history)
+            try await append(stock, to: history)
+            let source = try XCTUnwrap(history.current.bodies.first)
+            let openings = history.current.shellOpenings(for: source.version)
+            let cap = try XCTUnwrap(opensAtStart ? openings.start : openings.end)
+            let shell = Feature(.shell(try .init(thickness: 2, floorThickness: 5)),
+                                inputs: [.target(source.version), .face(source.version, cap)], expressions: expressions)
+            var setup = history.current.package
+            setup.manifest.setParameters(try [length("wall", 2), length("floor", 5)])
+            setup.manifest.features.append(shell)
+            try history.commit(try await history.prepare(setup, editing: shell.id))
+
+            let version = BodyVersion(source.id, shell.id)
+            let normal = SIMD3<Double>(0, 0, opensAtStart ? -1 : 1)
+            let initial = try XCTUnwrap(history.current.versions[version])
+            let floorKey = try await planarFace(on: initial, normal: normal, offset: opensAtStart ? 5 - height : 5,
+                                                 with: service)
+            func check(_ part: PartEvaluation, wall: Double, floor: Double) async throws {
+                XCTAssertEqual(part.active, [source.id: version])
+                XCTAssertEqual(part.states[shell.id], .valid)
+                let body = try XCTUnwrap(part.versions[version])
+                let properties = body.scene.properties
+                let cavityArea = (40 - 2 * wall) * (30 - 2 * wall)
+                XCTAssertEqual(properties.solidCount, 1)
+                XCTAssertEqual(simd_length(properties.minimum), 0, accuracy: 1e-8)
+                XCTAssertEqual(simd_distance(properties.maximum, SIMD3(40, 30, height)), 0, accuracy: 1e-8)
+                XCTAssertEqual(properties.volume, 1_200 * height - cavityArea * (height - floor), accuracy: 1e-7)
+                let floorPlane = try await service.plane(ofFace: floorKey, on: body.scene.solid)
+                XCTAssertEqual(simd_distance(floorPlane.normal, normal), 0, accuracy: 1e-8)
+                XCTAssertEqual(floorPlane.origin.z, opensAtStart ? height - floor : floor, accuracy: 1e-8)
+                let (floorArea, _) = try await service.measure(body.scene.solid, key: floorKey, kind: .area)
+                XCTAssertEqual(floorArea, cavityArea, accuracy: 1e-7)
+            }
+            try await check(history.current, wall: 2, floor: 5)
+
+            var edit = history.current.package
+            edit.manifest.setParameters(try [length("wall", 13), length("floor", 5)])
+            try history.commit(try await history.prepare(edit))
+            try await check(history.current, wall: 13, floor: 5)
+
+            edit = history.current.package
+            edit.manifest.setParameters(try [length("wall", 13), length("floor", 4)])
+            try history.commit(try await history.prepare(edit))
+            try await check(history.current, wall: 13, floor: 4)
+            history.undo()
+            try await check(history.current, wall: 13, floor: 5)
+            history.redo()
+            try await check(history.current, wall: 13, floor: 4)
+
+            let native = try folder().appendingPathComponent("Independent Floor.maccad")
+            try await NativePackage.save(history.current.package, to: native)
+            let reopened = try await history.prepareOpen(NativePackage.open(native))
+            let savedShell = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == shell.id })
+            XCTAssertEqual(savedShell.inputs, shell.inputs)
+            XCTAssertEqual(savedShell.expressions, expressions)
+            XCTAssertEqual(savedShell.parameters, .shell(try .init(thickness: 13, floorThickness: 4)))
+            try await check(reopened, wall: 13, floor: 4)
+        }
+    }
+
     @MainActor
     func testShellOffsetsFourUnequalRoundedCornersFromTheStartCap() async throws {
         let service = geometry
@@ -1410,7 +1558,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(history.current.package.manifest, baseline)
         XCTAssertTrue(history.current.bodies.first?.scene.solid === source.scene.solid)
 
-        let shell = Feature(.shell(try ShellParameters(thickness: 2)), inputs: inputs)
+        let shell = Feature(.shell(try ShellParameters(thickness: 2, floorThickness: 4)), inputs: inputs)
         try await append(shell, to: history)
         let result = try XCTUnwrap(history.current.bodies.first)
         let cornerFraction = 1 - Double.pi / 4
@@ -1421,14 +1569,14 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(simd_length(result.scene.properties.minimum), 0, accuracy: 1e-8)
         XCTAssertEqual(simd_distance(result.scene.properties.maximum, SIMD3(30, 20, 10)), 0, accuracy: 1e-8)
         XCTAssertEqual(source.scene.properties.volume, 10 * exteriorArea, accuracy: 1e-7)
-        XCTAssertEqual(result.scene.properties.volume, 10 * exteriorArea - 8 * interiorArea, accuracy: 1e-7)
+        XCTAssertEqual(result.scene.properties.volume, 10 * exteriorArea - 6 * interiorArea, accuracy: 1e-7)
         let mesh = result.scene.mesh
         var floorCount = 0
         for key in mesh.planarFaceKeys.compactMap({ mesh.faceReferences[$0] }) {
             let plane = try await service.plane(ofFace: key, on: result.scene.solid)
-            if abs(plane.origin.z - 8) < 1e-8, plane.normal.z < -0.99 { floorCount += 1 }
+            if abs(plane.origin.z - 6) < 1e-8, plane.normal.z < -0.99 { floorCount += 1 }
         }
-        XCTAssertEqual(floorCount, 1, "The start cap opens toward negative Z and leaves a floor at Z = 8.")
+        XCTAssertEqual(floorCount, 1, "The start cap opens toward negative Z and leaves a floor at Z = 6.")
     }
 
     @MainActor
@@ -1658,12 +1806,13 @@ final class PhaseThreeTests: XCTestCase {
         let end = try XCTUnwrap(openings.end)
         let mesh = source.scene.mesh
         let side = try XCTUnwrap(mesh.planarFaceKeys.compactMap { mesh.faceReferences[$0] }.first { $0 != start && $0 != end })
-        let invalid: [(face: String, thickness: Double, kind: GeometryFailure.Kind, field: ModelInputError.Field)] = [
-            (end, 8, .invalidInput, .amount),
-            (side, 2, .unsupportedTopology, .support)
+        let invalid: [(face: String, wall: Double, floor: Double?, kind: GeometryFailure.Kind, field: ModelInputError.Field)] = [
+            (end, 8, nil, .invalidInput, .amount),
+            (end, 2, 8, .invalidInput, .floorThickness),
+            (side, 2, nil, .unsupportedTopology, .support)
         ]
         for input in invalid {
-            let shell = Feature(.shell(try ShellParameters(thickness: input.thickness)),
+            let shell = Feature(.shell(try ShellParameters(thickness: input.wall, floorThickness: input.floor)),
                                 inputs: [.target(source.version), .face(source.version, input.face)])
             do {
                 try await append(shell, to: history)

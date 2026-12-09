@@ -3536,7 +3536,8 @@ bool shellCapMatches(const TopoDS_Shape &face, const gp_Pnt &location, const gp_
 }
 
 MCGStatus shellSolid(const MCGShape &target, const char *openingKey, MCGFrame sourceFrame,
-                     double thickness, const std::string &feature, MCGShape **out) {
+                     double wallThickness, double floorThickness, MCGInputRole floorInput,
+                     const std::string &feature, MCGShape **out) {
     const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY,
         "Shell requires an unmodified rectangular, rounded rectangular, circular, or obround extrusion without holes.",
         MCG_INPUT_TARGET);
@@ -3544,8 +3545,10 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, MCGFrame so
         "Choose a start or end cap of the original extrusion.", MCG_INPUT_SUPPORT);
     const auto collapsed = status(MCG_INVALID_INPUT,
         "Use a thinner wall to leave room for the cavity and its inside corners.", MCG_INPUT_AMOUNT);
+    const auto collapsedFloor = floorInput == MCG_INPUT_AMOUNT ? collapsed : status(MCG_INVALID_INPUT,
+        "Use a thinner floor to leave room for the cavity inside the extrusion.", floorInput);
     const auto wrongResult = status(MCG_INVALID_SHAPE,
-        "OCCT could not leave the specified uniform walls, floor, and opening.", MCG_INPUT_AMOUNT);
+        "OCCT could not leave the specified walls, floor, and opening.", MCG_INPUT_AMOUNT);
     MCGProperties before{};
     const auto check = oneValidSolid(target.solid, before);
     if (check.code != MCG_OK) { return check; }
@@ -3595,24 +3598,28 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, MCGFrame so
         if (!boundary->prismatic || !other || !other->prismatic || boundary->walls != other->walls) {
             return unsupported;
         }
-        if (std::min(depth - thickness, radial->radius - thickness) <= precision) { return collapsed; }
+        if (radial->radius - wallThickness <= precision) { return collapsed; }
         outerArea = radial->area();
-        innerArea = radial->area(thickness);
-        profile = shellCavityProfile(*radial, thickness, feature);
+        innerArea = radial->area(wallThickness);
+        profile = shellCavityProfile(*radial, wallThickness, feature);
     } else if (const auto outline = shellOutline(*boundary)) {
-        const double clearance = std::min({depth - thickness, outline->right - outline->left - 2 * thickness,
-                                           outline->top - outline->bottom - 2 * thickness});
+        const double clearance = std::min(outline->right - outline->left, outline->top - outline->bottom)
+            - 2 * wallThickness;
         if (clearance <= precision || std::any_of(outline->radii.begin(), outline->radii.end(), [&](double radius) {
-            return radius > 0 && radius - thickness <= precision;
+            return radius > 0 && radius - wallThickness <= precision;
         })) { return collapsed; }
         outerArea = outline->area();
-        innerArea = outline->area(thickness);
-        profile = shellCavityProfile(*outline, thickness, feature);
+        innerArea = outline->area(wallThickness);
+        profile = shellCavityProfile(*outline, wallThickness, feature);
     } else {
         return unsupported;
     }
-    const double expectedRemoval = innerArea * (depth - thickness);
-    if (!std::isfinite(expectedRemoval) || expectedRemoval <= std::max(1e-6, before.volume * 1e-9)) { return collapsed; }
+    const double cavityDepth = depth - floorThickness;
+    if (cavityDepth <= precision) { return collapsedFloor; }
+    const double expectedRemoval = innerArea * cavityDepth;
+    const double minimumRemoval = std::max(1e-6, before.volume * 1e-9);
+    if (!std::isfinite(expectedRemoval)) { return collapsed; }
+    if (expectedRemoval <= minimumRemoval) { return innerArea * depth <= minimumRemoval ? collapsed : collapsedFloor; }
     GProp_GProps capArea;
     BRepGProp::SurfaceProperties(cap, capArea);
     if (std::abs(capArea.Mass() - outerArea) > std::max(1e-8, capArea.Mass() * 1e-8)
@@ -3620,13 +3627,13 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, MCGFrame so
         return unsupported;
     }
 
-    const auto floor = capOrigin.Translated(gp_Vec(outward) * (thickness - depth));
+    const auto floor = capOrigin.Translated(-gp_Vec(outward) * cavityDepth);
     basis.SetLocation(floor);
     const gp_Pln floorPlane(basis);
     const auto loops = connect(profile, floorPlane);
     if (loops.size() != 1) { return collapsed; }
     // Extend past the opening so the cutter's end cannot seal the cavity.
-    const auto sweep = gp_Vec(outward) * (depth - thickness + std::min(1.0, thickness));
+    const auto sweep = gp_Vec(outward) * (cavityDepth + std::min(1.0, wallThickness));
     const auto tool = sweepBody(loops, 0, floorPlane, [&](const TopoDS_Face &face) {
         return BRepPrimAPI_MakePrism(face, sweep);
     }, true);
@@ -3665,16 +3672,19 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, MCGFrame so
     *out = result.release();
     return status();
 }
-}
 
-MCGStatus mcg_shell(const MCGShape *target, const char *openingKey, MCGFrame sourceFrame,
-                    double thickness, const char *seed, MCGShape **out) {
+MCGStatus shellWithFloor(const MCGShape *target, const char *openingKey, MCGFrame sourceFrame,
+                         double wallThickness, double floorThickness, MCGInputRole floorInput,
+                         const char *seed, MCGShape **out) {
     if (!out || !seed || !*seed) { return status(MCG_INVALID_INPUT, "A shape output and feature seed are required."); }
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Select a body to shell.", MCG_INPUT_TARGET); }
     if (!openingKey || !*openingKey) { return status(MCG_MISSING_INPUT, "Choose the opening cap.", MCG_INPUT_SUPPORT); }
-    if (!std::isfinite(thickness) || thickness < 0.001 || thickness > 100000) {
+    if (!std::isfinite(wallThickness) || wallThickness < 0.001 || wallThickness > 100000) {
         return status(MCG_INVALID_INPUT, "Enter a wall thickness between 0.001 and 100,000 mm.", MCG_INPUT_AMOUNT);
+    }
+    if (!std::isfinite(floorThickness) || floorThickness < 0.001 || floorThickness > 100000) {
+        return status(MCG_INVALID_INPUT, "Enter a floor thickness between 0.001 and 100,000 mm.", floorInput);
     }
     const std::array<double, 6> axes{sourceFrame.x.x, sourceFrame.x.y, sourceFrame.x.z,
                                     sourceFrame.y.x, sourceFrame.y.y, sourceFrame.y.z};
@@ -3683,11 +3693,23 @@ MCGStatus mcg_shell(const MCGShape *target, const char *openingKey, MCGFrame sou
     }
     return guarded([&] {
         try {
-            return shellSolid(*target, openingKey, sourceFrame, thickness, seed, out);
+            return shellSolid(*target, openingKey, sourceFrame, wallThickness, floorThickness, floorInput, seed, out);
         } catch (const ProfileError &) {
             return status(MCG_INVALID_SHAPE, "OCCT could not join the inner wall edges.", MCG_INPUT_AMOUNT);
         }
     });
+}
+}
+
+MCGStatus mcg_shell(const MCGShape *target, const char *openingKey, MCGFrame sourceFrame,
+                    double thickness, const char *seed, MCGShape **out) {
+    return shellWithFloor(target, openingKey, sourceFrame, thickness, thickness, MCG_INPUT_AMOUNT, seed, out);
+}
+
+MCGStatus mcg_shell_with_floor(const MCGShape *target, const char *openingKey, MCGFrame sourceFrame,
+                               double wallThickness, double floorThickness, const char *seed, MCGShape **out) {
+    return shellWithFloor(target, openingKey, sourceFrame, wallThickness, floorThickness, MCG_INPUT_FLOOR_THICKNESS,
+                          seed, out);
 }
 
 namespace {

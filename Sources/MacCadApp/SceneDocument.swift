@@ -3306,6 +3306,10 @@ final class SceneDocument: ObservableObject {
             return ready(draft)
         case .shell(let parameters):
             var draft = editor(.shell, amount: Dimensions.format(parameters.thickness, unit: unit), value: parameters.thickness)
+            if let floor = parameters.floorThickness {
+                draft.hasIndependentShellFloor = true
+                draft.shellFloorThickness = draft.exactDimensionText(floor, for: .floorThickness, unit: unit)
+            }
             if case .face(let version, let key)? = feature.inputs.dropFirst().first {
                 draft.shellOpening = shellOpeningKey(key, on: version) ?? key
             }

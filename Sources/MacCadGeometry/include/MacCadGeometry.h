@@ -31,7 +31,8 @@ typedef enum {
 
 typedef enum {
     MCG_INPUT_NONE, MCG_INPUT_PROFILE, MCG_INPUT_AXIS, MCG_INPUT_TARGET,
-    MCG_INPUT_TOOL, MCG_INPUT_EDGES, MCG_INPUT_SUPPORT, MCG_INPUT_AMOUNT, MCG_INPUT_PATH, MCG_INPUT_FACES
+    MCG_INPUT_TOOL, MCG_INPUT_EDGES, MCG_INPUT_SUPPORT, MCG_INPUT_AMOUNT, MCG_INPUT_PATH, MCG_INPUT_FACES,
+    MCG_INPUT_FLOOR_THICKNESS
 } MCGInputRole;
 
 typedef struct {
@@ -166,6 +167,8 @@ MCGStatus mcg_planar_face_contains(const MCGShape *shape, const char *key, MCGPo
 MCGStatus mcg_closest_point_on_planar_face(const MCGShape *shape, const char *key, MCGPoint location, MCGPoint *out);
 MCGStatus mcg_shell(const MCGShape *target, const char *openingKey, MCGFrame sourceFrame,
                     double thickness, const char *seed, MCGShape **out);
+MCGStatus mcg_shell_with_floor(const MCGShape *target, const char *openingKey, MCGFrame sourceFrame,
+                               double wallThickness, double floorThickness, const char *seed, MCGShape **out);
 // Pass NULL and zero capacity to query the number of selectable wall ordinals.
 MCGStatus mcg_draft_wall_faces(const MCGShape *target, const char *neutralKey,
                                uint32_t *ordinals, size_t capacity, size_t *count);

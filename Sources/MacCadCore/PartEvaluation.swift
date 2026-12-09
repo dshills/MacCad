@@ -518,7 +518,8 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure(.reference, "Select a persistent start or end cap on the target body.", fields: .support)
             }
             let solid = try await geometry.shell(target.scene.solid, opening: opening, frame: stock.frame,
-                                                 thickness: parameters.thickness, id: feature.id)
+                                                 thickness: parameters.thickness,
+                                                 floorThickness: parameters.floorThickness, id: feature.id)
             try await publishUpdate(solid, of: version, feature, index, &result)
         case .draft(let parameters):
             let input = try feature.validatedDraftInputs()

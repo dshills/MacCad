@@ -588,6 +588,8 @@ struct ModelCommand: Equatable {
     var storedTransform: RigidTransform?
     var hole: HoleCommandDraft?
     var shellOpening: String?
+    var hasIndependentShellFloor = false
+    var shellFloorThickness = ""
     var draftNeutral: String?
     var draftWalls: [String] = []
     var draftWallChoices: [String] = []
@@ -651,7 +653,7 @@ struct ModelCommand: Equatable {
         case .fillet: "Radius"
         case .revolve, .draft: "Angle (degrees)"
         case .bodyMirror, .bodySplit: "Plane offset"
-        case .shell: "Thickness"
+        case .shell: "Wall thickness"
         case .sweep: "Wall thickness"
         default: "Distance"
         }
@@ -746,7 +748,8 @@ struct ModelCommand: Equatable {
                 throw ModelInputError("Choose the start or end cap to open.", fields: .support)
             }
             inputs.append(support)
-            parameters = .shell(try .init(thickness: dimensionValue(.amount, unit: unit)))
+            let floor = hasIndependentShellFloor ? try dimensionValue(.floorThickness, unit: unit) : nil
+            parameters = .shell(try .init(thickness: dimensionValue(.amount, unit: unit), floorThickness: floor))
         case .draft:
             guard let target, let support = modelFaceSupport else {
                 throw ModelInputError("Choose the planar face that stays fixed.", fields: .support)
@@ -920,6 +923,7 @@ struct ModelCommand: Equatable {
         let original: Double?
         switch field {
         case .amount: (text, original) = (amount, storedAmount)
+        case .floorThickness: (text, original) = (shellFloorThickness, nil)
         case .rotation(let index): (text, original) = (rotation[index], storedTransform?.rotation[index])
         case .translation(let index): (text, original) = (translation[index], storedTransform?.translation[index])
         case .columnSpacing:
@@ -936,6 +940,17 @@ struct ModelCommand: Equatable {
     }
 
     mutating func dimensionWasTyped(_ field: ModelInputError.Field) { dimensionEdits.type(field) }
+
+    mutating func setIndependentShellFloor(_ enabled: Bool, unit: LengthUnit) {
+        hasIndependentShellFloor = enabled
+        guard enabled, shellFloorThickness.isEmpty else { return }
+        if !linksParameter(amount, field: .amount, kind: .length, unit: unit),
+           let wall = try? dimensionValue(.amount, unit: unit) {
+            shellFloorThickness = exactDimensionText(wall, for: .floorThickness, unit: unit)
+        } else {
+            shellFloorThickness = amount
+        }
+    }
 
     mutating func exactDimensionText(_ value: Double, for field: ModelInputError.Field, unit: LengthUnit) -> String {
         let ofAngle = isAngle(field)
@@ -1025,6 +1040,9 @@ struct ModelNumericInput {
             default: length
             }
             self.init(field, .command(\.amount), angle ? .angle : .length, range, keepSign: angle)
+        case .floorThickness:
+            guard command.kind == .shell, command.hasIndependentShellFloor else { return nil }
+            self.init(field, .command(\.shellFloorThickness), .length, ShellParameters.thicknessRange)
         case .centerX: self.init(field, .hole(\.centerX), .length, -faceLimit...faceLimit)
         case .centerY: self.init(field, .hole(\.centerY), .length, -faceLimit...faceLimit)
         case .diameter: self.init(field, .hole(\.diameter), .length, diameter)

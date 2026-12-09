@@ -727,19 +727,28 @@ public struct BodySplitParameters: Codable, Equatable, Sendable {
 
 public struct ShellParameters: Codable, Equatable, Sendable {
     public static let thicknessRange = 0.001...100_000.0
+    /// Wall thickness in millimeters.
     public let thickness: Double
+    /// Independent floor thickness in millimeters. A uniform shell inherits the wall thickness.
+    public let floorThickness: Double?
+    public var effectiveFloorThickness: Double { floorThickness ?? thickness }
 
-    public init(thickness: Double) throws {
+    public init(thickness: Double, floorThickness: Double? = nil) throws {
         guard Self.thicknessRange.contains(thickness) else {
             throw ModelInputError("Enter a shell thickness from 0.001 to 100,000 mm.", fields: .amount)
         }
+        if let floorThickness, !Self.thicknessRange.contains(floorThickness) {
+            throw ModelInputError("Enter a floor thickness from 0.001 to 100,000 mm.", fields: .floorThickness)
+        }
         self.thickness = thickness
+        self.floorThickness = floorThickness
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["thickness"])
-        try self.init(thickness: object.decode(Double.self, forKey: "thickness"))
+        try object.requireKeys(["thickness", "floorThickness"])
+        try self.init(thickness: object.decode(Double.self, forKey: "thickness"),
+                      floorThickness: object.decodeIfPresent(Double.self, forKey: "floorThickness"))
     }
 }
 

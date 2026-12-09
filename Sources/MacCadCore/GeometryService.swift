@@ -43,6 +43,7 @@ public struct GeometryFailure: LocalizedError, Sendable {
         case MCG_INPUT_FACES: [.faces]
         case MCG_INPUT_SUPPORT: [.support]
         case MCG_INPUT_AMOUNT: [.amount]
+        case MCG_INPUT_FLOOR_THICKNESS: [.floorThickness]
         default: []
         }
         inputIndex = status.inputNumber > 0 ? status.inputNumber - 1 : nil
@@ -672,11 +673,18 @@ public final class GeometryService: Sendable {
         }
     }
 
-    func shell(_ solid: Solid, opening: String, frame: SketchFrame, thickness: Double, id: CADID) async throws -> Solid {
+    func shell(_ solid: Solid, opening: String, frame: SketchFrame, thickness: Double,
+               floorThickness: Double? = nil, id: CADID) async throws -> Solid {
         try await run {
             try opening.withCString { key in
                 try id.description.withCString { seed in
-                    try self.makeSolid { mcg_shell(solid.pointer, key, frame.native, thickness, seed, $0) }
+                    try self.makeSolid { output in
+                        if let floorThickness {
+                            return mcg_shell_with_floor(solid.pointer, key, frame.native, thickness,
+                                                        floorThickness, seed, output)
+                        }
+                        return mcg_shell(solid.pointer, key, frame.native, thickness, seed, output)
+                    }
                 }
             }
         }
