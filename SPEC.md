@@ -91,6 +91,8 @@ The reference workload and response targets in Section 11 define the 1.0 size en
 
 **SK-22.** Offset Outline shall trace a closed boundary from a selected whole circle, line, or circular arc and preview an inward or outward copy at a positive distance. Use exact circles and arcs, miter straight-line corners, and require tangent joints where a circular arc meets another boundary curve. Keep the source curves and their constraints. Refuse a collapsed or self-intersecting offset or one that crosses, touches, or overlaps another non-construction boundary. A circle may retain matching center and radius formulas and accept a named offset distance. Capture solved geometry for line and arc outlines at an arithmetic length distance. Show both outlines while previewing the solved sketch and check downstream features before Apply. Apply and Undo shall each act as one sketch edit.
 
+**SK-23.** Sketch Fillet shall shorten two non-construction lines at a shared endpoint and insert an analytic circular arc with an editable radius. Preserve the two line identities, order, and opposite endpoints at creation. Constrain both joins with coincidence and directed endpoint tangency, retaining a smooth branch as the radius changes. Accept a radius from 0.001 to 100,000 mm and allow a named parameter. Reject a branched or collinear corner, a consumed span, or an arc that touches or crosses another profile curve. Preview the shortened lines, arc, and removed spans. The sketch ledger shall report the degrees of freedom of displayed preview geometry. Identify any dependent constraint or formula that the operation must remove and require explicit Apply before changing the sketch. Check downstream features before Apply. Apply and Sketch Undo shall each act on the fillet as one edit. Sketch Redo and native reopen shall preserve its arc identity and radius binding.
+
 ## 5. Modeling commands
 
 All operations shall require the inputs listed below. Normal orientation for a sketch comes from its frame. Result validity is defined in GEO-03. A profile feature in **New Body** mode shall accept one or more disjoint solids and assign a distinct body to each. Each other mode that targets one existing body shall publish exactly one resulting solid. Operations that fail to yield their required number of solids shall fail as a whole, with the previous document revision intact.
@@ -211,6 +213,7 @@ A `spline` stores `start`, `control1`, `control2`, and `end` as two-component lo
 | `concentric` | An arc or circle entity or center, and another circular entity, center, or the origin. The origin may come first. | Omitted |
 | `tangent` | Two circular entities, or one line entity and one circular entity, in either order | Omitted |
 | `tangentInside` | Two circular entities with different radii | Omitted |
+| `tangentAtJoin` | One line endpoint and one arc endpoint, in either order. A separate coincidence joins the points. The tangent directions pointing away from the endpoints oppose one another. | Omitted |
 | `distance` | Two points | Positive length |
 | `midpoint` | One point, then one line entity | Omitted |
 | `length` | One line entity | Positive length |

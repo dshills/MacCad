@@ -151,6 +151,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft?
     @Published private(set) var sketchMirror: SketchMirrorDraft?
     @Published private(set) var sketchOutline: SketchOutlineDraft?
+    @Published private(set) var sketchFillet: SketchFilletDraft?
     @Published private(set) var part: PartEvaluation
     @Published private var settledPreview: PartHistory.Candidate?
     @Published private var transientPreview: PartHistory.Candidate?
@@ -321,7 +322,7 @@ final class SceneDocument: ObservableObject {
             || isEditingParameters || confirmation != nil || pendingImport != nil || fileFinalizing
     }
     private var canTraverseSketchHistory: Bool {
-        showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil && !hasSketchCopyCommand
+        showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil && !hasSketchPreviewCommand
     }
     var canUndo: Bool { sketch == nil ? !editing && history.canUndo : canTraverseSketchHistory && sketchHistory.canUndo }
     var canRedo: Bool { sketch == nil ? !editing && history.canRedo : canTraverseSketchHistory && sketchHistory.canRedo }
@@ -427,12 +428,12 @@ final class SceneDocument: ObservableObject {
     var workspace: Workspace { showsSketchCanvas ? .sketch : .solid }
     var canSwitchWorkspace: Bool {
         guard !commandSearch, !isWorking, !fileFinalizing, confirmation == nil,
-              sketchEdgeProjection == nil, !hasSketchCopyCommand else { return false }
+              sketchEdgeProjection == nil, !hasSketchPreviewCommand else { return false }
         return sketch != nil || !editing
     }
     var showsSketchCanvas: Bool { sketch != nil && confirmation == nil && !inspectingSolidDuringSketch }
     var canChooseSketchTool: Bool {
-        showsSketchCanvas && !isWorking && !fileFinalizing && sketchTools.dimensionRequest == nil && !hasSketchCopyCommand
+        showsSketchCanvas && !isWorking && !fileFinalizing && sketchTools.dimensionRequest == nil && !hasSketchPreviewCommand
     }
     var canFindCommand: Bool { !commandSearch && (!editing || canChooseSketchTool) }
     var canFindInNavigator: Bool { hasNavigatorEntries && !editing && !commandSearch && exportRequest == nil }
@@ -2083,6 +2084,7 @@ final class SceneDocument: ObservableObject {
         sketchEdgeProjection = nil
         sketchMirror = nil
         sketchOutline = nil
+        sketchFillet = nil
         inspectingSolidDuringSketch = false
         sketch = session
         sketchEditFeedback = SketchEditFeedback()
@@ -2244,15 +2246,19 @@ final class SceneDocument: ObservableObject {
         sketch?.draft.entities.filter { $0.curve.kind == .line } ?? []
     }
 
-    var hasSketchCopyCommand: Bool { sketchMirror != nil || sketchOutline != nil }
+    var hasSketchPreviewCommand: Bool { sketchMirror != nil || sketchOutline != nil || sketchFillet != nil }
 
-    private var canBeginSketchCopy: Bool {
+    var sketchGeometryPreview: SketchGeometryPreview? {
+        sketchMirror?.preview ?? sketchOutline?.preview ?? sketchFillet?.review?.preview
+    }
+
+    private var canBeginSketchPreviewCommand: Bool {
         canChooseSketchTool && solveDraft == nil && sketchTools.guides.isEmpty
             && sketchTools.pendingTrim == nil && sketchTools.pendingExtend == nil
     }
 
     var canBeginSketchMirror: Bool {
-        canBeginSketchCopy && sketchTools.selection.contains { $0.entityId != nil } && !sketchMirrorAxes.isEmpty
+        canBeginSketchPreviewCommand && sketchTools.selection.contains { $0.entityId != nil } && !sketchMirrorAxes.isEmpty
     }
 
     func beginSketchMirror() {
@@ -2285,19 +2291,19 @@ final class SceneDocument: ObservableObject {
             proposed.draft = reflected.draft
             proposed.dimensionFormulas = try reflected.dimensionFormulas(copying: source.dimensionFormulas,
                                                                          from: source.draft, parameters: document.parameterValues)
-            let preview = try await document.checkSketchCopy(proposed, source: selected,
-                                                             copied: Set(reflected.entityIDs.values), action: "mirror")
+            let preview = try await document.checkSketchGeometry(proposed, source: selected,
+                                                                  created: Set(reflected.entityIDs.values), action: "mirror")
             guard document.sketchMirror?.id == mirror.id, document.sketchMirror?.axis == axis else { return }
             document.sketchMirror?.preview = preview
         }
     }
 
     var canApplySketchMirror: Bool {
-        canApplySketchCopy(sketchMirror?.preview)
+        canApplySketchGeometry(sketchMirror?.preview)
     }
 
     func applySketchMirror() {
-        applySketchCopy(sketchMirror?.preview)
+        applySketchGeometry(sketchMirror?.preview)
     }
 
     func cancelSketchMirror() {
@@ -2311,7 +2317,7 @@ final class SceneDocument: ObservableObject {
         sketch?.draft.entities.filter { !$0.construction && $0.curve.kind != .spline } ?? []
     }
 
-    var canBeginSketchOutline: Bool { canBeginSketchCopy && !sketchOutlineOptions.isEmpty }
+    var canBeginSketchOutline: Bool { canBeginSketchPreviewCommand && !sketchOutlineOptions.isEmpty }
 
     func beginSketchOutline() {
         guard canBeginSketchOutline else { return }
@@ -2369,19 +2375,98 @@ final class SceneDocument: ObservableObject {
                                                                       distance: input.value, distanceFormula: input.formula,
                                                                       outward: outward,
                                                                       parameters: document.parameterValues)
-            let preview = try await document.checkSketchCopy(proposed, source: offset.sourceIDs,
-                                                             copied: offset.copiedIDs, action: "offset")
+            let preview = try await document.checkSketchGeometry(proposed, source: offset.sourceIDs,
+                                                                  created: offset.copiedIDs, action: "offset")
             guard document.sketchOutline?.id == outline.id else { return }
             document.sketchOutline?.preview = preview
         }
     }
 
-    var canApplySketchOutline: Bool { canApplySketchCopy(sketchOutline?.preview) }
+    var canApplySketchOutline: Bool { canApplySketchGeometry(sketchOutline?.preview) }
 
-    func applySketchOutline() { applySketchCopy(sketchOutline?.preview) }
+    func applySketchOutline() { applySketchGeometry(sketchOutline?.preview) }
 
-    private func checkSketchCopy(_ session: SketchSession, source: Set<CADID>, copied: Set<CADID>,
-                                 action: String) async throws -> SketchCopyPreview {
+    var sketchFilletOptions: [SketchEntity] {
+        sketch?.draft.entities.filter { !$0.construction && $0.curve.kind == .line } ?? []
+    }
+
+    var canBeginSketchFillet: Bool { canBeginSketchPreviewCommand && sketchFilletOptions.count >= 2 }
+
+    func beginSketchFillet() {
+        guard canBeginSketchFillet else { return }
+        let selected = Set(sketchTools.selection.compactMap(\.entityId))
+        let lines = sketchFilletOptions.filter { selected.contains($0.id) }
+        sketchTools.choose(.select)
+        sketchFillet = SketchFilletDraft(first: lines.count <= 2 ? lines.first?.id : nil,
+                                        second: lines.count == 2 ? lines.last?.id : nil,
+                                        radius: Dimensions.format(2, unit: unit))
+        error = nil
+    }
+
+    func setSketchFilletLine(_ line: CADID?, first: Bool) {
+        guard let fillet = sketchFillet,
+              line.map({ id in sketchFilletOptions.contains { $0.id == id } }) ?? true,
+              line != (first ? fillet.first : fillet.second) else { return }
+        if let line, line == (first ? fillet.second : fillet.first) { return }
+        changeSketchFillet {
+            if first { $0.first = line } else { $0.second = line }
+        }
+    }
+
+    func pickSketchFilletLine(_ line: CADID) {
+        guard let fillet = sketchFillet else { return }
+        if fillet.first == line { setSketchFilletLine(nil, first: true) }
+        else if fillet.second == line { setSketchFilletLine(nil, first: false) }
+        else { setSketchFilletLine(line, first: fillet.first == nil) }
+    }
+
+    func setSketchFilletRadius(_ radius: String) {
+        guard sketchFillet?.radius != radius else { return }
+        changeSketchFillet { $0.radius = radius }
+    }
+
+    private func changeSketchFillet(_ change: (inout SketchFilletDraft) -> Void) {
+        guard !isWorking, var fillet = sketchFillet else { return }
+        change(&fillet)
+        fillet.review = nil
+        sketchFillet = fillet
+        error = nil
+    }
+
+    func previewSketchFillet() {
+        guard !isWorking, let fillet = sketchFillet, let first = fillet.first, let second = fillet.second,
+              let source = sketch else { return }
+        sketchFillet?.review = nil
+        run(previewing: true) { document in
+            let radius = try SketchDimensionInput(fillet.radius, kind: .length, unit: document.unit,
+                                                  parameters: document.parameterValues)
+            let corner = try source.draft.filletCorner(between: first, and: second, radius: radius.value)
+            var proposed = source
+            proposed.draft = corner.draft
+            let survivingConstraints = Set(corner.draft.constraints.map(\.id))
+            proposed.dimensionFormulas = source.dimensionFormulas.filter { survivingConstraints.contains($0.key.constraint) }
+            proposed.dimensionFormulas[.scalar(corner.radiusConstraintID)] = radius.formula
+            let preview = try await document.checkSketchGeometry(proposed, source: fillet.lines,
+                                                                  created: [corner.arcID], action: "fillet")
+            guard document.sketchFillet?.id == fillet.id else { return }
+            document.sketchFillet?.review = .init(preview: preview, removed: corner.removed,
+                                                  releasedConstraints: corner.releasedConstraints)
+        }
+    }
+
+    var canApplySketchFillet: Bool { canApplySketchGeometry(sketchFillet?.review?.preview) }
+
+    func applySketchFillet() { applySketchGeometry(sketchFillet?.review?.preview) }
+
+    func cancelSketchFillet() {
+        guard sketchFillet != nil else { return }
+        if isWorking && isPreviewing { cancelLoad() }
+        sketchFillet = nil
+        error = nil
+    }
+
+    private func checkSketchGeometry(_ session: SketchSession, source: Set<CADID>, created: Set<CADID>,
+                                     action: String) async throws -> SketchGeometryPreview {
         let revision = part.package.manifest.revision
         let candidate = try await prepareCandidate(for: sketchFeature(session))
         if let problem = candidate.downstreamProblems.first {
@@ -2395,25 +2480,26 @@ final class SceneDocument: ObservableObject {
         proposed.draft = solved.sketch
         proposed.status = solved.status
         proposed.degreesOfFreedom = solved.degreesOfFreedom
-        return SketchCopyPreview(session: proposed, source: source, copied: copied, documentRevision: revision)
+        return SketchGeometryPreview(session: proposed, source: source, created: created, documentRevision: revision)
     }
 
-    private func canApplySketchCopy(_ preview: SketchCopyPreview?) -> Bool {
+    private func canApplySketchGeometry(_ preview: SketchGeometryPreview?) -> Bool {
         guard !isWorking, !fileFinalizing, let preview else { return false }
         return preview.session.id == sketch?.id && preview.documentRevision == part.package.manifest.revision
     }
 
-    private func applySketchCopy(_ preview: SketchCopyPreview?) {
-        guard canApplySketchCopy(preview), let preview, let sketch else { return }
+    private func applySketchGeometry(_ preview: SketchGeometryPreview?) {
+        guard canApplySketchGeometry(preview), let preview, let sketch else { return }
         sketchHistory.record(sketch, gesture: nil)
         self.sketch = preview.session
         sketchEditFeedback = SketchEditFeedback()
         profileIssues = []
         sketchTools.clearSelection()
-        sketchTools.selection = preview.session.draft.entities.filter { preview.copied.contains($0.id) }
+        sketchTools.selection = preview.session.draft.entities.filter { preview.created.contains($0.id) }
             .map { SketchRef($0.id, .entity) }
         cancelSketchMirror()
         cancelSketchOutline()
+        cancelSketchFillet()
     }
 
     func editSketch(_ change: @escaping (inout SketchDraft) throws -> Void) {
@@ -2514,7 +2600,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func enqueueSketchEdit(_ edit: SketchEdit) {
-        guard sketch != nil, !isWorking, !hasSketchCopyCommand else { return }
+        guard sketch != nil, !isWorking, !hasSketchPreviewCommand else { return }
         if let gesture = edit.gesture, canceledSketchGestures.contains(gesture) { return }
         if let key = edit.key, let previous = pendingSketchEdits.last, previous.key == key, previous.gesture == edit.gesture {
             pendingSketchEdits[pendingSketchEdits.count - 1] = edit
@@ -2691,7 +2777,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func finishSketch(applying edits: [CADID: SketchDimensionEdit] = [:], planeOffset: SketchDimensionInput? = nil) {
-        guard let session = sketch, !isWorking, !hasSketchCopyCommand else { return }
+        guard let session = sketch, !isWorking, !hasSketchPreviewCommand else { return }
         let previous = solveDraft
         run { document in
             await previous?.value
@@ -4257,6 +4343,10 @@ final class SceneDocument: ObservableObject {
                 cancelSketchOutline()
                 return
             }
+            if sketchFillet != nil {
+                cancelSketchFillet()
+                return
+            }
             if faceRepair != nil {
                 cancelFaceRepair()
                 return
@@ -5116,6 +5206,7 @@ final class SceneDocument: ObservableObject {
         sketchEdgeProjection = nil
         sketchMirror = nil
         sketchOutline = nil
+        sketchFillet = nil
         inspectingSolidDuringSketch = false
         faceRepair = nil
         bodyPickRole = nil

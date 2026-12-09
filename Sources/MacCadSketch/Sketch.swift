@@ -311,7 +311,11 @@ public struct SketchEntity: Identifiable, Equatable, Codable, Sendable {
 }
 
 public struct SketchRef: Hashable, Codable, Sendable {
-    public enum Role: String, Codable, Sendable { case entity, start, end, center, origin, control1, control2 }
+    public enum Role: String, Codable, Sendable {
+        case entity, start, end, center, origin, control1, control2
+
+        var isEndpoint: Bool { self == .start || self == .end }
+    }
     public let entityId: CADID?
     public let role: Role
 
@@ -333,7 +337,7 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
 
     public enum Kind: String, CaseIterable, Codable, Sendable {
         case coincident, horizontal, vertical, parallel, perpendicular, equalLength, equalRadius
-        case distance, midpoint, length, radius, angle, fixPoint, concentric, tangent, tangentInside
+        case distance, midpoint, length, radius, angle, fixPoint, concentric, tangent, tangentInside, tangentAtJoin
         case horizontalAlignment, verticalAlignment, lockCurve
 
         public var title: String {
@@ -342,6 +346,7 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
             case .equalRadius: return "Equal Radius"
             case .fixPoint: return "Fix Point"
             case .tangentInside: return "Internal Tangent"
+            case .tangentAtJoin: return "Tangent at Join"
             case .horizontalAlignment: return "Horizontal Alignment"
             case .verticalAlignment: return "Vertical Alignment"
             case .lockCurve: return "Projected Curve"
@@ -382,6 +387,10 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
         try object.requireKeys(keys)
         if kind == .lockCurve, refs.count != 1 || refs[0].role != .entity {
             throw SketchError.invalid("A projected curve constraint requires one entity reference.")
+        }
+        if kind == .tangentAtJoin,
+           refs.count != 2 || !refs.allSatisfy({ $0.role.isEndpoint }) || refs[0].entityId == refs[1].entityId {
+            throw SketchError.invalid("Tangent at Join requires endpoints on two different curves.")
         }
     }
 
@@ -509,6 +518,11 @@ public struct SketchDraft: Equatable, Sendable {
                    || radii[1] != nil && lines[0] != nil else { return nil }
             case .tangentInside:
                 guard radii[0] != nil, radii[1] != nil else { return nil }
+            case .tangentAtJoin:
+                guard (curves[0]?.kind == .line && curves[1]?.kind == .arc)
+                        || (curves[0]?.kind == .arc && curves[1]?.kind == .line),
+                      refs.allSatisfy({ $0.role.isEndpoint }),
+                      duplicate(.coincident, refs) else { return nil }
             case .lockCurve:
                 return nil
             }

@@ -1239,6 +1239,21 @@ private struct Equations {
             let value = try vector(ref)
             return atan2(value.y, value.x)
         }
+        func awayFromJoin(_ ref: SketchRef, on curve: Curve) throws -> Double {
+            guard ref.role.isEndpoint else { throw invalid() }
+            let reversing = ref.role == .end
+            let travel: Double
+            switch curve {
+            case .line(let a, let b):
+                let vector = b - a
+                travel = atan2(vector.y, vector.x)
+            case .arc(_, _, let start, let sweep):
+                travel = start + (reversing ? sweep : 0) + (sweep < 0 ? -.pi / 2 : .pi / 2)
+            case .circle, .spline:
+                throw invalid()
+            }
+            return travel + (reversing ? .pi : 0)
+        }
         for constraint in draft.constraints {
             let start = result.values.count
             let kind = constraint.kind, refs = constraint.refs
@@ -1269,6 +1284,13 @@ private struct Equations {
             case .tangent, .tangentInside:
                 linear(try tangency(refs[0], refs[1], inside: kind == .tangentInside,
                                     outerOverride: alternateEnclosures[constraint.id]))
+            case .tangentAtJoin:
+                let first = try curve(refs[0]), second = try curve(refs[1])
+                guard (first.kind == .line && second.kind == .arc) || (first.kind == .arc && second.kind == .line) else {
+                    throw invalid()
+                }
+                // Outgoing tangents must oppose one another to keep the join smooth without a cusp.
+                angle(try awayFromJoin(refs[1], on: second) - awayFromJoin(refs[0], on: first) - .pi)
             case .horizontal: angle(try direction(refs[0]), period: .pi)
             case .vertical: angle(try direction(refs[0]) - .pi / 2, period: .pi)
             case .horizontalAlignment, .verticalAlignment:

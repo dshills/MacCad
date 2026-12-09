@@ -100,10 +100,10 @@ extension SketchConstraint {
     }
 }
 
-struct SketchCopyPreview {
+struct SketchGeometryPreview {
     let session: SketchSession
     let source: Set<CADID>
-    let copied: Set<CADID>
+    let created: Set<CADID>
     let documentRevision: UInt64
 }
 
@@ -111,7 +111,7 @@ struct SketchMirrorDraft {
     let id = UUID()
     let selection: Set<CADID>
     var axis: CADID?
-    var preview: SketchCopyPreview?
+    var preview: SketchGeometryPreview?
 }
 
 struct SketchOutlineDraft {
@@ -123,7 +123,23 @@ struct SketchOutlineDraft {
     var boundary: CADID?
     var distance: String
     var direction = Direction.inward
-    var preview: SketchCopyPreview?
+    var preview: SketchGeometryPreview?
+}
+
+struct SketchFilletDraft {
+    struct Review {
+        let preview: SketchGeometryPreview
+        let removed: [Curve]
+        let releasedConstraints: [SketchConstraint]
+    }
+
+    let id = UUID()
+    var first: CADID?
+    var second: CADID?
+    var radius: String
+    var review: Review?
+
+    var lines: Set<CADID> { Set([first, second].compactMap { $0 }) }
 }
 
 struct SketchEdgeProjectionDraft {

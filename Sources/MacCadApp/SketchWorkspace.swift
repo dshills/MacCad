@@ -211,6 +211,96 @@ struct SketchOutlineInspector: View {
     }
 }
 
+struct SketchFilletInspector: View {
+    @ObservedObject var document: SceneDocument
+    let fillet: SketchFilletDraft
+    let session: SketchSession
+    let style: WorkspaceStyle
+    @FocusState private var radiusFocused: Bool
+
+    var body: some View {
+        let released = fillet.review?.releasedConstraints ?? []
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Sketch Fillet").font(.headline)
+            Group {
+                linePicker(first: true)
+                linePicker(first: false)
+                if fillet.lines.count < 2 {
+                    Text("Pick two straight sides of the same corner.")
+                        .font(.caption).foregroundStyle(style.secondary)
+                }
+                HStack(spacing: 8) {
+                    let label = "Radius (\(document.unit.rawValue))"
+                    Text(label)
+                    TextField(label, text: Binding(get: { fillet.radius }, set: { document.setSketchFilletRadius($0) }))
+                        .labelsHidden()
+                        .accessibilityLabel(label)
+                        .focused($radiusFocused)
+                        .onSubmit {
+                            Task { @MainActor in
+                                await Task.yield()
+                                if !document.canApplySketchFillet { document.previewSketchFillet() }
+                            }
+                        }
+                }
+            }.disabled(document.isWorking)
+            if document.isWorking {
+                ProgressView("Checking Fillet…").controlSize(.small)
+            } else if let message = document.error {
+                Label(message, systemImage: "exclamationmark.circle.fill")
+                    .foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
+            } else if !released.isEmpty {
+                Label("Applying removes \(released.map(constraintLabel).joined(separator: ", ")).",
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(style.count).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Cancel", action: document.cancelSketchFillet)
+                Spacer()
+                if fillet.review != nil {
+                    Button(released.isEmpty ? "Apply Fillet" : "Apply and Remove Constraints", action: document.applySketchFillet)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(radiusFocused || !released.isEmpty ? nil : .defaultAction)
+                        .disabled(!document.canApplySketchFillet)
+                } else {
+                    Button("Preview", action: document.previewSketchFillet)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(radiusFocused ? nil : .defaultAction)
+                        .disabled(fillet.lines.count != 2 || document.isWorking)
+                }
+            }
+        }
+        .padding(14)
+    }
+
+    private func linePicker(first: Bool) -> some View {
+        let selection = Binding(get: { first ? fillet.first : fillet.second },
+                                set: { document.setSketchFilletLine($0, first: first) })
+        let other = first ? fillet.second : fillet.first
+        return Picker(first ? "First Line" : "Second Line", selection: selection) {
+            Text("Choose a line").tag(nil as CADID?)
+            ForEach(Array(session.draft.entities.enumerated()), id: \.element.id) { index, entity in
+                if !entity.construction && entity.curve.kind == .line && entity.id != other {
+                    Text("Line \(index + 1)").tag(Optional(entity.id))
+                }
+            }
+        }
+    }
+
+    private func constraintLabel(_ constraint: SketchConstraint) -> String {
+        let title = constraint.kind.title.lowercased()
+        if let formula = session.dimensionFormulas[.scalar(constraint.id)] {
+            return "\(title) (\(formula.localized()))"
+        }
+        if case .scalar(let value) = constraint.value {
+            let unit = document.unit
+            return constraint.kind == .angle ? "\(title) (\(Dimensions.formatAngle(value))°)"
+                : "\(title) (\(Dimensions.format(value, unit: unit)) \(unit.rawValue))"
+        }
+        return title
+    }
+}
+
 @MainActor
 final class SketchTools: ObservableObject {
     struct DimensionRequest: Identifiable {
@@ -410,7 +500,7 @@ struct SketchCanvas: View {
             let rejection = document.rejectedSketchEdit
             ZStack(alignment: .topLeading) {
                 drawing(plane, marks: marks, trim: trim, extensionPreview: extensionPreview, rejection: rejection)
-                if tools.tool == .select && !document.hasSketchCopyCommand {
+                if tools.tool == .select && !document.hasSketchPreviewCommand {
                     ForEach(marks) { mark in
                         let active = mark.id == activeConstraint
                         Button { tools.focus(mark.id) } label: {
@@ -588,6 +678,19 @@ struct SketchCanvas: View {
             .disabled(!document.canBeginSketchOutline)
             .help("Offset a closed sketch boundary")
             .accessibilityLabel("Offset Outline")
+            Button(action: document.beginSketchFillet) {
+                HStack(spacing: 5) {
+                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                    if showsLabels { Text("Fillet") }
+                }
+                .font(.caption.weight(.medium))
+                .frame(minWidth: 30, minHeight: 26)
+                .padding(.horizontal, showsLabels ? 6 : 0)
+            }
+            .buttonStyle(.plain)
+            .disabled(!document.canBeginSketchFillet)
+            .help("Round the corner where two sketch lines meet")
+            .accessibilityLabel("Sketch Fillet")
             Divider().frame(height: 18).padding(.horizontal, 3)
             SketchConstraintMenu(document: document, tools: tools, session: session)
                 .controlSize(.small)
@@ -609,7 +712,10 @@ struct SketchCanvas: View {
         let projected = session.projectedEntities
         let mirror = document.sketchMirror
         let outline = document.sketchOutline
-        let copyPreview = mirror?.preview ?? outline?.preview
+        let fillet = document.sketchFillet
+        let filletLines = fillet?.lines ?? []
+        let filletReview = fillet?.review
+        let geometryPreview = mirror?.preview ?? outline?.preview
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let outline = session.supportOutline {
@@ -620,7 +726,8 @@ struct SketchCanvas: View {
                 }
                 context.stroke(path, with: .color(style.secondary.opacity(0.68)), lineWidth: 1)
             }
-            for entity in session.draft.entities {
+            let previewDraft = filletReview?.preview.session.draft
+            for entity in previewDraft?.entities ?? session.draft.entities {
                 let chosen = tools.selection.contains { $0.entityId == entity.id }
                     || tools.highlightedReference?.entityId == entity.id || relatedEntities.contains(entity.id)
                     || hover == SketchRef(entity.id, .entity)
@@ -628,14 +735,18 @@ struct SketchCanvas: View {
                     || rejection?.entities.contains(entity.id) == true
                 let isMirrorAxis = mirror?.axis == entity.id
                 let isOutline = outline?.boundary == entity.id || outline?.preview?.source.contains(entity.id) == true
+                let isFilletLine = filletLines.contains(entity.id)
+                let isFilletArc = filletReview?.preview.created.contains(entity.id) == true
                 let ink = if isMirrorAxis { style.count }
                     else if invalid { style.invalid }
+                    else if isFilletArc { style.count }
+                    else if isFilletLine { style.linear }
                     else if isOutline { style.linear.opacity(0.75) }
                     else if chosen { style.linear }
                     else if projected.contains(entity.id) { style.linear.opacity(0.75) }
                     else { style.ink }
                 context.stroke(plane.path(for: entity.curve), with: .color(ink),
-                               style: StrokeStyle(lineWidth: invalid || chosen || isMirrorAxis || isOutline ? 2.4 : 1.6,
+                               style: StrokeStyle(lineWidth: invalid || chosen || isMirrorAxis || isOutline || isFilletLine || isFilletArc ? 2.4 : 1.6,
                                                   dash: entity.construction ? [5, 4] : []))
                 if chosen && tools.tool == .select,
                    case .spline(let start, let control1, let control2, let end) = entity.curve {
@@ -649,6 +760,12 @@ struct SketchCanvas: View {
                                    style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 }
             }
+            if let filletReview {
+                for removed in filletReview.removed {
+                    context.stroke(plane.path(for: removed), with: .color(style.invalid.opacity(0.8)),
+                                   style: StrokeStyle(lineWidth: 1.8, dash: [4, 4]))
+                }
+            }
             if let trim {
                 context.stroke(plane.path(for: trim.removed), with: .color(style.invalid),
                                style: StrokeStyle(lineWidth: 3, lineCap: .round))
@@ -657,8 +774,8 @@ struct SketchCanvas: View {
                 context.stroke(plane.path(for: extensionPreview.added), with: .color(style.linear),
                                style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 4]))
             }
-            if let preview = copyPreview {
-                for entity in preview.session.draft.entities where preview.copied.contains(entity.id) {
+            if let preview = geometryPreview {
+                for entity in preview.session.draft.entities where preview.created.contains(entity.id) {
                     context.stroke(plane.path(for: entity.curve), with: .color(style.linear),
                                    style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
                 }
@@ -674,7 +791,7 @@ struct SketchCanvas: View {
                 let path = ref.role.isSplineControl ? Path(marker) : Path(ellipseIn: marker)
                 context.fill(path, with: .color(emphasized ? style.linear : style.ink.opacity(0.72)))
             }
-            let markers = handles
+            let markers = previewDraft.map { handles(in: $0.entities) } ?? handles
             for (ref, point) in markers where !emphasized.contains(ref) { drawHandle(ref, point, emphasized: false) }
             for (ref, point) in markers where emphasized.contains(ref) { drawHandle(ref, point, emphasized: true) }
             if let snapHit, case .midpoint = snapHit.anchor {
@@ -688,7 +805,7 @@ struct SketchCanvas: View {
                 context.fill(marker, with: .color(style.paper))
                 context.stroke(marker, with: .color(style.linear), lineWidth: 1.5)
             }
-            if tools.tool == .select && !document.hasSketchCopyCommand {
+            if tools.tool == .select && !document.hasSketchPreviewCommand {
                 for mark in marks {
                     let color = if rejection?.constraints.contains(mark.id) == true { style.invalid }
                     else { mark.angular ? style.count : style.linear }
@@ -716,7 +833,7 @@ struct SketchCanvas: View {
                     didDrag = true
                     if ViewportNavigation.spaceHeld || NSEvent.modifierFlags.contains(.shift) {
                         panStart = plane.center
-                    } else if tools.tool == .select && !document.hasSketchCopyCommand {
+                    } else if tools.tool == .select && !document.hasSketchPreviewCommand {
                         pointDrag = plane.pointDrag(at: value.startLocation, handles: handles, entities: session.draft.entities)
                     }
                 }
@@ -741,6 +858,10 @@ struct SketchCanvas: View {
                     }
                     if document.sketchOutline != nil {
                         hover = copyReference(at: location, plane: plane, candidates: document.sketchOutlineOptions)
+                        return
+                    }
+                    if document.sketchFillet != nil {
+                        hover = copyReference(at: location, plane: plane, candidates: document.sketchFilletOptions)
                         return
                     }
                     if tools.tool == .trim {
@@ -813,10 +934,12 @@ struct SketchCanvas: View {
         return "\(support) · Offset \(offset) \(document.unit.rawValue)"
     }
 
-    private var handles: [(SketchRef, Point2)] {
+    private var handles: [(SketchRef, Point2)] { handles(in: session.draft.entities) }
+
+    private func handles(in entities: [SketchEntity]) -> [(SketchRef, Point2)] {
         let related = session.draft.constraints.first { $0.id == activeConstraint }?.refs ?? []
         let revealed = Set((tools.selection + related + [hover, tools.highlightedReference].compactMap { $0 }).compactMap(\.entityId))
-        let points = session.draft.entities.flatMap { entity in
+        let points = entities.flatMap { entity in
             entity.pointHandles.filter { handle in
                 !handle.reference.role.isSplineControl || (tools.tool == .select && revealed.contains(entity.id))
             }
@@ -860,6 +983,12 @@ struct SketchCanvas: View {
         if document.sketchOutline != nil {
             if let boundary = copyReference(at: location, plane: plane, candidates: document.sketchOutlineOptions)?.entityId {
                 document.setSketchOutlineBoundary(boundary)
+            }
+            return
+        }
+        if document.sketchFillet != nil {
+            if let line = copyReference(at: location, plane: plane, candidates: document.sketchFilletOptions)?.entityId {
+                document.pickSketchFilletLine(line)
             }
             return
         }

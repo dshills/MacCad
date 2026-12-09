@@ -528,7 +528,8 @@ final class PhaseTwoTests: XCTestCase {
 
         document.showCommandSearch()
         XCTAssertTrue(document.commandSearch)
-        XCTAssertTrue(Command.matching("fillet", in: document).isEmpty)
+        XCTAssertEqual(Command.matching("fillet", in: document), [.sketchFillet])
+        XCTAssertNotNil(Command.sketchFillet.prerequisite(in: document))
         XCTAssertEqual(Command.matching("circle", in: document), [.sketchTool(.circle)])
         document.cancelCommand()
         XCTAssertFalse(document.commandSearch)
@@ -541,6 +542,7 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertFalse(document.commandSearch)
         XCTAssertEqual(tools.tool, .circle)
         XCTAssertNil(tools.pendingTrim)
+        XCTAssertNil(Command.sketchFillet.prerequisite(in: document))
         XCTAssertEqual(tools.selection, [selected])
         XCTAssertEqual(document.sketch?.id, session.id)
         XCTAssertEqual(document.sketch?.draft, draft)
@@ -2242,6 +2244,132 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(result.version, original.version)
         XCTAssertEqual(result.scene.properties.volume, expectedVolume, accuracy: 1e-7)
         XCTAssertEqual(reopened.sketches[profile.id]?.solution.sketch.entities.map(\.id), [arc.id, chord.id])
+    }
+
+    func testSketchFilletFitsBothSelectionOrdersWithoutReversingTheLines() throws {
+        var source = SketchDraft()
+        let lines = try source.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let top = lines[2], left = lines[3]
+        let oldJoin = try XCTUnwrap(source.constraints.first { $0.refs == [.init(top, .end), .init(left, .start)] })
+        for reverse in [false, true] {
+            let fillet = try source.filletCorner(between: reverse ? left : top, and: reverse ? top : left, radius: 5)
+            XCTAssertTrue(fillet.releasedConstraints.isEmpty)
+            XCTAssertEqual(fillet.draft.entities.filter { $0.id != fillet.arcID }.map(\.id), lines)
+            XCTAssertTrue(fillet.draft.constraints.contains { $0.id == fillet.radiusConstraintID && $0.value == .scalar(5) })
+            XCTAssertFalse(fillet.draft.constraints.contains { $0.id == oldJoin.id })
+            for retained in source.constraints where retained.id != oldJoin.id {
+                XCTAssertTrue(fillet.draft.constraints.contains(retained), "Lost \(retained.kind)")
+            }
+
+            let solved = try SketchSolver().solve(fillet.draft)
+            XCTAssertEqual(solved.status, .fullyConstrained)
+            XCTAssertEqual(solved.degreesOfFreedom, 0)
+            XCTAssertEqual(solved.sketch.point(.init(top, .start)), Point2(60, 40))
+            XCTAssertEqual(solved.sketch.point(.init(left, .end)), .zero)
+            let arc = try XCTUnwrap(solved.sketch.entities.first { $0.id == fillet.arcID })
+            guard case .arc(let center, let radius, _, let sweep) = arc.curve else { return XCTFail("Expected an analytic arc.") }
+            XCTAssertEqual(simd_distance(center, Point2(5, 35)), 0, accuracy: 1e-8)
+            XCTAssertEqual(radius, 5, accuracy: 1e-8)
+            XCTAssertEqual(sweep, reverse ? -.pi / 2 : .pi / 2, accuracy: 1e-8)
+            let topJoin = try XCTUnwrap(solved.sketch.point(.init(top, .end)))
+            let leftJoin = try XCTUnwrap(solved.sketch.point(.init(left, .start)))
+            XCTAssertEqual(simd_distance(topJoin, Point2(5, 40)), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(leftJoin, Point2(0, 35)), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(try XCTUnwrap(arc.curve.point(.start)), reverse ? leftJoin : topJoin), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(try XCTUnwrap(arc.curve.point(.end)), reverse ? topJoin : leftJoin), 0, accuracy: 1e-8)
+            XCTAssertEqual(solved.sketch.constraints.filter { $0.kind == .tangentAtJoin }.count, 2)
+
+            var oversized = solved.sketch
+            let dimension = try XCTUnwrap(oversized.constraints.firstIndex { $0.id == fillet.radiusConstraintID })
+            oversized.constraints[dimension].value = .scalar(45)
+            XCTAssertFalse(try SketchSolver().solve(oversized).status.accepted,
+                           "A larger radius must not reverse the retained line to fit the corner.")
+        }
+    }
+
+    func testSketchFilletReportsLostDimensionsAndRejectsAnUnusableCorner() throws {
+        var source = SketchDraft()
+        let lines = try source.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let bottom = lines[0], left = lines[3]
+        let length = try XCTUnwrap(source.constraints.first { $0.kind == .length && $0.refs == [.init(bottom, .entity)] })
+        let anchor = try XCTUnwrap(source.constraints.first { $0.kind == .fixPoint })
+        let fillet = try source.filletCorner(between: left, and: bottom, radius: 5)
+        XCTAssertEqual(Set(fillet.releasedConstraints.map(\.id)), [length.id, anchor.id])
+        XCTAssertEqual(Set(source.constraints.map(\.id)).subtracting(fillet.draft.constraints.map(\.id)).count, 3,
+                       "Only the reported constraints and the old join should be replaced.")
+        XCTAssertTrue(try SketchSolver().solve(fillet.draft).status.accepted)
+
+        let outgoing = SketchEntity(.line(.zero, Point2(10, 0)))
+        let incoming = SketchEntity(.line(Point2(0, 10), .zero))
+        let collinear = SketchEntity(.line(Point2(-10, 0), .zero))
+        let branch = SketchEntity(.line(.zero, Point2(-5, -5)))
+        let crossing = SketchEntity(.line(Point2(1, 1), Point2(2, 2)))
+        let corner = SketchDraft(entities: [incoming, outgoing])
+        XCTAssertThrowsError(try corner.filletCorner(between: incoming.id, and: outgoing.id, radius: 10))
+        XCTAssertThrowsError(try corner.filletCorner(between: incoming.id, and: outgoing.id, radius: 0))
+        XCTAssertThrowsError(try SketchDraft(entities: [collinear, outgoing])
+            .filletCorner(between: collinear.id, and: outgoing.id, radius: 5))
+        for obstacle in [branch, crossing] {
+            let blocked = SketchDraft(entities: corner.entities + [obstacle])
+            XCTAssertThrowsError(try blocked.filletCorner(between: incoming.id, and: outgoing.id, radius: 5))
+        }
+        let guide = SketchEntity(crossing.curve, construction: true)
+        let guided = SketchDraft(entities: corner.entities + [guide])
+        XCTAssertNoThrow(try guided.filletCorner(between: incoming.id, and: outgoing.id, radius: 5))
+    }
+
+    @MainActor
+    func testNamedSketchFilletRadiusRebuildsTheSameExtrusionAndReopens() async throws {
+        func radiusParameter(_ radius: Int) throws -> DocumentParameter {
+            try .init(name: "corner_radius", kind: .length, formula: .init("\(radius) mm", unit: .mm))
+        }
+
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var package = history.current.package
+        package.manifest.setParameters([try radiusParameter(5)])
+        try history.commit(try await history.prepare(package))
+        var source = SketchDraft()
+        let lines = try source.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let fillet = try source.filletCorner(between: lines[2], and: lines[3], radius: 5)
+        let binding = FeatureExpression(field: .sketchDimension(.scalar(fillet.radiusConstraintID)),
+                                        formula: try .init("corner_radius", unit: .mm))
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: fillet.draft)),
+                              inputs: [.datum(.xy)], expressions: [binding])
+        try await append(profile, to: history)
+        try await append(Feature(.extrude(.init(distance: 10)), inputs: [.profile(profile.id)]), to: history)
+        let version = try XCTUnwrap(history.current.bodies.first?.version)
+
+        func verify(_ part: PartEvaluation, radius: Double) throws {
+            let body = try XCTUnwrap(part.bodies.first)
+            XCTAssertEqual(body.version, version)
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            let expectedVolume = 10 * (2400 - radius * radius * (1 - .pi / 4))
+            XCTAssertEqual(body.scene.properties.volume, expectedVolume, accuracy: 1e-5)
+            let solution = try XCTUnwrap(part.sketches[profile.id]?.solution)
+            XCTAssertEqual(solution.status, .fullyConstrained)
+            XCTAssertEqual(solution.sketch.entities.map(\.id), fillet.draft.entities.map(\.id))
+            let arc = try XCTUnwrap(solution.sketch.entities.first { $0.id == fillet.arcID })
+            guard case .arc(let center, let actualRadius, _, let sweep) = arc.curve else {
+                return XCTFail("The fillet must remain an analytic arc.")
+            }
+            XCTAssertEqual(simd_distance(center, Point2(radius, 40 - radius)), 0, accuracy: 1e-7)
+            XCTAssertEqual(actualRadius, radius, accuracy: 1e-8)
+            XCTAssertEqual(sweep, .pi / 2, accuracy: 1e-8)
+            XCTAssertEqual(part.package.manifest.features.first { $0.id == profile.id }?.expressions, [binding])
+        }
+
+        try verify(history.current, radius: 5)
+        package = history.current.package
+        package.manifest.setParameters([try radiusParameter(8)])
+        try history.commit(try await history.prepare(package))
+        try verify(history.current, radius: 8)
+        history.undo()
+        try verify(history.current, radius: 5)
+        history.redo()
+        let file = try folder().appendingPathComponent("Rounded Sketch Corner.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        try verify(reopened, radius: 8)
     }
 
     func testSketchMirrorReflectsAnalyticCurvesAndRemapsDirectedConstraints() throws {

@@ -414,18 +414,24 @@ struct WorkspaceView: View {
                     }
                 }
             } else if let sketch = document.sketch {
-                let status = sketch.status
+                let preview = document.sketchGeometryPreview
+                let displayed = preview?.session ?? sketch
+                let status = displayed.status
+                let checkingPreview = document.hasSketchPreviewCommand && document.isPreviewing
                 let title: String = if document.isSolvingSketchDraft {
                     "Solving sketch…"
-                } else if sketch.draft.entities.isEmpty {
+                } else if checkingPreview {
+                    "Checking preview…"
+                } else if displayed.draft.entities.isEmpty {
                     "Empty sketch"
-                } else if let count = sketch.degreesOfFreedom {
+                } else if let count = displayed.degreesOfFreedom {
                     count == 0 ? "Fully constrained · 0 DOF" : "\(count) DOF remaining"
                 } else {
                     status?.rawValue ?? "Degrees of freedom unavailable"
                 }
-                let solved = status == .fullyConstrained && !document.isSolvingSketchDraft
-                ledgerStatus(title, icon: solved ? "checkmark.circle" : "scope", color: solved ? style.valid : style.count)
+                let solved = status == .fullyConstrained && !document.isSolvingSketchDraft && !checkingPreview
+                ledgerStatus(preview == nil ? title : "Preview · \(title)", icon: solved ? "checkmark.circle" : "scope",
+                             color: solved ? style.valid : style.count)
             } else if document.isPreviewing {
                 ledgerStatus("Preview · Updating", icon: "arrow.clockwise", color: style.count)
             } else if document.preview != nil {
@@ -856,7 +862,8 @@ struct WorkspaceView: View {
             let projection = document.sketchEdgeProjection
             let mirror = document.sketchMirror
             let outline = document.sketchOutline
-            let showsSketchInspector = projection == nil && mirror == nil && outline == nil
+            let fillet = document.sketchFillet
+            let showsSketchInspector = projection == nil && !document.hasSketchPreviewCommand
             ZStack(alignment: .topLeading) {
                 SketchInspector(document: document, tools: document.sketchTools, session: session,
                                 planeOffsetFocus: offsetFocus).id(session.id)
@@ -870,6 +877,8 @@ struct WorkspaceView: View {
                     SketchMirrorInspector(document: document, mirror: mirror, session: session, style: style)
                 } else if let outline {
                     SketchOutlineInspector(document: document, outline: outline, session: session, style: style)
+                } else if let fillet {
+                    SketchFilletInspector(document: document, fillet: fillet, session: session, style: style)
                 }
             }
         } else if let command = document.command, !isInlineScrubbing {

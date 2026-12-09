@@ -401,6 +401,18 @@ One document parameter edit changed `bolt_pcd` from 24 to 28 mm and `bolt_seed` 
 
 The hosted tests checked exact shaft and counterbore positions through a signed partial sweep, a full ring, named orbit and pitch changes, Undo, Redo, and reopening. They also covered Cartesian conversion and legacy replay, viewport seed placement, and field-specific errors. The full suite passed 416 tests in 76.0 seconds with three opt-in skips and zero failures. All app instances exited, hosted scratch was empty, and the temporary file and recovery inventories matched their baselines after cleanup.
 
+## Sketch Fillet
+
+### Native workflow
+
+On a dimensioned 60 × 40 mm rectangle, Sketch Fillet previewed the lower-right corner and listed the 60 mm and 40 mm lengths it would remove. The canvas showed the tangent arc and dashed spans at the corner. The final build labeled the proposed sketch **Preview · 2 DOF remaining** and returned to **Fully constrained · 0 DOF** on Cancel, with the sharp corner and its driving dimensions retained. A 45 mm radius failed at the upper-left corner and left the sketch intact. The named `corner_radius = 5 mm` preview kept both driving lengths. Apply created one tangent arc, and Sketch Undo and Redo removed and restored it in one step each.
+
+Extruding the profile 10 mm produced one solid at 23,946.35 mm³. Changing `corner_radius` to 8 mm rebuilt the part at 23,862.655 mm³. Document Undo and Redo restored the corresponding volumes. The reopened solid retained its one body and valid extrusion. Edit Sketch showed **R8 mm** with the named formula. The saved manifest contained the analytic quarter arc, two directed tangent joins, and the original width and height constraints.
+
+### Xcode and cleanup
+
+Hosted tests checked both selection orders, near-coincident endpoints, branch and collision rejection, consumed spans, the directed tangent branch after a radius edit, retained line and arc identity, and native package replay. The full Xcode suite passed 420 tests in 76.3 seconds with three opt-in skips and zero failures. Every test instance exited. The disposable native fixture and test bundles were removed, hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

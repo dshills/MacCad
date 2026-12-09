@@ -66,6 +66,8 @@ Select the curves for a symmetric layout, then choose **Mirror** in the sketch t
 
 Choose **Offset Outline** to copy a closed boundary inward or outward. Click a curve on the boundary, enter a positive distance, and preview the offset. Circle offsets accept a named distance and keep matching center and radius formulas. For line and arc outlines, the new curves capture the solved offset at the specified distance. Choose **Apply Offset**, finish the sketch, and extrude the region between the two outlines to make a wall or rim.
 
+Choose **Sketch Fillet** to round a profile corner before extruding it. Pick its two straight sides, enter a **Radius** or a named parameter, and choose **Preview**. The canvas shows the tangent arc and marks the two spans it replaces. If shortening the lines removes a driving constraint, the inspector names it and asks you to **Apply and Remove Constraints**. After applying, edit the radius in the sketch ledger or change its named parameter.
+
 ## Draw and edit a spline
 
 1. In Sketch, choose **Spline** from the floating toolbar or find it with **Command-K**. Click the start, the two control points, then the end. Snap the endpoints to existing curves to close a profile.
