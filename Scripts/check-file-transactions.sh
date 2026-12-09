@@ -1,11 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ -z "${MACCAD_TEST_SCRATCH:-}" ]]; then
+    exec python3 Scripts/with-maccad-scratch.py "$PWD/Scripts/check-file-transactions.sh" "$@"
+fi
 
 derived="$PWD/.build/DerivedData"
 driver_test="MacCadTests/PhaseThreeTests/testFileInterruptionDriver"
 fixture="$PWD/Tests/Fixtures/Performance/plate-25-v1.maccad"
-scratch="$(mktemp -d "${TMPDIR:-/tmp}/maccad-file-check.XXXXXX")"
+scratch="$(mktemp -d "$MACCAD_TEST_SCRATCH/file-transactions.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 
 run_driver() {

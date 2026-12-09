@@ -11,10 +11,21 @@ final class PhaseOneTests: XCTestCase {
     }
 
     private func temporaryFolder() throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = try TestScratch.directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         addTeardownBlock { try FileManager.default.removeItem(at: folder) }
         return folder
+    }
+
+    func testHostedRunUsesManagedScratch() throws {
+        let folder = try temporaryFolder()
+        let scratch = folder.deletingLastPathComponent().resolvingSymlinksInPath()
+        XCTAssertEqual(scratch.deletingLastPathComponent().path, TestScratch.root.resolvingSymlinksInPath().path)
+        XCTAssertTrue(scratch.lastPathComponent.hasPrefix("run-"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: scratch.appendingPathComponent(".maccad-scratch-lock").path))
+        if let inherited = ProcessInfo.processInfo.environment["MACCAD_TEST_SCRATCH"] {
+            XCTAssertEqual(scratch.path, URL(fileURLWithPath: inherited).resolvingSymlinksInPath().path)
+        }
     }
 
     private func assertBox(_ properties: SolidProperties, file: StaticString = #filePath, line: UInt = #line) {

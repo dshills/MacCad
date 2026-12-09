@@ -11,6 +11,7 @@
 		0E032160288DB2FF3A2D0D3C /* PhaseTwoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E32523AC333078061FF09FBA /* PhaseTwoTests.swift */; };
 		27BD2CD66A73C8A6FAF20104 /* Modeling.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6C8DA4BA84794FD6CB77D371 /* Modeling.cpp */; };
 		2BB513DD50F81EAB4CD7E2B4 /* PhaseOneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70BAB1783D4539E44CF7C154 /* PhaseOneTests.swift */; };
+		2E390BE72BD4C573A53B1076 /* TestScratch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 728E536FA0E44B27AEED790B /* TestScratch.swift */; };
 		2DEE3FC16A720AC1FDA0BB1D /* RecoveryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5AAD80A9FA80B425FA6508 /* RecoveryStore.swift */; };
 		30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */; };
 		305459D58F6D432E825A1C68 /* PartEvaluation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759D7682E13042903F26C1CF /* PartEvaluation.swift */; };
@@ -111,6 +112,7 @@
 		6A7957FD6BFD18723A5BDFE6 /* MacCadGeometry.dylib */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.dylib"; includeInIndex = 0; path = MacCadGeometry.dylib; sourceTree = BUILT_PRODUCTS_DIR; };
 		6C8DA4BA84794FD6CB77D371 /* Modeling.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Modeling.cpp; sourceTree = "<group>"; };
 		70BAB1783D4539E44CF7C154 /* PhaseOneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseOneTests.swift; sourceTree = "<group>"; };
+		728E536FA0E44B27AEED790B /* TestScratch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestScratch.swift; sourceTree = "<group>"; };
 		759D7682E13042903F26C1CF /* PartEvaluation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartEvaluation.swift; sourceTree = "<group>"; };
 		7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseThreeTests.swift; sourceTree = "<group>"; };
 		87C296FC1A86612B5BE990D5 /* GeometryInternal.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeometryInternal.h; sourceTree = "<group>"; };
@@ -178,6 +180,7 @@
 				70BAB1783D4539E44CF7C154 /* PhaseOneTests.swift */,
 				7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */,
 				E32523AC333078061FF09FBA /* PhaseTwoTests.swift */,
+				728E536FA0E44B27AEED790B /* TestScratch.swift */,
 			);
 			path = MacCadTests;
 			sourceTree = "<group>";
@@ -574,6 +577,7 @@
 				2BB513DD50F81EAB4CD7E2B4 /* PhaseOneTests.swift in Sources */,
 				5C702451172634A7983827F5 /* PhaseThreeTests.swift in Sources */,
 				0E032160288DB2FF3A2D0D3C /* PhaseTwoTests.swift in Sources */,
+				2E390BE72BD4C573A53B1076 /* TestScratch.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
