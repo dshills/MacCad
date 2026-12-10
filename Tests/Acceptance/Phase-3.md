@@ -1321,6 +1321,20 @@ The STEP regression checks a Ø10 mm bore rim and cylindrical wall, a Ø6 mm sem
 
 The full Xcode suite executed 557 tests in 105.448 seconds with 554 passes, three opt-in skips, and zero failures. All test instances exited. Hosted scratch was empty, and the recovery and both system and user temporary inventories matched their baselines.
 
+## Pinned Blueprint callouts
+
+### Native walkthrough
+
+In Bolt Circle Demo, pinning the outside diameter and countersunk hole pattern kept Ø64 mm and the six-hole Ø4 mm callout visible after clearing the selection. Both labels paused during Section and returned when it closed. Pinning produced no Undo entry.
+
+Editing the circular pattern from six to five instances updated the pinned callout and its angular step from +60° to +72°. The Ø64 mm label stayed on the outside rim after Apply. Undo restored the six-hole callout. The narrow pane kept both visible labels clear of each other. Removing the rim pin left the hole label visible, and clearing the pins removed it. The disposable package manifest matched its original SHA-256 after discarding the edit and quitting.
+
+### Hosted Xcode checks
+
+The layout regression places competing labels around their exact anchors and verifies that boxes, markers, controls, and accepted leaders remain visible. It checks alternate placements in a narrow pane and omission when there is no clear placement. The reference regression resolves a pinned rim after retessellation and a rigid move. A mesh-only pin expires when the mesh is replaced, even if the numeric ordinal recurs.
+
+The full Xcode suite executed 559 tests in 105.718 seconds with 556 passes, three opt-in skips, and zero failures. All test processes and app instances exited. Hosted scratch was empty, the temporary inventories matched their baselines, and the test recovery directory contained only its zero-byte lock, which was removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

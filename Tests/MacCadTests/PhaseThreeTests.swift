@@ -12541,6 +12541,53 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testPinnedBlueprintDiameterUsesTheCurrentExactReferenceAndRejectsStaleOrdinals() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var draft = SketchDraft()
+        try draft.positionedCircle(center: Point2(7, 3), radius: 5)
+        let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(sketch.id)])
+        try await append(sketch, to: history)
+        try await append(extrusion, to: history)
+
+        let original = try XCTUnwrap(history.current.bodies.first)
+        let mesh = original.scene.mesh
+        let rim = try XCTUnwrap(mesh.circularEdges.first { abs(mesh.worldPoint($0.center).z - 8) < 1e-8 })
+        let key = try XCTUnwrap(mesh.edgeReferences[rim.key])
+        let pick = SceneDocument.Pick(kind: .edge, version: original.version, key: "", meshOrdinal: rim.key)
+        let selection = try XCTUnwrap(BlueprintDiameterSelection(pick: pick, body: original))
+        let persistent = BlueprintDiameterReference(selection)
+        let ordinalOnly = BlueprintDiameterReference(bodyID: original.id, source: .edge,
+                                                      reference: .ordinal(rim.key, mesh: mesh.id))
+        XCTAssertEqual(persistent.reference, .key(key))
+        XCTAssertEqual(persistent.resolve(in: [original])?.ordinal, rim.key)
+        XCTAssertEqual(ordinalOnly.resolve(in: [original])?.ordinal, rim.key)
+        XCTAssertNil(persistent.resolve(in: []))
+        let otherBody = EvaluatedBody(version: BodyVersion(CADID(), original.version.featureId), scene: original.scene)
+        XCTAssertNil(persistent.resolve(in: [otherBody]))
+        XCTAssertNil(ordinalOnly.resolve(in: [otherBody]))
+
+        let remeshed = EvaluatedBody(version: original.version, scene: try await geometry.scene(for: original.scene.solid))
+        XCTAssertNotEqual(remeshed.scene.mesh.id, mesh.id)
+        XCTAssertTrue(remeshed.scene.mesh.circularEdges.contains { $0.key == rim.key })
+        XCTAssertEqual(persistent.resolve(in: [remeshed])?.ordinal, rim.key)
+        XCTAssertNil(ordinalOnly.resolve(in: [remeshed]))
+
+        let translation = SIMD3<Double>(10, 15, 5)
+        let move = Feature(.transform(.init(translation: translation)), inputs: [.target(original.version)])
+        try await append(move, to: history)
+        let moved = try XCTUnwrap(history.current.bodies.first)
+        let resolved = try XCTUnwrap(persistent.resolve(in: [moved]))
+        XCTAssertEqual(resolved.body.version, BodyVersion(original.id, move.id))
+        let movedMesh = resolved.body.scene.mesh
+        let movedRim = try XCTUnwrap(movedMesh.circularEdges.first { $0.key == resolved.ordinal })
+        XCTAssertLessThan(simd_distance(movedMesh.worldPoint(movedRim.center), mesh.worldPoint(rim.center) + translation), 1e-8)
+        let displayed = await resolved.callout(using: geometry)
+        XCTAssertEqual(try XCTUnwrap(displayed).diameter, 10, accuracy: 1e-8)
+        XCTAssertNil(ordinalOnly.resolve(in: [moved]))
+    }
+
+    @MainActor
     func testDistanceKeepsOnlyUnchangedVisibleEndpointsAcrossDocumentEdits() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         for x in [0.0, 30.0, 60.0] {
