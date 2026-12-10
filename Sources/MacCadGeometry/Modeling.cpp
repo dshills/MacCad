@@ -2241,12 +2241,13 @@ double loftTransitionVolume(const LoftTransitionLoop &a, const LoftTransitionLoo
                      + coefficient * radius * sides);
 }
 
-std::optional<SketchPlaneGeometry> loftTransitionBasis(const LoftSection &section) {
-    const auto fallback = loftRectangleBasis(section);
+std::optional<SketchPlaneGeometry> loftTransitionBasis(const LoftSection &section,
+                                                      std::optional<SketchPlaneGeometry> fallback) {
     if (!fallback) { return std::nullopt; }
     const MCGCurve *anchor = nullptr;
     std::string anchorKey;
     for (size_t i = 0; i < section.count; ++i) {
+        if (section.curves[i].kind != MCG_LINE) { continue; }
         const auto key = profileKey(section.curves[i]);
         if (!key.empty() && (!anchor || key < anchorKey)) {
             anchor = &section.curves[i];
@@ -2267,7 +2268,7 @@ MCGStatus loftMixedBody(const std::vector<LoftSection> &stations, double thickne
     for (const auto &station : stations) {
         if (station.count == 4 && (!anchor || std::strcmp(station.id, anchor->id) < 0)) { anchor = &station; }
     }
-    const auto basis = loftTransitionBasis(*anchor);
+    const auto basis = loftTransitionBasis(*anchor, loftRectangleBasis(*anchor));
     if (!basis) {
         return status(MCG_UNSUPPORTED_TOPOLOGY, "Draw a closed rectangle with four straight sides.",
                       MCG_INPUT_PROFILE, static_cast<size_t>(anchor - stations.data()) + 1);
@@ -2355,6 +2356,7 @@ MCGStatus loftMixedBody(const std::vector<LoftSection> &stations, double thickne
 struct RoundedLoftLoop {
     SketchPlaneGeometry plane;
     double width, depth, radius;
+    bool circular = false;
 
     std::array<gp_Pnt, 2> side(size_t index) const {
         const std::array<MCGPoint2, 8> endpoints {{
@@ -2386,16 +2388,16 @@ struct RoundedLoftLoop {
 
     TopoDS_Wire wire() const {
         BRepBuilderAPI_MakeWire wire;
-        for (size_t slot = 0; slot < 8; ++slot) { wire.Add(edge(slot)); }
+        for (size_t slot = circular ? 1 : 0; slot < 8; slot += circular ? 2 : 1) { wire.Add(edge(slot)); }
         return wire.IsDone() ? wire.Wire() : TopoDS_Wire{};
     }
 
     RoundedLoftLoop inset(double thickness) const {
         auto inner = *this;
         inner.plane.origin = inner.plane.pointAt({thickness, thickness});
-        inner.width -= 2 * thickness;
-        inner.depth -= 2 * thickness;
         inner.radius -= thickness;
+        inner.width = circular ? 2 * inner.radius : width - 2 * thickness;
+        inner.depth = circular ? 2 * inner.radius : depth - 2 * thickness;
         return inner;
     }
 };
@@ -2423,6 +2425,23 @@ std::optional<SketchPlaneGeometry> roundedLoftBasis(const LoftSection &station) 
     if (std::abs(std::abs(angle) - fullCircle / 8) <= Precision::Angular()) { angle = fullCircle / 8; }
     const auto x = station.x * std::cos(angle) + station.y * std::sin(angle);
     return SketchPlaneGeometry{station.origin, x, station.normal.Crossed(x), station.normal};
+}
+
+std::optional<RoundedLoftProfile> roundedLoftCircle(const LoftSection &station, const SketchPlaneGeometry &basis) {
+    const auto &circle = *station.curves;
+    if (circle.kind != MCG_CIRCLE || !localProfilePoint(circle.center) || !dimension(circle.radius)) { return std::nullopt; }
+    const double position = gp_Vec(basis.origin, station.origin).Dot(basis.normal);
+    const auto center = station.pointAt(circle.center);
+    const double correction = position - gp_Vec(basis.origin, center).Dot(basis.normal);
+    const auto origin = center.Translated(basis.normal * correction - (basis.x + basis.y) * circle.radius);
+    const double diameter = 2 * circle.radius;
+    RoundedLoftProfile profile{{{origin, basis.x, basis.y, basis.normal}, diameter, diameter, circle.radius, true}, {}, position};
+    const auto curve = profileKey(circle);
+    for (size_t slot = 0; slot < profile.sourceKeys.size(); ++slot) {
+        profile.sourceKeys[slot] = subshapeKey("history", slot % 2 ? "loft-circle-quarter" : "loft-circle-tangency",
+            {"section/" + std::string(station.id), "curve/" + curve, "quadrant/" + std::to_string(slot / 2)});
+    }
+    return profile;
 }
 
 std::optional<RoundedLoftProfile> roundedLoftProfile(const LoftSection &station, const SketchPlaneGeometry &basis) {
@@ -2517,23 +2536,33 @@ TopoDS_Face roundedLoftCap(const RoundedLoftLoop &outer, const RoundedLoftLoop *
     return cap.IsDone() ? cap.Face() : TopoDS_Face{};
 }
 
-MCGStatus loftRoundedBody(const std::vector<LoftSection> &stations, double thickness, const char *seed, MCGShape **out) {
-    // Use the first profile's axes to identify any later misaligned station.
-    // Pair keys use the authored curves so rotating this basis on reversal
-    // does not change which source curves name each wall.
-    const auto basis = roundedLoftBasis(stations.front());
+MCGStatus loftRoundedBody(const std::vector<LoftSection> &stations, bool hasCircles,
+                          double thickness, const char *seed, MCGShape **out) {
+    // Mixed stations need a persistent correspondence for the unnamed circular
+    // quarters. Anchor to the same rounded sketch and side in either order.
+    const auto *anchor = &stations.front();
+    if (hasCircles) {
+        anchor = nullptr;
+        for (const auto &station : stations) {
+            if (station.count == 8 && (!anchor || std::strcmp(station.id, anchor->id) < 0)) { anchor = &station; }
+        }
+    }
+    auto basis = roundedLoftBasis(*anchor);
+    if (hasCircles) { basis = loftTransitionBasis(*anchor, basis); }
     if (!basis) {
         return status(MCG_UNSUPPORTED_TOPOLOGY, "Use four straight sides and four tangent quarter-circle corners.",
-                      MCG_INPUT_PROFILE, 1);
+                      MCG_INPUT_PROFILE, static_cast<size_t>(anchor - stations.data()) + 1);
     }
     const bool hollow = thickness > 0;
     std::vector<RoundedLoftProfile> profiles;
     std::vector<RoundedLoftLoop> openings;
     for (size_t index = 0; index < stations.size(); ++index) {
-        const auto section = roundedLoftProfile(stations[index], *basis);
+        const auto &station = stations[index];
+        const auto section = station.count == 1 ? roundedLoftCircle(station, *basis) : roundedLoftProfile(station, *basis);
         if (!section) {
             return status(MCG_UNSUPPORTED_TOPOLOGY,
-                          "Use four straight sides aligned with the other sections and four equal tangent quarter-circle corners.",
+                          station.count == 1 ? "Draw one complete circle for this round loft section."
+                              : "Use four straight sides aligned with the other sections and four equal tangent quarter-circle corners.",
                           MCG_INPUT_PROFILE, index + 1);
         }
         profiles.push_back(*section);
@@ -2567,14 +2596,24 @@ MCGStatus loftRoundedBody(const std::vector<LoftSection> &stations, double thick
         const auto &previous = profiles[index - 1], &next = profiles[index];
         const bool ascending = previous.position < next.position;
         const double height = std::abs(next.position - previous.position);
-        const auto wall = [&](const RoundedLoftLoop &first, const RoundedLoftLoop &last, size_t slot) {
+        const auto wall = [&](const RoundedLoftLoop &first, const RoundedLoftLoop &last, size_t slot) -> TopoDS_Face {
             const auto &a = ascending ? first : last, &b = ascending ? last : first;
             const auto side = slot / 2;
             if (slot % 2) { return loftTransitionWall(a.corner(side), b.corner(side), side, height, normal); }
             const auto firstEdge = a.side(side), lastEdge = b.side(side);
+            if (a.circular || b.circular) {
+                // A straight side reaches one tangency on the circular rim.
+                auto wire = a.circular
+                    ? BRepBuilderAPI_MakePolygon(firstEdge[0], lastEdge[1], lastEdge[0], true)
+                    : BRepBuilderAPI_MakePolygon(firstEdge[0], firstEdge[1], lastEdge[0], true);
+                if (!wire.IsDone()) { return {}; }
+                BRepBuilderAPI_MakeFace face(wire.Wire(), true);
+                return face.IsDone() ? face.Face() : TopoDS_Face{};
+            }
             return loftQuadrilateral({firstEdge[0], firstEdge[1], lastEdge[1], lastEdge[0]});
         };
         for (size_t slot = 0; slot < previous.sourceKeys.size(); ++slot) {
+            if (slot % 2 == 0 && previous.outer.circular && next.outer.circular) { continue; }
             const auto outside = wall(previous.outer, next.outer, slot);
             if (outside.IsNull()) {
                 return status(MCG_INVALID_SHAPE, "OCCT could not build a rounded wall to this loft section.",
@@ -2612,7 +2651,7 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
     }
     if (!seed || !*seed) { return status(MCG_INVALID_INPUT, "A valid loft feature identifier is required."); }
     return guarded([&] {
-        bool hasRectangles = false, hasCircles = false;
+        bool hasRectangles = false, hasCircles = false, hasRounded = false;
         Strings ids;
         size_t consumed = 0;
         std::vector<LoftSection> stations;
@@ -2626,12 +2665,13 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
                 return status(MCG_UNSUPPORTED_TOPOLOGY, "Use one circle, rectangle, or rounded rectangle per loft section.",
                               MCG_INPUT_PROFILE, i + 1);
             }
-            if (i && (input.count == 8) != (stations.front().count == 8)) {
-                return status(MCG_UNSUPPORTED_TOPOLOGY, "Use rounded rectangles at every section of a rounded loft.",
+            if ((input.count == 8 && hasRectangles) || (input.count == 4 && hasRounded)) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Use either sharp or rounded rectangles throughout this loft.",
                               MCG_INPUT_PROFILE, i + 1);
             }
             hasRectangles |= input.count == 4;
             hasCircles |= input.count == 1;
+            hasRounded |= input.count == 8;
             LoftSection station{{}, input.id, curves + consumed, input.count};
             if (!readSketchPlane(station, input.frame)) {
                 return status(MCG_INVALID_INPUT, "Choose a valid sketch plane for the loft section.", MCG_INPUT_PROFILE, i + 1);
@@ -2659,7 +2699,7 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
             return status(MCG_INVALID_INPUT, "Each loft profile must belong to a section.", MCG_INPUT_PROFILE);
         }
         const double thickness = requestedThickness.value_or(0);
-        if (stations.front().count == 8) { return loftRoundedBody(stations, thickness, seed, out); }
+        if (hasRounded) { return loftRoundedBody(stations, hasCircles, thickness, seed, out); }
         if (hasRectangles && hasCircles) { return loftMixedBody(stations, thickness, seed, out); }
         if (hasRectangles) { return loftRectangularBody(stations, thickness, seed, out); }
         const auto &first = stations.front(), &last = stations.back();

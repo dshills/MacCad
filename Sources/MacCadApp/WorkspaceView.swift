@@ -2014,7 +2014,7 @@ struct WorkspaceView: View {
                           FeatureValue("Path segments", .count(parameters.pathEntityIds.count))]
             if case .profile(let id)? = feature.inputs.first {
                 if let section = document.sweepSectionProfile(for: id) {
-                    values.insert(FeatureValue("Cross Section", .text(sweepSectionText(section))), at: 0)
+                    values.insert(FeatureValue("Cross Section", .text(sectionProfileText(section))), at: 0)
                 }
                 if case .profile(let path)? = feature.inputs.dropFirst().first,
                    document.sweepPathIsClosed(section: id, path: path, entities: parameters.pathEntityIds) {
@@ -2295,7 +2295,7 @@ struct WorkspaceView: View {
         let positions = document.loftPlanePositions(in: command)
         let issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 9) {
-            Text("Place one profile on each of two to eight parallel planes. Align rectangle sides, and use rounded rectangles at every station for a rounded transition.")
+            Text("Use parallel planes and align the rectangle sides. Choose one corner style for all rectangles. Circles work with either style.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Toggle("Hollow Loft", isOn: Binding(get: { command.loftHollow }, set: document.setLoftHollow))
@@ -2308,13 +2308,22 @@ struct WorkspaceView: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(command.loftProfiles.indices, id: \.self) { index in
-                VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: .leading, spacing: 2) {
                     loftSectionRow(command, index: index)
-                    if let summary = loftSectionSummary(command.loftProfiles[index], position: positions[index], first: index == 0) {
-                        Text(summary)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
+                    if let summary = loftSectionSummary(command.loftProfiles[index]) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(summary).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            if index > 0, let position = positions[index] {
+                                let offset = (position > 0 ? "+" : "") + dimension(position)
+                                Text(offset).fixedSize()
+                                    .help("Distance from Section 1")
+                                    .accessibilityLabel("\(offset) from Section 1")
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
                     }
                 }
                 .inputFeedback(command.loftProfiles[index]?.description == issue?.subshapeKey && issue?.subshapeKey != nil
@@ -2343,23 +2352,10 @@ struct WorkspaceView: View {
         .modelInput(.profile, issue: issue?.subshapeKey == nil ? issue : nil, tint: style.invalid)
     }
 
-    private func loftSectionSummary(_ id: CADID?, position: Double?, first: Bool) -> String? {
+    private func loftSectionSummary(_ id: CADID?) -> String? {
         guard let id, let sketch = document.authoringPart.sketches[id] else { return nil }
-        let curves = sketch.solution.sketch.entities.lazy.filter { !$0.construction }.map(\.curve)
-        let profile: String
-        if curves.count == 1, case .circle(_, let radius)? = curves.first {
-            profile = "Circle Ø\(dimension(2 * radius))"
-        } else if curves.count == 4, curves.allSatisfy({ $0.kind == .line }) {
-            profile = "Four straight sides"
-        } else if curves.count == 8,
-                  case .roundedRectangle(_, _, _, let radius)? = SweepParameters.sectionProfile(in: sketch.solution.sketch) {
-            profile = "Rounded rectangle · R\(dimension(radius))"
-        } else {
-            profile = "Choose one rectangle, rounded rectangle, or circle"
-        }
-        guard !first, let position else { return profile }
-        let distance = (position > 0 ? "+" : "") + dimension(position)
-        return "\(profile) · \(distance) from Section 1"
+        return SweepParameters.sectionProfile(in: sketch.solution.sketch).map(sectionProfileText)
+            ?? "Choose one rectangle, rounded rectangle, or circle"
     }
 
     private func loftSectionRow(_ command: ModelCommand, index: Int) -> some View {
@@ -2422,7 +2418,7 @@ struct WorkspaceView: View {
             }
             .modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
             if let section {
-                Text(sweepSectionText(section)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Text(sectionProfileText(section)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
             Button("Look at Section", systemImage: "scope") {
                 document.lookAtSweepSection(animated: !reduceMotion)
@@ -2454,7 +2450,7 @@ struct WorkspaceView: View {
         }
     }
 
-    private func sweepSectionText(_ section: SweepParameters.SectionProfile) -> String {
+    private func sectionProfileText(_ section: SweepParameters.SectionProfile) -> String {
         switch section {
         case .circle(_, let radius):
             return "Circle Ø\(dimension(2 * radius))"

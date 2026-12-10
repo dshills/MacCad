@@ -272,8 +272,8 @@ In **Blueprint**, the callout shows the chamfer dimensions on a visible bevel fa
 
 ## Loft between sketches
 
-1. Draw one rectangle, rounded rectangle, or circle on each of two to eight separate parallel sketch planes. Give rectangular sections common side directions. Mix straight-sided rectangles and circles for a rectangular-to-round transition. Use **Rounded Rectangle** at every station for a rounded transition. The size, center, and corner radius can change at each plane.
-2. Choose **Model → Loft**. Pick the sketches in spatial order from either end. Use **Add Section** to insert a station. The inspector shows each section's shape and signed distance from the first plane. **Look at Section** faces the focused sketch. Use **Sort by Plane** to correct the order or **Reverse Order** to swap the ends.
+1. Draw one rectangle, rounded rectangle, or circle on each of two to eight separate parallel sketch planes. Align rectangle sides and use the same corner style for every rectangular section. Circles can connect to either corner style, including a round inlet on a rounded rectangular duct. The size, center, and corner radius can change at each plane.
+2. Choose **Model → Loft**. Pick the sketches in spatial order from either end. Use **Add Section** to insert a station. The inspector shows each section's dimensions and signed distance from the first plane. **Look at Section** faces the focused sketch. Use **Sort by Plane** to correct the order or **Reverse Order** to swap the ends.
 3. Choose **Preview** and **Apply** to create one solid. To revise it, change the source sketches or select the Loft in the navigator and choose **Edit Feature**. You can also sketch on either end face.
 
 Turn on **Hollow Loft** for an open transition or duct. Enter a **Wall Thickness** or a named length parameter. The thickness is measured inward in each sketch plane. For rounded sections, the inset also reduces the inside corner radius. If an opening or inside corner collapses, the inspector identifies that section and keeps the last valid preview while you adjust the thickness.

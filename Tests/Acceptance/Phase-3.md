@@ -1199,7 +1199,7 @@ Reversing the station order retained the 9,863.044 mm³ preview and displayed th
 
 ### Hosted Xcode checks
 
-The regressions compare analytic volumes, exact quarter-arc lengths at each station, continuous walls through the middle station, and both end-face openings. They check the section-specific wall error and retained preview, stable references through order reversal and named edits, a downstream sketch on an end face, Undo and Redo, and saved replay. A second case checks eight stations and indexed rejection of a circular station or a malformed rounded corner.
+The regressions compare analytic volumes, exact quarter-arc lengths at each station, continuous walls through the middle station, and both end-face openings. They check the section-specific wall error and retained preview, stable references through order reversal and named edits, a downstream sketch on an end face, Undo and Redo, and saved replay. A second case checks eight stations and indexed rejection of an incompatible rectangular station or a malformed rounded corner.
 
 Standalone OCCT checks covered rotated aligned profiles, antiparallel sketch normals, and reversed curve order and traversal. The eight-station solid retained all 58 face keys and 32 exact quarter-arc rims.
 
@@ -1256,6 +1256,24 @@ The regressions check exact tangent frames on an oblique circle, signed angles a
 Standalone OCCT checks also rebuilt a hollow rounded rectangular Sweep at four positions on a tilted circle and compared B-rep volume with the analytic value. An out-of-range parameter edit left the committed solid intact.
 
 The full Xcode suite executed 551 tests in 101.218 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and the recovery and temporary inventories matched their baselines after cleanup.
+
+## Round-to-rounded Loft
+
+### Native walkthrough
+
+Loft joined a Ø24 mm inlet, a 36 × 26 mm rounded rectangle with R4 corners, and a Ø20 mm outlet on planes at 0, 18, and 42 mm. The solid preview measured 27,041.415 mm³. Turning on Hollow Loft and binding the 2 mm `duct_wall` produced an open transition measuring 7,256.920 mm³. Entering 4 mm displayed the wall error, disabled Apply, and retained the last valid hollow preview.
+
+Reversing the section order kept the volume at 7,256.920 mm³ and placed the middle and inlet planes at −24 and −42 mm from Section 1. After applying, increasing the named corner radius to 6 mm and the wall to 3 mm increased the volume to 10,273.221 mm³. Undo and Redo restored both volumes. A native XY cut at 9 mm reported 255.371670 mm² of material, matching the analytic inset area.
+
+Cold reopen restored the valid 10,273.221 mm³ body. Edit Feature showed the reversed order, R6 corner, and linked `duct_wall`. The inspector showed each profile’s dimensions and signed plane offset in separate columns.
+
+### Hosted Xcode checks
+
+The regressions check adjoining circular and rounded stations, triangular side walls, exact circular quarters, intermediate cut areas, indexed wall collapse, stable body and subshape references through reversal and named edits, a downstream end-face sketch, Undo and Redo, native package replay, and STEP round-trip.
+
+Standalone OCCT checks covered five mixed stations on offset centers, including a 90° swap of one sketch’s local axes. Solid and hollow volumes and section areas matched the analytic values. Minimum wall, opening, side, and plane-spacing cases succeeded, and reversed or resized sections retained their topology keys.
+
+The full Xcode suite executed 552 tests in 106.357 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and the recovery and temporary directory inventories matched their baselines after cleanup.
 
 ## Development performance observation
 
