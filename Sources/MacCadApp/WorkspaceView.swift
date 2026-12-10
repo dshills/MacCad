@@ -184,6 +184,7 @@ struct FeatureReferences {
     private enum Role: String {
         case datum = "Sketch plane", profile = "Profile", target = "Target body", tool = "Tool body"
         case face = "Support face", edge = "Edge", pathNormal = "Path-normal plane", projectedEdge = "Projected edge"
+        case vertex = "Sketch plane vertex"
 
         init(_ input: FeatureInput) {
             self = switch input {
@@ -194,6 +195,7 @@ struct FeatureReferences {
             case .tool: .tool
             case .face: .face
             case .edge: .edge
+            case .vertex: .vertex
             case .projectedEdge: .projectedEdge
             }
         }
@@ -228,6 +230,7 @@ struct FeatureReferences {
             case (.face, .sketch) where feature.isMidplaneSketch: index == 0 ? "First midplane face" : "Second midplane face"
             case (.face, .sketch) where feature.isAngledSketch: "Reference face"
             case (.edge, .sketch) where feature.isAngledSketch: "Hinge edge"
+            case (.vertex, .sketch): VertexPlaneDraft.Slot(rawValue: index)?.label ?? role.rawValue
             case (.profile, .loft), (.profile, .hollowLoft): "Section \(index + 1)"
             case (.profile, .sweep): index == 0 ? "Circle section" : "Path sketch"
             case (.face, .extrude(let parameters)) where parameters.extent == .toFace: "End face"
@@ -249,7 +252,7 @@ struct FeatureReferences {
                 }
             case .profile:
                 detail = nil
-            case .target(let version), .tool(let version), .face(let version, _), .edge(let version, _),
+            case .target(let version), .tool(let version), .face(let version, _), .edge(let version, _), .vertex(let version, _),
                     .projectedEdge(let version, _, _):
                 if bodyIDs.contains(version.bodyId) {
                     let name = names.label(for: version.bodyId)
@@ -265,6 +268,9 @@ struct FeatureReferences {
                               let mesh = part.versions[version]?.scene.mesh,
                               let ordinal = mesh.edgeReferences.first(where: { $0.value == mesh.preferredEdgeReference(key) })?.key {
                         detail = "\(name) · Edge \(ordinal)"
+                    } else if case .vertex(_, let key) = input, let mesh = part.versions[version]?.scene.mesh {
+                        let ordinal = mesh.vertexReferences.first(where: { $0.value == key })?.key
+                        detail = ordinal.map { "\(name) · Vertex \($0)" } ?? "\(name) · Vertex unavailable"
                     } else {
                         detail = producer != nil && part.versions[version] == nil ? "\(name) · Version unavailable" : name
                     }
@@ -427,7 +433,7 @@ struct WorkspaceView: View {
     private var ledger: some View {
         VStack(spacing: 0) {
             if document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
-                || document.midplane != nil || document.angledPlane != nil
+                || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
                 || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
                 || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
                 || !document.importIssues.isEmpty {
@@ -913,6 +919,8 @@ struct WorkspaceView: View {
             midplaneInspector(plane)
         } else if let plane = document.angledPlane {
             angledPlaneInspector(plane)
+        } else if let plane = document.vertexPlane {
+            vertexPlaneInspector(plane)
         } else if let session = document.sketch {
             let offsetFocus = modelFocus?.feature == session.id && modelFocus?.field == .planeOffset
                 ? modelFocus?.token : nil
@@ -1001,6 +1009,9 @@ struct WorkspaceView: View {
             Button("At Angle", systemImage: "angle", action: document.chooseAngledPlane)
                 .disabled(!document.canChooseAngledPlane)
                 .help("Create a sketch plane that rotates around a straight edge")
+            Button("Through Three Vertices", systemImage: "triangle", action: document.chooseVertexPlane)
+                .disabled(!document.canChooseVertexPlane)
+                .help("Create a sketch plane through three solid vertices")
             if let error = document.error { errorLabel(error) }
             Spacer()
             Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
@@ -1131,6 +1142,89 @@ struct WorkspaceView: View {
             .disabled(mesh == nil)
         }
         .disabled(document.isWorking)
+    }
+
+    private func vertexPlaneInspector(_ draft: VertexPlaneDraft) -> some View {
+        let bodies = document.vertexPlaneBodies(before: draft.sketchToReplace)
+        return VStack(alignment: .leading, spacing: 11) {
+            Text(draft.sketchToReplace == nil ? "Sketch Through Three Vertices" : "Edit Plane Vertices")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 11) {
+                    Text("Pick solid corners in the viewport or choose them below. Coordinates are in \(document.unit.rawValue).")
+                        .font(.caption).foregroundStyle(style.secondary)
+                    Picker("Pick in viewport", selection: Binding(get: { draft.focus }, set: document.focusVertexPlane)) {
+                        ForEach(VertexPlaneDraft.Slot.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .help("Choose which vertex to pick in the viewport")
+                    .disabled(document.isWorking)
+                    ForEach(VertexPlaneDraft.Slot.allCases, id: \.self) { slot in
+                        vertexPlaneFields(draft[slot], slot: slot, bodies: bodies)
+                    }
+                    if bodies.isEmpty { errorLabel("No earlier bodies have selectable vertices.") }
+                    if document.isWorking {
+                        ProgressView("Checking vertices…").controlSize(.small)
+                    } else if draft.ready {
+                        Label("Plane ready", systemImage: "checkmark.circle").font(.callout)
+                    }
+                    if let error = document.error { errorLabel(error) }
+                    if !draft.ready && draft.placedFrame != nil {
+                        Text("Showing the last valid plane.").font(.caption).foregroundStyle(style.secondary)
+                    }
+                }
+            }
+            HStack {
+                Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Look at Plane") { document.lookAtVertexPlane() }
+                    .disabled(draft.placedFrame == nil || document.isWorking)
+                Button("Open Sketch", action: document.openVertexPlaneSketch)
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .disabled(!draft.ready || document.isWorking)
+            }
+        }
+        .padding(14)
+    }
+
+    private func vertexPlaneFields(_ point: VertexPlaneDraft.Point, slot: VertexPlaneDraft.Slot,
+                                   bodies: [EvaluatedBody]) -> some View {
+        let names = document.bodyDisplayNames
+        let mesh = bodies.first { $0.version == point.body }?.scene.mesh
+        return VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            Text(slot.label).font(.callout.weight(.medium))
+            Picker("\(slot.label) body", selection: Binding(get: { point.body }, set: { document.setVertexPlaneBody($0, for: slot) })) {
+                Text("Choose a body").tag(nil as BodyVersion?)
+                if let body = point.body, mesh == nil {
+                    Text("Unavailable · \(names.label(for: body.bodyId))").tag(Optional(body)).disabled(true)
+                }
+                ForEach(bodies, id: \.version) { body in
+                    Text(names.label(for: body.id, includingVisibility: true)).tag(Optional(body.version))
+                }
+            }
+            .labelsHidden()
+            Picker("\(slot.label) vertex", selection: Binding(get: { point.key }, set: { document.setVertexPlaneKey($0, for: slot) })) {
+                Text("Choose a vertex").tag(nil as String?)
+                if let key = point.key, mesh?.vertexReferences.values.contains(key) != true {
+                    Text("Unavailable vertex").tag(Optional(key)).disabled(true)
+                }
+                if let mesh {
+                    ForEach(mesh.vertexReferences.keys.sorted(), id: \.self) { ordinal in
+                        Text(vertexPlaneCornerLabel(ordinal, mesh: mesh)).tag(mesh.vertexReferences[ordinal])
+                    }
+                }
+            }
+            .labelsHidden()
+            .disabled(mesh == nil)
+        }
+        .disabled(document.isWorking)
+    }
+
+    private func vertexPlaneCornerLabel(_ ordinal: UInt32, mesh: DisplayMesh) -> String {
+        let point = mesh.worldPoint(mesh.corners[Int(ordinal) - 1]) / document.unit.multiplier
+        let coordinates = [point.x, point.y, point.z].map { Dimensions.formatMeasurement($0, fractionDigits: 3) }
+        return "Vertex \(ordinal) · (\(coordinates.joined(separator: ", ")))"
     }
 
     private func angledPlaneInspector(_ draft: AngledPlaneDraft) -> some View {
@@ -1421,6 +1515,9 @@ struct WorkspaceView: View {
                         .disabled(document.editing)
                 } else if !blocked && feature.isMidplaneSketch {
                     Button("Replace Midplane Faces", action: document.replaceSketchMidplane)
+                        .disabled(document.editing)
+                } else if !blocked && feature.isThreeVertexSketch {
+                    Button("Edit Plane Vertices", action: document.editVertexPlane)
                         .disabled(document.editing)
                 } else if !blocked, case .hole(let hole) = feature.parameters, hole.depth == .toFace {
                     HStack {

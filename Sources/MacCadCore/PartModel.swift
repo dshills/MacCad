@@ -56,6 +56,30 @@ public struct SketchFrame: Codable, Equatable, Sendable {
         return SketchFrame(origin: projectedOrigin, xDirection: x, yDirection: simd_cross(direction, x))
     }
 
+    /// The second point sets positive local X and the third lies on the positive local Y side.
+    public static func throughVertices(origin: SIMD3<Double>, xDirection: SIMD3<Double>,
+                                       planeSide: SIMD3<Double>) throws -> SketchFrame {
+        guard validOrigin(origin) else {
+            throw GeometryFailure(.reference, "The origin vertex is outside the supported sketch frame range.",
+                                  fields: .vertices, inputIndex: 0)
+        }
+        let tolerance = SketchSolver.linearTolerance
+        let baseline = xDirection - origin
+        let baselineLength = simd_length(baseline)
+        guard baselineLength.isFinite, baselineLength > tolerance else {
+            throw GeometryFailure(.reference, "Choose an X direction vertex distinct from the origin.",
+                                  fields: .vertices, inputIndex: 1)
+        }
+        let x = baseline / baselineLength
+        let normal = simd_cross(x, planeSide - origin)
+        let perpendicularDistance = simd_length(normal)
+        guard perpendicularDistance.isFinite, perpendicularDistance > tolerance else {
+            throw GeometryFailure(.reference, "Choose a plane side vertex away from the line through the first two vertices.",
+                                  fields: .vertices, inputIndex: 2)
+        }
+        return SketchFrame(origin: origin, xDirection: x, yDirection: simd_cross(normal / perpendicularDistance, x))
+    }
+
     /// Use the path plane's normal as the local X axis and point the section normal into the segment.
     public static func perpendicularToPath(_ curve: Curve, at endpoint: SketchPathEndpoint,
                                            in path: SketchFrame) throws -> SketchFrame {
@@ -317,6 +341,7 @@ public struct BodyVersion: Hashable, Sendable {
 
 public enum FeatureInput: Equatable, Codable, Sendable {
     case datum(DatumPlane), profile(CADID), target(BodyVersion), tool(BodyVersion), face(BodyVersion, String), edge(BodyVersion, String)
+    case vertex(BodyVersion, String)
     case pathNormal(CADID, CADID, SketchPathEndpoint)
     case projectedEdge(BodyVersion, String, CADID)
 
@@ -324,7 +349,8 @@ public enum FeatureInput: Equatable, Codable, Sendable {
         switch self {
         case .datum: return nil
         case .profile(let id), .pathNormal(let id, _, _): return id
-        case .target(let v), .tool(let v), .face(let v, _), .edge(let v, _), .projectedEdge(let v, _, _): return v.featureId
+        case .target(let v), .tool(let v), .face(let v, _), .edge(let v, _), .vertex(let v, _), .projectedEdge(let v, _, _):
+            return v.featureId
         }
     }
 
@@ -354,13 +380,18 @@ public enum FeatureInput: Equatable, Codable, Sendable {
             let body = BodyVersion(try object.decode(CADID.self, forKey: "bodyId"),
                                    try object.decode(CADID.self, forKey: "featureId"))
             self = role == "target" ? .target(body) : .tool(body)
-        case ("support", "subshape"), ("edge", "subshape"), ("projection", "subshape"):
+        case ("support", "subshape"), ("edge", "subshape"), ("vertex", "subshape"), ("projection", "subshape"):
             var keys = base.union(["featureId", "bodyId", "subshapeType", "provenanceKey"])
             if role == "projection" { keys.insert("entityId") }
             try object.requireKeys(keys)
             let type = try object.decode(String.self, forKey: "subshapeType")
             let key = try object.decode(String.self, forKey: "provenanceKey")
-            guard type == (role == "support" ? "face" : "edge"), key.isProvenanceKey else {
+            let expectedType = switch role {
+            case "support": "face"
+            case "vertex": "vertex"
+            default: "edge"
+            }
+            guard type == expectedType, key.isProvenanceKey else {
                 throw SketchError.invalid("Invalid subshape reference.")
             }
             let version = BodyVersion(try object.decode(CADID.self, forKey: "bodyId"),
@@ -368,6 +399,7 @@ public enum FeatureInput: Equatable, Codable, Sendable {
             switch role {
             case "projection": self = .projectedEdge(version, key, try object.decode(CADID.self, forKey: "entityId"))
             case "support": self = .face(version, key)
+            case "vertex": self = .vertex(version, key)
             default: self = .edge(version, key)
             }
         default: throw SketchError.invalid("Unsupported feature input.")
@@ -408,6 +440,8 @@ public enum FeatureInput: Equatable, Codable, Sendable {
             try subshape("support", "face", target, key)
         case .edge(let target, let key):
             try subshape("edge", "edge", target, key)
+        case .vertex(let target, let key):
+            try subshape("vertex", "vertex", target, key)
         case .projectedEdge(let target, let key, let entity):
             try subshape("projection", "edge", target, key)
             try object.encode(entity, forKey: "entityId")
@@ -1753,6 +1787,16 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         guard supports.count == 2, case .face(let support, _) = supports[0],
               case .edge(let hinge, _) = supports[1] else { return false }
         return support == hinge
+    }
+
+    public var isThreeVertexSketch: Bool {
+        guard case .sketch = parameters else { return false }
+        let supports = sketchPlaneInputs
+        guard supports.count == 3 else { return false }
+        return supports.allSatisfy {
+            if case .vertex = $0 { return true }
+            return false
+        }
     }
 
     public init(_ parameters: Parameters, inputs: [FeatureInput], name: String? = nil, id: CADID = CADID(),

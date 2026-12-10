@@ -160,7 +160,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                     selection = IndexSet(parts.indices.filter { parts[$0].version == document.command?.target })
                 } else if measureSubshapes || document.confirmation != nil || document.showsUncommittedGeometry
                             || document.isChoosingSketchPlane || document.pathPlane != nil || document.midplane != nil
-                            || document.angledPlane != nil {
+                            || document.angledPlane != nil || document.vertexPlane != nil {
                     selection = IndexSet()
                 } else {
                     let focused = Set(document.focusedBodies.map(\.id))
@@ -214,7 +214,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             displayedHole = holeCommand
         }
         let datums = renderingFailed ? [] : document.sketchSupportDatums
-        let pathPlane = renderingFailed ? nil : document.viewportPathPlane ?? document.viewportMidplane ?? document.viewportAngledPlane
+        let pathPlane = renderingFailed ? nil : document.viewportPathPlane ?? document.viewportMidplane
+            ?? document.viewportAngledPlane ?? document.viewportVertexPlane
         if datums != displayedDatums || pathPlane != displayedPathPlane || lightChanged {
             renderer.setDatums(datums, guide: pathPlane, light: light)
             displayedDatums = datums
@@ -371,11 +372,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let choosingPathPlane = document.pathPlane
         let choosingMidplane = document.midplane != nil
         let choosingAngledPlane = document.angledPlane
+        let choosingVertexPlane = document.vertexPlane != nil
         let choosingModelPlaneFace = document.isPickingModelPlaneFace
         let choosingDraftWalls = document.isPickingDraftWalls
         let projectingSketchFace = document.sketchEdgeProjection?.faceBoundary == true
         let projectingSketchEdge = document.sketchEdgeProjection?.faceBoundary == false
         let selectionKind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil { .body }
+        else if choosingVertexPlane { .vertex }
         else if let choosingAngledPlane { choosingAngledPlane.picking == .face ? .face : .edge }
         else if choosingSketchPlane || choosingMidplane || repairingFace || choosingModelPlaneFace
                     || choosingDraftWalls || projectingSketchFace || command?.hole != nil { .face }
@@ -438,6 +441,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                              persistentEdgesOnly: projectingSketchEdge || command?.kind.usesEdges == true,
                                              projectableEdgesOnly: projectingSketchEdge,
                                              circularEdgesOnly: document.measuresCircularEdgesOnly,
+                                             persistentVerticesOnly: choosingVertexPlane,
                                              persistentFacesOnly: choosingMidplane || choosingAngledPlane != nil
                                                 || choosingDraftWalls || projectingSketchFace
                                                 || (choosingModelPlaneFace
@@ -462,6 +466,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         if choosingAngledPlane != nil {
             if case .solid(let pick)? = hit { document.selectAngledPlaneSupport(pick, generation: generation) }
+            return
+        }
+        if choosingVertexPlane {
+            if case .solid(let pick)? = hit { document.selectVertexPlanePoint(pick, generation: generation) }
             return
         }
         if projectingSketchEdge || projectingSketchFace {

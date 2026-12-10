@@ -211,6 +211,12 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 2. Enter a signed angle from −180° to 180° or use a named angle parameter. The arrow shows the positive hinge axis for the right-hand rule. At 0°, the sketch lies on the reference face. Choose **Open Sketch**, then **Finish Sketch** to save it.
 3. Select **Edit Angled Plane** to change the angle or either reference. Use **Replace Reference** after a support is lost. **Finish Sketch** keeps the existing sketch dimensions on the new plane.
 
+## Sketch through three vertices
+
+1. Choose **Pick Sketch Plane → Through Three Vertices**, or search for **Sketch Through Three Vertices** with Command-K. Click solid corners or choose a body and vertex for each slot. The first vertex is the sketch origin, the second sets +X, and the third lies on the +Y side.
+2. Choose **Look at Plane** to check the preview, then **Open Sketch**. Use **Plane offset** in the sketch editor for a signed distance or a named length expression. Choose **Finish Sketch** to save the plane and profile together.
+3. The sketch and any features built from it follow upstream changes to the selected vertices. Use **Edit Plane Vertices** to change a corner or **Replace Reference** if a corner becomes unavailable.
+
 ## Loft between sketches
 
 1. Draw two to eight rectangles or two to eight circles on separate parallel sketch planes. Give rectangular sections common side directions. The size and center can change at each plane to make an offset transition.

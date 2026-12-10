@@ -582,6 +582,7 @@ enum ViewportPick {
                               section: ViewportSection? = nil, sectionSurfaces: [ViewportSectionGeometry.Slice] = [],
                               planarFacesOnly: Bool = false, persistentEdgesOnly: Bool = false, projectableEdgesOnly: Bool = false,
                               circularEdgesOnly: Bool = false,
+                              persistentVerticesOnly: Bool = false,
                               persistentFacesOnly: Bool = false,
                               allowedFaceKeys: Set<String>? = nil,
                               allowedEdgeKeys: Set<String>? = nil,
@@ -740,6 +741,7 @@ enum ViewportPick {
                     if distance <= radius {
                         let ordinal = UInt32(index + 1)
                         let key = mesh.vertexReferences[ordinal] ?? ""
+                        guard !persistentVerticesOnly || !key.isEmpty else { return }
                         record(Hit(selection: .solid(.init(kind: .vertex, version: body.version, key: key)),
                                    ordinal: Int(ordinal), distance: distance, depth: projected.z, location: position))
                     }

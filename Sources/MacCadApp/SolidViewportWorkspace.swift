@@ -192,6 +192,8 @@ struct SolidViewportWorkspace: View {
             .overlay(alignment: .bottomLeading) {
                 if let prompt = document.patternCenterPickPrompt {
                     pickPrompt(prompt, icon: "scope", tint: style.count)
+                } else if let plane = document.vertexPlane, !plane.ready {
+                    pickPrompt(plane.focus.prompt, icon: "scope", tint: style.count)
                 } else if document.isPickingProfileContour {
                     pickPrompt("Click an outline to toggle its contour. Choose Done Picking to finish.",
                                icon: "cursorarrow", tint: style.linear)

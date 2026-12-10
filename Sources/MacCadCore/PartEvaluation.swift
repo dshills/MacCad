@@ -132,6 +132,12 @@ public struct PartEvaluation: Sendable {
         return ModelInputError(failure.message, fields: failure.fields)
     }
 
+    /// Zero-based position of the input identified in the blocked input's role.
+    public func blockedInputIndex(for feature: CADID) -> Int? {
+        guard case .blocked = states[feature] else { return nil }
+        return geometryFailures[feature]?.inputIndex
+    }
+
     public func blockingReference(for feature: CADID) -> BlockingReference? {
         guard case .blocked = states[feature] else { return nil }
         return geometryFailures[feature]?.blockingReference
@@ -403,6 +409,8 @@ public struct PartEvaluator: Sendable {
         let supports = feature.sketchPlaneInputs
         switch supports.first {
         case .datum(let plane): return SketchFrame(plane)
+        case .vertex:
+            return try await vertexSketchFrame(supports: supports, in: result)
         case .face(let version, let key):
             guard let support = result.versions[version] else {
                 let fallback = feature.isMidplaneSketch ? "The first midplane support body is unavailable." : "The support body is unavailable."
@@ -445,6 +453,36 @@ public struct PartEvaluator: Sendable {
             return try SketchFrame.perpendicularToPath(entity.curve, at: endpoint, in: path.frame)
         default: throw GeometryFailure(.invalidInput, "Select a sketch plane.")
         }
+    }
+
+    /// Resolve the ordered, persistent B-rep vertices of a three-point sketch plane.
+    public func vertexSketchFrame(supports: [FeatureInput], in result: PartEvaluation) async throws -> SketchFrame {
+        let slots = ["origin", "X direction", "plane side"]
+        guard supports.count == slots.count else {
+            throw GeometryFailure(.invalidInput, "Choose three vertices for the sketch plane.", fields: .vertices)
+        }
+        var points: [SIMD3<Double>] = []
+        for (index, input) in supports.enumerated() {
+            let slot = slots[index]
+            guard case .vertex(let version, let key) = input, key.isProvenanceKey else {
+                throw GeometryFailure(.invalidInput, "Choose a persistent reference for the \(slot) vertex.",
+                                      fields: .vertices, inputIndex: index)
+            }
+            guard let body = result.versions[version] else {
+                let message = result.unavailableBodyMessage(version, fallback: "The body for the \(slot) vertex is unavailable.")
+                throw GeometryFailure.unavailableInput("\(message) Replace the \(slot) vertex.", producer: version.featureId,
+                                                       field: .vertices, inputIndex: index)
+            }
+            do {
+                let (_, point) = try await geometry.measure(body.scene.solid, key: key, kind: .vertex)
+                points.append(point)
+            } catch let failure as GeometryFailure where failure.kind == .reference {
+                throw GeometryFailure(.reference, "Replace the \(slot) vertex. \(failure.message)",
+                                      fields: .vertices, inputIndex: index,
+                                      blockingReference: .init(featureID: version.featureId, field: .vertices, reason: .missingReference))
+            }
+        }
+        return try SketchFrame.throughVertices(origin: points[0], xDirection: points[1], planeSide: points[2])
     }
 
     func evaluate(_ package: PartPackage, reusing previous: PartEvaluation?,
@@ -1061,8 +1099,9 @@ public struct PartEvaluator: Sendable {
 }
 
 private extension GeometryFailure {
-    static func unavailableInput(_ message: String, producer: CADID, field: ModelInputError.Field) -> Self {
-        Self(.reference, message, fields: field,
+    static func unavailableInput(_ message: String, producer: CADID, field: ModelInputError.Field,
+                                 inputIndex: Int? = nil) -> Self {
+        Self(.reference, message, fields: field, inputIndex: inputIndex,
              blockingReference: .init(featureID: producer, field: field, reason: .unavailableInput))
     }
 }

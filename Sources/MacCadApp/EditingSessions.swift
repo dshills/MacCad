@@ -72,7 +72,8 @@ struct SketchSession {
     let frame: SketchFrame
     let support: FeatureInput
     var secondSupport: FeatureInput?
-    var supports: [FeatureInput] { [support] + [secondSupport].compactMap { $0 } }
+    var thirdSupport: FeatureInput?
+    var supports: [FeatureInput] { [support] + [secondSupport, thirdSupport].compactMap { $0 } }
     var projectedEdges: [FeatureInput] = []
     var draft = SketchDraft()
     var status: SketchSolution.Status?
@@ -338,6 +339,54 @@ struct AngledPlaneDraft {
     var angleIssue: String?
 
     var frame: SketchFrame? { try? hinge?.frame(angle: angle.value) }
+}
+
+struct VertexPlaneDraft {
+    enum Slot: Int, CaseIterable {
+        case origin, xDirection, planeSide
+
+        var label: String {
+            switch self {
+            case .origin: "Origin"
+            case .xDirection: "+X direction"
+            case .planeSide: "+Y side"
+            }
+        }
+
+        var prompt: String {
+            switch self {
+            case .origin: "Pick the sketch origin."
+            case .xDirection: "Pick a second vertex in the direction of +X."
+            case .planeSide: "Pick a third vertex on the +Y side of the plane."
+            }
+        }
+    }
+
+    struct Point {
+        var body: BodyVersion?
+        var key: String?
+
+        var support: FeatureInput? {
+            guard let body, let key else { return nil }
+            return .vertex(body, key)
+        }
+    }
+
+    var sketchToReplace: CADID?
+    var offset: Double = 0
+    var focus: Slot = .origin
+    var frame: SketchFrame?
+    var ready = false
+    private var points = Array(repeating: Point(), count: Slot.allCases.count)
+
+    var supports: [FeatureInput] { points.compactMap(\.support) }
+    var bodies: Set<BodyVersion> { Set(points.compactMap(\.body)) }
+    var placedFrame: SketchFrame? { try? frame?.placed(atSketchOffset: offset) }
+
+    subscript(_ slot: Slot) -> Point {
+        get { points[slot.rawValue] }
+        set { points[slot.rawValue] = newValue }
+    }
 }
 
 struct SketchDraftHistory {

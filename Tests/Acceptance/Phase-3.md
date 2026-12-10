@@ -871,6 +871,22 @@ The standalone OCCT probe checked standard, counterbored, and countersunk cutter
 
 The full Xcode suite passed 485 tests in 92.4 seconds with three opt-in skips and zero failures. All native test instances exited, hosted scratch was empty, and the recovery and system temporary inventories matched their baselines.
 
+## Sketch through three vertices
+
+### Native walkthrough
+
+In native Command Search, **Sketch Through Three Vertices** opened an ordered corner picker. Two viewport clicks set the origin at (0, 0, 0) and +X toward (60, 0, 16) mm. The coordinate menu selected (0, 40, 0) mm for the +Y side. Repeating the origin in the third slot kept the last valid guide and disabled **Open Sketch**. Restoring the third corner enabled the face-on preview and sketch entry.
+
+A fully constrained 10 × 8 mm rectangle extruded 5 mm to 400 mm³. Raising the parent stock from 16 to 24 mm changed the extrusion's Z span from 7.407801 to 8.35629 mm while retaining its volume and body identity. Undo and Redo restored the 16 and 24 mm stock depths, respectively.
+
+After a cold reopen, the part showed two valid solids at 58,000 mm³. **Edit Plane Vertices** recovered all three slots, including the updated +X corner at (60, 0, 24) mm. The sketch reopened as **Three Vertices** with 0 DOF and retained its 10 mm and 8 mm dimensions.
+
+### Xcode and geometry checks
+
+The full suite passed 488 tests in 92.262 seconds with three opt-in skips. The three new regressions cover the picker and its retained preview, exact oblique replay with a named signed offset and dependent extrusion, and single-slot repair after a producer is suppressed. They also check invalid archive inputs, Undo and Redo, and reopening the native package. The focused tests were rerun after the final offset validation and caption changes.
+
+Both native test instances exited. Hosted scratch was empty and the recovery and system temporary inventories matched their baselines after removal of one empty native test lease.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

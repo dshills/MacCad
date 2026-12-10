@@ -2222,6 +2222,58 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testThreeVertexSketchPickerPreservesLastValidPreviewUntilAllSlotsAreValid() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(20, 10)))),
+                              inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 10)), inputs: [.profile(outline.id)])
+        for feature in [outline, stock] { try await append(feature, to: history) }
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let body = try XCTUnwrap(document.part.bodies.first)
+        let supports = try [SIMD3<Double>.zero, SIMD3(20, 0, 10), SIMD3(0, 10, 0)].map {
+            try persistentVertex(on: body, at: $0)
+        }
+        let picks: [SceneDocument.Pick] = supports.compactMap { input in
+            guard case .vertex(let version, let key) = input else { return nil }
+            return SceneDocument.Pick(kind: .vertex, version: version, key: key)
+        }
+        XCTAssertEqual(picks.count, 3)
+        let origin = try XCTUnwrap(picks.first)
+        let planeSide = try XCTUnwrap(picks.last)
+
+        document.chooseSketchPlane()
+        document.chooseVertexPlane()
+        XCTAssertFalse(document.isChoosingSketchPlane)
+        for pick in picks { document.selectVertexPlanePoint(pick, generation: document.viewportGeneration) }
+        await waitForWorker(document)
+        XCTAssertNil(document.error)
+        let validGuide = try XCTUnwrap(document.viewportVertexPlane)
+        XCTAssertEqual(document.viewportSubshapePicks.count, 3)
+        XCTAssertEqual(validGuide.frame.xDirection.z, 1 / sqrt(5.0), accuracy: 1e-8)
+
+        document.selectVertexPlanePoint(origin, generation: document.viewportGeneration)
+        await waitForWorker(document)
+        XCTAssertEqual(document.vertexPlane?.focus, .planeSide)
+        XCTAssertNotNil(document.error)
+        XCTAssertEqual(document.viewportVertexPlane, validGuide)
+        document.openVertexPlaneSketch()
+        XCTAssertNil(document.sketch)
+
+        document.selectVertexPlanePoint(planeSide, generation: document.viewportGeneration)
+        await waitForWorker(document)
+        document.openVertexPlaneSketch()
+        XCTAssertEqual(document.sketch?.supports, supports)
+        document.editSketch { $0.entities.append(SketchEntity(.circle(center: Point2(4, 5), radius: 2))) }
+        document.finishSketch()
+        await waitForWorker(document)
+        XCTAssertEqual(document.selectedRecord?.inputs, supports)
+        document.editSelected()
+        XCTAssertEqual(document.sketch?.supports, supports)
+        document.cancelSketchEditing()
+    }
+
+    @MainActor
     func testAnglePlaneKeepsTheValidGuideAndPreservesItsLinkedAngleInSketchEditing() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(20, 10)))),
@@ -6476,6 +6528,190 @@ final class PhaseThreeTests: XCTestCase {
         checkBlocked(history.current)
         history.redo()
         XCTAssertEqual(history.current.active[version.bodyId], version)
+    }
+
+    private func persistentVertex(on body: EvaluatedBody, at world: SIMD3<Double>) throws -> FeatureInput {
+        let mesh = body.scene.mesh
+        let ordinal = try XCTUnwrap(mesh.vertexReferences.keys.first {
+            simd_distance(mesh.worldPoint(mesh.corners[Int($0) - 1]), world) < 1e-5
+        }, "Expected a persistent model vertex at \(world).")
+        return .vertex(body.version, try XCTUnwrap(mesh.vertexReferences[ordinal]))
+    }
+
+    @MainActor
+    func testThreeVertexSketchReplaysAnObliquePlaneAndNamedOffsetThroughHistoryAndReopen() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(30, 20)))),
+                              inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 10)), inputs: [.profile(outline.id)])
+        for feature in [outline, stock] { try await append(feature, to: history) }
+        let original = try XCTUnwrap(history.current.bodies.first)
+
+        func offsetParameter(_ offset: Double) throws -> DocumentParameter {
+            try .init(name: "stand_off", kind: .length, formula: .init("\(offset) mm", unit: .mm))
+        }
+        var setup = history.current.package
+        setup.manifest.setParameters(try [offsetParameter(2)])
+        try history.commit(try await history.prepare(setup))
+
+        let origin = SIMD3<Double>(30, 0, 0)
+        let xCorner = SIMD3<Double>(0, 0, 10)
+        let sideCorner = SIMD3<Double>(30, 20, 0)
+        let supports = try [origin, xCorner, sideCorner].map { try persistentVertex(on: original, at: $0) }
+        let initialFrame = SketchFrame(origin: origin, xDirection: simd_normalize(xCorner - origin),
+                                       yDirection: SIMD3(0, 1, 0))
+        let profile = try rectangle(Point2(-6, 4), Point2(-2, 10))
+        let expression = FeatureExpression(field: .planeOffset, formula: try ParameterFormula("stand_off", unit: .mm))
+        let placed = Feature(.sketch(.init(frame: initialFrame, draft: profile, planeOffset: 2)),
+                             inputs: supports, expressions: [expression])
+        let extrusion = Feature(.extrude(.init(distance: 3)), inputs: [.profile(placed.id)])
+        for feature in [placed, extrusion] { try await append(feature, to: history) }
+        let result = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == extrusion.id }).version
+
+        func check(_ part: PartEvaluation, height: Double, offset: Double) async throws {
+            XCTAssertEqual(part.states[placed.id], .valid)
+            XCTAssertEqual(part.states[extrusion.id], .valid)
+            XCTAssertEqual(part.active[result.bodyId], result)
+            let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == placed.id })
+            XCTAssertTrue(saved.isThreeVertexSketch)
+            XCTAssertEqual(saved.inputs, supports)
+            XCTAssertEqual(saved.expressions, [expression])
+            guard case .sketch(let parameters) = saved.parameters else { return XCTFail("Expected a sketch.") }
+            XCTAssertEqual(parameters.frame, initialFrame)
+            XCTAssertEqual(parameters.planeOffset, offset)
+
+            let evaluated = try XCTUnwrap(part.sketches[placed.id])
+            let x = simd_normalize(SIMD3(-30, 0, height))
+            let y = SIMD3<Double>(0, 1, 0)
+            let normal = simd_cross(x, y)
+            let position = origin + offset * normal
+            XCTAssertEqual(evaluated.supportFrame.origin, origin)
+            XCTAssertEqual(simd_distance(evaluated.supportFrame.xDirection, x), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(evaluated.supportFrame.yDirection, y), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(evaluated.frame.origin, position), 0, accuracy: 1e-8)
+            XCTAssertEqual(evaluated.solution.sketch.entities, profile.entities)
+
+            let body = try XCTUnwrap(part.versions[result])
+            XCTAssertEqual(body.scene.properties.volume, 72, accuracy: 1e-7)
+            _ = try await planarFace(on: body, normal: normal, offset: simd_dot(position, normal) + 3, with: service)
+        }
+
+        try await check(history.current, height: 10, offset: 2)
+
+        var updated = history.current.package
+        let stockIndex = try XCTUnwrap(updated.manifest.features.firstIndex { $0.id == stock.id })
+        updated.manifest.features[stockIndex].parameters = .extrude(.init(distance: 18))
+        updated.manifest.setParameters(try [offsetParameter(-1.5)])
+        let update = try await history.prepare(updated, editing: stock.id)
+        XCTAssertTrue(update.downstreamProblems.isEmpty)
+        try history.commit(update)
+        try await check(history.current, height: 18, offset: -1.5)
+        history.undo()
+        try await check(history.current, height: 10, offset: 2)
+        history.redo()
+        try await check(history.current, height: 18, offset: -1.5)
+
+        let file = try folder().appendingPathComponent("Three Vertex Plane.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        try await check(try await history.prepareOpen(NativePackage.open(file)), height: 18, offset: -1.5)
+        let manifest = try Data(contentsOf: file.appendingPathComponent("manifest.json"))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: manifest) as? [String: Any])
+        let features = try XCTUnwrap(json["features"] as? [[String: Any]])
+        let inputs = try XCTUnwrap(features[2]["inputs"] as? [[String: String]])
+        XCTAssertEqual(inputs.map { $0["role"] }, ["vertex", "vertex", "vertex"])
+        XCTAssertEqual(inputs.map { $0["subshapeType"] }, ["vertex", "vertex", "vertex"])
+    }
+
+    @MainActor
+    func testThreeVertexSketchRejectsInvalidInputsAndRepairsOnlyTheUnavailableSlot() async throws {
+        let evaluator = PartEvaluator(geometry: geometry)
+        let history = PartHistory(evaluator: evaluator)
+        let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(30, 20)))),
+                              inputs: [.datum(.xy)])
+        let first = Feature(.extrude(.init(distance: 10)), inputs: [.profile(outline.id)])
+        let second = Feature(.extrude(.init(distance: 16)), inputs: [.profile(outline.id)])
+        for feature in [outline, first, second] { try await append(feature, to: history) }
+        let stock = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == first.id })
+        let spare = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == second.id })
+        let origin = try persistentVertex(on: stock, at: .zero)
+        let x = try persistentVertex(on: stock, at: SIMD3(0, 0, 10))
+        let side = try persistentVertex(on: spare, at: SIMD3(30, 20, 16))
+        let collinear = try persistentVertex(on: spare, at: SIMD3(0, 0, 16))
+        let coincident = try persistentVertex(on: spare, at: .zero)
+        for (invalid, invalidIndex) in [([origin, x, collinear], 2), ([origin, coincident, side], 1)] {
+            do {
+                _ = try await evaluator.vertexSketchFrame(supports: invalid, in: history.current)
+                XCTFail("Expected the vertex geometry to be rejected.")
+            } catch let failure as GeometryFailure {
+                XCTAssertEqual(failure.kind, .reference)
+                XCTAssertEqual(failure.fields, [.vertices])
+                XCTAssertEqual(failure.inputIndex, invalidIndex)
+            }
+        }
+        let missing = FeatureInput.vertex(stock.version, "shape/" + String(repeating: "0", count: 64))
+        do {
+            _ = try await evaluator.vertexSketchFrame(supports: [origin, missing, side], in: history.current)
+            XCTFail("Expected a missing vertex to block evaluation.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .reference)
+            XCTAssertEqual(failure.fields, [.vertices])
+            XCTAssertEqual(failure.inputIndex, 1)
+            XCTAssertEqual(failure.blockingReference?.featureID, first.id)
+            XCTAssertEqual(failure.blockingReference?.reason, .missingReference)
+        }
+
+        let originalInputs = [origin, x, side]
+        let supportFrame = try await evaluator.vertexSketchFrame(supports: originalInputs, in: history.current)
+        let profile = try rectangle(Point2(1, 2), Point2(5, 8))
+        let sketch = Feature(.sketch(.init(frame: supportFrame, draft: profile)), inputs: originalInputs)
+        let extrusion = Feature(.extrude(.init(distance: 2)), inputs: [.profile(sketch.id)])
+        for feature in [sketch, extrusion] { try await append(feature, to: history) }
+        let result = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == extrusion.id }).version
+        let sketchIndex = try XCTUnwrap(history.current.package.manifest.features.firstIndex { $0.id == sketch.id })
+
+        for invalid in [[origin, x], [origin, x, origin], [origin, x, .datum(.xy)],
+                        [origin, x, .vertex(spare.version, "invalid key")], [origin, x, side, collinear]] {
+            var manifest = history.current.package.manifest
+            manifest.features[sketchIndex].inputs = invalid
+            XCTAssertThrowsError(try manifest.validate())
+        }
+
+        var suppressed = history.current.package
+        let secondIndex = try XCTUnwrap(suppressed.manifest.features.firstIndex { $0.id == second.id })
+        suppressed.manifest.features[secondIndex].enabled = false
+        let candidate = try await history.prepare(suppressed, deletingOrSuppressing: second.id)
+        XCTAssertEqual(candidate.downstreamProblems.map(\.id), [sketch.id, extrusion.id])
+        try history.commit(candidate)
+
+        func checkBlocked(_ part: PartEvaluation) {
+            XCTAssertEqual(part.states[sketch.id]?.title, "Blocked")
+            XCTAssertEqual(part.states[extrusion.id]?.title, "Blocked")
+            XCTAssertEqual(part.blockedInput(for: sketch.id)?.fields, [.vertices])
+            XCTAssertEqual(part.blockedInputIndex(for: sketch.id), 2)
+            XCTAssertEqual(part.blockingReference(for: sketch.id)?.featureID, second.id)
+            XCTAssertEqual(part.package.manifest.features[sketchIndex].inputs, originalInputs)
+            XCTAssertNil(part.active[result.bodyId])
+        }
+
+        checkBlocked(history.current)
+        let file = try folder().appendingPathComponent("Missing Plane Side.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        checkBlocked(try await history.prepareOpen(NativePackage.open(file)))
+
+        var repaired = history.current.package
+        let replacement = try persistentVertex(on: stock, at: SIMD3(0, 20, 0))
+        repaired.manifest.features[sketchIndex].inputs[2] = replacement
+        try history.commit(try await history.prepare(repaired, editing: sketch.id))
+        XCTAssertEqual(history.current.package.manifest.features[sketchIndex].inputs, [origin, x, replacement])
+        let plane = try XCTUnwrap(history.current.sketches[sketch.id])
+        XCTAssertEqual(plane.supportFrame.normal, SIMD3(-1, 0, 0))
+        XCTAssertEqual(plane.solution.sketch.entities, profile.entities)
+        XCTAssertEqual(history.current.active[result.bodyId], result)
+        history.undo()
+        checkBlocked(history.current)
+        history.redo()
+        XCTAssertEqual(history.current.active[result.bodyId], result)
     }
 
     @MainActor

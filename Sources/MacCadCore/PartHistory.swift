@@ -66,6 +66,7 @@ public final class PartHistory {
                 case .tool(let source) where source == version: .tool(replacement)
                 case .face(let source, let key) where source == version: .face(replacement, key)
                 case .edge(let source, let key) where source == version: .edge(replacement, key)
+                case .vertex(let source, let key) where source == version: .vertex(replacement, key)
                 case .projectedEdge(let source, let key, let id) where source == version: .projectedEdge(replacement, key, id)
                 default: input
                 }

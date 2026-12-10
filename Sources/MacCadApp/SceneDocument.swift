@@ -172,6 +172,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var pathPlane: PathPlaneDraft?
     @Published private(set) var midplane: MidplaneDraft?
     @Published private(set) var angledPlane: AngledPlaneDraft?
+    @Published private(set) var vertexPlane: VertexPlaneDraft?
     @Published private(set) var faceRepair: FaceReferenceRepair?
     @Published private(set) var bodyPickRole: ModelCommand.BodyRole?
     @Published private(set) var holePatternPick: HolePatternPick?
@@ -365,7 +366,7 @@ final class SceneDocument: ObservableObject {
     var authoringPart: PartEvaluation { featureInsertion?.prefix ?? part }
     var hasNavigatorEntries: Bool { !authoringPart.package.manifest.features.isEmpty || !authoringPart.active.isEmpty }
     var canStartFeature: Bool {
-        sketch == nil && !isChoosingSketchPlane && pathPlane == nil && midplane == nil && angledPlane == nil
+        sketch == nil && !isChoosingSketchPlane && pathPlane == nil && midplane == nil && angledPlane == nil && vertexPlane == nil
             && command == nil && faceRepair == nil && !isWorking
             && !isEditingParameters && featureMove == nil && confirmation == nil && pendingImport == nil && !fileFinalizing
     }
@@ -630,6 +631,12 @@ final class SceneDocument: ObservableObject {
         if let midplane {
             return MidplaneDraft.Slot.allCases.compactMap { displayedSupport(midplane[$0].support) }
         }
+        if let vertexPlane {
+            return vertexPlane.supports.compactMap { support in
+                guard case .vertex(let version, let key) = support else { return nil }
+                return Pick(kind: .vertex, version: version, key: key)
+            }
+        }
         guard let command else { return picks }
         if command.kind.usesEdges, let body = edgeTarget(for: command) {
             let mesh = body.scene.mesh
@@ -716,7 +723,7 @@ final class SceneDocument: ObservableObject {
 
     var showsBodyIsolation: Bool {
         bodyIsolation != nil && command == nil && sketch == nil && !isChoosingSketchPlane
-            && midplane == nil && angledPlane == nil
+            && midplane == nil && angledPlane == nil && vertexPlane == nil
             && faceRepair == nil && confirmation == nil && !isEditingParameters
     }
 
@@ -795,6 +802,13 @@ final class SceneDocument: ObservableObject {
             let visible = Set(authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
             let selected = [midplane.first.body, midplane.second.body].compactMap { $0 }
             return midplaneBodies(before: midplane.sketchToReplace).filter {
+                visible.contains($0.id) || selected.contains($0.version)
+            }
+        }
+        if let vertexPlane {
+            let visible = Set(authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
+            let selected = vertexPlane.bodies
+            return vertexPlaneBodies(before: vertexPlane.sketchToReplace).filter {
                 visible.contains($0.id) || selected.contains($0.version)
             }
         }
@@ -1308,7 +1322,7 @@ final class SceneDocument: ObservableObject {
         for datum in sketchSupportDatums {
             for point in datum.corners { bounds.include(SIMD3<Double>(point)) }
         }
-        if let guide = viewportPathPlane ?? viewportMidplane ?? viewportAngledPlane {
+        if let guide = viewportPathPlane ?? viewportMidplane ?? viewportAngledPlane ?? viewportVertexPlane {
             for offset in guide.cornerOffsets { bounds.include(guide.frame.origin + offset) }
         }
         camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
@@ -2075,6 +2089,155 @@ final class SceneDocument: ObservableObject {
         } else {
             midplane = nil
             showSketch(SketchSession(name: availableFeatureName("Sketch"), frame: frame, support: first, secondSupport: second))
+        }
+        viewportGeneration = UUID()
+    }
+
+    var canChooseVertexPlane: Bool {
+        guard canStartFeature || (isChoosingSketchPlane && !isWorking) else { return false }
+        return vertexPlaneBodies(before: nil).reduce(0) { $0 + $1.scene.mesh.vertexReferences.count } >= 3
+    }
+
+    func vertexPlaneBodies(before feature: CADID?) -> [EvaluatedBody] {
+        let bodies = feature.map { authoringPart.bodies(before: $0) } ?? authoringPart.bodies
+        return bodies.filter { !$0.scene.mesh.vertexReferences.isEmpty }
+    }
+
+    func chooseVertexPlane() {
+        guard canChooseVertexPlane else { return }
+        let bodies = vertexPlaneBodies(before: nil)
+        let eligible = picks.filter { pick in
+            pick.kind == .vertex && bodies.contains { body in
+                body.version == pick.version && body.scene.mesh.vertexReferences.values.contains(pick.key)
+            }
+        }
+        var draft = VertexPlaneDraft()
+        for slot in VertexPlaneDraft.Slot.allCases {
+            if eligible.indices.contains(slot.rawValue) {
+                let pick = eligible[slot.rawValue]
+                draft[slot] = .init(body: pick.version, key: pick.key)
+            } else if bodies.count == 1 {
+                draft[slot].body = bodies.first?.version
+            }
+        }
+        draft.focus = VertexPlaneDraft.Slot.allCases.first { draft[$0].key == nil } ?? .origin
+        showVertexPlane(draft)
+    }
+
+    func editVertexPlane() {
+        guard !editing, let feature = selectedRecord, feature.isThreeVertexSketch,
+              case .sketch(let parameters) = feature.parameters else { return }
+        var draft = VertexPlaneDraft()
+        draft.sketchToReplace = feature.id
+        draft.offset = parameters.planeOffset
+        draft.frame = part.sketches[feature.id]?.supportFrame
+        for slot in VertexPlaneDraft.Slot.allCases {
+            if case .vertex(let body, let key) = feature.inputs[slot.rawValue] {
+                draft[slot] = .init(body: body, key: key)
+            }
+        }
+        if let index = part.blockedInputIndex(for: feature.id), let slot = VertexPlaneDraft.Slot(rawValue: index),
+           part.blockedInput(for: feature.id)?.fields.contains(.vertices) == true {
+            draft.focus = slot
+        }
+        showVertexPlane(draft)
+    }
+
+    private func showVertexPlane(_ draft: VertexPlaneDraft) {
+        finishMeasurement()
+        saveViewForEditing()
+        sketchSupportDatums = []
+        vertexPlane = draft
+        picks = []
+        resolveVertexPlane()
+    }
+
+    func focusVertexPlane(_ slot: VertexPlaneDraft.Slot) {
+        guard vertexPlane != nil, !isWorking else { return }
+        vertexPlane?.focus = slot
+        viewportGeneration = UUID()
+    }
+
+    func setVertexPlaneBody(_ version: BodyVersion?, for slot: VertexPlaneDraft.Slot) {
+        guard let draft = vertexPlane, !isWorking, draft[slot].body != version,
+              version.map({ candidate in vertexPlaneBodies(before: draft.sketchToReplace).contains { $0.version == candidate } }) ?? true
+        else { return }
+        vertexPlane?[slot] = .init(body: version)
+        vertexPlane?.focus = slot
+        resolveVertexPlane()
+    }
+
+    func setVertexPlaneKey(_ key: String?, for slot: VertexPlaneDraft.Slot) {
+        guard let draft = vertexPlane, !isWorking, let version = draft[slot].body,
+              let body = vertexPlaneBodies(before: draft.sketchToReplace).first(where: { $0.version == version }),
+              key.map(body.scene.mesh.vertexReferences.values.contains) ?? true else { return }
+        updateVertexPlanePoint(.init(body: version, key: key), for: slot)
+    }
+
+    func selectVertexPlanePoint(_ pick: Pick, generation: UUID) {
+        guard let draft = vertexPlane, canPickInViewport, generation == viewportGeneration, pick.kind == .vertex,
+              let body = vertexPlaneBodies(before: draft.sketchToReplace).first(where: { $0.version == pick.version }),
+              body.scene.mesh.vertexReferences.values.contains(pick.key) else { return }
+        updateVertexPlanePoint(.init(body: body.version, key: pick.key), for: draft.focus)
+    }
+
+    private func updateVertexPlanePoint(_ point: VertexPlaneDraft.Point, for slot: VertexPlaneDraft.Slot) {
+        guard let draft = vertexPlane, draft[slot].body != point.body || draft[slot].key != point.key else { return }
+        vertexPlane?[slot] = point
+        let slots = VertexPlaneDraft.Slot.allCases
+        let following = slots.dropFirst(slot.rawValue + 1) + slots.prefix(slot.rawValue)
+        vertexPlane?.focus = point.key == nil ? slot : following.first { vertexPlane?[$0].key == nil } ?? slot
+        resolveVertexPlane()
+    }
+
+    private func resolveVertexPlane() {
+        vertexPlane?.ready = false
+        error = nil
+        viewportGeneration = UUID()
+        guard let draft = vertexPlane, draft.supports.count == VertexPlaneDraft.Slot.allCases.count else { return }
+        run { document in
+            let evaluator = PartEvaluator(geometry: document.geometry)
+            do {
+                let frame = try await evaluator.vertexSketchFrame(supports: draft.supports, in: document.authoringPart)
+                _ = try frame.placed(atSketchOffset: draft.offset)
+                try Task.checkCancellation()
+                document.vertexPlane?.frame = frame
+                document.vertexPlane?.ready = true
+                document.viewportGeneration = UUID()
+            } catch let failure as GeometryFailure {
+                try Task.checkCancellation()
+                if let index = failure.inputIndex, let slot = VertexPlaneDraft.Slot(rawValue: index) {
+                    document.vertexPlane?.focus = slot
+                }
+                throw failure
+            }
+        }
+    }
+
+    var viewportVertexPlane: ViewportPlaneGuide? {
+        guard let frame = vertexPlane?.placedFrame else { return nil }
+        return ViewportPlaneGuide(frame: frame, halfWidth: max(0.0005, Double(camera.radius * camera.scale) * 0.24),
+                                  showsThroughBodies: true)
+    }
+
+    func lookAtVertexPlane(animated: Bool = true) {
+        guard let frame = vertexPlane?.placedFrame else { return }
+        orient(to: Camera.angles(facing: frame.normal), animated: animated)
+    }
+
+    func openVertexPlaneSketch() {
+        guard let draft = vertexPlane, draft.ready, let frame = draft.frame, !isWorking,
+              let origin = draft[.origin].support, let xDirection = draft[.xDirection].support,
+              let planeSide = draft[.planeSide].support else { return }
+        if let id = draft.sketchToReplace {
+            guard let feature = part.package.manifest.features.first(where: { $0.id == id }),
+                  case .sketch(let parameters) = feature.parameters else { return }
+            vertexPlane = nil
+            openSketchEditor(feature, parameters, frame: frame, support: origin, secondSupport: xDirection, thirdSupport: planeSide)
+        } else {
+            vertexPlane = nil
+            showSketch(SketchSession(name: availableFeatureName("Sketch"), frame: frame, support: origin,
+                                     secondSupport: xDirection, thirdSupport: planeSide))
         }
         viewportGeneration = UUID()
     }
@@ -3971,6 +4134,10 @@ final class SceneDocument: ObservableObject {
             replaceSketchMidplane()
             return
         }
+        if feature.isThreeVertexSketch, part.sketches[feature.id] == nil {
+            editVertexPlane()
+            return
+        }
         let repairsFace: Bool = switch feature.parameters {
         case .bodyPattern, .bodyMirror, .bodySplit, .shell, .draft, .twoDistanceChamfer, .distanceAngleChamfer:
             blockedInput?.fields.contains(.support) == true
@@ -4189,7 +4356,7 @@ final class SceneDocument: ObservableObject {
 
     private func openSketchEditor(_ feature: Feature, _ parameters: SketchParameters,
                                   frame: SketchFrame? = nil, support: FeatureInput, secondSupport: FeatureInput? = nil,
-                                  planeAngle: SketchDimensionInput? = nil) {
+                                  thirdSupport: FeatureInput? = nil, planeAngle: SketchDimensionInput? = nil) {
         let solved = part.sketches[feature.id]
         let formulas = Dictionary(uniqueKeysWithValues: feature.expressions.compactMap { binding in
             if case .sketchDimension(let field) = binding.field { return (field, binding.formula) }
@@ -4197,12 +4364,14 @@ final class SceneDocument: ObservableObject {
         })
         let offset = SketchDimensionInput(value: parameters.planeOffset,
                                          formula: feature.expressions.first { $0.field == .planeOffset }?.formula)
-        let other = secondSupport ?? ((feature.isMidplaneSketch || feature.isAngledSketch) ? feature.inputs[1] : nil)
+        let hasSecond = feature.isMidplaneSketch || feature.isAngledSketch || feature.isThreeVertexSketch
+        let other = secondSupport ?? (hasSecond ? feature.inputs[1] : nil)
+        let third = thirdSupport ?? (feature.isThreeVertexSketch ? feature.inputs[2] : nil)
         let angle = planeAngle ?? parameters.planeAngle.map { value in
             SketchDimensionInput(value: value, formula: feature.expressions.first { $0.field == .planeAngle }?.formula)
         }
         showSketch(SketchSession(id: feature.id, name: feature.name, frame: frame ?? solved?.supportFrame ?? parameters.frame,
-                                 support: support, secondSupport: other, projectedEdges: feature.projectedEdgeInputs,
+                                 support: support, secondSupport: other, thirdSupport: third, projectedEdges: feature.projectedEdgeInputs,
                                  draft: solved?.solution.sketch ?? parameters.draft,
                                  status: solved?.solution.status, degreesOfFreedom: solved?.solution.degreesOfFreedom,
                                  enabled: feature.enabled, dimensionFormulas: formulas, planeOffset: offset, planeAngle: angle))
@@ -5525,7 +5694,8 @@ final class SceneDocument: ObservableObject {
         if !resultingBodies.isEmpty { return resultingBodies }
         let inputs = Set(feature.inputs.compactMap { input -> CADID? in
             switch input {
-            case .target(let version), .tool(let version), .face(let version, _), .projectedEdge(let version, _, _):
+            case .target(let version), .tool(let version), .face(let version, _), .vertex(let version, _),
+                    .projectedEdge(let version, _, _):
                 return version.bodyId
             default: return nil
             }
@@ -5644,7 +5814,7 @@ final class SceneDocument: ObservableObject {
         cancelLoad()
         restoreReviewCamera()
         closeEditor(restoringSketchSelection: sketch != nil || isChoosingSketchPlane || pathPlane != nil
-                    || midplane != nil || angledPlane != nil || featureInsertion != nil)
+                    || midplane != nil || angledPlane != nil || vertexPlane != nil || featureInsertion != nil)
         error = nil
     }
 
@@ -6567,6 +6737,7 @@ final class SceneDocument: ObservableObject {
         pathPlane = nil
         midplane = nil
         angledPlane = nil
+        vertexPlane = nil
         sketchEdgeProjection = nil
         sketchMirror = nil
         sketchMove = nil

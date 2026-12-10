@@ -1340,6 +1340,7 @@ struct SketchCanvas: View {
 
     private var supportLabel: String {
         let support = switch (session.support, session.secondSupport) {
+        case (.vertex, _): "Three Vertices"
         case (_, .edge): "Angled plane"
         case (_, .some): "Midplane"
         case (.datum(let plane), nil): plane.rawValue

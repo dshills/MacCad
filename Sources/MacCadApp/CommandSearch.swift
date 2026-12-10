@@ -8,6 +8,7 @@ struct CommandSearch: View {
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, clearance, fit, fitSelection
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchOutline, sketchFillet, featureMove, featureInsert, alignFaces
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle
+        case vertexPlaneSketch
 
         var title: String {
             switch self {
@@ -19,6 +20,7 @@ struct CommandSearch: View {
             case .pathSketch: "Sketch Normal to Path"
             case .midplaneSketch: "Sketch on Midplane"
             case .angledSketch: "Sketch at Angle"
+            case .vertexPlaneSketch: "Sketch Through Three Vertices"
             case .edit: "Edit Feature"
             case .measure: "Measure"
             case .measureAngle: "Measure Angle"
@@ -73,6 +75,7 @@ struct CommandSearch: View {
             case .pathSketch: "plane perpendicular tangent endpoint sweep circle spline"
             case .midplaneSketch: "construction halfway center centre between parallel faces symmetric"
             case .angledSketch: "construction plane angled hinge straight edge tilt rotate"
+            case .vertexPlaneSketch: "construction plane 3 point corner datum tilted"
             case .edit: "change dimensions parameters history"
             case .measure: "distance length area volume"
             case .measureAngle: "degrees normals chamfer bevel planar faces straight edges"
@@ -122,6 +125,8 @@ struct CommandSearch: View {
                 return document.canChooseMidplane ? nil : "Create two planar faces"
             case .angledSketch:
                 return document.canChooseAngledPlane ? nil : "Create a planar face with a straight edge"
+            case .vertexPlaneSketch:
+                return document.canChooseVertexPlane ? nil : "Create or import a solid with three vertices"
             case .projectEdge:
                 return document.canProjectSketchEdge ? nil : "Finish the current interaction and choose an earlier solid with a projectable edge"
             case .projectFaceBoundary:
@@ -167,7 +172,7 @@ struct CommandSearch: View {
                 ]
             } else if document.canStartFeature {
                 let modeling = ModelCommand.Kind.allCases.map(Self.modeling)
-                let sketching: [Self] = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch]
+                let sketching: [Self] = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                 let historyAndInspection: [Self] = document.featureInsertion == nil
                     ? [.edit, .featureMove, .featureInsert, .measure, .measureAngle, .measureFaceDistance,
                        .measureCenterDistance, .measurePitchCircle, .massProperties, .clearance] : []
@@ -206,6 +211,7 @@ struct CommandSearch: View {
             case .pathSketch: document.choosePathPlane()
             case .midplaneSketch: document.chooseMidplane()
             case .angledSketch: document.chooseAngledPlane()
+            case .vertexPlaneSketch: document.chooseVertexPlane()
             case .edit: document.editSelected()
             case .measure: document.measure()
             case .measureAngle:

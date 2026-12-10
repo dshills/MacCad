@@ -216,7 +216,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 let projections = feature.projectedEdgeInputs
                 guard feature.outputs.isEmpty,
                       supports.count + projections.count == feature.inputs.count,
-                      supports.count == 1 || feature.isMidplaneSketch || feature.isAngledSketch,
+                      supports.count == 1 || feature.isMidplaneSketch || feature.isAngledSketch || feature.isThreeVertexSketch,
                       (sketch.planeAngle != nil) == feature.isAngledSketch else { throw invalidRoles() }
                 try SketchParameters.validatePlaneOffset(sketch.planeOffset)
                 if let angle = sketch.planeAngle { try SketchParameters.validatePlaneAngle(angle) }
@@ -233,6 +233,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
                         guard key.isProvenanceKey, case .edge(_, let hinge) = supports[1], hinge.isProvenanceKey else {
                             throw invalidRoles()
                         }
+                    }
+                case .vertex:
+                    guard feature.isThreeVertexSketch else { throw invalidRoles() }
+                    var keys: [BodyVersion: Set<String>] = [:]
+                    for support in supports {
+                        guard case .vertex(let version, let key) = support, key.isProvenanceKey,
+                              keys[version, default: []].insert(key).inserted else { throw invalidRoles() }
                     }
                 case .pathNormal(let id, _, _):
                     // Missing sketch and entity IDs are preserved for reference repair.
