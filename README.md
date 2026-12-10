@@ -17,6 +17,7 @@ open .build/DerivedData/Build/Products/Debug/MacCad.app
 | Guide | What it covers |
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>[Getting started](docs/getting-started.md) | Build, edit, save, and reopen your first bracket |
+| [Example models](Examples/README.md) | Open nine native MacCad documents, from a first extrusion to a 100-body assembly |
 | [Sketching](docs/sketching.md) | Sketch planes, constraints, dimensions, and curve editing |
 | [Solid modeling](docs/solid-modeling.md) | Parameters, modeling commands, body appearances, and feature history |
 | <a name="model-inspect-and-exchange"></a>[Inspection and file exchange](docs/inspection-and-exchange.md) | View controls, Blueprint, Section, measurements, STEP, and STL |
