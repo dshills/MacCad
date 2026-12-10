@@ -1179,7 +1179,8 @@ template <typename Operation>
 void mapHistory(MCGShape &output, Operation &operation, const std::vector<const MCGShape *> &inputs) {
     const auto shapes = maps(output.solid);
     constexpr bool isBoolean = std::is_same_v<Operation, BRepAlgoAPI_Cut>
-        || std::is_same_v<Operation, BRepAlgoAPI_Fuse> || std::is_same_v<Operation, BRepAlgoAPI_Splitter>;
+        || std::is_same_v<Operation, BRepAlgoAPI_Fuse> || std::is_same_v<Operation, BRepAlgoAPI_Common>
+        || std::is_same_v<Operation, BRepAlgoAPI_Splitter>;
     constexpr bool isFinish = std::is_same_v<Operation, BRepFilletAPI_MakeChamfer>
         || std::is_same_v<Operation, BRepFilletAPI_MakeFillet>;
     const bool cutter = std::is_same_v<Operation, BRepAlgoAPI_Cut> && std::any_of(inputs.begin() + 1, inputs.end(),
@@ -3129,8 +3130,10 @@ bool cutExceedsToolBounds(const std::vector<const MCGShape *> &inputs, double re
 }
 
 template <typename Algorithm>
-MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, size_t count, bool join, MCGShape **out,
+MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out,
                         const CutPositionInputs *pattern = nullptr) {
+    constexpr bool intersect = std::is_same_v<Algorithm, BRepAlgoAPI_Common>;
+    constexpr bool cut = std::is_same_v<Algorithm, BRepAlgoAPI_Cut>;
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
@@ -3144,7 +3147,16 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
         MCGProperties before{};
         auto check = oneValidSolid(target->solid, before);
         if (check.code != MCG_OK) { return check; }
-        const double minimum = std::max(0.000001, before.volume * 1e-9);
+        double referenceVolume = before.volume;
+        if constexpr (intersect) {
+            MCGProperties tool{};
+            check = oneValidSolid(inputs[1]->solid, tool);
+            if (check.code != MCG_OK) { return check; }
+            referenceVolume = std::min(referenceVolume, tool.volume);
+        }
+        // Intersect measures the resulting region directly, so it does not
+        // need the larger floor used for differences of measured volumes.
+        const double minimum = std::max(intersect ? 1e-15 : 1e-6, referenceVolume * 1e-9);
         const auto attempt = [&](const std::vector<const MCGShape *> &placedInputs, const TopLoc_Location &toWorld) {
             return guarded([&] {
                 NCollection_List<TopoDS_Shape> arguments, profiles;
@@ -3160,7 +3172,7 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                     operation.Build();
                     return operation.IsDone() && !operation.HasErrors();
                 };
-                if (join) {
+                if constexpr (std::is_same_v<Algorithm, BRepAlgoAPI_Fuse>) {
                     BRepAlgoAPI_Common common;
                     if (!build(common)) { return status(MCG_KERNEL_ERROR, "OCCT could not compute the overlap."); }
                     GProp_GProps overlap;
@@ -3173,8 +3185,16 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                 if (!build(operation)) { return status(MCG_KERNEL_ERROR, "OCCT could not combine the solids."); }
                 MCGProperties after{};
                 const auto resultCheck = oneValidSolid(operation.Shape().Moved(toWorld), after);
+                if constexpr (intersect) {
+                    if (resultCheck.code == MCG_EMPTY_RESULT || (resultCheck.code == MCG_OK && after.volume <= minimum)) {
+                        return status(MCG_NO_MATERIAL_EFFECT, "Intersect requires a shared solid volume. Choose overlapping bodies.", MCG_INPUT_TOOL);
+                    }
+                    if (resultCheck.code == MCG_OK && after.volume - referenceVolume > std::max(minimum, referenceVolume * 1e-7)) {
+                        return status(MCG_INVALID_SHAPE, "The intersection exceeds the volume of an input body.");
+                    }
+                }
                 if (resultCheck.code != MCG_OK) { return resultCheck; }
-                if (!join) {
+                if constexpr (cut) {
                     const auto removed = before.volume - after.volume;
                     if (removed <= minimum) {
                         return status(MCG_NO_MATERIAL_EFFECT, "The cut does not remove a measurable volume.");
@@ -3196,7 +3216,7 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                 }
                 result->bodyKey = target->bodyKey;
                 mapHistory(*result, operation, placedInputs);
-                if constexpr (std::is_same_v<Algorithm, BRepAlgoAPI_Cut>) {
+                if constexpr (cut) {
                     if (pattern) {
                         // A diagnostic with insufficient evidence must not reject a valid cut.
                         guarded([&] {
@@ -3249,7 +3269,11 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
 }
 
 MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out) {
-    return booleanResult<BRepAlgoAPI_Cut>(target, tools, count, false, out);
+    return booleanResult<BRepAlgoAPI_Cut>(target, tools, count, out);
+}
+
+MCGStatus mcg_intersect(const MCGShape *target, const MCGShape *tool, MCGShape **out) {
+    return booleanResult<BRepAlgoAPI_Common>(target, &tool, 1, out);
 }
 
 namespace {
@@ -3681,7 +3705,7 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, MCGFrame so
     if (!toolCaps.start) { return wrongResult; }
     const MCGShape *tools[]{tool.get()};
     MCGShape *raw = nullptr;
-    auto cut = booleanResult<BRepAlgoAPI_Cut>(&stock, tools, 1, false, &raw);
+    auto cut = booleanResult<BRepAlgoAPI_Cut>(&stock, tools, 1, &raw);
     if (cut.code != MCG_OK) { cut.input = MCG_INPUT_AMOUNT; return cut; }
     std::unique_ptr<MCGShape> result(raw);
 
@@ -4299,7 +4323,7 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
         const CutPositionInputs evidence{positions, cutterPositions, holePattern ? &redundant : nullptr,
                                          holePattern ? &originalHistory : nullptr};
         MCGShape *initial = nullptr;
-        const auto report = booleanResult<BRepAlgoAPI_Cut>(target, cutterPointers.data(), cutterPointers.size(), false, &initial,
+        const auto report = booleanResult<BRepAlgoAPI_Cut>(target, cutterPointers.data(), cutterPointers.size(), &initial,
                                                           coincident.size() == count ? nullptr : &evidence);
         std::unique_ptr<MCGShape> proposed(initial);
         if (report.code != MCG_OK) { return report; }
@@ -4322,7 +4346,7 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
             MCGShape *filtered = nullptr;
             StockDescendants filteredHistory;
             const CutPositionInputs filteredEvidence{positions, effectivePositions, nullptr, &filteredHistory};
-            const auto filteredReport = booleanResult<BRepAlgoAPI_Cut>(target, effectiveCutters.data(), effectiveCutters.size(), false,
+            const auto filteredReport = booleanResult<BRepAlgoAPI_Cut>(target, effectiveCutters.data(), effectiveCutters.size(),
                                                                        &filtered, &filteredEvidence);
             std::unique_ptr<MCGShape> replacement(filtered);
             if (filteredReport.code == MCG_OK) {
@@ -4493,7 +4517,7 @@ MCGCutPatternDiagnostics mcg_cut_pattern_diagnostics(const MCGShape *shape) {
 }
 
 MCGStatus mcg_join(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out) {
-    return booleanResult<BRepAlgoAPI_Fuse>(target, tools, count, true, out);
+    return booleanResult<BRepAlgoAPI_Fuse>(target, tools, count, out);
 }
 
 namespace {

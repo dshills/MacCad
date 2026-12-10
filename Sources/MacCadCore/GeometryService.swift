@@ -583,6 +583,12 @@ public final class GeometryService: Sendable {
         }
     }
 
+    public func intersect(_ target: Solid, with tool: Solid) async throws -> Solid {
+        try await run {
+            try self.makeSolid { mcg_intersect(target.pointer, tool.pointer, $0) }
+        }
+    }
+
     func cut(_ target: Solid, coincidentHole cutter: Solid, positions: Int) async throws -> Solid {
         try await run {
             try self.makeSolid { mcg_cut_coincident_hole(target.pointer, cutter.pointer, UInt32(positions), $0) }

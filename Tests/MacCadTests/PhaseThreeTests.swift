@@ -7139,6 +7139,150 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testBooleanIntersectKeepsToolAndReplaysItsFaceThroughAnUpstreamEdit() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        func addStock(_ lower: Point2, _ upper: Point2, height: Double) async throws -> EvaluatedBody {
+            let profile = Feature(.sketch(.init(frame: frame, draft: try rectangle(lower, upper))), inputs: [.datum(.xy)])
+            let solid = Feature(.extrude(.init(distance: height)), inputs: [.profile(profile.id)])
+            try await append(profile, to: history)
+            try await append(solid, to: history)
+            return try XCTUnwrap(history.current.bodies.first { $0.version.featureId == solid.id })
+        }
+        let stock = try await addStock(.zero, Point2(10, 10), height: 10)
+        let tool = try await addStock(Point2(4, -3), Point2(12, 8), height: 8)
+        let unrelated = try await addStock(Point2(25, 0), Point2(35, 10), height: 10)
+        let folder = try folder()
+        let document = SceneDocument(geometry: service, recoveryRoot: folder)
+        await document.openCopy(history.current.package).value
+        document.selectBody(stock.id)
+        document.beginCommand(.boolean)
+        document.setCommandBody(tool.version, for: .tool)
+        document.changeCommand {
+            $0.operation = .intersect
+            $0.keepBooleanTool = true
+        }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let preview = try XCTUnwrap(document.previewBodies.first)
+        XCTAssertEqual(preview.id, stock.id)
+        XCTAssertEqual(preview.scene.properties.volume, 384, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(document.previewRemovedVolume), 616, accuracy: 1e-7)
+        XCTAssertEqual(document.removedBodyCount, 0)
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), [stock.id, unrelated.id])
+        XCTAssertEqual(document.displayPart.active[tool.id], tool.version)
+
+        document.setCommandBody(unrelated.version, for: .tool)
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.tool])
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), [stock.id, unrelated.id])
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === preview.scene.solid)
+        document.setCommandBody(tool.version, for: .tool)
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let intersection = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(intersection.parameters, .boolean(.intersect, keepTool: true))
+        XCTAssertEqual(document.part.active[tool.id], tool.version)
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), [stock.id, tool.id, unrelated.id])
+        document.editSelected()
+        XCTAssertEqual(document.command?.operation, .intersect)
+        XCTAssertEqual(document.command?.keepBooleanTool, true)
+        XCTAssertEqual(document.command?.tool, tool.version)
+        document.cancelEditing()
+
+        history.open(try await history.prepareOpen(document.part.package))
+        let result = try XCTUnwrap(history.current.versions[preview.version])
+        let cap = try await planarFace(on: result, normal: SIMD3(0, 0, 1), offset: 8, with: service)
+        let capFrame = try await service.frame(of: cap, on: result.scene.solid)
+        let downstream = Feature(.sketch(.init(frame: capFrame, draft: try rectangle(.zero, Point2(1, 1)))),
+                                 inputs: [.face(result.version, cap)])
+        try await append(downstream, to: history)
+        XCTAssertNil(history.current.consumer(of: tool.version))
+        let laterUse = Feature(.transform(.init(translation: SIMD3(0, 20, 0))), inputs: [.target(tool.version)])
+        try await append(laterUse, to: history)
+        XCTAssertTrue(history.current.bodies(before: laterUse.id).contains { $0.version == tool.version })
+        XCTAssertEqual(history.current.consumer(of: tool.version), laterUse.id)
+
+        var revised = history.current.package
+        let toolIndex = try XCTUnwrap(revised.manifest.features.firstIndex { $0.id == tool.version.featureId })
+        revised.manifest.features[toolIndex].parameters = .extrude(.init(distance: 6))
+        let edit = try await history.prepare(revised, editing: tool.version.featureId)
+        XCTAssertTrue(edit.downstreamProblems.isEmpty, edit.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(edit)
+        let updated = try XCTUnwrap(history.current.versions[result.version])
+        XCTAssertEqual(updated.scene.properties.volume, 288, accuracy: 1e-7)
+        let updatedCap = try await service.plane(ofFace: cap, on: updated.scene.solid)
+        XCTAssertEqual(updatedCap.origin.z, 6, accuracy: 1e-7)
+        XCTAssertEqual(history.current.states[downstream.id], .valid)
+        history.undo()
+        XCTAssertEqual(history.current.versions[result.version]?.scene.properties.volume, result.scene.properties.volume)
+        history.redo()
+        XCTAssertEqual(history.current.versions[result.version]?.scene.properties.volume, updated.scene.properties.volume)
+
+        let file = folder.appendingPathComponent("Reusable Boolean Tool.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        XCTAssertEqual(reopened.active[stock.id], result.version)
+        XCTAssertEqual(reopened.active[tool.id], BodyVersion(tool.id, laterUse.id))
+        XCTAssertEqual(reopened.states[downstream.id], .valid)
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == intersection.id }?.parameters,
+                       .boolean(.intersect, keepTool: true))
+
+        var consume = history.current.package
+        let booleanIndex = try XCTUnwrap(consume.manifest.features.firstIndex { $0.id == intersection.id })
+        consume.manifest.features[booleanIndex].parameters = .boolean(.intersect)
+        let consumePreview = try await history.prepare(consume, editing: intersection.id)
+        XCTAssertEqual(consumePreview.downstreamProblems.map(\.id), [laterUse.id])
+        XCTAssertNil(consumePreview.result.active[tool.id])
+        XCTAssertEqual(consumePreview.result.consumer(of: tool.version), intersection.id)
+        XCTAssertEqual(consumePreview.result.active[stock.id], result.version)
+    }
+
+    func testBooleanIntersectAcceptsContainmentAndRejectsContactAndDisjointCells() async throws {
+        let service = geometry
+        let stock = try await service.box(width: 10, depth: 10, height: 10)
+        let tool = try await service.box(width: 3, depth: 4, height: 5)
+        let inside = try await service.transform(tool, by: .init(translation: SIMD3(1, 1, 1)))
+        for (target, operand) in [(stock, inside), (inside, stock), (inside, inside)] {
+            let intersection = try await service.intersect(target, with: operand)
+            let properties = try await service.properties(of: intersection)
+            XCTAssertEqual(properties.solidCount, 1)
+            XCTAssertEqual(properties.volume, 60, accuracy: 1e-8)
+        }
+        for x in [10.0, 11] {
+            let separated = try await service.transform(tool, by: .init(translation: SIMD3(x, 0, 0)))
+            do {
+                _ = try await service.intersect(stock, with: separated)
+                XCTFail("Intersect should require solid overlap.")
+            } catch let failure as GeometryFailure {
+                XCTAssertEqual(failure.kind, .noMaterialEffect)
+                XCTAssertEqual(failure.fields, [.tool])
+            }
+        }
+
+        let points = [Point2(0, 0), Point2(10, 0), Point2(10, 10), Point2(7, 10),
+                      Point2(7, 3), Point2(3, 3), Point2(3, 10), Point2(0, 10)]
+        let entities = points.indices.map { index in
+            SketchEntity(.line(points[index], points[(index + 1) % points.count]))
+        }
+        let profile = SketchDraft(entities: entities)
+        let section = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 5)
+        let uShape = try XCTUnwrap(section.first?.solid)
+        let blank = try await service.box(width: 12, depth: 2, height: 3)
+        let bridge = try await service.transform(blank, by: .init(translation: SIMD3(-1, 5, 1)))
+        do {
+            _ = try await service.intersect(uShape, with: bridge)
+            XCTFail("One Boolean target must produce a single body.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .multipleResults)
+        }
+    }
+
+    @MainActor
     func testViewportBodyRolesSelectBooleanOperandsBeforeTheFeatureAndUndo() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

@@ -181,6 +181,7 @@ MCGStatus mcg_draft_wall_faces(const MCGShape *target, const char *neutralKey,
 MCGStatus mcg_draft_faces(const MCGShape *target, const char *neutralKey, const char *const *wallKeys,
                          size_t count, double angle, const char *seed, MCGShape **out);
 MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
+MCGStatus mcg_intersect(const MCGShape *target, const MCGShape *tool, MCGShape **out);
 typedef struct {
     uint32_t columns, rows;
     MCGPoint columnStep, rowStep;

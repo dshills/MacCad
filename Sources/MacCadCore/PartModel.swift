@@ -1233,7 +1233,17 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     }
 }
 
-public enum BooleanOperation: String, CaseIterable, Codable, Sendable { case union, cut }
+public enum BooleanOperation: String, CaseIterable, Codable, Sendable {
+    case union, cut, intersect
+
+    public var title: String {
+        switch self {
+        case .union: "Union"
+        case .cut: "Cut"
+        case .intersect: "Intersect"
+        }
+    }
+}
 
 public struct TwoDistanceChamferParameters: Equatable, Sendable {
     public static let distanceRange = 0.001...100_000.0
@@ -1451,7 +1461,8 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public enum Parameters: Equatable, Sendable {
         case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters), hole(HoleParameters)
         case loft, sweep(SweepParameters)
-        case boolean(BooleanOperation), fillet(Double), chamfer(Double), shell(ShellParameters), draft(DraftParameters)
+        case boolean(BooleanOperation, keepTool: Bool = false)
+        case fillet(Double), chamfer(Double), shell(ShellParameters), draft(DraftParameters)
         case twoDistanceChamfer(TwoDistanceChamferParameters), distanceAngleChamfer(DistanceAngleChamferParameters)
         case transform(RigidTransform)
         case bodyPattern(BodyPatternParameters), bodyMirror(BodyMirrorParameters), bodySplit(BodySplitParameters)
@@ -1464,7 +1475,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .loft: return "Loft"
             case .sweep: return "Sweep"
             case .hole: return "Hole"
-            case .boolean(let operation): return operation == .union ? "Boolean Union" : "Boolean Cut"
+            case .boolean(let operation, _): return "Boolean \(operation.title)"
             case .fillet: return "Fillet"
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: return "Chamfer"
             case .shell: return "Shell"
@@ -1642,8 +1653,9 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "bodyMirror": parameters = .bodyMirror(try object.decode(BodyMirrorParameters.self, forKey: "parameters"))
         case "bodySplit": parameters = .bodySplit(try object.decode(BodySplitParameters.self, forKey: "parameters"))
         case "boolean":
-            try body.requireKeys(["operation"])
-            parameters = .boolean(try body.decode(BooleanOperation.self, forKey: "operation"))
+            try body.requireKeys(["operation", "keepTool"])
+            let keepTool = body.contains("keepTool") ? try body.decode(Bool.self, forKey: "keepTool") : false
+            parameters = .boolean(try body.decode(BooleanOperation.self, forKey: "operation"), keepTool: keepTool)
         case "chamfer", "fillet":
             let amountKey: WireKey = type == "fillet" ? "radius" : "distance"
             var keys: Set<String> = [amountKey.stringValue, "explicitTangentEdges"]
@@ -1719,10 +1731,11 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .bodySplit(let p):
             try object.encode("bodySplit", forKey: "type")
             try object.encode(p, forKey: "parameters")
-        case .boolean(let operation):
+        case .boolean(let operation, let keepTool):
             try object.encode("boolean", forKey: "type")
             var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
             try body.encode(operation, forKey: "operation")
+            if keepTool { try body.encode(keepTool, forKey: "keepTool") }
         case .chamfer(let distance):
             try object.encode("chamfer", forKey: "type")
             var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")

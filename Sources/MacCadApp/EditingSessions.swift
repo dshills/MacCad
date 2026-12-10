@@ -739,6 +739,7 @@ struct ModelCommand: Equatable {
     var axis: CADID?
     var tool: BodyVersion?
     var operation = BooleanOperation.union
+    var keepBooleanTool = false
     var rotation = ["0", "0", "0"]
     var translation = ["0", "0", "0"]
     var storedTransform: RigidTransform?
@@ -920,7 +921,7 @@ struct ModelCommand: Equatable {
                 throw ModelInputError("Select a different body as the tool.", fields: .tool)
             }
             inputs.append(.tool(tool))
-            parameters = .boolean(operation)
+            parameters = .boolean(operation, keepTool: keepBooleanTool)
         case .transform:
             if alignsFaces {
                 guard let target, let moving = alignmentMovingFace,

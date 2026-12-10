@@ -177,9 +177,7 @@ public struct PartEvaluation: Sendable {
         var available: [CADID: EvaluatedBody] = [:]
         for feature in features[..<boundary] where states[feature.id] == .valid {
             if let updated = feature.updatedTarget { available[updated.bodyId] = nil }
-            for input in feature.inputs {
-                if case .tool(let version) = input { available[version.bodyId] = nil }
-            }
+            if let tool = feature.consumedTool { available[tool.bodyId] = nil }
             for output in feature.outputs {
                 if let body = versions[BodyVersion(output.bodyId, feature.id)] { available[output.bodyId] = body }
             }
@@ -322,14 +320,10 @@ public struct PartEvaluation: Sendable {
     }
 
     fileprivate mutating func reuse(_ feature: Feature, from previous: PartEvaluation) -> Bool {
-        var tool: BodyVersion?
         for input in feature.inputs {
             switch input {
-            case .target(let version):
+            case .target(let version), .tool(let version):
                 guard active[version.bodyId] == version else { return false }
-            case .tool(let version):
-                guard active[version.bodyId] == version else { return false }
-                tool = version
             case .face(let version, _):
                 switch feature.parameters {
                 case .bodyMirror, .bodySplit, .bodyPattern:
@@ -355,7 +349,7 @@ public struct PartEvaluation: Sendable {
             }
             let produced = feature.outputs.compactMap { previous.versions[BodyVersion($0.bodyId, feature.id)] }
             guard !produced.isEmpty else { return false }
-            publish(produced, replacing: feature.updatedTarget, consuming: tool, by: feature.id)
+            publish(produced, replacing: feature.updatedTarget, consuming: feature.consumedTool, by: feature.id)
         }
         holeLayoutFrames[feature.id] = previous.holeLayoutFrames[feature.id]
         holeOutwardNormals[feature.id] = previous.holeOutwardNormals[feature.id]
@@ -468,7 +462,7 @@ public struct PartEvaluator: Sendable {
             let feature = result.package.manifest.features[index]
             guard feature.enabled else { result.states[feature.id] = .suppressed; continue }
             // Reuse only geometry whose inputs were also reused. Active targets and
-            // consumed tools must still match at this point in the new history.
+            // tools must still match at this point in the new history.
             if let previous, let old = cached[feature.id], old.enabled,
                previous.states[feature.id] == .valid, old.parameters == feature.parameters,
                old.requiresExplicitTangentEdges == feature.requiresExplicitTangentEdges,
@@ -691,15 +685,20 @@ public struct PartEvaluator: Sendable {
                                          angle: parameters.angle, id: feature.id)
             }
             try await publishUpdate(solid, of: input.target, feature, index, &result)
-        case .boolean(let operation):
+        case .boolean(let operation, _):
             guard case .target(let version) = feature.inputs.first,
                   case .tool(let tool) = feature.inputs.dropFirst().first, tool.bodyId != version.bodyId else {
                 throw GeometryFailure(.invalidInput, "Select distinct target and tool bodies.")
             }
             let target = try result.target(version)
             let toolBody = try result.targetBody(tool, role: .tool)
-            let solid = try await geometry.cut(target, with: [toolBody.scene.solid], joining: operation == .union)
-            try await publishUpdate(solid, of: version, feature, index, &result, tool: tool)
+            let solid = switch operation {
+            case .union, .cut:
+                try await geometry.cut(target, with: [toolBody.scene.solid], joining: operation == .union)
+            case .intersect:
+                try await geometry.intersect(target, with: toolBody.scene.solid)
+            }
+            try await publishUpdate(solid, of: version, feature, index, &result)
         case .transform(let transform):
             guard case .target(let version) = feature.inputs.first else {
                 throw GeometryFailure(.invalidInput, "Select the body to move.")
@@ -960,13 +959,13 @@ public struct PartEvaluator: Sendable {
     }
 
     private func publishUpdate(_ solid: Solid, of target: BodyVersion, _ feature: Feature,
-                               _ index: Int, _ result: inout PartEvaluation, tool: BodyVersion? = nil) async throws {
+                               _ index: Int, _ result: inout PartEvaluation) async throws {
         let scene = try await geometry.scene(for: solid)
         let updated = EvaluatedBody(version: BodyVersion(target.bodyId, feature.id), scene: scene, rgba: result.versions[target]?.rgba)
         var outputs = feature.outputs.filter { $0.disposition == .create }
         outputs.append(FeatureOutput(target.bodyId, .update, "target/\(target.bodyId)"))
         result.package.manifest.features[index].outputs = outputs
-        result.publish([updated], replacing: target, consuming: tool, by: feature.id)
+        result.publish([updated], replacing: target, consuming: feature.consumedTool, by: feature.id)
     }
 
     private func publishPattern(_ parameters: BodyPatternParameters, in frame: SketchFrame,
@@ -1054,6 +1053,12 @@ extension GeometryService {
 }
 
 private extension Feature {
+    var consumedTool: BodyVersion? {
+        guard case .boolean(_, keepTool: false) = parameters,
+              case .tool(let tool) = inputs.dropFirst().first else { return nil }
+        return tool
+    }
+
     var updatedTarget: BodyVersion? {
         for case .target(let target) in inputs where outputs.contains(where: { $0.disposition == .update && $0.bodyId == target.bodyId }) {
             return target

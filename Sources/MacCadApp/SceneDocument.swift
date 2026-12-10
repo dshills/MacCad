@@ -768,10 +768,19 @@ final class SceneDocument: ObservableObject {
             return available.filter { visible.contains($0.id) || (bodyPickRole == nil && $0.version == selectedSupport) }
         }
         let displayed = displayPart
-        if confirmation == nil, command != nil, preview != nil {
+        if confirmation == nil, let command, preview != nil {
             let outputs = Set(previewBodies.map(\.id))
+            // Use the displayed feature so an invalid operand edit keeps the settled preview isolated.
+            let coveredTool: CADID? = if command.kind == .boolean,
+                let feature = displayed.package.manifest.features.first(where: { $0.id == command.id }),
+                case .tool(let tool) = feature.inputs.last {
+                tool.bodyId
+            } else {
+                nil
+            }
             return displayed.package.manifest.bodies.compactMap { body in
-                guard body.visible || outputs.contains(body.id), let version = displayed.active[body.id] else { return nil }
+                guard body.id != coveredTool, body.visible || outputs.contains(body.id),
+                      let version = displayed.active[body.id] else { return nil }
                 return displayed.versions[version]
             }
         }
@@ -804,7 +813,7 @@ final class SceneDocument: ObservableObject {
         let cutsMaterial = switch command.kind {
         case .hole, .cut, .shell: true
         case .extrude, .revolve: command.mode == .cut
-        case .boolean: command.operation == .cut
+        case .boolean: command.operation == .cut || command.operation == .intersect
         default: false
         }
         let output = BodyVersion(target.bodyId, command.id)
@@ -3844,9 +3853,10 @@ final class SceneDocument: ObservableObject {
             draft.storedChamferAngle = chamfer.angle
             if case .face(_, let key)? = feature.inputs.dropFirst().first { draft.chamferReferenceFace = key }
             return ready(draft)
-        case .boolean(let operation):
+        case .boolean(let operation, let keepTool):
             var draft = editor(.boolean)
             draft.operation = operation
+            draft.keepBooleanTool = keepTool
             draft.tool = feature.inputs.compactMap { if case .tool(let version) = $0 { version } else { nil } }.first
             return ready(draft)
         case .transform(let transform):

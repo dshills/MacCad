@@ -119,6 +119,12 @@ Set **Placement Origin** to **Face Centroid** when the hole or bolt circle shoul
 2. Use **Plane offset** to place the split along the displayed normal. A picked face uses its outward normal, so a negative offset moves inward from that face.
 3. Choose **Preview** to check the volume of each half and **Fit Split** to frame the result. **Apply** keeps the target's name and history on the negative side and adds an independent body on the positive side. Edit the split later to move the plane, or choose either new cut face as the support for a sketch.
 
+## Combine or intersect solids
+
+1. Select the body you want to update and choose **Model → Boolean**. Choose a second active body as **Tool**.
+2. Choose **Union** to combine overlapping material, **Cut** to subtract the tool from the target, or **Intersect** to keep the shared solid volume. Turn on **Keep Tool Body** to reuse it in a later feature.
+3. Choose **Preview** to see the proposed result with the tool hidden. Choose **Show Inputs** to inspect both operands again. **Apply** keeps the target's identity. If you retain the tool, use its eye control in **Bodies** to inspect the result on its own.
+
 ## Align two planar faces
 
 1. Choose **Move / Rotate → Align Faces**, or search for **Align Faces** with Command-K. Choose the body to move and pick its **Moving Face**. Pick the **Fixed Face** on a second body in the viewport or through the face menu.

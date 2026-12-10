@@ -1816,7 +1816,10 @@ struct WorkspaceView: View {
                 values.append(FeatureValue("Wall thickness", .length(thickness), input: .amount))
             }
             return values
-        case .boolean, .importSTEP:
+        case .boolean(let operation, let keepTool):
+            return [FeatureValue("Operation", .text(operation.title)),
+                    FeatureValue("Keep Tool Body", .text(keepTool ? "On" : "Off"))]
+        case .importSTEP:
             return []
         }
     }
@@ -1986,12 +1989,14 @@ struct WorkspaceView: View {
                             holeFields(hole, command: command)
                         } else if command.kind == .boolean {
                             Picker("Operation", selection: field(command, \.operation)) {
-                                ForEach(BooleanOperation.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                                ForEach(BooleanOperation.allCases, id: \.self) { Text($0.title).tag($0) }
                             }
+                            .help("Union combines the bodies. Cut removes the tool volume. Intersect keeps their shared volume.")
                             bodyRoleField(.tool, command: command)
-                            if document.preview == nil {
-                                Text("The tool is consumed when you apply the operation.").font(.caption).foregroundStyle(.secondary)
-                            }
+                            Toggle("Keep Tool Body", isOn: field(command, \.keepBooleanTool))
+                                .help("Keep the tool as a separate body for later features")
+                            Text("Apply consumes the tool when this is off.")
+                                .font(.caption).foregroundStyle(.secondary)
                         } else if command.kind == .transform {
                             transformFields(command)
                         } else if command.kind == .bodyPattern {

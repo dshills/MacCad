@@ -45,7 +45,7 @@ struct CommandSearch: View {
             case .modeling(.cut): "pocket rectangular circular pattern array through face"
             case .modeling(.fillet): "round roundover radius edge"
             case .modeling(.chamfer): "bevel edge two distances unequal asymmetric setback distance and angle slope"
-            case .modeling(.boolean): "join union subtract bodies"
+            case .modeling(.boolean): "join union cut subtract intersect intersection overlap common keep tool bodies"
             case .modeling(.transform): "translate move rotate body"
             case .modeling(.bodyPattern): "rectangular circular polar array duplicate repeat solid"
             case .modeling(.bodyMirror): "reflect opposite handed duplicate solid plane symmetric"

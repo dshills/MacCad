@@ -641,6 +641,20 @@ Hosted checks rebuilt the curved wall after an upstream path and named thickness
 
 The full hosted suite passed 452 tests in 77.4 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Boolean Intersect with a reusable tool
+
+### Native workflow
+
+Command Search found **Boolean** by searching for Intersect. **Intersect** with **Keep Tool Body** enabled showed the isolated 384 mm³ shared solid and 616 mm³ removed from Stock. The unrelated Remote Tool stayed visible. Selecting Remote Tool as the operand reported that Intersect requires shared solid volume. The preceding preview stayed on screen and Apply was disabled.
+
+Restoring Overlap Tool enabled Apply. The saved target retained its body ID and reopened as a Valid 6 × 8 × 8 mm solid. Overlap Tool remained an independently visible body, and the feature inspector retained the operation and Keep Tool Body setting. Both native test instances exited.
+
+### Xcode and geometry checks
+
+Hosted checks covered containment in either operand order, rejection of contact and multiple overlap solids, and reuse of the retained tool in a subsequent Move / Rotate. Reducing the tool depth from 8 to 6 mm changed the intersection from 384 to 288 mm³ and preserved a sketch attached to its tool-derived face through Undo, Redo, and package replay. Changing the Boolean to consume the tool identified the subsequent move in downstream review. Standalone OCCT checks also covered point and edge contact, a 0.001 mm cube, and overlap far from the origin.
+
+The full hosted suite passed 454 tests in 77.9 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
