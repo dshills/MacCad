@@ -1459,6 +1459,14 @@ The native save panel canceled a replacement with the existing PDF's SHA-256 unc
 
 The geometry and PDF agents each passed two focused tests in separate temporary DerivedData directories. Their Xcode commands ran from 13:21:07 to 13:22:22 UTC and from 13:21:13 to 13:22:26 UTC, overlapping for 69 seconds. The test cases themselves ran a few seconds apart. Neither build reported a database lock. The integrated Xcode suite used the shared development build and executed 580 tests in 111.523 seconds with 577 passes, three opt-in skips, and zero failures. All test processes exited. Both isolated builds, the fixture, PDF and page renders, results, and the test recovery marker were removed. Managed scratch was empty.
 
+## Minimum edge distance and exact drawing sections
+
+In the native bolt-circle model, **Measure Edge Distance** found a 36 mm gap between the two opposite Ø8 mm countersink rims. The viewport span terminated at the nearest point on each rim. The inspector showed ΔX of 36 mm and zero ΔY and ΔZ. Hosted geometry cases verified finite endpoints and interior crossings, STEP-imported arcs, full circular rims, and distinct coincident occurrences sharing one geometry handle. The inspector case kept compatible preselection and left document history intact.
+
+The same model accepted **World Coordinate** at Z = 7.125 mm. Entering Z = 22 mm on the 14 mm flange kept the last drawing visible, showed the valid range, and disabled export. Editing the named stock height from 14 to 18 mm preserved the exact cut. The single-page A3 PDF showed Z = 7.125 mm and the new 18 mm stock height. Saving and relaunching MacCad restored the coordinate mode and exact cut. Hosted checks verified negative coordinates near a stock boundary, a resized body in inch display units, and a saved plane moved outside its body.
+
+The two isolated warmed test runs overlapped from 13:43:17 to 13:43:55 UTC and passed five focused tests. The shared Xcode suite executed 583 tests in 112.948 seconds with 580 passes, three opt-in skips, and zero failures. The native and hosted instances exited. Both isolated builds and all disposable artifacts were removed, managed scratch was empty, and recovery returned to baseline.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
