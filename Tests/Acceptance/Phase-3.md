@@ -1727,6 +1727,16 @@ Four focused hosted Xcode tests passed. They checked all six selection orders, m
 
 The full Xcode suite finished in 147.94 seconds with 687 passes, three opt-in skips, and zero failures. Verification instances exited and managed scratch was empty. The disposable model, isolated build, results, logs, and attributed temporary directories were removed. The recovery directory matched its baseline after removing the idle walkthrough’s empty session lock.
 
+## Shop drawing offsets from right and top
+
+In the native Hole Dimensions editor, selecting the second patterned countersink in the bolt-circle flange's Top view gave 21 mm **From Right** and 12.947441 mm **From Top**. Each preview drew a dashed witness from the selected center to a ring on the corresponding projected body bound.
+
+Editing Hole Center X from 22 mm to 18 mm changed the bolt circle's pitch diameter from 44 mm to 36 mm. The offsets updated to 23 mm and 16.411543 mm. After saving and reopening the part in MacCad, the editor showed both values for the same pattern instance. The exported single-page A3 landscape PDF identified both sides in its dimension notes, with both notes pointing to the same P1 center. The rendered page showed the complete drawing, including the orthographic and section views, isometric inset, and title block.
+
+Five focused Xcode tests passed in 80.60 seconds. They covered offsets from all four bounds, exact witness endpoints, a rotated solid's Right view, model replay, document save and reopen, PDF labels, and a missing hole reference that prevented export.
+
+The full hosted Xcode suite ran on an isolated source snapshot based on `244aca9` while onboarding edits were in progress. It finished in 198.54 seconds with 688 passes, three opt-in skips, and zero failures. The verification apps exited, managed scratch was empty, and recovery matched its baseline. The disposable part, exported PDF, isolated builds, logs, results, and temporary files from the verification were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

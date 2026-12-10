@@ -304,7 +304,9 @@ struct ShopDrawingPDF {
                 }
                 let description = switch definition.kind {
                 case .fromLeft: "\(labels[0]) from left"
+                case .fromRight: "\(labels[0]) from right"
                 case .fromBottom: "\(labels[0]) from bottom"
+                case .fromTop: "\(labels[0]) from top"
                 case .centerSpacing: "\(labels[0]) to \(labels[1])"
                 case .horizontalSpacing: "\(labels[0]) to \(labels[1]) horizontal"
                 case .verticalSpacing: "\(labels[0]) to \(labels[1]) vertical"

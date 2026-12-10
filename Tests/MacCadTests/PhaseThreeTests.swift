@@ -95,7 +95,9 @@ final class PhaseThreeTests: XCTestCase {
         let dimensions = [
             try ShopDrawingDimension(view: .top, kind: .fromLeft, first: seed),
             try ShopDrawingDimension(view: .front, kind: .fromBottom, first: grid),
-            try ShopDrawingDimension(view: .right, kind: .centerSpacing, first: circle, second: sketch)
+            try ShopDrawingDimension(view: .right, kind: .centerSpacing, first: circle, second: sketch),
+            try ShopDrawingDimension(view: .top, kind: .fromRight, first: circle),
+            try ShopDrawingDimension(view: .right, kind: .fromTop, first: sketch)
         ]
         let layout = try ShopDrawingSettings(bodyID: body, dimensions: dimensions)
         let encoded = try JSONEncoder().encode(layout)
@@ -111,6 +113,10 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try position(in: records[1])["column"] as? Int, 3)
         XCTAssertEqual(try position(in: records[2])["instance"] as? Int, 4)
         XCTAssertEqual(try position(in: records[2], endpoint: "second")["entityId"] as? String, entity.description)
+        XCTAssertEqual(records[3]["kind"] as? String, "fromRight")
+        XCTAssertNil(records[3]["second"])
+        XCTAssertEqual(records[4]["kind"] as? String, "fromTop")
+        XCTAssertNil(records[4]["second"])
         XCTAssertEqual(try JSONDecoder().decode(ShopDrawingSettings.self, from: encoded), layout)
 
         func decode(_ dimensions: [[String: Any]]) throws -> ShopDrawingSettings {
@@ -136,7 +142,9 @@ final class PhaseThreeTests: XCTestCase {
         }
         XCTAssertThrowsError(try ShopDrawingSettings(bodyID: body, dimensions: oversized))
         XCTAssertThrowsError(try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: seed, second: seed))
-        XCTAssertThrowsError(try ShopDrawingDimension(view: .top, kind: .fromLeft, first: grid, second: sketch))
+        for kind: ShopDrawingDimension.Kind in [.fromLeft, .fromRight, .fromBottom, .fromTop] {
+            XCTAssertThrowsError(try ShopDrawingDimension(view: .top, kind: kind, first: grid, second: sketch))
+        }
     }
 
     func testShopDrawingSectionFormulaWireKeepsItsAuthoringUnitAndPositionExclusivity() throws {

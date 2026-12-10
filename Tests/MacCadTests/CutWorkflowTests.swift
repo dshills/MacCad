@@ -4970,6 +4970,8 @@ final class CutWorkflowTests: XCTestCase {
         let first = center(1), omitted = center(2), third = center(3)
         let left = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: third)
         let bottom = try ShopDrawingDimension(view: .top, kind: .fromBottom, first: third)
+        let right = try ShopDrawingDimension(view: .top, kind: .fromRight, first: third)
+        let top = try ShopDrawingDimension(view: .top, kind: .fromTop, first: third)
         let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: third)
         let missing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: omitted)
         let wrongView = try ShopDrawingDimension(view: .front, kind: .fromLeft, first: first)
@@ -4992,7 +4994,12 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(initial.resolve(left).points.map(\.id), [third])
         XCTAssertEqual(try XCTUnwrap(initial.resolve(left).value), 40, accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(initial.resolve(bottom).value), 9, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(initial.resolve(right).value), 20, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(initial.resolve(top).value), 31, accuracy: 1e-7)
+        assertDistance(try XCTUnwrap(initial.resolve(right).bound), Point2(30, -11), accuracy: 1e-7)
+        assertDistance(try XCTUnwrap(initial.resolve(top).bound), Point2(10, 20), accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(initial.resolve(spacing).value), 32, accuracy: 1e-7)
+        XCTAssertNil(initial.resolve(spacing).bound)
         for dimension in [missing, wrongView] {
             let resolved = initial.resolve(dimension)
             XCTAssertNil(resolved.value)
@@ -5000,9 +5007,14 @@ final class CutWorkflowTests: XCTestCase {
             XCTAssertNotNil(resolved.issue)
         }
 
+        let layout = try ShopDrawingSettings(bodyID: stock.id, dimensions: [right, top])
+        XCTAssertTrue(try history.saveShopDrawing(layout))
         package = history.current.package
         package.manifest.setParameters([try parameter(21)])
         try history.commit(try await history.prepare(package))
+        let reopened = try await roundTrip(history)
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [layout])
+        history.open(reopened)
         let rebuilt = try await prepare()
         XCTAssertEqual(rebuilt.centers(for: .top).map(\.id), [first, third])
         let rebuiltMarks = rebuilt.standaloneCenterMarks(in: .top, excluding: rebuilt.resolve(spacing).points)
@@ -5011,6 +5023,10 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(unlabeled.map(\.id), [first])
         assertDistance(try XCTUnwrap(rebuilt.standaloneCenterMarks(in: .top).last?.world), SIMD3(35, 16, 10), accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(rebuilt.resolve(left).value), 50, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(rebuilt.resolve(right).value), 10, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(rebuilt.resolve(top).value), 31, accuracy: 1e-7)
+        assertDistance(try XCTUnwrap(rebuilt.resolve(right).bound), Point2(30, -11), accuracy: 1e-7)
+        assertDistance(try XCTUnwrap(rebuilt.resolve(top).bound), Point2(20, 20), accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(rebuilt.resolve(spacing).value), 42, accuracy: 1e-7)
         let currentPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [spacing])
         XCTAssertTrue(currentPDF.issues.isEmpty)
@@ -5024,6 +5040,12 @@ final class CutWorkflowTests: XCTestCase {
         let markedPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [left], centerMarks: true)
         XCTAssertTrue(markedPDF.issues.isEmpty)
         XCTAssertTrue(try XCTUnwrap(PDFDocument(data: markedPDF.data)?.page(at: 0)?.string).contains("P1"))
+        let boundPDF = try ShopDrawingPDF.render(rebuilt, dimensions: layout.dimensions)
+        XCTAssertTrue(boundPDF.issues.isEmpty, boundPDF.issues.joined(separator: "\n"))
+        let boundText = try XCTUnwrap(PDFDocument(data: boundPDF.data)?.page(at: 0)?.string)
+        for text in ["P1 from right", "10 mm", "P1 from top", "31 mm"] {
+            XCTAssertTrue(boundText.contains(text), boundText)
+        }
         try await editFeature(holeFeature.id, in: history) {
             $0.parameters = .hole(try HoleParameters(frame: hole.frame, center: hole.center, diameter: hole.diameter,
                                                        depth: hole.depth, pattern: hole.pattern,
@@ -5031,6 +5053,39 @@ final class CutWorkflowTests: XCTestCase {
         }
         let afterOmission = try await prepare()
         XCTAssertEqual(afterOmission.standaloneCenterMarks(in: .top).map(\.id), [first])
+        for dimension in layout.dimensions {
+            let unresolved = afterOmission.resolve(dimension)
+            XCTAssertNil(unresolved.value)
+            XCTAssertNil(unresolved.bound)
+        }
+        let omittedPDF = try ShopDrawingPDF.render(afterOmission, dimensions: layout.dimensions)
+        XCTAssertEqual(omittedPDF.issues.filter { $0.contains("visible entry rim") }.count, 2)
+    }
+
+    @MainActor func testShopDrawingFarBoundsUseTheSelectedSideViewAxes() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(origin: Point2(-15, 7), thickness: 10, geometry: service)
+        let support = try await Self.topFace(of: stock, at: 10, geometry: service)
+        let hole = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 10), center: Point2(-2, 21),
+                                      diameter: 4, depth: .throughAll)
+        let (drilled, feature) = try await addBody(.hole(hole), inputs: [.target(stock.version), .face(stock.version, support.key)],
+                                                  to: history)
+        let transform = RigidTransform(rotation: SIMD3(0, .pi / 2, 0), translation: SIMD3(23, -60, 18))
+        let (turned, _) = try await addBody(.transform(transform), inputs: [.target(drilled.version)], to: history)
+        let sheet = try await ShopDrawingSheet.prepare(for: turned, named: "Turned Boring Plate", sectionFraction: 0.5,
+                                                       in: history.current, geometry: service)
+        let center = ShopDrawingHoleCenter(featureID: feature.id, position: .seed)
+        XCTAssertEqual(sheet.centers(for: .right).map(\.id), [center])
+        XCTAssertTrue(sheet.centers(for: .top).isEmpty)
+        let right = sheet.resolve(try ShopDrawingDimension(view: .right, kind: .fromRight, first: center))
+        let top = sheet.resolve(try ShopDrawingDimension(view: .right, kind: .fromTop, first: center))
+        XCTAssertEqual(try XCTUnwrap(right.value), 26, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(top.value), 13, accuracy: 1e-7)
+        let rightBound = try XCTUnwrap(right.bound), topBound = try XCTUnwrap(top.bound)
+        XCTAssertEqual(rightBound.x, 20, accuracy: 1e-7)
+        XCTAssertEqual(rightBound.y, 17, accuracy: 1e-7)
+        XCTAssertEqual(topBound.x, -6, accuracy: 1e-7)
+        XCTAssertEqual(topBound.y, 30, accuracy: 1e-7)
     }
 
     @MainActor func testShopDrawingMeasuresAndReplaysSpacingAlongEachViewAxis() async throws {

@@ -195,7 +195,7 @@ private struct ShopDrawingDimensionForm: View {
                 }
             }
             .formStyle(.columns)
-            centerPreview(allCenters)
+            centerPreview(allCenters, bound: resolved?.bound)
             Form {
                 centerPicker(draft.kind.requiresSecondCenter ? "First center" : "Hole center",
                              selection: $draft.first, options: allCenters)
@@ -247,7 +247,7 @@ private struct ShopDrawingDimensionForm: View {
         .onChange(of: draft.second) { _, _ in canvasNotice = nil }
     }
 
-    private func centerPreview(_ centers: [ShopDrawingCenter]) -> some View {
+    private func centerPreview(_ centers: [ShopDrawingCenter], bound: SIMD2<Double>?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if !centers.isEmpty {
                 HStack(spacing: 8) {
@@ -269,7 +269,7 @@ private struct ShopDrawingDimensionForm: View {
                 let projection = ShopDrawingCenterProjection(view: view, bodySize: sheet.size,
                                                               origin: sheet.origin, canvas: geometry.size)
                 Canvas { context, _ in
-                    drawCenters(centers, in: view, using: projection, context: context)
+                    drawCenters(centers, in: view, using: projection, bound: bound, context: context)
                 }
                 .contentShape(Rectangle())
                 .gesture(SpatialTapGesture().onEnded { value in
@@ -298,7 +298,7 @@ private struct ShopDrawingDimensionForm: View {
     }
 
     private func drawCenters(_ centers: [ShopDrawingCenter], in view: ShopDrawingSheet.View,
-                             using projection: ShopDrawingCenterProjection, context: GraphicsContext) {
+                             using projection: ShopDrawingCenterProjection, bound: SIMD2<Double>?, context: GraphicsContext) {
         let outlines = Path { path in
             for span in sheet.outlines[view, default: []] where span.count > 1 {
                 path.addLines(span.map(projection.point))
@@ -322,6 +322,12 @@ private struct ShopDrawingDimensionForm: View {
                 let witness = Path { path in path.addLines([end, second]) }
                 context.stroke(witness, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             }
+        } else if let first, let bound {
+            let datum = projection.point(bound)
+            let witness = Path { path in path.addLines([datum, first]) }
+            let marker = Path(ellipseIn: CGRect(x: datum.x - 5, y: datum.y - 5, width: 10, height: 10))
+            context.stroke(witness, with: .color(accent.opacity(0.75)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            context.stroke(marker, with: .color(accent), lineWidth: 1.5)
         }
 
         let marks = Path { path in
@@ -409,7 +415,9 @@ private extension ShopDrawingDimension.Kind {
     var editorTitle: String {
         switch self {
         case .fromLeft: "From Left"
+        case .fromRight: "From Right"
         case .fromBottom: "From Bottom"
+        case .fromTop: "From Top"
         case .centerSpacing: "Center Spacing"
         case .horizontalSpacing: "Horizontal Spacing"
         case .verticalSpacing: "Vertical Spacing"

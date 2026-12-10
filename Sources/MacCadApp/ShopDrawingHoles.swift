@@ -36,6 +36,8 @@ struct ShopDrawingResolvedDimension: Sendable {
     let definition: ShopDrawingDimension
     let value: Double?
     let points: [ShopDrawingCenter]
+    /// Endpoint on the chosen projected body bound, relative to the sheet's origin.
+    let bound: SIMD2<Double>?
     let issue: String?
 }
 
@@ -72,7 +74,7 @@ extension ShopDrawingSheet {
 
     func resolve(_ dimension: ShopDrawingDimension) -> ShopDrawingResolvedDimension {
         func unavailable(_ issue: String) -> ShopDrawingResolvedDimension {
-            ShopDrawingResolvedDimension(definition: dimension, value: nil, points: [], issue: issue)
+            ShopDrawingResolvedDimension(definition: dimension, value: nil, points: [], bound: nil, issue: issue)
         }
 
         let view = View(dimensionView: dimension.view)
@@ -100,15 +102,21 @@ extension ShopDrawingSheet {
             guard distance.isFinite else {
                 return unavailable("The distance between the hole centers is unavailable in the \(view.title) view.")
             }
-            return ShopDrawingResolvedDimension(definition: dimension, value: distance, points: [first, second], issue: nil)
-        case .fromLeft, .fromBottom:
-            let axis = dimension.kind == .fromLeft ? 0 : 1
+            return ShopDrawingResolvedDimension(definition: dimension, value: distance, points: [first, second], bound: nil, issue: nil)
+        case .fromLeft, .fromRight, .fromBottom, .fromTop:
+            let axis = dimension.kind == .fromLeft || dimension.kind == .fromRight ? 0 : 1
+            let fromMaximum = dimension.kind == .fromRight || dimension.kind == .fromTop
             let extent = view.extents(of: size)[axis]
-            let offset = view.project(first.world - origin)[axis] + extent / 2
+            let projected = view.project(first.world - origin)
+            let edge = fromMaximum ? extent / 2 : -extent / 2
+            let offset = fromMaximum ? edge - projected[axis] : projected[axis] - edge
             guard offset.isFinite, offset >= -tolerance, offset <= extent + tolerance else {
                 return unavailable("The hole center falls outside the body extents in the \(view.title) view.")
             }
-            return ShopDrawingResolvedDimension(definition: dimension, value: min(max(0, offset), extent), points: [first], issue: nil)
+            var bound = projected
+            bound[axis] = edge
+            return ShopDrawingResolvedDimension(definition: dimension, value: min(max(0, offset), extent), points: [first],
+                                                bound: bound, issue: nil)
         }
     }
 }

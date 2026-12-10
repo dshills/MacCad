@@ -149,11 +149,11 @@ public struct ShopDrawingHoleCenter: Codable, Hashable, Sendable {
 public struct ShopDrawingDimension: Codable, Equatable, Identifiable, Sendable {
     public enum View: String, Codable, CaseIterable, Sendable { case top, front, right }
     public enum Kind: String, Codable, CaseIterable, Sendable {
-        case fromLeft, fromBottom, centerSpacing, horizontalSpacing, verticalSpacing
+        case fromLeft, fromRight, fromBottom, fromTop, centerSpacing, horizontalSpacing, verticalSpacing
 
         public var requiresSecondCenter: Bool {
             switch self {
-            case .fromLeft, .fromBottom: false
+            case .fromLeft, .fromRight, .fromBottom, .fromTop: false
             case .centerSpacing, .horizontalSpacing, .verticalSpacing: true
             }
         }
