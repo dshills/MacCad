@@ -1877,6 +1877,18 @@ The local MCP harness ran against the native development build and exported a re
 
 The final full Xcode suite ran on an isolated snapshot based on `1b760f5` during separate onboarding work. It finished in 135.35 seconds with 707 passes, three opt-in skips, and zero failures. No test app or Xcode helper stayed active. Managed test scratch was empty, recovery had no new entries, and the temporary builds, results, artifacts, and attributable system scratch were removed. Two system temporary directories of unknown origin were preserved.
 
+## Coordinated STEP reads and cancellation
+
+A separate process held coordinated access to a disposable STEP fixture. Opening it in native MacCad showed **Importing STEP…** and **Cancel Import**. Cancel returned the new window to its empty state while the writer still held the file. When the writer released access, the canceled import still had no feature or Undo entry. Reopening imported six named solids totaling 720 mm³. One document Undo removed the entire import and Redo restored it. Hosted tests also rejected a same-length in-place edit, an atomic replacement that retained the original length and modification time, and a removed source. A hosted import canceled while the file presenter still held permission.
+
+## Drag the selected coincident sketch handle
+
+In a native sketch of two independent lines, **Line 1 End** and **Line 2 Start** both started at X 18 mm, Y 16 mm. Selected **Line 2 Start** in Entities and dragged it to approximately X 14.729 mm, Y 17.799 mm. The ledger showed the other three endpoints in their original locations and eight degrees of freedom. One Sketch Undo restored the coincident endpoints, and Redo restored the drag. The finished, saved sketch kept both entity IDs and all unchanged endpoints within solver precision. Hosted checks also covered a locked overlapping handle, origin, and the nearer handle outside the tie group.
+
+Five focused STEP tests and four focused sketch tests passed in separate temporary DerivedData folders.
+
+The MCP walkthrough exercised native document and STEP exchange through the public commands in 2.16 seconds. The full Xcode suite ran on a stable snapshot based on `32df63b` during separate onboarding work. It finished in 191.88 seconds with 711 passes, three opt-in skips, and zero failures. All test apps and the coordinated writer exited. Managed scratch was empty. The temporary builds, fixtures, results, attributable Xcode files, and one empty recovery lease were removed. Recovery returned to its baseline entries. One system temporary directory of unknown origin was preserved.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

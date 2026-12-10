@@ -1614,6 +1614,38 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(drag.target(at: CGPoint(x: grab.x + 10, y: grab.y - 8), in: paper), center + Point2(10, 8))
     }
 
+    @MainActor func testSketchDragFollowsExplicitSelectionAtCoincidentHandles() async throws {
+        let paper = Paper(size: CGSize(width: 90, height: 90), center: .zero, zoom: 1), shared = Point2(10, 10)
+        let lines = [SketchEntity(.line(shared, Point2(0, 10))), SketchEntity(.line(shared, Point2(10, 20)))]
+            .sorted { $0.id < $1.id }
+        let handles = lines.flatMap(\.pointHandles), ordinary = SketchRef(lines[0].id, .start), selected = SketchRef(lines[1].id, .start)
+        let draft = SketchDraft(entities: lines), document = try makeDocument()
+        document.showSketch(draft: draft)
+        document.sketchTools.select(selected, additive: false)
+        let grab = paper.screen(shared + Point2(0.25, 0.5))
+
+        XCTAssertEqual(paper.selectionHit(at: grab, handles: handles, entities: lines)?.reference, ordinary)
+        let drag = try XCTUnwrap(paper.pointDrag(at: grab, handles: handles, entities: lines,
+                                                 selectedPoint: document.sketchTools.selection.last))
+        XCTAssertEqual(drag.reference, selected)
+        XCTAssertEqual(drag.target(at: grab, in: paper), shared)
+        XCTAssertNil(paper.pointDrag(at: grab, handles: handles, entities: lines, selectedPoint: selected,
+                                     lockedCurves: [lines[1].id]))
+
+        let destination = drag.target(at: CGPoint(x: grab.x + 4, y: grab.y - 6), in: paper)
+        document.dragSketchPoint(drag.reference, to: destination, gesture: drag.id)
+        try await waitUntil { document.canUndo }
+        let moved = try XCTUnwrap(document.sketch?.draft)
+        XCTAssertEqual(moved.point(ordinary), shared)
+        assertDistance(try XCTUnwrap(moved.point(selected)), destination)
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, draft)
+
+        let separated = [lines[0], SketchEntity(.line(shared + Point2(3, 0), Point2(13, 20)), id: lines[1].id)]
+        XCTAssertEqual(paper.pointDrag(at: grab, handles: separated.flatMap(\.pointHandles), entities: separated,
+                                       selectedPoint: selected)?.reference, ordinary)
+    }
+
     @MainActor func testSketchPointSelectionIdentifiesExactCoincidentEndpoints() async throws {
         let arc = SketchEntity(.arc(center: Point2(30, 30), radius: 10, startAngle: 0, sweep: .pi))
         let line = SketchEntity(.line(Point2(20, 30), Point2(40, 30)))

@@ -1394,6 +1394,109 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(Set(reopened.mesh.edges.map(\.key)).count, 12)
     }
 
+    func testSTEPReaderRejectsSameLengthInPlaceChanges() throws {
+        let source = try temporaryFolder().appendingPathComponent("In-place edit.step")
+        let original = Data("ISO-10303-21; ORIGINAL".utf8)
+        let edited = Data("ISO-10303-21; REPLACED".utf8)
+        XCTAssertEqual(original.count, edited.count)
+        try original.write(to: source)
+        let originalDate = Date(timeIntervalSince1970: 1_000_000_000)
+        try FileManager.default.setAttributes([.modificationDate: originalDate], ofItemAtPath: source.path)
+        let fileNumber = try FileManager.default.attributesOfItem(atPath: source.path)[.systemFileNumber] as? NSNumber
+        XCTAssertNotNil(fileNumber)
+        XCTAssertEqual(try GeometryService.readBoundedSTEP(source), original)
+
+        XCTAssertThrowsError(try GeometryService.readBoundedSTEP(source) { handle, count in
+            let bytes = try handle.read(upToCount: count)
+            let writer = try FileHandle(forWritingTo: source)
+            defer { try? writer.close() }
+            try writer.write(contentsOf: edited)
+            try FileManager.default.setAttributes([.modificationDate: originalDate.addingTimeInterval(10)],
+                                                  ofItemAtPath: source.path)
+            return bytes
+        }) { error in
+            XCTAssertEqual((error as? GeometryFailure)?.kind, .file)
+            XCTAssertTrue(error.localizedDescription.contains("STEP file changed"), error.localizedDescription)
+        }
+        XCTAssertEqual(try Data(contentsOf: source), edited)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: source.path)[.systemFileNumber] as? NSNumber, fileNumber)
+    }
+
+    func testSTEPReaderRejectsReplacedOrRemovedSources() throws {
+        let directory = try temporaryFolder()
+        let original = Data("ISO-10303-21; REMAINS".utf8)
+        for removal in [false, true] {
+            let source = directory.appendingPathComponent(removal ? "Removed.step" : "Replacement.step")
+            try original.write(to: source)
+            let originalDate = Date(timeIntervalSince1970: 1_000_000_000)
+            try FileManager.default.setAttributes([.modificationDate: originalDate], ofItemAtPath: source.path)
+            let fileNumber = try FileManager.default.attributesOfItem(atPath: source.path)[.systemFileNumber] as? NSNumber
+            XCTAssertNotNil(fileNumber)
+
+            XCTAssertThrowsError(try GeometryService.readBoundedSTEP(source) { handle, count in
+                let bytes = try handle.read(upToCount: count)
+                if removal {
+                    try FileManager.default.removeItem(at: source)
+                } else {
+                    try original.write(to: source, options: .atomic)
+                    try FileManager.default.setAttributes([.modificationDate: originalDate], ofItemAtPath: source.path)
+                }
+                return bytes
+            }) { error in
+                XCTAssertEqual((error as? GeometryFailure)?.kind, .file)
+                XCTAssertTrue(error.localizedDescription.contains("STEP file changed"), error.localizedDescription)
+            }
+            if removal {
+                XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
+            } else {
+                let attributes = try FileManager.default.attributesOfItem(atPath: source.path)
+                XCTAssertNotEqual(attributes[.systemFileNumber] as? NSNumber, fileNumber)
+                XCTAssertEqual(attributes[.modificationDate] as? Date, originalDate)
+                XCTAssertEqual(try Data(contentsOf: source), original)
+            }
+        }
+    }
+
+    func testSTEPImportCanCancelBeforeTheSourcePresenterReleasesTheFile() async throws {
+        let source = try temporaryFolder().appendingPathComponent("Coordinated.step")
+        let fixture = fixtures.appendingPathComponent("Exchange/inch-plate.step")
+        try FileManager.default.copyItem(at: fixture, to: source)
+        let service = geometry
+        let requested = expectation(description: "STEP import requested coordinated access")
+        let completed = expectation(description: "STEP import canceled while access is pending")
+        let relinquished = expectation(description: "Presenter relinquished the source")
+        let proceed = DispatchSemaphore(value: 0)
+        let presenter = STEPReadPresenter(source: source) { allow in
+            requested.fulfill()
+            _ = proceed.wait(timeout: .now() + 15)
+            allow(nil)
+            relinquished.fulfill()
+        }
+        NSFileCoordinator.addFilePresenter(presenter)
+        defer {
+            proceed.signal()
+            NSFileCoordinator.removeFilePresenter(presenter)
+        }
+
+        let importing = Task {
+            defer { completed.fulfill() }
+            return try await service.importSTEP(source)
+        }
+        await fulfillment(of: [requested], timeout: 4)
+        importing.cancel()
+        await fulfillment(of: [completed], timeout: 4)
+        proceed.signal()
+        await fulfillment(of: [relinquished], timeout: 4)
+        do {
+            _ = try await importing.value
+            XCTFail("Expected cancellation before reading the source.")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Expected CancellationError, received \(error).")
+        }
+        XCTAssertEqual(try Data(contentsOf: source), try Data(contentsOf: fixture))
+    }
+
     func testModeledThreadsFitAndRespectTheInternalEndLimit() async throws {
         let frame = SketchFrame(.xy), pitch = 1.5, length = 6.0
         let shaftProfile = try SketchDraft.circle(center: .zero, radius: 5, positioned: true)
@@ -2552,6 +2655,23 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertNotNil(pick(at: clipped))
         XCTAssertNil(pick(at: clipped, section: section))
         XCTAssertEqual(pick(at: inside, section: section)?.key, hit.key)
+    }
+}
+
+private final class STEPReadPresenter: NSObject, NSFilePresenter, @unchecked Sendable {
+    typealias Reader = @Sendable ((@Sendable () -> Void)?) -> Void
+
+    let presentedItemURL: URL?
+    let presentedItemOperationQueue = OperationQueue()
+    private let beforeRead: @Sendable (Reader) -> Void
+
+    init(source: URL, beforeRead: @escaping @Sendable (Reader) -> Void) {
+        presentedItemURL = source
+        self.beforeRead = beforeRead
+    }
+
+    func relinquishPresentedItem(toReader reader: @escaping Reader) {
+        beforeRead(reader)
     }
 }
 

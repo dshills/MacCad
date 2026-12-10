@@ -14,7 +14,7 @@ Use **Pick Sketch Plane** beside New Sketch to choose the support directly from 
 
 ## Select, constrain, and edit geometry
 
-In Sketch **Select**, hover highlights the point or curve that a click will select. Grab a highlighted endpoint or center to move it. The point keeps its offset from the cursor throughout the drag.
+In Sketch **Select**, hover highlights the point or curve that a click will select. Grab a highlighted endpoint or center to move it. The point keeps its offset from the cursor throughout the drag. When independent points overlap, use **Entities** or click to cycle through the handles. Dragging at that location moves the selected handle.
 
 Drag from empty sketch space to select whole curves. A left-to-right box takes curves fully inside it. A right-to-left box also takes curves that touch or cross it. Command-drag toggles the matching curves in the existing selection. Escape cancels the box. **Command-A** selects every curve when the canvas has focus.
 

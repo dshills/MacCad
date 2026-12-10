@@ -1788,8 +1788,11 @@ public final class GeometryService: Sendable {
     }
 
     public func readSTEP(_ url: URL) async throws -> Solid {
-        try await run {
-            let data = try Self.readBoundedSTEP(url)
+        let coordinator = NSFileCoordinator()
+        return try await runCancellable(onCancel: { coordinator.cancel() }) { cancellation in
+            try cancellation()
+            let data = try Self.readBoundedSTEP(url, coordinator: coordinator)
+            try cancellation()
             return try data.withUnsafeBytes { bytes in
                 try self.makeSolid { mcg_read_step(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, $0) }
             }
@@ -1814,10 +1817,13 @@ public final class GeometryService: Sendable {
     }
 
     public func importSTEP(_ url: URL, budget: ImportedGeometryBudget = .init()) async throws -> STEPImport {
-        try await run {
+        let coordinator = NSFileCoordinator()
+        return try await runCancellable(onCancel: { coordinator.cancel() }) { cancellation in
             let span = Self.performance.beginInterval("STEP decode and payloads")
             defer { Self.performance.endInterval("STEP decode and payloads", span) }
-            let data = try Self.readBoundedSTEP(url)
+            try cancellation()
+            let data = try Self.readBoundedSTEP(url, coordinator: coordinator)
+            try cancellation()
             var output: OpaquePointer?
             try data.withUnsafeBytes { bytes in
                 try Self.check(mcg_import_step(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &output))
@@ -1951,7 +1957,8 @@ public final class GeometryService: Sendable {
         try await runCancellable { _ in try body() }
     }
 
-    private func runCancellable<T: Sendable>(_ body: @escaping @Sendable (WorkerCancellation) throws -> T) async throws -> T {
+    private func runCancellable<T: Sendable>(onCancel: (@Sendable () -> Void)? = nil,
+                                             _ body: @escaping @Sendable (WorkerCancellation) throws -> T) async throws -> T {
         try Task.checkCancellation()
         let cancellation = WorkerCancellation()
         let result: T = try await withTaskCancellationHandler {
@@ -1970,7 +1977,10 @@ public final class GeometryService: Sendable {
                     })
                 }
             }
-        } onCancel: { cancellation.cancel() }
+        } onCancel: {
+            cancellation.cancel()
+            onCancel?()
+        }
         try Task.checkCancellation()
         return result
     }
@@ -2014,21 +2024,49 @@ public final class GeometryService: Sendable {
         if status.code != MCG_OK { throw GeometryFailure(status) }
     }
 
-    private static func readBoundedSTEP(_ url: URL) throws -> Data {
-        let descriptor = try withPath(url) { open($0, O_RDONLY | O_NONBLOCK) }
-        guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
-        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        defer { try? file.close() }
-        var metadata = stat()
-        guard fstat(descriptor, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG,
-              metadata.st_size > 0, metadata.st_size <= 250 * 1024 * 1024 else {
-            throw GeometryFailure(.file, "Choose a STEP file up to 250 MiB.")
+    static func readBoundedSTEP(_ url: URL, coordinator: NSFileCoordinator = NSFileCoordinator(),
+                                read: (FileHandle, Int) throws -> Data? = { try $0.read(upToCount: $1) }) throws -> Data {
+        var coordinationError: NSError?
+        var result: Result<Data, Error>?
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { access in
+            result = Result {
+                let descriptor = try withPath(access) { open($0, O_RDONLY | O_NONBLOCK) }
+                guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+                let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+                defer { try? file.close() }
+                var metadata = stat()
+                guard fstat(descriptor, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG,
+                      metadata.st_size > 0, metadata.st_size <= 250 * 1024 * 1024 else {
+                    throw GeometryFailure(.file, "Choose a STEP file up to 250 MiB.")
+                }
+
+                func matchesInitialVersion(_ current: stat) -> Bool {
+                    current.st_dev == metadata.st_dev && current.st_ino == metadata.st_ino
+                        && current.st_size == metadata.st_size
+                        && current.st_mtimespec.tv_sec == metadata.st_mtimespec.tv_sec
+                        && current.st_mtimespec.tv_nsec == metadata.st_mtimespec.tv_nsec
+                        && current.st_ctimespec.tv_sec == metadata.st_ctimespec.tv_sec
+                        && current.st_ctimespec.tv_nsec == metadata.st_ctimespec.tv_nsec
+                }
+
+                let count = Int(metadata.st_size)
+                var descriptorVersion = stat(), pathVersion = stat()
+                guard let data = try read(file, count + 1), data.count == count,
+                      fstat(descriptor, &descriptorVersion) == 0, matchesInitialVersion(descriptorVersion),
+                      try withPath(access, { stat($0, &pathVersion) == 0 }), matchesInitialVersion(pathVersion) else {
+                    throw GeometryFailure(.file, "The STEP file changed while it was being read. Reopen the current file to try again.")
+                }
+                return data
+            }
         }
-        let count = Int(metadata.st_size)
-        guard let data = try file.read(upToCount: count + 1), data.count == count else {
-            throw GeometryFailure(.file, "The STEP file changed while it was being read.")
+        if let result { return try result.get() }
+        if let coordinationError {
+            if coordinationError.domain == NSCocoaErrorDomain, coordinationError.code == NSUserCancelledError {
+                throw CancellationError()
+            }
+            throw coordinationError
         }
-        return data
+        throw GeometryFailure(.file, "MacCad could not read the STEP file.")
     }
 }
 

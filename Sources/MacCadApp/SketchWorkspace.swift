@@ -1553,10 +1553,9 @@ struct SketchCanvas: View {
         if ViewportNavigation.spaceHeld || modifiers.contains(.shift) {
             interaction.canvasDrag = .pan(plane.center)
         } else if tools.tool == .select, !document.hasSketchPreviewCommand {
-            let editable = authoredSketchEntities
-            let editableHandles = SketchCanvasCache.handles(in: editable, draft: session.draft, tool: tools.tool, selection: tools.selection,
-                                                            activeConstraint: activeConstraint, hover: interaction.hover, highlighted: tools.highlightedReference)
-            if let point = plane.pointDrag(at: location, handles: editableHandles, entities: editable) {
+            let lockedCurves = session.projectedEntities.union(session.linkedEntities)
+            if let point = plane.pointDrag(at: location, handles: handles, entities: session.draft.entities,
+                                           selectedPoint: tools.selection.last, lockedCurves: lockedCurves) {
                 interaction.canvasDrag = .point(point)
             } else if document.canChooseSketchTool, !document.isSolvingSketchDraft,
                       plane.selectionHit(at: location, handles: handles, entities: session.draft.entities) == nil {
@@ -1858,7 +1857,8 @@ struct Paper {
         return best
     }
 
-    func selectionHit(at location: CGPoint, handles: [(SketchRef, Point2)], entities: [SketchEntity]) -> SelectionHit? {
+    func selectionHit(at location: CGPoint, handles: [(SketchRef, Point2)], entities: [SketchEntity],
+                      preferredPoint: SketchRef? = nil) -> SelectionHit? {
         let cursor = world(location), points = pointHits(handles, at: location, preferOrigin: false)
         let curves = entities.compactMap { entity -> (CADID, Double)? in
             let distance = entity.curve.distance(to: cursor, splineDeviation: 0.25 / scale) * scale
@@ -1866,15 +1866,23 @@ struct Paper {
         }
         let nearestPoint = points.first.map { simd_distance($0.1, cursor) * scale } ?? .infinity
         let tieLimit = min(nearestPoint, curves.map(\.1).min() ?? .infinity) + 1
-        if let point = points.lazy.filter({ simd_distance($0.1, cursor) * scale <= tieLimit }).min(by: {
+        let tiedPoints = points.lazy.filter { simd_distance($0.1, cursor) * scale <= tieLimit }
+        if let point = tiedPoints.min(by: {
             Self.pointPrecedes($0.0, $1.0, preferOrigin: false)
-        }) { return SelectionHit(reference: point.0, point: point.1) }
+        }) {
+            if let preferredPoint, point.0 != .origin,
+               let preferred = tiedPoints.first(where: { $0.0 == preferredPoint && simd_distance($0.1, point.1) * scale <= 1 }) {
+                return SelectionHit(reference: preferred.0, point: preferred.1)
+            }
+            return SelectionHit(reference: point.0, point: point.1)
+        }
         return curves.first { $0.1 <= tieLimit }.map { SelectionHit(reference: SketchRef($0.0, .entity), point: nil) }
     }
 
-    func pointDrag(at location: CGPoint, handles: [(SketchRef, Point2)], entities: [SketchEntity]) -> PointDrag? {
-        guard let hit = selectionHit(at: location, handles: handles, entities: entities),
-              hit.reference != .origin, let point = hit.point else { return nil }
+    func pointDrag(at location: CGPoint, handles: [(SketchRef, Point2)], entities: [SketchEntity],
+                   selectedPoint: SketchRef? = nil, lockedCurves: Set<CADID> = []) -> PointDrag? {
+        guard let hit = selectionHit(at: location, handles: handles, entities: entities, preferredPoint: selectedPoint),
+              let entity = hit.reference.entityId, !lockedCurves.contains(entity), let point = hit.point else { return nil }
         return PointDrag(reference: hit.reference, grabOffset: point - world(location))
     }
 
