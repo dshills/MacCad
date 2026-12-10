@@ -177,7 +177,7 @@ struct ShopDrawingPDF {
     let issues: [String]
 
     static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = [],
-                       centerMarks: Bool = false) throws -> Self {
+                       centerMarks: Bool = false, printScale: ShopDrawingSettings.PrintScale = .automatic) throws -> Self {
         let pointsPerMillimeter = 72.0 / 25.4
         var page = CGRect(x: 0, y: 0, width: 420 * pointsPerMillimeter, height: 297 * pointsPerMillimeter)
         let bytes = NSMutableData()
@@ -190,7 +190,7 @@ struct ShopDrawingPDF {
         let designer = Designer(context: context)
         context.beginPDFPage(nil)
         let issues = designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions), centerMarks: centerMarks,
-                                   page: page, pointsPerMillimeter: pointsPerMillimeter)
+                                   printScale: printScale, page: page, pointsPerMillimeter: pointsPerMillimeter)
         context.endPDFPage()
         context.closePDF()
         return Self(data: bytes as Data, issues: issues)
@@ -265,8 +265,8 @@ struct ShopDrawingPDF {
         private let accent = CGColor(red: 0.07, green: 0.30, blue: 0.50, alpha: 1)
         private let hatch = CGColor(red: 0.53, green: 0.64, blue: 0.74, alpha: 1)
 
-        func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool, page: CGRect,
-                  pointsPerMillimeter: Double) -> [String] {
+        func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool,
+                  printScale: ShopDrawingSettings.PrintScale, page: CGRect, pointsPerMillimeter: Double) -> [String] {
             let margin = 34.0
             let width = page.width - 2 * margin
             let notesWidth = 305.0
@@ -287,8 +287,12 @@ struct ShopDrawingPDF {
                                  (panelHeight - 100) / max(sheet.size.y, sheet.size.z))
             let ratios: [Double] = [100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01,
                                     0.005, 0.002, 0.001, 0.0005, 0.0002, 0.0001]
-            let ratio = ratios.first { $0 * pointsPerMillimeter <= scaleLimit } ?? scaleLimit / pointsPerMillimeter
+            let automaticRatio = ratios.first { $0 * pointsPerMillimeter <= scaleLimit } ?? scaleLimit / pointsPerMillimeter
+            let requestedRatio = printScale.ratio
+            let scaleFits = requestedRatio.map { $0 * pointsPerMillimeter <= scaleLimit } ?? true
+            let ratio = scaleFits ? (requestedRatio ?? automaticRatio) : automaticRatio
             let scale = ratio * pointsPerMillimeter
+            let scaleLabel = ratio >= 1 ? "\(formatScale(ratio)):1" : "1:\(formatScale(1 / ratio))"
 
             context.setFillColor(CGColor(gray: 1, alpha: 1))
             context.fill(page)
@@ -323,7 +327,11 @@ struct ShopDrawingPDF {
                 }
             }
 
-            var issues = sheet.sourceIssues + sheet.holes.compactMap { hole in hole.issue.map { "\(hole.title) — \($0)" } }
+            var issues: [String] = []
+            if !scaleFits {
+                issues.append("Scale \(printScale.title) does not fit the A3 sheet. Preview uses \(scaleLabel). Choose Automatic or a smaller scale.")
+            }
+            issues += sheet.sourceIssues + sheet.holes.compactMap { hole in hole.issue.map { "\(hole.title) — \($0)" } }
             issues += dimensions.issues
             if sheet.sectionMesh == nil { issues.append("The section plane misses the body. Change the section position.") }
             let shown = drawNotes(sheet, dimensions: dimensions.rows, x: noteX, top: top + panelHeight,
@@ -333,8 +341,8 @@ struct ShopDrawingPDF {
             drawLeaders(sheet, count: shown, panels: panels, scale: scale, avoiding: dimensionAreas)
 
             line([CGPoint(x: margin, y: 91), CGPoint(x: page.width - margin, y: 91)], color: rule)
-            let scaleLabel = ratio >= 1 ? "\(formatScale(ratio)):1" : "1:\(formatScale(1 / ratio))"
-            text("Third-angle projection · Scale \(scaleLabel) at full size", x: margin, y: 67, size: 12, color: secondary)
+            let scaleCaption = scaleFits ? "Scale" : "Preview scale"
+            text("Third-angle projection · \(scaleCaption) \(scaleLabel) at full size", x: margin, y: 67, size: 12, color: secondary)
             text("Dimensions in \(sheet.unit.rawValue)", x: margin, y: 47, size: 11, color: secondary)
             text(issues.isEmpty ? "MacCad" : "PREVIEW · Export unavailable",
                  x: noteX, y: 64, size: 12, bold: true, color: issues.isEmpty ? secondary : accent)

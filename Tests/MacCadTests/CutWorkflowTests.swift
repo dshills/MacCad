@@ -3922,6 +3922,116 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
     }
 
+    @MainActor func testShopDrawingPrintScalePersistsAndDefaultsToAutomatic() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)
+        let second = try bodyFor(secondExtrusion.id, in: history)
+        let automatic = try ShopDrawingSettings(bodyID: stock.id)
+        let data = try JSONEncoder().encode(automatic)
+        let legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(legacy["printScale"])
+        XCTAssertEqual(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).printScale, .automatic)
+
+        var invalid = legacy
+        invalid["printScale"] = "3:2"
+        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: invalid)))
+
+        let manual = try ShopDrawingSettings(bodyID: stock.id, sectionAxis: .x, centerMarks: true, printScale: .halfSize)
+        let other = try ShopDrawingSettings(bodyID: second.id, printScale: .oneFifth)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(manual)) as? [String: Any])
+        XCTAssertEqual(wire["printScale"] as? String, "1:2")
+        XCTAssertTrue(try history.saveShopDrawing(other))
+        XCTAssertTrue(try history.saveShopDrawing(automatic))
+        XCTAssertTrue(try history.saveShopDrawing(manual))
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, automatic)
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Print Scale.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, manual)
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
+    }
+
+    @MainActor func testShopDrawingPrintScaleKeepsPhysicalSpanAndBlocksOversizeExport() async throws {
+        let service = geometry
+        let (history, stock, extrusion) = try await makeStockHistory(size: Point2(60, 40), thickness: 8, geometry: service)
+        let layout = try ShopDrawingSettings(bodyID: stock.id, printScale: .actualSize)
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        func prepare() async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Scaled Plate",
+                                               sectionFraction: 0.5, in: history.current, geometry: service)
+        }
+
+        func verify(_ rendered: ShopDrawingPDF, scaleLabel: String, ratio: Double) throws {
+            let document = try XCTUnwrap(PDFDocument(data: rendered.data))
+            XCTAssertEqual(document.pageCount, 1)
+            let page = try XCTUnwrap(document.page(at: 0))
+            let pointsPerMillimeter = 72.0 / 25.4
+            XCTAssertEqual(page.bounds(for: .mediaBox).width, 420 * pointsPerMillimeter, accuracy: 0.01)
+            XCTAssertEqual(page.bounds(for: .mediaBox).height, 297 * pointsPerMillimeter, accuracy: 0.01)
+            XCTAssertTrue(try XCTUnwrap(page.string).contains("\(scaleLabel) at full size"))
+            try withExtendedLifetime(document) {
+                try assertDrawingHasHorizontalVectorSpan(60 * ratio * pointsPerMillimeter, on: page)
+            }
+        }
+
+        let initial = try await prepare()
+        let actual = try ShopDrawingPDF.render(initial, printScale: layout.printScale)
+        let half = try ShopDrawingPDF.render(initial, printScale: .halfSize)
+        XCTAssertTrue(actual.issues.isEmpty)
+        XCTAssertTrue(half.issues.isEmpty)
+        try verify(actual, scaleLabel: "Scale 1:1", ratio: 1)
+        try verify(half, scaleLabel: "Scale 1:2", ratio: 0.5)
+
+        let enlarged = try ShopDrawingPDF.render(initial, printScale: .doubleSize)
+        XCTAssertTrue(enlarged.issues.contains { $0.contains("Scale 2:1 does not fit") && $0.contains("Preview uses 1:1") })
+        try verify(enlarged, scaleLabel: "Preview scale 1:1", ratio: 1)
+
+        try await editFeature(extrusion.id, in: history) { $0.parameters = .extrude(.init(distance: 90)) }
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [layout])
+        let resized = try await prepare()
+        let blocked = try ShopDrawingPDF.render(resized, printScale: layout.printScale)
+        XCTAssertTrue(blocked.issues.contains { $0.contains("Scale 1:1 does not fit") && $0.contains("Preview uses 1:2") })
+        try verify(blocked, scaleLabel: "Preview scale 1:2", ratio: 0.5)
+        let recovered = try ShopDrawingPDF.render(resized, printScale: .halfSize)
+        XCTAssertTrue(recovered.issues.isEmpty)
+        try verify(recovered, scaleLabel: "Scale 1:2", ratio: 0.5)
+    }
+
+    private func assertDrawingHasHorizontalVectorSpan(_ expected: CGFloat, on page: PDFPage,
+                                                      file: StaticString = #filePath, line: UInt = #line) throws {
+        final class PathSpans {
+            var last: CGPoint?
+            var horizontal: [CGFloat] = []
+        }
+        let spans = PathSpans()
+        let table = try XCTUnwrap(CGPDFOperatorTableCreate(), file: file, line: line)
+        defer { CGPDFOperatorTableRelease(table) }
+        CGPDFOperatorTableSetCallback(table, "m") { scanner, info in
+            guard let info else { return }
+            var x: CGPDFReal = 0, y: CGPDFReal = 0
+            guard CGPDFScannerPopNumber(scanner, &y), CGPDFScannerPopNumber(scanner, &x) else { return }
+            let spans = Unmanaged<PathSpans>.fromOpaque(info).takeUnretainedValue()
+            spans.last = CGPoint(x: x, y: y)
+        }
+        CGPDFOperatorTableSetCallback(table, "l") { scanner, info in
+            guard let info else { return }
+            var x: CGPDFReal = 0, y: CGPDFReal = 0
+            guard CGPDFScannerPopNumber(scanner, &y), CGPDFScannerPopNumber(scanner, &x) else { return }
+            let spans = Unmanaged<PathSpans>.fromOpaque(info).takeUnretainedValue()
+            if let last = spans.last, abs(last.y - y) < 0.001 { spans.horizontal.append(abs(last.x - x)) }
+            spans.last = CGPoint(x: x, y: y)
+        }
+        let pdfPage = try XCTUnwrap(page.pageRef, file: file, line: line)
+        let stream = try XCTUnwrap(CGPDFContentStreamCreateWithPage(pdfPage), file: file, line: line)
+        defer { CGPDFContentStreamRelease(stream) }
+        let scanner = try XCTUnwrap(CGPDFScannerCreate(stream, table, Unmanaged.passUnretained(spans).toOpaque()),
+                                    file: file, line: line)
+        defer { CGPDFScannerRelease(scanner) }
+        XCTAssertTrue(CGPDFScannerScan(scanner), file: file, line: line)
+        XCTAssertTrue(spans.horizontal.contains { abs($0 - expected) < 0.01 }, "Missing \(expected)-point span", file: file, line: line)
+    }
+
     @MainActor func testShopDrawingHoleCalloutTracksNamedSizeAndUnavailableFeatures() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)

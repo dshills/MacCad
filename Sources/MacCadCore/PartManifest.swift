@@ -210,6 +210,28 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         case coordinate(Double)
     }
 
+    public enum PrintScale: String, Codable, CaseIterable, Sendable {
+        case automatic
+        case doubleSize = "2:1"
+        case actualSize = "1:1"
+        case halfSize = "1:2"
+        case oneFifth = "1:5"
+        case oneTenth = "1:10"
+
+        public var title: String { self == .automatic ? "Automatic" : rawValue }
+
+        public var ratio: Double? {
+            switch self {
+            case .automatic: nil
+            case .doubleSize: 2
+            case .actualSize: 1
+            case .halfSize: 0.5
+            case .oneFifth: 0.2
+            case .oneTenth: 0.1
+            }
+        }
+    }
+
     public static let sectionRange = 0.01...0.99
     public static let sectionCoordinateRange = ModelLimits.signedOffset
     public static let maximumCount = 16
@@ -220,22 +242,23 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public let sectionAxis: SectionAxis
     public let sectionReversed: Bool
     public let centerMarks: Bool
+    public let printScale: PrintScale
     public let dimensions: [ShopDrawingDimension]
 
     private enum CodingKeys: String, CodingKey {
         case bodyID = "bodyId"
-        case sectionFraction, sectionCoordinate, sectionAxis, sectionReversed, centerMarks, dimensions
+        case sectionFraction, sectionCoordinate, sectionAxis, sectionReversed, centerMarks, printScale, dimensions
     }
 
     public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
-                sectionReversed: Bool = false, centerMarks: Bool = false,
+                sectionReversed: Bool = false, centerMarks: Bool = false, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = []) throws {
         try self.init(bodyID: bodyID, sectionPosition: .fraction(sectionFraction), sectionAxis: sectionAxis,
-                      sectionReversed: sectionReversed, centerMarks: centerMarks, dimensions: dimensions)
+                      sectionReversed: sectionReversed, centerMarks: centerMarks, printScale: printScale, dimensions: dimensions)
     }
 
     public init(bodyID: CADID, sectionPosition: SectionPosition, sectionAxis: SectionAxis = .z,
-                sectionReversed: Bool = false, centerMarks: Bool = false,
+                sectionReversed: Bool = false, centerMarks: Bool = false, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = []) throws {
         switch sectionPosition {
         case .fraction(let fraction):
@@ -258,12 +281,13 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         self.sectionAxis = sectionAxis
         self.sectionReversed = sectionReversed
         self.centerMarks = centerMarks
+        self.printScale = printScale
         self.dimensions = dimensions
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate",
-                                                          "sectionAxis", "sectionReversed", "centerMarks", "dimensions"])
+                                                          "sectionAxis", "sectionReversed", "centerMarks", "printScale", "dimensions"])
         let fraction: Double? = try object.getPresent("sectionFraction")
         let coordinate: Double? = try object.getPresent("sectionCoordinate")
         let sectionPosition: SectionPosition
@@ -276,6 +300,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
                       sectionAxis: object.getPresent("sectionAxis") ?? .z,
                       sectionReversed: object.getPresent("sectionReversed") ?? false,
                       centerMarks: object.getPresent("centerMarks") ?? false,
+                      printScale: object.getPresent("printScale") ?? .automatic,
                       dimensions: object.getPresent("dimensions") ?? [])
     }
 
@@ -289,6 +314,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         if sectionAxis != .z { try object.encode(sectionAxis, forKey: .sectionAxis) }
         if sectionReversed { try object.encode(sectionReversed, forKey: .sectionReversed) }
         if centerMarks { try object.encode(true, forKey: .centerMarks) }
+        if printScale != .automatic { try object.encode(printScale, forKey: .printScale) }
         if !dimensions.isEmpty { try object.encode(dimensions, forKey: .dimensions) }
     }
 }
