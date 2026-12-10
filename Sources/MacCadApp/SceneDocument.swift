@@ -3652,10 +3652,10 @@ final class SceneDocument: ObservableObject {
         return command.revolveAxisSource == .constructionLine ? command.axis : command.id
     }
 
-    var revolveAxisPickKeys: Set<String>? {
+    var revolveAxisPickEdges: Set<ModelCommand.EdgeSlot>? {
         guard isPickingRevolveAxisEdge, let command else { return nil }
         let visible = Set(authoringPart.visibleBodies.map(\.version))
-        return Set(revolveAxisEdgeOptions(for: command).filter { visible.contains($0.id.body) }.map(\.id.key))
+        return Set(revolveAxisEdgeOptions(for: command).lazy.map(\.id).filter { visible.contains($0.body) })
     }
 
     var canPickRevolveAxisEdge: Bool {

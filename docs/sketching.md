@@ -22,6 +22,8 @@ The sketch ledger shows the remaining degrees of freedom. Drag across a driving 
 
 Drag a linked dimension to add an adjustment to its existing expression. For example, increasing a radius linked to `corner_radius` by 2 mm leaves `corner_radius + 2 mm` in the field. Later changes to the named parameter still drive the radius. Dragging back to the start restores the original expression, and one Sketch Undo restores the dimension before the drag.
 
+At compact window widths, canvas dimensions can move aside to clear the floating sketch and zoom controls. Click the label at its new position to open the same driving field.
+
 To let a point slide along another curve, select the point and Shift-click the whole line, arc, or circle. Choose **Constrain → Point on Curve**. The point follows edits to the guide and can slide as far as either endpoint of a line or arc. Use **Entities** to select the exact point or curve when handles overlap.
 
 Select two points and choose **Horizontal Distance** or **Vertical Distance** in **Constrain** to drive their X or Y spacing independently. The value is the second point’s coordinate minus the first’s. For example, `-8 mm` in Horizontal Distance puts the second point 8 mm to the left of the first. Use the origin as the first point for a dimension from the sketch origin. Enter zero to align the points on that axis, or enter a named length parameter to adjust spacing later. Click the **X** or **Y** dimension on the canvas to edit it.

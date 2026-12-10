@@ -6057,6 +6057,12 @@ final class PhaseThreeTests: XCTestCase {
             return edge.isStraight && !points.isEmpty && points.allSatisfy { abs($0.x + 4) < 1e-8 && abs($0.z) < 1e-8 }
         })
         let edgeKey = try XCTUnwrap(mesh.edgeReferences[edge.key])
+        let offsetStock = Feature.extrude(stockOutline.id, distance: 4, direction: .reverse,
+                                          name: "Offset Stock", startOffset: 16)
+        try await append(offsetStock, to: history)
+        let offPlaneCopy = try bodyFor(offsetStock.id, in: history)
+        XCTAssertNotEqual(offPlaneCopy.version, stockBody.version)
+        XCTAssertTrue(offPlaneCopy.scene.mesh.edgeReferences.values.contains(edgeKey))
         let inputs: [FeatureInput] = [.profile(profile.id), .edge(stockBody.version, edgeKey)], root = try temporaryFolder()
         let document = try await openDocument(copyOf: history.current.package, geometry: service, recoveryRoot: root, assertNoError: false)
         document.selectFeature(profile.id)
@@ -6079,7 +6085,36 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(aboutY.scene.properties.minimum.z, -18, accuracy: 1e-7)
         XCTAssertEqual(aboutY.scene.properties.maximum.z, 0, accuracy: 1e-7)
         document.setRevolveAxisSource(.referenceEdge)
-        document.setRevolveAxisEdge(stockBody.version, key: edgeKey)
+        document.toggleRevolveAxisEdgePicking()
+        XCTAssertTrue(document.isPickingRevolveAxisEdge)
+        let axes = try XCTUnwrap(document.revolveAxisPickEdges)
+        XCTAssertTrue(axes.contains(.init(body: stockBody.version, key: edgeKey)))
+        XCTAssertFalse(axes.contains(.init(body: offPlaneCopy.version, key: edgeKey)))
+        let size = CGSize(width: 512, height: 512)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.right.angles
+        camera.fit(minimum: stockBody.scene.properties.minimum, maximum: offPlaneCopy.scene.properties.maximum)
+        func pickAxis(at world: SIMD3<Double>, allowed: Set<ModelCommand.EdgeSlot>? = nil) -> SceneDocument.Pick? {
+            let clip = camera.matrix(aspect: 1, relativeTo: camera.center) * SIMD4(SIMD3<Float>(world - camera.center), 1)
+            let cursor = (SIMD2(clip.x, clip.y) / clip.w + 1) * 256
+            guard case .solid(let hit)? = ViewportPick.findSelection(point: cursor, size: size, camera: camera,
+                                                                      bodies: document.visibleGeometry, kind: .edge,
+                                                                      persistentEdgesOnly: true, allowedEdges: allowed) else { return nil }
+            return hit
+        }
+        let originalPoint = SIMD3<Double>(-4, -4, 0), copyPoint = originalPoint + SIMD3(0, 0, 16)
+        XCTAssertEqual(pickAxis(at: copyPoint)?.version, offPlaneCopy.version)
+        XCTAssertEqual(pickAxis(at: copyPoint)?.key, edgeKey)
+        XCTAssertNil(pickAxis(at: copyPoint, allowed: axes))
+        camera.angles = Camera.Orientation.top.angles
+        XCTAssertNil(pickAxis(at: originalPoint + SIMD3(-1, 0, 0), allowed: axes),
+                     "The off-plane copy must still occlude the axis underneath it.")
+        camera.angles = Camera.Orientation.right.angles
+        let picked = try XCTUnwrap(pickAxis(at: originalPoint, allowed: axes))
+        XCTAssertEqual(picked.version, stockBody.version)
+        XCTAssertEqual(picked.key, edgeKey)
+        document.select(picked, additive: false, generation: document.viewportGeneration)
+        XCTAssertFalse(document.isPickingRevolveAxisEdge)
         await document.waitUntilIdle()
         let aboutEdge = try await preview()
         XCTAssertEqual(aboutEdge.scene.properties.volume, 1440 * .pi, accuracy: 1e-6)

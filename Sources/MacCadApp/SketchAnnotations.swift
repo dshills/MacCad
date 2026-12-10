@@ -18,19 +18,21 @@ struct SketchDimensionMark: Identifiable {
 
     private typealias DimensionProjection = (path: Path, label: CGVector, leader: CGVector)
 
-    static func layout(for sketch: SketchDraft, in plane: Paper, unit: LengthUnit, active: CADID?) -> [Self] {
+    static func layout(for sketch: SketchDraft, in plane: Paper, unit: LengthUnit, active: CADID?,
+                       avoiding overlays: [CGRect] = []) -> [Self] {
         var ordered = sketch.constraints.filter { $0.kind.hasScalar }
         ordered += sketch.constraints.filter { !$0.kind.hasScalar }
-        let marks = layout(ordered, in: plane, sketch: sketch, unit: unit, active: active)
+        let exclusions = overlays.filter { !$0.isEmpty }.map { $0.insetBy(dx: -4, dy: -4) }
+        let marks = layout(ordered, in: plane, sketch: sketch, unit: unit, active: active, avoiding: exclusions)
         // A visible mark must stay under the pointer when it gains emphasis.
         guard let active, !marks.contains(where: { $0.id == active }),
               let index = ordered.firstIndex(where: { $0.id == active }), index > 0 else { return marks }
         ordered.insert(ordered.remove(at: index), at: 0)
-        return layout(ordered, in: plane, sketch: sketch, unit: unit, active: active)
+        return layout(ordered, in: plane, sketch: sketch, unit: unit, active: active, avoiding: exclusions)
     }
 
     private static func layout(_ ordered: [SketchConstraint], in plane: Paper,
-                               sketch: SketchDraft, unit: LengthUnit, active: CADID?) -> [Self] {
+                               sketch: SketchDraft, unit: LengthUnit, active: CADID?, avoiding exclusions: [CGRect]) -> [Self] {
         let curves = Dictionary(uniqueKeysWithValues: sketch.entities.map { ($0.id, $0.curve) })
         let viewport = CGRect(origin: .zero, size: plane.size)
         let visibleHandles = ([plane.screen(.zero)] + sketch.entities.flatMap { entity in
@@ -43,6 +45,7 @@ struct SketchDimensionMark: Identifiable {
         func canPlace(_ frame: CGRect) -> Bool {
             let clearance = Paper.pointHitRadius
             return workArea.contains(frame) && !occupied.contains(where: { $0.intersects(frame) })
+                && !exclusions.contains(where: { $0.intersects(frame) })
                 && !visibleHandles.contains(where: frame.insetBy(dx: -clearance, dy: -clearance).contains)
         }
         func place(_ constraint: SketchConstraint, label: String, at position: CGPoint, path: Path) {
@@ -121,7 +124,8 @@ struct SketchDimensionMark: Identifiable {
         // Try alternate positions only after reserving the marks that already fit.
         for mark in deferred {
             let size = labelSize(for: mark.constraint.kind, label: mark.label)
-            guard let position = nearbyPosition(from: mark.position, size: size, within: workArea, canPlace: canPlace) else { continue }
+            guard let position = nearbyPosition(from: mark.position, size: size, within: workArea,
+                                                avoiding: exclusions, canPlace: canPlace) else { continue }
             var path = mark.path
             if let leader = mark.leader { path.addLines([point(leader), position]) }
             place(mark.constraint, label: mark.label, at: position, path: path)
@@ -141,16 +145,26 @@ struct SketchDimensionMark: Identifiable {
     }
 
     private static func nearbyPosition(from preferred: CGPoint, size: CGSize, within area: CGRect,
-                                       canPlace: (CGRect) -> Bool) -> CGPoint? {
+                                       avoiding exclusions: [CGRect], canPlace: (CGRect) -> Bool) -> CGPoint? {
         guard area.width >= size.width, area.height >= size.height else { return nil }
         let centers = area.insetBy(dx: size.width / 2, dy: size.height / 2)
         let clearance = Paper.pointHitRadius + 2
         let xStep = size.width / 2 + clearance, yStep = size.height / 2 + clearance
         guard centers.insetBy(dx: -max(48, xStep), dy: -max(48, yStep)).contains(preferred) else { return nil }
-        let offsets: [CGVector] = [.zero, .init(dx: 0, dy: -yStep), .init(dx: 0, dy: yStep),
+        var offsets: [CGVector] = [.zero, .init(dx: 0, dy: -yStep), .init(dx: 0, dy: yStep),
                                    .init(dx: xStep, dy: 0), .init(dx: -xStep, dy: 0),
                                    .init(dx: xStep, dy: -yStep), .init(dx: -xStep, dy: -yStep),
                                    .init(dx: xStep, dy: yStep), .init(dx: -xStep, dy: yStep)]
+        let preferredFrame = frame(at: preferred, size: size)
+        for overlay in exclusions where overlay.intersects(preferredFrame) {
+            // A wrapped tool strip may take up more than one normal placement step.
+            offsets.append(contentsOf: [
+                .init(dx: overlay.minX - preferredFrame.maxX - 1, dy: 0),
+                .init(dx: overlay.maxX - preferredFrame.minX + 1, dy: 0),
+                .init(dx: 0, dy: overlay.minY - preferredFrame.maxY - 1),
+                .init(dx: 0, dy: overlay.maxY - preferredFrame.minY + 1)
+            ])
+        }
         return offsets.map {
             CGPoint(x: min(centers.maxX, max(centers.minX, preferred.x + $0.dx)),
                     y: min(centers.maxY, max(centers.minY, preferred.y + $0.dy)))

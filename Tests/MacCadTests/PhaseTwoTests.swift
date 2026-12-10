@@ -1418,6 +1418,39 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertTrue(relation.path.isEmpty)
     }
 
+    func testSketchAnnotationsStayClearOfCompactCanvasControls() throws {
+        let paper = Paper(size: CGSize(width: 420, height: 320), center: .zero, zoom: 1)
+        let navigation = CGRect(x: 300, y: 10, width: 110, height: 46)
+        let wrappedTools = CGRect(x: 52, y: 245, width: 316, height: 64)
+        let overlays = [navigation, wrappedTools]
+        let radius = 3.0
+        let labelOffset = radius * paper.scale + 46
+        let positions = [CGPoint(x: 378, y: 42), CGPoint(x: 210, y: 257), CGPoint(x: 150, y: 120)]
+        let circles = positions.map { position in
+            let center = CGPoint(x: position.x - cos(.pi / 5) * labelOffset,
+                                 y: position.y + sin(.pi / 5) * labelOffset)
+            return SketchEntity(.circle(center: paper.world(center), radius: radius))
+        }
+        let constraints = circles.map { SketchConstraint(.radius, [.init($0.id, .entity)], .scalar(radius)) }
+        let draft = SketchDraft(entities: circles, constraints: constraints)
+
+        let before = SketchDimensionMark.layout(for: draft, in: paper, unit: .mm, active: nil)
+        let after = SketchDimensionMark.layout(for: draft, in: paper, unit: .mm, active: nil, avoiding: overlays)
+        for (constraint, overlay) in zip(constraints, overlays) {
+            let covered = try XCTUnwrap(before.first { $0.id == constraint.id })
+            let relocated = try XCTUnwrap(after.first { $0.id == constraint.id })
+            XCTAssertTrue(overlay.intersects(covered.labelFrame))
+            XCTAssertFalse(overlays.contains { $0.insetBy(dx: -4, dy: -4).intersects(relocated.labelFrame) })
+            XCTAssertTrue(relocated.path.boundingRect.insetBy(dx: -0.01, dy: -0.01).contains(relocated.labelPosition))
+
+            let focused = SketchDimensionMark.layout(for: draft, in: paper, unit: .mm, active: constraint.id, avoiding: overlays)
+            XCTAssertEqual(focused.first { $0.id == constraint.id }?.labelPosition, relocated.labelPosition)
+        }
+        let uncovered = constraints[2].id
+        let original = try XCTUnwrap(before.first { $0.id == uncovered })
+        XCTAssertEqual(after.first { $0.id == uncovered }?.labelPosition, original.labelPosition)
+    }
+
     func testSketchSnapUsesVisibleScreenDistanceAndGivesOriginTheTie() throws {
         let paper = Paper(size: CGSize(width: 90, height: 90), center: .zero, zoom: 1)
         let point = SketchRef(CADID(), .start), offscreen = SketchRef(CADID(), .end)

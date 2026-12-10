@@ -858,6 +858,7 @@ private struct SketchHoverState {
 private final class SketchCanvasCache {
     struct MarkKey: Equatable {
         let draft: SketchDraft, projected: Set<CADID>, framing: Paper.Framing, size: CGSize, unit: LengthUnit, active: CADID?
+        let overlays: [CGRect]
     }
     struct HandlesKey: Equatable { let entities: [SketchEntity], tool: SketchTools.Tool, revealed: Set<CADID> }
 
@@ -865,13 +866,13 @@ private final class SketchCanvasCache {
     private var handlesKey: HandlesKey?, cachedHandles: [(SketchRef, Point2)] = []
 
     func marks(for session: SketchSession, framing: Paper.Framing, plane: Paper,
-               unit: LengthUnit, active: CADID?) -> [SketchDimensionMark] {
+               unit: LengthUnit, active: CADID?, avoiding overlays: [CGRect]) -> [SketchDimensionMark] {
         let key = MarkKey(draft: session.draft, projected: session.projectedEntities,
-                          framing: framing, size: plane.size, unit: unit, active: active)
+                          framing: framing, size: plane.size, unit: unit, active: active, overlays: overlays)
         if markKey != key {
             let display = SketchDraft(entities: session.draft.entities, constraints: session.visibleConstraints,
                                       coordinateSpace: session.draft.coordinateSpace)
-            cachedMarks = SketchDimensionMark.layout(for: display, in: plane, unit: unit, active: active)
+            cachedMarks = SketchDimensionMark.layout(for: display, in: plane, unit: unit, active: active, avoiding: overlays)
             markKey = key
         }
         return cachedMarks
@@ -920,6 +921,8 @@ struct SketchCanvas: View {
     @GestureState private var trackingDrag = false
     @State private var framing = Paper.Framing.initial
     @State private var cache = SketchCanvasCache()
+    @State private var toolPillFrame = CGRect.null
+    @State private var navigationFrame = CGRect.null
     @Environment(\.colorScheme) private var colorScheme
     private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
 
@@ -928,7 +931,8 @@ struct SketchCanvas: View {
             let plane = framing.paper(in: proxy.size)
             let showsMarks = tools.tool == .select && !document.hasSketchPreviewCommand
             let marks = showsMarks ? cache.marks(for: session, framing: framing, plane: plane,
-                                                 unit: document.unit, active: activeConstraint) : []
+                                                 unit: document.unit, active: activeConstraint,
+                                                 avoiding: [toolPillFrame, navigationFrame]) : []
             let currentHandles = cache.handles(for: session.draft, tool: tools.tool, selection: tools.selection,
                                                activeConstraint: activeConstraint, hover: interaction.hover,
                                                highlighted: tools.highlightedReference)
@@ -1029,7 +1033,9 @@ struct SketchCanvas: View {
                     toolPill(showsLabels: true).fixedSize(horizontal: true, vertical: false)
                     toolPill(showsLabels: false).fixedSize(horizontal: true, vertical: false)
                     toolPill(showsLabels: false, wraps: true)
-                }.padding(.horizontal, 10).padding(.bottom, 11)
+                }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Sketch canvas")) } action: { toolPillFrame = $0 }
+                .padding(.horizontal, 10).padding(.bottom, 11)
             }
             .overlay(alignment: proxy.size.width < 800 ? .topTrailing : .bottomTrailing) {
                 HStack(spacing: 8) {
@@ -1039,8 +1045,12 @@ struct SketchCanvas: View {
                     Button { updateViewport(plane.magnified(by: 1.25, around: midpoint)) } label: { Image(systemName: "plus.magnifyingglass") }
                         .accessibilityLabel("Zoom sketch in")
                     Button("Fit", action: fitAll).accessibilityLabel("Fit sketch").help("Fit all displayed sketch geometry")
-                }.padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7)).padding(10)
+                }
+                .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Sketch canvas")) } action: { navigationFrame = $0 }
+                .padding(10)
             }
+            .coordinateSpace(name: "Sketch canvas")
             .onChange(of: document.sketchFitRequest) { _, request in
                 switch request {
                 case .all: fitAll()

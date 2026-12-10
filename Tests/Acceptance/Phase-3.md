@@ -1793,6 +1793,16 @@ The three focused hosted tests passed. The translated body-pattern copy used sam
 
 The full Xcode suite ran on an isolated snapshot based on `4ec47bb` during separate onboarding work. It finished in 133.03 seconds with 696 passes, three opt-in skips, and zero failures. All verification apps exited, test scratch was empty, and recovery returned to its baseline. The disposable model, STEP file, PDF, rendered preview, isolated build, results, and Xcode scratch were removed.
 
+## Revolve axis picking and compact sketch dimensions
+
+Two reverse extrusions shared one rectangular sketch. Their top edges at Z 0 and Z 16 mm carried the same reference key. In the native Revolve tool, clicking the offset edge in Right view left the Reference Edge picker active. The in-plane edge appeared as Body 1 · Edge 6. A full turn preview showed 9,047.787 mm³ and applied as a Valid Revolve. The hosted replay check covered occlusion from Top, the exact half-turn volume, a source width edit, Undo, Redo, package reopening, and repair after moving the stock plane.
+
+In a 920-point-wide native window, the sketch tools occupied two rows. Zooming a circle brought its R18 mm annotation into the top-right navigation footprint. The label moved below the controls, and clicking it focused and selected the 18 mm radius value. The focused sketch suite also placed a label around the wrapped bottom strip and covered fixed-point markers, unchanged unobstructed labels, and witness lines.
+
+The two focused Xcode builds overlapped in separate DerivedData folders. The sketch checks passed on the initial run. The Revolve check passed in the warmed build after switching the fixture to two extrusions that actually shared an edge key.
+
+The full Xcode suite ran on an isolated snapshot based on `c1a2fef` during separate onboarding work. It finished in 190.86 seconds with 697 passes, three opt-in skips, and zero failures. Every verification app exited. Managed test scratch was empty, recovery matched its baseline, and the temporary CAD files, build folders, results, and Xcode scratch were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

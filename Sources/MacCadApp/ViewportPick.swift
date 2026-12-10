@@ -447,6 +447,7 @@ enum ViewportPick {
                               circularEdgesOnly: Bool = false, persistentVerticesOnly: Bool = false,
                               persistentFacesOnly: Bool = false,
                               allowedFaceKeys: Set<String>? = nil, allowedEdgeKeys: Set<String>? = nil,
+                              allowedEdges: Set<ModelCommand.EdgeSlot>? = nil,
                               excludingBody: BodyVersion? = nil,
                               showsTangentEdges: Bool = false, drawableSize: CGSize? = nil, radius: Double = 8) -> Selection? {
         let projectionSize = drawableSize ?? size
@@ -632,6 +633,7 @@ enum ViewportPick {
                 let edge = mesh.edges[index], key = mesh.edgeReferences[edge.key] ?? ""
                 guard !persistentEdgesOnly || !key.isEmpty, !projectableEdgesOnly || edge.isProjectable,
                       !circularEdgesOnly || edge.isCircular, allowedEdgeKeys?.contains(key) ?? true, edge.role != .seam,
+                      allowedEdges?.contains(.init(body: body.version, key: key)) ?? true,
                       edge.role == .feature || kind == .edge || showsTangentEdges else { return }
                 let selection = Selection.solid(.init(kind: .edge, version: body.version, key: key))
                 let ordinal = Int(edge.key)
