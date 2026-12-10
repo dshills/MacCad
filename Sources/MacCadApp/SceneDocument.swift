@@ -148,6 +148,7 @@ final class SceneDocument: ObservableObject {
         case holeOmissions(Set<HolePatternPosition>), patternCenter
         case modelPlaneFace(ModelCommand.AlignmentRole? = nil), revolveAxisEdge
         case profileContours([CADID]), draftWalls([String]), finishFaceEdges(GeometryService.FaceBoundaryScope)
+        case threadReference(ModelCommand.ThreadReference)
         var isBodyPick: Bool { if case .body = self { true } else { false } }
     }
 
@@ -212,6 +213,7 @@ final class SceneDocument: ObservableObject {
     }
     @Published private(set) var sketchDraftRestore = UUID()
     @Published private var modelPlacement: ModelPlacement?
+    @Published private var threadRimState: ThreadRimState?
     @Published private var holePointPlacement: Task<Void, Never>?
     @Published private(set) var selectedFeature: CADID? {
         didSet { if oldValue != selectedFeature { viewportGeneration = UUID(); queueMeasurement() } }
@@ -419,6 +421,9 @@ final class SceneDocument: ObservableObject {
     var isPickingModelPlaneFace: Bool { if case .modelPlaneFace = modelPlacement { true } else { false } }
     var alignmentReferencePick: ModelCommand.AlignmentRole? { if case .modelPlaneFace(let r) = modelPlacement { r } else { nil } }
     var isPickingRevolveAxisEdge: Bool { modelPlacement == .revolveAxisEdge }
+    var threadReferencePick: ModelCommand.ThreadReference? {
+        if case .threadReference(let reference) = modelPlacement { reference } else { nil }
+    }
     private var profileContourPickSnapshot: [CADID]? { if case .profileContours(let s) = modelPlacement { s } else { nil } }
     var isPickingProfileContour: Bool { profileContourPickSnapshot != nil }
     private var draftWallPickSnapshot: [String]? { if case .draftWalls(let s) = modelPlacement { s } else { nil } }
@@ -459,6 +464,7 @@ final class SceneDocument: ObservableObject {
         command != nil && !isWorking && !isPlacingHolePoint && modelPlacement == nil && confirmation == nil
             && !isCheckingVariableFilletEndpoints && (command?.kind != .shell || !isCheckingShellOpenings)
             && (command?.kind != .draft || (command?.draftNeutral != nil && command?.draftWalls.isEmpty == false))
+            && (command?.kind != .thread || (command?.threadWall != nil && command?.threadRim != nil))
     }
     var canPickInViewport: Bool {
         !isEditingParameters && featureMove == nil && confirmation == nil
@@ -612,7 +618,8 @@ final class SceneDocument: ObservableObject {
     var viewportShowsTangentEdges: Bool {
         showsTangentEdges || measurementPickKind == .edge
             || (measuresMixedDistance && distanceSource.supports(.edge)) || angledPlane?.picking == .edge
-            || sketchEdgeProjection != nil || isPickingRevolveAxisEdge || (showsModelInputs && command?.kind.usesEdges == true)
+            || sketchEdgeProjection != nil || isPickingRevolveAxisEdge || threadReferencePick == .rim
+            || (showsModelInputs && command?.kind.usesEdges == true)
     }
     func toggleTangentEdges() { showsTangentEdges.toggle(); viewportGeneration = UUID() }
 
@@ -677,6 +684,10 @@ final class SceneDocument: ObservableObject {
             if command.kind == .revolve, command.revolveAxisSource == .referenceEdge,
                let edge = command.revolveAxisEdge, let mesh = authoringPart.versions[edge.body]?.scene.mesh {
                 return [Pick(kind: .edge, version: edge.body, key: mesh.preferredEdgeReference(edge.key))]
+            }
+            if command.kind == .thread, let target = command.target, let mesh = authoringPart.versions[target]?.scene.mesh {
+                return [command.threadWall.map { Pick(kind: .face, version: target, key: mesh.preferredFaceReference($0)) },
+                        command.threadRim.map { Pick(kind: .edge, version: target, key: mesh.preferredEdgeReference($0)) }].compactMap { $0 }
             }
             let support = [displayedSupport(command.modelFaceSupport)].compactMap { $0 }
             guard command.kind == .draft, let target = command.target else { return support }
@@ -804,7 +815,7 @@ final class SceneDocument: ObservableObject {
                 let picked = viewportSubshapePicks.map(\.version)
                 return available.filter { visible.contains($0.id) || picked.contains($0.version) }
             }
-            let selectedSupport: BodyVersion? = if command.kind == .shell || command.kind == .draft {
+            let selectedSupport: BodyVersion? = if command.kind == .shell || command.kind == .draft || command.kind == .thread {
                 command.target
             } else if command.picksModelFace && !isPickingModelPlaneFace {
                 displayedSupport(command.modelFaceSupport)?.version
@@ -852,7 +863,7 @@ final class SceneDocument: ObservableObject {
     var previewRemovedVolume: Double? {
         guard let command else { return nil }
         let cutsMaterial = switch command.kind {
-        case .hole, .cut, .shell: true
+        case .hole, .thread, .cut, .shell: true
         case .extrude, .revolve, .sweep, .loft: command.mode == .cut
         case .boolean: command.operation == .cut || command.operation == .intersect
         default: false
@@ -3389,9 +3400,92 @@ final class SceneDocument: ObservableObject {
         case .sweep: return authoringPart.sketches.count >= 2
         case .cut: return !authoringPart.sketches.isEmpty && !authoringPart.bodies.isEmpty
         case .hole: return planarSupport != nil
+        case .thread: return authoringPart.bodies.contains { !threadWallChoices(on: $0.version).isEmpty }
         case .shell: return authoringPart.bodies.contains { canShell($0.version) }
         case .boolean: return authoringPart.bodies.count >= 2
         case .chamfer, .fillet, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit, .draft: return !authoringPart.bodies.isEmpty
+        }
+    }
+
+    struct ThreadWallRequest: Equatable, Hashable {
+        let command: CADID, target: BodyVersion, wall: String, meshID: UUID
+    }
+
+    struct ThreadRimChoice: Identifiable {
+        let key: String, ordinal: UInt32, center: SIMD3<Double>
+        let isInternal: Bool, stockDiameter: Double, availableLength: Double
+        var id: String { key }
+    }
+
+    private struct ThreadRimState {
+        let request: ThreadWallRequest
+        let choices: [ThreadRimChoice]
+        let issue: String?
+    }
+
+    func threadWallChoices(on target: BodyVersion) -> [(ordinal: UInt32, key: String)] {
+        guard let mesh = authoringPart.versions[target]?.scene.mesh else { return [] }
+        return mesh.cylindricalFaceKeys.sorted().compactMap { ordinal in
+            guard let key = mesh.faceReferences[ordinal], key.isProvenanceKey else { return nil }
+            return (ordinal, key)
+        }
+    }
+
+    var threadWallRequest: ThreadWallRequest? {
+        guard let command, command.kind == .thread, let target = command.target, let wall = command.threadWall,
+              let mesh = authoringPart.versions[target]?.scene.mesh else { return nil }
+        return ThreadWallRequest(command: command.id, target: target, wall: mesh.preferredFaceReference(wall), meshID: mesh.id)
+    }
+
+    var threadRimChoices: [ThreadRimChoice] { threadRimState?.request == threadWallRequest ? threadRimState?.choices ?? [] : [] }
+    var threadRimIssue: String? { threadRimState?.request == threadWallRequest ? threadRimState?.issue : nil }
+    var isLoadingThreadRims: Bool { threadWallRequest != nil && threadRimState?.request != threadWallRequest }
+
+    func loadThreadRims(_ request: ThreadWallRequest) async {
+        guard threadWallRequest == request, threadRimState?.request != request,
+              let body = authoringPart.versions[request.target] else { return }
+        let mesh = body.scene.mesh
+        let state: ThreadRimState
+        do {
+            let ordinals = try await geometry.threadRims(body.scene.solid, wall: request.wall)
+            var choices: [ThreadRimChoice] = []
+            for ordinal in ordinals.sorted() {
+                try Task.checkCancellation()
+                guard let key = mesh.edgeReferences[ordinal],
+                      let edge = mesh.circularEdges.first(where: { $0.key == ordinal }) else { continue }
+                let support = try await geometry.threadSupport(body.scene.solid, wall: request.wall, start: key)
+                choices.append(.init(key: key, ordinal: ordinal, center: mesh.worldPoint(edge.center),
+                                     isInternal: support.isInternal, stockDiameter: support.stockDiameter,
+                                     availableLength: support.availableLength))
+            }
+            state = ThreadRimState(request: request, choices: choices,
+                                   issue: choices.isEmpty ? "This wall has no persistent circular start rim." : nil)
+        } catch is CancellationError { return }
+        catch { state = ThreadRimState(request: request, choices: [], issue: error.localizedDescription) }
+        if !Task.isCancelled, threadWallRequest == request { threadRimState = state }
+    }
+
+    func canPickThreadReference(_ reference: ModelCommand.ThreadReference) -> Bool {
+        guard let command, command.kind == .thread, let target = command.target, confirmation == nil,
+              !isWorking || isPreviewing else { return false }
+        return reference == .wall ? !threadWallChoices(on: target).isEmpty : !threadRimChoices.isEmpty
+    }
+
+    func toggleThreadReferencePicking(_ reference: ModelCommand.ThreadReference) {
+        if threadReferencePick == reference {
+            if stopModelPlacement() { previewCommand() }
+        } else if canPickThreadReference(reference) { beginModelPlacement(.threadReference(reference)) }
+    }
+
+    func setThreadReference(_ reference: ModelCommand.ThreadReference, key: String) {
+        guard canPickThreadReference(reference), let command, let target = command.target else { return }
+        if reference == .wall {
+            guard threadWallChoices(on: target).contains(where: { $0.key == key }) else { return }
+            if command.threadWall == key { if stopModelPlacement() { previewCommand() }; return }
+            showCommandInputs()
+            changeCommand { $0.threadWall = key; $0.threadRim = nil }
+        } else if threadRimChoices.contains(where: { $0.key == key }) {
+            commitPlacementChange { $0.threadRim = key }
         }
     }
 
@@ -3530,7 +3624,9 @@ final class SceneDocument: ObservableObject {
             authoringPart.active[version.bodyId]
         } else { nil }
         let focused = focusedBodies
-        let suggested = focused.first?.version ?? support ?? authoringPart.visibleBodies.first { kind != .shell || canShell($0.version) }?.version
+        let suggested = focused.first?.version ?? support ?? authoringPart.visibleBodies.first {
+            (kind != .shell || canShell($0.version)) && (kind != .thread || !threadWallChoices(on: $0.version).isEmpty)
+        }?.version
         let target = focused.count > 1 || (kind == .shell && !canShell(suggested)) ? nil : suggested
         let otherVisible = kind == .boolean ? authoringPart.visibleBodies.filter { $0.id != target?.bodyId } : []
         let tools = otherVisible.count == 1 ? otherVisible.map(\.version) : []
@@ -3542,6 +3638,15 @@ final class SceneDocument: ObservableObject {
                                  axis: axes(in: profile?.id).first?.id, booleanTools: tools).usingParameters(parameterValues)
         draft.loadPattern(nil, unit: unit)
         if kind == .bodyScale { draft.transformPivot = .centroid }
+        if kind == .thread {
+            draft.loadThreadDimensions(nil, unit: unit)
+            if let target {
+                let walls = threadWallChoices(on: target)
+                draft.threadWall = picks.first { pick in
+                    pick.kind == .face && pick.version == target && walls.contains { $0.key == pick.key }
+                }?.key ?? (walls.count == 1 ? walls.first?.key : nil)
+            }
+        }
         if kind == .bodyMirror, let face = planarSupport { draft.solidPlane = .face(face.version, face.key) }
         if kind == .shell {
             let selectedOpening = planarSupport.flatMap { face -> String? in
@@ -3764,6 +3869,12 @@ final class SceneDocument: ObservableObject {
         if case .hole = feature.parameters {
             if part.blockedInput(for: feature.id)?.fields.contains(.endFace) == true { replaceSelectedHoleEndFace() }
             else { showFaceRepair(.feature(feature), before: feature.id, preferredBody: previous.bodyId) }
+            return
+        }
+        if case .thread = feature.parameters, let draft = modelDraft(for: feature) {
+            command = draft
+            inputIssue = part.blockedInput(for: feature.id)
+            if canPickThreadReference(.wall) { toggleThreadReferencePicking(.wall) }
             return
         }
         if let draft = modelDraft(for: feature), draft.picksModelFace {
@@ -4009,6 +4120,7 @@ final class SceneDocument: ObservableObject {
             blockedInput?.fields.contains(.support) == true
         case .extrude(let p) where p.extent == .toFace: blockedInput?.fields.contains(.support) == true
         case .hole: blockedInput?.fields.contains(.profile) != true && blockedInput?.fields.contains(.endFace) != true
+        case .thread: false
         default: true
         }
         if repairsFace, case .blocked = part.states[feature.id],
@@ -4018,7 +4130,7 @@ final class SceneDocument: ObservableObject {
         if let draft = modelDraft(for: feature) {
             command = draft
             if let issue = blockedInput,
-               issue.fields.contains(where: { [.profile, .path, .axis, .target, .tool, .support, .faces, .endFace].contains($0) }) {
+               (draft.kind == .thread || issue.fields.contains(where: { [.profile, .path, .axis, .target, .tool, .support, .faces, .endFace].contains($0) })) {
                 if draft.kind == .loft, let source = part.blockingReference(for: feature.id)?.featureID, draft.loftProfiles.contains(source) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: source.description)
                 } else if draft.kind == .boolean, issue.fields.contains(.tool),
@@ -4085,6 +4197,12 @@ final class SceneDocument: ObservableObject {
         case .hole(let p):
             guard let target, let support = feature.inputs.dropFirst().first, let layout = part.holeLayoutFrames[feature.id] else { return nil }
             return holeDraft(feature, p, layoutFrame: layout, support: support, target: target)
+        case .thread(let parameters):
+            var draft = editor(.thread, amount: "")
+            if case .face(_, let key)? = feature.inputs.dropFirst().first { draft.threadWall = key }
+            if case .edge(_, let key)? = feature.inputs.last { draft.threadRim = key }
+            draft.loadThreadDimensions(parameters, unit: unit)
+            return ready(draft)
         case .revolve(let p):
             var draft = editor(.revolve, amount: ModelCommand.angleText(p.angle), value: p.angle)
             draft.profileCurveIDs = p.profileCurveIDs; draft.mode = p.mode; draft.axis = p.axisEntityId; draft.revolveAxisSource = .init(p.axis)
@@ -5331,7 +5449,7 @@ final class SceneDocument: ObservableObject {
                 if stopModelPlacement() { previewCommand() }; return
             case .finishFaceEdges:
                 stopFinishFaceEdgePicking(); return
-            case .patternCenter, .modelPlaneFace, .revolveAxisEdge:
+            case .patternCenter, .modelPlaneFace, .revolveAxisEdge, .threadReference:
                 if isPickingModelPlaneFace, command?.kind == .bodyPattern || command?.kind == .draft, isWorking, !isPreviewing {
                     cancelLoad(keepingPreview: true)
                 }
@@ -5515,7 +5633,11 @@ final class SceneDocument: ObservableObject {
 
     func commandBodies(for command: ModelCommand) -> [EvaluatedBody] {
         let bodies = authoringPart.bodies(before: command.id)
-        return command.kind == .shell ? bodies.filter { canShell($0.version) } : bodies
+        switch command.kind {
+        case .shell: return bodies.filter { canShell($0.version) }
+        case .thread: return bodies.filter { !threadWallChoices(on: $0.version).isEmpty }
+        default: return bodies
+        }
     }
 
     func booleanToolChoices(for command: ModelCommand, replacing index: Int? = nil) -> [EvaluatedBody] {
@@ -5574,6 +5696,11 @@ final class SceneDocument: ObservableObject {
                 value.target = version
                 if value.kind == .shell { value.shellOpening = defaultShellOpening(for: version) }
                 if value.kind == .draft { value.draftNeutral = nil; value.draftWalls = []; value.draftWallChoices = [] }
+                if value.kind == .thread {
+                    let walls = version.map(threadWallChoices(on:)) ?? []
+                    value.threadWall = walls.count == 1 ? walls.first?.key : nil
+                    value.threadRim = nil
+                }
                 if value.kind == .transform {
                     value.alignmentMovingReference = nil
                     if value.alignmentSelection(value.alignmentFixedReference)?.body.bodyId == version?.bodyId {
@@ -5781,6 +5908,12 @@ final class SceneDocument: ObservableObject {
         if let pick, !isWithinBodyIsolation(pick.version.bodyId) { return }
         if isPickingRevolveAxisEdge {
             if let pick, pick.kind == .edge { setRevolveAxisEdge(pick.version, key: pick.key) }; return
+        }
+        if let reference = threadReferencePick {
+            if let pick, pick.version == command?.target, pick.kind == (reference == .wall ? .face : .edge) {
+                setThreadReference(reference, key: pick.key)
+            }
+            return
         }
         if isPickingBooleanTools {
             guard let pick, pick.kind == .body, visibleGeometry.contains(where: { $0.version == pick.version }) else { return }

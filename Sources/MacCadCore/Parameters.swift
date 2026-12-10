@@ -488,6 +488,7 @@ extension Feature.Parameters {
             return fields
         case .revolve(let p): return [(.amount, .angle)] + patternFields(p.pattern)
         case .draft: return [(.amount, .angle)]
+        case .thread: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
         case .loftOnBody(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
         case .fillet, .chamfer, .bodyMirror, .bodySplit, .hollowLoft: return [(.amount, .length)]
@@ -662,6 +663,9 @@ extension Feature.Parameters {
             return .shell(try ShellParameters(thickness: value(.amount, p.thickness),
                                               floorThickness: p.floorThickness.map { value(.floorThickness, $0) }))
         case .draft(let p): return .draft(try DraftParameters(angle: value(.amount, p.angle)))
+        case .thread(let p):
+            return .thread(try ThreadParameters(nominalDiameter: value(.threadDiameter, p.nominalDiameter),
+                                                pitch: value(.threadPitch, p.pitch), length: value(.threadLength, p.length)))
         case .hollowLoft(let thickness):
             let resolved = value(.amount, thickness)
             try Feature.validateLoftWallThickness(resolved)

@@ -41,6 +41,13 @@ To leave individual positions undrilled, choose **Pick Positions** and click the
 
 ![MacCad showing a flange with six countersunk holes and its editable circular pattern parameters](screenshots/bolt-circle.jpg)
 
+## Model a thread
+
+1. Finish a shaft or a pilot bore with a continuous cylindrical wall. For an M10 × 1.5 example, start with a 10 mm shaft or an 8.5 mm pilot bore and allow 6 mm for the engagement. Open **Model → Thread** or use Command Search.
+2. Choose the target body and its **Cylindrical Wall**. Under **Start Rim**, choose either end of that wall. The rim menu shows each center's world coordinates. The inspector identifies the internal or external form and shows the stock diameter and available length.
+3. Enter **Nominal Diameter**, **Pitch**, and **Threaded Length** as dimensions or named expressions. Choose **Preview** and inspect the result, then **Apply**. Use **Edit Feature** to change a dimension or replace a reference.
+4. Use **Export STEP** to exchange the modeled thread surfaces with the solid. Threads in this tool use a right-hand 60° metric profile with modeled clearance for the matching pair.
+
 ## Pattern a sketch cut
 
 1. Start a sketch on a datum or planar face. In **Precision tools**, use **Positioned Circle** for a round opening or **Dimensioned Slot** for a straight slot with semicircular ends. For a slot, choose the direction, first cap center, distance between cap centers, and width. Its overall length is the center distance plus the width. The slot's anchor, construction length, and cap radius remain editable driving dimensions and accept named parameters.

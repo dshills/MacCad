@@ -642,6 +642,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
                       validUpdate(feature.outputs, target) else { throw invalidRoles() }
             case .draft:
                 guard validUpdate(feature.outputs, try feature.validatedDraftInputs().target) else { throw invalidRoles() }
+            case .thread:
+                guard validUpdate(feature.outputs, try feature.validatedThreadInputs().target) else { throw invalidRoles() }
             case .boolean:
                 guard validUpdate(feature.outputs, try feature.validatedBooleanInputs().target) else { throw invalidRoles() }
             case .transform(let transform):

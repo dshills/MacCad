@@ -865,7 +865,7 @@ struct BlueprintHolePath: Sendable {
 
     private static func canInspectCavityAfter(_ parameters: Feature.Parameters) -> Bool {
         switch parameters {
-        case .transform, .hole, .boolean(.cut, _), .fillet, .variableFillet,
+        case .transform, .hole, .thread, .boolean(.cut, _), .fillet, .variableFillet,
              .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: true
         case .extrude(let e): e.mode != .newBody
         case .revolve(let r): r.mode != .newBody
@@ -1367,6 +1367,7 @@ extension Feature.Parameters {
         case .extrude(let p): p.mode == .cut ? "scissors" : "cube"
         case .revolve: "arrow.trianglehead.clockwise.rotate.90"
         case .hole: "circle.dotted.circle"
+        case .thread: "nut"
         case .boolean: "square.on.square"
         case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "triangle"
         case .transform: "move.3d"

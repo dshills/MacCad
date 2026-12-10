@@ -31,7 +31,8 @@ private extension ModelInputError.Field {
         switch self {
         case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .reverseDistance, .otherChamferDistance,
              .chamferAngle, .floorThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
-             .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep: true
+             .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
+             .threadDiameter, .threadPitch, .threadLength: true
         default: false
         }
     }
@@ -722,7 +723,7 @@ struct ProfileContour: Identifiable {
 
 struct ModelCommand: Equatable {
     enum Kind: String, CaseIterable {
-        case extrude = "Extrude", cut = "Cut", hole = "Hole", revolve = "Revolve", boolean = "Boolean"
+        case extrude = "Extrude", cut = "Cut", hole = "Hole", thread = "Thread", revolve = "Revolve", boolean = "Boolean"
         case fillet = "Fillet", chamfer = "Chamfer", transform = "Move / Rotate"
         case bodyScale = "Scale Body", bodyPattern = "Body Pattern", bodyMirror = "Mirror Body", bodySplit = "Split Body"
         case shell = "Shell", draft = "Draft Faces", loft = "Loft", sweep = "Sweep"
@@ -739,6 +740,7 @@ struct ModelCommand: Equatable {
     enum PatternKind: String, CaseIterable { case none = "None", rectangular = "Rectangular", circular = "Circular" }
     enum ChamferMethod: String, CaseIterable { case symmetric = "Symmetric", twoDistances = "Two Distances", distanceAngle = "Distance and Angle" }
     enum BodyRole: String { case target = "Target", tool = "Tool" }
+    enum ThreadReference: Hashable { case wall, rim }
     enum RevolveAxisSource: String, CaseIterable {
         case constructionLine = "Construction Line", sketchX = "Sketch X", sketchY = "Sketch Y", referenceEdge = "Reference Edge"
         init(_ axis: RevolveParameters.Axis) {
@@ -803,6 +805,7 @@ struct ModelCommand: Equatable {
     var usesTransformPivot: Bool { kind == .bodyScale || (kind == .transform && !alignsReferences) }
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false
+    var threadWall: String?, threadRim: String?
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
     var solidPlane: FeatureInput = .datum(.yz), mirrorResult = BodyCopyResult.newBody
     var splitResult = BodySplitParameters.Result.both
@@ -826,6 +829,14 @@ struct ModelCommand: Equatable {
     }
 
     var storedAmount: Double? { get { fields.originals[.amount] } set { fields.originals[.amount] = newValue } }
+    mutating func loadThreadDimensions(_ values: ThreadParameters?, unit: LengthUnit) {
+        let dimensions: [(ModelInputError.Field, Double)] = [(.threadDiameter, values?.nominalDiameter ?? 10),
+                                                            (.threadPitch, values?.pitch ?? 1.5),
+                                                            (.threadLength, values?.length ?? 6)]
+        for (field, value) in dimensions {
+            fields.setLoaded(value, for: field, unit: unit)
+        }
+    }
     var storedThinWallThickness: Double? { get { fields.originals[.thinWallThickness] } set { fields.originals[.thinWallThickness] = newValue } }
     var storedStartOffset: Double? { get { fields.originals[.startOffset] } set { fields.originals[.startOffset] = newValue } }
     var storedReverseDistance: Double? { get { fields.originals[.reverseDistance] } set { fields.originals[.reverseDistance] = newValue } }
@@ -1137,6 +1148,13 @@ struct ModelCommand: Equatable {
             guard !draftWalls.isEmpty else { throw ModelInputError("Choose at least one wall to taper.", fields: .faces) }
             inputs.append(support); inputs += draftWalls.map { .face(target, $0) }
             return .draft(try .init(angle: dimensionValue(.amount, unit: unit)))
+        case .thread:
+            guard let target, let threadWall else { throw ModelInputError("Choose a cylindrical wall.", fields: .faces) }
+            guard let threadRim else { throw ModelInputError("Choose a circular start rim on the wall.", fields: .edges) }
+            inputs += [.face(target, threadWall), .edge(target, threadRim)]
+            return .thread(try .init(nominalDiameter: dimensionValue(.threadDiameter, unit: unit),
+                                     pitch: dimensionValue(.threadPitch, unit: unit),
+                                     length: dimensionValue(.threadLength, unit: unit)))
         case .loft:
             let wall = loftHollow ? try length(unit) : nil
             if mode != .newBody { return .loftOnBody(try .init(mode: mode, wallThickness: wall)) }
@@ -1524,6 +1542,14 @@ struct ModelNumericInput {
         case .reverseDistance:
             guard command.usesTwoSidedDepth else { return nil }
             self.init(field, .length, length)
+        case .threadDiameter, .threadPitch, .threadLength:
+            guard command.kind == .thread else { return nil }
+            let limits: ClosedRange<Double> = switch field {
+            case .threadDiameter: ThreadParameters.diameterRange
+            case .threadPitch: ThreadParameters.pitchRange
+            default: ThreadParameters.pitchRange.lowerBound...(ThreadParameters.maximumTurns * ThreadParameters.pitchRange.upperBound)
+            }
+            self.init(field, .length, limits)
         case .otherChamferDistance:
             guard command.kind == .chamfer, command.chamferMethod == .twoDistances else { return nil }
             self.init(field, .length, length)
@@ -1567,7 +1593,10 @@ struct ModelNumericInput {
         }
     }
 
-    var step: Double { switch kind { case .angle: .pi / 180; case .number: 0.05; case .length, .count: 1 } }
+    var step: Double {
+        if field == .threadPitch { return 0.1 }
+        switch kind { case .angle: return .pi / 180; case .number: return 0.05; case .length, .count: return 1 }
+    }
     func bounds(at value: Double) -> ClosedRange<Double> { keepSign && value < 0 ? -range.upperBound ... -range.lowerBound : range }
     func text(in command: ModelCommand) -> String? { field.isHoleDimension ? command.hole?.fields[field] : command.fields[field] }
 

@@ -260,7 +260,7 @@ struct FeatureReferences {
         let names = BodyDisplayNames(part.package.manifest.bodies), bodyIDs = Set(part.package.manifest.bodies.map(\.id))
         let edgeInputs = feature.inputs.indices.filter { Role(feature.inputs[$0], for: feature.parameters) == .edge }
         let showsFaceOrdinals = switch feature.parameters {
-        case .draft, .twoDistanceChamfer, .distanceAngleChamfer, .hole: true
+        case .draft, .twoDistanceChamfer, .distanceAngleChamfer, .hole, .thread: true
         default: feature.isMidplaneSketch || feature.isAngledSketch
         }
         inputs = feature.inputs.enumerated().compactMap { index, input in
@@ -275,6 +275,8 @@ struct FeatureReferences {
             case (.face, .bodySplit): "Split face"
             case (.face, .shell): "Opening face"
             case (.face, .draft): index == 1 ? "Neutral face" : "Drafted wall"
+            case (.face, .thread): "Cylindrical wall"
+            case (.edge, .thread): "Start rim"
             case (.face, .twoDistanceChamfer), (.face, .distanceAngleChamfer): "Reference face"
             case (.face, .sketch) where feature.isMidplaneSketch: index == 0 ? "First midplane face" : "Second midplane face"
             case (.face, .sketch) where feature.isAngledSketch: "Reference face"
@@ -1461,6 +1463,10 @@ struct WorkspaceView: View {
         case .draft(let p):
             return [.init("Neutral face", .text(feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face")),
                     .init("Walls", .count(max(0, feature.inputs.count - 2))), .init("Draft angle", .angle(p.angle), input: .amount)]
+        case .thread(let p):
+            return [.init("Nominal Diameter", .length(p.nominalDiameter), input: .threadDiameter),
+                    .init("Pitch", .length(p.pitch), input: .threadPitch),
+                    .init("Threaded Length", .length(p.length), input: .threadLength)]
         case .sketch(let s):
             var values: [FeatureValue] = [.init("Plane offset", .length(s.planeOffset), input: .planeOffset)]
             if let angle = s.planeAngle { values.append(.init("Plane angle", .angle(angle), input: .planeAngle)) }
@@ -2023,6 +2029,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind.usesSolidPlane { solidPlaneFields }
                         else if command.kind == .shell { shellFields }
                         else if command.kind == .draft { draftFields }
+                        else if command.kind == .thread { threadFields }
                         else if command.kind == .chamfer { chamferFields }
                         else if command.variableFillet { variableFilletFields }
                         else if command.isToFace { sweepEndFaceFields }
@@ -3201,6 +3208,65 @@ private struct ModelingInspectorView: View {
             }
             Text("Positive angles narrow the body away from the neutral face. Negative angles widen it.").font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private var threadFields: some View {
+        let walls = command.target.map(document.threadWallChoices(on:)) ?? []
+        let rims = document.threadRimChoices
+        let wall = walls.first { $0.key == document.threadWallRequest?.wall }
+        let mesh = command.target.flatMap { document.authoringPart.versions[$0]?.scene.mesh }
+        let rim = command.threadRim.flatMap { key in rims.first { $0.key == mesh?.preferredEdgeReference(key) } }
+        let unit = document.unit
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                LabeledContent("Cylindrical Wall", value: wall.map { "Face \($0.ordinal)" }
+                               ?? (command.threadWall == nil ? "Choose a face" : "Unavailable face"))
+                HStack {
+                    threadPickButton(.wall, title: "Pick Wall")
+                    Menu("Choose Wall") {
+                        ForEach(walls, id: \.ordinal) { wall in
+                            Button("Face \(wall.ordinal)") { document.setThreadReference(.wall, key: wall.key) }
+                        }
+                    }.disabled(walls.isEmpty || !document.canPickThreadReference(.wall))
+                }
+            }.modelInput(.faces, issue: document.inputIssue, tint: style.invalid)
+            VStack(alignment: .leading, spacing: 6) {
+                LabeledContent("Start Rim", value: rim.map { "Rim \($0.ordinal)" }
+                               ?? (command.threadRim == nil ? "Choose an end" : "Unavailable rim"))
+                HStack {
+                    threadPickButton(.rim, title: "Pick Rim")
+                    Menu("Choose Rim") {
+                        ForEach(rims) { rim in
+                            let position = [rim.center.x, rim.center.y, rim.center.z].map { Dimensions.format($0, unit: unit) }.joined(separator: ", ")
+                            Button("Rim \(rim.ordinal) · (\(position)) \(unit.rawValue)") { document.setThreadReference(.rim, key: rim.key) }
+                        }
+                    }.disabled(rims.isEmpty || !document.canPickThreadReference(.rim))
+                    if document.isLoadingThreadRims { ProgressView().controlSize(.small) }
+                }
+                if let issue = document.threadRimIssue { Text(issue).font(.caption).foregroundStyle(style.invalid) }
+            }.modelInput(.edges, issue: document.inputIssue, tint: style.invalid)
+            if let stock = rim ?? rims.first {
+                LabeledContent("Thread", value: stock.isInternal ? "Internal · Right-hand" : "External · Right-hand")
+                LabeledContent(stock.isInternal ? "Pilot Bore" : "Shaft Diameter",
+                               value: "\(Dimensions.format(stock.stockDiameter, unit: unit)) \(unit.rawValue)")
+                LabeledContent("Available Length", value: "\(Dimensions.format(stock.availableLength, unit: unit)) \(unit.rawValue)")
+            }
+            labeledDimension("Nominal Diameter (\(unit.rawValue))", label: "Nominal thread diameter", input: .threadDiameter)
+            labeledDimension("Pitch (\(unit.rawValue))", label: "Thread pitch", input: .threadPitch)
+            labeledDimension("Threaded Length (\(unit.rawValue))", label: "Threaded length", input: .threadLength)
+            Text("The thread starts at the chosen rim and runs into the cylindrical wall.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .task(id: document.threadWallRequest) {
+            if let request = document.threadWallRequest { await document.loadThreadRims(request) }
+        }
+    }
+
+    private func threadPickButton(_ reference: ModelCommand.ThreadReference, title: String) -> some View {
+        let active = document.threadReferencePick == reference
+        return PickToggleButton(active: active, title: title, activeTitle: "Cancel Pick") {
+            document.toggleThreadReferencePicking(reference)
+        }.disabled(!active && !document.canPickThreadReference(reference))
     }
 
     @ViewBuilder private func missingEdgeControls(in body: EvaluatedBody) -> some View {

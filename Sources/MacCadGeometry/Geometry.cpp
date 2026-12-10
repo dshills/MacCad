@@ -141,7 +141,7 @@
 struct MCGMesh {
     MCGPoint origin{};
     std::vector<MCGVertex> vertices;
-    std::vector<uint32_t> indices, faceKeys, planarFaceKeys, filletFaceKeys, chamferFaceKeys, edgeDisplayIndices;
+    std::vector<uint32_t> indices, faceKeys, planarFaceKeys, cylindricalFaceKeys, filletFaceKeys, chamferFaceKeys, edgeDisplayIndices;
     std::vector<MCGPoint> edgePoints, corners;
     std::vector<MCGEdge> edges;
     std::vector<MCGCircularEdge> circularEdges;
@@ -272,9 +272,8 @@ std::optional<gp_Pln> splinePlane(const BRepAdaptor_Surface &surface, GeomAbs_Su
 }
 }
 
-bool supportPlane(const TopoDS_Face &face, gp_Pln &plane) {
-    const BRepAdaptor_Surface surface(face);
-    const auto type = surface.GetType();
+namespace {
+bool supportPlaneFromAdaptor(const TopoDS_Face &face, const BRepAdaptor_Surface &surface, GeomAbs_SurfaceType type, gp_Pln &plane) {
     if (type == GeomAbs_Plane) {
         plane = surface.Plane();
     } else if (type == GeomAbs_BSplineSurface || type == GeomAbs_BezierSurface) {
@@ -291,6 +290,12 @@ bool supportPlane(const TopoDS_Face &face, gp_Pln &plane) {
     if (face.Orientation() == TopAbs_REVERSED) { normal.Reverse(); }
     plane = gp_Pln(plane.Location(), normal);
     return true;
+}
+}
+
+bool supportPlane(const TopoDS_Face &face, gp_Pln &plane) {
+    const BRepAdaptor_Surface surface(face);
+    return supportPlaneFromAdaptor(face, surface, surface.GetType(), plane);
 }
 
 MCGPoint relativePoint(MCGPoint world, MCGPoint origin) {
@@ -1193,8 +1198,11 @@ static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Param
             // The renderer and faces must use the same chords to avoid dotted
             // outlines when an analytic pick polyline passes behind the facets.
             if (classifyEdges) { appendDisplayPolygons(*mesh, source, face, copy, firstVertex, edges, roles, displayRanges); }
+            const BRepAdaptor_Surface surface(face);
+            const auto type = surface.GetType();
             gp_Pln plane;
-            if (supportPlane(face, plane)) { mesh->planarFaceKeys.push_back(key); }
+            if (type == GeomAbs_Cylinder) { mesh->cylindricalFaceKeys.push_back(key); }
+            else if (supportPlaneFromAdaptor(face, surface, type, plane)) { mesh->planarFaceKeys.push_back(key); }
             return status();
         });
         if (tessellation.code != MCG_OK) { return tessellation; }
@@ -1273,6 +1281,7 @@ MCGMeshView mcg_mesh_view(const MCGMesh *mesh) {
         mesh->origin,
         mesh->vertices.data(), mesh->vertices.size(), mesh->indices.data(), mesh->indices.size(),
         mesh->faceKeys.data(), mesh->planarFaceKeys.data(), mesh->planarFaceKeys.size(),
+        mesh->cylindricalFaceKeys.data(), mesh->cylindricalFaceKeys.size(),
         mesh->filletFaceKeys.data(), mesh->filletFaceKeys.size(),
         mesh->chamferFaceKeys.data(), mesh->chamferFaceKeys.size(),
         mesh->edgePoints.data(), mesh->edgePoints.size(),

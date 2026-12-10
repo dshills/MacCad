@@ -34,7 +34,7 @@ typedef enum {
     MCG_INPUT_NONE, MCG_INPUT_PROFILE, MCG_INPUT_AXIS, MCG_INPUT_TARGET,
     MCG_INPUT_TOOL, MCG_INPUT_EDGES, MCG_INPUT_SUPPORT, MCG_INPUT_AMOUNT, MCG_INPUT_PATH, MCG_INPUT_FACES,
     MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE, MCG_INPUT_FILLET_END_RADIUS, MCG_INPUT_DRILL_POINT_ANGLE,
-    MCG_INPUT_HOLE_END_FACE
+    MCG_INPUT_HOLE_END_FACE, MCG_INPUT_THREAD_DIAMETER, MCG_INPUT_THREAD_PITCH, MCG_INPUT_THREAD_LENGTH
 } MCGInputRole;
 
 typedef struct {
@@ -100,6 +100,8 @@ typedef struct {
     const uint32_t *faceKeys;
     const uint32_t *planarFaceKeys;
     size_t planarFaceCount;
+    const uint32_t *cylindricalFaceKeys;
+    size_t cylindricalFaceCount;
     const uint32_t *filletFaceKeys;
     size_t filletFaceCount;
     const uint32_t *chamferFaceKeys;
@@ -161,6 +163,11 @@ MCGStatus mcg_make_hole_tool(MCGFrame frame, MCGHoleTool hole, const char *seed,
 /* Point depth extends past the full-diameter cylinder length. */
 MCGStatus mcg_make_pointed_hole_tool(MCGFrame frame, MCGHoleTool hole, double pointDepth,
                                     const char *seed, MCGShape **out);
+typedef struct { int32_t isInternal; double stockDiameter, availableLength; } MCGThreadSupport;
+MCGStatus mcg_thread_rims(const MCGShape *target, const char *wall, uint32_t *ordinals, size_t capacity, size_t *count);
+MCGStatus mcg_thread_support(const MCGShape *target, const char *wall, const char *start, MCGThreadSupport *out);
+MCGStatus mcg_thread(const MCGShape *target, const char *wall, const char *start, double nominalDiameter, double pitch,
+                     double length, const char *seed, MCGShape **out);
 typedef struct { const char *start, *end; } MCGSweepCapKeys;
 size_t mcg_solid_count(const MCGSolids *solids);
 const char *mcg_profile_key(const MCGSolids *solids, size_t index);

@@ -307,6 +307,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let sketchPlane = document.isChoosingSketchPlane, midplane = document.midplane != nil
         let vertexPlane = document.vertexPlane != nil, modelPlane = document.isPickingModelPlaneFace
         let circularKeys = document.circularAlignmentPickKeys, revolveKeys = document.revolveAxisPickKeys
+        let threadReference = document.threadReferencePick
+        let threadRims = threadReference == .rim ? Set(document.threadRimChoices.map(\.key)) : nil
         let draftWalls = document.isPickingDraftWalls, repair = document.faceRepair != nil
         let finishFace = document.finishFaceEdgeScope != nil
         let projectFace = document.sketchEdgeProjection?.faceBoundary == true
@@ -315,6 +317,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let kind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil || document.isPickingBooleanTools { .body }
             else if vertexPlane { .vertex }
             else if let angled { angled.picking == .face ? .face : .edge }
+            else if let threadReference { threadReference == .wall ? .face : .edge }
             else if circularKeys != nil || revolveKeys != nil { .edge }
             else if sketchPlane || midplane || repair || modelPlane || draftWalls || finishFace || projectFace || command?.hole != nil { .face }
             else if projectEdge || command?.kind.usesEdges == true { .edge }
@@ -325,7 +328,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 command?.kind == .shell || command?.kind == .draft || command?.kind == .chamfer
                     || document.isPickingAlignmentReference(.moving) ? command?.target : nil
             } else { document.faceRepair?.body?.version ?? (kind == .edge || kind == .face ? command?.target : nil) }
-        let allowedFaces: Set<String>? = if modelPlane, command?.kind == .shell, let target {
+        let allowedFaces: Set<String>? = if threadReference == .wall, let target {
+            Set(document.threadWallChoices(on: target).map(\.key))
+        } else if modelPlane, command?.kind == .shell, let target {
             Set(document.shellOpeningChoices(for: target).map(\.key))
         } else if modelPlane, command?.kind == .chamfer { Set(document.chamferReferenceFaces.map(\.key)) }
         else if draftWalls, let command { Set(command.draftWallChoices) } else { nil }
@@ -361,14 +366,14 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             sectionSurfaces: choosingContours ? [] : sectionGeometry?.surfaces ?? [],
             planarFacesOnly: sketchPlane || midplane || angled != nil || repair
                 || (modelPlane && circularKeys == nil) || finishFace || projectFace || command?.hole != nil,
-            persistentEdgesOnly: projectEdge || command?.kind.usesEdges == true || circularKeys != nil || revolveKeys != nil,
+            persistentEdgesOnly: projectEdge || command?.kind.usesEdges == true || circularKeys != nil || revolveKeys != nil || threadRims != nil,
             projectableEdgesOnly: projectEdge,
-            circularEdgesOnly: document.measuresCircularEdgesOnly || circularKeys != nil,
+            circularEdgesOnly: document.measuresCircularEdgesOnly || circularKeys != nil || threadRims != nil,
             persistentVerticesOnly: vertexPlane,
-            persistentFacesOnly: midplane || angled != nil || draftWalls || finishFace || projectFace
+            persistentFacesOnly: midplane || angled != nil || draftWalls || finishFace || projectFace || threadReference == .wall
                 || (modelPlane && (command?.kind == .draft || command?.kind == .shell || command?.isToFace == true)),
             allowedFaceKeys: allowedFaces,
-            allowedEdgeKeys: revolveKeys ?? circularKeys ?? (angled == nil ? document.variableFilletEdgeKeys : document.angledPlaneEdgeKeys),
+            allowedEdgeKeys: threadRims ?? revolveKeys ?? circularKeys ?? (angled == nil ? document.variableFilletEdgeKeys : document.angledPlaneEdgeKeys),
             excludingBody: document.isPickingAlignmentReference(.fixed) ? command?.target : nil,
             showsTangentEdges: document.viewportShowsTangentEdges, drawableSize: drawableSize
         )

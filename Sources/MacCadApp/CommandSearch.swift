@@ -27,6 +27,7 @@ struct CommandSearch: View {
             let solid = "Create or import a solid"
             let (keywords, missing): (String, String) = switch kind {
             case .hole: ("drill blind through countersink counterbore bolt circle layout sketch centers", "Select one planar face")
+            case .thread: ("tap tapped metric screw bolt shaft bore helix threaded pitch internal external", "Create or import a cylindrical bore or shaft")
             case .cut: ("pocket rectangular circular pattern array through face", "Finish a closed sketch and create a body")
             case .fillet: ("round roundover radius edge variable radius taper blend", solid)
             case .chamfer: ("bevel edge two distances unequal asymmetric setback distance and angle slope", solid)

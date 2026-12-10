@@ -1484,6 +1484,29 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     }
 }
 
+public struct ThreadParameters: Codable, Equatable, Sendable {
+    public static let diameterRange = 1.0...200.0
+    public static let pitchRange = 0.2...10.0
+    public static let maximumTurns = 32.0
+
+    public let nominalDiameter: Double
+    public let pitch: Double
+    public let length: Double
+
+    public init(nominalDiameter: Double, pitch: Double, length: Double) throws {
+        self.nominalDiameter = try requireInRange(nominalDiameter, Self.diameterRange,
+                                                 "Enter a nominal diameter from 1 to 200 mm.", fields: .threadDiameter)
+        self.pitch = try requireInRange(pitch, Self.pitchRange, "Enter a pitch from 0.2 to 10 mm.", fields: .threadPitch)
+        self.length = try requireInRange(length, pitch...(Self.maximumTurns * pitch),
+                                         "Enter a threaded length from one to 32 pitches.", fields: .threadLength)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["nominalDiameter", "pitch", "length"])
+        try self.init(nominalDiameter: object.get("nominalDiameter"), pitch: object.get("pitch"), length: object.get("length"))
+    }
+}
+
 public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public static let startOffsetRange = ModelLimits.signedOffset
 
@@ -1992,7 +2015,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public static let booleanToolLimit = 32
 
     public enum Parameters: Equatable, Sendable {
-        case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters), hole(HoleParameters)
+        case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters), hole(HoleParameters), thread(ThreadParameters)
         case loft, hollowLoft(wallThickness: Double), loftOnBody(LoftOnBodyParameters), sweep(SweepParameters)
         case boolean(BooleanOperation, keepTool: Bool = false)
         case fillet(Double), chamfer(Double), shell(ShellParameters), draft(DraftParameters)
@@ -2005,6 +2028,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             switch self {
             case .sketch: "Sketch"; case .extrude(let p): p.mode == .cut ? "Cut" : "Extrude"
             case .revolve: "Revolve"; case .loft, .hollowLoft, .loftOnBody: "Loft"; case .sweep: "Sweep"; case .hole: "Hole"
+            case .thread: "Thread"
             case .boolean(let operation, _): "Boolean \(operation.title)"
             case .fillet, .variableFillet: "Fillet"
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "Chamfer"
@@ -2238,6 +2262,19 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         return (target, neutral, walls)
     }
 
+    func validatedThreadInputs() throws -> (target: BodyVersion, wall: String, rim: String) {
+        guard case .target(let target)? = inputs.first else {
+            throw GeometryFailure(.invalidInput, "Select a body for Thread.", fields: .target)
+        }
+        guard case .face(let wallBody, let wall)? = inputs.dropFirst().first, wallBody == target, wall.isProvenanceKey else {
+            throw GeometryFailure(.invalidInput, "Choose a cylindrical wall on the target body.", fields: .faces)
+        }
+        guard inputs.count == 3, case .edge(let rimBody, let rim) = inputs[2], rimBody == target, rim.isProvenanceKey else {
+            throw GeometryFailure(.invalidInput, "Choose the circular starting rim of the wall.", fields: .edges)
+        }
+        return (target, wall, rim)
+    }
+
     func validatedAlignmentInputs(for kind: RigidTransform.FaceAlignment.ReferenceKind) throws
         -> (moving: BodyVersion, movingKey: String, fixed: BodyVersion, fixedKey: String) {
         func reference(_ input: FeatureInput?) -> (BodyVersion, String)? {
@@ -2282,6 +2319,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             } else { parameters = .loft }
         case "sweep": parameters = .sweep(try object.get("parameters"))
         case "hole": parameters = .hole(try object.get("parameters"))
+        case "thread": parameters = .thread(try object.get("parameters"))
         case "shell": parameters = .shell(try object.get("parameters"))
         case "draft": parameters = .draft(try object.get("parameters"))
         case "transform": parameters = .transform(try object.get("parameters"))
@@ -2355,6 +2393,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             }
         case .sweep(let p): try encodePayload("sweep", p)
         case .hole(let p): try encodePayload("hole", p)
+        case .thread(let p): try encodePayload("thread", p)
         case .shell(let p): try encodePayload("shell", p)
         case .draft(let p): try encodePayload("draft", p)
         case .transform(let p): try encodePayload("transform", p)

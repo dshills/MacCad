@@ -6,7 +6,7 @@ import simd
 public enum ModelDiagnostics {
     public enum Command: String {
         case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
-        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit
+        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, thread
         case stepImport, open, save
     }
     public enum Phase: String { case solve, evaluate, read, write }
@@ -890,6 +890,13 @@ public struct PartEvaluator: Sendable {
                 try await geometry.draft(target, neutral: input.neutral, walls: input.walls, angle: parameters.angle, id: feature.id)
             }
             try await publishUpdate(solid, of: input.target, feature, index, &result)
+        case .thread(let parameters):
+            let input = try feature.validatedThreadInputs(), target = try result.target(input.target)
+            let solid = try await resolvingReference(from: input.target.featureId, role: .faces) {
+                try await geometry.thread(target, wall: input.wall, start: input.rim, nominalDiameter: parameters.nominalDiameter,
+                                          pitch: parameters.pitch, length: parameters.length, id: feature.id)
+            }
+            try await publishUpdate(solid, of: input.target, feature, index, &result)
         case .boolean(let operation, _):
             let inputs = try feature.validatedBooleanInputs(), target = try result.target(inputs.target)
             let tools = try inputs.tools.enumerated().map { index, tool in
@@ -1303,6 +1310,7 @@ private extension Feature {
         case .revolve: .revolve; case .loft, .hollowLoft, .loftOnBody: .loft; case .sweep: .sweep; case .hole: .hole
         case .boolean: .boolean; case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: .chamfer
         case .shell: .shell; case .draft: .draft; case .transform: .transform
+        case .thread: .thread
         case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale
         case .fillet, .variableFillet: .fillet; case .importSTEP: .stepImport
         }

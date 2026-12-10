@@ -1268,6 +1268,83 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(Set(reopened.mesh.edges.map(\.key)).count, 12)
     }
 
+    func testModeledThreadsFitAndRespectTheInternalEndLimit() async throws {
+        let frame = SketchFrame(.xy), pitch = 1.5, length = 6.0
+        let shaftProfile = try SketchDraft.circle(center: .zero, radius: 5, positioned: true)
+        var nutProfile = try SketchDraft.circle(center: .zero, radius: 9, positioned: true)
+        nutProfile.entities.append(SketchEntity(.circle(center: .zero, radius: 4.25)))
+
+        func extrude(_ profile: SketchDraft, by depth: Double) async throws -> Solid {
+            let extruded = try await geometry.extrude(profile, frame: frame, distance: depth)
+            return try XCTUnwrap(extruded.first?.solid)
+        }
+        func support(_ solid: Solid, diameter: Double, depth: Double, internalThread: Bool) async throws -> (String, String) {
+            let mesh = try await geometry.mesh(for: solid)
+            for ordinal in mesh.cylindricalFaceKeys {
+                let wall = try XCTUnwrap(mesh.faceReferences[ordinal])
+                let size = try await geometry.diameter(of: solid, key: wall, source: .face)
+                guard abs(size - diameter) < 1e-7 else { continue }
+                let rims = Set(try await geometry.threadRims(solid, wall: wall))
+                XCTAssertEqual(rims.count, 2)
+                let entry = try XCTUnwrap(mesh.circularEdges.first {
+                    rims.contains($0.key) && abs(mesh.worldPoint($0.center).z) < 1e-7
+                })
+                let start = try XCTUnwrap(mesh.edgeReferences[entry.key])
+                let resolved = try await geometry.threadSupport(solid, wall: wall, start: start)
+                XCTAssertEqual(resolved.isInternal, internalThread)
+                XCTAssertEqual(resolved.stockDiameter, diameter, accuracy: 1e-7)
+                XCTAssertEqual(resolved.availableLength, depth, accuracy: 1e-7)
+                return (wall, start)
+            }
+            throw GeometryFailure(.reference, "Expected an exact cylindrical support.")
+        }
+
+        let shaft = try await extrude(shaftProfile, by: length)
+        let (shaftWall, shaftRim) = try await support(shaft, diameter: 10, depth: length, internalThread: false)
+        let stud = try await geometry.thread(shaft, wall: shaftWall, start: shaftRim, nominalDiameter: 10,
+                                             pitch: pitch, length: length, id: CADID())
+        let studProperties = try await geometry.properties(of: stud)
+        XCTAssertEqual(studProperties.volume, Double.pi * 25 * length - 83.9075640312, accuracy: 0.02)
+
+        let throughBlank = try await extrude(nutProfile, by: length)
+        let (throughWall, throughRim) = try await support(throughBlank, diameter: 8.5, depth: length, internalThread: true)
+        let through = try await geometry.thread(throughBlank, wall: throughWall, start: throughRim, nominalDiameter: 10,
+                                                pitch: pitch, length: length, id: CADID())
+        let throughProperties = try await geometry.properties(of: through)
+        let annularArea = Double.pi * (9 * 9 - 4.25 * 4.25), internalRemoval = 61.3417780984
+        XCTAssertEqual(throughProperties.volume, annularArea * length - internalRemoval, accuracy: 0.02)
+        let fit = try await geometry.clearance(between: stud, and: through)
+        XCTAssertEqual(fit.overlapVolume, 0, accuracy: 1e-6)
+
+        let deeper = try await extrude(nutProfile, by: 8)
+        let (deepWall, deepRim) = try await support(deeper, diameter: 8.5, depth: 8, internalThread: true)
+        let partial = try await geometry.thread(deeper, wall: deepWall, start: deepRim, nominalDiameter: 10,
+                                                pitch: pitch, length: length, id: CADID())
+        let envelope = try await geometry.properties(of: partial)
+        XCTAssertEqual(envelope.volume, annularArea * 8 - internalRemoval, accuracy: 0.02)
+        let cutSlice = try await geometry.section(of: partial, origin: .init(0, 0, 3), normal: .init(0, 0, 1))
+        let untouchedSlice = try await geometry.section(of: partial, origin: .init(0, 0, 7), normal: .init(0, 0, 1))
+        XCTAssertEqual(try XCTUnwrap(cutSlice).area, annularArea - internalRemoval / length, accuracy: 0.02)
+        XCTAssertEqual(try XCTUnwrap(untouchedSlice).area, annularArea, accuracy: 1e-6)
+
+        let file = try temporaryFolder().appendingPathComponent("Modeled Internal Thread.step")
+        try await geometry.writeSTEP(through, to: file)
+        let imported = try await geometry.importSTEP(file)
+        XCTAssertTrue(imported.skipped.isEmpty)
+        XCTAssertEqual(imported.solids.count, 1)
+        let exchanged = try await geometry.decodeBRep(try XCTUnwrap(imported.solids.first?.payload), requiringSingleSolid: true)
+        let exchangedProperties = try await geometry.properties(of: exchanged)
+        XCTAssertEqual(exchangedProperties.volume, throughProperties.volume, accuracy: 0.02)
+
+        do {
+            _ = try await geometry.thread(deeper, wall: deepWall, start: deepRim, nominalDiameter: 10,
+                                          pitch: pitch, length: 9, id: CADID())
+            XCTFail("Thread must stop within the selected wall")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.fields, [.threadLength])
+        }
+    }
+
     func testSTEPRoundTripsARotatedBracketAtTheModelingBoundary() async throws {
         let directory = try temporaryFolder()
         var profile = try SketchDraft.rectangle(.zero, Point2(60, 40))

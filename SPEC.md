@@ -16,7 +16,7 @@ MacCad is an offline, native macOS application for creating and editing precise 
 
 ### Out of scope
 
-Assembly mates, linked external parts, multi-body and multi-page drawings, drawing tolerances and custom dimension placement, sheet metal, threads, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. DWG, DXF, IGES, Parasolid, 3MF, and STL import are deferred.
+Assembly mates, linked external parts, multi-body and multi-page drawings, drawing tolerances and custom dimension placement, sheet metal, tapered, left-hand, multi-start, and nonmetric threads, tolerance-class certification, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. DWG, DXF, IGES, Parasolid, 3MF, and STL import are deferred.
 
 The reference workload and response targets in Section 11 define the 1.0 size envelope for interactive performance.
 
@@ -169,6 +169,8 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-27.** Scale Body shall uniformly resize one active modeled or imported solid by a finite positive factor other than 1. Accept a named number for the factor. Offer Body Centroid, World Origin, and World Point as pivots. Resolve the current volume centroid at each replay and accept named length coordinates for World Point. Show the pivot and scaled geometry in Preview. Reject an invalid or out-of-envelope result and retain the last valid preview. Preserve the body ID, color, appearance, analytic geometry, and exact mapped face, edge, and vertex references. Update verified finish lengths in Blueprint. A Hole authored upstream of a later scale requires fresh verification before its dimensions are eligible for fabrication export.
 
 **MOD-28.** Fixed Depth Extrude and Cut shall offer Two Sides with independently editable Forward and Reverse depths. Measure Forward along the sketch normal and Reverse against it from the sketch or offset start plane. Both depths shall accept named length expressions, have a minimum of 0.001 mm, and total at most 100,000 mm. Build a continuous sweep with the existing profile, result, and pattern options. Show the seed sweep ends in Show Inputs. Preserve the body and unambiguous face references when either depth changes, and retain the last valid geometry during invalid edits.
+
+**MOD-29.** Thread shall cut a straight, right-hand, single-start 60° metric thread into a cylindrical shaft or pilot bore. Choose a persistent full cylindrical wall and one of its persistent circular end rims. Use the wall to determine internal or external form and measure threaded length from the selected rim toward the other end. Accept named length expressions for nominal diameter, pitch, and threaded length. Require diameter from 1 to 200 mm, pitch from 0.2 to 10 mm, and length from one to 32 pitches within the wall. Check the stock dimensions and cutter limits before replacing the preview. Keep the target body and the unambiguous surviving references. Export the resulting B-rep through STEP. Identify unavailable supports for repair and retain the last valid preview when an edit is rejected.
 
 **MOD-07.** A typed modeling failure shall carry a human-readable reason and the affected feature or selectable inputs when known. Distinguish missing input, invalid parameter, unsupported topology, empty or multiple target results, invalid geometry, cancellation, and internal kernel failure. The inspector shall keep editable inputs after a recoverable failure. Errors from C++ shall be translated at the bridge boundary, and C++ exceptions shall never unwind into Swift.
 
@@ -440,6 +442,7 @@ Release requires passing AT-01 through AT-14 against the pinned production confi
 
 ## Reference material
 
+- Metric thread profile and fit terminology. [Bossard metric ISO threads](https://www.bossard.com/ch-en/knowledge-hub/resources/technical-information/metric-iso-threads/)
 - OCCT release and macOS platform details. [OCCT 8.0.2 release](https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V8_0_2) · [OCCT platform requirements](https://occt3d.com/dev/doc/overview/html/)
 - STEP coverage and validation fixtures. [OCCT STEP translator](https://occt3d.com/dev/doc/overview/html/occt_user_guides__step.html) · [NIST STEP test cases](https://www.nist.gov/ctl/smart-connected-systems-division/smart-connected-manufacturing-systems-group/mbe-pmi-0)
 - Redistribution and native packaging. [OCCT distribution guidance](https://github.com/Open-Cascade-SAS/OCCT/discussions/1748) · [Apple macOS distribution](https://developer.apple.com/macos/distribution/)
