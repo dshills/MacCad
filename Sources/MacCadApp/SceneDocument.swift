@@ -6084,6 +6084,12 @@ final class SceneDocument: ObservableObject {
 
     func measureCenterDistance() { beginDistanceMeasurement(.circleCenters) }
 
+    func measurePitchCircle() {
+        guard !editing else { return }
+        if measurementMode == nil { measurementMode = .automatic }
+        setMeasurementMode(.pitchCircle)
+    }
+
     private func beginDistanceMeasurement(_ source: DistanceMeasurementSource) {
         guard !editing else { return }
         if measurementMode == .distance {
@@ -6105,10 +6111,11 @@ final class SceneDocument: ObservableObject {
     }
 
     var measuresCircleCenters: Bool { measurementMode == .distance && distanceSource == .circleCenters }
+    var measuresCircularEdgesOnly: Bool { measuresCircleCenters || measurementMode == .pitchCircle }
 
     private func acceptsMeasurementPick(_ pick: Pick) -> Bool {
         if let kind = measurementPickKind, pick.kind != kind { return false }
-        guard measuresCircleCenters else { return true }
+        guard measuresCircularEdgesOnly else { return true }
         guard let mesh = part.versions[pick.version]?.scene.mesh else { return false }
         if let ordinal = pick.meshOrdinal {
             return mesh.edges.contains { $0.key == ordinal && $0.isCircular }
@@ -6177,6 +6184,12 @@ final class SceneDocument: ObservableObject {
         return result.centroid
     }
 
+    var viewportPitchCircle: PitchCircleMeasurement? {
+        guard case .pitchCircle(let result) = measurement else { return nil }
+        let visible = Set(visibleGeometry.map(\.version))
+        return picks.allSatisfy { visible.contains($0.version) } ? result : nil
+    }
+
     func setDiameterSource(_ source: GeometryService.DiameterSource) {
         guard measurementMode == .diameter, source != diameterSource else { return }
         diameterSource = source
@@ -6240,6 +6253,17 @@ final class SceneDocument: ObservableObject {
                     guard let body = self.focusedBody else { return }
                     self.measurement = .working
                     state = .massProperties(try await self.geometry.massProperties(of: body.scene.solid))
+                } else if mode == .pitchCircle {
+                    let selection = self.picks
+                    guard selection.count >= 3 else { return }
+                    self.measurement = .working
+                    var samples: [PitchCircleMeasurement.Sample] = []
+                    for pick in selection {
+                        try Task.checkCancellation()
+                        let solid = try self.measurementSolid(for: pick)
+                        samples.append(try await self.geometry.circularEdgePlane(solid, key: pick.key, meshOrdinal: pick.meshOrdinal))
+                    }
+                    state = .pitchCircle(try PitchCircleMeasurement(samples: samples))
                 } else {
                     let result = try await self.measureSelection(in: mode)
                     state = result.map(MeasurementState.reading) ?? .ready
@@ -6257,18 +6281,19 @@ final class SceneDocument: ObservableObject {
         evaluation.active[id].flatMap { evaluation.versions[$0]?.scene.solid }
     }
 
+    private func measurementSolid(for pick: Pick) throws -> Solid {
+        guard !pick.key.isEmpty || pick.meshOrdinal != nil, part.active[pick.version.bodyId] == pick.version,
+              let solid = part.versions[pick.version]?.scene.solid else {
+            throw SketchError.invalid("The selection is missing or ambiguous.")
+        }
+        return solid
+    }
+
     private func measureSelection(in mode: MeasurementMode) async throws -> MeasurementReading? {
         let selection = picks
         if selection.isEmpty {
             guard mode == .volume || mode == .automatic, let body = focusedBody else { return nil }
             return MeasurementReading(mode: .volume, magnitude: body.scene.properties.volume)
-        }
-        func solid(for pick: Pick) throws -> Solid {
-            guard !pick.key.isEmpty || pick.meshOrdinal != nil, part.active[pick.version.bodyId] == pick.version,
-                  let solid = part.versions[pick.version]?.scene.solid else {
-                throw SketchError.invalid("The selection is missing or ambiguous.")
-            }
-            return solid
         }
         if mode == .angle {
             let source = angleSource
@@ -6277,7 +6302,7 @@ final class SceneDocument: ObservableObject {
                 throw SketchError.invalid(source.requiredSelection)
             }
             let first = selection[0], second = selection[1]
-            let from = try solid(for: first), to = try solid(for: second)
+            let from = try measurementSolid(for: first), to = try measurementSolid(for: second)
             measurement = .working
             let a = try await angleDirection(first, source: source, on: from)
             let b = try await angleDirection(second, source: source, on: to)
@@ -6290,7 +6315,7 @@ final class SceneDocument: ObservableObject {
                 throw SketchError.invalid(source.requiredSelection)
             }
             let first = selection[0], second = selection[1]
-            let from = try solid(for: first), to = try solid(for: second)
+            let from = try measurementSolid(for: first), to = try measurementSolid(for: second)
             measurement = .working
             let a: SIMD3<Double>, b: SIMD3<Double>
             switch source {
@@ -6311,18 +6336,20 @@ final class SceneDocument: ObservableObject {
         if selection.count == 1, let pick = selection.first {
             if mode == .diameter, pick.kind == diameterSource.pickKind {
                 measurement = .working
-                let diameter = try await geometry.diameter(of: solid(for: pick), key: pick.key,
+                let diameter = try await geometry.diameter(of: measurementSolid(for: pick), key: pick.key,
                                                           source: diameterSource, meshOrdinal: pick.meshOrdinal)
                 return MeasurementReading(mode: .diameter, magnitude: diameter)
             }
             if pick.kind == .edge, mode == .automatic || mode == .length {
                 measurement = .working
-                let (length, _) = try await geometry.measure(solid(for: pick), key: pick.key, kind: .length, meshOrdinal: pick.meshOrdinal)
+                let (length, _) = try await geometry.measure(measurementSolid(for: pick), key: pick.key, kind: .length,
+                                                            meshOrdinal: pick.meshOrdinal)
                 return MeasurementReading(mode: .length, magnitude: length)
             }
             if pick.kind == .face, mode == .automatic || mode == .area {
                 measurement = .working
-                let (area, _) = try await geometry.measure(solid(for: pick), key: pick.key, kind: .area, meshOrdinal: pick.meshOrdinal)
+                let (area, _) = try await geometry.measure(measurementSolid(for: pick), key: pick.key, kind: .area,
+                                                          meshOrdinal: pick.meshOrdinal)
                 return MeasurementReading(mode: .area, magnitude: area)
             }
         }

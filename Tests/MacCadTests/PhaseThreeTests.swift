@@ -8033,7 +8033,7 @@ final class PhaseThreeTests: XCTestCase {
             document.select(pick, additive: false, generation: document.viewportGeneration)
             for _ in 0..<200 {
                 switch document.measurement {
-                case .reading, .clearance, .massProperties, .failed: return document.measurement
+                case .reading, .clearance, .massProperties, .pitchCircle, .failed: return document.measurement
                 case .ready, .working: try await Task.sleep(for: .milliseconds(5))
                 }
             }
@@ -8230,7 +8230,7 @@ final class PhaseThreeTests: XCTestCase {
 
         for _ in 0..<200 {
             switch document.measurement {
-            case .reading, .failed, .clearance, .massProperties: break
+            case .reading, .failed, .clearance, .massProperties, .pitchCircle: break
             case .ready, .working:
                 try await Task.sleep(for: .milliseconds(5))
                 continue
@@ -8365,6 +8365,137 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(document.canUndo)
     }
 
+    func testPitchCircleFitsAnUnevenTiltedPatternAndRejectsIncompatibleCenters() throws {
+        let center = SIMD3<Double>(82_000, -53_000, 24_000)
+        let x = simd_normalize(SIMD3<Double>(1, 2, 0))
+        let normal = simd_normalize(SIMD3<Double>(2, -1, 2))
+        let y = simd_cross(normal, x)
+        let angles = [0.1, 0.6, 1.4, 3.2, 4.1]
+        let samples = angles.enumerated().map { index, angle in
+            let radial = 22 * (cos(angle) * x + sin(angle) * y)
+            return PitchCircleMeasurement.Sample(center: center + radial, normal: index.isMultiple(of: 2) ? normal : -normal)
+        }
+
+        for ordered in [samples, Array(samples.reversed())] {
+            let fit = try PitchCircleMeasurement(samples: ordered)
+            XCTAssertEqual(fit.diameter, 44, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(fit.center, center), 0, accuracy: 1e-8)
+            XCTAssertEqual(abs(simd_dot(fit.normal, normal)), 1, accuracy: 1e-12)
+            XCTAssertEqual(fit.centers.map { simd_distance($0, center) }.max() ?? 0, 22, accuracy: 1e-8)
+            XCTAssertLessThan(fit.maximumDeviation, 1e-8)
+        }
+
+        let firstThree = Array(samples.prefix(3))
+        XCTAssertThrowsError(try PitchCircleMeasurement(samples: Array(firstThree.prefix(2))))
+        XCTAssertThrowsError(try PitchCircleMeasurement(samples: firstThree + [samples[0]]))
+        let collinear = [-2.0, 0, 2].map {
+            PitchCircleMeasurement.Sample(center: center + $0 * x, normal: normal)
+        }
+        XCTAssertThrowsError(try PitchCircleMeasurement(samples: collinear))
+        let outOfPlane = PitchCircleMeasurement.Sample(center: samples[3].center + 0.01 * normal, normal: normal)
+        XCTAssertThrowsError(try PitchCircleMeasurement(samples: firstThree + [outOfPlane]))
+        let tilted = PitchCircleMeasurement.Sample(center: samples[3].center, normal: y)
+        XCTAssertThrowsError(try PitchCircleMeasurement(samples: firstThree + [tilted]))
+        let offCircle = PitchCircleMeasurement.Sample(center: center, normal: normal)
+        XCTAssertThrowsError(try PitchCircleMeasurement(samples: firstThree + [offCircle]))
+    }
+
+    @MainActor
+    func testPitchCircleMeasuresAPlacedSTEPFlangeAndRecoversFromAnExtraRim() async throws {
+        let service = geometry
+        let directory = try folder()
+        let outer = SketchEntity(.circle(center: .zero, radius: 32))
+        let bore = SketchEntity(.circle(center: .zero, radius: 9))
+        let boltCenters = [Point2(22, 0), Point2(0, 22), Point2(-22, 0), Point2(0, -22)]
+        let holes = boltCenters.map { SketchEntity(.circle(center: $0, radius: 2.5)) }
+        let section = SketchDraft(entities: [outer, bore] + holes)
+        let formed = try await service.extrude(section, frame: SketchFrame(.xy), distance: 14)
+        let blank = try XCTUnwrap(formed.first?.solid)
+        let placement = RigidTransform(rotation: SIMD3(.pi / 2, 0, 0), translation: SIMD3(80, 40, 10))
+        let placed = try await service.transform(blank, by: placement)
+        let step = directory.appendingPathComponent("Placed Pitch Flange.step")
+        try await service.writeSTEP(placed, to: step)
+
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        await document.openSTEP(step).value
+        let baseline = document.part.package.manifest
+        let undoAfterImport = document.canUndo
+        let flange = try XCTUnwrap(document.part.bodies.first, document.error ?? "Missing imported flange.")
+        let mesh = flange.scene.mesh
+        let center = SIMD3<Double>(80, 26, 10)
+        let expected = [SIMD3<Double>(102, 26, 10), SIMD3(80, 26, 32), SIMD3(58, 26, 10), SIMD3(80, 26, -12)]
+
+        func pick(center expected: SIMD3<Double>, usesOrdinal: Bool = false) async throws -> SceneDocument.Pick {
+            for edge in mesh.edges where edge.isCircular {
+                let key = usesOrdinal ? "" : mesh.edgeReferences[edge.key] ?? ""
+                let sample = try await service.circularEdgePlane(flange.scene.solid, key: key, meshOrdinal: edge.key)
+                if simd_distance(sample.center, expected) < 1e-7 {
+                    XCTAssertEqual(abs(sample.normal.y), 1, accuracy: 1e-10)
+                    return .init(kind: .edge, version: flange.version, key: key, meshOrdinal: edge.key)
+                }
+            }
+            return try XCTUnwrap(nil, "No circular rim at \(expected).")
+        }
+
+        let first = try await pick(center: expected[0])
+        let second = try await pick(center: expected[1], usesOrdinal: true)
+        let third = try await pick(center: expected[2])
+        let fourth = try await pick(center: expected[3])
+        let extra = try await pick(center: center)
+        document.select(first, additive: false, generation: document.viewportGeneration)
+        document.select(second, additive: true, generation: document.viewportGeneration)
+        document.measurePitchCircle()
+        XCTAssertEqual(document.measurementMode, .pitchCircle)
+        XCTAssertEqual(document.measurementPickKind, .edge)
+        XCTAssertEqual(document.picks, [first, second])
+
+        func settledMeasurement() async throws -> MeasurementState {
+            for _ in 0..<200 {
+                switch document.measurement {
+                case .ready, .working: try await Task.sleep(for: .milliseconds(5))
+                default: return document.measurement
+                }
+            }
+            return try XCTUnwrap(nil, "Pitch-circle measurement did not publish.")
+        }
+
+        document.select(third, additive: true, generation: document.viewportGeneration)
+        guard case .pitchCircle(let triangle) = try await settledMeasurement() else {
+            return XCTFail("Three bolt rims did not yield a pitch circle.")
+        }
+        XCTAssertEqual(triangle.diameter, 44, accuracy: 1e-7)
+        document.select(fourth, additive: true, generation: document.viewportGeneration)
+        guard case .pitchCircle(let circle) = try await settledMeasurement() else {
+            return XCTFail("Four bolt rims did not validate the pitch circle.")
+        }
+        XCTAssertEqual(circle.diameter, 44, accuracy: 1e-7)
+        XCTAssertEqual(simd_distance(circle.center, center), 0, accuracy: 1e-7)
+        XCTAssertEqual(circle.centers.count, expected.count)
+        for (actual, target) in zip(circle.centers, expected) {
+            XCTAssertEqual(simd_distance(actual, target), 0, accuracy: 1e-7)
+        }
+        XCTAssertLessThan(circle.maximumDeviation, 1e-7)
+
+        let seam = try XCTUnwrap(mesh.edges.first { !$0.isCircular })
+        let straight = SceneDocument.Pick(kind: .edge, version: flange.version, key: "", meshOrdinal: seam.key)
+        document.select(straight, additive: true, generation: document.viewportGeneration)
+        XCTAssertEqual(document.picks, [first, second, third, fourth])
+        XCTAssertEqual(document.measurement, .pitchCircle(circle))
+
+        document.select(extra, additive: true, generation: document.viewportGeneration)
+        guard case .failed(let message) = try await settledMeasurement() else {
+            return XCTFail("A concentric bore on the same face must not validate as another bolt rim.")
+        }
+        XCTAssertTrue(message.contains("Rim 5"), message)
+        XCTAssertEqual(document.picks.last, extra)
+        document.select(extra, additive: true, generation: document.viewportGeneration)
+        let repaired = try await settledMeasurement()
+        XCTAssertEqual(repaired, .pitchCircle(circle))
+        document.finishMeasurement()
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.canUndo, undoAfterImport)
+    }
+
     @MainActor
     func testAngleMeasuresFaceNormalsAndUndirectedEdgesAcrossRotatedBodies() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
@@ -8412,7 +8543,7 @@ final class PhaseThreeTests: XCTestCase {
             document.select(second, additive: true, generation: document.viewportGeneration)
             for _ in 0..<200 {
                 switch document.measurement {
-                case .reading, .clearance, .massProperties, .failed: return document.measurement
+                case .reading, .clearance, .massProperties, .pitchCircle, .failed: return document.measurement
                 case .ready, .working: try await Task.sleep(for: .milliseconds(5))
                 }
             }

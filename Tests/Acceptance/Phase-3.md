@@ -815,6 +815,18 @@ The hosted regression measured 22 mm between a semicircular notch and a rim on a
 
 The full Xcode suite passed 478 tests in 92.1 seconds with three opt-in skips and zero failures. Hosted scratch was empty, no test processes remained, and the recovery and system temporary inventories matched their baselines.
 
+## Pitch circle inspection
+
+### Native workflow
+
+Command-K opened **Measure Pitch Circle** on the eight-hole flange. Three top rims gave 44 mm with a center at (0, 0, 14) mm. A fourth hole validated that reading. Adding the center bore identified Rim 5 and cleared the guide. **Remove Rim 5** restored the 44 mm reading and the four-rim guide. An XZ section at zero clipped the circle in the Section pane. Flipping the kept side changed the visible arc there, and the shaded pane retained its full view. All selections left Undo disabled.
+
+### Xcode and geometry checks
+
+A standalone probe recovered a 44 mm pitch circle in a tilted plane centered at (49,000, −83,000, 32,500) mm and used a wider triangle when the first three rims were bunched together. It checked rejection of incompatible picks and read two actual rotated OCCT rims by persistent key and mesh ordinal. The Xcode regressions cover a second tilted pattern, including reversed normals, and a STEP flange whose extra center bore fails validation. Removing the bore restores the 44 mm result. Inspection leaves the part history intact.
+
+The full Xcode suite passed 480 tests in 92.0 seconds with three opt-in skips and zero failures. Both native test instances exited, the native fixture was byte-identical, hosted scratch was empty, and the recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

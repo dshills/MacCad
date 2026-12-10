@@ -60,11 +60,11 @@ public struct GeometryFailure: LocalizedError, Sendable {
     }
 
     init(_ kind: Kind, _ message: String, fields: ModelInputError.Field..., sketchEntity: CADID? = nil,
-         blockingReference: BlockingReference? = nil) {
+         inputIndex: Int? = nil, blockingReference: BlockingReference? = nil) {
         self.kind = kind
         self.message = message
         self.fields = fields
-        inputIndex = nil
+        self.inputIndex = inputIndex
         affectedSketchEntities = sketchEntity.map { [$0.description] } ?? []
         missingTangentEdges = []
         self.blockingReference = blockingReference
@@ -122,6 +122,111 @@ public struct BodyMassProperties: Equatable, Sendable {
         centroid = value.centroid.vector
         inertiaDiagonal = value.inertiaDiagonal.vector
         inertiaOffDiagonal = value.inertiaOffDiagonal.vector
+    }
+}
+
+public struct PitchCircleMeasurement: Equatable, Sendable {
+    public struct Sample: Equatable, Sendable {
+        public let center: SIMD3<Double>
+        public let normal: SIMD3<Double>
+
+        public init(center: SIMD3<Double>, normal: SIMD3<Double>) {
+            self.center = center
+            self.normal = normal
+        }
+    }
+
+    public let center: SIMD3<Double>
+    public let normal: SIMD3<Double>
+    public let radius: Double
+    /// Selected rim centers in world coordinates, in selection order.
+    public let centers: [SIMD3<Double>]
+    /// Largest in-plane difference between a selected center's radius and the measured radius.
+    public let maximumDeviation: Double
+    public var diameter: Double { 2 * radius }
+
+    public init(samples: [Sample]) throws {
+        guard samples.count >= 3 else {
+            throw GeometryFailure(.missingInput, "Select at least three circular rims.", fields: .edges)
+        }
+        let tolerance = SketchSolver.linearTolerance
+        let angularTolerance = sin(SketchSolver.angularTolerance)
+        let origin = samples[0].center
+        let firstNormalLength = simd_length(samples[0].normal)
+        guard firstNormalLength.isFinite, firstNormalLength > 0 else {
+            throw GeometryFailure(.invalidInput, "The first rim has no measurable normal.", fields: .edges, inputIndex: 0)
+        }
+        let planeNormal = samples[0].normal / firstNormalLength
+        var offsets: [SIMD3<Double>] = []
+        for (index, sample) in samples.enumerated() {
+            let length = simd_length(sample.normal)
+            guard length.isFinite, length > 0,
+                  simd_length(simd_cross(planeNormal, sample.normal / length)) <= angularTolerance else {
+                throw GeometryFailure(.invalidInput, "Rim \(index + 1) is tilted relative to the first rim.",
+                                      fields: .edges, inputIndex: index)
+            }
+            let delta = sample.center - origin
+            let height = simd_dot(planeNormal, delta)
+            guard height.isFinite, abs(height) <= tolerance else {
+                throw GeometryFailure(.invalidInput, "Rim \(index + 1) is on a different plane. Pick rims at the same depth.",
+                                      fields: .edges, inputIndex: index)
+            }
+            let offset = delta - height * planeNormal
+            if let other = offsets.firstIndex(where: { simd_distance($0, offset) <= tolerance }) {
+                throw GeometryFailure(.invalidInput, "Rim \(index + 1) has the same center as rim \(other + 1). Pick a different hole.",
+                                      fields: .edges, inputIndex: index)
+            }
+            offsets.append(offset)
+        }
+
+        func circleOffset(chord: SIMD3<Double>, through third: SIMD3<Double>) -> SIMD3<Double>? {
+            let length = simd_length(chord)
+            let normalToChord = simd_cross(planeNormal, chord / length)
+            let height = simd_dot(third, normalToChord)
+            let span = max(length, simd_length(third), simd_distance(chord, third))
+            // Triangle altitude relative to its longest side limits noise amplification.
+            guard abs(height) * (length / span) > max(tolerance, span * angularTolerance) else { return nil }
+            let acrossChord = simd_dot(third, third - chord) / (2 * height)
+            return chord / 2 + acrossChord * normalToChord
+        }
+
+        let circle: SIMD3<Double>
+        if let first = circleOffset(chord: offsets[1], through: offsets[2]) {
+            circle = first
+        } else {
+            // A wider triangle can recover a stable center when the first picks
+            // are bunched together. All picks still undergo the same radial check.
+            let chord = offsets.dropFirst().max { simd_length_squared($0) < simd_length_squared($1) } ?? offsets[1]
+            let normalToChord = simd_cross(planeNormal, simd_normalize(chord))
+            let widest = offsets.dropFirst().max {
+                abs(simd_dot($0, normalToChord)) < abs(simd_dot($1, normalToChord))
+            } ?? offsets[2]
+            guard let fallback = circleOffset(chord: chord, through: widest) else {
+                throw GeometryFailure(.invalidInput, "The rim centers are nearly collinear. Pick rims spread farther around the circle.",
+                                      fields: .edges)
+            }
+            circle = fallback
+        }
+        let fittedRadius = simd_length(circle)
+        let fittedCenter = origin + circle
+        guard fittedRadius.isFinite, fittedRadius > tolerance,
+              [fittedCenter.x, fittedCenter.y, fittedCenter.z].allSatisfy(\.isFinite) else {
+            throw GeometryFailure(.invalidInput, "The pitch circle could not be measured.", fields: .edges)
+        }
+        var deviation = 0.0
+        for (index, offset) in offsets.enumerated() {
+            let residual = abs(simd_distance(offset, circle) - fittedRadius)
+            guard residual.isFinite, residual <= tolerance else {
+                throw GeometryFailure(.invalidInput, "Rim \(index + 1) does not lie on the pitch circle.",
+                                      fields: .edges, inputIndex: index)
+            }
+            deviation = max(deviation, residual)
+        }
+        center = fittedCenter
+        normal = planeNormal
+        radius = fittedRadius
+        centers = samples.map(\.center)
+        maximumDeviation = deviation
     }
 }
 
@@ -1078,6 +1183,18 @@ public final class GeometryService: Sendable {
                 try Self.check(mcg_edge_circle_center(solid.pointer, $0, meshOrdinal ?? 0, &center))
             }
             return center.vector
+        }
+    }
+
+    /// Reads the center and normal of an exact supporting circle in world coordinates.
+    public func circularEdgePlane(_ solid: Solid, key: String, meshOrdinal: UInt32? = nil) async throws
+        -> PitchCircleMeasurement.Sample {
+        try await run {
+            var plane = MCGPlane()
+            try key.withCString {
+                try Self.check(mcg_edge_circle_plane(solid.pointer, $0, meshOrdinal ?? 0, &plane))
+            }
+            return PitchCircleMeasurement.Sample(center: plane.origin.vector, normal: plane.normal.vector)
         }
     }
 

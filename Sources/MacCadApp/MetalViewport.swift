@@ -432,7 +432,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                                 || repairingFace || choosingModelPlaneFace || projectingSketchFace || command?.hole != nil,
                                              persistentEdgesOnly: projectingSketchEdge || command?.kind.usesEdges == true,
                                              projectableEdgesOnly: projectingSketchEdge,
-                                             circularEdgesOnly: document.measuresCircleCenters,
+                                             circularEdgesOnly: document.measuresCircularEdgesOnly,
                                              persistentFacesOnly: choosingMidplane || choosingAngledPlane != nil
                                                 || choosingDraftWalls || projectingSketchFace
                                                 || (choosingModelPlaneFace && (command?.kind == .draft || command?.kind == .shell)),

@@ -3364,6 +3364,8 @@ struct WorkspaceView: View {
                         case .diameter: document.diameterSource.hint
                         case .distance: document.distanceSource.hint(selectingSecond: document.picks.count == 1)
                         case .angle: document.angleSource.hint(selectingSecond: document.picks.count == 1)
+                        case .pitchCircle where document.picks.count == 1: "Shift-click two more rims on the same plane."
+                        case .pitchCircle where document.picks.count == 2: "Shift-click a third rim on the same plane."
                         default: mode.hint
                         }
                         Text(hint)
@@ -3380,6 +3382,8 @@ struct WorkspaceView: View {
                         default: nil
                         }
                         measurementValue(reading, showKind: mode == .automatic, title: title)
+                    case .pitchCircle(let result):
+                        pitchCircleReading(result)
                     case .massProperties(let properties):
                         MassPropertiesInspector(properties: properties, unit: document.unit, style: style,
                                                 densityText: $document.massDensityText)
@@ -3392,10 +3396,12 @@ struct WorkspaceView: View {
                             measurementValue(.init(mode: .distance, magnitude: 0), title: "Contact within Tolerance")
                         }
                     }
+                    if mode == .pitchCircle, !document.picks.isEmpty { pitchCircleRims }
                     unitPicker
                     if mode.pickKind != .body, let body = document.focusedBody {
                         subshapeSelection(body, kind: document.measurementPickKind ?? subshape,
-                                          showsType: mode == .automatic, addsByDefault: mode == .distance || mode == .angle)
+                                          showsType: mode == .automatic,
+                                          addsByDefault: mode == .distance || mode == .angle || mode == .pitchCircle)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -3409,6 +3415,47 @@ struct WorkspaceView: View {
             }
         }
         .padding(14)
+    }
+
+    private func pitchCircleReading(_ result: PitchCircleMeasurement) -> some View {
+        // Suppress floating-point noise at the world axes without changing the measured center.
+        let scale = max(1, result.radius, abs(result.center.x), abs(result.center.y), abs(result.center.z))
+        let roundoff = 32 * Double.ulpOfOne * scale
+        return VStack(alignment: .leading, spacing: 8) {
+            measurementValue(.init(mode: .diameter, magnitude: result.diameter), title: "Pitch Circle Diameter")
+            Text("Center in World Coordinates").font(.caption.weight(.medium)).foregroundStyle(style.secondary)
+            ForEach(0..<3) { index in
+                let coordinate = result.center[index]
+                let reading = MeasurementReading(mode: .length, magnitude: abs(coordinate) <= roundoff ? 0 : coordinate)
+                LabeledContent(["X", "Y", "Z"][index], value: reading.formatted(in: document.unit))
+                    .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            }
+            Text("Shift-click another rim to check whether it lies on the circle.")
+                .font(.caption).foregroundStyle(style.secondary)
+        }
+    }
+
+    private var pitchCircleRims: some View {
+        let names = document.bodyDisplayNames
+        return GroupBox("Selected Rims") {
+            ForEach(Array(document.picks.enumerated()), id: \.offset) { index, pick in
+                HStack(spacing: 6) {
+                    Text("Rim \(index + 1)").fontWeight(.semibold)
+                    Text(names.label(for: pick.version.bodyId)).lineLimit(1).foregroundStyle(style.secondary)
+                    Spacer()
+                    Button {
+                        document.select(pick, additive: true, generation: document.viewportGeneration)
+                    } label: {
+                        Image(systemName: "xmark.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove Rim \(index + 1)")
+                    .help("Remove Rim \(index + 1)")
+                }
+                .font(.caption)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var massPropertiesBodyPicker: some View {
@@ -3479,7 +3526,7 @@ struct WorkspaceView: View {
                 }
                 let ordinals: [UInt32] = switch kind {
                 case .face: Set(mesh.faceKeys).sorted()
-                case .edge: mesh.edges.lazy.filter { !document.measuresCircleCenters || $0.isCircular }.map(\.key).sorted()
+                case .edge: mesh.edges.lazy.filter { !document.measuresCircularEdgesOnly || $0.isCircular }.map(\.key).sorted()
                 case .vertex: mesh.corners.indices.map { UInt32($0 + 1) }
                 case .body: []
                 }

@@ -7,7 +7,7 @@ struct CommandSearch: View {
         case sketchTool(SketchTools.Tool)
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, clearance, fit, fitSelection
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchOutline, sketchFillet, featureMove, featureInsert, alignFaces
-        case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance
+        case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle
 
         var title: String {
             switch self {
@@ -24,6 +24,7 @@ struct CommandSearch: View {
             case .measureAngle: "Measure Angle"
             case .measureFaceDistance: "Measure Face Distance"
             case .measureCenterDistance: "Measure Center Distance"
+            case .measurePitchCircle: "Measure Pitch Circle"
             case .massProperties: "Mass Properties"
             case .clearance: "Check Interference"
             case .fit: "Fit All"
@@ -77,6 +78,7 @@ struct CommandSearch: View {
             case .measureAngle: "degrees normals chamfer bevel planar faces straight edges"
             case .measureFaceDistance: "minimum gap separation closest points wall thickness"
             case .measureCenterDistance: "hole spacing pitch chord between centers centre to centre rim arc"
+            case .measurePitchCircle: "bolt circle diameter PCD fit hole pattern center circle rim inspect"
             case .massProperties: "measure center centre centroid gravity balance weight density inertia surface area volume"
             case .clearance: "overlap collision clash clearance minimum gap"
             case .fit: "zoom view all"
@@ -150,7 +152,7 @@ struct CommandSearch: View {
                 return document.canFitSelection ? nil : "Select a visible sketch, body, or subshape"
             case .clearance:
                 return document.part.bodies.count >= 2 ? nil : "Create or import two bodies"
-            case .measureAngle, .measureFaceDistance, .measureCenterDistance, .massProperties:
+            case .measureAngle, .measureFaceDistance, .measureCenterDistance, .measurePitchCircle, .massProperties:
                 return document.part.bodies.isEmpty ? "Create or import a solid" : nil
             case .sketch, .sketchPlane, .measure, .fit, .tangentEdges:
                 return nil
@@ -168,7 +170,7 @@ struct CommandSearch: View {
                 let sketching: [Self] = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch]
                 let historyAndInspection: [Self] = document.featureInsertion == nil
                     ? [.edit, .featureMove, .featureInsert, .measure, .measureAngle, .measureFaceDistance,
-                       .measureCenterDistance, .massProperties, .clearance] : []
+                       .measureCenterDistance, .measurePitchCircle, .massProperties, .clearance] : []
                 entries = sketching + modeling + historyAndInspection + [.thinExtrude, .alignFaces, .fit, .fitSelection, .tangentEdges]
             } else {
                 return []
@@ -211,6 +213,7 @@ struct CommandSearch: View {
                 document.setMeasurementMode(.angle)
             case .measureFaceDistance: document.measureFaceDistance()
             case .measureCenterDistance: document.measureCenterDistance()
+            case .measurePitchCircle: document.measurePitchCircle()
             case .massProperties: document.measureMassProperties()
             case .clearance:
                 document.measure()

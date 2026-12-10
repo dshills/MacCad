@@ -6351,6 +6351,16 @@ MCGStatus mcg_edge_circle_center(const MCGShape *shape, const char *key, uint32_
     if (!shape || !out) {
         return status(MCG_INVALID_INPUT, "A solid and a circle center output are required.");
     }
+    MCGPlane plane{};
+    const auto result = mcg_edge_circle_plane(shape, key, meshOrdinal, &plane);
+    *out = plane.origin;
+    return result;
+}
+
+MCGStatus mcg_edge_circle_plane(const MCGShape *shape, const char *key, uint32_t meshOrdinal, MCGPlane *out) {
+    if (!shape || !out) {
+        return status(MCG_INVALID_INPUT, "A solid and a circle plane output are required.");
+    }
     *out = {};
     return guarded([&] {
         const auto subshape = inspectionSubshape(shape, TopAbs_EDGE, key, meshOrdinal);
@@ -6358,11 +6368,13 @@ MCGStatus mcg_edge_circle_center(const MCGShape *shape, const char *key, uint32_
         const auto circle = analyticEdgeCircle(TopoDS::Edge(subshape));
         if (!circle) { return status(MCG_INVALID_INPUT, "Select a circular edge to measure its center.", MCG_INPUT_EDGES); }
         const auto &center = circle->Location();
+        const auto &normal = circle->Axis().Direction();
         if (!std::isfinite(center.X()) || !std::isfinite(center.Y()) || !std::isfinite(center.Z())
+            || !std::isfinite(normal.X()) || !std::isfinite(normal.Y()) || !std::isfinite(normal.Z())
             || !std::isfinite(circle->Radius()) || circle->Radius() <= 0) {
             return status(MCG_INVALID_SHAPE, "The circle center could not be measured.", MCG_INPUT_EDGES);
         }
-        *out = point(center);
+        *out = {point(center), {normal.X(), normal.Y(), normal.Z()}};
         return status();
     });
 }

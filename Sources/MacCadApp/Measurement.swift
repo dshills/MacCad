@@ -11,13 +11,14 @@ enum MeasurementMode: String, CaseIterable {
     case volume = "Volume"
     case massProperties = "Mass Properties"
     case distance = "Distance"
+    case pitchCircle = "Pitch Circle"
     case angle = "Angle"
     case clearance = "Interference"
 
     var pickKind: SceneDocument.Pick.Kind? {
         switch self {
         case .automatic, .diameter, .angle: nil
-        case .length: .edge
+        case .length, .pitchCircle: .edge
         case .area: .face
         case .volume, .massProperties, .clearance: .body
         case .distance: .vertex
@@ -33,6 +34,7 @@ enum MeasurementMode: String, CaseIterable {
         case .volume: "Select one body in the viewport or navigator."
         case .massProperties: "Choose one body to measure its volume, surface area, and center of mass."
         case .distance: "Select a vertex, then Shift-click a second vertex."
+        case .pitchCircle: "Select a hole rim, then Shift-click two more rims on the same plane."
         case .angle: "Select two planar faces or two straight edges."
         case .clearance: "Choose two bodies or click the first body and Shift-click the second."
         }
@@ -202,6 +204,7 @@ enum MeasurementState: Equatable {
     case ready
     case working
     case reading(MeasurementReading)
+    case pitchCircle(PitchCircleMeasurement)
     case massProperties(BodyMassProperties)
     case clearance(BodyClearance)
     case failed(String)
@@ -364,6 +367,97 @@ struct MeasurementSpanOverlay: View {
                            width: labelWidth, height: labelSize.height + 6)
         context.fill(Path(roundedRect: label, cornerRadius: 4), with: .color(style.paper.opacity(0.96)))
         context.draw(text, at: CGPoint(x: label.midX, y: label.midY))
+    }
+}
+
+struct PitchCircleOverlay: View {
+    let measurement: PitchCircleMeasurement
+    let unit: LengthUnit
+    let camera: Camera
+    let split: Double?
+    let section: ViewportSection?
+    let style: WorkspaceStyle
+
+    var body: some View {
+        let offset = measurement.centers[0] - measurement.center
+        let radial = simd_normalize(offset - simd_dot(offset, measurement.normal) * measurement.normal)
+        let tangent = simd_cross(measurement.normal, radial)
+        let segmentCount = 96
+        let rim = (0..<segmentCount).map { index in
+            let angle = 2 * Double.pi * Double(index) / Double(segmentCount)
+            return measurement.center + measurement.radius * (cos(angle) * radial + sin(angle) * tangent)
+        }
+        return ViewportGuideCanvas(camera: camera, split: split, section: section) { context, size, matrix, pane, section in
+            draw(rim, in: context, size: size, matrix: matrix, pane: pane, section: section)
+        }
+    }
+
+    private func draw(_ rim: [SIMD3<Double>], in canvas: GraphicsContext, size: CGSize, matrix: simd_float4x4,
+                      pane: CGRect, section: ViewportSection?) {
+        let transform = ViewportClip.preciseTransform(matrix)
+        func project(_ clip: SIMD4<Double>) -> CGPoint {
+            CGPoint(x: (clip.x / clip.w + 1) * size.width / 2, y: (1 - clip.y / clip.w) * size.height / 2)
+        }
+        func projectSegment(from first: SIMD3<Double>, to second: SIMD3<Double>) -> (CGPoint, CGPoint)? {
+            var a = first, b = second
+            if let section {
+                let retainsFirst = section.retains(first, relativeTo: .zero)
+                let retainsSecond = section.retains(second, relativeTo: .zero)
+                guard retainsFirst || retainsSecond else { return nil }
+                if retainsFirst != retainsSecond {
+                    guard let crossing = section.intersection(from: first, to: second) else { return nil }
+                    if retainsFirst { b = crossing } else { a = crossing }
+                }
+            }
+            guard let (start, end) = ViewportClip.segment(transform * SIMD4(a - camera.center, 1),
+                                                         transform * SIMD4(b - camera.center, 1),
+                                                         against: ViewportClip.frustum),
+                  start.w > 0, end.w > 0 else { return nil }
+            return (project(start), project(end))
+        }
+
+        var context = canvas
+        context.clip(to: Path(pane))
+        var ring = Path()
+        var tail: CGPoint?
+        for index in rim.indices {
+            guard let (first, last) = projectSegment(from: rim[index], to: rim[(index + 1) % rim.count]) else {
+                tail = nil
+                continue
+            }
+            if tail != first { ring.move(to: first) }
+            ring.addLine(to: last)
+            tail = last
+        }
+        context.stroke(ring, with: .color(style.paper), lineWidth: 3)
+        context.stroke(ring, with: .color(style.count), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+
+        func marker(at world: SIMD3<Double>, radius: CGFloat) -> CGPoint? {
+            guard section?.retains(world, relativeTo: .zero) != false,
+                  let point = camera.screenPoint(world, matrix: matrix, size: size), pane.contains(point) else { return nil }
+            let symbol = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
+            context.fill(symbol, with: .color(style.paper))
+            context.stroke(symbol, with: .color(style.count), lineWidth: 1.5)
+            return point
+        }
+        for world in measurement.centers { _ = marker(at: world, radius: 3) }
+        guard let center = marker(at: measurement.center, radius: 6) else { return }
+        var cross = Path()
+        cross.move(to: CGPoint(x: center.x - 9, y: center.y))
+        cross.addLine(to: CGPoint(x: center.x + 9, y: center.y))
+        cross.move(to: CGPoint(x: center.x, y: center.y - 9))
+        cross.addLine(to: CGPoint(x: center.x, y: center.y + 9))
+        context.stroke(cross, with: .color(style.count), lineWidth: 1)
+
+        let diameter = MeasurementReading(mode: .diameter, magnitude: measurement.diameter).formatted(in: unit)
+        let label = context.resolve(Text("PCD \(diameter)").font(.caption.monospaced().bold()).foregroundStyle(style.count))
+        let labelSize = label.measure(in: size)
+        let width = labelSize.width + 12, height = labelSize.height + 6
+        let x = center.x + 14 + width < pane.maxX ? center.x + 14 : center.x - 14 - width
+        let box = CGRect(x: x, y: center.y - height / 2, width: width, height: height)
+        guard pane.contains(box) else { return }
+        context.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(style.paper))
+        context.draw(label, at: CGPoint(x: box.midX, y: box.midY))
     }
 }
 

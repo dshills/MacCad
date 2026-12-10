@@ -79,6 +79,10 @@ struct SolidViewportWorkspace: View {
                 if !document.editing, let centroid = document.viewportMassCentroid {
                     massCenterGuide(at: centroid, section: activeSection)
                 }
+                if !document.editing, let pitchCircle = document.viewportPitchCircle {
+                    PitchCircleOverlay(measurement: pitchCircle, unit: document.unit, camera: document.camera,
+                                       split: split, section: activeSection, style: style)
+                }
                 if let guide = document.viewportBodyPatternGuide {
                     bodyPatternGuide(guide, section: activeSection)
                 }
