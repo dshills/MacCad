@@ -11,19 +11,14 @@ public struct PayloadRecord: Codable, Equatable, Sendable {
     public let cacheKey: String?
 
     public init(path: String, bytes: Data) {
-        self.path = path; lengthBytes = bytes.count
-        sha256 = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        self.path = path; lengthBytes = bytes.count; sha256 = bytes.sha256Hex
         purpose = .importedBRep; cacheKey = nil
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["path", "lengthBytes", "sha256", "purpose", "cacheKey"])
-        path = try object.decode(String.self, forKey: "path")
-        lengthBytes = try object.decode(Int.self, forKey: "lengthBytes")
-        sha256 = try object.decode(String.self, forKey: "sha256")
-        purpose = try object.decode(Purpose.self, forKey: "purpose")
-        cacheKey = try object.decodeIfPresent(String.self, forKey: "cacheKey")
+        let object = try decoder.wireContainer(requiring: ["path", "lengthBytes", "sha256", "purpose", "cacheKey"])
+        path = try object.get("path"); lengthBytes = try object.get("lengthBytes")
+        sha256 = try object.get("sha256"); purpose = try object.get("purpose"); cacheKey = try object.getIfPresent("cacheKey")
         guard isWellFormed else { throw SketchError.invalid("Invalid geometry payload record.") }
     }
 
@@ -32,10 +27,8 @@ public struct PayloadRecord: Codable, Equatable, Sendable {
         guard components.count == 2, components[1].hasSuffix(".brep"),
               components[0] == (purpose == .importedBRep ? "geometry" : "cache"),
               (cacheKey != nil) == (purpose == .derivedBRep),
-              lengthBytes > 0, sha256.utf8.count == 64,
-              sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }
-        let stem = String(components[1].dropLast(5))
-        return UUID(uuidString: stem)?.uuidString.lowercased() == stem
+              lengthBytes > 0, sha256.isLowercaseSHA256Hex else { return false }
+        return components[1].dropLast(5).isLowercaseUUID
     }
 }
 
@@ -57,8 +50,7 @@ public struct ImportedGeometryBudget: Sendable {
 
     public mutating func include(bytes: Int) throws {
         guard remainingPayloads > 0 else { throw Self.payloadCountError }
-        try reserveBytes(bytes)
-        remainingPayloads -= 1
+        try reserveBytes(bytes); remainingPayloads -= 1
     }
 
     private mutating func reserveBytes(_ bytes: Int) throws {
@@ -68,9 +60,7 @@ public struct ImportedGeometryBudget: Sendable {
         remainingBytes -= bytes
     }
 
-    private static var payloadCountError: SketchError {
-        .invalid("A package may declare at most 10,000 payloads.")
-    }
+    private static var payloadCountError: SketchError { .invalid("A package may declare at most 10,000 payloads.") }
 }
 
 public struct FeatureMoveBounds: Equatable, Sendable {
@@ -105,11 +95,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let referenced = Set(features[current].inputs.compactMap(\.producer))
         // Deleted producers have no position in this history. Keep their references in place.
         let producer = features.lastIndex(where: { referenced.contains($0.id) })
-        let dependent = features.firstIndex { feature in
-            feature.inputs.contains { $0.producer == featureID }
-        }
-        let earliest = (producer ?? -1) + 1
-        let latest = (dependent ?? features.endIndex) - 1
+        let dependent = features.firstIndex { $0.inputs.contains { $0.producer == featureID } }
+        let earliest = (producer ?? -1) + 1, latest = (dependent ?? features.endIndex) - 1
         guard earliest <= current, current <= latest else { return nil }
         return FeatureMoveBounds(currentIndex: current, allowed: earliest...latest,
                                  lastProducer: producer.map { features[$0].id },
@@ -125,60 +112,41 @@ public struct PartManifest: Codable, Equatable, Sendable {
         }
         let name = features[bounds.currentIndex].name
         if index < bounds.allowed.lowerBound {
-            let producer = features[bounds.allowed.lowerBound - 1].name
-            throw SketchError.invalid("\(name) uses \(producer) and must stay after it.")
+            throw SketchError.invalid("\(name) uses \(features[bounds.allowed.lowerBound - 1].name) and must stay after it.")
         }
         if index > bounds.allowed.upperBound {
-            let dependent = features[bounds.allowed.upperBound + 1].name
-            throw SketchError.invalid("\(dependent) uses \(name) and must stay after it.")
+            throw SketchError.invalid("\(features[bounds.allowed.upperBound + 1].name) uses \(name) and must stay after it.")
         }
         guard index != bounds.currentIndex else { return }
-        let feature = features.remove(at: bounds.currentIndex)
-        features.insert(feature, at: index)
+        features.insert(features.remove(at: bounds.currentIndex), at: index)
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
-                                "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters"])
-        guard try object.decode(Int.self, forKey: "schemaVersion") == 1 else {
-            throw SketchError.invalid("This MacCad package version is unsupported.")
-        }
-        documentId = try object.decode(CADID.self, forKey: "documentId")
-        revision = try object.decode(UInt64.self, forKey: "revision")
-        displayLengthUnit = try object.decode(LengthUnit.self, forKey: "displayLengthUnit")
-        features = try object.decode([Feature].self, forKey: "features")
-        parameters = try object.decodeIfPresent([DocumentParameter].self, forKey: "parameters")
-        bodies = try object.decode([BodyRecord].self, forKey: "bodies")
-        sketchVisibility = try object.decode([String: Bool].self, forKey: "sketchVisibility")
-        payloads = try object.decode([PayloadRecord].self, forKey: "payloads")
-        writtenWithOCCT = try object.decode(String.self, forKey: "writtenWithOCCT")
+        let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
+                                                           "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters"])
+        guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
+        documentId = try object.get("documentId"); revision = try object.get("revision")
+        displayLengthUnit = try object.get("displayLengthUnit"); features = try object.get("features")
+        parameters = try object.getIfPresent("parameters"); bodies = try object.get("bodies")
+        sketchVisibility = try object.get("sketchVisibility"); payloads = try object.get("payloads")
+        writtenWithOCCT = try object.get("writtenWithOCCT")
         try validate()
     }
 
     public func validate() throws {
-        var resolved = self
-        try resolved.resolveParameters()
-        try resolved.validateResolved()
+        if parameters == nil, features.allSatisfy(\.expressions.isEmpty) { try validateResolved(); return }
+        var resolved = self; try resolved.resolveParameters(); try resolved.validateResolved()
     }
 
-    public mutating func setParameters(_ values: [DocumentParameter]) {
-        parameters = values.isEmpty ? nil : values
-    }
-
-    public func parameterValues() throws -> [String: ParameterValue] {
-        try DocumentParameter.values(of: parameters ?? [])
-    }
+    public mutating func setParameters(_ values: [DocumentParameter]) { parameters = values.isEmpty ? nil : values }
+    public func parameterValues() throws -> [String: ParameterValue] { try DocumentParameter.values(of: parameters ?? []) }
 
     mutating func resolveParameters() throws {
         let values = try parameterValues()
         for index in features.indices where !features[index].expressions.isEmpty {
             let feature = features[index]
-            do {
-                features[index].parameters = try feature.parameters.resolving(feature.expressions, parameters: values)
-            } catch {
-                throw SketchError.invalid("\(feature.name): \(error.localizedDescription)")
-            }
+            do { features[index].parameters = try feature.parameters.resolving(feature.expressions, parameters: values) }
+            catch { throw SketchError.invalid("\(feature.name): \(error.localizedDescription)") }
         }
     }
 
@@ -188,14 +156,14 @@ public struct PartManifest: Codable, Equatable, Sendable {
             guard identities.insert(id).inserted else { throw SketchError.invalid("Duplicate document identity.") }
         }
         var indexById: [CADID: Int] = [:]
-        for (index, feature) in features.enumerated() {
-            try define(feature.id)
-            indexById[feature.id] = index
+        for (index, feature) in features.enumerated() { try define(feature.id); indexById[feature.id] = index }
+        func requireSketch(_ id: CADID, _ message: String, field: ModelInputError.Field) throws {
+            guard let producer = indexById[id] else { return }
+            guard case .sketch = features[producer].parameters else { throw GeometryFailure(.invalidInput, message, fields: field) }
         }
         func validatePatternCenter(_ pattern: CutPattern?, for feature: Feature) throws {
-            if case .circular(let circle)? = pattern,
-               case .profile(let id)? = feature.inputs.first, let profile = indexById[id],
-               case .datum? = features[profile].inputs.first {
+            if case .circular(let circle)? = pattern, case .profile(let id)? = feature.inputs.first,
+               let profile = indexById[id], case .datum? = features[profile].inputs.first {
                 try circle.validateCenter(in: .datum)
             }
         }
@@ -203,14 +171,12 @@ public struct PartManifest: Codable, Equatable, Sendable {
             if case .sketch = feature.parameters { return feature.id.description }; return nil
         })
         _ = try ImportedGeometryBudget(payloads: payloads)
-        guard Set(sketchVisibility.keys).isSubset(of: sketches),
-              !writtenWithOCCT.isEmpty,
+        guard Set(sketchVisibility.keys).isSubset(of: sketches), !writtenWithOCCT.isEmpty,
               Set(payloads.map(\.path)).count == payloads.count, payloads.allSatisfy(\.isWellFormed) else {
             throw SketchError.invalid("Invalid document metadata.")
         }
         let requiredPayloads = Set(payloads.filter { $0.purpose == .importedBRep }.map(\.path))
-        var referencedPayloads: Set<String> = []
-        var bodyIds: Set<CADID> = []
+        var referencedPayloads: Set<String> = [], bodyIds: Set<CADID> = []
         for (index, feature) in features.enumerated() {
             guard (1...128).contains(feature.name.unicodeScalars.count),
                   feature.name == feature.name.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -219,10 +185,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
             }
             switch feature.parameters {
             case .sketch(let sketch):
-                let supports = feature.sketchPlaneInputs
-                let projections = feature.projectedEdgeInputs
-                guard feature.outputs.isEmpty,
-                      supports.count + projections.count == feature.inputs.count,
+                let supports = feature.sketchPlaneInputs, projections = feature.projectedEdgeInputs
+                guard feature.outputs.isEmpty, supports.count + projections.count == feature.inputs.count,
                       supports.count == 1 || feature.isMidplaneSketch || feature.isAngledSketch || feature.isThreeVertexSketch,
                       (sketch.planeAngle != nil) == feature.isAngledSketch else { throw invalidRoles() }
                 try SketchParameters.validatePlaneOffset(sketch.planeOffset)
@@ -230,22 +194,16 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 if case .pathNormal(_, _, .customAngle) = supports[0] {
                     guard let angle = sketch.pathAngle else { throw invalidRoles() }
                     try SketchParameters.validatePathAngle(angle)
-                } else if sketch.pathAngle != nil {
-                    throw invalidRoles()
-                }
+                } else if sketch.pathAngle != nil { throw invalidRoles() }
                 switch supports[0] {
                 case .datum:
                     guard sketch.entities.allSatisfy({ $0.curve.isValid(in: .datum) }) else {
                         throw SketchError.invalid("Invalid datum sketch entity dimensions.")
                     }
                 case .face(_, let key):
-                    if feature.isMidplaneSketch, !supports.allSatisfy(Self.validModelPlane) {
-                        throw invalidRoles()
-                    }
+                    if feature.isMidplaneSketch, !supports.allSatisfy(Self.validModelPlane) { throw invalidRoles() }
                     if feature.isAngledSketch {
-                        guard key.isProvenanceKey, case .edge(_, let hinge) = supports[1], hinge.isProvenanceKey else {
-                            throw invalidRoles()
-                        }
+                        guard key.isProvenanceKey, case .edge(_, let hinge) = supports[1], hinge.isProvenanceKey else { throw invalidRoles() }
                     }
                 case .vertex:
                     guard feature.isThreeVertexSketch else { throw invalidRoles() }
@@ -256,11 +214,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
                     }
                 case .pathNormal(let id, _, _):
                     // Missing sketch and entity IDs are preserved for reference repair.
-                    if let producer = indexById[id] {
-                        guard case .sketch = features[producer].parameters else {
-                            throw GeometryFailure(.invalidInput, "A path-normal plane requires an upstream sketch.", fields: .support)
-                        }
-                    }
+                    try requireSketch(id, "A path-normal plane requires an upstream sketch.", field: .support)
                 default: throw invalidRoles()
                 }
                 for entity in sketch.entities { try define(entity.id) }
@@ -270,8 +224,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
                     var draft = sketch.draft
                     draft.coordinateSpace = if case .datum = supports[0] { .datum } else { .planarFace }
                     try draft.validateLinkedSketchCopies()
-                    let links = sketch.rectangularPatterns.map(\.id) + sketch.circularPatterns.map(\.id) + sketch.mirrorLinks.map(\.id)
-                    for id in links { try define(id) }
+                    for id in sketch.rectangularPatterns.map(\.id) + sketch.circularPatterns.map(\.id) + sketch.mirrorLinks.map(\.id) {
+                        try define(id)
+                    }
                     for output in draft.linkedCopyEntities { try define(output) }
                 }
                 let localIds = Set(sketch.entities.map(\.id))
@@ -292,148 +247,95 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 try validatePatternCenter(parameters.pattern, for: feature)
             case .loft, .hollowLoft:
                 if let thickness = feature.parameters.loftWallThickness { try Feature.validateLoftWallThickness(thickness) }
-                let profiles = try feature.validatedLoftProfiles()
                 // A removed sketch remains a repairable reference in the history.
-                for id in profiles {
-                    guard let producer = indexById[id] else { continue }
-                    guard case .sketch = features[producer].parameters else {
-                        throw GeometryFailure(.invalidInput, "A loft section must reference a sketch.", fields: .profile)
-                    }
+                for id in try feature.validatedLoftProfiles() {
+                    try requireSketch(id, "A loft section must reference a sketch.", field: .profile)
                 }
-                if let output = feature.outputs.first {
-                    guard feature.outputs == [FeatureOutput(output.bodyId, .create, feature.loftOutputKey)] else {
-                        throw invalidRoles()
-                    }
-                }
+                if let output = feature.outputs.first,
+                   feature.outputs != [FeatureOutput(output.bodyId, .create, feature.loftOutputKey)] { throw invalidRoles() }
             case .sweep(let parameters):
                 let inputs = try feature.validatedSweepInputs(for: parameters.mode)
-                for (id, field) in [(inputs.section, ModelInputError.Field.profile), (inputs.path, .path)] {
-                    guard let producer = indexById[id] else { continue }
-                    guard case .sketch = features[producer].parameters else {
-                        throw GeometryFailure(.invalidInput, "Sweep requires two sketch inputs.", fields: field)
-                    }
-                }
+                try requireSketch(inputs.section, "Sweep requires two sketch inputs.", field: .profile)
+                try requireSketch(inputs.path, "Sweep requires two sketch inputs.", field: .path)
                 let created = feature.outputs.filter { $0.disposition == .create }
-                if let output = created.first, created != [FeatureOutput(output.bodyId, .create, feature.sweepOutputKey)] {
-                    throw invalidRoles()
-                }
+                if let output = created.first, created != [FeatureOutput(output.bodyId, .create, feature.sweepOutputKey)] { throw invalidRoles() }
                 let updated = feature.outputs.filter { $0.disposition == .update }
                 guard inputs.target.map({ validUpdate(updated, $0) }) ?? updated.isEmpty else { throw invalidRoles() }
             case .hole(let parameters):
                 let inputs = try feature.validatedHoleInputs(parameters)
                 guard validUpdate(feature.outputs, inputs.target) else { throw invalidRoles() }
                 // A removed layout sketch remains a repairable reference.
-                if let id = inputs.sketch, let producer = indexById[id] {
-                    guard case .sketch = features[producer].parameters else {
-                        throw GeometryFailure(.invalidInput, "Hole centers require an upstream sketch.", fields: .profile)
-                    }
-                }
+                if let id = inputs.sketch { try requireSketch(id, "Hole centers require an upstream sketch.", field: .profile) }
             case .shell:
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
                       case .face(let support, let key) = feature.inputs[1], support == target, key.isProvenanceKey,
                       validUpdate(feature.outputs, target) else { throw invalidRoles() }
             case .draft:
-                let draft = try feature.validatedDraftInputs()
-                guard validUpdate(feature.outputs, draft.target) else { throw invalidRoles() }
+                guard validUpdate(feature.outputs, try feature.validatedDraftInputs().target) else { throw invalidRoles() }
             case .boolean:
-                let boolean = try feature.validatedBooleanInputs()
-                guard validUpdate(feature.outputs, boolean.target) else { throw invalidRoles() }
+                guard validUpdate(feature.outputs, try feature.validatedBooleanInputs().target) else { throw invalidRoles() }
             case .transform(let transform):
                 if let alignment = transform.faceAlignment {
                     let references = try feature.validatedAlignmentInputs(for: alignment.referenceKind)
                     guard transform.rotation == .zero, transform.translation == .zero,
                           validUpdate(feature.outputs, references.moving) else { throw invalidRoles() }
                 } else {
-                    let r = transform.rotation
-                    let t = transform.translation
+                    let r = transform.rotation, t = transform.translation
                     guard [r.x, r.y, r.z, t.x, t.y, t.z].allSatisfy(\.isFinite),
                           feature.inputs.count == 1, case .target(let target) = feature.inputs[0],
                           validUpdate(feature.outputs, target) else { throw invalidRoles() }
                 }
             case .bodyPattern(let parameters):
                 guard case .target(let target)? = feature.inputs.first,
-                      feature.outputs.filter({ $0.disposition == .create }).allSatisfy({ $0.sweepCaps == nil }) else {
-                    throw invalidRoles()
-                }
-                let updates = feature.outputs.filter { $0.disposition == .update }
-                guard parameters.result == .newBody ? updates.isEmpty : validUpdate(updates, target) else {
-                    throw invalidRoles()
-                }
+                      feature.outputs.filter({ $0.disposition == .create }).allSatisfy({ $0.sweepCaps == nil }),
+                      validCopyUpdates(feature.outputs, result: parameters.result, target: target) else { throw invalidRoles() }
                 if parameters.plane != nil {
                     guard feature.inputs.count == 1 else { throw invalidRoles() }
                 } else {
-                    guard feature.inputs.count == 2, case .face(_, let key) = feature.inputs[1],
-                          key.isProvenanceKey else { throw invalidRoles() }
+                    guard feature.inputs.count == 2, case .face(_, let key) = feature.inputs[1], key.isProvenanceKey else { throw invalidRoles() }
                 }
             case .bodyMirror(let parameters):
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
                       Self.validModelPlane(feature.inputs[1]),
-                      feature.outputs.filter({ $0.disposition == .create }).allSatisfy(Self.validMirrorOutput) else {
-                    throw invalidRoles()
-                }
-                let updates = feature.outputs.filter { $0.disposition == .update }
-                guard parameters.result == .newBody ? updates.isEmpty : validUpdate(updates, target) else {
-                    throw invalidRoles()
-                }
+                      feature.outputs.filter({ $0.disposition == .create }).allSatisfy({ Self.validDerivedOutput($0, prefix: "mirror/") }),
+                      validCopyUpdates(feature.outputs, result: parameters.result, target: target) else { throw invalidRoles() }
             case .bodySplit:
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
                       Self.validModelPlane(feature.inputs[1]),
                       validUpdate(feature.outputs.filter { $0.disposition == .update }, target),
-                      feature.outputs.filter({ $0.disposition == .create }).allSatisfy(Self.validSplitOutput) else {
-                    throw invalidRoles()
-                }
+                      feature.outputs.filter({ $0.disposition == .create }).allSatisfy({
+                          Self.validDerivedOutput($0, prefix: "split/", suffix: "/positive")
+                      }) else { throw invalidRoles() }
             case .fillet(let radius), .chamfer(let radius):
-                guard (0.001...100_000).contains(radius), feature.inputs.count >= 2,
-                      case .target(let target) = feature.inputs[0],
-                      feature.inputs.dropFirst().allSatisfy({
-                          if case .edge(let version, _) = $0 { return version == target }; return false
-                      }), validUpdate(feature.outputs, target) else { throw invalidRoles() }
+                let edgeOp = try feature.validatedEdgeInputs()
+                guard ModelLimits.positiveLength.contains(radius), validUpdate(feature.outputs, edgeOp.target) else { throw invalidRoles() }
             case .variableFillet:
-                let inputs = try feature.validatedVariableFilletInputs()
-                guard validUpdate(feature.outputs, inputs.target) else { throw invalidRoles() }
+                guard validUpdate(feature.outputs, try feature.validatedVariableFilletInputs().target) else { throw invalidRoles() }
             case .twoDistanceChamfer, .distanceAngleChamfer:
-                let inputs = try feature.validatedFaceChamferInputs()
-                guard validUpdate(feature.outputs, inputs.target) else { throw invalidRoles() }
+                guard validUpdate(feature.outputs, try feature.validatedFaceChamferInputs().target) else { throw invalidRoles() }
             case .importSTEP(_, let parts):
-                guard feature.inputs.isEmpty, !parts.isEmpty,
-                      parts.count == feature.outputs.count,
+                guard feature.inputs.isEmpty, !parts.isEmpty, parts.count == feature.outputs.count,
                       Set(parts.map(\.bodyId)) == Set(feature.outputs.map(\.bodyId)),
                       feature.outputs.allSatisfy({ $0.disposition == .create && $0.sweepCaps == nil }) else { throw invalidRoles() }
                 for part in parts { referencedPayloads.insert(part.payloadPath) }
             }
             guard Set(feature.outputs.map(\.provenanceKey)).count == feature.outputs.count else { throw invalidRoles() }
-            for output in feature.outputs where output.disposition == .create {
-                try define(output.bodyId); bodyIds.insert(output.bodyId)
-            }
+            for output in feature.outputs where output.disposition == .create { try define(output.bodyId); bodyIds.insert(output.bodyId) }
         }
-        guard bodies.count == bodyIds.count, Set(bodies.map(\.id)) == bodyIds,
-              referencedPayloads == requiredPayloads else {
+        guard bodies.count == bodyIds.count, Set(bodies.map(\.id)) == bodyIds, referencedPayloads == requiredPayloads else {
             throw SketchError.invalid("Body or payload records do not match their features.")
         }
     }
 
-    private static func validMirrorOutput(_ output: FeatureOutput) -> Bool {
-        let prefix = "mirror/"
-        guard output.disposition == .create, output.sweepCaps == nil, output.provenanceKey.hasPrefix(prefix) else { return false }
-        let source = String(output.provenanceKey.dropFirst(prefix.count))
-        return UUID(uuidString: source)?.uuidString.lowercased() == source
-    }
-
-    private static func validSplitOutput(_ output: FeatureOutput) -> Bool {
-        let prefix = "split/", suffix = "/positive"
+    private static func validDerivedOutput(_ output: FeatureOutput, prefix: String, suffix: String = "") -> Bool {
         let key = output.provenanceKey
         guard output.sweepCaps == nil, key.count > prefix.count + suffix.count,
               key.hasPrefix(prefix), key.hasSuffix(suffix) else { return false }
-        let source = String(key.dropFirst(prefix.count).dropLast(suffix.count))
-        return UUID(uuidString: source)?.uuidString.lowercased() == source
+        return key.dropFirst(prefix.count).dropLast(suffix.count).isLowercaseUUID
     }
 
     private static func validModelPlane(_ input: FeatureInput) -> Bool {
-        switch input {
-        case .datum: return true
-        case .face(_, let key): return key.isProvenanceKey
-        default: return false
-        }
+        switch input { case .datum: true; case .face(_, let key): key.isProvenanceKey; default: false }
     }
 
     private func validateSketchProjections(_ inputs: [FeatureInput], sketch: SketchParameters,
@@ -444,12 +346,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let fixed = Dictionary(grouping: sketch.constraints.filter { $0.kind == .fixPoint || $0.kind == .lockCurve }) {
             $0.refs.first?.entityId
         }
-        let driven = Set(expressions.compactMap { expression in
-            if case .sketchDimension(let dimension) = expression.field { return dimension.constraint }
-            return nil
+        let driven = Set(expressions.compactMap { expression -> CADID? in
+            if case .sketchDimension(let dimension) = expression.field { dimension.constraint } else { nil }
         })
-        var projectedEntities: Set<CADID> = []
-        var projectedKeys: [BodyVersion: Set<String>] = [:]
+        var projectedEntities: Set<CADID> = [], projectedKeys: [BodyVersion: Set<String>] = [:]
         for input in inputs {
             guard case .projectedEdge(let source, let key, let id) = input, key.isProvenanceKey,
                   projectedEntities.insert(id).inserted, projectedKeys[source, default: []].insert(key).inserted,
@@ -459,8 +359,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
             let anchors = fixed[id] ?? []
             switch entity.curve.kind {
             case .line:
-                guard anchors.count == 2,
-                      Set(anchors.map(\.refs)) == Set([[SketchRef(id, .start)], [SketchRef(id, .end)]]),
+                guard anchors.count == 2, Set(anchors.map(\.refs)) == Set([[SketchRef(id, .start)], [SketchRef(id, .end)]]),
                       anchors.allSatisfy({ anchor in
                           guard anchor.kind == .fixPoint, case .point(let point)? = anchor.value,
                                 let role = anchor.refs.first?.role, let end = entity.curve.point(role),
@@ -489,10 +388,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         guard feature.inputs.count == sweepInputCount + (support == nil ? 0 : 1),
               case .profile = feature.inputs[0] else { throw invalidRoles() }
         switch support {
-        case .endFace:
-            guard case .face(_, let key) = feature.inputs[sweepInputCount], key.isProvenanceKey else { throw invalidRoles() }
-        case .axisEdge:
-            guard case .edge(_, let key) = feature.inputs[sweepInputCount], key.isProvenanceKey else { throw invalidRoles() }
+        case .endFace: guard case .face(_, let key) = feature.inputs[sweepInputCount], key.isProvenanceKey else { throw invalidRoles() }
+        case .axisEdge: guard case .edge(_, let key) = feature.inputs[sweepInputCount], key.isProvenanceKey else { throw invalidRoles() }
         case nil: break
         }
         let updates = feature.outputs.filter { $0.disposition == .update }
@@ -500,9 +397,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
             guard updates.isEmpty else { throw invalidRoles() }
         } else {
             // Created outputs reserve their identities while the sweep updates a target.
-            guard case .target(let target) = feature.inputs[1],
-                  validUpdate(updates, target) else { throw invalidRoles() }
+            guard case .target(let target) = feature.inputs[1], validUpdate(updates, target) else { throw invalidRoles() }
         }
+    }
+
+    private func validCopyUpdates(_ outputs: [FeatureOutput], result: BodyCopyResult, target: BodyVersion) -> Bool {
+        let updates = outputs.filter { $0.disposition == .update }
+        return result == .newBody ? updates.isEmpty : validUpdate(updates, target)
     }
 
     private func invalidRoles() -> SketchError { .invalid("Feature inputs or outputs do not match its operation.") }
@@ -514,9 +415,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
 public struct PartPackage: Sendable {
     public var manifest: PartManifest
     public var geometry: [String: Data]
-    public init(manifest: PartManifest, geometry: [String: Data] = [:]) {
-        self.manifest = manifest; self.geometry = geometry
-    }
+    public init(manifest: PartManifest, geometry: [String: Data] = [:]) { self.manifest = manifest; self.geometry = geometry }
 }
 
 public enum Provenance {
@@ -534,7 +433,10 @@ public enum Provenance {
             return result + "\""
         }
         let tuple = "[\(quote(partKey)),[\(instancePath.map(quote).joined(separator: ","))],\(slot)]"
-        let hash = SHA256.hash(data: Data(tuple.utf8)).map { String(format: "%02x", $0) }.joined()
-        return "import/\(hash)"
+        return "import/\(Data(tuple.utf8).sha256Hex)"
     }
+}
+
+extension Data {
+    var sha256Hex: String { SHA256.hash(data: self).map { String(format: "%02x", $0) }.joined() }
 }

@@ -12,12 +12,7 @@ public enum SketchCoordinateSpace: Equatable, Sendable {
     // either unit frame axis, including a frame preserved through repair.
     private static let faceLimit = (sqrt(3) * (worldLimit + faceFrameOriginLimit)).rounded(.up)
 
-    public var coordinateLimit: Double {
-        switch self {
-        case .datum: Self.worldLimit
-        case .planarFace: Self.faceLimit
-        }
-    }
+    public var coordinateLimit: Double { self == .datum ? Self.worldLimit : Self.faceLimit }
 
     public func contains(_ point: Point2) -> Bool {
         abs(point.x) <= coordinateLimit && abs(point.y) <= coordinateLimit
@@ -28,7 +23,6 @@ public struct CADID: Codable, Hashable, Sendable, Comparable, CustomStringConver
     public let description: String
 
     public init() { self.init(uuid: UUID()) }
-
     init(uuid: UUID) { description = uuid.uuidString.lowercased() }
 
     public init(from decoder: Decoder) throws {
@@ -49,9 +43,7 @@ public struct CADID: Codable, Hashable, Sendable, Comparable, CustomStringConver
 
 public enum SketchError: LocalizedError, Equatable, Sendable {
     case invalid(String)
-    public var errorDescription: String? {
-        switch self { case .invalid(let message): return message }
-    }
+    public var errorDescription: String? { switch self { case .invalid(let message): message } }
 }
 
 public struct WireKey: CodingKey, ExpressibleByStringLiteral {
@@ -59,7 +51,7 @@ public struct WireKey: CodingKey, ExpressibleByStringLiteral {
     public let intValue: Int? = nil
     public init(stringValue: String) { self.stringValue = stringValue }
     public init(stringLiteral value: String) { self.init(stringValue: value) }
-    public init?(intValue: Int) { return nil }
+    public init?(intValue: Int) { nil }
 }
 
 public extension KeyedDecodingContainer where Key == WireKey {
@@ -68,6 +60,11 @@ public extension KeyedDecodingContainer where Key == WireKey {
             throw DecodingError.dataCorruptedError(forKey: unknown, in: self, debugDescription: "Unknown field.")
         }
     }
+}
+
+extension KeyedDecodingContainer where Key == WireKey {
+    func field<T: Decodable>(_ key: WireKey) throws -> T { try decode(T.self, forKey: key) }
+    func optionalField<T: Decodable>(_ key: WireKey) throws -> T? { try decodeIfPresent(T.self, forKey: key) }
 }
 
 public enum Curve: Equatable, Sendable {
@@ -80,12 +77,7 @@ public enum Curve: Equatable, Sendable {
 
     public enum Kind: String, Codable, Sendable { case line, circle, arc, spline }
     public var kind: Kind {
-        switch self {
-        case .line: return .line
-        case .circle: return .circle
-        case .arc: return .arc
-        case .spline: return .spline
-        }
+        switch self { case .line: .line; case .circle: .circle; case .arc: .arc; case .spline: .spline }
     }
 
     public static func through(_ start: Point2, _ middle: Point2, _ end: Point2) throws -> Curve {
@@ -117,54 +109,46 @@ public enum Curve: Equatable, Sendable {
 
     public func point(_ role: SketchRef.Role) -> Point2? {
         switch (self, role) {
-        case (.line(let a, _), .start): return a
-        case (.line(_, let b), .end): return b
-        case (.circle(let center, _), .center), (.arc(let center, _, _, _), .center): return center
-        case (.arc(let center, let radius, let angle, _), .start):
-            return center + radius * Point2(cos(angle), sin(angle))
+        case (.line(let a, _), .start), (.spline(let a, _, _, _), .start): a
+        case (.line(_, let b), .end), (.spline(_, _, _, let b), .end): b
+        case (.circle(let center, _), .center), (.arc(let center, _, _, _), .center): center
+        case (.arc(let center, let radius, let angle, _), .start): center + radius * Point2(cos(angle), sin(angle))
         case (.arc(let center, let radius, let angle, let sweep), .end):
-            return center + radius * Point2(cos(angle + sweep), sin(angle + sweep))
-        case (.spline(let a, _, _, _), .start): return a
-        case (.spline(_, let b, _, _), .control1): return b
-        case (.spline(_, _, let c, _), .control2): return c
-        case (.spline(_, _, _, let d), .end): return d
-        default: return nil
+            center + radius * Point2(cos(angle + sweep), sin(angle + sweep))
+        case (.spline(_, let b, _, _), .control1): b
+        case (.spline(_, _, let c, _), .control2): c
+        default: nil
         }
     }
 
     public var radius: Double? {
+        switch self { case .circle(_, let r), .arc(_, let r, _, _): r; case .line, .spline: nil }
+    }
+
+    func transformed(point: (Point2) -> Point2, arcAngle: (Double) -> Double = { $0 }, sweepSign: Double = 1) -> Curve {
         switch self {
-        case .circle(_, let r), .arc(_, let r, _, _): return r
-        case .line, .spline: return nil
+        case .line(let a, let b): .line(point(a), point(b))
+        case .circle(let center, let radius): .circle(center: point(center), radius: radius)
+        case .arc(let center, let radius, let start, let sweep):
+            .arc(center: point(center), radius: radius, startAngle: arcAngle(start), sweep: sweepSign * sweep)
+        case .spline(let a, let b, let c, let d):
+            .spline(start: point(a), control1: point(b), control2: point(c), end: point(d))
         }
     }
 
-    public func translated(by offset: Point2) -> Curve {
-        switch self {
-        case .line(let a, let b): .line(a + offset, b + offset)
-        case .circle(let center, let radius): .circle(center: center + offset, radius: radius)
-        case .arc(let center, let radius, let start, let sweep):
-            .arc(center: center + offset, radius: radius, startAngle: start, sweep: sweep)
-        case .spline(let a, let b, let c, let d):
-            .spline(start: a + offset, control1: b + offset, control2: c + offset, end: d + offset)
-        }
-    }
+    public func translated(by offset: Point2) -> Curve { transformed { $0 + offset } }
 
     public var lineMidpoint: Point2? {
         guard case .line(let start, let end) = self else { return nil }
         return (start + end) * 0.5
     }
 
-    func fixPointLocation(_ role: SketchRef.Role) -> Point2? {
-        role == .entity ? lineMidpoint : point(role)
-    }
+    func fixPointLocation(_ role: SketchRef.Role) -> Point2? { role == .entity ? lineMidpoint : point(role) }
 
     public func distance(to p: Point2, splineDeviation: Double = 0.001) -> Double {
         switch self {
-        case .line(let a, let b):
-            return Self.distance(p, toSegmentFrom: a, to: b)
-        case .circle(let center, let r):
-            return abs(simd_distance(p, center) - r)
+        case .line(let a, let b): return Self.distance(p, toSegmentFrom: a, to: b)
+        case .circle(let center, let r): return abs(simd_distance(p, center) - r)
         case .arc(let center, let r, let start, let sweep):
             let delta = p - center
             let bearing = atan2(delta.y, delta.x)
@@ -182,8 +166,7 @@ public enum Curve: Equatable, Sendable {
     }
 
     private static func distance(_ point: Point2, toSegmentFrom a: Point2, to b: Point2) -> Double {
-        let direction = b - a
-        let squaredLength = simd_length_squared(direction)
+        let direction = b - a, squaredLength = simd_length_squared(direction)
         guard squaredLength > 0 else { return simd_distance(point, a) }
         let t = min(1, max(0, simd_dot(point - a, direction) / squaredLength))
         return simd_distance(point, a + t * direction)
@@ -191,17 +174,26 @@ public enum Curve: Equatable, Sendable {
 
     public var points: [Point2] {
         switch self {
-        case .line(let a, let b): return [a, b]
-        case .circle(let c, let r): return Self.sample(c, r, 0, 2 * .pi)
-        case .arc(let c, let r, let start, let sweep): return Self.sample(c, r, start, sweep)
+        case .line(let a, let b): [a, b]
+        case .circle(let c, let r): Self.sample(c, r, 0, 2 * .pi)
+        case .arc(let c, let r, let start, let sweep): Self.sample(c, r, start, sweep)
         case .spline(let a, let b, let c, let d):
-            return (0...64).map { sample in
-                let t = Double(sample) / 64
-                let rest = 1 - t
-                return a * (rest * rest * rest) + b * (3 * rest * rest * t)
-                    + c * (3 * rest * t * t) + d * (t * t * t)
+            (0...64).map { sample in
+                let t = Double(sample) / 64, rest = 1 - t
+                return a * (rest * rest * rest) + b * (3 * rest * rest * t) + c * (3 * rest * t * t) + d * (t * t * t)
             }
         }
+    }
+
+    typealias CubicControlPoints = (a: Point2, b: Point2, c: Point2, d: Point2)
+
+    static func splitCubic(_ a: Point2, _ b: Point2, _ c: Point2, _ d: Point2, at parameter: Double = 0.5)
+        -> (CubicControlPoints, CubicControlPoints) {
+        func mix(_ p: Point2, _ q: Point2) -> Point2 { p + (q - p) * parameter }
+        let ab = mix(a, b), bc = mix(b, c), cd = mix(c, d)
+        let left = mix(ab, bc), right = mix(bc, cd)
+        let middle = mix(left, right)
+        return ((a, ab, left, middle), (middle, right, cd, d))
     }
 
     /// Subdivides the control polygon until each chord follows the curve to the
@@ -216,11 +208,9 @@ public enum Curve: Equatable, Sendable {
                 points.append(d)
                 return
             }
-            let ab = (a + b) * 0.5, bc = (b + c) * 0.5, cd = (c + d) * 0.5
-            let left = (ab + bc) * 0.5, right = (bc + cd) * 0.5
-            let center = (left + right) * 0.5
-            subdivide(a, ab, left, center, depth: depth + 1)
-            subdivide(center, right, cd, d, depth: depth + 1)
+            let (first, second) = Self.splitCubic(a, b, c, d)
+            subdivide(first.a, first.b, first.c, first.d, depth: depth + 1)
+            subdivide(second.a, second.b, second.c, second.d, depth: depth + 1)
         }
         subdivide(a, b, c, d, depth: 0)
         return points
@@ -239,16 +229,13 @@ public enum Curve: Equatable, Sendable {
         switch self {
         case .line(let a, let b):
             guard coordinates.contains(a), coordinates.contains(b) else { return false }
-            let delta = b - a
-            let length = simd_length(delta)
-            let minimum = SketchConstraint.linearDimensionRange.lowerBound
+            let delta = b - a, length = simd_length(delta), minimum = SketchConstraint.linearDimensionRange.lowerBound
             if length >= minimum { return true }
             guard length > 0 else { return false }
             // A minimum-length edge can round down when its endpoints are
             // stored far from the local origin. Admit only endpoint roundoff.
             let spacing = Point2(max(a.x.ulp, b.x.ulp), max(a.y.ulp, b.y.ulp))
-            let roundoff = 2 * simd_dot(simd_abs(delta) / length, spacing)
-            return length + roundoff >= minimum
+            return length + 2 * simd_dot(simd_abs(delta) / length, spacing) >= minimum
         case .circle(let c, let r): return coordinates.contains(c) && Self.supportedRadiusRange.contains(r)
         case .arc(let c, let r, let angle, let sweep):
             return coordinates.contains(c) && Self.supportedRadiusRange.contains(r) && angle.isFinite
@@ -265,64 +252,54 @@ public struct SketchEntity: Identifiable, Equatable, Codable, Sendable {
     public var construction: Bool
 
     public init(_ curve: Curve, construction: Bool = false, id: CADID = CADID()) {
-        self.id = id
-        self.curve = curve
-        self.construction = construction
+        self.id = id; self.curve = curve; self.construction = construction
     }
+
+    private static let lineKeys: Set<String> = ["id", "kind", "construction", "start", "end"]
+    private static let circleKeys: Set<String> = ["id", "kind", "construction", "center", "radius"]
+    private static let arcKeys: Set<String> = ["id", "kind", "construction", "center", "radius", "startAngle", "sweep"]
+    private static let splineKeys: Set<String> = ["id", "kind", "construction", "start", "control1", "control2", "end"]
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        id = try object.decode(CADID.self, forKey: "id")
-        construction = try object.decode(Bool.self, forKey: "construction")
-        let common: Set<String> = ["id", "kind", "construction"]
-        switch try object.decode(Curve.Kind.self, forKey: "kind") {
+        id = try object.field("id")
+        construction = try object.field("construction")
+        switch try object.field("kind") as Curve.Kind {
         case .line:
-            try object.requireKeys(common.union(["start", "end"]))
-            curve = .line(try object.decode(Point2.self, forKey: "start"),
-                          try object.decode(Point2.self, forKey: "end"))
+            try object.requireKeys(Self.lineKeys)
+            curve = .line(try object.field("start"), try object.field("end"))
         case .circle:
-            try object.requireKeys(common.union(["center", "radius"]))
-            curve = .circle(center: try object.decode(Point2.self, forKey: "center"),
-                            radius: try object.decode(Double.self, forKey: "radius"))
+            try object.requireKeys(Self.circleKeys)
+            curve = .circle(center: try object.field("center"), radius: try object.field("radius"))
         case .arc:
-            try object.requireKeys(common.union(["center", "radius", "startAngle", "sweep"]))
-            let angle = try object.decode(Double.self, forKey: "startAngle")
+            try object.requireKeys(Self.arcKeys)
+            let angle: Double = try object.field("startAngle")
             guard (0..<(2 * .pi)).contains(angle) else { throw SketchError.invalid("Invalid arc start angle.") }
-            curve = .arc(center: try object.decode(Point2.self, forKey: "center"),
-                         radius: try object.decode(Double.self, forKey: "radius"), startAngle: angle,
-                         sweep: try object.decode(Double.self, forKey: "sweep"))
+            curve = .arc(center: try object.field("center"), radius: try object.field("radius"),
+                         startAngle: angle, sweep: try object.field("sweep"))
         case .spline:
-            try object.requireKeys(common.union(["start", "control1", "control2", "end"]))
-            curve = .spline(start: try object.decode(Point2.self, forKey: "start"),
-                            control1: try object.decode(Point2.self, forKey: "control1"),
-                            control2: try object.decode(Point2.self, forKey: "control2"),
-                            end: try object.decode(Point2.self, forKey: "end"))
+            try object.requireKeys(Self.splineKeys)
+            curve = .spline(start: try object.field("start"), control1: try object.field("control1"),
+                            control2: try object.field("control2"), end: try object.field("end"))
         }
         guard curve.isValid(in: .planarFace) else { throw SketchError.invalid("Invalid sketch entity dimensions.") }
     }
 
     public func encode(to encoder: Encoder) throws {
         var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(id, forKey: "id")
-        try object.encode(curve.kind, forKey: "kind")
+        try object.encode(id, forKey: "id"); try object.encode(curve.kind, forKey: "kind")
         try object.encode(construction, forKey: "construction")
         switch curve {
         case .line(let a, let b):
-            try object.encode(a, forKey: "start")
-            try object.encode(b, forKey: "end")
+            try object.encode(a, forKey: "start"); try object.encode(b, forKey: "end")
         case .circle(let c, let r):
-            try object.encode(c, forKey: "center")
-            try object.encode(r, forKey: "radius")
+            try object.encode(c, forKey: "center"); try object.encode(r, forKey: "radius")
         case .arc(let c, let r, let angle, let sweep):
-            try object.encode(c, forKey: "center")
-            try object.encode(r, forKey: "radius")
-            try object.encode(Curve.positiveAngle(angle), forKey: "startAngle")
-            try object.encode(sweep, forKey: "sweep")
+            try object.encode(c, forKey: "center"); try object.encode(r, forKey: "radius")
+            try object.encode(Curve.positiveAngle(angle), forKey: "startAngle"); try object.encode(sweep, forKey: "sweep")
         case .spline(let a, let b, let c, let d):
-            try object.encode(a, forKey: "start")
-            try object.encode(b, forKey: "control1")
-            try object.encode(c, forKey: "control2")
-            try object.encode(d, forKey: "end")
+            try object.encode(a, forKey: "start"); try object.encode(b, forKey: "control1")
+            try object.encode(c, forKey: "control2"); try object.encode(d, forKey: "end")
         }
     }
 }
@@ -330,7 +307,6 @@ public struct SketchEntity: Identifiable, Equatable, Codable, Sendable {
 public struct SketchRef: Hashable, Codable, Sendable {
     public enum Role: String, Codable, Sendable {
         case entity, start, end, center, origin, control1, control2
-
         var isEndpoint: Bool { self == .start || self == .end }
     }
     public let entityId: CADID?
@@ -340,11 +316,13 @@ public struct SketchRef: Hashable, Codable, Sendable {
     private init() { entityId = nil; role = .origin }
     public static let origin = SketchRef()
 
+    private static let allowedKeys: Set<String> = ["entityId", "role"]
+
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["entityId", "role"])
-        role = try object.decode(Role.self, forKey: "role")
-        entityId = try object.decodeIfPresent(CADID.self, forKey: "entityId")
+        try object.requireKeys(Self.allowedKeys)
+        role = try object.field("role")
+        entityId = try object.optionalField("entityId")
         guard (role == .origin) == (entityId == nil) else { throw SketchError.invalid("Invalid sketch reference.") }
     }
 }
@@ -359,23 +337,20 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
 
         public var title: String {
             switch self {
-            case .equalLength: return "Equal Length"
-            case .equalRadius: return "Equal Radius"
-            case .fixPoint: return "Fix Point"
-            case .tangentInside: return "Internal Tangent"
-            case .tangentAtJoin: return "Tangent at Join"
-            case .horizontalAlignment: return "Horizontal Alignment"
-            case .verticalAlignment: return "Vertical Alignment"
-            case .lockCurve: return "Projected Curve"
-            default: return rawValue.capitalized
+            case .equalLength: "Equal Length"
+            case .equalRadius: "Equal Radius"
+            case .fixPoint: "Fix Point"
+            case .tangentInside: "Internal Tangent"
+            case .tangentAtJoin: "Tangent at Join"
+            case .horizontalAlignment: "Horizontal Alignment"
+            case .verticalAlignment: "Vertical Alignment"
+            case .lockCurve: "Projected Curve"
+            default: rawValue.capitalized
             }
         }
         public var hasScalar: Bool { [.distance, .length, .radius, .angle].contains(self) }
         var referenceCount: Int {
-            switch self {
-            case .horizontal, .vertical, .length, .radius, .fixPoint, .lockCurve: 1
-            default: 2
-            }
+            [.horizontal, .vertical, .length, .radius, .fixPoint, .lockCurve].contains(self) ? 1 : 2
         }
     }
     public enum Value: Equatable, Sendable { case scalar(Double), point(Point2) }
@@ -392,20 +367,21 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
         (first == .line && (second == .line || second == .arc)) || (first == .arc && second == .line)
     }
 
+    private static let baseKeys: Set<String> = ["id", "kind", "refs"]
+    private static let valuedKeys: Set<String> = ["id", "kind", "refs", "value"]
+
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        id = try object.decode(CADID.self, forKey: "id")
-        kind = try object.decode(Kind.self, forKey: "kind")
-        refs = try object.decode([SketchRef].self, forKey: "refs")
-        var keys: Set<String> = ["id", "kind", "refs"]
+        id = try object.field("id"); kind = try object.field("kind"); refs = try object.field("refs")
         if kind.hasScalar {
-            value = .scalar(try object.decode(Double.self, forKey: "value"))
-            keys.insert("value")
+            value = .scalar(try object.field("value"))
+            try object.requireKeys(Self.valuedKeys)
         } else if kind == .fixPoint {
-            value = .point(try object.decode(Point2.self, forKey: "value"))
-            keys.insert("value")
+            value = .point(try object.field("value"))
+            try object.requireKeys(Self.valuedKeys)
+        } else {
+            try object.requireKeys(Self.baseKeys)
         }
-        try object.requireKeys(keys)
         if kind == .lockCurve, refs.count != 1 || refs[0].role != .entity {
             throw SketchError.invalid("A projected curve constraint requires one entity reference.")
         }
@@ -417,9 +393,7 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var object = encoder.container(keyedBy: WireKey.self)
-        try object.encode(id, forKey: "id")
-        try object.encode(kind, forKey: "kind")
-        try object.encode(refs, forKey: "refs")
+        try object.encode(id, forKey: "id"); try object.encode(kind, forKey: "kind"); try object.encode(refs, forKey: "refs")
         switch value {
         case .scalar(let value): try object.encode(value, forKey: "value")
         case .point(let point): try object.encode(point, forKey: "value")
@@ -429,34 +403,26 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
 }
 
 public enum SketchSnap: Equatable, Sendable {
-    case point(SketchRef)
-    case midpoint(CADID)
+    case point(SketchRef), midpoint(CADID)
 
     public func position(in draft: SketchDraft) -> Point2? {
         switch self {
-        case .point(let reference):
-            return draft.point(reference)
-        case .midpoint(let id):
-            return draft.entities.first { $0.id == id }?.curve.lineMidpoint
+        case .point(let reference): draft.point(reference)
+        case .midpoint(let id): draft.entities.first { $0.id == id }?.curve.lineMidpoint
         }
     }
 
     public func constraint(for placedPoint: SketchRef) -> SketchConstraint {
         switch self {
-        case .point(let reference):
-            return SketchConstraint(.coincident, [placedPoint, reference])
-        case .midpoint(let id):
-            return SketchConstraint(.midpoint, [placedPoint, SketchRef(id, .entity)])
+        case .point(let reference): SketchConstraint(.coincident, [placedPoint, reference])
+        case .midpoint(let id): SketchConstraint(.midpoint, [placedPoint, SketchRef(id, .entity)])
         }
     }
 }
 
 public struct SketchDeletion: Equatable, Sendable {
-    public let entityIDs: Set<CADID>
-    public let constraintIDs: Set<CADID>
-    public let outlineIDs: Set<CADID>
-    public let patternIDs: Set<CADID>
-    public let mirrorIDs: Set<CADID>
+    public let entityIDs: Set<CADID>, constraintIDs: Set<CADID>
+    public let outlineIDs: Set<CADID>, patternIDs: Set<CADID>, mirrorIDs: Set<CADID>
 }
 
 public struct SketchDraft: Equatable, Sendable {
@@ -467,27 +433,29 @@ public struct SketchDraft: Equatable, Sendable {
     public var rectangularPatterns: [SketchRectangularPattern]
     public var circularPatterns: [SketchCircularPattern]
     public var mirrorLinks: [SketchMirrorLink]
+
     public init(entities: [SketchEntity] = [], constraints: [SketchConstraint] = [], coordinateSpace: SketchCoordinateSpace = .datum,
                 outlineOffsets: [SketchOutlineLink] = [], rectangularPatterns: [SketchRectangularPattern] = [],
                 circularPatterns: [SketchCircularPattern] = [], mirrorLinks: [SketchMirrorLink] = []) {
-        self.entities = entities
-        self.constraints = constraints
-        self.coordinateSpace = coordinateSpace
-        self.outlineOffsets = outlineOffsets
-        self.rectangularPatterns = rectangularPatterns
-        self.circularPatterns = circularPatterns
-        self.mirrorLinks = mirrorLinks
+        self.entities = entities; self.constraints = constraints; self.coordinateSpace = coordinateSpace
+        self.outlineOffsets = outlineOffsets; self.rectangularPatterns = rectangularPatterns
+        self.circularPatterns = circularPatterns; self.mirrorLinks = mirrorLinks
     }
 
     public func point(_ ref: SketchRef) -> Point2? {
-        if ref.role == .origin { return .zero }
-        return entities.first { $0.id == ref.entityId }?.curve.point(ref.role)
+        ref.role == .origin ? .zero : entities.first { $0.id == ref.entityId }?.curve.point(ref.role)
     }
 
     /// Returns the solved point governed by Fix Point, including a whole line's midpoint.
     public func fixPointLocation(_ ref: SketchRef) -> Point2? {
-        if ref.role == .origin { return .zero }
-        return entities.first { $0.id == ref.entityId }?.curve.fixPointLocation(ref.role)
+        ref.role == .origin ? .zero : entities.first { $0.id == ref.entityId }?.curve.fixPointLocation(ref.role)
+    }
+
+    static func closedLoopCoincidences(_ ids: [CADID]) -> [SketchConstraint] {
+        guard ids.count > 1 else { return [] }
+        return ids.indices.map { i in
+            SketchConstraint(.coincident, [SketchRef(ids[i], .end), SketchRef(ids[(i + 1) % ids.count], .start)])
+        }
     }
 
     public struct ConstraintChoice: Sendable {
@@ -515,9 +483,7 @@ public struct SketchDraft: Equatable, Sendable {
         }
         // A concentricity reference can store a circular entity or its center.
         // Normalize both forms when comparing it with an existing relation.
-        func centerRef(_ ref: SketchRef) -> SketchRef {
-            ref.entityId.map { SketchRef($0, .center) } ?? .origin
-        }
+        func centerRef(_ ref: SketchRef) -> SketchRef { ref.entityId.map { SketchRef($0, .center) } ?? .origin }
         func duplicate(_ kind: SketchConstraint.Kind, _ refs: [SketchRef]) -> Bool {
             constraints.contains { existing in
                 guard existing.kind == kind else { return false }
@@ -527,17 +493,14 @@ public struct SketchDraft: Equatable, Sendable {
         }
         return SketchConstraint.Kind.allCases.compactMap { kind in
             guard kind.referenceCount == selection.count else { return nil }
-            var refs = selection
-            var value: SketchConstraint.Value?
+            var refs = selection, value: SketchConstraint.Value?
             switch kind {
             case .horizontal, .vertical, .length:
                 guard let direction = lines[0] else { return nil }
                 if kind == .length { value = .scalar(simd_length(direction)) }
             case .parallel, .perpendicular, .equalLength, .angle:
                 guard let a = lines[0], let b = lines[1] else { return nil }
-                if kind == .angle {
-                    value = .scalar(Curve.positiveAngle(atan2(b.y, b.x) - atan2(a.y, a.x)))
-                }
+                if kind == .angle { value = .scalar(Curve.positiveAngle(atan2(b.y, b.x) - atan2(a.y, a.x))) }
             case .coincident, .distance:
                 guard let a = points[0], let b = points[1] else { return nil }
                 if kind == .coincident, let entity = refs[0].entityId, entity == refs[1].entityId { return nil }
@@ -555,23 +518,19 @@ public struct SketchDraft: Equatable, Sendable {
             case .radius:
                 guard refs[0].entityId.map(locked.contains) != true, let radius = radii[0] else { return nil }
                 value = .scalar(radius)
-            case .equalRadius:
-                guard radii[0] != nil, radii[1] != nil else { return nil }
+            case .equalRadius: guard radii[0] != nil, radii[1] != nil else { return nil }
             case .concentric:
                 guard let a = centers[0], let b = centers[1], a != b else { return nil }
                 refs = [a, b]
             case .tangent:
                 guard radii[0] != nil && (radii[1] != nil || lines[1] != nil)
                    || radii[1] != nil && lines[0] != nil else { return nil }
-            case .tangentInside:
-                guard radii[0] != nil, radii[1] != nil else { return nil }
+            case .tangentInside: guard radii[0] != nil, radii[1] != nil else { return nil }
             case .tangentAtJoin:
                 guard let first = curves[0]?.kind, let second = curves[1]?.kind,
                       SketchConstraint.supportsTangentJoin(first, second),
-                      refs.allSatisfy({ $0.role.isEndpoint }),
-                      duplicate(.coincident, refs) else { return nil }
-            case .lockCurve:
-                return nil
+                      refs.allSatisfy({ $0.role.isEndpoint }), duplicate(.coincident, refs) else { return nil }
+            case .lockCurve: return nil
             }
             guard !duplicate(kind, refs) else { return nil }
             return ConstraintChoice(kind: kind, references: refs, currentValue: value)
@@ -594,8 +553,7 @@ public struct SketchDraft: Equatable, Sendable {
             for (vertical, a, b) in lines where lengths.contains(vertical) && vertical != horizontal && abs(a.x - b.x) <= SketchSolver.linearTolerance {
                 let endsAtAdjacent = near(b, adjacent)
                 guard endsAtAdjacent || near(a, adjacent) else { continue }
-                let opposite = endsAtAdjacent ? a : b
-                let fourth = Point2(corner.x, opposite.y)
+                let opposite = endsAtAdjacent ? a : b, fourth = Point2(corner.x, opposite.y)
                 let chosen: Set<CADID> = [horizontal, vertical]
                 guard let third = segment(opposite, fourth, excluding: chosen),
                       segment(fourth, corner, excluding: chosen.union([third])) != nil else { continue }
@@ -612,27 +570,19 @@ public struct SketchDraft: Equatable, Sendable {
         guard !removed.isEmpty else {
             return SketchDeletion(entityIDs: [], constraintIDs: [], outlineIDs: [], patternIDs: [], mirrorIDs: [])
         }
-
-        var outlines: Set<CADID> = []
+        var outlines: Set<CADID> = [], patterns: Set<CADID> = [], mirrors: Set<CADID> = []
+        func cascade<S: Sequence, O: Sequence>(_ id: CADID, sources: S, outputs: O, axis: CADID? = nil, into set: inout Set<CADID>)
+            where S.Element == CADID, O.Element == CADID {
+            guard (axis.map(removed.contains) ?? false) || !removed.isDisjoint(with: sources)
+                || !removed.isDisjoint(with: outputs) else { return }
+            set.insert(id)
+            removed.formUnion(outputs.lazy.filter(existing.contains))
+        }
         // The validated order places every generated source before the links that use it.
-        for link in outlineOffsets where !removed.isDisjoint(with: link.sourceIDs) || !removed.isDisjoint(with: link.outputIDs) {
-            outlines.insert(link.id)
-            removed.formUnion(link.outputIDs.lazy.filter(existing.contains))
-        }
-        var patterns: Set<CADID> = []
-        for link in sketchPatterns where !removed.isDisjoint(with: link.sourceIDs) || !removed.isDisjoint(with: link.outputIDs) {
-            patterns.insert(link.id)
-            removed.formUnion(link.outputIDs.intersection(existing))
-        }
-        var mirrors: Set<CADID> = []
-        for link in mirrorLinks where removed.contains(link.axisID) || !removed.isDisjoint(with: link.sourceIDs)
-            || !removed.isDisjoint(with: link.outputIDs) {
-            mirrors.insert(link.id)
-            removed.formUnion(link.outputIDs.intersection(existing))
-        }
-        let incident = constraints.lazy.filter { constraint in
-            constraint.refs.contains { $0.entityId.map(removed.contains) ?? false }
-        }.map(\.id)
+        for link in outlineOffsets { cascade(link.id, sources: link.sourceIDs, outputs: link.outputIDs, into: &outlines) }
+        for link in sketchPatterns { cascade(link.id, sources: link.sourceIDs, outputs: link.outputIDs, into: &patterns) }
+        for link in mirrorLinks { cascade(link.id, sources: link.sourceIDs, outputs: link.outputIDs, axis: link.axisID, into: &mirrors) }
+        let incident = constraints.lazy.filter { $0.refs.contains { $0.entityId.map(removed.contains) ?? false } }.map(\.id)
         return SketchDeletion(entityIDs: removed, constraintIDs: Set(incident), outlineIDs: outlines,
                               patternIDs: patterns, mirrorIDs: mirrors)
     }
@@ -650,9 +600,7 @@ public struct SketchDraft: Equatable, Sendable {
         return plan
     }
 
-    public mutating func delete(_ entity: CADID) {
-        delete([entity])
-    }
+    public mutating func delete(_ entity: CADID) { delete([entity]) }
 
     /// Creates independent line entities. Coincidence and alignment remain editable constraints.
     @discardableResult
@@ -671,43 +619,36 @@ public struct SketchDraft: Equatable, Sendable {
         guard lines.allSatisfy({ $0.curve.isValid(in: coordinateSpace) }) else {
             throw SketchError.invalid("Enter two distinct rectangle corners within the sketch coordinate range.")
         }
+        let ids = lines.map(\.id)
         entities += lines
-        for (index, line) in lines.enumerated() {
-            constraints.append(SketchConstraint(.coincident, [SketchRef(line.id, .end), SketchRef(lines[(index + 1) % 4].id, .start)]))
-            constraints.append(SketchConstraint(index % 2 == 0 ? .horizontal : .vertical, [SketchRef(line.id, .entity)]))
+        for (index, id) in ids.enumerated() {
+            constraints.append(SketchConstraint(.coincident, [SketchRef(id, .end), SketchRef(ids[(index + 1) % 4], .start)]))
+            constraints.append(SketchConstraint(index % 2 == 0 ? .horizontal : .vertical, [SketchRef(id, .entity)]))
         }
         for (position, snap) in [(a, attachingFirst), (b, attachingOpposite)] {
             if let snap, let index = corners.firstIndex(of: position) {
-                constraints.append(snap.constraint(for: SketchRef(lines[index].id, .start)))
+                constraints.append(snap.constraint(for: SketchRef(ids[index], .start)))
             }
         }
         if dimensioned {
             constraints += [
-                SketchConstraint(.fixPoint, [SketchRef(lines[0].id, .start)], .point(low)),
-                SketchConstraint(.length, [SketchRef(lines[0].id, .entity)], .scalar(high.x - low.x)),
-                SketchConstraint(.length, [SketchRef(lines[1].id, .entity)], .scalar(high.y - low.y))
+                SketchConstraint(.fixPoint, [SketchRef(ids[0], .start)], .point(low)),
+                SketchConstraint(.length, [SketchRef(ids[0], .entity)], .scalar(high.x - low.x)),
+                SketchConstraint(.length, [SketchRef(ids[1], .entity)], .scalar(high.y - low.y))
             ]
         }
-        return lines.map(\.id)
+        return ids
     }
 
     public enum RectanglePlacement: String, CaseIterable, Sendable {
-        case lowerLeft = "Lower left"
-        case center = "Center"
-
+        case lowerLeft = "Lower left", center = "Center"
         fileprivate func bounds(at anchor: Point2, size: Point2) -> (lower: Point2, upper: Point2) {
-            switch self {
-            case .lowerLeft: return (anchor, anchor + size)
-            case .center: return (anchor - size / 2, anchor + size / 2)
-            }
+            self == .lowerLeft ? (anchor, anchor + size) : (anchor - size / 2, anchor + size / 2)
         }
     }
 
     public struct RectangleDimensions: Sendable {
-        public let anchor: CADID
-        public let width: CADID
-        public let height: CADID
-        public let edgeIDs: [CADID]
+        public let anchor: CADID, width: CADID, height: CADID, edgeIDs: [CADID]
     }
 
     /// Adds a dimensioned box whose specified placement point remains fixed during resizing.
@@ -719,8 +660,7 @@ public struct SketchDraft: Equatable, Sendable {
             throw SketchError.invalid("Enter an overall width and height from 0.001 to 200,000 mm.")
         }
         let (lower, upper) = placement.bounds(at: anchor, size: Point2(width, height))
-        let edges = try rectangle(lower, upper)
-        let opposite = SketchRef(edges[2], .start)
+        let edges = try rectangle(lower, upper), opposite = SketchRef(edges[2], .start)
         let position = appendRectangleAnchor(at: anchor, placement: placement,
                                              lower: (lower, SketchRef(edges[0], .start)),
                                              upper: (upper, opposite, opposite))
@@ -737,11 +677,10 @@ public struct SketchDraft: Equatable, Sendable {
         if placement == .center {
             let diagonal = SketchEntity(.line(lower.position, upper.position), construction: true)
             reference = SketchRef(diagonal.id, .entity)
-            let diagonalStart = SketchRef(diagonal.id, .start)
             let diagonalEnd = SketchRef(diagonal.id, .end)
             entities.append(diagonal)
             constraints += [
-                SketchConstraint(.coincident, [diagonalStart, lower.corner]),
+                SketchConstraint(.coincident, [SketchRef(diagonal.id, .start), lower.corner]),
                 SketchConstraint(.verticalAlignment, [diagonalEnd, upper.x]),
                 SketchConstraint(.horizontalAlignment, [diagonalEnd, upper.y])
             ]
@@ -764,11 +703,7 @@ public struct SketchDraft: Equatable, Sendable {
     }
 
     public struct RoundedRectangleDimensions: Sendable {
-        public let anchor: CADID
-        public let width: CADID
-        public let height: CADID
-        public let radius: CADID
-        public let edgeIDs: [CADID]
+        public let anchor: CADID, width: CADID, height: CADID, radius: CADID, edgeIDs: [CADID]
     }
 
     /// Adds an analytic rounded boundary with independent overall dimensions and a common corner radius.
@@ -796,10 +731,8 @@ public struct SketchDraft: Equatable, Sendable {
         let widthGuide = SketchEntity(.line(lowerLeft, Point2(upperRight.x, lowerLeft.y)), construction: true)
         let heightGuide = SketchEntity(.line(lowerLeft, Point2(lowerLeft.x, upperRight.y)), construction: true)
         let centers = [
-            Point2(upperRight.x - radius, lowerLeft.y + radius),
-            upperRight - Point2(repeating: radius),
-            Point2(lowerLeft.x + radius, upperRight.y - radius),
-            lowerLeft + Point2(repeating: radius)
+            Point2(upperRight.x - radius, lowerLeft.y + radius), upperRight - Point2(repeating: radius),
+            Point2(lowerLeft.x + radius, upperRight.y - radius), lowerLeft + Point2(repeating: radius)
         ]
         let quarterTurn = Double.pi / 2
         let corners = centers.enumerated().map { index, center in
@@ -807,9 +740,8 @@ public struct SketchDraft: Equatable, Sendable {
                               startAngle: Curve.positiveAngle(Double(index - 1) * quarterTurn), sweep: quarterTurn))
         }
         let radial = [Point2(0, -radius), Point2(radius, 0), Point2(0, radius), Point2(-radius, 0)]
-        let sides = centers.indices.map { index in
-            let previous = (index + centers.count - 1) % centers.count
-            return SketchEntity(.line(centers[previous] + radial[index], centers[index] + radial[index]))
+        let sides = centers.indices.map { i in
+            SketchEntity(.line(centers[(i + 3) % 4] + radial[i], centers[i] + radial[i]))
         }
         let profile = zip(sides, corners).flatMap { [$0.0, $0.1] }
         guard sides.allSatisfy({ $0.curve.isValid(in: coordinateSpace) }) else {
@@ -824,40 +756,30 @@ public struct SketchDraft: Equatable, Sendable {
             throw SketchError.invalid("A rounded rectangle edge would coincide with an existing profile curve.")
         }
 
-        let origin = SketchRef(widthGuide.id, .start)
-        let right = SketchRef(widthGuide.id, .end)
-        let top = SketchRef(heightGuide.id, .end)
-        let widthLine = SketchRef(widthGuide.id, .entity)
-        let heightLine = SketchRef(heightGuide.id, .entity)
+        let origin = SketchRef(widthGuide.id, .start), right = SketchRef(widthGuide.id, .end), top = SketchRef(heightGuide.id, .end)
+        let widthLine = SketchRef(widthGuide.id, .entity), heightLine = SketchRef(heightGuide.id, .entity)
         let firstArc = SketchRef(corners[0].id, .entity)
         let drivingWidth = SketchConstraint(.length, [widthLine], .scalar(width))
         let drivingHeight = SketchConstraint(.length, [heightLine], .scalar(height))
         let drivingRadius = SketchConstraint(.radius, [firstArc], .scalar(radius))
         var additions = [
             drivingWidth, drivingHeight, drivingRadius,
-            SketchConstraint(.horizontal, [widthLine]),
-            SketchConstraint(.vertical, [heightLine]),
+            SketchConstraint(.horizontal, [widthLine]), SketchConstraint(.vertical, [heightLine]),
             SketchConstraint(.coincident, [origin, SketchRef(heightGuide.id, .start)])
         ]
         let supportingPoints = [origin, right, top, origin]
-        for index in sides.indices {
-            let previous = (index + sides.count - 1) % sides.count
-            let start = SketchRef(sides[index].id, .start)
-            let end = SketchRef(sides[index].id, .end)
-            let previousEnd = SketchRef(corners[previous].id, .end)
-            let cornerStart = SketchRef(corners[index].id, .start)
-            let alignment: SketchConstraint.Kind = index.isMultiple(of: 2) ? .horizontalAlignment : .verticalAlignment
+        for i in sides.indices {
+            let start = SketchRef(sides[i].id, .start), end = SketchRef(sides[i].id, .end)
+            let prevJoin = [SketchRef(corners[(i + 3) % 4].id, .end), start]
+            let nextJoin = [end, SketchRef(corners[i].id, .start)]
+            let alignment: SketchConstraint.Kind = i.isMultiple(of: 2) ? .horizontalAlignment : .verticalAlignment
             additions += [
-                SketchConstraint(alignment, [start, supportingPoints[index]]),
-                SketchConstraint(alignment, [end, supportingPoints[index]]),
-                SketchConstraint(.coincident, [previousEnd, start]),
-                SketchConstraint(.tangentAtJoin, [previousEnd, start]),
-                SketchConstraint(.coincident, [end, cornerStart]),
-                SketchConstraint(.tangentAtJoin, [end, cornerStart])
+                SketchConstraint(alignment, [start, supportingPoints[i]]),
+                SketchConstraint(alignment, [end, supportingPoints[i]]),
+                SketchConstraint(.coincident, prevJoin), SketchConstraint(.tangentAtJoin, prevJoin),
+                SketchConstraint(.coincident, nextJoin), SketchConstraint(.tangentAtJoin, nextJoin)
             ]
-            if index > 0 {
-                additions.append(SketchConstraint(.equalRadius, [firstArc, SketchRef(corners[index].id, .entity)]))
-            }
+            if i > 0 { additions.append(SketchConstraint(.equalRadius, [firstArc, SketchRef(corners[i].id, .entity)])) }
         }
         entities += profile + [widthGuide, heightGuide]
         let position = appendRectangleAnchor(at: anchor, placement: placement, lower: (lowerLeft, origin),
@@ -868,16 +790,13 @@ public struct SketchDraft: Equatable, Sendable {
     }
 
     public enum PolygonOrientation: String, CaseIterable, Sendable {
-        case flatBottom = "Flat bottom"
-        case vertexRight = "Vertex right"
+        case flatBottom = "Flat bottom", vertexRight = "Vertex right"
     }
 
     public static let polygonSideRange = 3...16
 
     public struct PolygonDimensions: Sendable {
-        public let anchor: CADID
-        public let radius: CADID
-        public let edgeIDs: [CADID]
+        public let anchor: CADID, radius: CADID, edgeIDs: [CADID]
     }
 
     /// Creates a regular boundary with an editable center and circumradius. Construction spokes keep the vertices on that radius.
@@ -888,11 +807,10 @@ public struct SketchDraft: Equatable, Sendable {
         guard Curve.supportedRadiusRange.contains(radius), coordinateSpace.contains(center) else {
             throw SketchError.invalid("Enter a valid polygon center and radius.")
         }
-
         let increment = 2 * Double.pi / Double(sides)
         let startAngle = orientation == .flatBottom ? -(Double.pi + increment) / 2 : 0
-        let vertices = (0..<sides).map { index in
-            let angle = startAngle + Double(index) * increment
+        let vertices = (0..<sides).map { i -> Point2 in
+            let angle = startAngle + Double(i) * increment
             return center + radius * Point2(cos(angle), sin(angle))
         }
         let edges = vertices.indices.map { SketchEntity(.line(vertices[$0], vertices[($0 + 1) % sides])) }
@@ -900,44 +818,36 @@ public struct SketchDraft: Equatable, Sendable {
         guard (edges + spokes).allSatisfy({ $0.curve.isValid(in: coordinateSpace) }) else {
             throw SketchError.invalid("Keep the polygon inside the sketch coordinate range and each side at least 0.001 mm long.")
         }
-
-        let centerReference = SketchRef(spokes[0].id, .start)
-        let firstSpoke = SketchRef(spokes[0].id, .entity)
+        let edgeIDs = edges.map(\.id)
+        let centerReference = SketchRef(spokes[0].id, .start), firstSpoke = SketchRef(spokes[0].id, .entity)
         let anchor = SketchConstraint(.fixPoint, [centerReference], .point(center))
         let drivingRadius = SketchConstraint(.length, [firstSpoke], .scalar(radius))
-        let horizontal = orientation == .flatBottom ? SketchRef(edges[0].id, .entity) : firstSpoke
+        let horizontal = orientation == .flatBottom ? SketchRef(edgeIDs[0], .entity) : firstSpoke
         var additions = [anchor, drivingRadius, SketchConstraint(.horizontal, [horizontal])]
-        for index in vertices.indices {
-            let edge = edges[index].id
-            let nextEdge = edges[(index + 1) % sides].id
-            let spoke = spokes[index].id
-            additions += [
-                SketchConstraint(.coincident, [SketchRef(edge, .end), SketchRef(nextEdge, .start)]),
-                SketchConstraint(.coincident, [SketchRef(spoke, .end), SketchRef(edge, .start)])
-            ]
-            if index > 0 {
+            + Self.closedLoopCoincidences(edgeIDs)
+        for i in vertices.indices {
+            let spoke = spokes[i].id
+            additions.append(SketchConstraint(.coincident, [SketchRef(spoke, .end), SketchRef(edgeIDs[i], .start)]))
+            if i > 0 {
                 let reference = SketchRef(spoke, .entity)
                 additions += [
                     SketchConstraint(.coincident, [centerReference, SketchRef(spoke, .start)]),
                     SketchConstraint(.equalLength, [firstSpoke, reference]),
-                    SketchConstraint(.angle, [firstSpoke, reference], .scalar(Double(index) * increment))
+                    SketchConstraint(.angle, [firstSpoke, reference], .scalar(Double(i) * increment))
                 ]
             }
         }
         entities += edges + spokes
         constraints += additions
-        return PolygonDimensions(anchor: anchor.id, radius: drivingRadius.id, edgeIDs: edges.map(\.id))
+        return PolygonDimensions(anchor: anchor.id, radius: drivingRadius.id, edgeIDs: edgeIDs)
     }
 
     public enum SlotAxis: String, CaseIterable, Sendable {
-        case horizontal = "Horizontal"
-        case vertical = "Vertical"
+        case horizontal = "Horizontal", vertical = "Vertical"
     }
 
     public struct SlotDimensions: Sendable {
-        public let anchor: CADID
-        public let centerDistance: CADID
-        public let radius: CADID
+        public let anchor: CADID, centerDistance: CADID, radius: CADID
     }
 
     /// Adds an analytic capsule profile whose origin and dimensions remain editable.
@@ -950,8 +860,7 @@ public struct SketchDraft: Equatable, Sendable {
         }
         let direction = axis == .horizontal ? Point2(1, 0) : Point2(0, 1)
         let across = radius * Point2(-direction.y, direction.x)
-        let secondCenter = firstCenter + centerDistance * direction
-        let margin = Point2(repeating: radius)
+        let secondCenter = firstCenter + centerDistance * direction, margin = Point2(repeating: radius)
         guard coordinateSpace.contains(firstCenter - margin), coordinateSpace.contains(secondCenter + margin) else {
             throw SketchError.invalid("Place the entire slot within the sketch coordinate range.")
         }
@@ -974,25 +883,22 @@ public struct SketchDraft: Equatable, Sendable {
         let span = SketchConstraint(.length, [SketchRef(centerline.id, .entity)], .scalar(centerDistance))
         let drivingRadius = SketchConstraint(.radius, [SketchRef(nearCap.id, .entity)], .scalar(radius))
         let alignment: SketchConstraint.Kind = axis == .horizontal ? .verticalAlignment : .horizontalAlignment
-        let nearCenter = SketchRef(nearCap.id, .center), farCenter = SketchRef(farCap.id, .center)
         entities += profile + [centerline]
         constraints += [
             anchor, span, drivingRadius,
             SketchConstraint(axis == .horizontal ? .horizontal : .vertical, [SketchRef(centerline.id, .entity)]),
-            SketchConstraint(.coincident, [first, nearCenter]),
-            SketchConstraint(.coincident, [second, farCenter]),
+            SketchConstraint(.coincident, [first, SketchRef(nearCap.id, .center)]),
+            SketchConstraint(.coincident, [second, SketchRef(farCap.id, .center)]),
             SketchConstraint(.equalRadius, [SketchRef(nearCap.id, .entity), SketchRef(farCap.id, .entity)])
-        ]
-        for (index, entity) in profile.enumerated() {
-            let next = profile[(index + 1) % profile.count]
-            constraints.append(SketchConstraint(.coincident, [SketchRef(entity.id, .end), SketchRef(next.id, .start)]))
-        }
+        ] + Self.closedLoopCoincidences(profile.map(\.id))
         // Each endpoint lies on the diameter across the centerline. The arc's
         // initial sweep selects which side of that diameter closes the slot.
         for cap in [nearCap, farCap] {
             let center = SketchRef(cap.id, .center)
-            constraints.append(SketchConstraint(alignment, [center, SketchRef(cap.id, .start)]))
-            constraints.append(SketchConstraint(alignment, [center, SketchRef(cap.id, .end)]))
+            constraints += [
+                SketchConstraint(alignment, [center, SketchRef(cap.id, .start)]),
+                SketchConstraint(alignment, [center, SketchRef(cap.id, .end)])
+            ]
         }
         return SlotDimensions(anchor: anchor.id, centerDistance: span.id, radius: drivingRadius.id)
     }
@@ -1016,9 +922,7 @@ public struct SketchDraft: Equatable, Sendable {
 
 public struct SketchTranslation: Equatable, Sendable {
     public let draft: SketchDraft
-    public let moved: Set<CADID>
-    public let derived: Set<CADID>
-    public let translatedFixedConstraints: Set<CADID>
+    public let moved: Set<CADID>, derived: Set<CADID>, translatedFixedConstraints: Set<CADID>
 }
 
 public extension SketchDraft {
@@ -1043,30 +947,24 @@ public extension SketchDraft {
         guard selected.isDisjoint(with: linkedMirrorEntities) else {
             throw SketchError.invalid("Move the mirror source or axis, or make the copies independent before moving them.")
         }
-        var moved = selected.subtracting(linkedOutlineEntities)
-        var derived = Set<CADID>()
+        var moved = selected.subtracting(linkedOutlineEntities), derived = Set<CADID>()
         for link in outlineOffsets {
             try Task.checkCancellation()
-            let movedSource = !moved.isDisjoint(with: link.sourceIDs)
-            guard movedSource || !selected.isDisjoint(with: link.outputIDs) else { continue }
+            guard !moved.isDisjoint(with: link.sourceIDs) || !selected.isDisjoint(with: link.outputIDs) else { continue }
             guard link.sourceIDs.allSatisfy(moved.contains) else {
                 throw SketchError.invalid("Select every curve in the linked offset’s source boundary or make the offset independent.")
             }
-            moved.formUnion(link.outputIDs)
-            derived.formUnion(link.outputIDs)
+            moved.formUnion(link.outputIDs); derived.formUnion(link.outputIDs)
         }
         let affectedPatterns = sketchPatterns.filter { !moved.isDisjoint(with: $0.sourceIDs) }
         let affectedMirrors = mirrorLinks.filter { moved.contains($0.axisID) || !moved.isDisjoint(with: $0.sourceIDs) }
         let affectedCopies = Set(affectedPatterns.flatMap(\.outputIDs) + affectedMirrors.flatMap(\.outputIDs))
 
-        var result = self
-        var fixedConstraints = Set<CADID>()
+        var result = self, fixedConstraints = Set<CADID>()
         for (index, constraint) in constraints.enumerated() {
             let references = constraint.refs.compactMap(\.entityId)
             guard !moved.isDisjoint(with: references) else { continue }
-            if constraint.kind == .lockCurve {
-                throw SketchError.invalid("Make the projected edge independent before moving it.")
-            }
+            if constraint.kind == .lockCurve { throw SketchError.invalid("Make the projected edge independent before moving it.") }
             if constraint.refs.contains(.origin) {
                 throw SketchError.invalid("The \(constraint.kind.title) constraint uses the sketch origin. Edit the constraint before moving these curves.")
             }
@@ -1078,10 +976,7 @@ public extension SketchDraft {
                 guard coordinateSpace.contains(point) else {
                     throw SketchError.invalid("A moved fixed point would exceed the sketch coordinate limits.")
                 }
-                if point != fixed {
-                    result.constraints[index].value = .point(point)
-                    fixedConstraints.insert(constraint.id)
-                }
+                if point != fixed { result.constraints[index].value = .point(point); fixedConstraints.insert(constraint.id) }
             }
         }
 
@@ -1113,11 +1008,9 @@ public extension SketchDraft {
         }
         if !affectedCopies.isEmpty {
             result = try result.replayingLinkedSketchCopies(on: result.linkedSketchCopySourceDraft)
-            derived.formUnion(affectedCopies)
-            moved.formUnion(affectedCopies)
+            derived.formUnion(affectedCopies); moved.formUnion(affectedCopies)
         }
-        return SketchTranslation(draft: result, moved: moved, derived: derived,
-                                 translatedFixedConstraints: fixedConstraints)
+        return SketchTranslation(draft: result, moved: moved, derived: derived, translatedFixedConstraints: fixedConstraints)
     }
 }
 
@@ -1144,9 +1037,7 @@ public struct SketchClipboardGeometry: Codable, Equatable, Sendable {
 
 public struct SketchPaste: Equatable, Sendable {
     public let draft: SketchDraft
-    public let entityIDs: [CADID: CADID]
-    public let constraintIDs: [CADID: CADID]
-    public let outlineIDs: [CADID: CADID]
+    public let entityIDs: [CADID: CADID], constraintIDs: [CADID: CADID], outlineIDs: [CADID: CADID]
     public let translation: Point2
 }
 
@@ -1161,8 +1052,8 @@ public extension SketchDraft {
             constraint.kind != .lockCurve && !excludingConstraints.contains(constraint.id)
                 && constraint.refs.allSatisfy { $0.entityId.map(selected.contains) == true }
         }
-        let copiedOutlines = outlineOffsets.filter { link in
-            link.sourceIDs.allSatisfy(selected.contains) && link.outputIDs.allSatisfy(selected.contains)
+        let copiedOutlines = outlineOffsets.filter {
+            $0.sourceIDs.allSatisfy(selected.contains) && $0.outputIDs.allSatisfy(selected.contains)
         }
         let geometry = SketchClipboardGeometry(entities: copies, constraints: copiedConstraints,
                                                outlineOffsets: copiedOutlines, anchor: anchor)
@@ -1180,10 +1071,8 @@ public extension SketchDraft {
         }
         var result = self
         var entityIDs: [CADID: CADID] = [:], constraintIDs: [CADID: CADID] = [:], outlineIDs: [CADID: CADID] = [:]
-        var usedIDs = Set(entities.map(\.id) + constraints.map(\.id) + outlineOffsets.map(\.id))
-        usedIDs.formUnion(geometry.entities.map(\.id))
-        usedIDs.formUnion(geometry.constraints.map(\.id))
-        usedIDs.formUnion(geometry.outlineOffsets.map(\.id))
+        var usedIDs = Set(entities.map(\.id) + constraints.map(\.id) + outlineOffsets.map(\.id)
+            + geometry.entities.map(\.id) + geometry.constraints.map(\.id) + geometry.outlineOffsets.map(\.id))
         func freshID() -> CADID {
             var id = CADID()
             while !usedIDs.insert(id).inserted { id = CADID() }
@@ -1202,7 +1091,6 @@ public extension SketchDraft {
             entityIDs[entity.id] = id
             result.entities.append(SketchEntity(curve, construction: entity.construction, id: id))
         }
-
         func pastedEntityID(_ original: CADID?) throws -> CADID {
             guard let original, let id = entityIDs[original] else {
                 throw SketchError.invalid("The sketch clipboard references a curve outside the copy.")
@@ -1251,36 +1139,21 @@ private extension SketchConstraint {
         case (_, nil) where kind != .fixPoint && !kind.hasScalar: break
         default: return false
         }
-
-        func point(_ index: Int) -> Bool { referenced[index].point(refs[index].role) != nil }
-        func line(_ index: Int) -> Bool { refs[index].role == .entity && referenced[index].kind == .line }
-        func round(_ index: Int) -> Bool { refs[index].role == .entity && referenced[index].radius != nil }
+        func point(_ i: Int) -> Bool { referenced[i].point(refs[i].role) != nil }
+        func line(_ i: Int) -> Bool { refs[i].role == .entity && referenced[i].kind == .line }
+        func round(_ i: Int) -> Bool { refs[i].role == .entity && referenced[i].radius != nil }
         switch kind {
-        case .horizontal, .vertical, .length, .parallel, .perpendicular, .equalLength, .angle:
-            return refs.indices.allSatisfy(line)
-        case .radius, .equalRadius:
-            return refs.indices.allSatisfy(round)
-        case .fixPoint:
-            return referenced[0].fixPointLocation(refs[0].role) != nil
-        case .coincident, .distance:
-            return refs.indices.allSatisfy(point)
-        case .horizontalAlignment, .verticalAlignment:
-            return refs[0] != refs[1] && refs.indices.allSatisfy(point)
-        case .midpoint:
-            return point(0) && line(1)
-        case .concentric:
-            return refs.indices.allSatisfy { index in
-                referenced[index].radius != nil && (refs[index].role == .entity || refs[index].role == .center)
-            }
-        case .tangent:
-            return refs[0] != refs[1] && (round(0) && (round(1) || line(1)) || line(0) && round(1))
-        case .tangentInside:
-            return refs[0] != refs[1] && round(0) && round(1)
-        case .tangentAtJoin:
-            return refs.allSatisfy { $0.role.isEndpoint }
-                && Self.supportsTangentJoin(referenced[0].kind, referenced[1].kind)
-        case .lockCurve:
-            return false
+        case .horizontal, .vertical, .length, .parallel, .perpendicular, .equalLength, .angle: return refs.indices.allSatisfy(line)
+        case .radius, .equalRadius: return refs.indices.allSatisfy(round)
+        case .fixPoint: return referenced[0].fixPointLocation(refs[0].role) != nil
+        case .coincident, .distance: return refs.indices.allSatisfy(point)
+        case .horizontalAlignment, .verticalAlignment: return refs[0] != refs[1] && refs.indices.allSatisfy(point)
+        case .midpoint: return point(0) && line(1)
+        case .concentric: return refs.indices.allSatisfy { referenced[$0].radius != nil && (refs[$0].role == .entity || refs[$0].role == .center) }
+        case .tangent: return refs[0] != refs[1] && (round(0) && (round(1) || line(1)) || line(0) && round(1))
+        case .tangentInside: return refs[0] != refs[1] && round(0) && round(1)
+        case .tangentAtJoin: return refs.allSatisfy { $0.role.isEndpoint } && Self.supportsTangentJoin(referenced[0].kind, referenced[1].kind)
+        case .lockCurve: return false
         }
     }
 }
@@ -1292,9 +1165,7 @@ public struct SketchMirror: Equatable, Sendable {
     /// Original constraint IDs mapped to their mirrored constraints.
     public let constraintIDs: [CADID: CADID]
     /// The columns and translation of the affine map, in sketch coordinates.
-    public let reflectionX: Point2
-    public let reflectionY: Point2
-    public let translation: Point2
+    public let reflectionX: Point2, reflectionY: Point2, translation: Point2
 }
 
 public extension SketchDraft {
@@ -1310,9 +1181,7 @@ public extension SketchDraft {
             throw SketchError.invalid("One or more selected curves are unavailable.")
         }
         let transform = SketchReflection(start: start, end: end)
-        var result = self
-        var entityIDs: [CADID: CADID] = [:]
-        var constraintIDs: [CADID: CADID] = [:]
+        var result = self, entityIDs: [CADID: CADID] = [:], constraintIDs: [CADID: CADID] = [:]
         for source in selected {
             try Task.checkCancellation()
             let curve = transform.curve(source.curve)
@@ -1338,53 +1207,35 @@ public extension SketchDraft {
 
 struct SketchReflection {
     private static let roundoff = 16 * Double.ulpOfOne
-    let x: Point2
-    let y: Point2
-    let translation: Point2
+    let x: Point2, y: Point2, translation: Point2
 
     init(start: Point2, end: Point2) {
-        let delta = end - start
-        let square = delta * delta
-        let lengthSquared = square.x + square.y
+        let delta = end - start, square = delta * delta, lengthSquared = square.x + square.y
         let diagonal = (square.x - square.y) / lengthSquared
         let offDiagonal = (2 * delta.x * delta.y) / lengthSquared
         // Keep exact zeros and sign changes on principal and diagonal axes,
         // including axes whose coordinates have only floating-point noise.
         if abs(offDiagonal) <= Self.roundoff {
             let sign = diagonal > 0 ? 1.0 : -1.0
-            x = Point2(sign, 0)
-            y = Point2(0, -sign)
+            x = Point2(sign, 0); y = Point2(0, -sign)
         } else if abs(diagonal) <= Self.roundoff {
             let sign = offDiagonal > 0 ? 1.0 : -1.0
-            x = Point2(0, sign)
-            y = Point2(sign, 0)
+            x = Point2(0, sign); y = Point2(sign, 0)
         } else {
-            x = Point2(diagonal, offDiagonal)
-            y = Point2(offDiagonal, -diagonal)
+            x = Point2(diagonal, offDiagonal); y = Point2(offDiagonal, -diagonal)
         }
-        let first = x * start.x, second = y * start.y
-        let offset = start - first - second
+        let first = x * start.x, second = y * start.y, offset = start - first - second
         let noise = Self.roundoff * (simd_abs(start) + simd_abs(first) + simd_abs(second))
         translation = Point2(abs(offset.x) <= noise.x ? 0 : offset.x, abs(offset.y) <= noise.y ? 0 : offset.y)
     }
 
-    private func point(_ value: Point2) -> Point2 {
-        x * value.x + y * value.y + translation
-    }
+    private func point(_ value: Point2) -> Point2 { x * value.x + y * value.y + translation }
 
     func curve(_ source: Curve) -> Curve {
-        switch source {
-        case .line(let a, let b):
-            return .line(point(a), point(b))
-        case .circle(let center, let radius):
-            return .circle(center: point(center), radius: radius)
-        case .arc(let center, let radius, let angle, let sweep):
+        source.transformed(point: point, arcAngle: { angle in
             let direction = x * cos(angle) + y * sin(angle)
-            return .arc(center: point(center), radius: radius,
-                        startAngle: Curve.positiveAngle(atan2(direction.y, direction.x)), sweep: -sweep)
-        case .spline(let a, let b, let c, let d):
-            return .spline(start: point(a), control1: point(b), control2: point(c), end: point(d))
-        }
+            return Curve.positiveAngle(atan2(direction.y, direction.x))
+        }, sweepSign: -1)
     }
 
     func constraint(_ source: SketchConstraint, using entityIDs: [CADID: CADID], axisID: CADID) throws -> SketchConstraint {
@@ -1413,8 +1264,7 @@ struct SketchReflection {
                 throw SketchError.invalid("The mirrored angle is outside the supported range.")
             }
             value = .scalar(reflected)
-        case (.fixPoint, .point(let anchor)):
-            value = .point(point(anchor))
+        case (.fixPoint, .point(let anchor)): value = .point(point(anchor))
         default: break
         }
         return SketchConstraint(kind, refs, value)
@@ -1439,18 +1289,13 @@ extension Curve {
     func coincidesWithWholeCurve(_ other: Curve) -> Bool {
         // Compare whole curves at floating-point precision. A nearby curve
         // must still be available for the normal sketch/profile validation.
-        func same(_ a: Double, _ b: Double) -> Bool {
-            abs(a - b) <= 16 * Double.ulpOfOne * max(1, abs(a), abs(b))
-        }
+        func same(_ a: Double, _ b: Double) -> Bool { abs(a - b) <= 16 * Double.ulpOfOne * max(1, abs(a), abs(b)) }
         func same(_ a: Point2, _ b: Point2) -> Bool { same(a.x, b.x) && same(a.y, b.y) }
-        func sameDirection(_ a: Double, _ b: Double) -> Bool {
-            same(Point2(cos(a), sin(a)), Point2(cos(b), sin(b)))
-        }
+        func sameDirection(_ a: Double, _ b: Double) -> Bool { same(Point2(cos(a), sin(a)), Point2(cos(b), sin(b))) }
         switch (self, other) {
         case (.line(let a, let b), .line(let c, let d)):
             return (same(a, c) && same(b, d)) || (same(a, d) && same(b, c))
-        case (.circle(let a, let r), .circle(let b, let s)):
-            return same(r, s) && same(a, b)
+        case (.circle(let a, let r), .circle(let b, let s)): return same(r, s) && same(a, b)
         case (.arc(let a, let r, let start, let sweep), .arc(let b, let s, let otherStart, let otherSweep)):
             guard same(r, s), same(a, b) else { return false }
             return (same(sweep, otherSweep) && sameDirection(start, otherStart))

@@ -5,6 +5,88 @@ import OSLog
 import MacCadCore
 import MacCadSketch
 
+struct FileVersion: Equatable {
+    let device: dev_t
+    let inode: ino_t
+    let changedSeconds: Int
+    let changedNanoseconds: Int
+
+    init(_ metadata: stat) {
+        device = metadata.st_dev
+        inode = metadata.st_ino
+        changedSeconds = metadata.st_ctimespec.tv_sec
+        changedNanoseconds = metadata.st_ctimespec.tv_nsec
+    }
+
+    static func atPath(_ path: UnsafePointer<CChar>) throws -> FileVersion? {
+        var metadata = stat()
+        guard lstat(path, &metadata) == 0 else {
+            if errno == ENOENT { return nil }
+            throw posixError()
+        }
+        return FileVersion(metadata)
+    }
+
+    static func regular(_ name: String, in directory: Int32) -> FileVersion? {
+        var metadata = stat()
+        guard fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0,
+              metadata.st_mode & S_IFMT == S_IFREG else { return nil }
+        return FileVersion(metadata)
+    }
+}
+
+func posixError(_ code: Int32 = errno) -> NSError {
+    NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+}
+
+func coordinate<T>(_ url: URL, writing: Bool, body: (URL) throws -> T) throws -> T {
+    var coordinationError: NSError?
+    var result: Result<T, Error>?
+    let coordinator = NSFileCoordinator()
+    if writing {
+        coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { access in
+            result = Result { try body(access) }
+        }
+    } else {
+        coordinator.coordinate(readingItemAt: url, error: &coordinationError) { access in
+            result = Result { try body(access) }
+        }
+    }
+    if let result { return try result.get() }
+    if let coordinationError { throw coordinationError }
+    throw CocoaError(.fileReadUnknown)
+}
+
+func makeStagingDirectory(beside url: URL) throws -> URL {
+    let staging = url.deletingLastPathComponent().appendingPathComponent(".maccad-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+    return staging
+}
+
+enum BoundedReadError: Error {
+    case statFailed(Int32), notRegularOrEmpty, exceedsLimit, sizeMismatch, changedDuringRead
+}
+
+func inspectRegularFile(descriptor: Int32, limit: Int, expectedSize: Int? = nil) throws -> stat {
+    var info = stat()
+    guard fstat(descriptor, &info) == 0 else { throw BoundedReadError.statFailed(errno) }
+    guard info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else { throw BoundedReadError.notRegularOrEmpty }
+    guard info.st_size <= limit else { throw BoundedReadError.exceedsLimit }
+    guard expectedSize.map({ $0 == info.st_size }) ?? true else { throw BoundedReadError.sizeMismatch }
+    return info
+}
+
+func readBoundedRegularFile(descriptor: Int32, limit: Int, expectedSize: Int? = nil) throws -> (data: Data, info: stat) {
+    let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    defer { try? handle.close() }
+    let info = try inspectRegularFile(descriptor: descriptor, limit: limit, expectedSize: expectedSize)
+    let count = Int(info.st_size)
+    guard let result = try handle.read(upToCount: count + 1), result.count == count else {
+        throw BoundedReadError.changedDuringRead
+    }
+    return (result, info)
+}
+
 public enum NativePackage {
     private static let performance = OSSignposter(subsystem: "org.maccad.app", category: "performance")
     private static let manifestLimit = 32 * 1024 * 1024
@@ -30,20 +112,6 @@ public enum NativePackage {
         var errorDescription: String? { detail }
     }
 
-    private struct FileVersion: Equatable {
-        let device: dev_t
-        let inode: ino_t
-        let changedSeconds: Int
-        let changedNanoseconds: Int
-
-        init(_ metadata: stat) {
-            device = metadata.st_dev
-            inode = metadata.st_ino
-            changedSeconds = metadata.st_ctimespec.tv_sec
-            changedNanoseconds = metadata.st_ctimespec.tv_nsec
-        }
-    }
-
     private struct ReplacementVersion {
         let package: FileVersion
         let manifest: FileVersion
@@ -61,9 +129,8 @@ public enum NativePackage {
         try await Task.detached(priority: .userInitiated) {
             let span = Self.performance.beginInterval("Native package read", id: Self.performance.makeSignpostID())
             defer { Self.performance.endInterval("Native package read", span) }
-            return try coordinated(url, writing: false) { access in
-                let before = try generation(access)
-                let package = try read(access)
+            return try coordinate(url, writing: false) { access in
+                let (package, before) = try read(access)
                 guard try generation(access) == before else { throw Conflict() }
                 return (package, before)
             }
@@ -72,18 +139,17 @@ public enum NativePackage {
 
     public static func observedGeneration(at url: URL) async throws -> Generation? {
         try await Task.detached(priority: .utility) {
-            try coordinated(url, writing: false) { access in
-                guard let generation = try generationIfPresent(access) else { return nil }
-                return generation
+            try coordinate(url, writing: false) { access in
+                try generationIfPresent(access)
             }
         }.value
     }
 
     static func matchesRecoverySource(at url: URL, expected: Generation) async throws -> Bool {
         try await Task.detached(priority: .utility) {
-            try coordinated(url, writing: false) { access in
+            try coordinate(url, writing: false) { access in
                 guard try generationIfPresent(access) == expected else { return false }
-                let version = try validateReplacement(access)
+                let (version, _) = try validateReplacement(access)
                 return try generation(access) == expected && matchesReplacementVersion(version, at: access)
             }
         }.value
@@ -111,17 +177,16 @@ public enum NativePackage {
     private static func generation(_ url: URL) throws -> Generation {
         let directory = try fileDescriptor(url, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         defer { close(directory) }
-        var info = stat(), manifest = stat()
-        guard fstat(directory, &info) == 0,
-              fstatat(directory, "manifest.json", &manifest, AT_SYMLINK_NOFOLLOW) == 0 else { throw posixError() }
-        let data = try boundedRead("manifest.json", from: directory, limit: manifestLimit)
+        var info = stat()
+        guard fstat(directory, &info) == 0 else { throw posixError() }
+        let (data, manifest) = try boundedReadWithStat("manifest.json", from: directory, limit: manifestLimit)
         return Generation(device: info.st_dev, inode: info.st_ino,
-                          manifestDigest: manifestDigest(data),
+                          manifestDigest: hexDigest(SHA256.hash(data: data)),
                           seconds: manifest.st_mtimespec.tv_sec, nanoseconds: manifest.st_mtimespec.tv_nsec)
     }
 
-    private static func manifestDigest(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    private static func hexDigest(_ digest: SHA256.Digest) -> String {
+        digest.map { String(format: "%02x", $0) }.joined()
     }
 
     private static func generationIfPresent(_ url: URL) throws -> Generation? {
@@ -133,38 +198,54 @@ public enum NativePackage {
         return try generation(url)
     }
 
-    private static func read(_ url: URL) throws -> PartPackage {
+    private static func read(_ url: URL) throws -> (package: PartPackage, generation: Generation) {
         let directory = try fileDescriptor(url, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         defer { close(directory) }
-        let manifest = try readManifest(from: directory)
+        var info = stat()
+        guard fstat(directory, &info) == 0 else { throw posixError() }
+        let (manifest, data, manifestInfo) = try readManifestWithMetadata(from: directory)
+        let before = Generation(device: info.st_dev, inode: info.st_ino,
+                                manifestDigest: hexDigest(SHA256.hash(data: data)),
+                                seconds: manifestInfo.st_mtimespec.tv_sec,
+                                nanoseconds: manifestInfo.st_mtimespec.tv_nsec)
         let required = manifest.payloads.filter { $0.purpose == .importedBRep }
         let geometry = try readRequiredGeometry(required, from: directory)
         // Derived geometry is disposable. This reader always recomputes it from the manifest.
-        return PartPackage(manifest: manifest, geometry: geometry)
+        return (PartPackage(manifest: manifest, geometry: geometry), before)
     }
 
-    private static func readManifest(from directory: Int32) throws -> PartManifest {
-        let data = try boundedRead("manifest.json", from: directory, limit: manifestLimit)
-        var scanner = JSONKeyScanner(bytes: Array(data))
-        try scanner.validate()
-        return try JSONDecoder().decode(PartManifest.self, from: data)
+    private static func readManifestWithMetadata(from directory: Int32) throws -> (manifest: PartManifest, data: Data, info: stat) {
+        let (data, info) = try boundedReadWithStat("manifest.json", from: directory, limit: manifestLimit)
+        try JSONKeyScanner.validate(data)
+        let manifest = try JSONDecoder().decode(PartManifest.self, from: data)
+        return (manifest, data, info)
     }
 
-    private static func readRequiredGeometry(_ required: [PayloadRecord], from directory: Int32) throws -> [String: Data] {
+    private static func readRequiredGeometry(_ required: [PayloadRecord], from directory: Int32,
+                                             retainData: Bool = true) throws -> [String: Data] {
         guard !required.isEmpty else { return [:] }
         var geometry: [String: Data] = [:]
+        var chunk = retainData ? [] : [UInt8](repeating: 0, count: 64 * 1024)
         do {
-            let payloadDirectory = openat(directory, "geometry", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            let payloadDirectory = openat(directory, "geometry", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
             guard payloadDirectory >= 0 else { throw posixError() }
             defer { close(payloadDirectory) }
             for payload in required {
                 let name = String(payload.path.dropFirst("geometry/".count))
-                let bytes = try boundedRead(name, from: payloadDirectory, limit: ImportedGeometryBudget.maximumPayloadBytes,
-                                            expectedSize: payload.lengthBytes)
-                guard PayloadRecord(path: payload.path, bytes: bytes).sha256 == payload.sha256 else {
+                let digest: String
+                if retainData {
+                    let bytes = try boundedReadWithStat(name, from: payloadDirectory,
+                                                        limit: ImportedGeometryBudget.maximumPayloadBytes,
+                                                        expectedSize: payload.lengthBytes).data
+                    digest = hexDigest(SHA256.hash(data: bytes))
+                    geometry[payload.path] = bytes
+                } else {
+                    digest = try streamHashPayload(name, from: payloadDirectory,
+                                                   expectedSize: payload.lengthBytes, buffer: &chunk)
+                }
+                guard digest == payload.sha256 else {
                     throw SketchError.invalid("An imported geometry digest does not match the manifest.")
                 }
-                geometry[payload.path] = bytes
             }
         } catch let failure as SketchError {
             throw InvalidRequiredGeometry(detail: failure.localizedDescription)
@@ -173,6 +254,34 @@ public enum NativePackage {
             throw InvalidRequiredGeometry(detail: "A required imported geometry file is missing or invalid.")
         }
         return geometry
+    }
+
+    private static func streamHashPayload(_ name: String, from directory: Int32, expectedSize: Int,
+                                          buffer: inout [UInt8]) throws -> String {
+        let descriptor = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { throw posixError() }
+        defer { close(descriptor) }
+        let info = try mapBoundedReadError(name: name) {
+            try inspectRegularFile(descriptor: descriptor, limit: ImportedGeometryBudget.maximumPayloadBytes,
+                                   expectedSize: expectedSize)
+        }
+        let expected = Int(info.st_size)
+        var hasher = SHA256()
+        var total = 0
+        try buffer.withUnsafeMutableBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            while true {
+                let count = Darwin.read(descriptor, base, raw.count)
+                if count > 0 {
+                    total += count
+                    guard total <= expected else { throw SketchError.invalid("A package entry changed while it was being read.") }
+                    hasher.update(bufferPointer: UnsafeRawBufferPointer(start: base, count: count))
+                } else if count == 0 { break }
+                else if errno != EINTR { throw posixError() }
+            }
+        }
+        guard total == expected else { throw SketchError.invalid("A package entry changed while it was being read.") }
+        return hexDigest(hasher.finalize())
     }
 
     static func write(_ snapshot: PartPackage, to url: URL, expecting: Expectation,
@@ -187,13 +296,14 @@ public enum NativePackage {
         let data = try encoder.encode(manifest)
         guard data.count <= manifestLimit else { throw SketchError.invalid("Manifest exceeds 32 MiB.") }
 
-        let base = url.deletingLastPathComponent().appendingPathComponent(".maccad-\(UUID())", isDirectory: true)
+        let base = try makeStagingDirectory(beside: url)
         let files = FileManager.default
-        try files.createDirectory(at: base, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: base) }
         let stage = base.appendingPathComponent("package", isDirectory: true)
         try files.createDirectory(at: stage, withIntermediateDirectories: false)
-        if !required.isEmpty { try files.createDirectory(at: stage.appendingPathComponent("geometry"), withIntermediateDirectories: false) }
+        if !required.isEmpty {
+            try files.createDirectory(at: stage.appendingPathComponent("geometry"), withIntermediateDirectories: false)
+        }
         for payload in required {
             try Task.checkCancellation()
             guard let bytes = snapshot.geometry[payload.path], bytes.count == payload.lengthBytes else {
@@ -202,11 +312,12 @@ public enum NativePackage {
             try bytes.write(to: stage.appendingPathComponent(payload.path))
         }
         try data.write(to: stage.appendingPathComponent("manifest.json"))
-        let stagedVersion = try validateReplacement(stage)
-        let stagedGeneration = try generation(stage)
-        guard stagedGeneration.manifestDigest == manifestDigest(data) else { throw StagedPackageChanged() }
+        let (stagedVersion, stagedGeneration) = try validateReplacement(stage, captureGeneration: true)
+        guard let stagedGeneration, stagedGeneration.manifestDigest == hexDigest(SHA256.hash(data: data)) else {
+            throw StagedPackageChanged()
+        }
         try checkpoint?(.staged)
-        try coordinated(url, writing: true) { destination in
+        try coordinate(url, writing: true) { destination in
             try replace(destination, with: stage, stagedVersion: stagedVersion, expecting: expecting, checkpoint: checkpoint)
         }
         try? checkpoint?(.afterReplacement)
@@ -232,7 +343,7 @@ public enum NativePackage {
                     guard info.st_mode & S_IFMT == S_IFDIR else {
                         throw SketchError.invalid("The save destination is not a document package.")
                     }
-                    do { version = try validateReplacement(destination) }
+                    do { version = try validateReplacement(destination).version }
                     catch let failure as InvalidRequiredGeometry {
                         // Imported geometry can change independently of the manifest generation.
                         guard case .matching = expecting else { throw failure }
@@ -262,20 +373,22 @@ public enum NativePackage {
         }
     }
 
-    private static func validateReplacement(_ url: URL) throws -> ReplacementVersion {
+    private static func validateReplacement(_ url: URL, captureGeneration: Bool = false)
+        throws -> (version: ReplacementVersion, generation: Generation?) {
         let package = try fileDescriptor(url, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         defer { close(package) }
         var packageMetadata = stat()
         guard fstat(package, &packageMetadata) == 0 else { throw posixError() }
-        guard let manifest = regularFileVersion("manifest.json", in: package) else {
+        guard FileVersion.regular("manifest.json", in: package) != nil else {
             throw SketchError.invalid("A package manifest is missing or is not a regular file.")
         }
-        let existing = try readManifest(from: package)
+        let (existing, manifestData, manifestInfo) = try readManifestWithMetadata(from: package)
+        let manifest = FileVersion(manifestInfo)
         let required = existing.payloads.filter { $0.purpose == .importedBRep }
         let requiredNames = required.map { String($0.path.dropFirst("geometry/".count)) }
         // Capture metadata before hashing. The final check can detect changes without reading payloads twice.
         let payloads = payloadVersions(requiredNames, in: package)
-        _ = try readRequiredGeometry(required, from: package)
+        _ = try readRequiredGeometry(required, from: package, retainData: false)
         guard let payloads else {
             throw InvalidRequiredGeometry(detail: "A required imported geometry file changed during validation.")
         }
@@ -315,14 +428,20 @@ public enum NativePackage {
                 }
             }
         }
-        return ReplacementVersion(package: FileVersion(packageMetadata), manifest: manifest,
-                                  directories: directories, payloads: payloads)
+        let version = ReplacementVersion(package: FileVersion(packageMetadata), manifest: manifest,
+                                         directories: directories, payloads: payloads)
+        let captured = captureGeneration ? Generation(
+            device: packageMetadata.st_dev, inode: packageMetadata.st_ino,
+            manifestDigest: hexDigest(SHA256.hash(data: manifestData)),
+            seconds: manifestInfo.st_mtimespec.tv_sec, nanoseconds: manifestInfo.st_mtimespec.tv_nsec
+        ) : nil
+        return (version, captured)
     }
 
     private static func matchesReplacementVersion(_ expected: ReplacementVersion, at url: URL) -> Bool {
         guard let package = try? fileDescriptor(url, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW) else { return false }
         defer { close(package) }
-        guard regularFileVersion("manifest.json", in: package) == expected.manifest,
+        guard FileVersion.regular("manifest.json", in: package) == expected.manifest,
               payloadVersions(expected.payloads.keys, in: package) == expected.payloads else { return false }
         // Directory change times fence additions and renames without another directory listing or payload read.
         for (name, version) in expected.directories {
@@ -337,83 +456,61 @@ public enum NativePackage {
 
     private static func payloadVersions(_ names: some Collection<String>, in package: Int32) -> [String: FileVersion]? {
         guard !names.isEmpty else { return [:] }
-        let geometry = openat(package, "geometry", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        let geometry = openat(package, "geometry", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard geometry >= 0 else { return nil }
         defer { close(geometry) }
         var versions: [String: FileVersion] = [:]
         for name in names {
-            guard let version = regularFileVersion(name, in: geometry) else { return nil }
+            guard let version = FileVersion.regular(name, in: geometry) else { return nil }
             versions[name] = version
         }
         return versions
     }
 
-    private static func regularFileVersion(_ name: String, in directory: Int32) -> FileVersion? {
-        var metadata = stat()
-        guard fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0,
-              metadata.st_mode & S_IFMT == S_IFREG else { return nil }
-        return FileVersion(metadata)
-    }
-
-    private static func coordinated<T>(_ url: URL, writing: Bool, body: (URL) throws -> T) throws -> T {
-        var coordinationError: NSError?
-        var result: Result<T, Error>?
-        let coordinator = NSFileCoordinator()
-        if writing {
-            coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) {
-                access in result = Result { try body(access) }
-            }
-        } else {
-            coordinator.coordinate(readingItemAt: url, error: &coordinationError) {
-                access in result = Result { try body(access) }
-            }
-        }
-        if let result { return try result.get() }
-        if let coordinationError { throw coordinationError }
-        throw CocoaError(.fileReadUnknown)
-    }
-
     private static func fileDescriptor(_ url: URL, flags: Int32) throws -> Int32 {
         try url.withUnsafeFileSystemRepresentation { path in
             guard let path else { throw CocoaError(.fileReadInvalidFileName) }
-            let descriptor = Darwin.open(path, flags)
+            let descriptor = Darwin.open(path, flags | O_CLOEXEC)
             guard descriptor >= 0 else { throw posixError() }
             return descriptor
         }
     }
 
-    private static func boundedRead(_ name: String, from directory: Int32, limit: Int,
-                                    expectedSize: Int? = nil) throws -> Data {
-        let descriptor = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-        guard descriptor >= 0 else { throw posixError() }
-        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        defer { try? handle.close() }
-        var info = stat()
-        guard fstat(descriptor, &info) == 0 else { throw posixError() }
-        guard info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {
-            throw SketchError.invalid("A package entry is empty or is not a regular file.")
-        }
-        guard info.st_size <= limit else {
+    private static func mapBoundedReadError<T>(name: String, _ body: () throws -> T) throws -> T {
+        do { return try body() }
+        catch BoundedReadError.statFailed(let code) { throw posixError(code) }
+        catch BoundedReadError.notRegularOrEmpty { throw SketchError.invalid("A package entry is empty or is not a regular file.") }
+        catch BoundedReadError.exceedsLimit {
             throw SketchError.invalid(name == "manifest.json" ? "Manifest exceeds 32 MiB." : "A required payload exceeds 256 MiB.")
         }
-        guard expectedSize.map({ $0 == info.st_size }) ?? true else {
-            throw SketchError.invalid("A required payload size does not match its manifest record.")
-        }
-        let count = Int(info.st_size)
-        guard let result = try handle.read(upToCount: count + 1), result.count == count else {
-            throw SketchError.invalid("A package entry changed while it was being read.")
-        }
-        return result
+        catch BoundedReadError.sizeMismatch { throw SketchError.invalid("A required payload size does not match its manifest record.") }
+        catch BoundedReadError.changedDuringRead { throw SketchError.invalid("A package entry changed while it was being read.") }
     }
 
-    private static func posixError() -> NSError { NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+    private static func boundedReadWithStat(_ name: String, from directory: Int32, limit: Int,
+                                            expectedSize: Int? = nil) throws -> (data: Data, info: stat) {
+        let descriptor = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { throw posixError() }
+        return try mapBoundedReadError(name: name) {
+            try readBoundedRegularFile(descriptor: descriptor, limit: limit, expectedSize: expectedSize)
+        }
+    }
 }
 
 /// Foundation's decoder handles the wire schema. This pass rejects duplicate decoded object keys.
 private struct JSONKeyScanner {
-    let bytes: [UInt8]
+    let bytes: UnsafeBufferPointer<UInt8>
     private var index = 0
-    init(bytes: [UInt8]) { self.bytes = bytes }
+    private var escapeDecoder: JSONDecoder?
+
+    init(bytes: UnsafeBufferPointer<UInt8>) { self.bytes = bytes }
+
+    static func validate(_ data: Data) throws {
+        try data.withUnsafeBytes { raw in
+            var scanner = JSONKeyScanner(bytes: raw.bindMemory(to: UInt8.self))
+            try scanner.validate()
+        }
+    }
 
     mutating func validate() throws {
         try value(depth: 0)
@@ -432,19 +529,35 @@ private struct JSONKeyScanner {
         index += 1
         return true
     }
-    private mutating func string() throws -> Range<Int> {
+    private mutating func string() throws -> (range: Range<Int>, hasEscape: Bool) {
         let start = index
         guard current == 34 else { throw invalid }
         index += 1
+        var hasEscape = false
         while let byte = current {
             index += 1
-            if byte == 34 { return start..<index }
+            if byte == 34 { return (start..<index, hasEscape) }
             if byte == 92 {
+                hasEscape = true
                 guard index < bytes.count else { throw invalid }
                 index += 1
             } else if byte < 32 { throw invalid }
         }
         throw invalid
+    }
+
+    private mutating func decodeKey(_ range: Range<Int>, hasEscape: Bool) throws -> String {
+        if !hasEscape {
+            let inner = (range.lowerBound + 1)..<(range.upperBound - 1)
+            return String(decoding: bytes[inner], as: UTF8.self)
+        }
+        let decoder = escapeDecoder ?? {
+            let created = JSONDecoder()
+            escapeDecoder = created
+            return created
+        }()
+        let slice = Data(bytes: bytes.baseAddress! + range.lowerBound, count: range.count)
+        return try decoder.decode(String.self, from: slice)
     }
 
     private mutating func value(depth: Int) throws {
@@ -457,8 +570,8 @@ private struct JSONKeyScanner {
             var keys: Set<String> = []
             repeat {
                 whitespace()
-                let range = try string()
-                let key = try JSONDecoder().decode(String.self, from: Data(bytes[range]))
+                let (range, hasEscape) = try string()
+                let key = try decodeKey(range, hasEscape: hasEscape)
                 guard keys.insert(key).inserted else { throw SketchError.invalid("Duplicate manifest field.") }
                 guard consume(58) else { throw invalid }
                 try value(depth: depth + 1)

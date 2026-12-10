@@ -4,9 +4,7 @@ import MacCadSketch
 @MainActor
 public final class PartHistory {
     public struct DownstreamProblem: Identifiable, Sendable {
-        public let id: CADID
-        public let name: String
-        public let state: FeatureState
+        public let id: CADID, name: String, state: FeatureState
         public var message: String { state.message ?? "Depends on the selected feature." }
     }
 
@@ -39,8 +37,7 @@ public final class PartHistory {
     }
 
     public func prepareParameterEdit(_ package: PartPackage) async throws -> Candidate {
-        try await prepare(package, editing: nil, deletingOrSuppressing: nil, reviewingOrder: false,
-                          validatingParameterSketches: true)
+        try await prepare(package, editing: nil, deletingOrSuppressing: nil, reviewingOrder: false, validatingParameterSketches: true)
     }
 
     public func prepareMove(_ featureID: CADID, to index: Int) async throws -> Candidate {
@@ -67,12 +64,12 @@ public final class PartHistory {
             let replacement = BodyVersion(version.bodyId, feature.id)
             package.manifest.features[index].inputs = package.manifest.features[index].inputs.map { input in
                 switch input {
-                case .target(let source) where source == version: .target(replacement)
-                case .tool(let source) where source == version: .tool(replacement)
-                case .face(let source, let key) where source == version: .face(replacement, key)
-                case .edge(let source, let key) where source == version: .edge(replacement, key)
-                case .vertex(let source, let key) where source == version: .vertex(replacement, key)
-                case .projectedEdge(let source, let key, let id) where source == version: .projectedEdge(replacement, key, id)
+                case .target(let s) where s == version: .target(replacement)
+                case .tool(let s) where s == version: .tool(replacement)
+                case .face(let s, let key) where s == version: .face(replacement, key)
+                case .edge(let s, let key) where s == version: .edge(replacement, key)
+                case .vertex(let s, let key) where s == version: .vertex(replacement, key)
+                case .projectedEdge(let s, let key, let id) where s == version: .projectedEdge(replacement, key, id)
                 default: input
                 }
             }
@@ -88,33 +85,28 @@ public final class PartHistory {
 
     private func insertionTarget(of feature: Feature) -> BodyVersion? {
         switch feature.parameters {
-        case .extrude(let parameters) where parameters.mode != .newBody: break
-        case .revolve(let parameters) where parameters.mode != .newBody: break
-        case .sweep(let parameters) where parameters.mode != .newBody: break
-        case .bodyPattern(let parameters) where parameters.result == .joinSource: break
-        case .bodyMirror(let parameters) where parameters.result == .joinSource: break
+        case .extrude(let p) where p.mode != .newBody: break
+        case .revolve(let p) where p.mode != .newBody: break
+        case .sweep(let p) where p.mode != .newBody: break
+        case .bodyPattern(let p) where p.result == .joinSource: break
+        case .bodyMirror(let p) where p.result == .joinSource: break
         case .hole, .shell, .draft, .boolean, .transform, .bodySplit, .fillet, .variableFillet, .chamfer,
              .twoDistanceChamfer, .distanceAngleChamfer: break
         default: return nil
         }
-        return feature.inputs.compactMap { input -> BodyVersion? in
-            if case .target(let version) = input { return version }
-            return nil
-        }.first
+        return feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
     }
 
     private func prepare(_ package: PartPackage, editing: CADID?, deletingOrSuppressing: CADID?,
                          reviewingOrder: Bool, insertionContinuation: CADID? = nil,
                          validatingParameterSketches: Bool = false) async throws -> Candidate {
-        let base = current
-        let evaluating = generation
+        let base = current, evaluating = generation
         var package = package
         try package.manifest.resolveParameters()
         try package.manifest.validateResolved()
         let originals = Dictionary(uniqueKeysWithValues: base.package.manifest.features.map { ($0.id, $0.parameters) })
         var changed = Set(package.manifest.features.compactMap { feature -> CADID? in
-            guard let old = originals[feature.id], old != feature.parameters else { return nil }
-            return feature.id
+            originals[feature.id].flatMap { $0 != feature.parameters ? feature.id : nil }
         })
         if let editing, let index = package.manifest.features.firstIndex(where: { $0.id == editing }) {
             let previous = base.package.manifest.features.first { $0.id == editing }
@@ -125,7 +117,7 @@ public final class PartHistory {
         if insertionContinuation == nil, !changed.isEmpty {
             try await preserveReferences(in: &package, after: changed, basedOn: base)
         }
-        let result = try await evaluator.evaluate(package, reusing: base)
+        let result = try await evaluator.evaluate(package, reusing: base, parametersResolved: true)
         if let editing, let failure = result.geometryFailures[editing] { throw failure }
         if let editing, let message = result.states[editing]?.message { throw SketchError.invalid(message) }
         if validatingParameterSketches {
@@ -142,13 +134,10 @@ public final class PartHistory {
             if depends { affected.insert(feature.id) }
             guard let state = result.states[feature.id] else { return nil }
             let previous = base.states[feature.id]
-            let changedFailure = if reviewingOrder {
-                state != previous || result.blockingReference(for: feature.id) != base.blockingReference(for: feature.id)
-            } else {
-                state.title != previous?.title
-            }
-            let newlyFailed = state.message != nil && changedFailure
-            guard depends || newlyFailed else { return nil }
+            let changedFailure = reviewingOrder
+                ? (state != previous || result.blockingReference(for: feature.id) != base.blockingReference(for: feature.id))
+                : state.title != previous?.title
+            guard depends || (state.message != nil && changedFailure) else { return nil }
             return DownstreamProblem(id: feature.id, name: feature.name, state: state)
         }
         return Candidate(generation: evaluating, result: result, downstreamProblems: problems,
@@ -166,37 +155,32 @@ public final class PartHistory {
         let previousCuts = Dictionary(uniqueKeysWithValues: base.package.manifest.features.compactMap {
             feature -> (CADID, LegacyCutReferences)? in
             switch feature.parameters {
-            case .extrude(let parameters) where parameters.mode == .cut: (feature.id, [.edges, .faces])
-            case .hole(let parameters):
-                (feature.id, parameters.coincidentCircularPattern == nil ? .edges : [.edges, .faces])
+            case .extrude(let p) where p.mode == .cut: (feature.id, [.edges, .faces])
+            case .hole(let p): (feature.id, p.coincidentCircularPattern == nil ? .edges : [.edges, .faces])
             default: nil
             }
         })
         func cutReferences(_ feature: Feature) -> LegacyCutReferences {
             guard let prior = previousCuts[feature.id] else { return [] }
             switch feature.parameters {
-            case .extrude(let parameters) where parameters.mode == .cut: return prior
+            case .extrude(let p) where p.mode == .cut: return prior
             case .hole: return prior
             default: return []
             }
         }
-        var affected: Set<CADID> = []
-        var fromCut: [CADID: LegacyCutReferences] = [:]
+        var affected: Set<CADID> = [], fromCut: [CADID: LegacyCutReferences] = [:]
         for index in package.manifest.features.indices {
             var feature = package.manifest.features[index]
             let producers = feature.inputs.compactMap(\.producer)
             guard changed.contains(feature.id) || producers.contains(where: affected.contains) else { continue }
             affected.insert(feature.id)
-            fromCut[feature.id] = producers.reduce(cutReferences(feature)) { kinds, producer in
-                kinds.union(fromCut[producer] ?? [])
-            }
+            fromCut[feature.id] = producers.reduce(cutReferences(feature)) { $0.union(fromCut[$1] ?? []) }
             for inputIndex in feature.inputs.indices {
                 let input = feature.inputs[inputIndex]
                 let version: BodyVersion, key: String, isFace: Bool
                 switch input {
-                case .face(let body, let reference): (version, key, isFace) = (body, reference, true)
-                case .edge(let body, let reference), .projectedEdge(let body, let reference, _):
-                    (version, key, isFace) = (body, reference, false)
+                case .face(let body, let ref): (version, key, isFace) = (body, ref, true)
+                case .edge(let body, let ref), .projectedEdge(let body, let ref, _): (version, key, isFace) = (body, ref, false)
                 default: continue
                 }
                 guard affected.contains(version.featureId), let solid = base.versions[version]?.scene.solid else { continue }
@@ -205,9 +189,7 @@ public final class PartHistory {
                     stable = lineage
                 } else if fromCut[version.featureId]?.contains(isFace ? .faces : .edges) == true {
                     stable = try await evaluator.geometry.stableReference(solid, key: key, isFace: isFace)
-                } else {
-                    continue
-                }
+                } else { continue }
                 guard let stable, stable != key else { continue }
                 feature.inputs[inputIndex] = switch input {
                 case .projectedEdge(_, _, let entity): .projectedEdge(version, stable, entity)
@@ -222,16 +204,12 @@ public final class PartHistory {
         try await evaluator.evaluate(package, reusing: nil, validatingRequiredImports: true)
     }
 
-    public func open(_ loaded: PartEvaluation) {
-        current = loaded; past.removeAll(); future.removeAll(); generation = UUID()
-    }
+    public func open(_ loaded: PartEvaluation) { current = loaded; past.removeAll(); future.removeAll(); generation = UUID() }
 
     public func reopen(_ loaded: PartEvaluation) throws {
         let floor = max(current.package.manifest.revision, loaded.package.manifest.revision)
         guard floor < UInt64.max else { throw SketchError.invalid("The document revision limit has been reached.") }
-        var promoted = loaded
-        promoted.setRevision(floor + 1)
-        open(promoted)
+        var promoted = loaded; promoted.setRevision(floor + 1); open(promoted)
     }
 
     /// An in-flight review can survive Save a Copy because it still edits the same content.
@@ -242,8 +220,7 @@ public final class PartHistory {
         for index in future.indices { future[index].reidentify(id) }
         generation = UUID()
         guard let candidate, candidate.generation == previousGeneration else { return nil }
-        var result = candidate.result
-        result.reidentify(id)
+        var result = candidate.result; result.reidentify(id)
         return Candidate(generation: generation, result: result, downstreamProblems: candidate.downstreamProblems,
                          insertionContinuation: candidate.insertionContinuation)
     }
@@ -256,7 +233,7 @@ public final class PartHistory {
         guard current.package.manifest.revision < UInt64.max else {
             throw SketchError.invalid("The document revision limit has been reached.")
         }
-        try candidate.result.package.manifest.validate()
+        try candidate.result.package.manifest.validateResolved()
         past.append(current)
         if past.count > 100 { past.removeFirst() }
         future.removeAll()
@@ -265,20 +242,16 @@ public final class PartHistory {
 
     public func undo() {
         guard canUndo, let preceding = past.popLast() else { return }
-        future.append(current)
-        advance(to: preceding)
+        future.append(current); advance(to: preceding)
     }
 
     public func redo() {
         guard canRedo, let next = future.popLast() else { return }
-        past.append(current)
-        advance(to: next)
+        past.append(current); advance(to: next)
     }
 
     private func advance(to result: PartEvaluation) {
         let revision = current.package.manifest.revision + 1
-        current = result
-        current.setRevision(revision)
-        generation = UUID()
+        current = result; current.setRevision(revision); generation = UUID()
     }
 }

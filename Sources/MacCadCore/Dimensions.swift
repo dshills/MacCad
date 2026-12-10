@@ -6,11 +6,9 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case profile, path, axis, target, tool, edges, faces, vertices, support, endFace, amount, planeOffset, planeAngle, pathAngle
         case centerX, centerY, diameter, blindDepth, drillPointAngle, entranceDiameter, entranceDepth, entranceAngle, floorThickness
         case columns, rows, columnSpacing, rowSpacing, instances, patternCenterX, patternCenterY, sweep
-        case pitchDiameter, seedAngle
-        case alignmentGap, alignmentTwist
+        case pitchDiameter, seedAngle, alignmentGap, alignmentTwist
         case otherChamferDistance, chamferAngle, filletEndRadius, thinWallThickness, startOffset
-        case rotation(Int), translation(Int)
-        case sketchDimension(SketchDimensionField)
+        case rotation(Int), translation(Int), sketchDimension(SketchDimensionField)
     }
 
     public let message: String
@@ -19,15 +17,10 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
     public let missingTangentEdges: [String]
     public var errorDescription: String? { message }
 
-    public init(_ message: String, fields: Field...) {
-        self.init(message, fields: fields)
-    }
+    public init(_ message: String, fields: Field...) { self.init(message, fields: fields) }
 
     public init(_ message: String, fields: [Field], subshapeKey: String? = nil, missingTangentEdges: [String] = []) {
-        self.message = message
-        self.fields = fields
-        self.subshapeKey = subshapeKey
-        self.missingTangentEdges = missingTangentEdges
+        self.message = message; self.fields = fields; self.subshapeKey = subshapeKey; self.missingTangentEdges = missingTangentEdges
     }
 }
 
@@ -35,20 +28,18 @@ public enum Dimensions {
     private static let directionMarks = CharacterSet(charactersIn: "\u{061C}\u{200E}\u{200F}")
 
     public static func length(_ text: String, unit: LengthUnit, locale: Locale = .current) throws -> Double {
-        try expression(text, as: .length(unit), locale: locale)
+        try evaluateExpression(text, kind: .length, unit: unit, locale: locale, resolve: nil).value
     }
-
     public static func angle(_ text: String, locale: Locale = .current) throws -> Double {
-        try expression(text, as: .degrees, locale: locale)
+        try evaluateExpression(text, kind: .angle, unit: .mm, locale: locale, resolve: nil).value
     }
-
     public static func format(_ millimeters: Double, unit: LengthUnit, locale: Locale = .current) -> String {
         formatEditable(millimeters / unit.multiplier, locale: locale)
     }
-
     public static func formatAngle(_ radians: Double, locale: Locale = .current) -> String {
         formatEditable(radians / .pi * 180, locale: locale)
     }
+    public static func integer(_ text: String) -> Int? { try? count(text) }
 
     private static func formatEditable(_ value: Double, locale: Locale) -> String {
         let style = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...6)).grouping(.never).locale(locale)
@@ -68,10 +59,6 @@ public enum Dimensions {
         return (value == 0 ? 0.0 : value).formatted(style.precision(.fractionLength(0...fractionDigits)))
     }
 
-    public static func integer(_ text: String) -> Int? {
-        try? count(text)
-    }
-
     public static func count(_ text: String, locale: Locale = .current) throws -> Int {
         let normalized = normalizedNumber(text)
         if let value = Int(normalized.trimmingCharacters(in: .whitespacesAndNewlines)) { return value }
@@ -83,19 +70,9 @@ public enum Dimensions {
         return count
     }
 
-    private static func expression(_ text: String, as unit: DimensionExpression.Unit, locale: Locale) throws -> Double {
-        var parser = try DimensionExpression(normalizedNumber(text), defaultUnit: unit, locale: locale)
-        let result = try parser.evaluate()
-        if result.isBare { return try unit.convert(result.value) }
-        guard result.powers == unit.powers else {
-            throw SketchError.invalid(unit.powers == .length ? "The expression must give a length." : "The expression must give an angle.")
-        }
-        return result.value
-    }
-
     static func canonicalFormula(_ text: String, locale: Locale) -> String {
-        let text = normalizedNumber(text).trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.replacingOccurrences(of: locale.decimalSeparator ?? ".", with: ".")
+        normalizedNumber(text).trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: locale.decimalSeparator ?? ".", with: ".")
     }
 
     static func parameterReferences(in text: String, locale: Locale) throws -> [Range<String.Index>] {
@@ -112,18 +89,20 @@ public enum Dimensions {
     public static func evaluateFormula(_ text: String, kind: ParameterKind, unit: LengthUnit, locale: Locale = .current,
                                        resolve: @escaping (String) throws -> ParameterValue) throws
         -> (value: Double, usesParameters: Bool) {
+        try evaluateExpression(text, kind: kind, unit: unit, locale: locale, resolve: resolve)
+    }
+
+    private static func evaluateExpression(_ text: String, kind: ParameterKind, unit: LengthUnit, locale: Locale,
+                                           resolve: ((String) throws -> ParameterValue)?) throws
+        -> (value: Double, usesParameters: Bool) {
         let inputUnit: DimensionExpression.Unit? = switch kind {
-        case .length: .length(unit)
-        case .angle: .degrees
-        case .number: nil
+        case .length: .length(unit); case .angle: .degrees; case .number: nil
         }
         var parser = try DimensionExpression(normalizedNumber(text), defaultUnit: inputUnit, locale: locale, resolve: resolve)
         let result = try parser.evaluate()
-        if result.isBare, let inputUnit {
-            return (try inputUnit.convert(result.value), parser.usesParameters)
-        }
+        if result.isBare, let inputUnit { return (try inputUnit.convert(result.value), parser.usesParameters) }
         guard result.powers == (inputUnit?.powers ?? .scalar) else {
-            throw SketchError.invalid("The expression must give a \(kind.rawValue).")
+            throw SketchError.invalid(kind == .angle ? "The expression must give an angle." : "The expression must give a \(kind.rawValue).")
         }
         return (result.value, parser.usesParameters)
     }
@@ -132,12 +111,15 @@ public enum Dimensions {
         if text.utf8.allSatisfy({ $0 < 128 }) { return text }
         return text.unicodeScalars.reduce(into: "") { result, scalar in
             if directionMarks.contains(scalar) { return }
-            if scalar == "\u{2212}" { result.append("-") }
-            else if scalar == "×" { result.append("*") }
-            else if scalar == "÷" { result.append("/") }
-            else if scalar.properties.numericType == .decimal, let value = Character(scalar).wholeNumberValue {
-                result.append(String(value))
-            } else { result.unicodeScalars.append(scalar) }
+            switch scalar {
+            case "\u{2212}": result.append("-")
+            case "×": result.append("*")
+            case "÷": result.append("/")
+            case _ where scalar.properties.numericType == .decimal:
+                if let value = Character(scalar).wholeNumberValue { result.append(String(value)) }
+                else { result.unicodeScalars.append(scalar) }
+            default: result.unicodeScalars.append(scalar)
+            }
         }
     }
 }
@@ -146,10 +128,7 @@ private struct DimensionExpression {
     struct Powers: Equatable {
         var length: Int
         var angle: Int
-
-        static let scalar = Powers(length: 0, angle: 0)
-        static let length = Powers(length: 1, angle: 0)
-        static let angle = Powers(length: 0, angle: 1)
+        static let scalar = Powers(length: 0, angle: 0), length = Powers(length: 1, angle: 0), angle = Powers(length: 0, angle: 1)
     }
 
     enum Unit {
@@ -165,10 +144,7 @@ private struct DimensionExpression {
             }
         }
 
-        var powers: Powers {
-            if case .length = self { return .length }
-            return .angle
-        }
+        var powers: Powers { if case .length = self { .length } else { .angle } }
 
         func convert(_ value: Double) throws -> Double {
             switch self {
@@ -201,10 +177,7 @@ private struct DimensionExpression {
 
     init(_ text: String, defaultUnit: Unit?, locale: Locale, resolve: ((String) throws -> ParameterValue)? = nil) throws {
         guard text.utf8.count <= 4096 else { throw SketchError.invalid("The dimension expression is too long.") }
-        remaining = text[...]
-        decimal = locale.decimalSeparator ?? "."
-        self.defaultUnit = defaultUnit
-        self.resolve = resolve
+        remaining = text[...]; decimal = locale.decimalSeparator ?? "."; self.defaultUnit = defaultUnit; self.resolve = resolve
     }
 
     mutating func evaluate() throws -> Quantity {
@@ -228,8 +201,7 @@ private struct DimensionExpression {
         let quantity = try evaluate()
         if quantity.isBare { return "(\(source)) \(unit.rawValue)" }
         guard quantity.powers == .length else { throw SketchError.invalid("The expression must give a length.") }
-        var rewritten = ""
-        var start = source.startIndex
+        var rewritten = "", start = source.startIndex
         for range in (implicitLengthRanges ?? []).sorted(by: { $0.lowerBound < $1.lowerBound }) {
             let operand = source[range]
             guard let first = operand.firstIndex(where: { !$0.isWhitespace }),
@@ -253,16 +225,12 @@ private struct DimensionExpression {
             if referenceRanges != nil { continue }
             if left.powers != right.powers, let unit = defaultUnit {
                 if left.isBare && right.powers == unit.powers {
-                    implicitLengthRanges?.append(start..<end)
-                    left = try left.applying(unit)
+                    implicitLengthRanges?.append(start..<end); left = try left.applying(unit)
                 } else if right.isBare && left.powers == unit.powers {
-                    implicitLengthRanges?.append(rightStart..<remaining.startIndex)
-                    right = try right.applying(unit)
+                    implicitLengthRanges?.append(rightStart..<remaining.startIndex); right = try right.applying(unit)
                 }
             }
-            guard left.powers == right.powers else {
-                throw SketchError.invalid("Add or subtract values with compatible units.")
-            }
+            guard left.powers == right.powers else { throw SketchError.invalid("Add or subtract values with compatible units.") }
             left.value = try Self.finite(left.value + (operation == "+" ? right.value : -right.value))
             left.isBare = left.isBare && right.isBare
         }
@@ -273,16 +241,15 @@ private struct DimensionExpression {
         while let operation = takeOperator(in: "*/") {
             let right = try term(depth: depth)
             if referenceRanges != nil { continue }
-            if operation == "/" {
+            let sign = operation == "/" ? -1 : 1
+            if sign < 0 {
                 guard right.value != 0 else { throw SketchError.invalid("Division by zero is undefined.") }
                 left.value = try Self.finite(left.value / right.value)
-                left.powers.length -= right.powers.length
-                left.powers.angle -= right.powers.angle
             } else {
                 left.value = try Self.finite(left.value * right.value)
-                left.powers.length += right.powers.length
-                left.powers.angle += right.powers.angle
             }
+            left.powers.length += sign * right.powers.length
+            left.powers.angle += sign * right.powers.angle
             left.isBare = left.isBare && right.isBare
         }
         return left
@@ -293,8 +260,7 @@ private struct DimensionExpression {
         skipWhitespace()
         while let next = remaining.first, next == "+" || next == "-" {
             if next == "-" { negative.toggle() }
-            remaining.removeFirst()
-            skipWhitespace()
+            remaining.removeFirst(); skipWhitespace()
         }
         var value: Quantity
         if take("(") {
@@ -307,11 +273,7 @@ private struct DimensionExpression {
             remaining.removeFirst(name.count)
             if let resolve {
                 let named = try resolve(String(name))
-                let powers: Powers = switch named.kind {
-                case .length: .length
-                case .angle: .angle
-                case .number: .scalar
-                }
+                let powers: Powers = switch named.kind { case .length: .length; case .angle: .angle; case .number: .scalar }
                 value = Quantity(value: named.value, powers: powers, isBare: false)
                 usesParameters = true
             } else {
@@ -339,18 +301,11 @@ private struct DimensionExpression {
             remaining.removeFirst(decimal.count)
             let fraction = digits()
             guard !fraction.isEmpty else { throw Self.syntaxError }
-            number.append(".")
-            number.append(contentsOf: fraction)
-        } else if whole.isEmpty {
-            throw Self.syntaxError
-        }
+            number.append("."); number.append(contentsOf: fraction)
+        } else if whole.isEmpty { throw Self.syntaxError }
         if remaining.first == "e" || remaining.first == "E" {
-            number.append("e")
-            remaining.removeFirst()
-            if let sign = remaining.first, sign == "+" || sign == "-" {
-                number.append(sign)
-                remaining.removeFirst()
-            }
+            number.append("e"); remaining.removeFirst()
+            if let sign = remaining.first, sign == "+" || sign == "-" { number.append(sign); remaining.removeFirst() }
             let exponent = digits()
             guard !exponent.isEmpty else { throw Self.syntaxError }
             number.append(contentsOf: exponent)
@@ -368,28 +323,21 @@ private struct DimensionExpression {
     private mutating func takeOperator(in operators: String) -> Character? {
         skipWhitespace()
         guard let next = remaining.first, operators.contains(next) else { return nil }
-        hasArithmetic = true
-        remaining.removeFirst()
-        return next
+        hasArithmetic = true; remaining.removeFirst(); return next
     }
 
     private mutating func take(_ character: Character) -> Bool {
         skipWhitespace()
         guard remaining.first == character else { return false }
-        remaining.removeFirst()
-        return true
+        remaining.removeFirst(); return true
     }
 
-    private mutating func skipWhitespace() {
-        remaining = remaining.drop(while: \.isWhitespace)
-    }
+    private mutating func skipWhitespace() { remaining = remaining.drop(while: \.isWhitespace) }
 
     private static func finite(_ value: Double) throws -> Double {
         guard value.isFinite else { throw SketchError.invalid("The expression must give a finite value.") }
         return value
     }
 
-    private static var syntaxError: SketchError {
-        .invalid("Enter a number or an expression with +, −, ×, ÷, or parentheses.")
-    }
+    private static var syntaxError: SketchError { .invalid("Enter a number or an expression with +, −, ×, ÷, or parentheses.") }
 }

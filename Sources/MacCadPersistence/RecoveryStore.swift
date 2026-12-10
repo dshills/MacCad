@@ -182,12 +182,17 @@ public enum RecoveryStore {
 
     public static func offers(in root: URL = defaultRoot) async -> [Offer] {
         let children = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+        var discarded: Set<DiscardKey>?
         var offers: [Offer] = []
         for directory in children {
             guard UUID(uuidString: directory.lastPathComponent) != nil,
                   let lease = try? Lease(directory, create: false),
-                  let entry = try? readEntry(directory), entry.id.description == directory.lastPathComponent,
-                  let isDiscarded = try? isDiscarded(entry, in: root), !isDiscarded else { continue }
+                  let entry = try? readEntry(directory), entry.id.description == directory.lastPathComponent else { continue }
+            if discarded == nil {
+                guard let loaded = try? discardedKeys(in: root) else { continue }
+                discarded = loaded
+            }
+            guard discarded?.contains(entry.discardKey) == false else { continue }
             let claim = Claim(entry: entry, directory: directory, lease: lease)
             guard (try? await claim.load()) != nil else { continue }
             let divergent: Bool
@@ -204,20 +209,20 @@ public enum RecoveryStore {
         let lease = try Lease(directory, create: false)
         let entry = try readEntry(directory)
         guard entry.id == offer.id, entry.item == offer.entry.item else { throw CocoaError(.fileReadCorruptFile) }
-        guard try !isDiscarded(entry, in: root) else { throw CocoaError(.fileReadNoSuchFile) }
+        guard try !discardedKeys(in: root).contains(entry.discardKey) else { throw CocoaError(.fileReadNoSuchFile) }
         return Claim(entry: entry, directory: directory, lease: lease)
     }
 
-    private static func isDiscarded(_ entry: Entry, in root: URL) throws -> Bool {
+    private static func discardedKeys(in root: URL) throws -> Set<DiscardKey> {
         // Check after acquiring the session lock so a cleanup interrupted by app termination is visible.
         let children = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        var discarded: Set<DiscardKey> = []
         for url in children where url.pathExtension == "json" {
             let name = url.deletingPathExtension().lastPathComponent
             guard name.hasPrefix(discardMarkerPrefix),
                   UUID(uuidString: String(name.dropFirst(discardMarkerPrefix.count))) != nil else { continue }
             do {
-                let keys = try readRecord(Set<DiscardKey>.self, at: url, limit: discardMarkerLimit)
-                if keys.contains(entry.discardKey) { return true }
+                discarded.formUnion(try readRecord(Set<DiscardKey>.self, at: url, limit: discardMarkerLimit))
             } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileReadCorruptFile {
                 // Cleanup may remove another session's marker, and a damaged record cannot identify discarded snapshots.
                 continue
@@ -225,7 +230,7 @@ public enum RecoveryStore {
                 continue
             }
         }
-        return false
+        return discarded
     }
 
     private static func readEntry(_ directory: URL) throws -> Entry {
@@ -238,13 +243,12 @@ public enum RecoveryStore {
             let failure = errno
             if failure == ENOENT { throw CocoaError(.fileReadNoSuchFile) }
             if failure == ELOOP { throw CocoaError(.fileReadCorruptFile) }
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(failure))
+            throw posixError(failure)
         }
-        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? file.close() }
-        var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, (1...off_t(limit)).contains(info.st_size),
-              let data = try file.read(upToCount: Int(info.st_size) + 1), data.count == info.st_size else {
+        let data: Data
+        do {
+            data = try readBoundedRegularFile(descriptor: fd, limit: limit).data
+        } catch is BoundedReadError {
             throw CocoaError(.fileReadCorruptFile)
         }
         return try JSONDecoder().decode(type, from: data)
@@ -267,11 +271,11 @@ public enum RecoveryStore {
         init(_ directory: URL, create: Bool = true) throws {
             let flags = O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
             let descriptor = open(directory.appendingPathComponent("session.lock").path, flags | (create ? O_CREAT : 0), 0o600)
-            guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+            guard descriptor >= 0 else { throw posixError() }
             guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
                 let code = errno
                 close(descriptor)
-                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+                throw posixError(code)
             }
             self.descriptor = descriptor
         }
