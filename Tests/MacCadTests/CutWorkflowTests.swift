@@ -4082,6 +4082,94 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
     }
 
+    @MainActor func testShopDrawingPaperSizePersistsPerBodyAndDefaultsToA3() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)
+        let second = try bodyFor(secondExtrusion.id, in: history)
+        let legacyLayout = try ShopDrawingSettings(bodyID: stock.id, boltCircles: true)
+        let data = try JSONEncoder().encode(legacyLayout)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(record["paperSize"])
+        XCTAssertEqual(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).paperSize, .a3)
+        var unknown = record
+        unknown["paperSize"] = "Letter"
+        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: unknown)))
+
+        let compact = try ShopDrawingSettings(bodyID: stock.id, sectionAxis: .x, boltCircles: true,
+                                             paperSize: .a4, printScale: .halfSize)
+        let other = try ShopDrawingSettings(bodyID: second.id, printScale: .actualSize)
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(compact)) as? [String: Any])
+        XCTAssertEqual(encoded["paperSize"] as? String, "A4")
+        XCTAssertTrue(try history.saveShopDrawing(other))
+        XCTAssertTrue(try history.saveShopDrawing(legacyLayout))
+        XCTAssertTrue(try history.saveShopDrawing(compact))
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, legacyLayout)
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Drawing Paper Size.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, compact)
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
+    }
+
+    @MainActor func testA4ShopDrawingRetainsPhysicalScaleAndReadableNotes() async throws {
+        let service = geometry
+        let (history, stock, extrusion) = try await makeStockHistory(size: Point2(44, 30), thickness: 8, geometry: service)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let hole = try HoleParameters(frame: top.frame, center: Point2(16, 15), diameter: 4,
+                                      depth: .throughAll, entrance: .countersink(diameter: 8, angle: .pi / 2))
+        let feature = try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+        let center = ShopDrawingHoleCenter(featureID: feature.id, position: .seed)
+        let dimension = try ShopDrawingDimension(view: .top, kind: .fromBottom, first: center)
+        let layout = try ShopDrawingSettings(bodyID: stock.id, paperSize: .a4, printScale: .actualSize, dimensions: [dimension])
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        func prepare() async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Compact Drilling Plate",
+                                               sectionFraction: 0.5, in: history.current, geometry: service)
+        }
+
+        func verify(_ rendered: ShopDrawingPDF, scaleLabel: String, ratio: Double,
+                    paper: ShopDrawingSettings.PaperSize = .a4) throws {
+            let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+            XCTAssertEqual(pdf.pageCount, 1)
+            let page = try XCTUnwrap(pdf.page(at: 0))
+            let bounds = page.bounds(for: .mediaBox), pointsPerMillimeter = 72.0 / 25.4
+            XCTAssertEqual(bounds.width, (paper == .a4 ? 297 : 420) * pointsPerMillimeter, accuracy: 0.01)
+            XCTAssertEqual(bounds.height, (paper == .a4 ? 210 : 297) * pointsPerMillimeter, accuracy: 0.01)
+            let pageText = try XCTUnwrap(page.string)
+            for label in ["\(paper.rawValue) landscape", "\(scaleLabel) at full size", "Top", "Front", "Right",
+                          "Section A", "Countersink Ø8 mm", "Hole dimensions", "from bottom", "15 mm"] {
+                XCTAssertTrue(pageText.contains(label), label)
+            }
+            try withExtendedLifetime(pdf) {
+                try assertDrawingHasHorizontalVectorSpan(44 * ratio * pointsPerMillimeter, on: page)
+            }
+        }
+
+        let initial = try await prepare()
+        let onA4 = try ShopDrawingPDF.render(initial, dimensions: [dimension], paperSize: layout.paperSize, printScale: layout.printScale)
+        XCTAssertTrue(onA4.issues.isEmpty, onA4.issues.joined(separator: " "))
+        try verify(onA4, scaleLabel: "Scale 1:1", ratio: 1)
+
+        let onA3 = try ShopDrawingPDF.render(initial, dimensions: [dimension], printScale: .doubleSize)
+        XCTAssertTrue(onA3.issues.isEmpty, onA3.issues.joined(separator: " "))
+        try verify(onA3, scaleLabel: "Scale 2:1", ratio: 2, paper: .a3)
+
+        let enlarged = try ShopDrawingPDF.render(initial, dimensions: [dimension], paperSize: .a4, printScale: .doubleSize)
+        XCTAssertTrue(enlarged.issues.contains { $0.contains("Scale 2:1 does not fit the A4 sheet") })
+        try verify(enlarged, scaleLabel: "Preview scale 1:1", ratio: 1)
+
+        try await editFeature(extrusion.id, in: history) { $0.parameters = .extrude(.init(distance: 62)) }
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [layout])
+        let resized = try await prepare()
+        let blocked = try ShopDrawingPDF.render(resized, dimensions: [dimension], paperSize: .a4, printScale: layout.printScale)
+        XCTAssertTrue(blocked.issues.contains { $0.contains("Scale 1:1 does not fit the A4 sheet") })
+        try verify(blocked, scaleLabel: "Preview scale 1:2", ratio: 0.5)
+        let reduced = try ShopDrawingPDF.render(resized, dimensions: [dimension], paperSize: .a4, printScale: .halfSize)
+        XCTAssertTrue(reduced.issues.isEmpty, reduced.issues.joined(separator: " "))
+        try verify(reduced, scaleLabel: "Scale 1:2", ratio: 0.5)
+    }
+
     @MainActor func testShopDrawingPrintScaleKeepsPhysicalSpanAndBlocksOversizeExport() async throws {
         let service = geometry
         let (history, stock, extrusion) = try await makeStockHistory(size: Point2(60, 40), thickness: 8, geometry: service)

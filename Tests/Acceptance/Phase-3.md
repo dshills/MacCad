@@ -1491,6 +1491,14 @@ The native **Bolt Circles** checkbox added a dashed centerline through the six v
 
 The isolated Xcode warm-ups overlapped for 40 seconds. The warmed focused commands overlapped for three seconds and passed all five selected tests without build database locks. The shared suite executed 596 tests in 109.945 seconds with 593 passes, three opt-in skips, and zero failures. All test instances exited, the disposable artifacts were removed, and managed scratch was empty.
 
+## Sketch rotation and A4 shop drawings
+
+In the native Sketch workspace, **Rotate Sketch Curves** snapped the pivot to the 60 mm, 0 mm corner of a fully constrained plate. The 90° preview showed both positions at zero degrees of freedom. Entering 45° identified the horizontal constraint and kept the previous preview visible with Apply unavailable. Applying 90° and finishing the sketch rebuilt the same solid from 60 × 40 × 8 mm to 40 × 60 × 8 mm while preserving its 19,200 mm³ volume. Undo and Redo restored the two orientations. The saved package retained the original body identity. Hosted checks verified analytic arcs and splines, linked sketch geometry, package reopening, and named coordinates that move along the rotated axes after a parameter edit.
+
+The bolt-circle drawing accepted **1:1** on A3. Selecting **A4** kept the requested ratio visible, showed a **1:2** fit preview, and disabled export. Selecting **1:2** allowed export and saved the A4 layout. The rendered one-page 297 × 210 mm PDF showed all views, section hatching, the bolt circle, and its countersink callout. Reopening the drawing restored A4, 1:2, and Bolt Circles. Hosted tests measured 44 mm and 22 mm vector spans on A4 at 1:1 and 1:2, respectively.
+
+The two isolated cold builds overlapped for 95 seconds. The warmed focused runs overlapped for 19 seconds and passed all nine selected checks. The shared Xcode suite executed 602 tests in 112.577 seconds with 599 passes, three opt-in skips, and zero failures. All test instances exited, the disposable artifacts were removed, and managed scratch was empty.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

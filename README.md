@@ -270,6 +270,12 @@ In **Blueprint**, the callout shows the chamfer dimensions on a visible bevel fa
 2. For **Rectangular**, set the columns, rows, and signed X and Y spacing. For **Circular**, set the instance count, center, and signed sweep. Enter center coordinates or use **Pick Center** on the sketch. A full turn spaces the copies evenly, and a partial turn places the last copy at the entered angle. Counts include the original. All fields accept named expressions.
 3. Choose **Preview**, then **Apply Pattern**. **Finish Sketch** rebuilds features that use the profile. Edit the original curves to update the copies, or choose the pattern under **Sketch Patterns** to change its placement. **Make Independent** releases the copies for direct editing. **Remove Pattern** removes the copies and keeps the original curves.
 
+## Rotate curves in a sketch
+
+1. In **Sketch → Select**, select the whole curves you want to turn. Choose **Rotate** in the sketch toolbar or find **Rotate Sketch Curves** with Command-K.
+2. Enter the angle and pivot coordinates, or choose **Pick Pivot** and click a point in the sketch. Positive angles turn counterclockwise. A horizontal or vertical constraint limits the turn to multiples of 90°.
+3. Choose **Preview** to compare the original and proposed positions. Choose **Apply Rotation**, then **Finish Sketch** to rebuild the part. The rotated curves keep their identities, and fixed-point expressions follow the rotated coordinate axes.
+
 ## Loft between sketches
 
 1. Draw one rectangle, rounded rectangle, or circle on each of two to eight separate parallel sketch planes. Align rectangle sides and use the same corner style for every rectangular section. Circles can connect to either corner style, including a round inlet on a rounded rectangular duct. The size, center, and corner radius can change at each plane.
@@ -348,14 +354,14 @@ For a circular route, draw one circle and choose **Sketch Normal to Path**. In *
 ## Create a shop drawing
 
 1. Select a solid and choose **Shop Drawing…** in its inspector, or use **File → Shop Drawing…**. Choose the source in the **Body** menu.
-2. Choose the **Section plane** (**XY**, **XZ**, or **YZ**). Use **Percentage** to follow the body bounds or **World Coordinate** to hold the cut at an exact X, Y, or Z position. Enter the coordinate in document units and press Return. **Reverse View** flips the looking direction. The A3 sheet shows Top, Front, Right, and Section A–A at one scale. The cut-line arrows in Front or Right mark the chosen direction. Extension lines on Top and Right show the overall sizes in the document’s display units.
+2. Choose the **Section plane** (**XY**, **XZ**, or **YZ**). Use **Percentage** to follow the body bounds or **World Coordinate** to hold the cut at an exact X, Y, or Z position. Enter the coordinate in document units and press Return. **Reverse View** flips the looking direction. The sheet shows Top, Front, Right, and Section A–A at one scale. The cut-line arrows in Front or Right mark the chosen direction. Extension lines on Top and Right show the overall sizes in the document’s display units.
 3. Turn on **Center Marks** to mark each verified opening that faces an orthographic view and has a visible rim. Turn on **Bolt Circles** to draw a pitch centerline for circular patterns with at least two visible openings in that view. Use **Hole Dimensions… → Add Dimension** to locate a center from the left or bottom body bound or to measure center spacing. Pick Top, Front, or Right and select the required centers. **Done** returns to the sheet with numbered marks and the current dimensions.
 4. Choose **Save Layout**, then save the MacCad part to keep the body-specific settings. Reopen **Shop Drawing…** to restore the layout. After you commit a model edit, the window refreshes the views, section, and dimensions.
 5. Choose **Export PDF…**. If a body or required Hole result is unavailable, repair the feature or choose a different body. If a referenced center is missing or fully covered, open **Hole Dimensions…** to repair or remove its dimension. Uncovering a rim also restores its saved dimension.
 
 Use **Cancel Export** while MacCad is preparing the PDF. An earlier file stays intact until the new sheet is installed. MacCad reports the destination when the export finishes.
 
-Use **Scale** to choose **Automatic** fit or a fixed print ratio. MacCad shows a fit preview and disables export if the selected ratio exceeds the page. Print at actual size to preserve the PDF ratio.
+Use **Paper** to choose A3 or A4 landscape, and **Scale** to choose **Automatic** fit or a fixed print ratio. MacCad shows a fit preview and disables export if the selected ratio exceeds the page. Print at actual size to preserve the PDF ratio.
 
 ![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](docs/screenshots/bolt-circle-shop-drawing.jpg)
 

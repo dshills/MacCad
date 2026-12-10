@@ -178,9 +178,11 @@ struct ShopDrawingPDF {
 
     static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = [],
                        centerMarks: Bool = false, boltCircles: Bool = false,
+                       paperSize: ShopDrawingSettings.PaperSize = .a3,
                        printScale: ShopDrawingSettings.PrintScale = .automatic) throws -> Self {
         let pointsPerMillimeter = 72.0 / 25.4
-        var page = CGRect(x: 0, y: 0, width: 420 * pointsPerMillimeter, height: 297 * pointsPerMillimeter)
+        let millimeters = paperSize == .a3 ? CGSize(width: 420, height: 297) : CGSize(width: 297, height: 210)
+        var page = CGRect(x: 0, y: 0, width: millimeters.width * pointsPerMillimeter, height: millimeters.height * pointsPerMillimeter)
         let bytes = NSMutableData()
         guard let consumer = CGDataConsumer(data: bytes as CFMutableData),
               let context = CGContext(consumer: consumer, mediaBox: &page,
@@ -191,7 +193,8 @@ struct ShopDrawingPDF {
         let designer = Designer(context: context)
         context.beginPDFPage(nil)
         let issues = designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions), centerMarks: centerMarks,
-                                   boltCircles: boltCircles, printScale: printScale, page: page, pointsPerMillimeter: pointsPerMillimeter)
+                                   boltCircles: boltCircles, paperSize: paperSize, printScale: printScale,
+                                   page: page, pointsPerMillimeter: pointsPerMillimeter)
         context.endPDFPage()
         context.closePDF()
         return Self(data: bytes as Data, issues: issues)
@@ -250,6 +253,25 @@ struct ShopDrawingPDF {
     }
 
     private struct Designer {
+        private struct Layout {
+            let margin: Double
+            let notesWidth: Double
+            let panelBottom: Double
+            let panelHeight: Double
+            let heading: Double
+            let footerRule: Double
+
+            init(paperSize: ShopDrawingSettings.PaperSize, pageHeight: Double) {
+                let compact = paperSize == .a4
+                margin = compact ? 24 : 34
+                notesWidth = compact ? 230 : 305
+                panelBottom = compact ? 72 : 114
+                panelHeight = compact ? (pageHeight - 86 - panelBottom - 14) / 2 : 282
+                heading = pageHeight - (compact ? 30 : 50)
+                footerRule = compact ? 60 : 91
+            }
+        }
+
         private struct Panel {
             let frame: CGRect
             var drawingCenter: CGPoint { CGPoint(x: frame.midX, y: frame.midY - 8) }
@@ -267,14 +289,16 @@ struct ShopDrawingPDF {
         private let hatch = CGColor(red: 0.53, green: 0.64, blue: 0.74, alpha: 1)
 
         func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool, boltCircles: Bool,
+                  paperSize: ShopDrawingSettings.PaperSize,
                   printScale: ShopDrawingSettings.PrintScale, page: CGRect, pointsPerMillimeter: Double) -> [String] {
-            let margin = 34.0
+            let layout = Layout(paperSize: paperSize, pageHeight: page.height)
+            let margin = layout.margin
             let width = page.width - 2 * margin
-            let notesWidth = 305.0
+            let notesWidth = layout.notesWidth
             let columnsWidth = width - notesWidth - 16
             let panelWidth = (columnsWidth - 14) / 2
-            let panelHeight = 282.0
-            let bottom = 114.0
+            let panelHeight = layout.panelHeight
+            let bottom = layout.panelBottom
             let top = bottom + panelHeight + 14
             let right = margin + panelWidth + 14
             let noteX = margin + columnsWidth + 16
@@ -297,11 +321,11 @@ struct ShopDrawingPDF {
 
             context.setFillColor(CGColor(gray: 1, alpha: 1))
             context.fill(page)
-            text("SHOP DRAWING", x: margin, y: page.height - 50, size: 13, bold: true, color: accent)
-            text(sheet.bodyName, x: margin, y: page.height - 83, size: 27, bold: true, maxWidth: width - 185)
-            text("MODEL REVISION \(sheet.revision)", x: noteX, y: page.height - 50, size: 12, bold: true, color: secondary)
-            text("A3 landscape · Sheet 1 of 1", x: noteX, y: page.height - 76, size: 12, color: secondary)
-            line([CGPoint(x: margin, y: page.height - 101), CGPoint(x: page.width - margin, y: page.height - 101)], color: rule)
+            text("SHOP DRAWING", x: margin, y: layout.heading, size: 13, bold: true, color: accent)
+            text(sheet.bodyName, x: margin, y: layout.heading - 33, size: 27, bold: true, maxWidth: columnsWidth)
+            text("MODEL REVISION \(sheet.revision)", x: noteX, y: layout.heading, size: 12, bold: true, color: secondary)
+            text("\(paperSize.rawValue) landscape · Sheet 1 of 1", x: noteX, y: layout.heading - 26, size: 12, color: secondary)
+            line([CGPoint(x: margin, y: layout.heading - 51), CGPoint(x: page.width - margin, y: layout.heading - 51)], color: rule)
 
             var dimensionAreas: [ShopDrawingSheet.View: [CGRect]] = [:]
             for view in ShopDrawingSheet.View.orthographic + [sheet.sectionView] {
@@ -331,23 +355,25 @@ struct ShopDrawingPDF {
 
             var issues: [String] = []
             if !scaleFits {
-                issues.append("Scale \(printScale.title) does not fit the A3 sheet. Preview uses \(scaleLabel). Choose Automatic or a smaller scale.")
+                issues.append("Scale \(printScale.title) does not fit the \(paperSize.rawValue) sheet. Preview uses \(scaleLabel). Choose Automatic or a smaller scale.")
             }
             issues += sheet.sourceIssues + sheet.holes.compactMap { hole in hole.issue.map { "\(hole.title) — \($0)" } }
             issues += dimensions.issues
             if sheet.sectionMesh == nil { issues.append("The section plane misses the body. Change the section position.") }
             let shown = drawNotes(sheet, dimensions: dimensions.rows, x: noteX, top: top + panelHeight,
                                   width: notesWidth, bottom: bottom)
-            if shown < sheet.holes.count { issues.append("The verified hole callouts exceed the space on one sheet.") }
+            if shown.holes < sheet.holes.count { issues.append("The verified hole callouts exceed the space on one sheet.") }
+            if shown.dimensions < dimensions.rows.count { issues.append("The hole dimensions exceed the space on the \(paperSize.rawValue) sheet.") }
             issues += drawCenterMarks(dimensions.marks, sheet: sheet, panels: panels, scale: scale, avoiding: &dimensionAreas)
-            drawLeaders(sheet, count: shown, panels: panels, scale: scale, avoiding: dimensionAreas)
+            drawLeaders(sheet, count: shown.holes, panels: panels, scale: scale, avoiding: dimensionAreas)
 
-            line([CGPoint(x: margin, y: 91), CGPoint(x: page.width - margin, y: 91)], color: rule)
+            line([CGPoint(x: margin, y: layout.footerRule), CGPoint(x: page.width - margin, y: layout.footerRule)], color: rule)
             let scaleCaption = scaleFits ? "Scale" : "Preview scale"
-            text("Third-angle projection · \(scaleCaption) \(scaleLabel) at full size", x: margin, y: 67, size: 12, color: secondary)
-            text("Dimensions in \(sheet.unit.rawValue)", x: margin, y: 47, size: 11, color: secondary)
+            text("Third-angle projection · \(scaleCaption) \(scaleLabel) at full size",
+                 x: margin, y: layout.footerRule - 24, size: 12, color: secondary)
+            text("Dimensions in \(sheet.unit.rawValue)", x: margin, y: layout.footerRule - 44, size: 11, color: secondary)
             text(issues.isEmpty ? "MacCad" : "PREVIEW · Export unavailable",
-                 x: noteX, y: 64, size: 12, bold: true, color: issues.isEmpty ? secondary : accent)
+                 x: noteX, y: layout.footerRule - 27, size: 12, bold: true, color: issues.isEmpty ? secondary : accent)
             return issues
         }
 
@@ -465,55 +491,76 @@ struct ShopDrawingPDF {
         }
 
         private func drawNotes(_ sheet: ShopDrawingSheet, dimensions: [HoleDimensions.Row],
-                               x: Double, top: Double, width: Double, bottom: Double) -> Int {
+                               x: Double, top: Double, width: Double, bottom: Double) -> (holes: Int, dimensions: Int) {
             text("Overall dimensions", x: x, y: top - 25, size: 15, bold: true)
             let overall = [("X", sheet.size.x), ("Y", sheet.size.y), ("Z", sheet.size.z)]
+            var dimensionDepth = 0.0
             for (index, dimension) in overall.enumerated() {
                 let left = x + Double(index) * width / 3
                 text(dimension.0, x: left, y: top - 47, size: 11, bold: true, color: secondary)
-                text(sheet.length(dimension.1), x: left, y: top - 66, size: 13, maxWidth: width / 3 - 6)
+                let lines = wrap(sheet.length(dimension.1), width: width / 3 - 6, size: 13)
+                for (line, value) in lines.enumerated() {
+                    text(value, x: left, y: top - 66 - Double(line) * 15, size: 13)
+                }
+                dimensionDepth = max(dimensionDepth, Double(lines.count - 1) * 15)
             }
+            let notesTop = top - dimensionDepth
             let sectionCoordinate = "\(sheet.sectionAxis.rawValue.uppercased()) \(sheet.length(sheet.sectionCoordinate))"
-            text("Section plane · \(sectionCoordinate)", x: x, y: top - 93, size: 12, color: secondary)
-            line([CGPoint(x: x, y: top - 108), CGPoint(x: x + width, y: top - 108)], color: rule)
-            text("Hole callouts", x: x, y: top - 134, size: 15, bold: true)
+            text("Section plane · \(sectionCoordinate)", x: x, y: notesTop - 93, size: 12, color: secondary)
+            line([CGPoint(x: x, y: notesTop - 108), CGPoint(x: x + width, y: notesTop - 108)], color: rule)
+            text("Hole callouts", x: x, y: notesTop - 134, size: 15, bold: true)
             if sheet.holes.isEmpty {
-                text("No authored Hole features", x: x, y: top - 156, size: 12, color: secondary)
+                text("No authored Hole features", x: x, y: notesTop - 156, size: 12, color: secondary)
             }
 
-            let dimensionSpace = dimensions.isEmpty ? 0 : 30 + Double(dimensions.count) * 21
-            var y = top - (sheet.holes.isEmpty ? 174 : 160)
+            let rows = dimensions.map { row in
+                let value = row.value.map { textLine($0, size: 11, bold: true, color: ink) }
+                let valueWidth = value.map { CTLineGetTypographicBounds($0, nil, nil, nil) } ?? 0
+                let lines = wrap(row.text, width: width - 32 - valueWidth, size: 11)
+                return (lines: lines, value: value, valueWidth: valueWidth, height: 21 + Double(lines.count - 1) * 14)
+            }
+            let dimensionSpace = rows.isEmpty ? 0 : 30 + rows.reduce(0.0) { $0 + $1.height }
+            var y = notesTop - (sheet.holes.isEmpty ? 174 : 160)
             var shown = 0
             for (index, hole) in sheet.holes.enumerated() {
                 let details = hole.issue == nil ? hole.lines : ["Unavailable · review this Hole in MacCad"]
+                let title = wrap(hole.title, width: width - 24, size: 12, bold: true)
                 let lines = details.flatMap { wrap($0, width: width - 24, size: 11) }
-                guard y - 21 - Double(lines.count) * 15 > bottom + dimensionSpace else { break }
+                let titleHeight = Double(title.count - 1) * 15
+                guard y - 21 - titleHeight - Double(lines.count) * 15 > bottom + dimensionSpace else { break }
                 text(String(index + 1), x: x, y: y, size: 11, bold: true, color: accent)
-                text(hole.title, x: x + 22, y: y, size: 12, bold: true, maxWidth: width - 24)
-                y -= 18
+                for (line, name) in title.enumerated() {
+                    text(name, x: x + 22, y: y - Double(line) * 15, size: 12, bold: true)
+                }
+                y -= 18 + titleHeight
                 for detail in lines {
-                    text(detail, x: x + 22, y: y, size: 11, maxWidth: width - 24)
+                    text(detail, x: x + 22, y: y, size: 11)
                     y -= 15
                 }
                 line([CGPoint(x: x, y: y + 5), CGPoint(x: x + width, y: y + 5)], color: rule, width: 0.45)
                 y -= 14
                 shown += 1
             }
-            if !dimensions.isEmpty {
+            var shownDimensions = 0
+            if !rows.isEmpty, y - 10 >= bottom {
                 text("Hole dimensions", x: x, y: y - 10, size: 15, bold: true)
                 y -= 32
-                for (index, row) in dimensions.enumerated() {
+                for (index, row) in rows.enumerated() {
+                    let ruleY = y - row.height + 15
+                    guard ruleY >= bottom else { break }
                     text("D\(index + 1)", x: x, y: y, size: 10, bold: true, color: accent)
-                    text(row.text, x: x + 22, y: y, size: 11, maxWidth: width - 126)
-                    if let value = row.value {
-                        let label = textLine(value, size: 11, bold: true, color: ink)
-                        drawText(label, x: x + width - CTLineGetTypographicBounds(label, nil, nil, nil), y: y)
+                    for (line, description) in row.lines.enumerated() {
+                        text(description, x: x + 22, y: y - Double(line) * 14, size: 11)
                     }
-                    line([CGPoint(x: x, y: y - 6), CGPoint(x: x + width, y: y - 6)], color: rule, width: 0.45)
-                    y -= 21
+                    if let value = row.value {
+                        drawText(value, x: x + width - row.valueWidth, y: y)
+                    }
+                    line([CGPoint(x: x, y: ruleY), CGPoint(x: x + width, y: ruleY)], color: rule, width: 0.45)
+                    y -= row.height
+                    shownDimensions += 1
                 }
             }
-            return shown
+            return (shown, shownDimensions)
         }
 
         private func drawCenterMarks(_ marks: [HoleDimensions.Mark], sheet: ShopDrawingSheet,
@@ -637,8 +684,8 @@ struct ShopDrawingPDF {
             Dimensions.formatMeasurement(value, fractionDigits: 2, grouped: false)
         }
 
-        private func wrap(_ value: String, width: Double, size: Double) -> [String] {
-            let font = CTFontCreateWithName("HelveticaNeue" as CFString, size, nil)
+        private func wrap(_ value: String, width: Double, size: Double, bold: Bool = false) -> [String] {
+            let font = CTFontCreateWithName((bold ? "HelveticaNeue-Bold" : "HelveticaNeue") as CFString, size, nil)
             let string = NSAttributedString(string: value,
                                             attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
             let typesetter = CTTypesetterCreateWithAttributedString(string)
