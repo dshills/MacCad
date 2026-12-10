@@ -92,7 +92,7 @@ struct CommandSearch: View {
             case .tangentEdges: "show hide smooth joins viewport"
             case .projectEdge: "linked profile construction reference solid spline"
             case .projectFaceBoundary: "linked face profile solid outline holes openings reuse copy"
-            case .sketchMirror: "reflect duplicate copy symmetric geometry axis construction line"
+            case .sketchMirror: "reflect duplicate copy linked symmetric geometry axis construction line"
             case .sketchMove: "translate reposition shift offset selected profile geometry"
             case .sketchPattern: "array repeat grid rows columns selected profile curves"
             case .sketchCircularPattern: "array repeat polar radial bolt sweep selected profile curves"

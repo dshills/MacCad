@@ -132,9 +132,14 @@ struct FeatureInsertionDraft {
 
 struct SketchMirrorDraft {
     let id = UUID()
+    let linkID = CADID()
     let selection: Set<CADID>
     var axis: CADID?
+    var linked = false
+    var editingLink: CADID?
     var preview: SketchGeometryPreview?
+    var previewIsCurrent = false
+    var downstreamProblems: [PartHistory.DownstreamProblem] = []
 }
 
 struct SketchMoveDraft {
@@ -236,6 +241,7 @@ struct SketchClipboardPayload: Codable, Sendable {
     let detachedOffsets: Int
     let detachedProjections: Int
     var detachedPatterns: Int? = nil
+    var detachedMirrors: Int? = nil
 
     func formulas(for paste: SketchPaste) throws -> [SketchDimensionField: ParameterFormula] {
         let constraints = Dictionary(uniqueKeysWithValues: geometry.constraints.map { ($0.id, $0) })

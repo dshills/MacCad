@@ -448,6 +448,7 @@ public struct SketchDeletion: Equatable, Sendable {
     public let constraintIDs: Set<CADID>
     public let outlineIDs: Set<CADID>
     public let patternIDs: Set<CADID>
+    public let mirrorIDs: Set<CADID>
 }
 
 public struct SketchDraft: Equatable, Sendable {
@@ -457,15 +458,17 @@ public struct SketchDraft: Equatable, Sendable {
     public var outlineOffsets: [SketchOutlineLink]
     public var rectangularPatterns: [SketchRectangularPattern]
     public var circularPatterns: [SketchCircularPattern]
+    public var mirrorLinks: [SketchMirrorLink]
     public init(entities: [SketchEntity] = [], constraints: [SketchConstraint] = [], coordinateSpace: SketchCoordinateSpace = .datum,
                 outlineOffsets: [SketchOutlineLink] = [], rectangularPatterns: [SketchRectangularPattern] = [],
-                circularPatterns: [SketchCircularPattern] = []) {
+                circularPatterns: [SketchCircularPattern] = [], mirrorLinks: [SketchMirrorLink] = []) {
         self.entities = entities
         self.constraints = constraints
         self.coordinateSpace = coordinateSpace
         self.outlineOffsets = outlineOffsets
         self.rectangularPatterns = rectangularPatterns
         self.circularPatterns = circularPatterns
+        self.mirrorLinks = mirrorLinks
     }
 
     public func point(_ ref: SketchRef) -> Point2? {
@@ -588,11 +591,13 @@ public struct SketchDraft: Equatable, Sendable {
         return nil
     }
 
-    /// Finds every curve, outline, pattern, and constraint affected by deleting the requested entities.
+    /// Finds every curve, linked operation, and constraint affected by deleting the requested entities.
     public func deletion(for ids: Set<CADID>) -> SketchDeletion {
         let existing = Set(entities.lazy.map(\.id))
         var removed = ids.intersection(existing)
-        guard !removed.isEmpty else { return SketchDeletion(entityIDs: [], constraintIDs: [], outlineIDs: [], patternIDs: []) }
+        guard !removed.isEmpty else {
+            return SketchDeletion(entityIDs: [], constraintIDs: [], outlineIDs: [], patternIDs: [], mirrorIDs: [])
+        }
 
         var outlines: Set<CADID> = []
         // The validated order places every generated source before the links that use it.
@@ -605,10 +610,17 @@ public struct SketchDraft: Equatable, Sendable {
             patterns.insert(link.id)
             removed.formUnion(link.outputIDs.intersection(existing))
         }
+        var mirrors: Set<CADID> = []
+        for link in mirrorLinks where removed.contains(link.axisID) || !removed.isDisjoint(with: link.sourceIDs)
+            || !removed.isDisjoint(with: link.outputIDs) {
+            mirrors.insert(link.id)
+            removed.formUnion(link.outputIDs.intersection(existing))
+        }
         let incident = constraints.lazy.filter { constraint in
             constraint.refs.contains { $0.entityId.map(removed.contains) ?? false }
         }.map(\.id)
-        return SketchDeletion(entityIDs: removed, constraintIDs: Set(incident), outlineIDs: outlines, patternIDs: patterns)
+        return SketchDeletion(entityIDs: removed, constraintIDs: Set(incident), outlineIDs: outlines,
+                              patternIDs: patterns, mirrorIDs: mirrors)
     }
 
     @discardableResult
@@ -620,6 +632,7 @@ public struct SketchDraft: Equatable, Sendable {
         outlineOffsets.removeAll { plan.outlineIDs.contains($0.id) }
         rectangularPatterns.removeAll { plan.patternIDs.contains($0.id) }
         circularPatterns.removeAll { plan.patternIDs.contains($0.id) }
+        mirrorLinks.removeAll { plan.mirrorIDs.contains($0.id) }
         return plan
     }
 
@@ -783,9 +796,12 @@ public extension SketchDraft {
         }
 
         try validateOutlineOffsets()
-        try validateSketchPatterns()
+        try validateLinkedSketchCopies()
         guard selected.isDisjoint(with: linkedPatternEntities) else {
             throw SketchError.invalid("Move the pattern source curves or make the pattern independent before moving its copies.")
+        }
+        guard selected.isDisjoint(with: linkedMirrorEntities) else {
+            throw SketchError.invalid("Move the mirror source or axis, or make the copies independent before moving them.")
         }
         var moved = selected.subtracting(linkedOutlineEntities)
         var derived = Set<CADID>()
@@ -800,7 +816,8 @@ public extension SketchDraft {
             derived.formUnion(link.outputIDs)
         }
         let affectedPatterns = sketchPatterns.filter { !moved.isDisjoint(with: $0.sourceIDs) }
-        let affectedCopies = Set(affectedPatterns.flatMap(\.outputIDs))
+        let affectedMirrors = mirrorLinks.filter { moved.contains($0.axisID) || !moved.isDisjoint(with: $0.sourceIDs) }
+        let affectedCopies = Set(affectedPatterns.flatMap(\.outputIDs) + affectedMirrors.flatMap(\.outputIDs))
 
         var result = self
         var fixedConstraints = Set<CADID>()
@@ -845,7 +862,7 @@ public extension SketchDraft {
             throw SketchError.invalid("The entered distance is too small to move the selected curves.")
         }
         if !derived.isEmpty {
-            let outline = result.sketchPatternSourceDraft
+            let outline = result.linkedSketchCopySourceDraft
             let replayed = try outline.replayingOutlineOffsets(on: outline.outlineSourceDraft)
             let replayedByID = Dictionary(uniqueKeysWithValues: replayed.entities.map { ($0.id, $0) })
             for index in result.entities.indices {
@@ -855,7 +872,7 @@ public extension SketchDraft {
             }
         }
         if !affectedCopies.isEmpty {
-            result = try result.replayingSketchPatterns(on: result.sketchPatternSourceDraft)
+            result = try result.replayingLinkedSketchCopies(on: result.linkedSketchCopySourceDraft)
             derived.formUnion(affectedCopies)
             moved.formUnion(affectedCopies)
         }
@@ -1078,7 +1095,7 @@ public extension SketchDraft {
     }
 }
 
-private struct SketchReflection {
+struct SketchReflection {
     private static let roundoff = 16 * Double.ulpOfOne
     let x: Point2
     let y: Point2

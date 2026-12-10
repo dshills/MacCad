@@ -152,6 +152,10 @@ public extension SketchDraft {
               sketchPatterns.allSatisfy({ lines.isDisjoint(with: $0.sourceIDs) }) else {
             throw SketchError.invalid("Make the sketch pattern independent before filleting its source or copied curves.")
         }
+        guard lines.isDisjoint(with: linkedMirrorEntities),
+              mirrorLinks.allSatisfy({ !lines.contains($0.axisID) && lines.isDisjoint(with: $0.sourceIDs) }) else {
+            throw SketchError.invalid("Make the linked mirror independent before filleting its source, axis, or copied curves.")
+        }
         guard !constraints.contains(where: { constraint in
             constraint.kind == .lockCurve && constraint.refs.contains { $0.entityId.map(lines.contains) == true }
         }) else {
@@ -306,8 +310,8 @@ public extension SketchDraft {
     func linkedOffsetOutline(from seed: CADID, distance: Double, outward: Bool) throws -> SketchOutlineOffset {
         try validateOutlineOffsets()
         let offset = try analyticOutlineOffset(from: seed, distance: distance, outward: outward)
-        guard linkedPatternEntities.isDisjoint(with: offset.sourceIDs) else {
-            throw SketchError.invalid("Make the sketch pattern independent before linking an outline to its copies.")
+        guard linkedCopyEntities.isDisjoint(with: offset.sourceIDs) else {
+            throw SketchError.invalid("Make linked copies independent before linking an outline to them.")
         }
         let additions = offset.curves.map { SketchEntity($0) }
         let ids = additions.map(\.id)
@@ -329,9 +333,9 @@ public extension SketchDraft {
         proposed.outlineOffsets[index].outward = outward
         try proposed.validateOutlineOffsets()
         let link = proposed.outlineOffsets[index]
-        let outline = proposed.sketchPatternSourceDraft
+        let outline = proposed.linkedSketchCopySourceDraft
         let replayed = try outline.replayingOutlineOffsets(on: outline.outlineSourceDraft)
-        let draft = if proposed.hasSketchPatterns { try proposed.replayingSketchPatterns(on: replayed) }
+        let draft = if proposed.hasLinkedSketchCopies { try proposed.replayingLinkedSketchCopies(on: replayed) }
             else { replayed }
         return SketchOutlineOffset(draft: draft, sourceIDs: Set(link.sourceIDs), copiedIDs: Set(link.outputIDs))
     }
@@ -934,9 +938,9 @@ extension Curve {
         }
     }
 
-    func requireClearOfLinkedOutlines(_ outlines: [Curve], at position: String) throws {
+    func requireClearOfLinkedOutlines(_ outlines: [Curve], for copy: String) throws {
         try OffsetOutline.requireClear([self], from: outlines,
-                                       message: "The pattern copy at \(position) would touch or cross a linked offset outline.")
+                                       message: "\(copy) would touch or cross a linked offset outline.")
     }
 
     fileprivate func outlineDistance(to point: Point2) -> Double {
@@ -953,6 +957,10 @@ public extension SketchDraft {
         guard !linkedPatternEntities.contains(entity),
               sketchPatterns.allSatisfy({ !$0.sourceIDs.contains(entity) }) else {
             throw SketchError.invalid("Make the sketch pattern independent before trimming its source or copied curves.")
+        }
+        guard !linkedMirrorEntities.contains(entity),
+              mirrorLinks.allSatisfy({ $0.axisID != entity && !$0.sourceIDs.contains(entity) }) else {
+            throw SketchError.invalid("Make the linked mirror independent before trimming its source, axis, or copied curves.")
         }
         guard let source = entities.first(where: { $0.id == entity }), source.curve.isValid(in: coordinateSpace) else {
             throw SketchError.invalid("Select a sketch curve to trim.")
@@ -1020,13 +1028,13 @@ public extension SketchDraft {
             }
         }
         let ends: [SketchRef.Role] = [.start, .end]
-        let patternCopies = linkedPatternEntities
+        let copies = linkedCopyEntities
         var joints: [SketchConstraint] = []
         for (fragment, replacement) in zip(trim.fragments, retained) {
             for role in ends {
                 if (role == .start && fragment.keepsStart) || (role == .end && fragment.keepsEnd) { continue }
                 guard let point = replacement.curve.point(role) else { continue }
-                let adjacent = entities.lazy.filter { $0.id != trim.source.id && !patternCopies.contains($0.id) }.flatMap { other in
+                let adjacent = entities.lazy.filter { $0.id != trim.source.id && !copies.contains($0.id) }.flatMap { other in
                     ends.compactMap { end in other.curve.point(end).map { (SketchRef(other.id, end), $0) } }
                 }.first { simd_distance($0.1, point) <= SketchSolver.linearTolerance }
                 if let adjacent {
@@ -1041,6 +1049,9 @@ public extension SketchDraft {
     func previewExtend(_ entity: CADID, endpoint: SketchRef.Role) throws -> SketchExtend {
         guard !linkedPatternEntities.contains(entity) else {
             throw SketchError.invalid("Extend the pattern source curve or make the pattern independent.")
+        }
+        guard !linkedMirrorEntities.contains(entity) else {
+            throw SketchError.invalid("Extend the mirror source or make the mirrored copy independent.")
         }
         guard let source = entities.first(where: { $0.id == entity }), source.curve.isValid(in: coordinateSpace),
               let ray = SketchExtensionRay(source.curve, from: endpoint), let origin = source.curve.point(endpoint) else {
@@ -1115,8 +1126,8 @@ public extension SketchDraft {
         }
         let boundaryIDs = Set(hits.lazy.filter { $0.travel - travel <= tolerance }.map { $0.boundary.id })
         let boundaries = entities.filter { boundaryIDs.contains($0.id) }.sorted { $0.id < $1.id }
-        let patternCopies = linkedPatternEntities
-        let boundaryEndpoints = boundaries.filter { !patternCopies.contains($0.id) }.flatMap { boundary in
+        let copies = linkedCopyEntities
+        let boundaryEndpoints = boundaries.filter { !copies.contains($0.id) }.flatMap { boundary in
             ends.compactMap { role -> SketchRef? in
                 guard let point = boundary.curve.point(role), simd_distance(point, destination) <= tolerance else { return nil }
                 return SketchRef(boundary.id, role)

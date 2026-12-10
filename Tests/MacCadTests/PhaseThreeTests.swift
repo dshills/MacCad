@@ -7592,6 +7592,265 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testLinkedSketchMirrorReplaysNamedAxisAndSourceIntoOneThroughCut() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let frame = SketchFrame(.xy)
+        let outline = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(60, 40)))),
+                              inputs: [.datum(.xy)], name: "Plate Outline")
+        let stock = Feature(.extrude(.init(distance: 10)), inputs: [.profile(outline.id)], name: "Stock Plate")
+        for feature in [outline, stock] { try await append(feature, to: history) }
+        let target = try XCTUnwrap(history.current.bodies.first).version
+
+        let seedCenter = Point2(12, 15)
+        var source = SketchDraft()
+        let seed = try source.positionedCircle(center: seedCenter, radius: 2.5)
+        let radius = try XCTUnwrap(source.constraints.first { $0.kind == .radius })
+        let start = Point2(30, 0), end = Point2(30, 40)
+        let axis = SketchEntity(.line(start, end), construction: true)
+        let anchor = SketchConstraint(.fixPoint, [SketchRef(axis.id, .start)], .point(start))
+        let secondAnchor = SketchConstraint(.fixPoint, [SketchRef(axis.id, .end)], .point(end))
+        source.entities.append(axis)
+        source.constraints += [anchor, secondAnchor]
+        let link = try SketchMirrorLink(sourceIDs: [seed], axisID: axis.id)
+        let copyID = try XCTUnwrap(link.outputIDs.first)
+        let bindings: [FeatureExpression] = try [
+            .init(field: .sketchDimension(.scalar(radius.id)), formula: .init("seed_radius", unit: .mm)),
+            .init(field: .sketchDimension(.coordinate(anchor.id, 0)), formula: .init("symmetry_x", unit: .mm)),
+            .init(field: .sketchDimension(.coordinate(secondAnchor.id, 0)), formula: .init("symmetry_x", unit: .mm))
+        ]
+        let linked = try source.settingSketchMirror(link)
+        let layout = Feature(.sketch(.init(frame: frame, draft: linked)), inputs: [.datum(.xy)],
+                             name: "Symmetric Cut Layout", expressions: bindings)
+        let cut = Feature(.extrude(.init(distance: 10, mode: .cut, extent: .throughAll)),
+                          inputs: [.profile(layout.id), .target(target)], name: "Symmetric Through Cut")
+        let resultVersion = BodyVersion(target.bodyId, cut.id)
+
+        func parameters(axisX: Double, radius: Double) throws -> [DocumentParameter] {
+            try [
+                .init(name: "symmetry_x", kind: .length, formula: .init("\(axisX) mm", unit: .mm)),
+                .init(name: "seed_radius", kind: .length, formula: .init("\(radius) mm", unit: .mm))
+            ]
+        }
+
+        func check(_ part: PartEvaluation, axisX: Double, radius: Double, wallKeys: [String]? = nil) async throws -> [String] {
+            XCTAssertEqual(part.states[layout.id], .valid)
+            XCTAssertEqual(part.states[cut.id], .valid)
+            XCTAssertEqual(part.active[target.bodyId], resultVersion)
+            let solved = try XCTUnwrap(part.sketches[layout.id]).solution
+            XCTAssertEqual(solved.degreesOfFreedom, 0)
+            XCTAssertEqual(solved.sketch.constraints.count, source.constraints.count)
+            XCTAssertEqual(solved.sketch.mirrorLinks, [link])
+            let body = try XCTUnwrap(part.versions[resultVersion])
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            XCTAssertEqual(body.scene.properties.volume, 24_000 - 2 * .pi * radius * radius * 10, accuracy: 1e-6)
+            let mesh = body.scene.mesh
+            let topRims = mesh.circularEdges.filter { abs(mesh.worldPoint($0.center).z - 10) < 1e-8 }
+            XCTAssertEqual(topRims.count, 2)
+            let centers = [seedCenter, Point2(2 * axisX - seedCenter.x, seedCenter.y)]
+            let walls = Set(mesh.faceKeys).subtracting(mesh.planarFaceKeys)
+            XCTAssertEqual(walls.count, 2)
+            var matchingWalls: [String] = []
+            for (index, id) in [seed, copyID].enumerated() {
+                let center = centers[index]
+                let circle = try XCTUnwrap(solved.sketch.entities.first { $0.id == id })
+                guard case .circle(let actual, let r) = circle.curve else { throw SketchError.invalid("Expected an analytic circle.") }
+                XCTAssertEqual(simd_distance(actual, center), 0, accuracy: 1e-8)
+                XCTAssertEqual(r, radius, accuracy: 1e-8)
+                let top = SIMD3(center.x, center.y, 10)
+                let rim = try XCTUnwrap(topRims.first { simd_distance(mesh.worldPoint($0.center), top) < 1e-8 })
+                XCTAssertEqual(rim.radius, radius, accuracy: 1e-8)
+                let expectedWall = SIMD3(center.x, center.y, 5)
+                var found: String?
+                for ordinal in walls {
+                    let key = try XCTUnwrap(mesh.faceReferences[ordinal])
+                    let (area, centroid) = try await geometry.measure(body.scene.solid, key: key, kind: .area)
+                    if simd_distance(centroid, expectedWall) < 1e-7 {
+                        XCTAssertEqual(area, 2 * .pi * radius * 10, accuracy: 1e-6)
+                        found = key
+                        break
+                    }
+                }
+                let key = try XCTUnwrap(found)
+                if let wallKeys {
+                    let (_, centroid) = try await geometry.measure(body.scene.solid, key: wallKeys[index], kind: .area)
+                    XCTAssertEqual(simd_distance(centroid, expectedWall), 0, accuracy: 1e-7)
+                }
+                matchingWalls.append(key)
+            }
+            return matchingWalls
+        }
+
+        var package = history.current.package
+        package.manifest.setParameters(try parameters(axisX: 30, radius: 2.5))
+        package.manifest.features += [layout, cut]
+        try history.commit(try await history.prepare(package, editing: cut.id))
+        let wallKeys = try await check(history.current, axisX: 30, radius: 2.5)
+
+        package = history.current.package
+        package.manifest.setParameters(try parameters(axisX: 32, radius: 3))
+        try history.commit(try await history.prepare(package, editing: layout.id))
+        _ = try await check(history.current, axisX: 32, radius: 3, wallKeys: wallKeys)
+        history.undo()
+        _ = try await check(history.current, axisX: 30, radius: 2.5, wallKeys: wallKeys)
+        history.redo()
+        _ = try await check(history.current, axisX: 32, radius: 3, wallKeys: wallKeys)
+
+        let accepted = history.current.package.manifest
+        package = history.current.package
+        package.manifest.setParameters(try parameters(axisX: seedCenter.x, radius: 3))
+        do {
+            _ = try await history.prepare(package, editing: layout.id)
+            XCTFail("A linked reflection coincident with its seed should be rejected.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("coincide"), error.localizedDescription)
+        }
+        XCTAssertEqual(history.current.package.manifest, accepted)
+
+        let file = try folder().appendingPathComponent("Linked Mirror.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        _ = try await check(reopened, axisX: 32, radius: 3, wallKeys: wallKeys)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == layout.id })
+        XCTAssertEqual(saved.expressions, bindings)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file.appendingPathComponent("manifest.json")))
+                                 as? [String: Any])
+        var features = try XCTUnwrap(json["features"] as? [[String: Any]])
+        var savedParameters = try XCTUnwrap(features[2]["parameters"] as? [String: Any])
+        var links = try XCTUnwrap(savedParameters["mirrorLinks"] as? [[String: Any]])
+        XCTAssertEqual(links.first?["id"] as? String, link.id.description)
+        XCTAssertEqual(links.first?["sourceIDs"] as? [String], [seed.description])
+        XCTAssertEqual(links.first?["axisID"] as? String, axis.id.description)
+        XCTAssertEqual((savedParameters["entities"] as? [Any])?.count, 2)
+        links[0]["axisID"] = seed.description
+        savedParameters["mirrorLinks"] = links
+        features[2]["parameters"] = savedParameters
+        var malformed = json
+        malformed["features"] = features
+        XCTAssertThrowsError(try JSONDecoder().decode(PartManifest.self, from: JSONSerialization.data(withJSONObject: malformed)))
+    }
+
+    func testLinkedSketchMirrorReflectsExactLinesArcsAndSplinesWithoutAddingDegreesOfFreedom() throws {
+        let axis = SketchEntity(.line(Point2(2, -4), Point2(12, 6)), construction: true)
+        let line = SketchEntity(.line(Point2(0, 10), Point2(4, 11)))
+        let arc = SketchEntity(.arc(center: Point2(1, 8), radius: 2, startAngle: .pi / 6, sweep: -.pi / 5))
+        let spline = SketchEntity(.spline(start: Point2(0, 13), control1: Point2(1, 14),
+                                          control2: Point2(3, 12), end: Point2(4, 15)), construction: true)
+        let curves = [line, arc, spline]
+        let source = SketchDraft(entities: [axis] + curves)
+        let link = try SketchMirrorLink(sourceIDs: curves.map(\.id), axisID: axis.id)
+        let solver = SketchSolver()
+        let linked = try solver.solve(source.settingSketchMirror(link))
+        XCTAssertTrue(linked.status.accepted)
+        XCTAssertEqual(linked.degreesOfFreedom, try solver.solve(source).degreesOfFreedom)
+        XCTAssertEqual(linked.sketch.entities.count, 7)
+        XCTAssertEqual(linked.sketch.linkedMirrorEntities, link.outputIDs)
+
+        for entity in curves {
+            let id = try XCTUnwrap(link.outputID(sourceID: entity.id))
+            let copy = try XCTUnwrap(linked.sketch.entities.first { $0.id == id })
+            XCTAssertEqual(copy.curve.kind, entity.curve.kind)
+            XCTAssertEqual(copy.construction, entity.construction)
+            for role: SketchRef.Role in [.center, .start, .end, .control1, .control2] {
+                guard let point = entity.curve.point(role) else { continue }
+                let actual = try XCTUnwrap(copy.curve.point(role))
+                XCTAssertEqual(simd_distance(actual, Point2(point.y + 6, point.x - 6)), 0, accuracy: 1e-8)
+            }
+            if case .arc(_, let radius, _, let sweep) = copy.curve {
+                XCTAssertEqual(radius, 2)
+                XCTAssertEqual(sweep, .pi / 5, accuracy: 1e-12)
+            }
+        }
+    }
+
+    func testLinkedSketchMirrorSharesPatternReplayAndSupportsDeletionAndDetachment() throws {
+        var source = SketchDraft()
+        let seed = try source.positionedCircle(center: Point2(12, 0), radius: 2)
+        let start = Point2(0, -8), end = Point2(0, 8)
+        let axis = SketchEntity(.line(start, end), construction: true)
+        source.entities.append(axis)
+        source.constraints += [SketchConstraint(.fixPoint, [SketchRef(axis.id, .start)], .point(start)),
+                               SketchConstraint(.fixPoint, [SketchRef(axis.id, .end)], .point(end))]
+        let mirror = try SketchMirrorLink(sourceIDs: [seed], axisID: axis.id)
+        let columns = try SketchRectangularPattern(sourceIDs: [seed], columns: 2, rows: 1, columnSpacing: 12, rowSpacing: 0)
+        let mixed = try source.settingRectangularPattern(columns).settingSketchMirror(mirror)
+        let solver = SketchSolver()
+        let linked = try solver.solve(mixed)
+        XCTAssertEqual(linked.degreesOfFreedom, 0)
+        XCTAssertEqual(linked.sketch.entities.count, 4)
+        XCTAssertEqual(linked.sketch.linkedGeneratedEntities, columns.outputIDs.union(mirror.outputIDs))
+        let patternCopy = try XCTUnwrap(columns.outputIDs.first)
+        let nested = try SketchMirrorLink(sourceIDs: [patternCopy], axisID: axis.id)
+        XCTAssertThrowsError(try mixed.settingSketchMirror(nested))
+
+        let copy = try XCTUnwrap(mirror.outputIDs.first)
+        var withoutAxis = linked.sketch
+        let removal = withoutAxis.delete([axis.id])
+        XCTAssertEqual(removal.entityIDs, [axis.id, copy])
+        XCTAssertEqual(removal.mirrorIDs, [mirror.id])
+        XCTAssertTrue(withoutAxis.mirrorLinks.isEmpty)
+        XCTAssertEqual(withoutAxis.rectangularPatterns, [columns])
+
+        var withoutSeed = linked.sketch
+        let dependentCopies = withoutSeed.delete([seed])
+        XCTAssertEqual(dependentCopies.entityIDs, [seed, patternCopy, copy])
+        XCTAssertEqual(dependentCopies.patternIDs, [columns.id])
+        XCTAssertEqual(dependentCopies.mirrorIDs, [mirror.id])
+        XCTAssertEqual(withoutSeed.entities, [axis])
+
+        var detached = linked.sketch
+        detached.makeSketchMirrorIndependent(mirror.id)
+        let independent = try solver.solve(detached)
+        XCTAssertEqual(independent.degreesOfFreedom, 3)
+        XCTAssertEqual(independent.sketch.entities, linked.sketch.entities)
+        XCTAssertTrue(independent.sketch.mirrorLinks.isEmpty)
+        XCTAssertEqual(independent.sketch.linkedGeneratedEntities, columns.outputIDs)
+    }
+
+    @MainActor
+    func testLinkedSketchMirrorKeepsLastValidPreviewAndUndoRestoresItsLink() async throws {
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        var source = SketchDraft()
+        let seed = try source.positionedCircle(center: Point2(12, 0), radius: 2)
+        let axis = SketchEntity(.line(Point2(0, -8), Point2(0, 8)), construction: true)
+        let coincidentAxis = SketchEntity(.line(Point2(12, -8), Point2(12, 8)), construction: true)
+        source.entities += [axis, coincidentAxis]
+        document.showSketch(SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: source))
+        document.sketchTools.select(SketchRef(seed, .entity), additive: false)
+        document.beginSketchMirror()
+        document.setSketchMirrorLinked(true)
+        document.chooseSketchMirrorAxis(axis.id)
+        document.previewSketchMirror()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplySketchMirror, document.error ?? "Expected a linked mirror preview.")
+        let valid = try XCTUnwrap(document.sketchMirror?.preview?.session.draft)
+        let link = try XCTUnwrap(valid.mirrorLinks.first)
+
+        document.chooseSketchMirrorAxis(coincidentAxis.id)
+        document.previewSketchMirror()
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplySketchMirror)
+        XCTAssertEqual(document.sketchMirror?.previewIsCurrent, false)
+        XCTAssertEqual(document.sketchMirror?.preview?.session.draft, valid)
+        XCTAssertTrue(document.error?.contains("coincide") == true)
+        document.chooseSketchMirrorAxis(axis.id)
+        document.previewSketchMirror()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplySketchMirror, document.error ?? "Expected the corrected linked mirror preview.")
+        document.applySketchMirror()
+        let applied = try XCTUnwrap(document.sketch?.draft)
+        XCTAssertEqual(applied.mirrorLinks, [link])
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft.mirrorLinks, [])
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, applied)
+        document.editSketchMirror(link.id)
+        document.cancelCommand()
+        XCTAssertNil(document.sketchMirror)
+        XCTAssertEqual(document.sketch?.draft, applied)
+        document.cancelSketchEditing()
+    }
+
+    @MainActor
     func testRectangularSketchPatternReplaysNamedCountsAndSpacingIntoOneThroughCut() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         let frame = SketchFrame(.xy)

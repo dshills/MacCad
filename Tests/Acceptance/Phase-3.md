@@ -933,6 +933,22 @@ The OCCT test verifies the cut's volume and each top rim across named count, cen
 
 The final full Xcode suite passed 500 tests in 92.947 seconds with three opt-in skips and zero failures. Both native walkthrough instances exited. Hosted scratch was empty and the recovery and system temporary inventories matched their baselines.
 
+## Linked Mirror Sketch
+
+### Native walkthrough
+
+In **Symmetric Cut Layout**, **Link to Source** reflected the constrained circle across Line 2 at X = 30 mm. Choosing Line 3 through the source center rejected the coincident copy, kept the previous preview, and disabled Apply. Restoring Line 2 allowed the two-hole cut to rebuild to 23,607.301 mm³.
+
+Changing `symmetry_x` from 30 to 32 mm and `seed_radius` from 2.5 to 3 mm rebuilt the part to 23,434.513 mm³. **Measure Center Distance** read 40 mm between the bores. A cold reopen retained the valid cut and the editable Line 2 link. Making the copy independent exposed three degrees of freedom, and one Sketch Undo restored the link and 0 DOF.
+
+### Xcode and geometry checks
+
+The linked mirror tests verify exact reflection of lines, circular arcs, and cubic spline controls, with unchanged sketch degrees of freedom. They cover loss or detachment of a link, coexistence with patterns, rejection of generated inputs and coincident copies, and local Undo and Redo. The command test changes to an invalid axis and verifies that the last valid preview stays visible while Apply is disabled.
+
+The OCCT replay test moves the mirror line and changes the seed radius through named expressions. It checks the reflected bore's exact wall geometry using its original persistent face key and verifies the two-hole cut's volume. Document Undo, Redo, and cold archive replay retain the geometry and link IDs.
+
+The full Xcode suite passed 504 tests in 92.859 seconds with three opt-in skips and zero failures. Both native test instances exited, hosted scratch was empty, and the recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

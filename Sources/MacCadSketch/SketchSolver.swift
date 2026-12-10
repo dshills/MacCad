@@ -50,11 +50,11 @@ public struct SketchSolver: Sendable {
         let started = now()
         let expired = { Task.isCancelled || self.now() &- started >= 1_000_000_000 }
         let result: SketchSolution
-        if draft.outlineOffsets.isEmpty && !draft.hasSketchPatterns {
+        if draft.outlineOffsets.isEmpty && !draft.hasLinkedSketchCopies {
             result = try solveDraft(draft, drag: drag, expired: expired)
         } else {
             try draft.validateOutlineOffsets()
-            try draft.validateSketchPatterns()
+            try draft.validateLinkedSketchCopies()
             if let entity = drag?.reference.entityId {
                 if draft.linkedOutlineEntities.contains(entity) {
                     throw SketchError.invalid("Make the linked offset independent before dragging its curves.")
@@ -62,15 +62,18 @@ public struct SketchSolver: Sendable {
                 if draft.linkedPatternEntities.contains(entity) {
                     throw SketchError.invalid("Drag the pattern source curves or make the pattern independent.")
                 }
+                if draft.linkedMirrorEntities.contains(entity) {
+                    throw SketchError.invalid("Drag the mirror’s source or axis, or make the mirrored copy independent.")
+                }
             }
-            let outlineDraft = draft.sketchPatternSourceDraft
+            let outlineDraft = draft.linkedSketchCopySourceDraft
             let authored = try solveDraft(outlineDraft.outlineSourceDraft, drag: drag, expired: expired)
             // Linked geometry follows the solved source without contributing free variables.
             var replayed = draft
             if authored.status.accepted {
                 replayed = try outlineDraft.replayingOutlineOffsets(on: authored.sketch)
-                if draft.hasSketchPatterns {
-                    replayed = try draft.replayingSketchPatterns(on: replayed)
+                if draft.hasLinkedSketchCopies {
+                    replayed = try draft.replayingLinkedSketchCopies(on: replayed)
                 }
             }
             let status: SketchSolution.Status = expired() ? .nonconvergent : authored.status

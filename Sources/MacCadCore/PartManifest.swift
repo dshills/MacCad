@@ -253,12 +253,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 for entity in sketch.entities { try define(entity.id) }
                 for offset in sketch.outlineOffsets { try define(offset.id) }
                 if !sketch.outlineOffsets.isEmpty { try sketch.draft.validateOutlineOffsets() }
-                if sketch.hasPatterns {
+                if sketch.hasLinkedCopies {
                     var draft = sketch.draft
                     draft.coordinateSpace = if case .datum = supports[0] { .datum } else { .planarFace }
-                    try draft.validateSketchPatterns()
-                    for id in sketch.rectangularPatterns.map(\.id) + sketch.circularPatterns.map(\.id) { try define(id) }
-                    for output in draft.linkedPatternEntities { try define(output) }
+                    try draft.validateLinkedSketchCopies()
+                    let links = sketch.rectangularPatterns.map(\.id) + sketch.circularPatterns.map(\.id) + sketch.mirrorLinks.map(\.id)
+                    for id in links { try define(id) }
+                    for output in draft.linkedCopyEntities { try define(output) }
                 }
                 let localIds = Set(sketch.entities.map(\.id))
                 for constraint in sketch.constraints {

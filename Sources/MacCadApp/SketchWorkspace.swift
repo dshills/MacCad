@@ -120,12 +120,21 @@ struct SketchMirrorInspector: View {
     }
 
     var body: some View {
+        let availableAxes = Set(document.sketchMirrorAxes.map(\.id))
         VStack(alignment: .leading, spacing: 12) {
-            Text("Mirror Sketch").font(.headline)
+            Text(mirror.editingLink == nil ? "Mirror Sketch" : "Edit Linked Mirror").font(.headline)
+            if mirror.editingLink == nil {
+                Toggle("Link to Source", isOn: Binding(get: { mirror.linked }, set: document.setSketchMirrorLinked))
+                    .help("Keep the copies linked to their source curves and mirror line")
+                    .disabled(document.isWorking)
+            }
             Picker("Mirror axis", selection: Binding(get: { mirror.axis }, set: document.chooseSketchMirrorAxis)) {
                 Text("Choose a line").tag(nil as CADID?)
+                if let axis = mirror.axis, !availableAxes.contains(axis) {
+                    Text("Unavailable line").tag(Optional(axis)).disabled(true)
+                }
                 ForEach(Array(session.draft.entities.enumerated()), id: \.element.id) { index, entity in
-                    if entity.curve.kind == .line {
+                    if availableAxes.contains(entity.id) {
                         Text(entity.construction ? "Line \(index + 1) · Construction" : "Line \(index + 1)")
                             .tag(Optional(entity.id))
                     }
@@ -140,6 +149,14 @@ struct SketchMirrorInspector: View {
             } else {
                 LabeledContent("Curves to copy", value: "\(copyCount)")
             }
+            if mirror.previewIsCurrent && !mirror.downstreamProblems.isEmpty {
+                Label("Finish Sketch will ask you to review changes to downstream features.",
+                      systemImage: "exclamationmark.link")
+                    .font(.caption).foregroundStyle(style.count)
+                ForEach(mirror.downstreamProblems) { problem in
+                    LabeledContent(problem.name, value: problem.state.title).font(.caption).help(problem.message)
+                }
+            }
             if document.isWorking {
                 ProgressView("Checking Mirror…").controlSize(.small)
             } else if let message = document.error {
@@ -149,15 +166,12 @@ struct SketchMirrorInspector: View {
             HStack {
                 Button("Cancel", action: document.cancelSketchMirror)
                 Spacer()
-                if mirror.preview != nil {
-                    Button("Apply Mirror", action: document.applySketchMirror)
-                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                        .disabled(!document.canApplySketchMirror)
-                } else {
-                    Button("Preview", action: document.previewSketchMirror)
-                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                        .disabled(mirror.axis == nil || copyCount == 0 || document.isWorking)
-                }
+                Button("Preview", action: document.previewSketchMirror)
+                    .keyboardShortcut(mirror.previewIsCurrent ? nil : .defaultAction)
+                    .disabled(mirror.previewIsCurrent || mirror.axis == nil || copyCount == 0 || document.isWorking)
+                Button("Apply Mirror", action: document.applySketchMirror)
+                    .buttonStyle(.borderedProminent).keyboardShortcut(mirror.previewIsCurrent ? .defaultAction : nil)
+                    .disabled(!document.canApplySketchMirror)
             }
         }
         .padding(14)
@@ -480,7 +494,8 @@ struct SketchPasteInspector: View {
         let changes = [(payload.omittedConstraints, "constraint", "omitted"),
                        (payload.detachedOffsets, "offset", "detached"),
                        (payload.detachedProjections, "projection", "detached"),
-                       (payload.detachedPatterns ?? 0, "pattern", "detached")]
+                       (payload.detachedPatterns ?? 0, "pattern", "detached"),
+                       (payload.detachedMirrors ?? 0, "mirror", "detached")]
         return changes.compactMap { count, noun, action in
             guard count > 0 else { return nil }
             return "\(count.formatted()) \(noun)\(count == 1 ? "" : "s") \(action)"
@@ -991,7 +1006,7 @@ struct SketchCanvas: View {
                     setFraming(.fitted(bounds))
                 }
             }
-            .onChange(of: patternBounds) { _, bounds in
+            .onChange(of: arrangementBounds) { _, bounds in
                 guard let bounds else { return }
                 let first = plane.screen(bounds.minimum)
                 let second = plane.screen(bounds.maximum)
@@ -1213,10 +1228,11 @@ struct SketchCanvas: View {
         let patternPreview = document.sketchPattern?.preview
         let circular = circularPatternPreview
         let geometryPreview = mirror?.preview ?? outline?.preview ?? pasted ?? patternPreview
+        let editingMirror = mirror?.editingLink == nil ? nil : mirror?.preview
         let editingOffset = outline?.editingLink == nil ? nil : outline?.preview
-        let previewDraft = filletReview?.preview.session.draft ?? editingOffset?.session.draft ?? pasted?.session.draft
+        let previewDraft = filletReview?.preview.session.draft ?? editingMirror?.session.draft ?? editingOffset?.session.draft ?? pasted?.session.draft
             ?? movePreview?.session.draft ?? patternPreview?.session.draft
-        let previewCurves = editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? patternPreview?.created ?? []
+        let previewCurves = editingMirror?.created ?? editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? patternPreview?.created ?? []
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let circular, let draft = patternPreview?.session.draft {
@@ -1290,7 +1306,8 @@ struct SketchCanvas: View {
                                style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 4]))
             }
             if let preview = geometryPreview {
-                let previewInk = document.sketchPattern?.previewIsCurrent == false ? style.secondary : style.linear
+                let previous = document.sketchPattern?.previewIsCurrent == false || mirror?.previewIsCurrent == false
+                let previewInk = previous ? style.secondary : style.linear
                 for entity in preview.session.draft.entities where preview.created.contains(entity.id) {
                     context.stroke(plane.path(for: entity.curve), with: .color(previewInk),
                                    style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
@@ -1558,8 +1575,9 @@ struct SketchCanvas: View {
         return Paper.Bounds(draft: preview.session.draft, selection: moved)
     }
 
-    private var patternBounds: Paper.Bounds? {
-        guard let preview = document.sketchPattern?.preview, let bounds = Paper.Bounds(draft: preview.session.draft) else { return nil }
+    private var arrangementBounds: Paper.Bounds? {
+        guard let preview = document.sketchPattern?.preview ?? document.sketchMirror?.preview,
+              let bounds = Paper.Bounds(draft: preview.session.draft) else { return nil }
         guard let center = circularPatternPreview?.center else { return bounds }
         return Paper.Bounds(minimum: simd_min(bounds.minimum, center), maximum: simd_max(bounds.maximum, center))
     }
@@ -1570,7 +1588,7 @@ struct SketchCanvas: View {
     }
 
     private func fitAll() {
-        let bounds = patternBounds ?? Paper.Bounds(draft: session.draft)
+        let bounds = arrangementBounds ?? Paper.Bounds(draft: session.draft)
             ?? session.supportOutline.map { Paper.Bounds(minimum: $0.minimum, maximum: $0.maximum) }
         if let bounds, let proposal = movedCurveBounds {
             setFraming(.fitted(.init(minimum: simd_min(bounds.minimum, proposal.minimum),
@@ -2213,6 +2231,7 @@ struct SketchInspector: View {
                         planeOffsetEditor
                         projectedEdges
                         outlineOffsets
+                        linkedMirrors
                         sketchPatterns
                         drivingDimensions
                         precision
@@ -2271,6 +2290,7 @@ struct SketchInspector: View {
         var impact = [count(deletion.entityIDs.count, "curve")]
         if !deletion.outlineIDs.isEmpty { impact.append(count(deletion.outlineIDs.count, "linked offset")) }
         if !deletion.patternIDs.isEmpty { impact.append(count(deletion.patternIDs.count, "sketch pattern")) }
+        if !deletion.mirrorIDs.isEmpty { impact.append(count(deletion.mirrorIDs.count, "linked mirror")) }
         if !deletion.constraintIDs.isEmpty { impact.append(count(deletion.constraintIDs.count, "constraint")) }
         return VStack(alignment: .leading, spacing: 4) {
             Button(role: .destructive, action: document.deleteSelectedSketchCurves) {
@@ -2585,6 +2605,43 @@ struct SketchInspector: View {
         }
     }
 
+    @ViewBuilder private var linkedMirrors: some View {
+        let links = session.draft.mirrorLinks
+        if !links.isEmpty {
+            let active = Set(session.draft.entities.map(\.id))
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Linked Mirrors").font(.subheadline.weight(.semibold))
+                ForEach(Array(links.enumerated()), id: \.element.id) { index, link in
+                    let axis = session.draft.entities.firstIndex { $0.id == link.axisID }
+                    let axisLabel = axis.map { "Line \($0 + 1)" } ?? "Unavailable axis"
+                    let count = link.sourceIDs.count
+                    let detail = count == 1 ? "1 curve" : "\(count) curves"
+                    HStack {
+                        Button { document.editSketchMirror(link.id) } label: {
+                            Label("\(axisLabel) · \(detail)", systemImage: "arrow.left.and.right").foregroundStyle(style.linear)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Change the linked mirror axis")
+                        .accessibilityLabel("Edit Linked Mirror \(index + 1), \(axisLabel), \(detail)")
+                        .disabled(!document.canEditSketchMirror)
+                        Spacer(minLength: 4)
+                        Menu {
+                            Button("Make Independent") { document.makeSketchMirrorIndependent(link.id) }
+                                .disabled(!link.outputIDs.isSubset(of: active))
+                            Button("Remove Mirror", role: .destructive) { document.removeSketchMirror(link.id) }
+                                .help("Keep the source and remove its reflected copies.")
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .menuIndicator(.hidden).fixedSize().accessibilityLabel("Linked mirror actions \(index + 1)")
+                        .disabled(!document.canEditSketchMirror)
+                    }
+                }
+                Divider()
+            }
+        }
+    }
+
     @ViewBuilder private var sketchPatterns: some View {
         let rectangular = session.draft.rectangularPatterns
         let circular = session.draft.circularPatterns
@@ -2635,7 +2692,8 @@ struct SketchInspector: View {
         let projected = session.projectedEntities
         let linked = session.linkedEntities
         let linkedSources = Set(session.draft.outlineOffsets.flatMap(\.sourceIDs) + session.draft.rectangularPatterns.flatMap(\.sourceIDs)
-                                + session.draft.circularPatterns.flatMap(\.sourceIDs))
+                                + session.draft.circularPatterns.flatMap(\.sourceIDs)
+                                + session.draft.mirrorLinks.flatMap { $0.sourceIDs + [$0.axisID] })
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 referenceSelection("Origin", reference: .origin, highlighted: tools.selection.contains(.origin))

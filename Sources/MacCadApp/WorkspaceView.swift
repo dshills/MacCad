@@ -478,7 +478,8 @@ struct WorkspaceView: View {
                     status?.rawValue ?? "Degrees of freedom unavailable"
                 }
                 let solved = status == .fullyConstrained && !document.isSolvingSketchDraft && !checkingPreview
-                let previousPreview = (document.sketchMove?.previewIsCurrent == false || document.sketchPattern?.previewIsCurrent == false)
+                let previousPreview = (document.sketchMove?.previewIsCurrent == false || document.sketchPattern?.previewIsCurrent == false
+                                       || document.sketchMirror?.previewIsCurrent == false)
                     && !checkingPreview && preview != nil
                 let displayedTitle = if previousPreview { "Previous preview · \(title)" }
                     else if preview != nil { "Preview · \(title)" }

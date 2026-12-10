@@ -460,27 +460,25 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public var outlineOffsets: [SketchOutlineLink]
     public var rectangularPatterns: [SketchRectangularPattern]
     public var circularPatterns: [SketchCircularPattern]
+    public var mirrorLinks: [SketchMirrorLink]
     public var planeOffset: Double
     public var planeAngle: Double?
-    var hasPatterns: Bool { !rectangularPatterns.isEmpty || !circularPatterns.isEmpty }
+    var hasLinkedCopies: Bool { !rectangularPatterns.isEmpty || !circularPatterns.isEmpty || !mirrorLinks.isEmpty }
     public var draft: SketchDraft {
         SketchDraft(entities: entities, constraints: constraints, outlineOffsets: outlineOffsets,
-                    rectangularPatterns: rectangularPatterns, circularPatterns: circularPatterns)
+                    rectangularPatterns: rectangularPatterns, circularPatterns: circularPatterns, mirrorLinks: mirrorLinks)
     }
 
     public init(frame: SketchFrame, draft: SketchDraft, planeOffset: Double = 0, planeAngle: Double? = nil) {
         self.frame = frame
-        // Pattern copies are rebuilt from the solved source on every replay.
-        if draft.rectangularPatterns.isEmpty && draft.circularPatterns.isEmpty {
-            entities = draft.entities
-        } else {
-            let derived = draft.linkedPatternEntities
-            entities = draft.entities.filter { !derived.contains($0.id) }
-        }
+        // Linked copies are rebuilt from the solved source on every replay.
+        let derived = draft.linkedCopyEntities
+        entities = derived.isEmpty ? draft.entities : draft.entities.filter { !derived.contains($0.id) }
         constraints = draft.constraints
         outlineOffsets = draft.outlineOffsets
         rectangularPatterns = draft.rectangularPatterns
         circularPatterns = draft.circularPatterns
+        mirrorLinks = draft.mirrorLinks
         self.planeOffset = planeOffset
         self.planeAngle = planeAngle
     }
@@ -488,20 +486,21 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
         try object.requireKeys(["frame", "entities", "constraints", "outlineOffsets", "rectangularPatterns", "circularPatterns",
-                                "planeOffset", "planeAngle"])
+                                "mirrorLinks", "planeOffset", "planeAngle"])
         let entities = try object.decode([SketchEntity].self, forKey: "entities")
         let rectangular = try object.decodeIfPresent([SketchRectangularPattern].self, forKey: "rectangularPatterns") ?? []
         let circular = try object.decodeIfPresent([SketchCircularPattern].self, forKey: "circularPatterns") ?? []
-        let derived = Set(rectangular.flatMap(\.outputIDs)).union(circular.flatMap(\.outputIDs))
+        let mirrors = object.contains("mirrorLinks") ? try object.decode([SketchMirrorLink].self, forKey: "mirrorLinks") : []
+        let derived = Set(rectangular.flatMap(\.outputIDs)).union(circular.flatMap(\.outputIDs)).union(mirrors.flatMap(\.outputIDs))
         guard derived.isDisjoint(with: entities.lazy.map(\.id)) else {
-            throw SketchError.invalid("A stored sketch must omit the generated curves of its patterns.")
+            throw SketchError.invalid("A stored sketch must omit linked pattern and mirror copies.")
         }
         self.init(frame: try object.decode(SketchFrame.self, forKey: "frame"),
                   draft: SketchDraft(entities: entities,
                                      constraints: try object.decode([SketchConstraint].self, forKey: "constraints"),
                                      outlineOffsets: try object.decodeIfPresent([SketchOutlineLink].self,
                                                                                 forKey: "outlineOffsets") ?? [],
-                                     rectangularPatterns: rectangular, circularPatterns: circular),
+                                     rectangularPatterns: rectangular, circularPatterns: circular, mirrorLinks: mirrors),
                   planeOffset: try object.decodeIfPresent(Double.self, forKey: "planeOffset") ?? 0,
                   planeAngle: try object.decodeIfPresent(Double.self, forKey: "planeAngle"))
         try Self.validatePlaneOffset(planeOffset)
@@ -516,6 +515,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         if !outlineOffsets.isEmpty { try object.encode(outlineOffsets, forKey: "outlineOffsets") }
         if !rectangularPatterns.isEmpty { try object.encode(rectangularPatterns, forKey: "rectangularPatterns") }
         if !circularPatterns.isEmpty { try object.encode(circularPatterns, forKey: "circularPatterns") }
+        if !mirrorLinks.isEmpty { try object.encode(mirrorLinks, forKey: "mirrorLinks") }
         if planeOffset != 0 { try object.encode(planeOffset, forKey: "planeOffset") }
         try object.encodeIfPresent(planeAngle, forKey: "planeAngle")
     }

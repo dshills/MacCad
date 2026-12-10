@@ -572,6 +572,9 @@ final class SceneDocument: ObservableObject {
                                           !selected.isDisjoint(with: $0.outputIDs)
                                       }.count + sketch.draft.circularPatterns.filter {
                                           !selected.isDisjoint(with: $0.outputIDs)
+                                      }.count,
+                                      detachedMirrors: sketch.draft.mirrorLinks.filter {
+                                          !selected.isDisjoint(with: $0.outputIDs)
                                       }.count)
     }
 
@@ -2700,7 +2703,10 @@ final class SceneDocument: ObservableObject {
     }
 
     var sketchMirrorAxes: [SketchEntity] {
-        sketch?.draft.entities.filter { $0.curve.kind == .line } ?? []
+        guard let draft = sketch?.draft else { return [] }
+        let copies = sketchMirror?.linked == true ? draft.linkedCopyEntities : []
+        let sources = sketchMirror?.editingLink != nil ? sketchMirror?.selection ?? [] : []
+        return draft.entities.filter { $0.curve.kind == .line && !copies.contains($0.id) && !sources.contains($0.id) }
     }
 
     var hasSketchPreviewCommand: Bool {
@@ -2722,6 +2728,8 @@ final class SceneDocument: ObservableObject {
         canBeginSketchPreviewCommand && sketchTools.selection.contains { $0.entityId != nil } && !sketchMirrorAxes.isEmpty
     }
 
+    var canEditSketchMirror: Bool { canBeginSketchPreviewCommand }
+
     func beginSketchMirror() {
         guard canBeginSketchMirror else { return }
         let selection = Set(sketchTools.selection.compactMap(\.entityId))
@@ -2735,38 +2743,76 @@ final class SceneDocument: ObservableObject {
         guard !isWorking, let mirror = sketchMirror, mirror.axis != axis,
               axis.map({ id in sketchMirrorAxes.contains { $0.id == id } }) ?? true else { return }
         sketchMirror?.axis = axis
-        sketchMirror?.preview = nil
+        sketchMirror?.previewIsCurrent = false
+        error = nil
+    }
+
+    func setSketchMirrorLinked(_ enabled: Bool) {
+        guard !isWorking, var mirror = sketchMirror, mirror.editingLink == nil, mirror.linked != enabled else { return }
+        mirror.linked = enabled
+        mirror.previewIsCurrent = false
+        if enabled, let axis = mirror.axis, sketch?.draft.linkedCopyEntities.contains(axis) == true {
+            mirror.axis = nil
+        }
+        sketchMirror = mirror
+        error = nil
+    }
+
+    func editSketchMirror(_ id: CADID) {
+        guard canEditSketchMirror, let sketch, let link = sketch.draft.mirrorLinks.first(where: { $0.id == id }) else { return }
+        sketchTools.choose(.select)
+        sketchTools.replaceSelection(link.sourceIDs.map { SketchRef($0, .entity) })
+        sketchMirror = .init(selection: Set(link.sourceIDs), axis: link.axisID, linked: true, editingLink: id)
         error = nil
     }
 
     func previewSketchMirror() {
         guard !isWorking, let mirror = sketchMirror, let axis = mirror.axis, let source = sketch else { return }
-        sketchMirror?.preview = nil
+        sketchMirror?.previewIsCurrent = false
         run(previewing: true) { document in
             let selected = mirror.selection.subtracting([axis])
-            guard selected.isDisjoint(with: source.projectedEntities) else {
-                throw SketchError.invalid("Make the selected projected curves independent before mirroring them.")
-            }
-            guard selected.isDisjoint(with: source.linkedEntities) else {
-                throw SketchError.invalid("Make linked copies independent before mirroring them.")
-            }
-            let reflected = try source.draft.mirror(selected, across: axis)
             var proposed = source
-            proposed.draft = reflected.draft
-            proposed.dimensionFormulas = try reflected.dimensionFormulas(copying: source.dimensionFormulas,
-                                                                         from: source.draft, parameters: document.parameterValues)
-            let preview = try await document.checkSketchGeometry(proposed, source: selected,
-                                                                  created: Set(reflected.entityIDs.values), action: "mirror")
-            guard document.sketchMirror?.id == mirror.id, document.sketchMirror?.axis == axis else { return }
-            document.sketchMirror?.preview = preview
+            let outputs: Set<CADID>
+            if mirror.linked {
+                let draft = source.draft
+                let prior = draft.mirrorLinks.first { $0.id == mirror.editingLink }
+                let ids = prior?.sourceIDs ?? draft.entities.map(\.id).filter(selected.contains)
+                let link = try SketchMirrorLink(id: mirror.editingLink ?? mirror.linkID, sourceIDs: ids, axisID: axis)
+                let worker = Task.detached(priority: .userInitiated) { try draft.settingSketchMirror(link) }
+                proposed.draft = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+                outputs = link.outputIDs
+            } else {
+                guard selected.isDisjoint(with: source.projectedEntities) else {
+                    throw SketchError.invalid("Make the selected projected curves independent before mirroring them.")
+                }
+                guard selected.isDisjoint(with: source.linkedEntities) else {
+                    throw SketchError.invalid("Make linked copies independent before mirroring them.")
+                }
+                let reflected = try source.draft.mirror(selected, across: axis)
+                proposed.draft = reflected.draft
+                proposed.dimensionFormulas = try reflected.dimensionFormulas(copying: source.dimensionFormulas,
+                    from: source.draft, parameters: document.parameterValues)
+                outputs = Set(reflected.entityIDs.values)
+            }
+            try Task.checkCancellation()
+            let revision = document.part.package.manifest.revision
+            let candidate = try await document.prepareCandidate(for: document.sketchFeature(proposed))
+            let preview = try document.validatedSketchGeometry(proposed, source: selected, created: outputs,
+                action: "mirror", candidate: candidate, revision: revision, allowingDownstreamProblems: mirror.linked)
+            guard var current = document.sketchMirror, current.id == mirror.id else { return }
+            current.preview = preview
+            current.previewIsCurrent = true
+            current.downstreamProblems = candidate.downstreamProblems
+            document.sketchMirror = current
         }
     }
 
     var canApplySketchMirror: Bool {
-        canApplySketchGeometry(sketchMirror?.preview)
+        sketchMirror?.previewIsCurrent == true && canApplySketchGeometry(sketchMirror?.preview)
     }
 
     func applySketchMirror() {
+        guard canApplySketchMirror else { return }
         applySketchGeometry(sketchMirror?.preview)
     }
 
@@ -2775,6 +2821,20 @@ final class SceneDocument: ObservableObject {
         if isWorking && isPreviewing { cancelLoad() }
         sketchMirror = nil
         error = nil
+    }
+
+    func makeSketchMirrorIndependent(_ id: CADID) {
+        editSketch { draft in
+            guard let link = draft.mirrorLinks.first(where: { $0.id == id }),
+                  link.outputIDs.isSubset(of: Set(draft.entities.map(\.id))) else { return }
+            draft.makeSketchMirrorIndependent(id)
+        }
+    }
+
+    func removeSketchMirror(_ id: CADID) {
+        editSketch { draft in
+            draft = try draft.removingSketchMirror(id)
+        }
     }
 
     var canBeginSketchMove: Bool {
@@ -2946,7 +3006,7 @@ final class SceneDocument: ObservableObject {
 
     var sketchOutlineOptions: [SketchEntity] {
         guard let draft = sketch?.draft else { return [] }
-        let copies = draft.linkedPatternEntities
+        let copies = draft.linkedCopyEntities
         return draft.entities.filter { !$0.construction && $0.curve.kind != .spline && !copies.contains($0.id) }
     }
 
@@ -3072,7 +3132,7 @@ final class SceneDocument: ObservableObject {
     var canBeginSketchPattern: Bool {
         guard canEditSketchPattern, let sketch else { return false }
         let sources = selectedSketchCurveIDs
-        return !sources.isEmpty && sources.isDisjoint(with: sketch.draft.linkedPatternEntities)
+        return !sources.isEmpty && sources.isDisjoint(with: sketch.draft.linkedCopyEntities)
     }
 
     func beginSketchPattern() { beginSketchPattern(kind: .rectangular) }

@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// Repeats the selected curves over a signed grid. The origin cell is the source.
-public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendable, SketchPatternLink {
+public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendable, SketchCopyLink {
     public static let positionRange = 2...100
     public static let maximumCurveCount = 2_048
 
@@ -81,7 +81,7 @@ public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendab
 }
 
 /// Repeats the selected curves around a point. Position zero is the source.
-public struct SketchCircularPattern: Codable, Equatable, Identifiable, Sendable, SketchPatternLink {
+public struct SketchCircularPattern: Codable, Equatable, Identifiable, Sendable, SketchCopyLink {
     public static let positionRange = SketchRectangularPattern.positionRange
     public static let sweepMagnitude = 1e-6...2 * Double.pi
 
@@ -162,7 +162,50 @@ public struct SketchCircularPattern: Codable, Equatable, Identifiable, Sendable,
     }
 }
 
-protocol SketchPatternLink {
+/// Reflects the selected curves around a straight sketch line.
+public struct SketchMirrorLink: Codable, Equatable, Identifiable, Sendable, SketchCopyLink {
+    struct Copy: Equatable, Sendable {
+        let id: CADID
+        let sourceID: CADID
+    }
+
+    public let id: CADID
+    public let sourceIDs: [CADID]
+    public let axisID: CADID
+    let copies: [Copy]
+    var copyCount: Int { copies.count }
+    public let outputIDs: Set<CADID>
+    public var activeOutputIDs: [CADID] { copies.map(\.id) }
+
+    public init(id: CADID = CADID(), sourceIDs: [CADID], axisID: CADID) throws {
+        guard !sourceIDs.isEmpty, sourceIDs.count <= SketchRectangularPattern.maximumCurveCount,
+              Set(sourceIDs).count == sourceIDs.count, !sourceIDs.contains(axisID) else {
+            throw SketchError.invalid("Select distinct source curves besides the mirror axis.")
+        }
+        self.id = id
+        self.sourceIDs = sourceIDs
+        self.axisID = axisID
+        copies = sourceIDs.map { sourceID in
+            Copy(id: .derived(from: "org.maccad.sketch-mirror/\(id)/\(sourceID)"), sourceID: sourceID)
+        }
+        outputIDs = Set(copies.map(\.id))
+    }
+
+    public func outputID(sourceID: CADID) -> CADID? {
+        copies.first { $0.sourceID == sourceID }?.id
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable { case id, sourceIDs, axisID }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        try object.requireKeys(Set(CodingKeys.allCases.map(\.rawValue)))
+        try self.init(id: object.decode(CADID.self, forKey: "id"), sourceIDs: object.decode([CADID].self, forKey: "sourceIDs"),
+                      axisID: object.decode(CADID.self, forKey: "axisID"))
+    }
+}
+
+protocol SketchCopyLink {
     var id: CADID { get }
     var sourceIDs: [CADID] { get }
     var outputIDs: Set<CADID> { get }
@@ -171,7 +214,9 @@ protocol SketchPatternLink {
 
 public extension SketchDraft {
     var linkedPatternEntities: Set<CADID> { Set(sketchPatterns.flatMap(\.outputIDs)) }
-    var linkedGeneratedEntities: Set<CADID> { linkedOutlineEntities.union(linkedPatternEntities) }
+    var linkedMirrorEntities: Set<CADID> { Set(mirrorLinks.flatMap(\.outputIDs)) }
+    var linkedCopyEntities: Set<CADID> { linkedPatternEntities.union(linkedMirrorEntities) }
+    var linkedGeneratedEntities: Set<CADID> { linkedOutlineEntities.union(linkedCopyEntities) }
 
     func settingRectangularPattern(_ pattern: SketchRectangularPattern) throws -> SketchDraft {
         var patterns = rectangularPatterns
@@ -198,16 +243,45 @@ public extension SketchDraft {
 
     func settingSketchPatterns(rectangular: [SketchRectangularPattern], circular: [SketchCircularPattern],
                                validatingPlacement: Bool = true) throws -> SketchDraft {
-        var result = sketchPatternSourceDraft
+        try settingLinkedSketchCopies(rectangular: rectangular, circular: circular, mirrors: mirrorLinks,
+                                      validatingPlacement: validatingPlacement)
+    }
+
+    func settingSketchMirror(_ link: SketchMirrorLink) throws -> SketchDraft {
+        var mirrors = mirrorLinks
+        if let index = mirrors.firstIndex(where: { $0.id == link.id }) { mirrors[index] = link }
+        else { mirrors.append(link) }
+        return try settingLinkedSketchCopies(rectangular: rectangularPatterns, circular: circularPatterns, mirrors: mirrors)
+    }
+
+    func removingSketchMirror(_ id: CADID) throws -> SketchDraft {
+        guard let index = mirrorLinks.firstIndex(where: { $0.id == id }) else { return self }
+        var result = self
+        let link = result.mirrorLinks.remove(at: index)
+        result.entities.removeAll { link.outputIDs.contains($0.id) }
+        try result.validateLinkedSketchCopies()
+        return result
+    }
+
+    mutating func makeSketchMirrorIndependent(_ id: CADID) {
+        guard let index = mirrorLinks.firstIndex(where: { $0.id == id }),
+              mirrorLinks[index].outputIDs.isSubset(of: Set(entities.map(\.id))) else { return }
+        mirrorLinks.remove(at: index)
+    }
+
+    private func settingLinkedSketchCopies(rectangular: [SketchRectangularPattern], circular: [SketchCircularPattern],
+                                           mirrors: [SketchMirrorLink], validatingPlacement: Bool = true) throws -> SketchDraft {
+        var result = linkedSketchCopySourceDraft
         result.rectangularPatterns = rectangular
         result.circularPatterns = circular
-        guard result.linkedPatternEntities.isDisjoint(with: result.entities.lazy.map(\.id)) else {
-            throw SketchError.invalid("A pattern copy identity conflicts with an existing sketch curve.")
+        result.mirrorLinks = mirrors
+        guard result.linkedCopyEntities.isDisjoint(with: result.entities.lazy.map(\.id)) else {
+            throw SketchError.invalid("A linked copy identity conflicts with an existing sketch curve.")
         }
-        try result.validateSketchPatterns()
-        guard validatingPlacement, result.hasSketchPatterns else { return result }
-        try result.materializeSketchPatterns()
-        result.preserveSketchPatternOrder(from: self)
+        try result.validateLinkedSketchCopies()
+        guard validatingPlacement, result.hasLinkedSketchCopies else { return result }
+        try result.materializeLinkedSketchCopies()
+        result.preserveLinkedCopyOrder(from: self)
         return result
     }
 
@@ -221,37 +295,48 @@ public extension SketchDraft {
 
     /// Checks dependency structure. Derived curves may be absent until the solver runs.
     func validateSketchPatterns() throws {
-        guard hasSketchPatterns else { return }
-        let patterns = sketchPatterns
-        let invalid = SketchError.invalid("Invalid sketch pattern references.")
+        try validateLinkedSketchCopies()
+    }
+
+    /// Checks dependencies and identifies copies, including mirrors, before solving.
+    func validateLinkedSketchCopies() throws {
+        guard hasLinkedSketchCopies else { return }
+        let copies = sketchPatterns + (mirrorLinks as [any SketchCopyLink])
+        let invalid = SketchError.invalid("Invalid linked copy references.")
         let entitiesByID = Set(entities.map(\.id))
-        let patternIDs = Set(patterns.map(\.id))
-        let outputs = Set(patterns.flatMap(\.outputIDs))
+        let linkIDs = Set(copies.map(\.id))
+        let outputs = Set(copies.flatMap(\.outputIDs))
         let authored = entitiesByID.subtracting(outputs)
         let outlineIDs = Set(outlineOffsets.map(\.id))
         let constraintIDs = Set(constraints.map(\.id))
-        guard entitiesByID.count == entities.count, patternIDs.count == patterns.count,
-              outputs.count == patterns.reduce(0, { $0 + $1.copyCount }),
-              patternIDs.isDisjoint(with: entitiesByID), patternIDs.isDisjoint(with: outputs),
-              patternIDs.isDisjoint(with: outlineIDs), patternIDs.isDisjoint(with: constraintIDs),
+        guard entitiesByID.count == entities.count, linkIDs.count == copies.count,
+              outputs.count == copies.reduce(0, { $0 + $1.copyCount }),
+              linkIDs.isDisjoint(with: entitiesByID), linkIDs.isDisjoint(with: outputs),
+              linkIDs.isDisjoint(with: outlineIDs), linkIDs.isDisjoint(with: constraintIDs),
               outputs.isDisjoint(with: linkedOutlineEntities), outputs.isDisjoint(with: outlineIDs),
               outputs.isDisjoint(with: constraintIDs) else { throw invalid }
         guard authored.count + outputs.count <= SketchRectangularPattern.maximumCurveCount else {
-            throw SketchError.invalid("A sketch pattern can contain at most \(SketchRectangularPattern.maximumCurveCount) curves with its copies.")
+            throw SketchError.invalid("A sketch can contain at most \(SketchRectangularPattern.maximumCurveCount) curves with linked copies.")
         }
         guard !constraints.contains(where: { $0.refs.contains { $0.entityId.map(outputs.contains) == true } }) else {
-            throw SketchError.invalid("Make the sketch pattern independent before constraining its copies.")
+            throw SketchError.invalid("Make linked copies independent before constraining them.")
         }
         guard outlineOffsets.allSatisfy({ outputs.isDisjoint(with: $0.sourceIDs) }) else {
-            throw SketchError.invalid("Make the sketch pattern independent before linking an outline to its copies.")
+            throw SketchError.invalid("Make linked copies independent before linking an outline to them.")
         }
         for pattern in circularPatterns { try pattern.validateCenter(in: coordinateSpace) }
-        for pattern in patterns {
-            guard pattern.sourceIDs.allSatisfy(authored.contains) else {
-                throw SketchError.invalid("A pattern source is missing or is a copy from another pattern.")
+        for link in copies {
+            guard link.sourceIDs.allSatisfy(authored.contains) else {
+                throw SketchError.invalid("A linked copy source is missing or is itself a pattern or mirror copy.")
             }
-            guard pattern.outputIDs.isDisjoint(with: entitiesByID) || pattern.outputIDs.isSubset(of: entitiesByID) else {
+            guard link.outputIDs.isDisjoint(with: entitiesByID) || link.outputIDs.isSubset(of: entitiesByID) else {
                 throw invalid
+            }
+        }
+        if !mirrorLinks.isEmpty {
+            let axes = Set(entities.lazy.filter { $0.curve.kind == .line && authored.contains($0.id) }.map(\.id))
+            guard mirrorLinks.allSatisfy({ axes.contains($0.axisID) }) else {
+                throw SketchError.invalid("Choose a straight sketch line for the mirror axis. A pattern or mirror copy must first be made independent.")
             }
         }
     }
@@ -259,24 +344,26 @@ public extension SketchDraft {
 
 extension SketchDraft {
     var hasSketchPatterns: Bool { !rectangularPatterns.isEmpty || !circularPatterns.isEmpty }
-    var sketchPatterns: [any SketchPatternLink] { rectangularPatterns + (circularPatterns as [any SketchPatternLink]) }
+    var hasLinkedSketchCopies: Bool { hasSketchPatterns || !mirrorLinks.isEmpty }
+    var sketchPatterns: [any SketchCopyLink] { rectangularPatterns + (circularPatterns as [any SketchCopyLink]) }
 
-    var sketchPatternSourceDraft: SketchDraft {
-        let outputs = linkedPatternEntities
+    var linkedSketchCopySourceDraft: SketchDraft {
+        let outputs = linkedCopyEntities
         var result = self
         result.rectangularPatterns = []
         result.circularPatterns = []
+        result.mirrorLinks = []
         result.entities.removeAll { outputs.contains($0.id) }
         return result
     }
 
-    func replayingSketchPatterns(on solved: SketchDraft) throws -> SketchDraft {
-        var result = try solved.settingSketchPatterns(rectangular: rectangularPatterns, circular: circularPatterns)
-        result.preserveSketchPatternOrder(from: self)
+    func replayingLinkedSketchCopies(on solved: SketchDraft) throws -> SketchDraft {
+        var result = try solved.settingLinkedSketchCopies(rectangular: rectangularPatterns, circular: circularPatterns, mirrors: mirrorLinks)
+        result.preserveLinkedCopyOrder(from: self)
         return result
     }
 
-    private mutating func materializeSketchPatterns() throws {
+    private mutating func materializeLinkedSketchCopies() throws {
         let sources = Dictionary(uniqueKeysWithValues: entities.map { ($0.id, $0) })
         let outlineIDs = linkedOutlineEntities
         let outlines = entities.filter { outlineIDs.contains($0.id) && !$0.construction }.map(\.curve)
@@ -284,19 +371,19 @@ extension SketchDraft {
         for entity in entities where entity.curve.isValid(in: coordinateSpace) {
             nearby[CurveCell(entity.curve), default: []].append(entity.curve)
         }
-        func appendCopy(_ id: CADID, of sourceID: CADID, at position: String, applying transform: (Curve) -> Curve) throws {
+        func appendCopy(_ id: CADID, of sourceID: CADID, named copy: String, applying transform: (Curve) -> Curve) throws {
             try Task.checkCancellation()
-            guard let source = sources[sourceID] else { throw SketchError.invalid("A pattern source is missing.") }
+            guard let source = sources[sourceID] else { throw SketchError.invalid("A linked copy source is missing.") }
             let curve = transform(source.curve)
             guard curve.isValid(in: coordinateSpace), curve.offsetFits(in: coordinateSpace) else {
-                throw SketchError.invalid("The pattern copy at \(position) exceeds the sketch coordinate or size limits.")
+                throw SketchError.invalid("\(copy) exceeds the sketch coordinate or size limits.")
             }
             let cell = CurveCell(curve)
             guard !cell.neighbors.contains(where: { nearby[$0]?.contains(where: curve.coincidesWithWholeCurve) == true }) else {
-                throw SketchError.invalid("The pattern copy at \(position) coincides with an existing curve.")
+                throw SketchError.invalid("\(copy) coincides with an existing curve.")
             }
             if !source.construction && !outlines.isEmpty {
-                try curve.requireClearOfLinkedOutlines(outlines, at: position)
+                try curve.requireClearOfLinkedOutlines(outlines, for: copy)
             }
             nearby[cell, default: []].append(curve)
             entities.append(SketchEntity(curve, construction: source.construction, id: id))
@@ -304,7 +391,7 @@ extension SketchDraft {
         for pattern in rectangularPatterns {
             for copy in pattern.copies {
                 let offset = Point2(Double(copy.column) * pattern.columnSpacing, Double(copy.row) * pattern.rowSpacing)
-                try appendCopy(copy.id, of: copy.sourceID, at: "column \(copy.column + 1), row \(copy.row + 1)") {
+                try appendCopy(copy.id, of: copy.sourceID, named: "The pattern copy at column \(copy.column + 1), row \(copy.row + 1)") {
                     $0.translated(by: offset)
                 }
             }
@@ -312,14 +399,24 @@ extension SketchDraft {
         for pattern in circularPatterns {
             for copy in pattern.copies {
                 let angle = pattern.angle(at: copy.instance)
-                try appendCopy(copy.id, of: copy.sourceID, at: "instance \(copy.instance + 1)") {
+                try appendCopy(copy.id, of: copy.sourceID, named: "The pattern copy at instance \(copy.instance + 1)") {
                     $0.rotated(by: angle, around: pattern.center)
                 }
             }
         }
+        for link in mirrorLinks {
+            guard let axis = sources[link.axisID]?.curve, case .line(let start, let end) = axis,
+                  axis.isValid(in: coordinateSpace) else {
+                throw SketchError.invalid("Choose a valid straight line for the mirror axis.")
+            }
+            let reflection = SketchReflection(start: start, end: end)
+            for (index, copy) in link.copies.enumerated() {
+                try appendCopy(copy.id, of: copy.sourceID, named: "Mirrored curve \(index + 1)", applying: reflection.curve)
+            }
+        }
     }
 
-    private mutating func preserveSketchPatternOrder(from previous: SketchDraft) {
+    private mutating func preserveLinkedCopyOrder(from previous: SketchDraft) {
         let current = Dictionary(uniqueKeysWithValues: entities.map { ($0.id, $0) })
         let previousIDs = Set(previous.entities.map(\.id))
         entities = previous.entities.compactMap { current[$0.id] } + entities.filter { !previousIDs.contains($0.id) }
