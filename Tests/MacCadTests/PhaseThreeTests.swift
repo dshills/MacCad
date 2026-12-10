@@ -831,6 +831,108 @@ final class PhaseThreeTests: XCTestCase {
         assertDistance(restored.origin, shiftedCenter, accuracy: 1e-7)
     }
 
+    @MainActor func testTwoSidedExtrusionKeepsIndependentNamedDepthsAndCapReferences() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let profile = try Feature.rectSketch(.zero, Point2(20, 10))
+        func depths(forward: Int, reverse: Int) throws -> [DocumentParameter] {
+            try [("above", forward), ("below", reverse)].map {
+                DocumentParameter(name: $0.0, kind: .length, formula: try .init("\($0.1) mm", unit: .mm))
+            }
+        }
+        try await setParameters(depths(forward: 8, reverse: 3), in: history)
+        try await append(profile, to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service, assertNoError: false)
+        document.selectFeature(profile.id)
+        document.beginCommand(.extrude)
+        document.setSweepDirection(.twoSides)
+        XCTAssertEqual(document.command?.reverseDistance, "4")
+        document.setUsesStartOffset(true)
+        document.changeCommand { $0.amount = "above"; $0.reverseDistance = "below" }
+        XCTAssertEqual(Set(document.viewportExtrusionEndGuides.map { $0.frame.origin.z }), [2, 13])
+        await document.previewAndAssert()
+        let original = try document.firstPreviewBody()
+        XCTAssertEqual(original.scene.properties.minimum.z, 2, accuracy: 1e-7)
+        XCTAssertEqual(original.scene.properties.maximum.z, 13, accuracy: 1e-7)
+        XCTAssertEqual(original.scene.properties.volume, 2_200, accuracy: 1e-7)
+        await document.changeAndWait { $0.reverseDistance = "0" }
+        XCTAssertEqual(document.inputIssue?.fields, [.reverseDistance])
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === original.scene.solid)
+        await document.changeAndWait { $0.reverseDistance = "100000" }
+        XCTAssertEqual(Set(document.inputIssue?.fields ?? []), [.amount, .reverseDistance])
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === original.scene.solid)
+        await document.changeAndApply { $0.reverseDistance = "below" }
+        let extrusion = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(Set(extrusion.expressions.map(\.field)), [.amount, .reverseDistance])
+        document.editSelected()
+        XCTAssertEqual(document.command?.direction, .twoSides)
+        XCTAssertEqual(document.command?.reverseDistance, "below")
+        document.setSweepExtent(.toFace)
+        XCTAssertEqual(document.command?.direction, .normal)
+        document.setSweepExtent(.distance)
+        document.setSweepDirection(.twoSides)
+        XCTAssertEqual(document.command?.reverseDistance, "below")
+        document.cancelEditing()
+
+        history.open(try await history.prepareOpen(document.part.package))
+        let body = try firstBody(in: history)
+        let openings = history.current.shellOpenings(for: body.version)
+        let bottom = try XCTUnwrap(openings.start), top = try XCTUnwrap(openings.end)
+        XCTAssertEqual(history.current.shellExtrusionDepth(for: body.version), 11)
+        let bottomSketch = try Feature(.sketch(.init(frame: await service.frame(of: bottom, on: body.scene.solid),
+                                                   draft: SketchDraft.rectangle(.zero, Point2(1, 1)))),
+                                       inputs: [.face(body.version, bottom)])
+        let topSketch = try Feature(.sketch(.init(frame: await service.frame(of: top, on: body.scene.solid),
+                                                draft: SketchDraft.rectangle(.zero, Point2(1, 1)))),
+                                    inputs: [.face(body.version, top)])
+        try await append([bottomSketch, topSketch], to: history)
+        try await setParameters(depths(forward: 10, reverse: 6), in: history, checkDownstream: true)
+        XCTAssertEqual(try firstBody(in: history).version, body.version)
+        XCTAssertEqual(try firstBody(in: history).scene.properties.volume, 3_200, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(history.current.sketches[bottomSketch.id]).frame.origin.z, -1, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(history.current.sketches[topSketch.id]).frame.origin.z, 15, accuracy: 1e-7)
+        history.undo()
+        XCTAssertEqual(try firstBody(in: history).scene.properties.minimum.z, 2, accuracy: 1e-7)
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Two Sides Stock.maccad")
+        XCTAssertEqual(reopened.active[body.id], body.version)
+        XCTAssertEqual(try XCTUnwrap(reopened.sketches[bottomSketch.id]).frame.origin.z, -1, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(reopened.sketches[topSketch.id]).frame.origin.z, 15, accuracy: 1e-7)
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == extrusion.id }?.expressions, extrusion.expressions)
+    }
+
+    @MainActor func testTwoSidedPatternedCutUsesBothDepthsFromItsOffsetPlane() async throws {
+        let history = makeHistory()
+        let stockSketch = try Feature.rectSketch(.zero, Point2(25, 20))
+        let stock = Feature.extrude(stockSketch.id, distance: 12, direction: .symmetric)
+        try await append([stockSketch, stock], to: history)
+        let body = try firstBody(in: history)
+        var pocket = SketchDraft()
+        _ = try pocket.positionedCircle(center: Point2(6, 8), radius: 2)
+        let circle = Feature.sketch(pocket)
+        let pattern = CutPattern.rectangular(try .init(columns: 2, rows: 1, columnSpacing: 9, rowSpacing: 0))
+        let cut = Feature(.extrude(.init(distance: 6, direction: .twoSides, mode: .cut,
+                                        pattern: pattern, startOffset: 2, reverseDistance: 3)),
+                          inputs: [.profile(circle.id), .target(body.version)])
+        try await append([circle, cut], to: history)
+        let result = try firstBody(in: history)
+        XCTAssertEqual(result.id, body.id)
+        XCTAssertEqual(result.scene.properties.volume, 6_000 - 56 * .pi, accuracy: 1e-6)
+        let document = try await openDocument(copyOf: history.current.package)
+        document.editFeature(cut.id)
+        document.setSweepExtent(.throughAll)
+        XCTAssertEqual(document.command?.direction, .symmetric)
+        XCTAssertNil(try document.command?.feature(unit: .mm).expressions.first { $0.field == .reverseDistance })
+        document.setSweepExtent(.distance)
+        document.setSweepDirection(.twoSides)
+        XCTAssertEqual(document.command?.reverseDistance, "3")
+        await document.previewAndAssert()
+        XCTAssertEqual(try document.firstPreviewBody().scene.properties.volume, result.scene.properties.volume, accuracy: 1e-6)
+        await document.changeAndApply { $0.reverseDistance = "5" }
+        XCTAssertEqual(try document.firstBody().version, result.version)
+        XCTAssertEqual(try document.firstBody().scene.properties.volume, 6_000 - 72 * .pi, accuracy: 1e-6)
+    }
+
     @MainActor func testExtrusionStartOffsetMovesSymmetricStockCapsAndShellTogether() async throws {
         let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
         let profile = try Feature.rectSketch(.zero, Point2(40, 30))

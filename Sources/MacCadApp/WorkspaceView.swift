@@ -1349,11 +1349,14 @@ struct WorkspaceView: View {
         switch feature.parameters {
         case .extrude(let e):
             let depth: [FeatureValue] = switch e.extent {
-            case .distance: [.init("Distance", .length(e.distance), input: .amount)]
+            case .distance:
+                if let reverse = e.reverseDistance {
+                    [.init("Forward Depth", .length(e.distance), input: .amount), .init("Reverse Depth", .length(reverse), input: .reverseDistance)]
+                } else { [.init("Distance", .length(e.distance), input: .amount)] }
             case .throughAll: [.init("Depth", .text(e.extent.title))]
             case .toFace: [.init("Extent", .text(e.extent.title)), .init("End Face", .text(document.sweepEndFaceLabel(feature.inputs.last, before: feature.id)))]
             }
-            let dir = e.extent == .throughAll && e.direction == .symmetric ? "Both Directions" : e.direction.rawValue.capitalized
+            let dir = e.direction.title(for: e.extent)
             let thin: [FeatureValue] = e.thinWallThickness.map { [.init("Cross Section", .text("Thin Wall")), .init("Wall Thickness", .length($0), input: .thinWallThickness)] } ?? []
             let start: [FeatureValue] = e.startOffset.map { [.init("Start Offset", .length($0), input: .startOffset)] } ?? []
             return thin + profileGeometryValues(e.profileCurveIDs) + start + depth
@@ -2023,6 +2026,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .chamfer { chamferFields }
                         else if command.variableFillet { variableFilletFields }
                         else if command.isToFace { sweepEndFaceFields }
+                        else if command.usesTwoSidedDepth { twoSidedDepthFields }
                         else if command.kind != .loft && command.kind != .sweep && !command.isThroughCut { modelAmount }
                         if command.supportsPattern { patternFields }
                         if document.preview != nil {
@@ -2132,9 +2136,9 @@ private struct ModelingInspectorView: View {
                     Text("Positive offset follows the sketch normal.").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Picker("Direction", selection: field(\.direction)) {
-                ForEach(ExtrudeParameters.Direction.allCases.filter { !command.isToFace || $0 != .symmetric }, id: \.self) { dir in
-                    Text(command.isThroughCut && dir == .symmetric ? "Both Directions" : dir.rawValue.capitalized).tag(dir)
+            Picker("Direction", selection: Binding(get: { command.direction }, set: document.setSweepDirection)) {
+                ForEach(ExtrudeParameters.Direction.allCases.filter { $0.supports(command.sweepExtent) }, id: \.self) { dir in
+                    Text(dir.title(for: command.sweepExtent)).tag(dir)
                 }
             }
         }
@@ -2537,6 +2541,19 @@ private struct ModelingInspectorView: View {
     private var modelAmount: some View {
         LabeledContent(command.amountLabel) {
             commandDimension("\(command.kind.rawValue) \(command.amountLabel.lowercased())", input: .amount, autofocus: true).id(command.id)
+        }
+    }
+
+    private var twoSidedDepthFields: some View {
+        let unit = document.unit.rawValue
+        return VStack(alignment: .leading, spacing: 7) {
+            labeledDimension("Forward Depth (\(unit))", label: "Forward depth", input: .amount, maxWidth: 130)
+                .help("Measure along the sketch normal from the start plane")
+            labeledDimension("Reverse Depth (\(unit))", label: "Reverse depth", input: .reverseDistance, maxWidth: 130)
+                .help("Measure opposite the sketch normal from the start plane")
+            if document.showsModelInputs {
+                Text("Amber outlines mark the ends of the profile sweep.").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 

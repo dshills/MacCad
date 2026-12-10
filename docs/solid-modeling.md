@@ -142,6 +142,12 @@ Blueprint scales its verified fillet and chamfer lengths with the solid. Shop dr
 2. Choose **Direction** and set the extent. A fixed **Symmetric** extrusion centers its total depth on the shifted plane. **To Face** measures travel from that plane. A one-direction **Through All** cut starts there and continues through the target on the selected side.
 3. **Preview** and **Apply**. Edit the extrusion to move its start while keeping the sketch available to other features.
 
+## Extrude or cut in two directions
+
+1. Set the extent to **Fixed Depth** and the **Direction** to **Two Sides**. Enter **Forward Depth** along the sketch normal and **Reverse Depth** in the opposite direction. Both accept named parameters.
+2. Use **Sketch Plane** to measure both depths from the profile or **Offset Plane** to shift their common start. With **Show Inputs** on, the amber outlines mark the seed sweep ends.
+3. Choose **Preview** and **Apply**. Use **Edit Feature** to change either depth while keeping the other value and its cap references.
+
 ## Extrude a thin wall from a sketch path
 
 1. Finish a sketch with one connected path of lines and tangent arcs, or a single circle. The path can be open or closed. Mark guides as construction.

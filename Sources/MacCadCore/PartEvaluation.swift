@@ -346,7 +346,7 @@ public struct PartEvaluation: Sendable {
               let output = producer.outputs.first(where: { $0.bodyId == version.bodyId && $0.disposition == .create }) else {
             return nil
         }
-        return (frame, output, extrusion.direction, extrusion.distance)
+        return (frame, output, extrusion.direction, abs(extrusion.sweepRange(frame: frame, target: nil).distance))
     }
 
     fileprivate func target(_ version: BodyVersion) throws -> Solid { try targetBody(version).scene.solid }
@@ -1107,7 +1107,7 @@ public struct PartEvaluator: Sendable {
 
     private func extrusionEndFace(for feature: Feature, parameters: ExtrudeParameters, in result: PartEvaluation) async throws
         -> (origin: SIMD3<Double>, normal: SIMD3<Double>) {
-        guard parameters.direction != .symmetric else {
+        guard parameters.direction.supports(.toFace) else {
             throw GeometryFailure(.invalidInput, "To Face requires the Normal or Reverse direction.", fields: .support)
         }
         guard case .face(let version, let key)? = feature.inputs.dropFirst(parameters.mode == .newBody ? 1 : 2).first,

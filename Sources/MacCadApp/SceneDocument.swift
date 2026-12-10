@@ -948,6 +948,18 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    var viewportExtrusionEndGuides: [ViewportSketch] {
+        guard showsModelInputs, let command, command.usesTwoSidedDepth,
+              let profile = command.profile, let sketch = authoringPart.sketches[profile],
+              let frame = extrusionStartFrame(for: command, from: sketch.frame),
+              let forward = try? command.dimensionValue(.amount, unit: unit),
+              let reverse = try? command.extrusionReverseDistance(forward: forward, unit: unit) else { return [] }
+        let curves = commandProfileCurves(from: sketch.solution.sketch, command: command)
+        return [frame.offsetAlongNormal(by: -reverse), frame.offsetAlongNormal(by: forward)].flatMap { end in
+            curves.map { ViewportSketch(reference: .init(profile: profile, entity: $0.id, isAxis: false), curve: $0.curve, frame: end) }
+        }
+    }
+
     private func extrusionStartFrame(for command: ModelCommand, from frame: SketchFrame) -> SketchFrame? {
         try? ExtrudeParameters.startFrame(from: frame, offset: command.extrusionStartOffset(unit: unit))
     }
@@ -1231,7 +1243,7 @@ final class SceneDocument: ObservableObject {
         let bodies = visibleGeometry, section = bodies.isEmpty ? nil : solidViewport?.fittingSection, caps = fittingCaps
         for body in bodies { bounds.include(body, in: section, caps: caps[body.version] ?? []) }
         if let scene = legacyViewportScene { bounds.include(scene.properties) }
-        for sketch in viewportSketches + viewportExtrusionStartGuide {
+        for sketch in viewportSketches + viewportExtrusionStartGuide + viewportExtrusionEndGuides {
             for point in sketch.extentPoints(in: section) { bounds.include(point) }
         }
         for datum in sketchSupportDatums { for point in datum.corners { bounds.include(SIMD3<Double>(point)) } }
@@ -4066,6 +4078,7 @@ final class SceneDocument: ObservableObject {
             var draft = editor(.extrude, amount: Dimensions.format(p.distance, unit: unit), value: p.distance)
             draft.mode = p.mode; draft.direction = p.direction; draft.extent = p.extent; draft.profileCurveIDs = p.profileCurveIDs
             if let offset = p.startOffset { draft.usesStartOffset = true; draft.startOffset = Dimensions.format(offset, unit: unit); draft.storedStartOffset = offset }
+            if let reverse = p.reverseDistance { draft.reverseDistance = Dimensions.format(reverse, unit: unit); draft.storedReverseDistance = reverse }
             if let t = p.thinWallThickness { draft.usesThinWall = true; draft.thinWallThickness = Dimensions.format(t, unit: unit); draft.storedThinWallThickness = t }
             if p.extent == .toFace { draft.endFace = feature.inputs.last }
             draft.loadPattern(p.pattern, unit: unit); return ready(draft)
@@ -4509,7 +4522,14 @@ final class SceneDocument: ObservableObject {
 
     func setSweepExtent(_ extent: ExtrudeParameters.Extent) {
         guard let command, command.acceptsSweepExtent, extent != command.sweepExtent else { return }
-        changeCommand { $0.extent = extent; if extent == .toFace, $0.direction == .symmetric { $0.direction = .normal } }
+        changeCommand {
+            $0.extent = extent
+            if !$0.direction.supports(extent) { $0.direction = extent == .throughAll ? .symmetric : .normal }
+        }
+    }
+    func setSweepDirection(_ direction: ExtrudeParameters.Direction) {
+        guard let command, command.acceptsSweepExtent, direction.supports(command.sweepExtent) else { return }
+        changeCommand { $0.setSweepDirection(direction, unit: unit) }
     }
     func setUsesStartOffset(_ enabled: Bool) {
         if let command, command.acceptsSweepExtent, command.usesStartOffset != enabled { changeCommand { $0.setUsesStartOffset(enabled, unit: unit) } }

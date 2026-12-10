@@ -7,7 +7,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case centerX, centerY, diameter, blindDepth, drillPointAngle, entranceDiameter, entranceDepth, entranceAngle, floorThickness
         case columns, rows, columnSpacing, rowSpacing, instances, patternCenterX, patternCenterY, sweep
         case pitchDiameter, seedAngle, alignmentGap, alignmentTwist
-        case otherChamferDistance, chamferAngle, filletEndRadius, thinWallThickness, startOffset
+        case otherChamferDistance, chamferAngle, filletEndRadius, thinWallThickness, startOffset, reverseDistance
         case rotation(Int), translation(Int), pivot(Int), sketchDimension(SketchDimensionField)
     }
 

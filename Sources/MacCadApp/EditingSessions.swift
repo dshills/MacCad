@@ -29,7 +29,7 @@ private extension ModelInputError.Field {
 
     var isCommandDimension: Bool {
         switch self {
-        case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .otherChamferDistance,
+        case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .reverseDistance, .otherChamferDistance,
              .chamferAngle, .floorThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep: true
         default: false
@@ -828,12 +828,14 @@ struct ModelCommand: Equatable {
     var storedAmount: Double? { get { fields.originals[.amount] } set { fields.originals[.amount] = newValue } }
     var storedThinWallThickness: Double? { get { fields.originals[.thinWallThickness] } set { fields.originals[.thinWallThickness] = newValue } }
     var storedStartOffset: Double? { get { fields.originals[.startOffset] } set { fields.originals[.startOffset] = newValue } }
+    var storedReverseDistance: Double? { get { fields.originals[.reverseDistance] } set { fields.originals[.reverseDistance] = newValue } }
     var storedFilletEndRadius: Double? { get { fields.originals[.filletEndRadius] } set { fields.originals[.filletEndRadius] = newValue } }
     var storedOtherChamferDistance: Double? { get { fields.originals[.otherChamferDistance] } set { fields.originals[.otherChamferDistance] = newValue } }
     var storedChamferAngle: Double? { get { fields.originals[.chamferAngle] } set { fields.originals[.chamferAngle] = newValue } }
     var amount: String { get { fields[.amount] } set { fields[.amount] = newValue } }
     var thinWallThickness: String { get { fields[.thinWallThickness] } set { fields[.thinWallThickness] = newValue } }
     var startOffset: String { get { fields[.startOffset] } set { fields[.startOffset] = newValue } }
+    var reverseDistance: String { get { fields[.reverseDistance] } set { fields[.reverseDistance] = newValue } }
     var filletEndRadius: String { get { fields[.filletEndRadius] } set { fields[.filletEndRadius] = newValue } }
     var otherChamferDistance: String { get { fields[.otherChamferDistance] } set { fields[.otherChamferDistance] = newValue } }
     var chamferAngle: String { get { fields[.chamferAngle] } set { fields[.chamferAngle] = newValue } }
@@ -912,6 +914,7 @@ struct ModelCommand: Equatable {
     var isExtrudedCut: Bool { kind == .cut || (kind == .extrude && mode == .cut) }
     var supportsProfilePattern: Bool { kind == .cut || ((kind == .extrude || kind == .revolve) && mode != .newBody) }
     var sweepExtent: ExtrudeParameters.Extent { extent == .throughAll && !isExtrudedCut ? .distance : extent }
+    var usesTwoSidedDepth: Bool { acceptsSweepExtent && sweepExtent == .distance && direction == .twoSides }
     var isThroughCut: Bool { sweepExtent == .throughAll }
     var isToFace: Bool { (acceptsSweepExtent && sweepExtent == .toFace) || hole?.depthKind == .toFace }
     var endFaceField: ModelInputError.Field { kind == .hole ? .endFace : .support }
@@ -961,6 +964,7 @@ struct ModelCommand: Equatable {
         case .bodyScale: "Scale factor"
         case .shell, .sweep: "Wall thickness"
         case .loft: "Section wall thickness"
+        case .extrude, .cut: usesTwoSidedDepth ? "Forward depth" : "Distance"
         default: "Distance"
         }
     }
@@ -1003,17 +1007,19 @@ struct ModelCommand: Equatable {
             let mode = kind == .cut ? .cut : self.mode
             if isToFace {
                 guard case .face? = endFace, let endFace else { throw ModelInputError("Select a planar end face.", fields: .support) }
-                guard direction != .symmetric else { throw ModelInputError("Choose Normal or Reverse for an extrusion to one face.", fields: .support) }
+                guard direction.supports(.toFace) else { throw ModelInputError("Choose Normal or Reverse for an extrusion to one face.", fields: .support) }
                 inputs.append(endFace)
             }
             let distance = sweepExtent == .distance ? try length(unit) : (try? length(unit)) ?? storedAmount ?? 8
+            let reverse = try extrusionReverseDistance(forward: distance, unit: unit)
             let thickness = usesThinWall ? try dimensionValue(.thinWallThickness, unit: unit) : nil
             if let thickness, !SketchDraft.thinWallThicknessRange.contains(thickness) {
                 throw ModelInputError("Enter a wall thickness from 0.002 to 100,000 mm.", fields: .thinWallThickness)
             }
             return .extrude(.init(distance: distance, direction: direction, mode: mode, extent: sweepExtent,
                                   pattern: try repetitionPattern(unit: unit), thinWallThickness: thickness,
-                                  startOffset: try extrusionStartOffset(unit: unit), profileCurveIDs: selectedCurves))
+                                  startOffset: try extrusionStartOffset(unit: unit), reverseDistance: reverse,
+                                  profileCurveIDs: selectedCurves))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)
@@ -1402,6 +1408,20 @@ struct ModelCommand: Equatable {
         return offset
     }
 
+    mutating func setSweepDirection(_ direction: ExtrudeParameters.Direction, unit: LengthUnit) {
+        self.direction = direction
+        guard direction == .twoSides, reverseDistance.isEmpty else { return }
+        reverseDistance = exactDimensionText(4, for: .reverseDistance, unit: unit)
+    }
+
+    func extrusionReverseDistance(forward: Double, unit: LengthUnit) throws -> Double? {
+        guard direction == .twoSides else { return nil }
+        guard usesTwoSidedDepth else { throw ModelInputError("Two Sides requires Fixed Depth.", fields: .reverseDistance) }
+        let reverse = try dimensionValue(.reverseDistance, unit: unit)
+        try ExtrudeParameters.validateTwoSides(forward: forward, reverse: reverse)
+        return reverse
+    }
+
     mutating func setChamferMethod(_ method: ChamferMethod, unit: LengthUnit) {
         chamferMethod = method
         guard method == .twoDistances, otherChamferDistance.isEmpty else { return }
@@ -1501,6 +1521,9 @@ struct ModelNumericInput {
         case .startOffset:
             guard command.acceptsSweepExtent, command.usesStartOffset else { return nil }
             self.init(field, .length, ExtrudeParameters.startOffsetRange)
+        case .reverseDistance:
+            guard command.usesTwoSidedDepth else { return nil }
+            self.init(field, .length, length)
         case .otherChamferDistance:
             guard command.kind == .chamfer, command.chamferMethod == .twoDistances else { return nil }
             self.init(field, .length, length)

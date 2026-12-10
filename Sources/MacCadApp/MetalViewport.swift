@@ -53,7 +53,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var sketches: [ViewportSketch] = []
     private(set) var sketchPaths: [ViewportSketchPath] = []
     private(set) var sketchPathUploadCount = 0
-    private var sketchPatternLayout: SketchPatternLayout?, extrusionStartGuide: [ViewportSketch] = []
+    private var sketchPatternLayout: SketchPatternLayout?, extrusionGuides: [ViewportSketch] = []
     private var sketchProjection: ViewportSketchProjection?, sketchCurvesCulled = false
     private var blueprintSplit: Double?, section: ViewportSection?, sectionGeometry: ViewportSectionGeometry?
     var fittingSection: ViewportSection? { blueprintSplit == nil ? section : nil }
@@ -96,9 +96,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let rebuild = displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
             || lightChanged || measureSubshapes != displayedMeasurementSubshapes
         let layout = document.viewportSketchPatternLayout
-        let startGuide = layout == nil ? document.viewportExtrusionStartGuide : []
-        if layout != sketchPatternLayout || startGuide != extrusionStartGuide {
-            sketchPatternLayout = layout; extrusionStartGuide = startGuide; sketchProjection = nil
+        let guides = (layout == nil ? document.viewportExtrusionStartGuide : []) + document.viewportExtrusionEndGuides
+        if layout != sketchPatternLayout || guides != extrusionGuides {
+            sketchPatternLayout = layout; extrusionGuides = guides; sketchProjection = nil
         }
         if rebuild {
             let span = Self.signposts.beginInterval("Viewport buffers")
@@ -205,7 +205,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard bounds.width > 0, bounds.height > 0, drawableSize.width > 0, drawableSize.height > 0 else { return }
         let camera = document.camera, size = bounds.size
         let aspect = Float(drawableSize.width / drawableSize.height), comparesBlueprint = blueprintSplit != nil
-        let hasLayout = sketchPatternLayout != nil || !extrusionStartGuide.isEmpty
+        let hasLayout = sketchPatternLayout != nil || !extrusionGuides.isEmpty
         if let previous = sketchProjection {
             let sameViewport = size == previous.size && aspect == previous.aspect && comparesBlueprint == previous.comparesBlueprint
             if sameViewport && camera == previous.camera { return }
@@ -218,7 +218,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let projection = ViewportSketchProjection(camera: camera, size: size, aspect: aspect, comparesBlueprint: comparesBlueprint,
                                                   reusingOrthographicPaths: !hasLayout)
         let paths = sketches.map { $0.tessellated(in: projection) }
-        let layout = sketchPatternLayout?.outlines(in: projection) ?? extrusionStartGuide.map { $0.tessellated(in: projection) }
+        let layout = (sketchPatternLayout?.outlines(in: projection) ?? []) + extrusionGuides.map { $0.tessellated(in: projection) }
         var selectedPath = document.viewportSweepPath
         if let segment = document.viewportPathPlaneSegment { selectedPath.insert(segment) }
         selectedPath.formUnion(document.viewportSketchProjections.map(\.reference))

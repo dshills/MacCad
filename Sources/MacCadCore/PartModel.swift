@@ -1487,7 +1487,25 @@ public struct HoleParameters: Codable, Equatable, Sendable {
 public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public static let startOffsetRange = ModelLimits.signedOffset
 
-    public enum Direction: String, CaseIterable, Codable, Sendable { case normal, reverse, symmetric }
+    public enum Direction: String, CaseIterable, Codable, Sendable {
+        case normal, reverse, symmetric, twoSides
+
+        public func supports(_ extent: Extent) -> Bool {
+            switch self {
+            case .normal, .reverse: true
+            case .symmetric: extent != .toFace
+            case .twoSides: extent == .distance
+            }
+        }
+
+        public func title(for extent: Extent) -> String {
+            switch self {
+            case .twoSides: "Two Sides"
+            case .symmetric where extent == .throughAll: "Both Directions"
+            default: rawValue.capitalized
+            }
+        }
+    }
     public enum Mode: String, CaseIterable, Codable, Sendable {
         case newBody, join, cut
         public var title: String { self == .newBody ? "New Body" : rawValue.capitalized }
@@ -1506,22 +1524,32 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public var pattern: CutPattern?
     public var thinWallThickness: Double?
     public var startOffset: Double?
+    public var reverseDistance: Double?
     public var profileCurveIDs: [CADID]?
 
     public init(distance: Double, direction: Direction = .normal, mode: Mode = .newBody,
                 extent: Extent = .distance, pattern: CutPattern? = nil, thinWallThickness: Double? = nil,
-                startOffset: Double? = nil, profileCurveIDs: [CADID]? = nil) {
+                startOffset: Double? = nil, reverseDistance: Double? = nil, profileCurveIDs: [CADID]? = nil) {
         self.distance = distance; self.direction = direction; self.mode = mode; self.extent = extent
         self.pattern = pattern; self.thinWallThickness = thinWallThickness
-        self.startOffset = startOffset; self.profileCurveIDs = profileCurveIDs
+        self.startOffset = startOffset; self.reverseDistance = reverseDistance; self.profileCurveIDs = profileCurveIDs
     }
 
     func validate() throws {
         guard ModelLimits.positiveLength.contains(distance) else { throw SketchError.invalid("Invalid extrusion distance.") }
         guard mode == .cut || extent != .throughAll else { throw SketchError.invalid("Through All requires a cut.") }
         guard mode != .newBody || pattern == nil else { throw SketchError.invalid("Extrusion patterns require Join or Cut.") }
-        guard extent != .toFace || direction != .symmetric else {
+        guard direction != .twoSides || extent == .distance else {
+            throw ModelInputError("Two Sides requires Fixed Depth.", fields: .reverseDistance)
+        }
+        guard direction.supports(extent) else {
             throw SketchError.invalid("To Face requires the Normal or Reverse direction.")
+        }
+        if direction == .twoSides {
+            guard let reverseDistance else { throw ModelInputError("Two Sides requires a separate reverse depth.", fields: .reverseDistance) }
+            try Self.validateTwoSides(forward: distance, reverse: reverseDistance)
+        } else if reverseDistance != nil {
+            throw ModelInputError("Choose Two Sides to set a separate reverse depth.", fields: .reverseDistance)
         }
         if let thinWallThickness { try Self.validateThinWallThickness(thinWallThickness) }
         if let startOffset { try Self.validateStartOffset(startOffset) }
@@ -1541,6 +1569,14 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         try requireInRange(offset, startOffsetRange, "Enter a start offset from −100,000 to 100,000 mm.", fields: .startOffset)
     }
 
+    public static func validateTwoSides(forward: Double, reverse: Double) throws {
+        try requireInRange(forward, ModelLimits.positiveLength, "Enter a forward depth from 0.001 to 100,000 mm.", fields: .amount)
+        try requireInRange(reverse, ModelLimits.positiveLength, "Enter a reverse depth from 0.001 to 100,000 mm.", fields: .reverseDistance)
+        guard forward + reverse <= ModelLimits.positiveLength.upperBound else {
+            throw ModelInputError("Forward and reverse depths must total at most 100,000 mm.", fields: .reverseDistance, .amount)
+        }
+    }
+
     public static func startFrame(from sketch: SketchFrame, offset: Double?) throws -> SketchFrame {
         guard let offset else { return sketch }
         try validateStartOffset(offset)
@@ -1553,11 +1589,12 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["distance", "direction", "mode", "extent", "pattern",
-                                                           "thinWallThickness", "startOffset", "profileCurveIDs"])
+                                                           "thinWallThickness", "startOffset", "reverseDistance", "profileCurveIDs"])
         self.init(distance: try object.get("distance"), direction: try object.get("direction"),
                   mode: try object.get("mode"), extent: try object.getIfPresent("extent") ?? .distance,
                   pattern: try object.getIfPresent("pattern"), thinWallThickness: try object.getPresent("thinWallThickness"),
-                  startOffset: try object.getPresent("startOffset"), profileCurveIDs: try object.getPresent("profileCurveIDs"))
+                  startOffset: try object.getPresent("startOffset"), reverseDistance: try object.getPresent("reverseDistance"),
+                  profileCurveIDs: try object.getPresent("profileCurveIDs"))
         try validate()
     }
 
@@ -1569,11 +1606,13 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         try object.encodeIfPresent(pattern, forKey: "pattern")
         try object.encodeIfPresent(thinWallThickness, forKey: "thinWallThickness")
         try object.encodeIfPresent(startOffset, forKey: "startOffset")
+        try object.encodeIfPresent(reverseDistance, forKey: "reverseDistance")
         try object.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs")
     }
 
     func sweepRange(frame: SketchFrame, target: SolidProperties?) -> (start: Double, distance: Double) {
         guard extent == .throughAll, let target else {
+            if direction == .twoSides, let reverseDistance { return (-reverseDistance, distance + reverseDistance) }
             let start = direction == .symmetric ? -distance / 2 : 0
             return (start, direction == .reverse ? -distance : distance)
         }
@@ -1591,7 +1630,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         switch direction {
         case .normal: return (0, high)
         case .reverse: return (0, low)
-        case .symmetric: return (low, high - low)
+        case .symmetric, .twoSides: return (low, high - low)
         }
     }
 }
