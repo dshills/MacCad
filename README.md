@@ -348,7 +348,7 @@ For a circular route, draw one circle and choose **Sketch Normal to Path**. In *
 2. Choose the **Section plane** (**XY**, **XZ**, or **YZ**) and set **Section position** as a percentage along the axis perpendicular to that plane. **Reverse View** flips the looking direction. The A3 sheet shows Top, Front, Right, and Section A–A at one scale. The cut-line arrows in Front or Right mark the chosen direction. Extension lines on Top and Right show the overall sizes in the document’s display units.
 3. Choose **Hole Dimensions… → Add Dimension** to locate a visible hole center from the left or bottom body bound, or to measure center spacing. Pick Top, Front, or Right and select the required centers. **Done** returns to the sheet with numbered center marks and the current dimensions.
 4. Choose **Save Layout**, then save the MacCad part to keep the body-specific settings. Reopen **Shop Drawing…** to restore the layout. After you commit a model edit, the window refreshes the views, section, and dimensions.
-5. Choose **Export PDF…**. If a body or required Hole result is unavailable, repair the feature or choose a different body. If a referenced center is unavailable, open **Hole Dimensions…** and repair or remove the affected dimension. Export becomes available after the drawing resolves.
+5. Choose **Export PDF…**. If a body or required Hole result is unavailable, repair the feature or choose a different body. If a referenced center is missing or fully covered, open **Hole Dimensions…** to repair or remove its dimension. Uncovering a rim also restores its saved dimension.
 
 ![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](docs/screenshots/bolt-circle-shop-drawing.jpg)
 

@@ -3861,8 +3861,39 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(unavailable.anchors.isEmpty)
         XCTAssertEqual(machined.scene.properties.volume - breached.scene.properties.volume, 600 - 4 * .pi, accuracy: 1e-5)
         history.open(machinedPart)
-        let added = try await machine(Point2(66, 34), Point2(73, 40), z: 12, depth: 2, mode: .join)
-        XCTAssertNil(BlueprintHolePath(from: drilled.version, to: added, in: history.current))
+        _ = try await machine(Point2(66, 34), Point2(73, 40), z: 12, depth: 7, mode: .join)
+        let raisedPart = history.current
+        let roof = try await machine(Point2(66, 34), Point2(85, 54), z: 18, depth: 2, mode: .join)
+        let roofPath = try XCTUnwrap(BlueprintHolePath(from: drilled.version, to: roof, in: history.current))
+        let intactUnderRoof = try await roofPath.retainsCavity(using: service)
+        XCTAssertTrue(intactUnderRoof)
+        let roofCallouts = try await ShopDrawingHoles.resolve(for: roof, in: history.current, using: service)
+        XCTAssertNil(try XCTUnwrap(roofCallouts.first).issue)
+
+        // This pin hangs from the roof and stops inside the bore without touching its walls or floor.
+        let obstructed = try await machine(Point2(79, 48), Point2(81, 50), z: 19, depth: 9, direction: .reverse, mode: .join)
+        let obstructedPath = try XCTUnwrap(BlueprintHolePath(from: drilled.version, to: obstructed, in: history.current))
+        let intactWithPin = try await obstructedPath.retainsCavity(using: service)
+        XCTAssertFalse(intactWithPin)
+        let obstructedCallouts = try await ShopDrawingHoles.resolve(for: obstructed, in: history.current, using: service)
+        XCTAssertNotNil(try XCTUnwrap(obstructedCallouts.first).issue)
+
+        history.open(raisedPart)
+        let sealedEntry = try await machine(Point2(66, 34), Point2(85, 54), z: 13, depth: 2, mode: .join)
+        let sealedEntryPath = try XCTUnwrap(BlueprintHolePath(from: drilled.version, to: sealedEntry, in: history.current))
+        let intactAtEntry = try await sealedEntryPath.retainsCavity(using: service)
+        XCTAssertFalse(intactAtEntry)
+
+        history.open(machinedPart)
+        let supportForPilot = try await Self.topFace(of: machined, at: 13, geometry: service)
+        let pilot = try HoleParameters(frame: xy.offsetAlongNormal(by: 13), center: Point2(90, 50),
+                                       diameter: 4, depth: .throughAll)
+        let (piloted, _) = try await addBody(.hole(pilot), inputs: [.target(machined.version), .face(machined.version, supportForPilot.key)], to: history)
+        _ = try await machine(Point2(94, 48), Point2(97, 52), z: 1, depth: 3, mode: .join)
+        let sealedExit = try await machine(Point2(86, 46), Point2(97, 54), z: 2, depth: 1, mode: .join)
+        let sealedExitPath = try XCTUnwrap(BlueprintHolePath(from: piloted.version, to: sealedExit, in: history.current))
+        let intactAtExit = try await sealedExitPath.retainsCavity(using: service)
+        XCTAssertFalse(intactAtExit)
     }
 
     @MainActor func testShopDrawingHoleCalloutTracksNamedSizeAndUnavailableFeatures() async throws {
@@ -3993,6 +4024,79 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertFalse(missingPDF.issues.isEmpty)
         let missingText = try XCTUnwrap(PDFDocument(data: missingPDF.data)?.page(at: 0)?.string)
         XCTAssertFalse(missingText.contains("42 mm"))
+    }
+
+    @MainActor func testShopDrawingKeepsOnlyVisibleHoleRimsAfterAJoin() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)
+        let xy = SketchFrame(.xy)
+        let support = try await Self.topFace(of: stock, at: 10, geometry: service)
+        let pattern = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 30, rowSpacing: 0)
+        let hole = try HoleParameters(frame: xy.offsetAlongNormal(by: 10), center: Point2(15, 20), diameter: 4,
+                                      depth: .blind(5), entrance: .counterbore(diameter: 8, depth: 1),
+                                      pattern: .rectangular(pattern))
+        let (_, holeFeature) = try await addBody(.hole(hole), inputs: [.target(stock.version), .face(stock.version, support.key)],
+                                                to: history)
+        let covered = ShopDrawingHoleCenter(featureID: holeFeature.id, position: .rectangular(row: 1, column: 1))
+        let open = ShopDrawingHoleCenter(featureID: holeFeature.id, position: .rectangular(row: 1, column: 2))
+        let first = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: covered)
+        let second = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: open)
+
+        func join(_ draft: SketchDraft, at z: Double, height: Double) async throws {
+            let target = try firstBody(in: history)
+            let profile = try await add(.sketch(.init(frame: xy, draft: draft, planeOffset: z)),
+                                        inputs: [.datum(.xy)], to: history)
+            try await append(Feature(.extrude(.init(distance: height, mode: .join)),
+                                     inputs: [.profile(profile.id), .target(target.version)]), to: history)
+        }
+
+        func sheet() async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Covered Bore Plate",
+                                               sectionFraction: 0.25, in: history.current, geometry: service)
+        }
+
+        try await join(.rectangle(Point2(2, 10), Point2(8, 30)), at: 9.8, height: 4.2)
+        let postOnly = history.current
+        let exposed = try await sheet()
+        XCTAssertEqual(exposed.centers(for: .top).map(\.id), [covered, open])
+
+        try await join(.rectangle(Point2(2, 10), Point2(15, 30)), at: 13.8, height: 2.2)
+        let partial = try await sheet()
+        XCTAssertEqual(partial.centers(for: .top).map(\.id), [covered, open])
+        let visibleArcPoint = try XCTUnwrap(partial.visibleEntries[.top]?[covered])
+        XCTAssertGreaterThan(visibleArcPoint.x, 15)
+        XCTAssertEqual(visibleArcPoint.z, 10, accuracy: 1e-7)
+        XCTAssertEqual(simd_distance(visibleArcPoint, SIMD3(15, 20, 10)), 4, accuracy: 1e-7)
+
+        history.open(postOnly)
+        try await join(.rectangle(Point2(2, 10), Point2(23, 30)), at: 13.8, height: 2.2)
+        var boss = SketchDraft()
+        _ = try boss.positionedCircle(center: Point2(15, 20), radius: 4)
+        try await join(boss, at: 15.8, height: 1.2)
+        let occluded = try await sheet()
+        let callout = try XCTUnwrap(occluded.holes.first)
+        XCTAssertEqual(callout.centers.map(\.id), [covered, open])
+        XCTAssertNil(callout.issue)
+        XCTAssertTrue(callout.lines.contains("Counterbore Ø8 mm · 1 mm deep"))
+        let projection = try await service.drawingProjection(of: firstBody(in: history).scene.solid, origin: occluded.origin,
+                                                              right: SIMD3(1, 0, 0), towardViewer: SIMD3(0, 0, 1))
+        XCTAssertTrue(projection.visibleCircularArcs.contains {
+            abs($0.radius - 4) < 1e-7 && simd_distance($0.center, SIMD3(15, 20, 17)) < 1e-7
+        })
+        XCTAssertEqual(occluded.centers(for: .top).map(\.id), [open])
+        XCTAssertNil(occluded.resolve(first).value)
+        XCTAssertEqual(try XCTUnwrap(occluded.resolve(second).value), 45, accuracy: 1e-7)
+        let blocked = try ShopDrawingPDF.render(occluded, dimensions: [first, second])
+        XCTAssertTrue(blocked.issues.contains { $0.contains("D1") && $0.contains("visible entry rim") })
+        let allowed = try ShopDrawingPDF.render(occluded, dimensions: [second])
+        XCTAssertTrue(allowed.issues.isEmpty)
+        let text = try XCTUnwrap(PDFDocument(data: allowed.data)?.page(at: 0)?.string)
+        XCTAssertTrue(text.contains("45 mm"))
+        XCTAssertFalse(text.contains("15 mm"))
+
+        history.open(postOnly)
+        let uncovered = try await sheet()
+        XCTAssertEqual(try XCTUnwrap(uncovered.resolve(first).value), 15, accuracy: 1e-7)
     }
 
     @MainActor func testShopDrawingOrientsSideSectionsAndPrintsOverallDimensions() async throws {

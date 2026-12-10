@@ -510,6 +510,22 @@ public final class GeometryService: Sendable {
     /// Visible orthographic linework in millimeters. Positive Y is towardViewer crossed with right.
     public func drawingLines(of solid: Solid, origin: SIMD3<Double>, right: SIMD3<Double>,
                              towardViewer: SIMD3<Double>) async throws -> [[SIMD2<Double>]] {
+        try await drawingProjection(of: solid, origin: origin, right: right, towardViewer: towardViewer).lines
+    }
+
+    public struct DrawingCircularArc: Sendable {
+        /// Supporting circle and an interior point of the visible fragment, in world coordinates.
+        public let center: SIMD3<Double>, normal: SIMD3<Double>, radius: Double, point: SIMD3<Double>
+    }
+
+    public struct DrawingProjection: Sendable {
+        public let lines: [[SIMD2<Double>]]
+        public let visibleCircularArcs: [DrawingCircularArc]
+    }
+
+    /// Exact hidden-line removal with sampled display lines and analytic circular sharp-edge fragments.
+    public func drawingProjection(of solid: Solid, origin: SIMD3<Double>, right: SIMD3<Double>,
+                                  towardViewer: SIMD3<Double>) async throws -> DrawingProjection {
         try await runCancellable { checkCancellation in
             var output: OpaquePointer?
             try Self.check(mcg_drawing_lines(solid.pointer, MCGPoint(origin), MCGPoint(right),
@@ -519,9 +535,13 @@ public final class GeometryService: Sendable {
             try checkCancellation()
             let drawing = mcg_drawing_view(output)
             let points = UnsafeBufferPointer(start: drawing.points, count: drawing.pointCount)
-            return UnsafeBufferPointer(start: drawing.spans, count: drawing.spanCount).map { span in
+            let lines = UnsafeBufferPointer(start: drawing.spans, count: drawing.spanCount).map { span in
                 points[span.first..<(span.first + span.count)].map { SIMD2($0.x, $0.y) }
             }
+            let arcs = UnsafeBufferPointer(start: drawing.visibleCircularArcs, count: drawing.visibleCircularArcCount).map {
+                DrawingCircularArc(center: $0.center.vector, normal: $0.normal.vector, radius: $0.radius, point: $0.point.vector)
+            }
+            return DrawingProjection(lines: lines, visibleCircularArcs: arcs)
         }
     }
 
@@ -1172,28 +1192,46 @@ public final class GeometryService: Sendable {
     }
 
     public struct HoleFaceTransition: Sendable {
-        public let solid: Solid, isRigidPlacement: Bool
-        public init(solid: Solid, isRigidPlacement: Bool) { self.solid = solid; self.isRigidPlacement = isRigidPlacement }
+        public enum Operation: Sendable {
+            case trim, move(rotation: simd_quatd, translation: SIMD3<Double>), join
+        }
+
+        public let solid: Solid
+        public let operation: Operation
+
+        public init(solid: Solid, operation: Operation) {
+            self.solid = solid
+            self.operation = operation
+        }
+
+        fileprivate var native: MCGHoleFaceStep {
+            switch operation {
+            case .trim: MCGHoleFaceStep(solid: solid.pointer, kind: MCG_HOLE_FACE_TRIM, rotation: .init(), translation: .init())
+            case .join: MCGHoleFaceStep(solid: solid.pointer, kind: MCG_HOLE_FACE_JOIN, rotation: .init(), translation: .init())
+            case .move(let rotation, let translation):
+                MCGHoleFaceStep(solid: solid.pointer, kind: MCG_HOLE_FACE_MOVE,
+                                rotation: MCGQuaternion(x: rotation.imag.x, y: rotation.imag.y, z: rotation.imag.z, w: rotation.real),
+                                translation: MCGPoint(translation))
+            }
+        }
     }
 
-    /// Proves cavity faces unchanged through consecutive cuts, edge finishes, or rigid moves of the drilled body.
+    /// Proves cavity faces and occupancy through consecutive modeling changes to the drilled body.
     public func holeFacesRemainUnchanged(stock: Solid, drilled: Solid,
-                                         centers: [SIMD3<Double>], outward: SIMD3<Double>, entranceRadius: Double,
+                                         centers: [SIMD3<Double>], outward: SIMD3<Double>, hole: HoleParameters,
                                          transitions: [HoleFaceTransition]) async throws -> Bool {
         try await run {
             try withExtendedLifetime(transitions) {
-                let versions: [OpaquePointer?] = transitions.map { $0.solid.pointer }
-                let rigid = transitions.map { UInt8($0.isRigidPlacement ? 1 : 0) }
                 let mouths = centers.map(MCGPoint.init)
+                let steps = transitions.map(\.native)
+                let depth = if case .blind(let value) = hole.depth { value } else { 0.0 }
+                let tool = Self.holeToolDefinition(hole, length: depth)
                 var unchanged: Int32 = 0
                 try mouths.withUnsafeBufferPointer { positions in
-                    try versions.withUnsafeBufferPointer { bodies in
-                        try rigid.withUnsafeBufferPointer { moves in
-                            try Self.check(mcg_hole_faces_unchanged(stock.pointer, drilled.pointer,
-                                                                    positions.baseAddress, positions.count,
-                                                                    MCGPoint(outward), entranceRadius,
-                                                                    bodies.baseAddress, moves.baseAddress, bodies.count, &unchanged))
-                        }
+                    try steps.withUnsafeBufferPointer { steps in
+                        try Self.check(mcg_hole_faces_unchanged(stock.pointer, drilled.pointer,
+                                                               positions.baseAddress, positions.count, MCGPoint(outward),
+                                                               tool, hole.drillPointDepth ?? 0, steps.baseAddress, steps.count, &unchanged))
                     }
                 }
                 return unchanged != 0

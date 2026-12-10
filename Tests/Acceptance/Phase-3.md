@@ -1443,6 +1443,14 @@ The three exported PDFs each rendered as a single A3 landscape sheet. The P1 and
 
 After Save and a fresh launch, the drawing restored the 56 mm location and 41.569219 mm spacing for instances 1 and 3. Omitting instance 3 after another export cleared the prior export confirmation and disabled export for the new drawing. The final hosted Xcode suite executed 577 tests in 113.520 seconds with 574 passes, three opt-in skips, and zero failures. All native and hosted test processes exited. The disposable model, PDFs, renders, and Xcode results were removed, managed scratch was empty, and MacCad recovery returned to its starting state.
 
+## Covered hole openings in shop drawings
+
+In MacCad, the bolt circle drawing showed a 54 mm location for instance 1 and a 22 mm spacing between instances 2 and 3. Enabling the joined roof above instance 1 kept all six countersunk bores in the callout and the 22 mm spacing resolved. The 54 mm location became unavailable and PDF export was disabled. Undo restored the location and export. Redo hid the rim again. Repairing the location to instance 4 gave 10 mm and restored export while the roof remained in place.
+
+Both exported PDFs rendered as single A3 landscape sheets. In the repaired drawing the leader attached to an exposed countersink rim, the center marks stayed on the referenced holes, and the XZ section showed the covered bore and the air gap above it. Hosted cases also confirmed that a partly visible rim stays eligible, a matching foreground circle does not substitute for a covered rim, and pins or flush caps that obstruct a cavity invalidate its callout.
+
+The full Xcode suite executed 578 tests in 111.024 seconds with 575 passes, three opt-in skips, and zero failures. All native and hosted test processes exited. The disposable model, PDFs, renders, Xcode results, and test recovery marker were removed, and managed scratch was empty.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

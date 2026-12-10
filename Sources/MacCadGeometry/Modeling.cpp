@@ -29,6 +29,7 @@
 #include <BRepLib.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepTools.hxx>
@@ -3713,17 +3714,83 @@ std::optional<bool> planarTrimFacesCavity(const TopoDS_Face &face, const TopoDS_
     if (std::abs(side) <= Precision::Angular()) { return std::nullopt; }
     return side < 0;
 }
+
+std::vector<TopoDS_Shape> holeInspectionTools(const TopoDS_Shape &stock, const std::vector<gp_Pnt> &mouths,
+                                              const gp_Vec &outward, MCGHoleTool tool, double pointDepth) {
+    // Probe just across each open end as well. A flush cap fills the opening
+    // without adding volume inside the original cutter or altering its walls.
+    constexpr double portDepth = 0.0001;
+    if (tool.length == 0) {
+        // Through holes use the original stock extent. For a face termination,
+        // this is a conservative superset of the cavity inside the stock.
+        Bnd_Box bounds;
+        BRepBndLib::AddOptimal(stock, bounds, false, false);
+        if (bounds.IsVoid() || bounds.IsOpen()) { return {}; }
+        const auto low = bounds.CornerMin(), high = bounds.CornerMax();
+        const gp_Pnt bottom(outward.X() >= 0 ? low.X() : high.X(), outward.Y() >= 0 ? low.Y() : high.Y(),
+                            outward.Z() >= 0 ? low.Z() : high.Z());
+        tool.length = std::max(0.001, tool.entranceDepth + 0.001);
+        for (const auto &mouth : mouths) { tool.length = std::max(tool.length, gp_Vec(bottom, mouth).Dot(outward)); }
+        tool.length += portDepth;
+    }
+
+    const gp_Ax2 placement(mouths.front(), gp_Dir(outward));
+    const MCGFrame frame{toPoint(placement.Location()), toPoint(gp_Vec(placement.XDirection())),
+                         toPoint(gp_Vec(placement.YDirection()))};
+    MCGShape *rawTool = nullptr;
+    const auto built = makeHoleTool(frame, tool, pointDepth > 0 ? std::optional(pointDepth) : std::nullopt,
+                                    "cavity-inspection", &rawTool);
+    const std::unique_ptr<MCGShape> guardTool(rawTool);
+    if (built.code != MCG_OK || !guardTool) { return {}; }
+    const double mouthRadius = (tool.entrance == MCG_HOLE_STANDARD ? tool.diameter : tool.entranceDiameter) / 2;
+    const auto mouthGuard = BRepPrimAPI_MakeCylinder(placement, mouthRadius, portDepth).Shape();
+    std::vector<TopoDS_Shape> tools;
+    tools.reserve(2 * mouths.size());
+    for (const auto &mouth : mouths) {
+        const auto shift = translationLocation(gp_Vec(mouths.front(), mouth));
+        tools.push_back(guardTool->solid.Moved(shift));
+        tools.push_back(mouthGuard.Moved(shift));
+    }
+    return tools;
+}
+
+bool addedMaterialStaysOutsideHoles(const TopoDS_Shape &before, const TopoDS_Shape &after,
+                                    const std::vector<TopoDS_Shape> &tools) {
+    Bnd_Box bounds;
+    BRepBndLib::Add(after, bounds, false);
+    if (bounds.IsVoid() || bounds.IsOpen()) { return false; }
+    const auto local = localCenterLocation(roundedCenter(toPoint(bounds.CornerMin()), toPoint(bounds.CornerMax())));
+    BRepAlgoAPI_Cut additions;
+    if (!runBoolean(additions, after.Moved(local), before.Moved(local)) || additions.HasWarnings()
+        || additions.Shape().IsNull()) { return false; }
+
+    const auto added = mapShapes(additions.Shape(), TopAbs_SOLID);
+    if (added.IsEmpty()) { return true; }
+    Bnd_Box addedBounds;
+    BRepBndLib::Add(additions.Shape(), addedBounds, false);
+    for (const auto &tool : tools) {
+        const auto localTool = tool.Moved(local);
+        Bnd_Box toolBounds;
+        BRepBndLib::Add(localTool, toolBounds, false);
+        if (addedBounds.IsOut(toolBounds)) { continue; }
+        BRepAlgoAPI_Common touchesCavity;
+        if (!runBoolean(touchesCavity, additions.Shape(), localTool) || touchesCavity.HasWarnings()
+            || touchesCavity.Shape().IsNull() || TopExp_Explorer(touchesCavity.Shape(), TopAbs_SOLID).More()) { return false; }
+    }
+    return true;
+}
 }
 
 MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drilled,
-                                   const MCGPoint *centers, size_t centerCount, MCGPoint outward, double entranceRadius,
-                                   const MCGShape *const *versions, const uint8_t *rigidSteps,
+                                   const MCGPoint *centers, size_t centerCount, MCGPoint outward,
+                                   MCGHoleTool tool, double pointDepth, const MCGHoleFaceStep *steps,
                                    size_t count, int32_t *unchanged) {
-    if (!stock || !drilled || !centers || !centerCount || centerCount > 100 || !unchanged || (count && (!versions || !rigidSteps))) {
+    if (!stock || !drilled || !centers || !centerCount || centerCount > 100 || !unchanged || (count && !steps)) {
         return status(MCG_INVALID_INPUT, "Stock, the drilled body, and its subsequent versions are required.");
     }
     *unchanged = 0;
     return guarded([&] {
+        const double entranceRadius = (tool.entrance == MCG_HOLE_STANDARD ? tool.diameter : tool.entranceDiameter) / 2;
         gp_Vec holeOutward = toVec(outward);
         if (!std::isfinite(holeOutward.Magnitude()) || holeOutward.Magnitude() <= Precision::Confusion() || !dimension(entranceRadius)) {
             return status(MCG_INVALID_INPUT, "The hole inspection frame is invalid.");
@@ -3807,15 +3874,21 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
 
         std::vector<TopoDS_Shape> witnesses; witnesses.reserve(protectedFaces.size());
         for (const auto ordinal : protectedFaces) { witnesses.push_back(currentFaces(ordinal)); }
+        std::vector<TopoDS_Shape> tools;
+        if (count && std::any_of(steps, steps + count, [](const auto &step) { return step.kind == MCG_HOLE_FACE_JOIN; })) {
+            tools = holeInspectionTools(stock->solid, mouths, holeOutward, tool, pointDepth);
+            if (tools.empty()) { return status(); }
+        }
         const auto *current = drilled;
-        for (size_t step = 0; step < count; ++step) {
-            const auto *next = versions[step];
+        for (size_t i = 0; i < count; ++i) {
+            const auto &step = steps[i];
+            const auto *next = step.solid;
             if (!next) { return status(MCG_INVALID_INPUT, "A subsequent body version is missing."); }
             auto nextFaces = mapShapes(next->solid, TopAbs_FACE);
             std::set<int> seen;
             for (auto &face : witnesses) {
                 int ordinal = 0;
-                if (rigidSteps[step]) {
+                if (step.kind == MCG_HOLE_FACE_MOVE) {
                     const auto prior = currentFaces.FindIndex(face);
                     const auto *key = prior ? mcg_subshape_key(current, MCG_FACE, static_cast<uint32_t>(prior)) : nullptr;
                     const char *following = nullptr;
@@ -3830,6 +3903,18 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
                 }
                 if (!ordinal || !seen.insert(ordinal).second) { return status(); }
                 face = nextFaces(ordinal);
+            }
+            if (!tools.empty() && step.kind == MCG_HOLE_FACE_MOVE) {
+                const auto &q = step.rotation;
+                gp_Trsf move;
+                move.SetRotation(gp_Quaternion(q.x, q.y, q.z, q.w));
+                move.SetTranslationPart(toVec(step.translation));
+                const TopLoc_Location placement(move);
+                for (auto &tool : tools) { tool = tool.Moved(placement); }
+            }
+            // A pin can enter the bore without touching any original wall or floor.
+            if (step.kind == MCG_HOLE_FACE_JOIN && !addedMaterialStaysOutsideHoles(current->solid, next->solid, tools)) {
+                return status();
             }
             current = next;
             currentFaces = std::move(nextFaces);

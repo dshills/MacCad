@@ -15,6 +15,7 @@ struct ShopDrawingHole: Sendable {
     let lines: [String]
     let centers: [ShopDrawingCenter]
     let outward: SIMD3<Double>
+    let entranceRadius: Double
     let issue: String?
 
     var anchors: [SIMD3<Double>] { centers.map(\.world) }
@@ -29,11 +30,13 @@ struct ShopDrawingResolvedDimension: Sendable {
 
 extension ShopDrawingSheet {
     func centers(for view: ShopDrawingDimension.View) -> [ShopDrawingCenter] {
-        let normal = View(dimensionView: view).towardViewer
+        let projection = View(dimensionView: view)
+        let normal = projection.towardViewer
+        let visible = visibleEntries[projection, default: [:]]
         return holes.filter { hole in
             hole.issue == nil && simd_dot(hole.outward, normal) > 0 &&
                 simd_length(simd_cross(hole.outward, normal)) <= sin(SketchSolver.angularTolerance)
-        }.flatMap(\.centers)
+        }.flatMap(\.centers).filter { visible[$0.id] != nil }
     }
 
     func resolve(_ dimension: ShopDrawingDimension) -> ShopDrawingResolvedDimension {
@@ -44,14 +47,14 @@ extension ShopDrawingSheet {
         let view = View(dimensionView: dimension.view)
         let centers = centers(for: dimension.view)
         guard let first = centers.first(where: { $0.id == dimension.first }) else {
-            return unavailable("The first hole center is unavailable in the \(view.title) view.")
+            return unavailable("The first hole center has no visible entry rim in the \(view.title) view.")
         }
 
         let firstProjection = view.project(first.world - origin)
         let tolerance = SketchSolver.linearTolerance
         if dimension.kind == .centerSpacing {
             guard let secondID = dimension.second, let second = centers.first(where: { $0.id == secondID }) else {
-                return unavailable("The second hole center is unavailable in the \(view.title) view.")
+                return unavailable("The second hole center has no visible entry rim in the \(view.title) view.")
             }
             let distance = simd_distance(firstProjection, view.project(second.world - origin))
             guard distance.isFinite, distance > tolerance else {
@@ -85,7 +88,8 @@ enum ShopDrawingHoles {
             try Task.checkCancellation()
 
             func unavailable(_ message: String) -> ShopDrawingHole {
-                ShopDrawingHole(id: feature.id, title: feature.name, lines: [], centers: [], outward: .zero, issue: message)
+                ShopDrawingHole(id: feature.id, title: feature.name, lines: [], centers: [],
+                                outward: .zero, entranceRadius: 0, issue: message)
             }
 
             let state = part.states[feature.id]
@@ -127,7 +131,7 @@ enum ShopDrawingHoles {
             } else {
                 references = [.seed]
             }
-            guard guide.centers.count == references.count else {
+            guard guide.centers.count == references.count, let entranceRadius = guide.radii.last else {
                 drawings.append(unavailable("The Hole’s authored positions could not be resolved."))
                 continue
             }
@@ -150,10 +154,29 @@ enum ShopDrawingHoles {
             }
             let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics)
             drawings.append(ShopDrawingHole(id: feature.id, title: feature.name, lines: labels.lines,
-                                            centers: centers,
-                                            outward: path.placement.direction(path.outward), issue: nil))
+                                            centers: centers, outward: path.placement.direction(path.outward),
+                                            entranceRadius: entranceRadius, issue: nil))
         }
         try Task.checkCancellation()
         return drawings
+    }
+
+    /// Match the visible arc to the authored entry in world space so a rim at another depth cannot stand in for it.
+    static func visibleEntries(of holes: [ShopDrawingHole], in view: ShopDrawingSheet.View,
+                               arcs: [GeometryService.DrawingCircularArc]) -> [ShopDrawingHoleCenter: SIMD3<Double>] {
+        let linearTolerance = SketchSolver.linearTolerance
+        let angularTolerance = sin(SketchSolver.angularTolerance)
+        var entries: [ShopDrawingHoleCenter: SIMD3<Double>] = [:]
+        for hole in holes where hole.issue == nil && simd_dot(hole.outward, view.towardViewer) >= 0.65 {
+            let candidates = arcs.filter { arc in
+                abs(arc.radius - hole.entranceRadius) <= linearTolerance &&
+                    simd_length(simd_cross(hole.outward, arc.normal)) <= angularTolerance
+            }
+            for center in hole.centers {
+                let visibleArc = candidates.first { simd_distance($0.center, center.world) <= linearTolerance }
+                entries[center.id] = visibleArc?.point
+            }
+        }
+        return entries
     }
 }

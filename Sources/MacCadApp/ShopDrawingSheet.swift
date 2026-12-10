@@ -75,6 +75,7 @@ struct ShopDrawingSheet: Sendable {
     let sectionReversed: Bool
     let sectionCoordinate: Double
     let outlines: [View: [[SIMD2<Double>]]]
+    let visibleEntries: [View: [ShopDrawingHoleCenter: SIMD3<Double>]]
     let sectionMesh: DisplayMesh?
     let holes: [ShopDrawingHole]
     let sourceIssues: [String]
@@ -93,18 +94,22 @@ struct ShopDrawingSheet: Sendable {
         var sectionOrigin = origin
         sectionOrigin[index] = properties.minimum[index] + size[index] * sectionFraction
         let sectionView = View.section(axis: sectionAxis, reversed: sectionReversed)
-        var outlines: [View: [[SIMD2<Double>]]] = [:]
+        var projections: [View: GeometryService.DrawingProjection] = [:]
         for view in View.orthographic {
             try Task.checkCancellation()
-            outlines[view] = try await geometry.drawingLines(of: body.scene.solid, origin: origin,
-                                                            right: view.right, towardViewer: view.towardViewer)
-            guard outlines[view]?.isEmpty == false else {
+            let projection = try await geometry.drawingProjection(of: body.scene.solid, origin: origin,
+                                                                   right: view.right, towardViewer: view.towardViewer)
+            guard !projection.lines.isEmpty else {
                 throw ShopDrawingError.message("The \(view.title.lowercased()) view has no drawable outline.")
             }
+            projections[view] = projection
         }
         try Task.checkCancellation()
         let section = try await geometry.section(of: body.scene.solid, origin: sectionOrigin, normal: sectionView.towardViewer)
         let holes = try await ShopDrawingHoles.resolve(for: body, in: part, using: geometry)
+        let visibleEntries = Dictionary(uniqueKeysWithValues: projections.map { view, projection in
+            (view, ShopDrawingHoles.visibleEntries(of: holes, in: view, arcs: projection.visibleCircularArcs))
+        })
         let holeIDs = Set(holes.map(\.id))
         let sourceIssues = (part.upstreamFailures[body.version] ?? []).compactMap { feature -> String? in
             guard !holeIDs.contains(feature.id) else { return nil }
@@ -113,7 +118,7 @@ struct ShopDrawingSheet: Sendable {
         return Self(bodyName: name, unit: part.package.manifest.displayLengthUnit,
                     revision: part.package.manifest.revision, origin: origin, size: size,
                     sectionAxis: sectionAxis, sectionReversed: sectionReversed, sectionCoordinate: sectionOrigin[index],
-                    outlines: outlines, sectionMesh: section?.mesh, holes: holes,
+                    outlines: projections.mapValues(\.lines), visibleEntries: visibleEntries, sectionMesh: section?.mesh, holes: holes,
                     sourceIssues: sourceIssues)
     }
 
@@ -504,12 +509,18 @@ struct ShopDrawingPDF {
 
         private func drawLeaders(_ sheet: ShopDrawingSheet, count: Int, panels: [ShopDrawingSheet.View: Panel], scale: Double,
                                  avoiding dimensions: [ShopDrawingSheet.View: [CGRect]]) {
-            let views = ShopDrawingSheet.View.orthographic
             var placed: [CGRect] = []
             for (index, hole) in sheet.holes.prefix(count).enumerated() where hole.issue == nil {
-                guard let view = views.max(by: {
+                let choices = ShopDrawingSheet.View.orthographic.filter { view in
+                    guard let visible = sheet.visibleEntries[view] else { return false }
+                    return hole.centers.contains { visible[$0.id] != nil }
+                }
+                guard let view = choices.max(by: {
                     simd_dot($0.towardViewer, hole.outward) < simd_dot($1.towardViewer, hole.outward)
-                }), simd_dot(view.towardViewer, hole.outward) >= 0.65, let panel = panels[view] else { continue }
+                }), let panel = panels[view], let visible = sheet.visibleEntries[view] else { continue }
+                let anchors = hole.centers.compactMap { visible[$0.id] }.map {
+                    panel.point(view.project($0 - sheet.origin), scale: scale)
+                }
                 let span = view.project(sheet.size)
                 let radius = max(abs(span.x), abs(span.y)) * scale / 2
                 let keepClear = dimensions[view] ?? []
@@ -524,7 +535,6 @@ struct ShopDrawingPDF {
                     guard panel.frame.insetBy(dx: 6, dy: 32).contains(box),
                           !keepClear.contains(where: { $0.intersects(box) }),
                           !placed.contains(where: { $0.insetBy(dx: -4, dy: -4).intersects(box) }) else { continue }
-                    let anchors = hole.anchors.map { panel.point(view.project($0 - sheet.origin), scale: scale) }
                     guard let anchor = anchors.min(by: { distance($0, label) < distance($1, label) }) else { break }
                     let leader = CGRect(x: min(anchor.x, label.x), y: min(anchor.y, label.y),
                                         width: abs(anchor.x - label.x), height: abs(anchor.y - label.y))

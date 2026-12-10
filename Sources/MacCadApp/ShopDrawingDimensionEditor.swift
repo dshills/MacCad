@@ -48,7 +48,7 @@ struct ShopDrawingDimensionEditor: View {
     @ViewBuilder private var dimensionList: some View {
         if dimensions.isEmpty {
             let message = firstAvailableView == nil
-                ? "Create a hole facing Top, Front, or Right to dimension its center."
+                ? "No verified hole rims are visible in Top, Front, or Right."
                 : "Add a location from a part edge or a spacing between two centers."
             Text(message)
                 .foregroundStyle(.secondary)
@@ -174,7 +174,7 @@ private struct ShopDrawingDimensionForm: View {
             }
             .formStyle(.columns)
             if allCenters.isEmpty {
-                Text("No verified hole centers face the \(draft.view.editorTitle) view.")
+                Text("No verified hole rims are visible in the \(draft.view.editorTitle) view.")
                     .foregroundStyle(.secondary)
             } else if draft.kind == .centerSpacing, allCenters.count < 2 {
                 Text("Center spacing needs two verified centers in the same view.")

@@ -171,11 +171,19 @@ const char *mcg_subshape_key(const MCGShape *shape, MCGSubshape type, uint32_t o
 const char *mcg_face_lineage_key(const MCGShape *shape, const char *key);
 const char *mcg_legacy_face_key(const MCGShape *shape, uint32_t ordinal, const char *current);
 MCGStatus mcg_follow_face(const MCGShape *shape, const char *previousKey, const char **out);
-/* Checks whether the cavity faces survive consecutive material-removing or rigid steps.
- * A rigid flag uses the move's exact face history. Other steps require the same trimmed faces. */
+typedef enum { MCG_HOLE_FACE_TRIM, MCG_HOLE_FACE_MOVE, MCG_HOLE_FACE_JOIN } MCGHoleFaceStepKind;
+typedef struct {
+    const MCGShape *solid;
+    MCGHoleFaceStepKind kind;
+    MCGQuaternion rotation;
+    MCGPoint translation;
+} MCGHoleFaceStep;
+/* Requires the same trimmed cavity faces, or exact face history after a rigid move.
+ * For joins, the authored tool checks whether new material enters the cavity.
+ * A zero tool length bounds the inspection by the original stock. */
 MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drilled,
-                                   const MCGPoint *centers, size_t centerCount, MCGPoint outward, double entranceRadius,
-                                   const MCGShape *const *versions, const uint8_t *rigidSteps,
+                                   const MCGPoint *centers, size_t centerCount, MCGPoint outward,
+                                   MCGHoleTool tool, double pointDepth, const MCGHoleFaceStep *steps,
                                    size_t count, int32_t *unchanged);
 const char *mcg_stable_subshape_key(const MCGShape *shape, MCGSubshape type, const char *key);
 /* Returns an earlier unambiguous name for the same edge, when it differs. */
@@ -388,13 +396,20 @@ MCGMeshView mcg_mesh_view(const MCGMesh *mesh);
 void mcg_release_mesh(MCGMesh *mesh);
 typedef struct { size_t first, count; } MCGDrawingSpan;
 typedef struct {
+    MCGPoint center, normal, point;
+    double radius;
+} MCGDrawingCircularArc;
+typedef struct {
     const MCGPoint2 *points;
     size_t pointCount;
     const MCGDrawingSpan *spans;
     size_t spanCount;
+    const MCGDrawingCircularArc *visibleCircularArcs;
+    size_t visibleCircularArcCount;
 } MCGDrawingView;
-// Visible orthographic linework in millimeters relative to origin.
-// Up is towardViewer crossed with right. Wires borrow the drawing handle.
+// Visible orthographic linework in millimeters relative to origin. Up is towardViewer crossed with right.
+// Circular sharp-edge fragments carry their world-space circle and one point inside the visible arc.
+// The view borrows the drawing handle.
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
                             MCGPoint towardViewer, MCGDrawing **out);
 MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing);

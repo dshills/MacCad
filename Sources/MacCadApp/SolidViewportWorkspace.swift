@@ -756,8 +756,8 @@ private extension PartEvaluation {
 }
 
 struct BlueprintRigidPlacement: Sendable {
-    private let rotation: simd_quatd
-    private let translation: SIMD3<Double>
+    fileprivate let rotation: simd_quatd
+    fileprivate let translation: SIMD3<Double>
 
     init?(from source: BodyVersion, to destination: BodyVersion, in part: PartEvaluation) {
         guard let body = part.versions[destination], let steps = part.targetChain(from: source, to: body),
@@ -795,7 +795,7 @@ struct BlueprintRigidPlacement: Sendable {
 struct BlueprintHolePath: Sendable {
     private struct CavityEvidence: Sendable {
         let stock: Solid; let drilled: Solid; let centers: [SIMD3<Double>]
-        let entranceRadius: Double; let transitions: [GeometryService.HoleFaceTransition]
+        let parameters: HoleParameters; let transitions: [GeometryService.HoleFaceTransition]
     }
 
     let body: EvaluatedBody; let placement: BlueprintRigidPlacement; let frame: SketchFrame
@@ -824,17 +824,27 @@ struct BlueprintHolePath: Sendable {
         let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: sketchCenters)
         let positions = BlueprintHolePositions(hole: hole, diagnostics: part.patternCutDiagnostics[source.featureId])
         let centers = positions.centers(in: guide).map(frame.world)
-        guard !centers.isEmpty, let entranceRadius = guide.radii.last else { return nil }
+        guard !centers.isEmpty else { return nil }
+        var transitions: [GeometryService.HoleFaceTransition] = []
+        for step in steps {
+            let operation: GeometryService.HoleFaceTransition.Operation
+            if step.feature.isRigidTransform {
+                guard let move = BlueprintRigidPlacement(movesAlong: [step], in: part) else { return nil }
+                operation = .move(rotation: move.rotation, translation: move.translation)
+            } else {
+                operation = Self.addsMaterial(step.feature.parameters) ? .join : .trim
+            }
+            transitions.append(.init(solid: step.body.scene.solid, operation: operation))
+        }
         evidence = CavityEvidence(stock: stock.scene.solid, drilled: drilled.scene.solid, centers: centers,
-                                  entranceRadius: entranceRadius,
-                                  transitions: steps.map { .init(solid: $0.body.scene.solid, isRigidPlacement: $0.feature.isRigidTransform) })
+                                  parameters: hole, transitions: transitions)
     }
 
     func retainsCavity(using geometry: GeometryService) async throws -> Bool {
         guard let evidence else { return true }
         return try await geometry.holeFacesRemainUnchanged(stock: evidence.stock, drilled: evidence.drilled,
                                                            centers: evidence.centers, outward: outward,
-                                                           entranceRadius: evidence.entranceRadius,
+                                                           hole: evidence.parameters,
                                                            transitions: evidence.transitions)
     }
 
@@ -842,9 +852,20 @@ struct BlueprintHolePath: Sendable {
         switch parameters {
         case .transform, .hole, .boolean(.cut, _), .fillet, .variableFillet,
              .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: true
-        case .extrude(let e): e.mode == .cut
-        case .revolve(let r): r.mode == .cut
-        case .sweep(let s): s.mode == .cut
+        case .extrude(let e): e.mode != .newBody
+        case .revolve(let r): r.mode != .newBody
+        case .sweep(let s): s.mode != .newBody
+        case .boolean(.union, _): true
+        default: false
+        }
+    }
+
+    private static func addsMaterial(_ parameters: Feature.Parameters) -> Bool {
+        switch parameters {
+        case .extrude(let e): e.mode == .join
+        case .revolve(let r): r.mode == .join
+        case .sweep(let s): s.mode == .join
+        case .boolean(.union, _): true
         default: false
         }
     }

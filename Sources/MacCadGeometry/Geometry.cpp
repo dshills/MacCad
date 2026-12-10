@@ -151,6 +151,7 @@ struct MCGSTLMesh { std::vector<MCGSTLFacet> facets; };
 struct MCGDrawing {
     std::vector<MCGPoint2> points;
     std::vector<MCGDrawingSpan> spans;
+    std::vector<MCGDrawingCircularArc> visibleCircularArcs;
 };
 
 struct MCGImport {
@@ -1890,6 +1891,29 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
             }
         }
         if (drawing->spans.empty()) { return status(MCG_EMPTY_RESULT, "The drawing view has no visible outlines."); }
+
+        // Use the same visibility result before projection so coincident circles at different
+        // depths do not make a hidden opening appear visible.
+        const auto visibleEdges = visible.CompoundOfEdges(HLRBRep_Sharp, true, true);
+        for (TopExp_Explorer edges(visibleEdges, TopAbs_EDGE); edges.More(); edges.Next()) {
+            const auto edge = TopoDS::Edge(edges.Current());
+            if (BRep_Tool::Degenerated(edge)) { continue; }
+            const BRepAdaptor_Curve curve(edge);
+            if (curve.GetType() != GeomAbs_Circle) { continue; }
+            const auto first = curve.FirstParameter(), last = curve.LastParameter();
+            const auto circle = curve.Circle();
+            const auto radius = circle.Radius();
+            if (!std::isfinite(first) || !std::isfinite(last) || !std::isfinite(radius)
+                || radius <= Precision::Confusion() || (last - first) * radius <= Precision::Confusion()) { continue; }
+            const auto center = toPoint(circle.Location());
+            const auto normal = toPoint(circle.Axis().Direction());
+            const auto point = toPoint(curve.Value(first + (last - first) / 2));
+            if (!isFinite(center) || !isFinite(normal) || !isFinite(point)) { continue; }
+            if (drawing->visibleCircularArcs.size() >= maxDrawingSpans) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "This drawing view exceeds the vector detail limit.");
+            }
+            drawing->visibleCircularArcs.push_back({center, normal, point, radius});
+        }
         *out = drawing.release();
         return status();
     });
@@ -1897,7 +1921,8 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
 
 MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing) {
     return drawing ? MCGDrawingView{drawing->points.data(), drawing->points.size(),
-                                    drawing->spans.data(), drawing->spans.size()} : MCGDrawingView{};
+                                    drawing->spans.data(), drawing->spans.size(),
+                                    drawing->visibleCircularArcs.data(), drawing->visibleCircularArcs.size()} : MCGDrawingView{};
 }
 
 void mcg_release_drawing(MCGDrawing *drawing) { delete drawing; }
