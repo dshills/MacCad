@@ -227,6 +227,12 @@ public struct PartManifest: Codable, Equatable, Sendable {
                       (sketch.planeAngle != nil) == feature.isAngledSketch else { throw invalidRoles() }
                 try SketchParameters.validatePlaneOffset(sketch.planeOffset)
                 if let angle = sketch.planeAngle { try SketchParameters.validatePlaneAngle(angle) }
+                if case .pathNormal(_, _, .customAngle) = supports[0] {
+                    guard let angle = sketch.pathAngle else { throw invalidRoles() }
+                    try SketchParameters.validatePathAngle(angle)
+                } else if sketch.pathAngle != nil {
+                    throw invalidRoles()
+                }
                 switch supports[0] {
                 case .datum:
                     guard sketch.entities.allSatisfy({ $0.curve.isValid(in: .datum) }) else {

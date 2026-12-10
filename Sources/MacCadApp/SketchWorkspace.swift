@@ -1609,14 +1609,17 @@ struct SketchCanvas: View {
     }
 
     private var supportLabel: String {
-        let support = switch (session.support, session.secondSupport) {
-        case (.vertex, _): "Three Vertices"
-        case (_, .edge): "Angled plane"
-        case (_, .some): "Midplane"
-        case (.datum(let plane), nil): plane.rawValue
+        let support: String
+        switch (session.support, session.secondSupport) {
+        case (.vertex, _): support = "Three Vertices"
+        case (_, .edge): support = "Angled plane"
+        case (_, .some): support = "Midplane"
+        case (.datum(let plane), nil): support = plane.rawValue
         case (.pathNormal(let path, let segment, let endpoint), nil):
-            "Normal to path · \(endpoint.positionTitle(on: document.sweepPathSegments(in: path).first { $0.id == segment }?.curve))"
-        default: "Planar face"
+            let curve = document.sweepPathSegments(in: path).first { $0.id == segment }?.curve
+            let position = endpoint.positionTitle(on: curve, angle: session.pathAngle?.value)
+            support = "Normal to path · \(position)"
+        default: support = "Planar face"
         }
         guard session.planeOffset.value != 0 else { return support }
         let offset = Dimensions.format(session.planeOffset.value, unit: document.unit)

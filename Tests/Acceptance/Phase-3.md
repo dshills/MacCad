@@ -1239,6 +1239,24 @@ Standalone checks exercised 400 minimum-size transitions, 40 rounded profiles wi
 
 The final full Xcode run executed 548 tests in 102.375 seconds with three opt-in skips and no failures. All MacCad and test processes exited. Hosted scratch was empty, and the recovery and temporary directory inventories matched their baselines after cleanup.
 
+## Custom circular path position
+
+### Native walkthrough
+
+Sketch Normal to Path preselected the single circle in Circular Route. The Position control offered the four quarter-turn presets and Custom. Entering 721° left Look at Section Plane available, showed the allowed range, and disabled Open Sketch. Entering `clocking` resolved to 37° and opened a tangent sketch. A centered Ø6 mm section was fully constrained. Sweep recognized the complete circle as a closed loop. With a named 1 mm wall it previewed and applied one 2,467.401 mm³ solid.
+
+Edit Path Position restored the named field. Selecting the 270° preset kept both the section and Sweep valid. Undo restored the 37° expression. Replacing it with `-clocking` opened the same section at −37°. Changing the named angle to 61° updated the section to −61° and kept the Sweep volume. Moving the circle center in X from 4 to 7 mm and increasing its radius from 25 to 28 mm rebuilt the tube at 2,763.489 mm³. Undo and Redo restored the two volumes.
+
+Cold reopen restored the 2,763.489 mm³ Sweep and the `-clocking` formula. Edit Feature reopened the fully constrained sketch at −61° with its named 3 mm radius.
+
+### Hosted Xcode checks
+
+The regressions check exact tangent frames on an oblique circle, signed angles and full turns, and the wire format for both preset and custom stations. A hollow rectangular Sweep follows independent changes to the named angle, route center, and radius while retaining body, face, and edge references and a downstream face sketch. The checks exercise Undo, Redo, native reopening, and a blocked section when its source keeps the same ID but changes from a circle to a line.
+
+Standalone OCCT checks also rebuilt a hollow rounded rectangular Sweep at four positions on a tilted circle and compared B-rep volume with the analytic value. An out-of-range parameter edit left the committed solid intact.
+
+The full Xcode suite executed 551 tests in 101.218 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and the recovery and temporary inventories matched their baselines after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

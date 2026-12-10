@@ -1938,11 +1938,17 @@ final class SceneDocument: ObservableObject {
     }
 
     func replaceSketchPathPlane() {
-        guard !editing, let feature = selectedRecord, case .sketch = feature.parameters,
+        guard !editing, let feature = selectedRecord, case .sketch(let parameters) = feature.parameters,
               case .pathNormal(let path, let segment, let endpoint)? = feature.inputs.first else { return }
         finishMeasurement()
         saveViewForEditing()
-        pathPlane = PathPlaneDraft(sketchToReplace: feature.id, path: path, segment: segment, endpoint: endpoint)
+        var draft = PathPlaneDraft(sketchToReplace: feature.id, path: path, segment: segment, endpoint: endpoint)
+        if let value = parameters.pathAngle {
+            let formula = feature.expressions.first { $0.field == .pathAngle }?.formula
+            draft.angle = SketchDimensionInput(value: value, formula: formula)
+            draft.angleText = formula?.localized() ?? Dimensions.formatAngle(value)
+        }
+        pathPlane = draft
         error = nil
         viewportGeneration = UUID()
     }
@@ -1974,6 +1980,20 @@ final class SceneDocument: ObservableObject {
         viewportGeneration = UUID()
     }
 
+    func setPathPlaneAngle(_ text: String) {
+        guard let draft = pathPlane, draft.endpoint == .customAngle, text != draft.angleText else { return }
+        pathPlane?.angleText = text
+        do {
+            let angle = try SketchDimensionInput(text, kind: .angle, unit: unit, parameters: parameterValues)
+            try SketchParameters.validatePathAngle(angle.value)
+            pathPlane?.angle = angle
+            pathPlane?.angleIssue = nil
+        } catch {
+            pathPlane?.angleIssue = error.localizedDescription
+        }
+        viewportGeneration = UUID()
+    }
+
     func selectPathPlaneSegment(_ reference: ViewportSketchPath.Reference, generation: UUID) {
         guard generation == viewportGeneration, canPickInViewport, let draft = pathPlane,
               pathPlaneOptions(before: draft.sketchToReplace).contains(where: { $0.id == reference.profile }),
@@ -1982,15 +2002,16 @@ final class SceneDocument: ObservableObject {
         setPathPlaneSegment(reference.entity)
     }
 
-    private func pathPlaneFrame(path: CADID, segment: CADID, endpoint: SketchPathEndpoint) -> SketchFrame? {
+    private func pathPlaneFrame(path: CADID, segment: CADID, endpoint: SketchPathEndpoint,
+                                circleAngle: Double? = nil) -> SketchFrame? {
         guard let source = authoringPart.sketches[path],
               let curve = sweepPathSegments(in: path).first(where: { $0.id == segment })?.curve else { return nil }
-        return try? SketchFrame.perpendicularToPath(curve, at: endpoint, in: source.frame)
+        return try? SketchFrame.perpendicularToPath(curve, at: endpoint, in: source.frame, circleAngle: circleAngle)
     }
 
     private var selectedPathPlaneFrame: SketchFrame? {
         guard let draft = pathPlane, let path = draft.path, let segment = draft.segment else { return nil }
-        return pathPlaneFrame(path: path, segment: segment, endpoint: draft.endpoint)
+        return pathPlaneFrame(path: path, segment: segment, endpoint: draft.endpoint, circleAngle: draft.circleAngle?.value)
     }
 
     var viewportPathPlane: ViewportPlaneGuide? {
@@ -2005,16 +2026,17 @@ final class SceneDocument: ObservableObject {
 
     func openPathPlaneSketch() {
         guard let draft = pathPlane, let path = draft.path, let segment = draft.segment,
-              let frame = selectedPathPlaneFrame else { return }
+              let frame = selectedPathPlaneFrame, draft.currentAngleIssue == nil, !isWorking else { return }
         let support = FeatureInput.pathNormal(path, segment, draft.endpoint)
         if let id = draft.sketchToReplace {
             guard let feature = part.package.manifest.features.first(where: { $0.id == id }),
                   case .sketch(let parameters) = feature.parameters else { return }
             pathPlane = nil
-            openSketchEditor(feature, parameters, frame: frame, support: support)
+            openSketchEditor(feature, parameters, frame: frame, support: support, pathAngle: draft.circleAngle)
         } else {
             pathPlane = nil
-            showSketch(SketchSession(name: availableFeatureName("Sketch"), frame: frame, support: support))
+            showSketch(SketchSession(name: availableFeatureName("Sketch"), frame: frame, support: support,
+                                     pathAngle: draft.circleAngle))
         }
         viewportGeneration = UUID()
     }
@@ -3901,8 +3923,9 @@ final class SceneDocument: ObservableObject {
         }
         if let formula = session.planeOffset.formula { expressions.append(.init(field: .planeOffset, formula: formula)) }
         if let formula = session.planeAngle?.formula { expressions.append(.init(field: .planeAngle, formula: formula)) }
+        if let formula = session.pathAngle?.formula { expressions.append(.init(field: .pathAngle, formula: formula)) }
         let parameters = SketchParameters(frame: session.frame, draft: session.draft, planeOffset: session.planeOffset.value,
-                                          planeAngle: session.planeAngle?.value)
+                                          planeAngle: session.planeAngle?.value, pathAngle: session.pathAngle?.value)
         return Feature(.sketch(parameters), inputs: session.supports + session.projectedEdges,
                        name: session.name, id: session.id, enabled: session.enabled, expressions: expressions)
     }
@@ -4759,7 +4782,8 @@ final class SceneDocument: ObservableObject {
         } else if case .sketch(let parameters) = feature.parameters {
             guard let support = feature.inputs.first else { return }
             if case .pathNormal(let path, let segment, let endpoint) = support {
-                guard let frame = pathPlaneFrame(path: path, segment: segment, endpoint: endpoint) else {
+                guard let frame = pathPlaneFrame(path: path, segment: segment, endpoint: endpoint,
+                                                 circleAngle: parameters.pathAngle) else {
                     replaceSketchPathPlane()
                     return
                 }
@@ -4956,7 +4980,8 @@ final class SceneDocument: ObservableObject {
 
     private func openSketchEditor(_ feature: Feature, _ parameters: SketchParameters,
                                   frame: SketchFrame? = nil, support: FeatureInput, secondSupport: FeatureInput? = nil,
-                                  thirdSupport: FeatureInput? = nil, planeAngle: SketchDimensionInput? = nil) {
+                                  thirdSupport: FeatureInput? = nil, planeAngle: SketchDimensionInput? = nil,
+                                  pathAngle: SketchDimensionInput? = nil) {
         let solved = part.sketches[feature.id]
         let formulas = Dictionary(uniqueKeysWithValues: feature.expressions.compactMap { binding in
             if case .sketchDimension(let field) = binding.field { return (field, binding.formula) }
@@ -4970,11 +4995,17 @@ final class SceneDocument: ObservableObject {
         let angle = planeAngle ?? parameters.planeAngle.map { value in
             SketchDimensionInput(value: value, formula: feature.expressions.first { $0.field == .planeAngle }?.formula)
         }
+        let station: SketchDimensionInput? = if case .pathNormal(_, _, .customAngle) = support {
+            pathAngle ?? parameters.pathAngle.map { value in
+                SketchDimensionInput(value: value, formula: feature.expressions.first { $0.field == .pathAngle }?.formula)
+            }
+        } else { nil }
         showSketch(SketchSession(id: feature.id, name: feature.name, frame: frame ?? solved?.supportFrame ?? parameters.frame,
                                  support: support, secondSupport: other, thirdSupport: third, projectedEdges: feature.projectedEdgeInputs,
                                  draft: solved?.solution.sketch ?? parameters.draft,
                                  status: solved?.solution.status, degreesOfFreedom: solved?.solution.degreesOfFreedom,
-                                 enabled: feature.enabled, dimensionFormulas: formulas, planeOffset: offset, planeAngle: angle))
+                                 enabled: feature.enabled, dimensionFormulas: formulas, planeOffset: offset, planeAngle: angle,
+                                 pathAngle: station))
     }
 
     private func openHoleEditor(_ feature: Feature, _ parameters: HoleParameters, frame: SketchFrame? = nil,

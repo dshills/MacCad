@@ -8920,6 +8920,196 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    func testCustomCircleStationsResolveSignedAnglesInThePathFrame() throws {
+        let path = SketchFrame(origin: SIMD3(5, -8, 12), xDirection: SIMD3(0.6, 0.8, 0),
+                               yDirection: SIMD3(0, 0, 1))
+        let center = Point2(6, -3)
+        let radius = 25.0
+        let circle = Curve.circle(center: center, radius: radius)
+        for degrees in [37.0, -71.0, 307.0, -277.0] {
+            let angle = degrees * .pi / 180
+            let frame = try SketchFrame.perpendicularToPath(circle, at: .customAngle, in: path, circleAngle: angle)
+            let radial = Point2(cos(angle), sin(angle))
+            let tangent = -radial.y * path.xDirection + radial.x * path.yDirection
+            XCTAssertEqual(simd_distance(frame.origin, path.world(center + radius * radial)), 0, accuracy: 1e-9)
+            XCTAssertEqual(simd_distance(frame.normal, tangent), 0, accuracy: 1e-9)
+            XCTAssertEqual(frame.xDirection, path.normal)
+            XCTAssertEqual(simd_distance(frame.yDirection, radial.x * path.xDirection + radial.y * path.yDirection),
+                           0, accuracy: 1e-9)
+        }
+        let cardinals: [(Double, SketchPathEndpoint)] = [
+            (0, .start), (.pi / 2, .quarterTurn), (.pi, .halfTurn), (-.pi / 2, .threeQuarterTurn),
+            (2 * .pi, .start), (-2 * .pi, .start)
+        ]
+        for (angle, preset) in cardinals {
+            let expected = try SketchFrame.perpendicularToPath(circle, at: preset, in: path)
+            let exact = try SketchFrame.perpendicularToPath(circle, at: .customAngle, in: path, circleAngle: angle)
+            XCTAssertEqual(exact, expected)
+        }
+        XCTAssertThrowsError(try SketchFrame.perpendicularToPath(circle, at: .customAngle, in: path))
+        XCTAssertThrowsError(try SketchFrame.perpendicularToPath(circle, at: .end, in: path))
+        let line = Curve.line(.zero, Point2(10, 0))
+        XCTAssertThrowsError(try SketchFrame.perpendicularToPath(line, at: .customAngle, in: path, circleAngle: .pi / 4))
+        for angle in [(2 * Double.pi).nextUp, (-2 * Double.pi).nextDown, .infinity, .nan] {
+            XCTAssertThrowsError(try SketchFrame.perpendicularToPath(circle, at: .customAngle, in: path, circleAngle: angle))
+        }
+    }
+
+    func testCircleStationAngleRequiresACustomPathSupportInTheManifest() throws {
+        let entity = SketchEntity(.circle(center: .zero, radius: 25))
+        let path = sweepPath([entity])
+        let section = SketchDraft(entities: [.init(.circle(center: .zero, radius: 3))])
+        let frame = try SketchFrame.perpendicularToPath(entity.curve, at: .quarterTurn, in: SketchFrame(.xy))
+        var manifest = PartManifest(occt: geometry.version)
+        let legacy = Feature(.sketch(.init(frame: frame, draft: section)),
+                             inputs: [.pathNormal(path.id, entity.id, .quarterTurn)])
+        manifest.features = [path, legacy]
+        let legacyData = try JSONEncoder().encode(manifest)
+        let legacyObject = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyData) as? [String: Any])
+        let legacyFeatures = try XCTUnwrap(legacyObject["features"] as? [[String: Any]])
+        let legacyParameters = try XCTUnwrap(legacyFeatures[1]["parameters"] as? [String: Any])
+        XCTAssertNil(legacyParameters["pathAngle"])
+        XCTAssertEqual(try JSONDecoder().decode(PartManifest.self, from: legacyData), manifest)
+
+        manifest.features[1].inputs = [.pathNormal(path.id, entity.id, .customAngle)]
+        XCTAssertThrowsError(try manifest.validate())
+        manifest.features[1].parameters = .sketch(.init(frame: frame, draft: section, pathAngle: .pi / 2))
+        try manifest.validate()
+        XCTAssertEqual(try JSONDecoder().decode(PartManifest.self, from: JSONEncoder().encode(manifest)), manifest)
+
+        for input in [FeatureInput.pathNormal(path.id, entity.id, .quarterTurn), .datum(.xy)] {
+            manifest.features[1].inputs = [input]
+            XCTAssertThrowsError(try manifest.validate())
+        }
+        manifest.features[1].inputs = [.pathNormal(path.id, entity.id, .customAngle)]
+        manifest.features[1].parameters = .sketch(.init(frame: frame, draft: section, pathAngle: (2 * Double.pi).nextUp))
+        XCTAssertThrowsError(try manifest.validate())
+    }
+
+    @MainActor
+    func testClockedCircleSectionReplaysWithItsMovingPathAndKeepsSweepReferences() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let guide = SketchEntity(.line(Point2(7, -3), Point2(25, 21)))
+        let rail = sweepPath([guide])
+        let pathOffset = 7.0
+        let pathBase = try SketchFrame.perpendicularToPath(guide.curve, at: .start, in: SketchFrame(.xy))
+        let pathFrame = pathBase.offsetAlongNormal(by: pathOffset)
+        var pathDraft = SketchDraft(coordinateSpace: .planarFace)
+        let pathID = try pathDraft.positionedCircle(center: Point2(4, -2), radius: 25)
+        let centerDimension = try XCTUnwrap(pathDraft.constraints.first { $0.kind == .fixPoint })
+        let radiusDimension = try XCTUnwrap(pathDraft.constraints.first { $0.kind == .radius })
+        let pathSupport = FeatureInput.pathNormal(rail.id, guide.id, .start)
+        let path = Feature(.sketch(.init(frame: pathBase, draft: pathDraft, planeOffset: pathOffset)),
+                           inputs: [pathSupport], expressions: [
+                            .init(field: .sketchDimension(.coordinate(centerDimension.id, 0)),
+                                  formula: try .init("route_shift", unit: .mm)),
+                            .init(field: .sketchDimension(.coordinate(centerDimension.id, 1)),
+                                  formula: try .init("-route_shift / 2", unit: .mm)),
+                            .init(field: .sketchDimension(.scalar(radiusDimension.id)),
+                                  formula: try .init("route_radius", unit: .mm))
+                           ])
+        let initialAngle = 37 * Double.pi / 180
+        let sectionFrame = try SketchFrame.perpendicularToPath(pathDraft.entities[0].curve, at: .customAngle,
+                                                               in: pathFrame, circleAngle: initialAngle)
+        var profile = SketchDraft(coordinateSpace: .planarFace)
+        try profile.positionedRectangle(anchor: .zero, placement: .center, width: 6, height: 8)
+        let support = FeatureInput.pathNormal(path.id, pathID, .customAngle)
+        let angleFormula = try ParameterFormula("clocking", unit: .mm)
+        let section = Feature(.sketch(.init(frame: sectionFrame, draft: profile, pathAngle: initialAngle)),
+                              inputs: [support], expressions: [.init(field: .pathAngle, formula: angleFormula)])
+        let sweep = Feature(.sweep(try .init(pathEntityIds: [pathID], wallThickness: 1)),
+                            inputs: [.profile(section.id), .profile(path.id)])
+        func parameters(degrees: Double, shift: Double, radius: Double) throws -> [DocumentParameter] {
+            try [.init(name: "clocking", kind: .angle, formula: .init("\(degrees) deg", unit: .mm)),
+                 .init(name: "route_shift", kind: .length, formula: .init("\(shift) mm", unit: .mm)),
+                 .init(name: "route_radius", kind: .length, formula: .init("\(radius) mm", unit: .mm))]
+        }
+        var setup = history.current.package
+        setup.manifest.setParameters(try parameters(degrees: 37, shift: 4, radius: 25))
+        setup.manifest.features = [rail, path, section, sweep]
+        try history.commit(try await history.prepare(setup, editing: sweep.id))
+        let original = try XCTUnwrap(history.current.bodies.first)
+        let version = original.version
+        let originalFaces = Set(original.scene.mesh.faceReferences.values)
+        let originalEdges = Set(original.scene.mesh.edgeReferences.values)
+        let top = try await planarFace(on: original, normal: pathFrame.normal,
+                                       offset: simd_dot(pathFrame.origin, pathFrame.normal) + 3, with: service)
+        let witnessFrame = try await service.frame(of: top, on: original.scene.solid)
+        let witness = Feature(.sketch(.init(frame: witnessFrame, draft: try rectangle(.zero, Point2(2, 1)))),
+                              inputs: [.face(version, top)])
+        try await append(witness, to: history)
+
+        func check(_ part: PartEvaluation, degrees: Double, shift: Double, radius: Double) async throws {
+            let angle = degrees * Double.pi / 180
+            let radial = Point2(cos(angle), sin(angle))
+            let center = Point2(shift, -shift / 2)
+            let expectedOrigin = pathFrame.world(center + radius * radial)
+            let expectedNormal = -radial.y * pathFrame.xDirection + radial.x * pathFrame.yDirection
+            XCTAssertEqual(part.active, [original.id: version])
+            XCTAssertEqual(part.states[section.id], .valid)
+            XCTAssertEqual(part.states[sweep.id], .valid)
+            XCTAssertEqual(part.states[witness.id], .valid)
+            let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == section.id })
+            XCTAssertEqual(saved.inputs, [support])
+            XCTAssertEqual(saved.expressions, section.expressions)
+            guard case .sketch(let definition) = saved.parameters else {
+                XCTFail("The path-normal section did not replay as a sketch.")
+                return
+            }
+            XCTAssertEqual(try XCTUnwrap(definition.pathAngle), angle, accuracy: 1e-12)
+            let placed = try XCTUnwrap(part.sketches[section.id])
+            XCTAssertEqual(simd_distance(placed.supportFrame.origin, expectedOrigin), 0, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(placed.supportFrame.normal, expectedNormal), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(placed.supportFrame.xDirection, pathFrame.normal), 0, accuracy: 1e-8)
+            XCTAssertEqual(placed.solution.sketch.entities.map(\.id), profile.entities.map(\.id))
+            let swept = try XCTUnwrap(part.versions[version])
+            XCTAssertEqual(swept.scene.properties.solidCount, 1)
+            XCTAssertEqual(swept.scene.properties.volume, 24 * 2 * .pi * radius, accuracy: 1e-5)
+            XCTAssertEqual(Set(swept.scene.mesh.faceReferences.values), originalFaces)
+            XCTAssertEqual(Set(swept.scene.mesh.edgeReferences.values), originalEdges)
+            let cut = try await service.section(of: swept.scene.solid, origin: pathFrame.world(center),
+                                                normal: pathFrame.xDirection)
+            XCTAssertEqual(try XCTUnwrap(cut).area, 48, accuracy: 1e-6)
+        }
+
+        try await check(history.current, degrees: 37, shift: 4, radius: 25)
+        var edit = history.current.package
+        edit.manifest.setParameters(try parameters(degrees: -71, shift: 4, radius: 25))
+        try history.commit(try await history.prepare(edit, editing: section.id))
+        try await check(history.current, degrees: -71, shift: 4, radius: 25)
+        edit = history.current.package
+        edit.manifest.setParameters(try parameters(degrees: -71, shift: -6, radius: 30))
+        let candidate = try await history.prepare(edit, editing: path.id)
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+        try history.commit(candidate)
+        try await check(history.current, degrees: -71, shift: -6, radius: 30)
+        history.undo()
+        try await check(history.current, degrees: -71, shift: 4, radius: 25)
+        history.redo()
+        try await check(history.current, degrees: -71, shift: -6, radius: 30)
+
+        let url = try folder().appendingPathComponent("Clocked Duct.maccad")
+        try await NativePackage.save(history.current.package, to: url)
+        let reopened = try await history.prepareOpen(NativePackage.open(url))
+        try await check(reopened, degrees: -71, shift: -6, radius: 30)
+
+        var changedType = history.current.package
+        let pathIndex = try XCTUnwrap(changedType.manifest.features.firstIndex { $0.id == path.id })
+        var replacement = pathDraft
+        replacement.entities[0].curve = .line(.zero, Point2(12, 0))
+        replacement.constraints.removeAll()
+        changedType.manifest.features[pathIndex].parameters = .sketch(.init(frame: pathBase, draft: replacement,
+                                                                           planeOffset: pathOffset))
+        changedType.manifest.features[pathIndex].expressions.removeAll()
+        let blocked = try await history.prepare(changedType, editing: path.id).result
+        XCTAssertEqual(blocked.states[section.id]?.title, "Blocked")
+        XCTAssertEqual(blocked.blockedInput(for: section.id)?.fields, [.support])
+        XCTAssertEqual(blocked.states[sweep.id]?.title, "Blocked")
+        XCTAssertEqual(blocked.package.manifest.features.first { $0.id == section.id }?.inputs, [support])
+        XCTAssertEqual(history.current.active, [original.id: version])
+    }
+
     @MainActor
     func testPathNormalSketchUsesTheChosenArcEndpointAndSignedOffset() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))

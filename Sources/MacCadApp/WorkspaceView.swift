@@ -249,7 +249,8 @@ struct FeatureReferences {
             case .pathNormal(let path, let segment, let endpoint):
                 let segments = part.sketches[path]?.solution.sketch.entities.filter(SweepParameters.isPathSegment)
                 if let segments, let index = segments.firstIndex(where: { $0.id == segment }) {
-                    detail = "Segment \(index + 1) · \(endpoint.positionTitle(on: segments[index].curve))"
+                    let angle: Double? = if case .sketch(let parameters) = feature.parameters { parameters.pathAngle } else { nil }
+                    detail = "Segment \(index + 1) · \(endpoint.positionTitle(on: segments[index].curve, angle: angle))"
                 } else {
                     detail = "Path segment unavailable"
                 }
@@ -1033,10 +1034,12 @@ struct WorkspaceView: View {
         let curve = segments.first { $0.id == draft.segment }?.curve
         let isCircle = curve?.kind == .circle
         let positions = curve.map(SketchPathEndpoint.supportedPositions) ?? [.start, .end]
+        let title = if draft.sketchToReplace == nil { "Normal to Path" }
+            else if isCircle { "Edit Path Position" } else { "Replace Path Reference" }
         return VStack(alignment: .leading, spacing: 10) {
-            Text(draft.sketchToReplace == nil ? "Normal to Path" : "Replace Path Reference")
+            Text(title)
                 .font(.headline).accessibilityAddTraits(.isHeader)
-            Text(isCircle ? "Choose a position around the circle. The section plane stays normal to the path as the circle changes."
+            Text(isCircle ? "Positive angles run counterclockwise from the path sketch’s +X axis."
                  : "Pick a line, arc, spline, or circle. The section plane follows the tangent at the chosen position.")
                 .font(.caption).foregroundStyle(style.secondary)
             Picker("Path sketch", selection: Binding(get: { draft.path }, set: { document.setPathPlanePath($0) })) {
@@ -1067,11 +1070,13 @@ struct WorkspaceView: View {
             }
             .pickerStyle(.segmented)
             .disabled(curve == nil)
+            if isCircle, draft.endpoint == .customAngle { pathStationAngleField(draft) }
             if document.viewportPathPlane != nil {
                 Button("Look at Section Plane", systemImage: "viewfinder") {
                     document.lookAtPathPlane()
                 }
             }
+            if let issue = draft.currentAngleIssue { errorLabel(issue) }
             Spacer()
             HStack {
                 Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
@@ -1079,10 +1084,32 @@ struct WorkspaceView: View {
                 Button("Open Sketch", action: document.openPathPlaneSketch)
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
-                    .disabled(document.viewportPathPlane == nil)
+                    .disabled(document.viewportPathPlane == nil || draft.currentAngleIssue != nil || document.isWorking)
             }
         }
         .padding(14)
+    }
+
+    private func pathStationAngleField(_ draft: PathPlaneDraft) -> some View {
+        let scrub = if draft.angle.formula == nil && draft.angleIssue == nil {
+            ModelDimensionField.Scrub(value: draft.angle.value, step: .pi / 180, bounds: SketchParameters.pathAngleRange) { value, _ in
+                document.setPathPlaneAngle(Dimensions.formatAngle(value))
+            }
+        } else { nil as ModelDimensionField.Scrub? }
+        let value = Binding(get: { draft.angleText }, set: { document.setPathPlaneAngle($0) })
+        let settled = draft.angle.formula?.localized() ?? Dimensions.formatAngle(draft.angle.value)
+        return LabeledContent("Angle (°)") {
+            HStack(spacing: 5) {
+                if draft.angle.formula != nil {
+                    Image(systemName: "function").foregroundStyle(style.count).help(settled)
+                }
+                ModelDimensionField(label: "Path angle", value: value, submit: document.openPathPlaneSketch,
+                                    cancel: { document.setPathPlaneAngle(settled) }, scrub: scrub,
+                                    textColor: style.count, restoredValueOnEscape: settled)
+                    .frame(height: 21)
+                    .inputFeedback(draft.angleIssue, tint: style.invalid)
+            }
+        }
     }
 
     private func midplaneInspector(_ draft: MidplaneDraft) -> some View {
@@ -1543,10 +1570,10 @@ struct WorkspaceView: View {
                 }
             }
             if document.canStartFeature, case .sketch = feature.parameters {
-                if !document.editing, case .pathNormal? = feature.inputs.first {
-                    if part.states[feature.id]?.title != "Blocked" {
-                        Button("Replace Path Reference", action: document.replaceSketchPathPlane)
-                    }
+                if !document.editing, case .pathNormal(let path, let segment, _)? = feature.inputs.first,
+                   part.states[feature.id]?.title != "Blocked" {
+                    let circle = document.sweepPathSegments(in: path).contains { $0.id == segment && $0.curve.kind == .circle }
+                    Button(circle ? "Edit Path Position" : "Replace Path Reference", action: document.replaceSketchPathPlane)
                 }
                 if !document.sweepPathSegments(in: feature.id).isEmpty {
                     Button("Sketch Normal to Path", action: document.choosePathPlane)
@@ -1776,9 +1803,10 @@ struct WorkspaceView: View {
                                     .inputFeedback(document.inputIssue?.fields.contains(field) == true ? document.inputIssue?.message : nil,
                                                    tint: style.invalid)
                             }
-                        } else if let field = row.input, [.planeOffset, .planeAngle].contains(field), !document.editing {
+                        } else if let field = row.input, [.planeOffset, .planeAngle, .pathAngle].contains(field), !document.editing {
                             Button {
                                 if field == .planeAngle { document.editAngledPlane() }
+                                else if field == .pathAngle { document.replaceSketchPathPlane() }
                                 else { editFeatureValue(feature.id, field: .planeOffset) }
                             } label: {
                                 if let formula = feature.expressions.first(where: { $0.field == field })?.formula {
@@ -1974,6 +2002,7 @@ struct WorkspaceView: View {
         case .sketch(let sketch):
             var values = [FeatureValue("Plane offset", .length(sketch.planeOffset), input: .planeOffset)]
             if let angle = sketch.planeAngle { values.append(FeatureValue("Plane angle", .angle(angle), input: .planeAngle)) }
+            if let angle = sketch.pathAngle { values.append(FeatureValue("Path angle", .angle(angle), input: .pathAngle)) }
             return values
         case .loft:
             return [FeatureValue("Sections", .count(feature.inputs.count))]

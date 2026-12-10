@@ -83,6 +83,7 @@ struct SketchSession {
     var dimensionFormulas: [SketchDimensionField: ParameterFormula] = [:]
     var planeOffset = SketchDimensionInput(value: 0)
     var planeAngle: SketchDimensionInput?
+    var pathAngle: SketchDimensionInput?
     var placedFrame: SketchFrame? { try? frame.placed(atSketchOffset: planeOffset.value) }
 
     var projectedEntities: Set<CADID> {
@@ -381,16 +382,23 @@ struct PathPlaneDraft: Equatable {
     var path: CADID?
     var segment: CADID?
     var endpoint = SketchPathEndpoint.start
+    var angle = SketchDimensionInput(value: .pi / 4)
+    var angleText = "45"
+    var angleIssue: String?
+
+    var circleAngle: SketchDimensionInput? { endpoint == .customAngle ? angle : nil }
+    var currentAngleIssue: String? { circleAngle == nil ? nil : angleIssue }
 }
 
 extension SketchPathEndpoint {
-    func positionTitle(on curve: Curve?) -> String {
+    func positionTitle(on curve: Curve?, angle: Double? = nil) -> String {
         switch self {
         case .start: return curve?.kind == .circle ? "0°" : "Start"
         case .end: return "End"
         case .quarterTurn: return "90°"
         case .halfTurn: return "180°"
         case .threeQuarterTurn: return "270°"
+        case .customAngle: return angle.map { "\(Dimensions.formatAngle($0))°" } ?? "Custom"
         }
     }
 }

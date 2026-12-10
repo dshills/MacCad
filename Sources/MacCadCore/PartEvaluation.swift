@@ -479,7 +479,7 @@ public struct PartEvaluator: Sendable {
                                       blockingReference: .init(featureID: pathID, field: .support, reason: .missingReference))
             }
             return try await resolvingReference(from: pathID, role: .support) {
-                try SketchFrame.perpendicularToPath(entity.curve, at: endpoint, in: path.frame)
+                try SketchFrame.perpendicularToPath(entity.curve, at: endpoint, in: path.frame, circleAngle: sketch.pathAngle)
             }
         default: throw GeometryFailure(.invalidInput, "Select a sketch plane.")
         }
@@ -613,7 +613,8 @@ public struct PartEvaluator: Sendable {
             if !feature.expressions.isEmpty || !projections.isEmpty || !sketch.outlineOffsets.isEmpty
                 || sketch.hasLinkedCopies {
                 let accepted = SketchParameters(frame: sketch.frame, draft: solution.sketch,
-                                                planeOffset: sketch.planeOffset, planeAngle: sketch.planeAngle)
+                                                planeOffset: sketch.planeOffset, planeAngle: sketch.planeAngle,
+                                                pathAngle: sketch.pathAngle)
                 result.package.manifest.features[index].parameters = .sketch(accepted)
             }
         case .extrude(let parameters):

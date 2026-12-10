@@ -5,10 +5,10 @@ import simd
 public enum DatumPlane: String, CaseIterable, Codable, Sendable { case xy = "XY", xz = "XZ", yz = "YZ" }
 
 public enum SketchPathEndpoint: String, CaseIterable, Codable, Sendable {
-    case start, end, quarterTurn, halfTurn, threeQuarterTurn
+    case start, end, quarterTurn, halfTurn, threeQuarterTurn, customAngle
 
     public static func supportedPositions(for curve: Curve) -> [Self] {
-        if case .circle = curve { return [.start, .quarterTurn, .halfTurn, .threeQuarterTurn] }
+        if case .circle = curve { return [.start, .quarterTurn, .halfTurn, .threeQuarterTurn, .customAngle] }
         return [.start, .end]
     }
 
@@ -18,7 +18,7 @@ public enum SketchPathEndpoint: String, CaseIterable, Codable, Sendable {
         case .quarterTurn: return Point2(0, 1)
         case .halfTurn: return Point2(-1, 0)
         case .threeQuarterTurn: return Point2(0, -1)
-        case .end: return nil
+        case .end, .customAngle: return nil
         }
     }
 }
@@ -99,16 +99,36 @@ public struct SketchFrame: Codable, Equatable, Sendable {
 
     /// Use the path normal as local X and face the direction of travel at the selected station.
     public static func perpendicularToPath(_ curve: Curve, at endpoint: SketchPathEndpoint,
-                                           in path: SketchFrame) throws -> SketchFrame {
+                                           in path: SketchFrame, circleAngle: Double? = nil) throws -> SketchFrame {
         let invalid = GeometryFailure(.reference, "Choose a usable position on the path.", fields: .support)
         guard curve.isValid(in: .planarFace) else { throw invalid }
+        guard endpoint == .customAngle || circleAngle == nil else { throw invalid }
         let point: Point2
         let tangent: Point2
         if case .circle(let center, let radius) = curve {
-            guard let radial = endpoint.circleRadial else { throw invalid }
+            let radial: Point2
+            if endpoint == .customAngle {
+                guard let circleAngle else { throw invalid }
+                try SketchParameters.validatePathAngle(circleAngle)
+                // Keep custom cardinal angles coincident with the exact presets.
+                let angle = circleAngle.remainder(dividingBy: 2 * .pi)
+                switch angle {
+                case 0: radial = Point2(1, 0)
+                case .pi / 2: radial = Point2(0, 1)
+                case .pi, -.pi: radial = Point2(-1, 0)
+                case -.pi / 2: radial = Point2(0, -1)
+                default: radial = Point2(cos(angle), sin(angle))
+                }
+            } else {
+                guard let preset = endpoint.circleRadial else { throw invalid }
+                radial = preset
+            }
             point = center + radius * radial
             tangent = Point2(-radial.y, radial.x)
         } else {
+            if endpoint == .customAngle {
+                throw GeometryFailure(.reference, "Choose a complete circle for the custom path angle.", fields: .support)
+            }
             guard endpoint == .start || endpoint == .end,
                   let limit = curve.point(endpoint == .start ? .start : .end) else { throw invalid }
             point = limit
@@ -477,6 +497,7 @@ public enum FeatureInput: Equatable, Codable, Sendable {
 public struct SketchParameters: Codable, Equatable, Sendable {
     public static let planeOffsetRange = -100_000.0...100_000.0
     public static let planeAngleRange = -Double.pi...Double.pi
+    public static let pathAngleRange = (-2 * Double.pi)...(2 * Double.pi)
 
     /// The frame on the unshifted support, used to reattach to an edited face.
     public var frame: SketchFrame
@@ -488,13 +509,15 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public var mirrorLinks: [SketchMirrorLink]
     public var planeOffset: Double
     public var planeAngle: Double?
+    public var pathAngle: Double?
     var hasLinkedCopies: Bool { !rectangularPatterns.isEmpty || !circularPatterns.isEmpty || !mirrorLinks.isEmpty }
     public var draft: SketchDraft {
         SketchDraft(entities: entities, constraints: constraints, outlineOffsets: outlineOffsets,
                     rectangularPatterns: rectangularPatterns, circularPatterns: circularPatterns, mirrorLinks: mirrorLinks)
     }
 
-    public init(frame: SketchFrame, draft: SketchDraft, planeOffset: Double = 0, planeAngle: Double? = nil) {
+    public init(frame: SketchFrame, draft: SketchDraft, planeOffset: Double = 0,
+                planeAngle: Double? = nil, pathAngle: Double? = nil) {
         self.frame = frame
         // Linked copies are rebuilt from the solved source on every replay.
         let derived = draft.linkedCopyEntities
@@ -506,12 +529,13 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         mirrorLinks = draft.mirrorLinks
         self.planeOffset = planeOffset
         self.planeAngle = planeAngle
+        self.pathAngle = pathAngle
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
         try object.requireKeys(["frame", "entities", "constraints", "outlineOffsets", "rectangularPatterns", "circularPatterns",
-                                "mirrorLinks", "planeOffset", "planeAngle"])
+                                "mirrorLinks", "planeOffset", "planeAngle", "pathAngle"])
         let entities = try object.decode([SketchEntity].self, forKey: "entities")
         let rectangular = try object.decodeIfPresent([SketchRectangularPattern].self, forKey: "rectangularPatterns") ?? []
         let circular = try object.decodeIfPresent([SketchCircularPattern].self, forKey: "circularPatterns") ?? []
@@ -527,9 +551,11 @@ public struct SketchParameters: Codable, Equatable, Sendable {
                                                                                 forKey: "outlineOffsets") ?? [],
                                      rectangularPatterns: rectangular, circularPatterns: circular, mirrorLinks: mirrors),
                   planeOffset: try object.decodeIfPresent(Double.self, forKey: "planeOffset") ?? 0,
-                  planeAngle: try object.decodeIfPresent(Double.self, forKey: "planeAngle"))
+                  planeAngle: try object.decodeIfPresent(Double.self, forKey: "planeAngle"),
+                  pathAngle: try object.decodeIfPresent(Double.self, forKey: "pathAngle"))
         try Self.validatePlaneOffset(planeOffset)
         if let planeAngle { try Self.validatePlaneAngle(planeAngle) }
+        if let pathAngle { try Self.validatePathAngle(pathAngle) }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -543,6 +569,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         if !mirrorLinks.isEmpty { try object.encode(mirrorLinks, forKey: "mirrorLinks") }
         if planeOffset != 0 { try object.encode(planeOffset, forKey: "planeOffset") }
         try object.encodeIfPresent(planeAngle, forKey: "planeAngle")
+        try object.encodeIfPresent(pathAngle, forKey: "pathAngle")
     }
 
     static func validatePlaneOffset(_ distance: Double) throws {
@@ -554,6 +581,12 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public static func validatePlaneAngle(_ angle: Double) throws {
         guard planeAngleRange.contains(angle) else {
             throw ModelInputError("Enter a sketch plane angle from −180° to 180°.", fields: .planeAngle)
+        }
+    }
+
+    public static func validatePathAngle(_ angle: Double) throws {
+        guard pathAngleRange.contains(angle) else {
+            throw ModelInputError("Enter a path angle from −360° to 360°.", fields: .pathAngle)
         }
     }
 }
