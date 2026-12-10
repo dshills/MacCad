@@ -1689,6 +1689,16 @@ All 27 focused hosted Xcode tests passed in 66.68 seconds including the cold bui
 
 The full Xcode suite finished in 164.05 seconds with 675 passes, three opt-in skips, and zero failures. Verification instances exited, managed scratch was empty, and recovery matched its baseline. The disposable document, focused build, test results, logs, and temporary build directories were removed.
 
+## Blueprint close-up picks and leaders
+
+On the native 1× display, the flange's countersink and bore had separate strokes at Fit and close zoom. Selecting the visible strokes showed Ø8 mm and Ø4 mm. The Ø8 mm leader stayed on the countersink through a pointer orbit. Moving the divider from 50% to 90% shaded clipped the selected rim and hid its callout. Restoring the divider returned the callout. The through bore remained visible from Bottom, while the upper countersink and its leader were hidden.
+
+The rounded enclosure's inner and outer lips stayed distinct at Fit and close zoom. Clicking each stroke showed Ø10 mm and Ø16 mm respectively. The Ø16 mm leader stayed attached during a close pointer orbit. Section showed the exact 468 mm² XZ cut at Y = 27 mm.
+
+Seven focused tests passed across two isolated Xcode runs. The countersink alignment test proved that a rendered chord midpoint more than 0.05 screen points from the analytic sample path returned the correct persistent rim at a 0.05-point pick radius. It checked that the leader anchor lay on a rendered segment at 1× and 2×, including a tilted view and divider clipping. For the enclosure, hosted Metal checks covered both backing scales, both lips at Fit and close zoom, six orbit positions, stable persistent picks, underside occlusion, and identical shaded pixels after moving the divider. The focused runs also covered the narrow slot and reused refinement. The only connected display is 1×. The physical Retina walkthrough remains open.
+
+The full Xcode suite finished in 145.83 seconds with 677 passes, three opt-in skips, and zero failures. The walkthrough app and hosted test instances exited. Managed scratch was empty, recovery matched its baseline, and both disposable models, isolated builds, result bundles, logs, and temporary directories were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

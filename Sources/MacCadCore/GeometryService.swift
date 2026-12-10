@@ -311,7 +311,7 @@ public struct DisplayMesh: Sendable {
 
     public func worldPoint(_ local: SIMD3<Double>) -> SIMD3<Double> { origin + local }
 
-    /// Visits drawable segments in local coordinates without changing the analytic pick path.
+    /// Visits the local-coordinate segments used for rendering and Blueprint edge picking and callouts.
     public func forEachDisplaySegment(of edge: Edge, _ visit: (SIMD3<Double>, SIMD3<Double>) -> Void) {
         if edge.displayIndices.count >= 2 {
             let indices = edgeDisplayIndices[edge.displayIndices]
@@ -357,7 +357,8 @@ public struct DisplayMesh: Sendable {
         cornerRoles = view.cornerRoles.map { slice($0, view.cornerCount).map(Edge.Role.init) }
             ?? Array(repeating: .feature, count: view.cornerCount)
         pickIndex = buildPickIndex
-            ? MeshPickIndex(faces: vertices, indices: indices, edges: edges, edgePoints: edgePoints, corners: corners)
+            ? MeshPickIndex(faces: vertices, indices: indices, edges: edges, edgePoints: edgePoints,
+                            edgeDisplayIndices: edgeDisplayIndices, corners: corners)
             : .empty
         guard let shape else {
             faceReferences = [:]; edgeReferences = [:]; legacyFaceReferences = [:]; legacyEdgeReferences = [:]; vertexReferences = [:]

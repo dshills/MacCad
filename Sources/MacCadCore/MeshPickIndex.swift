@@ -140,7 +140,7 @@ public struct MeshPickIndex: Sendable {
     }
 
     init(faces: [DisplayMesh.Vertex], indices: [UInt32], edges: [DisplayMesh.Edge], edgePoints: [SIMD3<Double>],
-         corners: [SIMD3<Double>]) {
+         edgeDisplayIndices: [UInt32], corners: [SIMD3<Double>]) {
         triangles = Primitives(count: indices.count / 3) { index, bounds in
             let offset = index * 3
             bounds.include(faces[Int(indices[offset])].position)
@@ -148,7 +148,10 @@ public struct MeshPickIndex: Sendable {
             bounds.include(faces[Int(indices[offset + 2])].position)
         }
         self.edges = Primitives(count: edges.count) { index, bounds in
-            for point in edges[index].points { bounds.include(edgePoints[point]) }
+            let edge = edges[index]
+            for point in edge.points { bounds.include(edgePoints[point]) }
+            // The analytic samples and the polygon on triangulation can have different extrema.
+            for vertex in edgeDisplayIndices[edge.displayIndices] { bounds.include(faces[Int(vertex)].position) }
         }
         vertices = Primitives(count: corners.count) { index, bounds in bounds.include(corners[index]) }
         var total = triangles.bounds

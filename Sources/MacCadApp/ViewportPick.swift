@@ -579,6 +579,23 @@ enum ViewportPick {
             nearestByEntity[candidate.entity] = candidate
         }
         let minScreen = point - SIMD2(repeating: radius), maxScreen = point + SIMD2(repeating: radius)
+        func appendLineHit(from first: SIMD4<Double>, to last: SIMD4<Double>, selection: Selection, ordinal: Int,
+                           planes: [SIMD4<Double>], tolerance: Double) {
+            for plane in pickPlanes where simd_dot(plane, first) < 0 && simd_dot(plane, last) < 0 { return }
+            guard let (clipA, clipB) = ViewportClip.segment(first, last, against: planes),
+                  let a = screen(clipA), let b = screen(clipB),
+                  max(a.x, b.x) >= minScreen.x, min(a.x, b.x) <= maxScreen.x,
+                  max(a.y, b.y) >= minScreen.y, min(a.y, b.y) <= maxScreen.y else { return }
+            var closest = closestPoint(on: a, b, to: point), pos = SIMD2(closest.x, closest.y)
+            var dist = simd_distance(point, pos)
+            guard dist <= radius else { return }
+            if closest.z > occlusion.depth(at: pos) + tolerance {
+                guard let visible = occlusion.nearestVisiblePoint(from: a, to: b, cursor: point, radius: radius,
+                                                                  tolerance: tolerance) else { return }
+                closest = visible; pos = SIMD2(visible.x, visible.y); dist = simd_distance(point, pos)
+            }
+            record(Hit(selection: selection, ordinal: ordinal, distance: dist, depth: closest.z, location: pos), visibilityChecked: true)
+        }
         func appendLineHits<Points: Sequence>(_ points: Points, selection: Selection, ordinal: Int,
                                               transform: simd_double4x4, planes: [SIMD4<Double>])
             where Points.Element == SIMD3<Double> {
@@ -588,21 +605,7 @@ enum ViewportPick {
                 let last = transform * SIMD4(nextPoint, 1)
                 defer { previous = last }
                 guard let first = previous else { continue }
-                var culled = false
-                for plane in pickPlanes where simd_dot(plane, first) < 0 && simd_dot(plane, last) < 0 { culled = true; break }
-                guard !culled, let (clipA, clipB) = ViewportClip.segment(first, last, against: planes),
-                      let a = screen(clipA), let b = screen(clipB),
-                      max(a.x, b.x) >= minScreen.x, min(a.x, b.x) <= maxScreen.x,
-                      max(a.y, b.y) >= minScreen.y, min(a.y, b.y) <= maxScreen.y else { continue }
-                var closest = closestPoint(on: a, b, to: point), pos = SIMD2(closest.x, closest.y)
-                var dist = simd_distance(point, pos)
-                guard dist <= radius else { continue }
-                if closest.z > occlusion.depth(at: pos) + tolerance {
-                    guard let visible = occlusion.nearestVisiblePoint(from: a, to: b, cursor: point, radius: radius,
-                                                                      tolerance: tolerance) else { continue }
-                    closest = visible; pos = SIMD2(visible.x, visible.y); dist = simd_distance(point, pos)
-                }
-                record(Hit(selection: selection, ordinal: ordinal, distance: dist, depth: closest.z, location: pos), visibilityChecked: true)
+                appendLineHit(from: first, to: last, selection: selection, ordinal: ordinal, planes: planes, tolerance: tolerance)
             }
         }
         for (body, transform, boundsPlanes) in selectableMeshes {
@@ -628,10 +631,18 @@ enum ViewportPick {
                 guard !persistentEdgesOnly || !key.isEmpty, !projectableEdgesOnly || edge.isProjectable,
                       !circularEdgesOnly || edge.isCircular, allowedEdgeKeys?.contains(key) ?? true, edge.role != .seam,
                       edge.role == .feature || kind == .edge || showsTangentEdges else { return }
-                let edgePoints = mesh.edgePoints[edge.points]
-                guard Self.pointsOverlap(edgePoints, planes: boundsPlanes) else { return }
-                appendLineHits(edgePoints, selection: .solid(.init(kind: .edge, version: body.version, key: key)),
-                               ordinal: Int(edge.key), transform: transform, planes: modelPlanes)
+                let selection = Selection.solid(.init(kind: .edge, version: body.version, key: key))
+                let ordinal = Int(edge.key)
+                if isBlueprint {
+                    mesh.forEachDisplaySegment(of: edge) { start, end in
+                        appendLineHit(from: transform * SIMD4(start, 1), to: transform * SIMD4(end, 1),
+                                      selection: selection, ordinal: ordinal, planes: modelPlanes, tolerance: lineTolerance)
+                    }
+                } else {
+                    let edgePoints = mesh.edgePoints[edge.points]
+                    guard Self.pointsOverlap(edgePoints, planes: boundsPlanes) else { return }
+                    appendLineHits(edgePoints, selection: selection, ordinal: ordinal, transform: transform, planes: modelPlanes)
+                }
             }
         }
         if kind == nil {

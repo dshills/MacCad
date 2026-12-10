@@ -1161,11 +1161,11 @@ fileprivate struct BlueprintEdgeAnchors: Sendable {
         else { renderedEdges = edges.compactMap { edge(withKey: $0.key, in: displayed.edges) } }
         let samplesPerEdge = 6
         let projected = renderedEdges.compactMap { edge -> (edge: UInt32, points: [CGPoint])? in
-            let points = displayed.edgePoints[edge.points]
-            let sampled = zip(points, points.dropFirst()).compactMap {
-                projection.clippedMidpoint(from: $0, to: $1, relativeTo: displayed.origin)
-            }.evenlySampled(upTo: samplesPerEdge)
-            return sampled.isEmpty ? nil : (edge.key, sampled)
+            var points: [CGPoint] = []
+            displayed.forEachDisplaySegment(of: edge) { start, end in
+                if let point = projection.clippedMidpoint(from: start, to: end, relativeTo: displayed.origin) { points.append(point) }
+            }
+            return points.isEmpty ? nil : (edge.key, points.evenlySampled(upTo: samplesPerEdge))
         }
         for sample in 0..<samplesPerEdge {
             for edge in projected where edge.points.indices.contains(sample) {

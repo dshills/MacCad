@@ -2213,6 +2213,119 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(clipped[probe + 1], paperGreen, "Clipping the plate at the divider must not create an ink edge.")
     }
 
+    @MainActor func testBlueprintRoundedEnclosureRimsStayDistinctAcrossZoomAndOrbit() async throws {
+        let service = geometry
+        let gallery = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples", isDirectory: true)
+        let enclosure = gallery.appendingPathComponent("04 Rounded Aluminum Enclosure.maccad", isDirectory: true)
+        let package = try await NativePackage.open(enclosure)
+        let body = try firstBody(in: await makeHistory(geometry: service).prepareOpen(package))
+        let original = body.scene.mesh, top = body.scene.properties.maximum.z
+        let corner = SIMD3<Double>(76, 46, top)
+        let renderer = try ViewportRenderer()
+        let points = 320, size = CGSize(width: points, height: points), openLens = 0.08
+        let paperGreen: UInt8 = 36
+        let radii = [5.0, 8.0]
+        let keys = try radii.map { radius in
+            let edge = try XCTUnwrap(original.circularEdges.first {
+                abs($0.radius - radius) < 1e-7 && simd_distance(original.worldPoint($0.center), corner) < 1e-7
+            })
+            return try XCTUnwrap(original.edgeReferences[edge.key])
+        }
+        var fit = Camera()
+        fit.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+        fit.angles = Camera.Orientation.top.angles
+        var close = fit
+        let focus = corner + SIMD3(4, 4, -1), framing = SIMD3<Double>(repeating: 10)
+        close.fit(minimum: focus - framing, maximum: focus + framing)
+        let density = close.orthographicPointsPerMillimeter(in: size, aspect: 1)
+        close.zoom(Float(log(27 / density)), anchoredAt: CGPoint(x: size.width / 2, y: size.height / 2), in: size)
+
+        func onLip(_ radius: Double, sector: Int) -> SIMD3<Double> {
+            let angle = Double(sector) * .pi / 12
+            return corner + SIMD3(radius * cos(angle), radius * sin(angle), 0)
+        }
+
+        for scale in [1, 2] {
+            let pixels = points * scale, drawable = CGSize(width: pixels, height: pixels)
+            let target = try ViewportPixelTarget(device: renderer.device, size: pixels)
+            func projection(_ camera: Camera, split: Double? = nil) throws -> BlueprintProjection {
+                try XCTUnwrap(BlueprintProjection(camera: camera, split: split ?? openLens, size: size, displayScale: CGFloat(scale)))
+            }
+            func green(_ world: SIMD3<Double>, in image: [UInt8], lens: BlueprintProjection, fringe: Int = 0) throws -> [UInt8] {
+                let point = try XCTUnwrap(lens.projectedPoint(world))
+                let margin = CGFloat(fringe + 1) / CGFloat(scale)
+                let interior = lens.pane.insetBy(dx: margin, dy: margin)
+                let inside = try XCTUnwrap(interior.contains(point) ? point : nil, "The lip probe must be inside the Blueprint pane.")
+                let x = Int(inside.x * CGFloat(scale)), y = Int(inside.y * CGFloat(scale))
+                return (y - fringe...y + fringe).flatMap { row in
+                    (x - fringe...x + fringe).map { column in image[(row * pixels + column) * 4 + 1] }
+                }
+            }
+            func verifyLips(_ image: [UInt8], lens: BlueprintProjection, displayed: EvaluatedBody, sectors: ClosedRange<Int>) throws {
+                for (index, radius) in radii.enumerated() {
+                    for sector in sectors {
+                        let world = onLip(radius, sector: sector)
+                        let ink = try green(world, in: image, lens: lens, fringe: scale)
+                        XCTAssertGreaterThan(ink.max() ?? 0, 80, "Missing R\(radius) rim ink at \(scale)×, sector \(sector).")
+                    }
+                    let point = try XCTUnwrap(lens.projectedPoint(onLip(radius, sector: sectors.lowerBound)))
+                    let hit = try XCTUnwrap(lens.pick(at: point, kind: .edge, in: [displayed], radius: 0.9))
+                    XCTAssertEqual(hit.version, body.version)
+                    XCTAssertEqual(hit.key, keys[index])
+                }
+                let gap = try green(onLip(6.5, sector: sectors.lowerBound), in: image, lens: lens)
+                XCTAssertEqual(gap, [paperGreen], "The inner and outer strokes must leave the intervening lip clear.")
+            }
+            func request(_ camera: Camera) -> ViewportDetailCache.Request {
+                ViewportDetailCache.request(for: [body], enabled: true, canRefine: true,
+                                            pixelsPerMillimeter: camera.orthographicPointsPerMillimeter(in: drawable, aspect: 1))
+            }
+
+            XCTAssertNil(request(fit).level)
+            try renderer.setMesh(original)
+            let fitted = try await target.render(renderer, camera: fit, split: openLens, scale: scale)
+            try verifyLips(fitted, lens: projection(fit), displayed: body, sectors: 1...5)
+
+            let closeRequest = request(close)
+            XCTAssertEqual(closeRequest.level, scale == 1 ? .medium : .fine)
+            let refinement = try await ViewportDetailCache().refining([body], to: XCTUnwrap(closeRequest.level), using: service)
+            let cache = try XCTUnwrap(refinement)
+            let mesh = try XCTUnwrap(cache.meshes[original.id])
+            XCTAssertEqual(mesh.edgeReferences, original.edgeReferences)
+            try renderer.setMesh(mesh)
+            let displayed = body.usingDisplayMesh(in: cache.meshes)
+            let repeatRefinement = try await cache.refining([body], to: XCTUnwrap(closeRequest.level), using: service)
+            XCTAssertNil(repeatRefinement)
+
+            var orbit = close, previous: [UInt8]?
+            let turnedAngles = SIMD2<Float>(-1.42, .pi * 0.47)
+            for step in 0...5 {
+                orbit.angles = Camera.turn(from: close.angles, to: turnedAngles, progress: Float(step) / 5)
+                XCTAssertEqual(request(orbit), closeRequest)
+                let image = try await target.render(renderer, camera: orbit, split: openLens, scale: scale)
+                if let previous { XCTAssertNotEqual(image, previous, "Every orbit frame should reach the drawable.") }
+                previous = image
+                try verifyLips(image, lens: projection(orbit), displayed: displayed, sectors: 1...5)
+            }
+
+            orbit.angles = Camera.Orientation.bottom.angles
+            let underside = try await target.render(renderer, camera: orbit, split: openLens, scale: scale)
+            let bottomLens = try projection(orbit)
+            for sector in 1...5 {
+                let hidden = try green(onLip(5, sector: sector), in: underside, lens: bottomLens, fringe: scale)
+                XCTAssertEqual(Set(hidden), [paperGreen], "The bottom must occlude the inner lip.")
+            }
+
+            let shaded = try await target.render(renderer, camera: close, scale: scale)
+            let clipped = try await target.render(renderer, camera: close, split: 0.5, scale: scale)
+            XCTAssertTrue((0..<pixels).allSatisfy { y in
+                let row = y * pixels * 4, left = row..<(row + pixels * 2)
+                return clipped[left] == shaded[left]
+            }, "Moving the divider through the corner must preserve the shaded pane.")
+            try verifyLips(clipped, lens: projection(close, split: 0.5), displayed: displayed, sectors: 1...2)
+        }
+    }
+
     @MainActor func testComparisonPicksUseTheVisibleLensAndDrawableDivider() async throws {
         let box = try await geometry.box(width: 60, depth: 40, height: 25)
         let scene = try await geometry.scene(for: box)

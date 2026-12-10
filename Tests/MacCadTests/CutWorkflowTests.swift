@@ -3856,6 +3856,78 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertNil(BlueprintRigidPlacement(from: result.version, to: changed.version, in: history.current))
     }
 
+    @MainActor func testBlueprintCloseUpPicksAndAnchorsTheRenderedHoleRim() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)
+        let frame = SketchFrame(.xy).offsetAlongNormal(by: 10)
+        let support = try await Self.topFace(of: stock, at: 10, geometry: service)
+        let center = Point2(35, 20)
+        let parameters = try HoleParameters(frame: frame, center: center, diameter: 4, depth: .blind(5),
+                                            entrance: .countersink(diameter: 8, angle: .pi / 2))
+        let (result, feature) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, support.key)], to: history)
+        let placement = try XCTUnwrap(history.current.holeLayoutFrames[feature.id])
+        let original = result.scene.mesh, worldCenter = frame.world(center)
+        let originalRim = try XCTUnwrap(original.circularEdges.first {
+            abs($0.radius - 4) < 1e-7 && simd_distance(original.worldPoint($0.center), worldCenter) < 1e-7
+        })
+        let rimKey = try XCTUnwrap(original.edgeReferences[originalRim.key])
+        let refined = try await service.refinedDisplayMesh(for: result.scene.solid, linear: 0.00625, angular: 0.075,
+                                                           maximumTriangleCount: 160_000)
+        let mesh = try XCTUnwrap(refined)
+        let rim = try XCTUnwrap(mesh.edges.first { mesh.edgeReferences[$0.key] == rimKey })
+        XCTAssertGreaterThanOrEqual(rim.displayIndices.count, 2, "The fixture needs triangulation-aligned wire vertices.")
+        let displayed = result.usingDisplayMesh(in: [original.id: mesh])
+        let anchors = BlueprintHoleAnchors(parameters: parameters, frame: placement, mesh: original)
+
+        let size = CGSize(width: 801, height: 601)
+        let focus = worldCenter + SIMD3<Double>(3.2, 0, 0), extent = SIMD3<Double>(2, 2, 1)
+        var top = Camera()
+        top.fit(minimum: focus - extent, maximum: focus + extent)
+        top.angles = Camera.Orientation.top.angles
+        top.zoom(-0.65, anchoredAt: CGPoint(x: size.width / 2, y: size.height / 2), in: size)
+        var orbit = top
+        orbit.orbit(horizontal: 22, vertical: -25)
+
+        typealias Segment = (start: SIMD2<Double>, end: SIMD2<Double>)
+        func distance(_ p: SIMD2<Double>, to segment: Segment) -> Double {
+            let delta = segment.end - segment.start, length = simd_length_squared(delta)
+            let t = length > 0 ? min(1, max(0, simd_dot(p - segment.start, delta) / length)) : 0
+            return simd_distance(p, segment.start + delta * t)
+        }
+        func screen(_ point: CGPoint) -> SIMD2<Double> { SIMD2(point.x, point.y) }
+        for scale: CGFloat in [1, 2] {
+            for (camera, split) in [(top, 0.42), (orbit, 0.52)] {
+                let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: scale))
+                func projected(_ start: SIMD3<Double>, _ end: SIMD3<Double>) -> Segment? {
+                    guard let a = projection.projectedPoint(mesh.worldPoint(start)),
+                          let b = projection.projectedPoint(mesh.worldPoint(end)) else { return nil }
+                    return (screen(a), screen(b))
+                }
+                let samples = mesh.edgePoints[rim.points]
+                let sampled = zip(samples, samples.dropFirst()).compactMap { projected($0, $1) }
+                var rendered: [Segment] = [], probes: [(point: CGPoint, separation: Double)] = []
+                mesh.forEachDisplaySegment(of: rim) { start, end in
+                    if let segment = projected(start, end) { rendered.append(segment) }
+                    guard let point = projection.clippedMidpoint(from: start, to: end, relativeTo: mesh.origin),
+                          projection.pane.insetBy(dx: 4, dy: 4).contains(point),
+                          let separation = sampled.map({ distance(screen(point), to: $0) }).min() else { return }
+                    probes.append((point, separation))
+                }
+                let candidate = try XCTUnwrap(probes.max { $0.separation < $1.separation })
+                XCTAssertGreaterThan(candidate.separation, 0.05, "The drawn rim midpoint must lie outside the analytic pick radius.")
+                let hit = try XCTUnwrap(projection.pick(at: candidate.point, kind: .edge, in: [displayed], radius: 0.05))
+                XCTAssertEqual(hit.version, result.version)
+                XCTAssertEqual(hit.key, rimKey)
+
+                let anchor = try XCTUnwrap(anchors.visiblePoint(in: projection, on: result.version, bodies: [displayed]))
+                XCTAssertTrue(projection.pane.contains(anchor))
+                XCTAssertLessThan(try XCTUnwrap(rendered.map { distance(screen(anchor), to: $0) }.min()), 1e-6,
+                                  "The leader must end on the rendered rim's centerline.")
+                XCTAssertEqual(projection.pick(at: anchor, kind: .edge, in: [displayed], radius: 0.05)?.key, rimKey)
+            }
+        }
+    }
+
     @MainActor func testBlueprintHoleCalloutChecksTheReusedSeatOfAPatternPosition() async throws {
         let service = geometry
         let (history, blank, _) = try await makeStockHistory(thickness: 10, geometry: service)
