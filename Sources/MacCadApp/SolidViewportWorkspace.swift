@@ -336,11 +336,16 @@ struct SolidViewportWorkspace: View {
         case hole(BlueprintHoleAnchors), face(BlueprintFaceAnchors), diameter(BlueprintDiameterCallout)
     }
 
+    private enum BlueprintDraftWalls: Sendable {
+        case selected(Set<String>)
+        case extrusion
+    }
+
     private enum BlueprintFeature: Sendable {
         case hole(HoleParameters, BlueprintHolePath, CutPatternDiagnostics?)
         case fillet(Double, Double?, BlueprintFacePath)
         case chamfer(BlueprintChamferAnnotation, BlueprintFacePath)
-        case draft(Double, BlueprintFacePath, walls: Set<String>)
+        case draft(Double, BlueprintFacePath, walls: BlueprintDraftWalls)
         case diameter(BlueprintDiameterSelection)
 
         var mesh: DisplayMesh {
@@ -359,7 +364,12 @@ struct SolidViewportWorkspace: View {
                                                   mesh: path.body.scene.mesh, sketchCenters: path.sketchCenters, diagnostics: diagnostics))
             case .fillet(_, _, let path): return try await .face(path.filletAnchors(using: geometry))
             case .chamfer(_, let path): return try await .face(path.chamferAnchors(using: geometry))
-            case .draft(_, let path, let walls): return try await .face(path.draftAnchors(walls: walls, using: geometry))
+            case .draft(_, let path, let walls):
+                let anchors = switch walls {
+                case .selected(let keys): try await path.draftAnchors(walls: keys, using: geometry)
+                case .extrusion: try await path.extrudeDraftAnchors(using: geometry)
+                }
+                return anchors.isEmpty ? nil : .face(anchors)
             case .diameter(let selection): return await selection.callout(using: geometry).map(BlueprintAnchors.diameter)
             }
         }
@@ -373,10 +383,9 @@ struct SolidViewportWorkspace: View {
             return diameterAnnotation(selection)
         }
 
-        if let command = document.command, [.draft, .hole, .fillet, .chamfer].contains(command.kind),
-           let preview = document.preview,
+        if let command = document.command, let preview = document.preview,
            document.confirmation == nil, document.showsUncommittedGeometry {
-            // Keep the callout synchronized with the displayed mesh when a draft leaves an earlier preview visible.
+            // A rejected edit can leave an earlier preview and its parameters on screen.
             return featureAnnotation(command.id, in: preview.result, bodies: bodies)
         }
         guard !document.editing, let selected = document.selectedFeature else { return nil }
@@ -412,7 +421,12 @@ struct SolidViewportWorkspace: View {
         case .draft(let parameters):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
             let walls = Set(feature.inputs.dropFirst(2).compactMap { if case .face(_, let k) = $0 { return k }; return nil })
-            annotation = .draft(parameters.angle, path, walls: walls)
+            annotation = .draft(parameters.angle, path, walls: .selected(walls))
+        case .extrude(let parameters):
+            guard let angle = parameters.draftAngle, angle != 0,
+                  part.versions[source]?.scene.mesh.taperWallFaceKeys.isEmpty == false,
+                  let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
+            annotation = .draft(angle, path, walls: .extrusion)
         default:
             return nil
         }
@@ -939,6 +953,15 @@ struct BlueprintFacePath: Sendable {
         anchors(for: try await geometry.survivingFaceKeys(walls, through: [source.scene.solid] + downstream))
     }
 
+    func extrudeDraftAnchors(using geometry: GeometryService) async throws -> BlueprintFaceAnchors {
+        let mesh = source.scene.mesh
+        guard !downstream.isEmpty else {
+            return BlueprintFaceAnchors(mesh: mesh, faces: mesh.taperWallFaceKeys, includeEveryFace: true)
+        }
+        let keys = Set(mesh.taperWallFaceKeys.compactMap { mesh.faceReferences[$0] })
+        return anchors(for: try await geometry.survivingFaceKeys(keys, through: downstream), includeEveryFace: true)
+    }
+
     private func finishAnchors(_ faceKeys: KeyPath<DisplayMesh, Set<UInt32>>,
                                using geometry: GeometryService) async throws -> BlueprintFaceAnchors {
         if onlyRigidMoves { return BlueprintFaceAnchors(mesh: body.scene.mesh, faces: body.scene.mesh[keyPath: faceKeys]) }
@@ -947,9 +970,10 @@ struct BlueprintFacePath: Sendable {
         return anchors(for: try await geometry.survivingFaceKeys(keys, through: downstream))
     }
 
-    private func anchors(for surviving: Set<String>) -> BlueprintFaceAnchors {
+    private func anchors(for surviving: Set<String>, includeEveryFace: Bool = false) -> BlueprintFaceAnchors {
         let mesh = body.scene.mesh
-        return BlueprintFaceAnchors(mesh: mesh, faces: Set(mesh.faceReferences.compactMap { surviving.contains($0.value) ? $0.key : nil }))
+        let faces = Set(mesh.faceReferences.compactMap { surviving.contains($0.value) ? $0.key : nil })
+        return BlueprintFaceAnchors(mesh: mesh, faces: faces, includeEveryFace: includeEveryFace)
     }
 }
 
@@ -1171,16 +1195,20 @@ struct BlueprintFaceAnchors: Sendable {
     private let candidates: [Candidate]
     private let origin: SIMD3<Double>
 
-    init(mesh: DisplayMesh, faces: Set<UInt32>) {
+    var isEmpty: Bool { candidates.isEmpty }
+
+    init(mesh: DisplayMesh, faces: Set<UInt32>, includeEveryFace: Bool = false) {
         origin = mesh.origin
-        let sampledFaces = faces.sorted().evenlySampled(upTo: 8)
+        let orderedFaces = faces.sorted()
+        // A close view can isolate any single copy of a patterned taper.
+        let sampledFaces = includeEveryFace ? orderedFaces : orderedFaces.evenlySampled(upTo: 8)
         guard !sampledFaces.isEmpty else { candidates = []; return }
         var triangles = Dictionary(uniqueKeysWithValues: sampledFaces.map { ($0, [Int]()) })
         for (index, face) in mesh.faceKeys.enumerated() {
             if index.isMultiple(of: 1024), Task.isCancelled { candidates = []; return }
             triangles[face]?.append(index)
         }
-        let samplesPerFace = 32 / sampledFaces.count
+        let samplesPerFace = max(2, 32 / sampledFaces.count)
         candidates = sampledFaces.flatMap { face -> [Candidate] in
             (triangles[face] ?? []).evenlySampled(upTo: samplesPerFace).compactMap { index in
                 let t = index * 3

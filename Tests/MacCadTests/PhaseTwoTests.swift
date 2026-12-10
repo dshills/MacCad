@@ -2186,6 +2186,121 @@ final class PhaseTwoTests: XCTestCase {
         _ = try await checkLeader(anchors(on: trimmed), on: trimmed, in: lens(), normal: facingBack)
     }
 
+    @MainActor func testBlueprintExtrudeDraftLeaderTracksOuterWallAfterShellAndMove() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let angle = Double.pi / 20, distance = 24.0
+        var outline = SketchDraft()
+        try outline.positionedRoundedRectangle(lowerLeft: .zero, width: 52, height: 36, radius: 6)
+        let profile = try await add(Feature.sketch(outline), to: history)
+        let (blank, extrusion) = try await addBody(.extrude(.init(distance: distance, draftAngle: angle)),
+                                                   inputs: [.profile(profile.id)], to: history)
+        let up = SIMD3<Double>(0, 0, 1)
+        let cap = try await blank.planarFace(normal: up, offset: distance, geometry: service)
+        let base = try await blank.planarFace(normal: -up, offset: 0, geometry: service)
+        let mesh = blank.scene.mesh
+        let walls = Set(mesh.faceReferences.filter { $0.value != cap && $0.value != base }.keys)
+        XCTAssertEqual(walls.count, 8)
+        XCTAssertEqual(mesh.taperWallFaceKeys, walls)
+        XCTAssertEqual(walls.intersection(mesh.planarFaceKeys).count, 4)
+        let shell = try await add(.shell(try .init(thickness: 1.5, floorThickness: 2)),
+                                  inputs: [.target(blank.version), .face(blank.version, cap)], to: history)
+        let shelled = try firstBody(in: history)
+        let move = RigidTransform(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(85, 12, 3))
+        let movedFeature = try await add(.transform(move), inputs: [.target(shelled.version)], to: history)
+        let moved = try firstBody(in: history)
+        let path = try XCTUnwrap(BlueprintFacePath(from: blank.version, to: moved, in: history.current))
+        let anchors = try await path.extrudeDraftAnchors(using: service)
+        let size = CGSize(width: 513, height: 409)
+        var camera = Camera()
+        camera.fit(minimum: moved.scene.properties.minimum, maximum: moved.scene.properties.maximum)
+        camera.angles = Camera.Orientation.back.angles
+        func projection(split: Double = 0.321) throws -> BlueprintProjection {
+            try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: 2))
+        }
+        let lens = try projection()
+        let point = try XCTUnwrap(anchors.visiblePoint(in: lens, on: moved.version, bodies: [moved]))
+        let face = try XCTUnwrap(lens.pick(at: point, kind: .face, in: [moved]))
+        let (_, normal) = try await service.plane(ofFace: face.key, on: moved.scene.solid, meshOrdinal: face.meshOrdinal)
+        assertDistance(normal, SIMD3(0, cos(angle), sin(angle)))
+        XCTAssertNil(anchors.visiblePoint(in: try projection(split: 0.95), on: moved.version, bodies: [moved]))
+        let bounds = moved.scene.properties
+        let cover = try await service.box(width: bounds.maximum.x - bounds.minimum.x + 4,
+                                          depth: 1, height: bounds.maximum.z - bounds.minimum.z + 4)
+        let coverSolid = try await service.transform(cover, by: RigidTransform(
+            translation: SIMD3(bounds.minimum.x - 2, bounds.maximum.y + 2, bounds.minimum.z - 2)))
+        let coverScene = try await service.scene(for: coverSolid)
+        let occluder = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: coverScene, rgba: nil)
+        XCTAssertNil(anchors.visiblePoint(in: lens, on: moved.version, bodies: [moved, occluder]))
+        camera.angles = Camera.Orientation.bottom.angles
+        XCTAssertNil(anchors.visiblePoint(in: try projection(), on: moved.version, bodies: [moved]))
+
+        try await editFeature(extrusion.id, in: history, checkDownstream: true) {
+            $0.parameters = .extrude(.init(distance: distance, draftAngle: 0))
+        }
+        assertValid(history.current, extrusion.id, shell.id, movedFeature.id)
+        let straight = try XCTUnwrap(history.current.versions[blank.version])
+        XCTAssertTrue(straight.scene.mesh.taperWallFaceKeys.isEmpty)
+    }
+
+    @MainActor func testBlueprintPatternedExtrudeDraftLeadersUseOnlyPocketAndBossWalls() async throws {
+        let service = geometry
+        let angle = Double.pi / 15, radius = 4.0, depth = 8.0, stockHeight = 14.0
+        let center = Point2(12, 12)
+        let grid = CutPattern.rectangular(try .init(columns: 10, rows: 1, columnSpacing: 16, rowSpacing: 0))
+        let ring = CutPattern.circular(try .init(count: 2, center: Point2(24, 17), sweep: 2 * .pi))
+        let gridCenters = (0..<10).map { center + Point2(Double($0) * 16, 0) }
+        let cases: [(mode: ExtrudeParameters.Mode, direction: ExtrudeParameters.Direction, offset: Double,
+                     pattern: CutPattern, stockWidth: Double, centers: [Point2])] = [
+            (.cut, .reverse, stockHeight, grid, 168, gridCenters),
+            (.join, .normal, stockHeight - 2, ring, 48, [center, Point2(36, 22)])
+        ]
+        for sample in cases {
+            let (history, stock, _) = try await makeStockHistory(size: Point2(sample.stockWidth, 34),
+                                                                thickness: stockHeight, geometry: service)
+            let profile = try await add(Feature.sketch(.circleDraft(center, radius: radius), offset: sample.offset), to: history)
+            let settings = ExtrudeParameters(distance: depth, direction: sample.direction, mode: sample.mode,
+                                             pattern: sample.pattern, draftAngle: angle)
+            let (result, _) = try await addBody(.extrude(settings), inputs: [.profile(profile.id), .target(stock.version)], to: history)
+            let mesh = result.scene.mesh
+            let walls = mesh.taperWallFaceKeys
+            XCTAssertEqual(walls.count, sample.centers.count, sample.mode.title)
+            XCTAssertEqual(walls, Set(mesh.faceKeys).subtracting(mesh.planarFaceKeys), sample.mode.title)
+            let overlap = stockHeight - sample.offset
+            let span = depth - overlap
+            let entryRadius = radius - overlap * tan(angle), endRadius = radius - depth * tan(angle)
+            let expectedArea = .pi * (entryRadius + endRadius) * hypot(span, entryRadius - endRadius)
+            var centroids: [UInt32: SIMD3<Double>] = [:]
+            for wall in walls {
+                let (area, centroid) = try await service.measure(result.scene.solid, key: "", kind: .area, meshOrdinal: wall)
+                XCTAssertEqual(area, expectedArea, accuracy: 1e-7)
+                centroids[wall] = centroid
+            }
+            let path = try XCTUnwrap(BlueprintFacePath(from: result.version, to: result, in: history.current))
+            let anchors = try await path.extrudeDraftAnchors(using: service)
+            let size = CGSize(width: 513, height: 409)
+            let split = 0.62
+            let pane = CGRect(x: size.width * split, y: 0, width: size.width * (1 - split), height: size.height)
+            var camera = Camera()
+            camera.angles = Camera.Orientation.top.angles
+            // Frame each copy in the Blueprint pane to exercise walls outside an evenly sampled subset.
+            for expected in sample.centers {
+                let message = "\(sample.mode.title) wall at (\(expected.x), \(expected.y))"
+                let wall = try XCTUnwrap(centroids.first {
+                    hypot($0.value.x - expected.x, $0.value.y - expected.y) < 1e-7
+                }, message)
+                let padding = SIMD3(radius, radius, 2)
+                camera.fit(minimum: wall.value - padding, maximum: wall.value + padding, viewport: size, region: pane)
+                let top = try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: 2))
+                let point = try XCTUnwrap(anchors.visiblePoint(in: top, on: result.version, bodies: [result]), message)
+                let hit = try XCTUnwrap(top.pick(at: point, kind: .face, in: [result]), message)
+                XCTAssertEqual(hit.meshOrdinal, wall.key, message)
+            }
+            camera.angles = Camera.Orientation.bottom.angles
+            let bottom = try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: 2))
+            XCTAssertNil(anchors.visiblePoint(in: bottom, on: result.version, bodies: [result]), sample.mode.title)
+        }
+    }
+
     @MainActor func testBlueprintFilletLeaderUsesItsVisibleGeneratedFace() async throws {
         let history = makeHistory()
         var draft = try SketchDraft.rectangle(.zero, Point2(60, 40))

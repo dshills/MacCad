@@ -62,6 +62,8 @@ struct MCGShape {
     std::array<size_t, 2> sweepCapTags{}; // One-based positions in tags for start and end faces.
     std::vector<uint32_t> filletFaceKeys;  // Final-solid face ordinals from the most recent edge finish.
     std::vector<uint32_t> chamferFaceKeys;
+    std::vector<uint32_t> taperWallFaceKeys; // Faces contributed by this tapered sweep.
+    bool isTaperedSweepTool = false;       // Only a transient Cut or Join tool supplies these walls to a Boolean.
     std::vector<uint32_t> cutSideFaces;    // Cylindrical side faces of an Extrude Cut tool.
     std::optional<RoundExtrusion> roundExtrusion;
     std::optional<MCGFrame> holeAxisFrame;

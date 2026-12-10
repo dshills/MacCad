@@ -4437,7 +4437,54 @@ void aliasBooleanSource(MCGShape &output, Operation &operation, const MCGShape &
     if (added) { output.invalidateLookupCache(); }
 }
 
-enum class BooleanPolicy { standard, addingPattern, mirrorJoin, bodyPatternJoin, targetedSweep };
+template <typename Algorithm>
+void mapTaperWalls(MCGShape &output, Algorithm &operation, const std::vector<const MCGShape *> &inputs,
+                   bool continuingPattern) {
+    if ((!continuingPattern || inputs.front()->taperWallFaceKeys.empty())
+        && std::none_of(inputs.begin() + 1, inputs.end(), [](const auto *tool) { return tool->isTaperedSweepTool; })) {
+        return;
+    }
+
+    struct Contribution {
+        size_t lastSource = 0;
+        bool uniqueTaperWall = false;
+    };
+    const auto resultFaces = mapShapes(output.solid, TopAbs_FACE);
+    std::vector<Contribution> contributions(static_cast<size_t>(resultFaces.Extent()) + 1);
+    size_t source = 0;
+    for (size_t input = 0; input < inputs.size(); ++input) {
+        const auto &shape = *inputs[input];
+        const auto faces = mapShapes(shape.solid, TopAbs_FACE);
+        const auto &walls = shape.taperWallFaceKeys;
+        const bool carriesWalls = input == 0 ? continuingPattern : shape.isTaperedSweepTool;
+        for (int ordinal = 1; ordinal <= faces.Extent(); ++ordinal) {
+            ++source;
+            const bool taperWall = carriesWalls
+                && std::binary_search(walls.begin(), walls.end(), static_cast<uint32_t>(ordinal));
+            const auto remember = [&](const TopoDS_Shape &image, bool isDirectWall) {
+                const int destination = resultFaces.FindIndex(image);
+                if (!destination) { return; }
+                auto &entry = contributions[destination];
+                // A shared or merged face can also contain stock or a cap.
+                if (entry.lastSource != source) {
+                    entry.uniqueTaperWall = !entry.lastSource && isDirectWall;
+                    entry.lastSource = source;
+                } else {
+                    entry.uniqueTaperWall &= isDirectWall;
+                }
+            };
+            const auto &face = faces(ordinal);
+            remember(face, taperWall);
+            for (const auto &image : operation.Modified(face)) { remember(image, taperWall); }
+            for (const auto &image : operation.Generated(face)) { remember(image, false); }
+        }
+    }
+    for (int ordinal = 1; ordinal <= resultFaces.Extent(); ++ordinal) {
+        if (contributions[ordinal].uniqueTaperWall) { output.taperWallFaceKeys.push_back(static_cast<uint32_t>(ordinal)); }
+    }
+}
+
+enum class BooleanPolicy { standard, addingPattern, mirrorJoin, bodyPatternJoin, targetedSweep, continuingPattern };
 
 template <typename Algorithm, BooleanPolicy policy = BooleanPolicy::standard>
 MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out,
@@ -4573,6 +4620,9 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                                                      "Adjust the inputs to leave material or cut through it.");
                 }
                 mapHistory(*result, operation, placedInputs);
+                if constexpr (cut || std::is_same_v<Algorithm, BRepAlgoAPI_Fuse>) {
+                    mapTaperWalls(*result, operation, placedInputs, policy == BooleanPolicy::continuingPattern);
+                }
                 if constexpr (joinsCopies || targetedSweep) { aliasBooleanSource(*result, operation, *placedInputs.front()); }
                 if constexpr (cut) {
                     if (pattern) {
@@ -6009,6 +6059,12 @@ MCGStatus taperExtrudedSolid(MCGShape &prism, const TaperedProfile &profile, dou
         tag.ordinal = static_cast<uint32_t>(ordinal);
     });
     if (!hasAllTags) { return invalid; }
+    prism.taperWallFaceKeys.reserve(walls.size());
+    for (const auto ordinal : walls) {
+        const auto image = topology[MCG_FACE].FindIndex(descendants(static_cast<int>(ordinal)));
+        prism.taperWallFaceKeys.push_back(static_cast<uint32_t>(image));
+    }
+    std::sort(prism.taperWallFaceKeys.begin(), prism.taperWallFaceKeys.end());
     prism.solid = finish;
     relocateBooleanGeometry(prism, local.Inverted());
     return status();
@@ -6190,9 +6246,11 @@ MCGStatus mcg_extrude_tapered(const MCGCurve *curves, size_t count, MCGFrame fra
         if (result.code != MCG_OK) { return result; }
         // Wall displacement below OCCT's linear resolution has no observable taper.
         if (std::abs(inset) > Precision::Confusion()) {
-            const auto tapered = taperExtrudedSolid(*solids->shapes.front(), *profile, depth, inset, draftAngle,
+            auto &tool = *solids->shapes.front();
+            const auto tapered = taperExtrudedSolid(tool, *profile, depth, inset, draftAngle,
                                                      sweepCoordinateLimit(mode));
             if (tapered.code != MCG_OK) { return tapered; }
+            tool.isTaperedSweepTool = mode != MCG_SWEEP_NEW_BODY;
         }
         *out = solids.release();
         return status();
@@ -6219,6 +6277,8 @@ bool isCoincidentRoundCopy(const MCGShape &source, const MCGCutCircle *circle) {
 MCGShape placePatternProfile(const MCGShape &source, const TopLoc_Location &location, const std::string &key) {
     MCGShape copy{source.solid.Moved(location)};
     copy.cutSideFaces = source.cutSideFaces;
+    copy.taperWallFaceKeys = source.taperWallFaceKeys;
+    copy.isTaperedSweepTool = source.isTaperedSweepTool;
     const auto placeTags = [&](const std::vector<ShapeTag> &tags, std::vector<ShapeTag> &result) {
         result.reserve(tags.size());
         for (const auto &tag : tags) {
@@ -6620,8 +6680,9 @@ MCGStatus joinPatternInOrder(const MCGShape *target, const std::vector<const MCG
     std::unique_ptr<MCGShape> current;
     for (const auto *profile : profiles) {
         MCGShape *joined = nullptr;
-        if (const auto step = booleanResult<BRepAlgoAPI_Fuse>(current ? current.get() : target, &profile, 1, &joined);
-            step.code != MCG_OK) { return step; }
+        const auto step = current ? booleanResult<BRepAlgoAPI_Fuse, BooleanPolicy::continuingPattern>(current.get(), &profile, 1, &joined)
+                                  : booleanResult<BRepAlgoAPI_Fuse>(target, &profile, 1, &joined);
+        if (step.code != MCG_OK) { return step; }
         current.reset(joined);
     }
     MCGProperties before{}, after{};

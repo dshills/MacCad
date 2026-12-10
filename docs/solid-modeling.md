@@ -161,6 +161,8 @@ Blueprint scales its verified fillet and chamfer lengths with the solid. Shop dr
 2. Set **Cross Section** to **Solid Profile**, choose **Fixed Depth**, and use **Normal** or **Reverse**. Enter the distance and a **Draft Angle** from −30° to 30°. The start outline keeps the sketch dimensions, including when using **Offset Plane**. A positive angle narrows the profile toward the end, a negative angle widens it, and zero gives straight walls. You can use a named angle parameter.
 3. For a tapered pocket, choose **Cut** and the stock body. **Join** and **Cut** can repeat the tapered tool in a rectangular or circular pattern. Choose **Preview** to check the solid and the material added or removed, then **Apply**. If a positive angle collapses the end profile or a rounded corner, reduce the angle or depth. The previous valid preview stays visible while you correct the inputs.
 
+Open **Blueprint** to see the draft angle on a visible tapered wall during Preview or when the feature is selected. If an input fails, the callout keeps the angle of the preview still on screen.
+
 ## Extrude a thin wall from a sketch path
 
 1. Finish a sketch with one connected path of lines and tangent arcs, or a single circle. The path can be open or closed. Mark guides as construction.

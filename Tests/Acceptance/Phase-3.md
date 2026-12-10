@@ -1621,6 +1621,16 @@ The hosted tests measured both caps, all eight quarter-circle rim arcs, the four
 
 The full Xcode suite completed in 157.82 seconds with 653 passes, three opt-in skips, and zero failures. Native and hosted test processes exited. Managed scratch was empty and the recovery directory matched its baseline. The disposable enclosure, isolated build, result bundles, logs, and empty temporary directories from the verification were removed.
 
+## Blueprint callouts for tapered extrusions
+
+In a disposable copy of the Rounded Aluminum Enclosure, the native Blueprint pane showed Draft 8° on a visible outer wall during Preview and after Apply. Entering 22° collapsed the end corner radius and left the 8° label on the previous valid preview. Moving the divider to 90% shaded hid the callout and returning to the center restored it. Pinning the label kept it visible when selecting Open-Top Shell. Undo restored straight walls and hid the pin. Redo brought it back.
+
+In the Machining Plate example, editing the Hole 11 Cut to −8° put the leader on the wall of the enlarged opening during Preview and after Apply. The downstream Fillet stayed Valid. The Bottom view hid the callout when the tapered wall was obscured.
+
+The hosted checks traced exact wall references through Shell and rigid motion, verified suppression behind a separate foreground solid, and measured the contributed conical walls of a patterned Cut and Join. All ten isolated pocket close-ups and both boss close-ups hit their respective walls. Three focused tests passed in 0.171 seconds.
+
+Two runs using the standard MacCad bundle identifier stopped after AppKit terminated the test host in different existing tests. The trigger for those quits was unconfirmed. The complete Xcode suite used an isolated build with a temporary bundle identifier and finished in 184.98 seconds with 655 passes, three opt-in skips, and zero failures. All test instances exited, managed scratch was empty, and recovery matched its baseline. The disposable documents, temporary builds, result bundles, logs, and test-owned system artifacts were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
