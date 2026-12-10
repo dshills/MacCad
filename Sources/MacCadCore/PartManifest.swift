@@ -219,21 +219,24 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public let sectionPosition: SectionPosition
     public let sectionAxis: SectionAxis
     public let sectionReversed: Bool
+    public let centerMarks: Bool
     public let dimensions: [ShopDrawingDimension]
 
     private enum CodingKeys: String, CodingKey {
         case bodyID = "bodyId"
-        case sectionFraction, sectionCoordinate, sectionAxis, sectionReversed, dimensions
+        case sectionFraction, sectionCoordinate, sectionAxis, sectionReversed, centerMarks, dimensions
     }
 
     public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
-                sectionReversed: Bool = false, dimensions: [ShopDrawingDimension] = []) throws {
+                sectionReversed: Bool = false, centerMarks: Bool = false,
+                dimensions: [ShopDrawingDimension] = []) throws {
         try self.init(bodyID: bodyID, sectionPosition: .fraction(sectionFraction), sectionAxis: sectionAxis,
-                      sectionReversed: sectionReversed, dimensions: dimensions)
+                      sectionReversed: sectionReversed, centerMarks: centerMarks, dimensions: dimensions)
     }
 
     public init(bodyID: CADID, sectionPosition: SectionPosition, sectionAxis: SectionAxis = .z,
-                sectionReversed: Bool = false, dimensions: [ShopDrawingDimension] = []) throws {
+                sectionReversed: Bool = false, centerMarks: Bool = false,
+                dimensions: [ShopDrawingDimension] = []) throws {
         switch sectionPosition {
         case .fraction(let fraction):
             guard Self.sectionRange.contains(fraction) else {
@@ -254,12 +257,13 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         self.sectionPosition = sectionPosition
         self.sectionAxis = sectionAxis
         self.sectionReversed = sectionReversed
+        self.centerMarks = centerMarks
         self.dimensions = dimensions
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate",
-                                                          "sectionAxis", "sectionReversed", "dimensions"])
+                                                          "sectionAxis", "sectionReversed", "centerMarks", "dimensions"])
         let fraction: Double? = try object.getPresent("sectionFraction")
         let coordinate: Double? = try object.getPresent("sectionCoordinate")
         let sectionPosition: SectionPosition
@@ -271,6 +275,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         try self.init(bodyID: object.get("bodyId"), sectionPosition: sectionPosition,
                       sectionAxis: object.getPresent("sectionAxis") ?? .z,
                       sectionReversed: object.getPresent("sectionReversed") ?? false,
+                      centerMarks: object.getPresent("centerMarks") ?? false,
                       dimensions: object.getPresent("dimensions") ?? [])
     }
 
@@ -283,6 +288,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         }
         if sectionAxis != .z { try object.encode(sectionAxis, forKey: .sectionAxis) }
         if sectionReversed { try object.encode(sectionReversed, forKey: .sectionReversed) }
+        if centerMarks { try object.encode(true, forKey: .centerMarks) }
         if !dimensions.isEmpty { try object.encode(dimensions, forKey: .dimensions) }
     }
 }

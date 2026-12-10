@@ -30,13 +30,21 @@ struct ShopDrawingResolvedDimension: Sendable {
 
 extension ShopDrawingSheet {
     func centers(for view: ShopDrawingDimension.View) -> [ShopDrawingCenter] {
-        let projection = View(dimensionView: view)
-        let normal = projection.towardViewer
-        let visible = visibleEntries[projection, default: [:]]
+        centers(in: View(dimensionView: view))
+    }
+
+    private func centers(in view: View) -> [ShopDrawingCenter] {
+        let normal = view.towardViewer
+        let visible = visibleEntries[view, default: [:]]
         return holes.filter { hole in
             hole.issue == nil && simd_dot(hole.outward, normal) > 0 &&
                 simd_length(simd_cross(hole.outward, normal)) <= sin(SketchSolver.angularTolerance)
         }.flatMap(\.centers).filter { visible[$0.id] != nil }
+    }
+
+    func standaloneCenterMarks(in view: View, excluding labeledCenters: [ShopDrawingCenter] = []) -> [ShopDrawingCenter] {
+        var marked = Set(labeledCenters.map { view.project($0.world - origin) })
+        return centers(in: view).filter { marked.insert(view.project($0.world - origin)).inserted }
     }
 
     func resolve(_ dimension: ShopDrawingDimension) -> ShopDrawingResolvedDimension {

@@ -1467,6 +1467,14 @@ The same model accepted **World Coordinate** at Z = 7.125 mm. Entering Z = 22 mm
 
 The two isolated warmed test runs overlapped from 13:43:17 to 13:43:55 UTC and passed five focused tests. The shared Xcode suite executed 583 tests in 112.948 seconds with 580 passes, three opt-in skips, and zero failures. The native and hosted instances exited. Both isolated builds and all disposable artifacts were removed, managed scratch was empty, and recovery returned to baseline.
 
+## Split Body keep-side choices and drawing center marks
+
+The native Split Body command defaulted to **Keep Both**. Splitting a 60 × 40 × 8 mm blank at X = 25 mm previewed 8,000 mm³ and 11,200 mm³. Editing to **Keep Positive** left the independent body at 11,200 mm³. Editing to **Keep Negative** restored the named source body at 8,000 mm³. Undo and Redo moved between those results. The saved part retained both body identities. Hosted tests also verified that dependencies on a discarded side became repairable, resumed when restored, and stayed tied to their own side after a named offset edit and package reopen.
+
+The native **Center Marks** toggle added crosses to the visible bolt-circle rims. Instance 1 showed one numbered cross with its 54 mm dimension. Omitting instance 4 removed that rim and its cross while keeping the dimension. Both A3 PDFs were inspected. The saved layout retained the toggle and dimension, and hosted tests verified per-body persistence and omission of marks for unverified or fully covered rims.
+
+The two isolated Xcode warm-ups overlapped for 60 seconds. Both warmed runs passed four selected tests. The integrated Xcode suite executed 587 tests in 118.518 seconds with 584 passes, three opt-in skips, and zero failures. All native and hosted instances exited. Both isolated builds and the disposable fixtures, PDFs, renders, and test results were removed. Managed scratch was empty.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

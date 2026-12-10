@@ -174,7 +174,7 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 
 1. Select a body and choose **Model → Split Body**. The YZ datum starts centered on the target bounds. Choose another datum or **Pick Planar Face**. Use **Center on Target** to center the chosen datum on the current target.
 2. Use **Plane offset** to place the split along the displayed normal. A picked face uses its outward normal, so a negative offset moves inward from that face.
-3. Choose **Preview** to check the volume of each half and **Fit Split** to frame the result. **Apply** keeps the target's name and history on the negative side and adds an independent body on the positive side. Edit the split later to move the plane, or choose either new cut face as the support for a sketch.
+3. Choose **Keep Both**, **Keep Positive**, or **Keep Negative** under **Sides to keep**. The positive side follows the plane normal. Use **Preview** to check the retained volumes and **Fit Split** to frame the result, then choose **Apply**. The negative side keeps the target's name and history. The positive side keeps its own body identity. If a later edit discards a side, restore it or replace the affected downstream references.
 
 ## Combine or intersect solids
 
@@ -347,7 +347,7 @@ For a circular route, draw one circle and choose **Sketch Normal to Path**. In *
 
 1. Select a solid and choose **Shop Drawing…** in its inspector, or use **File → Shop Drawing…**. Choose the source in the **Body** menu.
 2. Choose the **Section plane** (**XY**, **XZ**, or **YZ**). Use **Percentage** to follow the body bounds or **World Coordinate** to hold the cut at an exact X, Y, or Z position. Enter the coordinate in document units and press Return. **Reverse View** flips the looking direction. The A3 sheet shows Top, Front, Right, and Section A–A at one scale. The cut-line arrows in Front or Right mark the chosen direction. Extension lines on Top and Right show the overall sizes in the document’s display units.
-3. Choose **Hole Dimensions… → Add Dimension** to locate a visible hole center from the left or bottom body bound, or to measure center spacing. Pick Top, Front, or Right and select the required centers. **Done** returns to the sheet with numbered center marks and the current dimensions.
+3. Turn on **Center Marks** to mark each verified opening that faces an orthographic view and has a visible rim. Use **Hole Dimensions… → Add Dimension** to locate a center from the left or bottom body bound or to measure center spacing. Pick Top, Front, or Right and select the required centers. **Done** returns to the sheet with numbered marks and the current dimensions.
 4. Choose **Save Layout**, then save the MacCad part to keep the body-specific settings. Reopen **Shop Drawing…** to restore the layout. After you commit a model edit, the window refreshes the views, section, and dimensions.
 5. Choose **Export PDF…**. If a body or required Hole result is unavailable, repair the feature or choose a different body. If a referenced center is missing or fully covered, open **Hole Dimensions…** to repair or remove its dimension. Uncovering a rim also restores its saved dimension.
 

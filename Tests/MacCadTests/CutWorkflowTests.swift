@@ -3896,6 +3896,32 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertFalse(intactAtExit)
     }
 
+    @MainActor func testShopDrawingCenterMarksPersistPerBodyAndDefaultOff() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 10)
+        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 10)
+        let second = try bodyFor(secondExtrusion.id, in: history)
+        let legacy = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.4)
+        let data = try JSONEncoder().encode(legacy)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(record["centerMarks"])
+        XCTAssertFalse(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).centerMarks)
+        var invalid = record
+        invalid["centerMarks"] = "on"
+        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: invalid)))
+
+        let enabled = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.4, centerMarks: true)
+        let other = try ShopDrawingSettings(bodyID: second.id)
+        XCTAssertTrue(try history.saveShopDrawing(other))
+        XCTAssertTrue(try history.saveShopDrawing(legacy))
+        XCTAssertTrue(try history.saveShopDrawing(enabled))
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, legacy)
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Center Marks.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, enabled)
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
+    }
+
     @MainActor func testShopDrawingHoleCalloutTracksNamedSizeAndUnavailableFeatures() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)
@@ -3950,7 +3976,8 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(blocked.first?.lines, [])
         let blockedDrawing = try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Drawing Test Plate",
                                                                sectionFraction: 0.5, in: history.current, geometry: service)
-        let blockedSheet = try ShopDrawingPDF.render(blockedDrawing)
+        XCTAssertTrue(blockedDrawing.standaloneCenterMarks(in: .top).isEmpty)
+        let blockedSheet = try ShopDrawingPDF.render(blockedDrawing, centerMarks: true)
         XCTAssertEqual(blockedSheet.issues.count, 1)
         XCTAssertFalse(PDFDocument(data: blockedSheet.data)?.page(at: 0)?.string?.contains("Ø0.6 cm") ?? true)
 
@@ -3998,6 +4025,12 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(initial.centers(for: .top).map(\.id), [first, third])
         XCTAssertTrue(initial.centers(for: .front).isEmpty)
         XCTAssertTrue(initial.centers(for: .right).isEmpty)
+        let initialMarks = initial.standaloneCenterMarks(in: .top)
+        XCTAssertEqual(initialMarks.map(\.id), [first, third])
+        assertDistance(try XCTUnwrap(initialMarks.last?.world), SIMD3(25, 16, 10), accuracy: 1e-7)
+        XCTAssertTrue(initial.standaloneCenterMarks(in: .front).isEmpty)
+        XCTAssertTrue(initial.standaloneCenterMarks(in: .right).isEmpty)
+        XCTAssertTrue(initial.standaloneCenterMarks(in: initial.sectionView).isEmpty)
         XCTAssertEqual(initial.resolve(left).points.map(\.id), [third])
         XCTAssertEqual(try XCTUnwrap(initial.resolve(left).value), 40, accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(initial.resolve(bottom).value), 9, accuracy: 1e-7)
@@ -4014,6 +4047,11 @@ final class CutWorkflowTests: XCTestCase {
         try history.commit(try await history.prepare(package))
         let rebuilt = try await prepare()
         XCTAssertEqual(rebuilt.centers(for: .top).map(\.id), [first, third])
+        let rebuiltMarks = rebuilt.standaloneCenterMarks(in: .top, excluding: rebuilt.resolve(spacing).points)
+        XCTAssertTrue(rebuiltMarks.isEmpty)
+        let unlabeled = rebuilt.standaloneCenterMarks(in: .top, excluding: rebuilt.resolve(left).points)
+        XCTAssertEqual(unlabeled.map(\.id), [first])
+        assertDistance(try XCTUnwrap(rebuilt.standaloneCenterMarks(in: .top).last?.world), SIMD3(35, 16, 10), accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(rebuilt.resolve(left).value), 50, accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(rebuilt.resolve(spacing).value), 42, accuracy: 1e-7)
         let currentPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [spacing])
@@ -4024,6 +4062,17 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertFalse(missingPDF.issues.isEmpty)
         let missingText = try XCTUnwrap(PDFDocument(data: missingPDF.data)?.page(at: 0)?.string)
         XCTAssertFalse(missingText.contains("42 mm"))
+
+        let markedPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [left], centerMarks: true)
+        XCTAssertTrue(markedPDF.issues.isEmpty)
+        XCTAssertTrue(try XCTUnwrap(PDFDocument(data: markedPDF.data)?.page(at: 0)?.string).contains("P1"))
+        try await editFeature(holeFeature.id, in: history) {
+            $0.parameters = .hole(try HoleParameters(frame: hole.frame, center: hole.center, diameter: hole.diameter,
+                                                       depth: hole.depth, pattern: hole.pattern,
+                                                       omittedPositions: [.rectangular(row: 1, column: 2), .rectangular(row: 1, column: 3)]))
+        }
+        let afterOmission = try await prepare()
+        XCTAssertEqual(afterOmission.standaloneCenterMarks(in: .top).map(\.id), [first])
     }
 
     @MainActor func testToFaceDrawingKeepsHoleDimensionsAfterJoiningBelowTheEndPlane() async throws {
@@ -4153,11 +4202,12 @@ final class CutWorkflowTests: XCTestCase {
             abs($0.radius - 4) < 1e-7 && simd_distance($0.center, SIMD3(15, 20, 17)) < 1e-7
         })
         XCTAssertEqual(occluded.centers(for: .top).map(\.id), [open])
+        XCTAssertEqual(occluded.standaloneCenterMarks(in: .top).map(\.id), [open])
         XCTAssertNil(occluded.resolve(first).value)
         XCTAssertEqual(try XCTUnwrap(occluded.resolve(second).value), 45, accuracy: 1e-7)
         let blocked = try ShopDrawingPDF.render(occluded, dimensions: [first, second])
         XCTAssertTrue(blocked.issues.contains { $0.contains("D1") && $0.contains("visible entry rim") })
-        let allowed = try ShopDrawingPDF.render(occluded, dimensions: [second])
+        let allowed = try ShopDrawingPDF.render(occluded, dimensions: [second], centerMarks: true)
         XCTAssertTrue(allowed.issues.isEmpty)
         let text = try XCTUnwrap(PDFDocument(data: allowed.data)?.page(at: 0)?.string)
         XCTAssertTrue(text.contains("45 mm"))

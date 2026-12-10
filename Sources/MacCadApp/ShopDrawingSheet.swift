@@ -176,7 +176,8 @@ struct ShopDrawingPDF {
     let data: Data
     let issues: [String]
 
-    static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = []) throws -> Self {
+    static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = [],
+                       centerMarks: Bool = false) throws -> Self {
         let pointsPerMillimeter = 72.0 / 25.4
         var page = CGRect(x: 0, y: 0, width: 420 * pointsPerMillimeter, height: 297 * pointsPerMillimeter)
         let bytes = NSMutableData()
@@ -188,7 +189,7 @@ struct ShopDrawingPDF {
 
         let designer = Designer(context: context)
         context.beginPDFPage(nil)
-        let issues = designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions),
+        let issues = designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions), centerMarks: centerMarks,
                                    page: page, pointsPerMillimeter: pointsPerMillimeter)
         context.endPDFPage()
         context.closePDF()
@@ -264,7 +265,7 @@ struct ShopDrawingPDF {
         private let accent = CGColor(red: 0.07, green: 0.30, blue: 0.50, alpha: 1)
         private let hatch = CGColor(red: 0.53, green: 0.64, blue: 0.74, alpha: 1)
 
-        func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, page: CGRect,
+        func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool, page: CGRect,
                   pointsPerMillimeter: Double) -> [String] {
             let margin = 34.0
             let width = page.width - 2 * margin
@@ -310,6 +311,13 @@ struct ShopDrawingPDF {
                     }
                 } else {
                     for span in sheet.outlines[view] ?? [] { line(span.map { panel.point($0, scale: scale) }, color: ink, width: 0.9) }
+                    if centerMarks {
+                        let labeled = dimensions.marks.filter { $0.view == view }.map(\.center)
+                        for center in sheet.standaloneCenterMarks(in: view, excluding: labeled) {
+                            let point = panel.point(view.project(center.world - sheet.origin), scale: scale)
+                            drawCenterCross(at: point, halfLength: 3.25, color: secondary, width: 0.45)
+                        }
+                    }
                     if view == sheet.cutView { drawCut(sheet, in: panel, scale: scale) }
                     dimensionAreas[view] = drawDimensions(sheet, view: view, panel: panel, scale: scale)
                 }
@@ -529,8 +537,7 @@ struct ShopDrawingPDF {
                         issues.append("\(item.mark.label) cannot be labeled on this sheet. Remove a dimension or choose another view.")
                         continue
                     }
-                    line([translated(point, by: SIMD2(-4, 0)), translated(point, by: SIMD2(4, 0))], color: accent)
-                    line([translated(point, by: SIMD2(0, -4)), translated(point, by: SIMD2(0, 4))], color: accent)
+                    drawCenterCross(at: point, halfLength: 4, color: accent, width: 0.7)
                     let label = CGPoint(x: box.midX, y: box.midY)
                     let offset = simd_normalize(SIMD2(label.x - point.x, label.y - point.y))
                     line([translated(point, by: offset * 5), label], color: accent, width: 0.55)
@@ -542,6 +549,11 @@ struct ShopDrawingPDF {
                 reserved[view] = keepClear
             }
             return issues
+        }
+
+        private func drawCenterCross(at point: CGPoint, halfLength: Double, color: CGColor, width: Double) {
+            line([translated(point, by: SIMD2(-halfLength, 0)), translated(point, by: SIMD2(halfLength, 0))], color: color, width: width)
+            line([translated(point, by: SIMD2(0, -halfLength)), translated(point, by: SIMD2(0, halfLength))], color: color, width: width)
         }
 
         private func drawLeaders(_ sheet: ShopDrawingSheet, count: Int, panels: [ShopDrawingSheet.View: Panel], scale: Double,

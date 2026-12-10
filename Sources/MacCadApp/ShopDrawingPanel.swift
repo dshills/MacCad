@@ -52,11 +52,6 @@ struct ShopDrawingPanel: View {
             case .coordinate: .coordinate
             }
         }
-
-        func settings(for body: CADID, dimensions: [ShopDrawingDimension]) throws -> ShopDrawingSettings {
-            try ShopDrawingSettings(bodyID: body, sectionPosition: position,
-                                    sectionAxis: axis, sectionReversed: reversed, dimensions: dimensions)
-        }
     }
 
     private struct Request: Equatable {
@@ -65,6 +60,7 @@ struct ShopDrawingPanel: View {
         let bodyID: CADID
         let meshID: UUID?
         let section: Section
+        let centerMarks: Bool
         let dimensions: [ShopDrawingDimension]
 
         func hasSameGeometry(as other: Self) -> Bool {
@@ -91,6 +87,7 @@ struct ShopDrawingPanel: View {
     @ObservedObject var document: SceneDocument
     @State private var selectedBody: CADID?
     @State private var section: Section
+    @State private var centerMarks: Bool
     @State private var dimensions: [ShopDrawingDimension]
     @State private var showsDimensionEditor = false
     @State private var preview: Preview?
@@ -110,6 +107,7 @@ struct ShopDrawingPanel: View {
         let layout = manifest.shopDrawings.first { $0.bodyID == body }
         _selectedBody = State(initialValue: body)
         _section = State(initialValue: Section(layout: layout))
+        _centerMarks = State(initialValue: layout?.centerMarks ?? false)
         _dimensions = State(initialValue: layout?.dimensions ?? [])
     }
 
@@ -128,7 +126,7 @@ struct ShopDrawingPanel: View {
         let manifest = part.package.manifest
         let meshID = part.active[selectedBody].flatMap { part.versions[$0]?.scene.mesh.id }
         return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, meshID: meshID,
-                       section: section, dimensions: dimensions)
+                       section: section, centerMarks: centerMarks, dimensions: dimensions)
     }
 
     private var current: Preview? { preview.flatMap { $0.request == request ? $0 : nil } }
@@ -153,7 +151,7 @@ struct ShopDrawingPanel: View {
         return coordinateInput != coordinateText
     }
     private var hasLayoutChanges: Bool {
-        savedLayout.map { Section(layout: $0) != section || $0.dimensions != dimensions } ?? true
+        savedLayout.map { Section(layout: $0) != section || $0.centerMarks != centerMarks || $0.dimensions != dimensions } ?? true
     }
     private var canSaveLayout: Bool {
         guard !document.editing, !coordinatePending, hasLayoutChanges, let current else { return false }
@@ -265,6 +263,10 @@ struct ShopDrawingPanel: View {
                         .toggleStyle(.checkbox)
                         .fixedSize()
                         .help("Look through the section plane from the opposite side")
+                    Toggle("Center Marks", isOn: $centerMarks)
+                        .toggleStyle(.checkbox)
+                        .fixedSize()
+                        .help("Mark the centers of verified hole openings viewed straight on")
                     Spacer(minLength: 0)
                 }
                 positionControls
@@ -409,7 +411,7 @@ struct ShopDrawingPanel: View {
                                                            in: part, geometry: document.geometry)
             }
             try Task.checkCancellation()
-            let pdf = try ShopDrawingPDF.render(sheet, dimensions: key.dimensions)
+            let pdf = try ShopDrawingPDF.render(sheet, dimensions: key.dimensions, centerMarks: key.centerMarks)
             guard let rendered = PDFDocument(data: pdf.data), rendered.pageCount == 1 else {
                 throw ShopDrawingError.message("MacCad couldn’t open the generated sheet.")
             }
@@ -426,8 +428,10 @@ struct ShopDrawingPanel: View {
     private func saveLayout() {
         guard canSaveLayout, let current else { return }
         do {
-            let layout = try current.request.section.settings(for: current.request.bodyID,
-                                                              dimensions: current.request.dimensions)
+            let key = current.request
+            let layout = try ShopDrawingSettings(bodyID: key.bodyID, sectionPosition: key.section.position,
+                                                 sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
+                                                 centerMarks: key.centerMarks, dimensions: key.dimensions)
             if document.saveShopDrawing(layout) { report("Layout saved in the part. Save the part to keep it on disk.") }
             else { report(document.error ?? "The layout couldn’t be saved.") }
         } catch { report(error.localizedDescription) }
@@ -436,6 +440,7 @@ struct ShopDrawingPanel: View {
     private func loadLayout(_ layout: ShopDrawingSettings?) {
         resetCoordinateInput()
         section = Section(layout: layout)
+        centerMarks = layout?.centerMarks ?? false
         dimensions = layout?.dimensions ?? []
     }
 
