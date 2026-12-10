@@ -73,7 +73,8 @@ struct SolidViewportWorkspace: View {
                               changeSplit: { split = $0 }, toggleFeatureTrail: { showHistory.toggle() })
                 if !document.editing, let reading = viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
-                                           camera: document.camera, split: split, section: activeSection, style: style)
+                                           camera: document.camera, split: split, section: activeSection, style: style,
+                                           marksCenters: document.measuresCircleCenters)
                 }
                 if !document.editing, let centroid = document.viewportMassCentroid {
                     massCenterGuide(at: centroid, section: activeSection)

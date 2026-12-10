@@ -581,6 +581,7 @@ enum ViewportPick {
                               kind: SceneDocument.Pick.Kind? = nil, target: BodyVersion? = nil, split: Double? = nil,
                               section: ViewportSection? = nil, sectionSurfaces: [ViewportSectionGeometry.Slice] = [],
                               planarFacesOnly: Bool = false, persistentEdgesOnly: Bool = false, projectableEdgesOnly: Bool = false,
+                              circularEdgesOnly: Bool = false,
                               persistentFacesOnly: Bool = false,
                               allowedFaceKeys: Set<String>? = nil,
                               allowedEdgeKeys: Set<String>? = nil,
@@ -750,6 +751,7 @@ enum ViewportPick {
                 let key = mesh.edgeReferences[edge.key] ?? ""
                 guard !persistentEdgesOnly || !key.isEmpty else { return }
                 guard !projectableEdgesOnly || edge.isProjectable else { return }
+                guard !circularEdgesOnly || edge.isCircular else { return }
                 if let allowedEdgeKeys, !allowedEdgeKeys.contains(key) { return }
                 guard edge.role != .seam,
                       edge.role == .feature || kind == .edge || showsTangentEdges else { return }

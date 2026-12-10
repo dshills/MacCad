@@ -42,16 +42,40 @@ enum MeasurementMode: String, CaseIterable {
 enum DistanceMeasurementSource: String, CaseIterable {
     case vertices = "Vertices"
     case faces = "Faces"
+    case circleCenters = "Circle Centers"
 
-    var pickKind: SceneDocument.Pick.Kind { self == .vertices ? .vertex : .face }
+    var pickKind: SceneDocument.Pick.Kind {
+        switch self {
+        case .vertices: .vertex
+        case .faces: .face
+        case .circleCenters: .edge
+        }
+    }
 
-    var resultTitle: String? { self == .faces ? "Minimum Face Distance" : nil }
+    var resultTitle: String? {
+        switch self {
+        case .vertices: nil
+        case .faces: "Minimum Face Distance"
+        case .circleCenters: "Center-to-Center Distance"
+        }
+    }
 
-    var requiredSelection: String { self == .vertices ? "Select two vertices." : "Select two different faces." }
+    var requiredSelection: String {
+        switch self {
+        case .vertices: "Select two vertices."
+        case .faces: "Select two different faces."
+        case .circleCenters: "Select two different circular edges."
+        }
+    }
 
     func hint(selectingSecond: Bool) -> String {
-        let element = self == .vertices ? "vertex" : "face"
+        let element = switch self {
+        case .vertices: "vertex"
+        case .faces: "face"
+        case .circleCenters: "circular edge"
+        }
         if selectingSecond { return "Shift-click a second \(element)." }
+        if self == .circleCenters { return "Select a hole rim or circular arc, then Shift-click a second one." }
         return "Select a \(element), then Shift-click a second one."
     }
 }
@@ -293,6 +317,7 @@ struct MeasurementSpanOverlay: View {
     let split: Double?
     let section: ViewportSection?
     let style: WorkspaceStyle
+    var marksCenters = false
 
     var body: some View {
         ViewportGuideCanvas(camera: camera, split: split, section: section) { context, size, matrix, pane, section in
@@ -315,6 +340,14 @@ struct MeasurementSpanOverlay: View {
             let path = Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
             context.fill(path, with: .color(style.paper))
             context.stroke(path, with: .color(style.count), lineWidth: 1.5)
+            if marksCenters {
+                var cross = Path()
+                cross.move(to: CGPoint(x: point.x - 6, y: point.y))
+                cross.addLine(to: CGPoint(x: point.x + 6, y: point.y))
+                cross.move(to: CGPoint(x: point.x, y: point.y - 6))
+                cross.addLine(to: CGPoint(x: point.x, y: point.y + 6))
+                context.stroke(cross, with: .color(style.count), lineWidth: 1)
+            }
         }
         let center = CGPoint(x: (first.x + second.x) / 2, y: (first.y + second.y) / 2)
         // The numeric annotation describes the full reading, which remains in the inspector.

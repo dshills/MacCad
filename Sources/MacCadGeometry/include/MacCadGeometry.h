@@ -300,6 +300,8 @@ MCGStatus mcg_face_distance(const MCGShape *first, const char *firstKey, uint32_
 // Measures the supporting circle of an edge or the supporting cylinder of a face.
 MCGStatus mcg_measure_diameter(const MCGShape *shape, MCGSubshape kind, const char *key, uint32_t meshOrdinal,
                                double *value);
+// Returns the world-space center of the edge's supporting circle, including trimmed arcs.
+MCGStatus mcg_edge_circle_center(const MCGShape *shape, const char *key, uint32_t meshOrdinal, MCGPoint *out);
 // Returns a unit vector along an analytic straight edge in world coordinates.
 MCGStatus mcg_edge_line_direction(const MCGShape *shape, const char *key, uint32_t meshOrdinal, MCGPoint *out);
 // Returns the exact trim endpoints in the edge's oriented traversal, in world coordinates.

@@ -5985,7 +5985,7 @@ final class SceneDocument: ObservableObject {
             else { selectBody(pick.version.bodyId) }
             return
         }
-        if let kind = measurementPickKind, let pick, pick.kind != kind { return }
+        if let pick, !acceptsMeasurementPick(pick) { return }
         guard pick?.kind != .body else { return }
         if let command, command.hole != nil {
             if let pick { placeHolePoint(from: pick, in: command, generation: generation) }
@@ -6080,12 +6080,16 @@ final class SceneDocument: ObservableObject {
         setMeasurementMode(.massProperties)
     }
 
-    func measureFaceDistance() {
+    func measureFaceDistance() { beginDistanceMeasurement(.faces) }
+
+    func measureCenterDistance() { beginDistanceMeasurement(.circleCenters) }
+
+    private func beginDistanceMeasurement(_ source: DistanceMeasurementSource) {
         guard !editing else { return }
         if measurementMode == .distance {
-            setDistanceSource(.faces)
+            setDistanceSource(source)
         } else {
-            distanceSource = .faces
+            distanceSource = source
             if measurementMode == nil { measurementMode = .automatic }
             setMeasurementMode(.distance)
         }
@@ -6100,6 +6104,19 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    var measuresCircleCenters: Bool { measurementMode == .distance && distanceSource == .circleCenters }
+
+    private func acceptsMeasurementPick(_ pick: Pick) -> Bool {
+        if let kind = measurementPickKind, pick.kind != kind { return false }
+        guard measuresCircleCenters else { return true }
+        guard let mesh = part.versions[pick.version]?.scene.mesh else { return false }
+        if let ordinal = pick.meshOrdinal {
+            return mesh.edges.contains { $0.key == ordinal && $0.isCircular }
+        }
+        let key = mesh.preferredEdgeReference(pick.key)
+        return mesh.edges.contains { $0.isCircular && mesh.edgeReferences[$0.key] == key }
+    }
+
     func setMeasurementMode(_ mode: MeasurementMode) {
         guard let previous = measurementMode, previous != mode, !editing else { return }
         let first = focusedBody?.id
@@ -6109,7 +6126,7 @@ final class SceneDocument: ObservableObject {
             clearanceBodies = ClearanceBodyPair(first: first)
             viewportGeneration = UUID()
         } else {
-            if let kind = measurementPickKind { picks = picks.filter { $0.kind == kind } }
+            if measurementPickKind != nil { picks = picks.filter(acceptsMeasurementPick) }
             if previous == .clearance {
                 clearanceBodies = ClearanceBodyPair()
                 viewportGeneration = UUID()
@@ -6171,7 +6188,7 @@ final class SceneDocument: ObservableObject {
         guard measurementMode == .distance, source != distanceSource else { return }
         distanceSource = source
         viewportGeneration = UUID()
-        picks = picks.filter { $0.kind == source.pickKind }
+        picks = picks.filter(acceptsMeasurementPick)
         queueMeasurement()
     }
 
@@ -6266,21 +6283,32 @@ final class SceneDocument: ObservableObject {
             let b = try await angleDirection(second, source: source, on: to)
             return MeasurementReading(mode: .angle, magnitude: source.angle(between: a, and: b))
         }
-        if mode == .distance, distanceSource == .faces {
-            if selection.count == 1, selection[0].kind == .face { return nil }
-            guard selection.count == 2, selection.allSatisfy({ $0.kind == .face }) else {
-                throw SketchError.invalid(distanceSource.requiredSelection)
+        if mode == .distance || (mode == .automatic && selection.allSatisfy({ $0.kind == .vertex })) {
+            let source = mode == .distance ? distanceSource : .vertices
+            if selection.count == 1, selection[0].kind == source.pickKind { return nil }
+            guard selection.count == 2, selection.allSatisfy({ $0.kind == source.pickKind }) else {
+                throw SketchError.invalid(source.requiredSelection)
             }
             let first = selection[0], second = selection[1]
             let from = try solid(for: first), to = try solid(for: second)
             measurement = .working
-            let result = try await geometry.faceDistance(from, key: first.key, meshOrdinal: first.meshOrdinal,
-                                                         to: to, targetKey: second.key, targetMeshOrdinal: second.meshOrdinal)
-            return MeasurementReading(mode: .distance, magnitude: result.distance,
-                                      span: .init(first: result.firstPoint, second: result.secondPoint))
+            let a: SIMD3<Double>, b: SIMD3<Double>
+            switch source {
+            case .faces:
+                let result = try await geometry.faceDistance(from, key: first.key, meshOrdinal: first.meshOrdinal,
+                                                             to: to, targetKey: second.key, targetMeshOrdinal: second.meshOrdinal)
+                return MeasurementReading(mode: .distance, magnitude: result.distance,
+                                          span: .init(first: result.firstPoint, second: result.secondPoint))
+            case .vertices:
+                (_, a) = try await geometry.measure(from, key: first.key, kind: .vertex, meshOrdinal: first.meshOrdinal)
+                (_, b) = try await geometry.measure(to, key: second.key, kind: .vertex, meshOrdinal: second.meshOrdinal)
+            case .circleCenters:
+                a = try await geometry.circularEdgeCenter(from, key: first.key, meshOrdinal: first.meshOrdinal)
+                b = try await geometry.circularEdgeCenter(to, key: second.key, meshOrdinal: second.meshOrdinal)
+            }
+            return MeasurementReading(mode: .distance, magnitude: simd_distance(a, b), span: .init(first: a, second: b))
         }
         if selection.count == 1, let pick = selection.first {
-            if pick.kind == .vertex, mode == .automatic || mode == .distance { return nil }
             if mode == .diameter, pick.kind == diameterSource.pickKind {
                 measurement = .working
                 let diameter = try await geometry.diameter(of: solid(for: pick), key: pick.key,
@@ -6297,14 +6325,6 @@ final class SceneDocument: ObservableObject {
                 let (area, _) = try await geometry.measure(solid(for: pick), key: pick.key, kind: .area, meshOrdinal: pick.meshOrdinal)
                 return MeasurementReading(mode: .area, magnitude: area)
             }
-        }
-        if (mode == .automatic || mode == .distance), selection.count == 2, selection.allSatisfy({ $0.kind == .vertex }) {
-            let first = selection[0], second = selection[1]
-            let from = try solid(for: first), to = try solid(for: second)
-            measurement = .working
-            let (_, a) = try await geometry.measure(from, key: first.key, kind: .vertex, meshOrdinal: first.meshOrdinal)
-            let (_, b) = try await geometry.measure(to, key: second.key, kind: .vertex, meshOrdinal: second.meshOrdinal)
-            return MeasurementReading(mode: .distance, magnitude: simd_distance(a, b), span: .init(first: a, second: b))
         }
         throw SketchError.invalid(mode.hint)
     }

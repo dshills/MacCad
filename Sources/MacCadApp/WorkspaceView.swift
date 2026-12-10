@@ -3479,7 +3479,7 @@ struct WorkspaceView: View {
                 }
                 let ordinals: [UInt32] = switch kind {
                 case .face: Set(mesh.faceKeys).sorted()
-                case .edge: mesh.edges.map(\.key).sorted()
+                case .edge: mesh.edges.lazy.filter { !document.measuresCircleCenters || $0.isCircular }.map(\.key).sorted()
                 case .vertex: mesh.corners.indices.map { UInt32($0 + 1) }
                 case .body: []
                 }

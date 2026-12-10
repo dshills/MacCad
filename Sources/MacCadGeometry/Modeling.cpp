@@ -6041,6 +6041,13 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
 }
 
 namespace {
+std::optional<gp_Circ> analyticEdgeCircle(const TopoDS_Edge &edge) {
+    if (!BRep_Tool::IsGeometric(edge) || BRep_Tool::Degenerated(edge)) { return std::nullopt; }
+    const BRepAdaptor_Curve curve(edge);
+    if (curve.GetType() != GeomAbs_Circle) { return std::nullopt; }
+    return curve.Circle();
+}
+
 std::optional<double> integrateEdgeMeasurement(math_Function &integrand, double first, double last) {
     constexpr double relativeError = 1e-12;
     const math_KronrodSingleIntegration result(integrand, first, last, 15, relativeError, 64);
@@ -6319,15 +6326,11 @@ MCGStatus mcg_measure_diameter(const MCGShape *shape, MCGSubshape kind, const ch
         if (subshape.IsNull()) { return status(MCG_REFERENCE_ERROR, "The selection is missing or ambiguous."); }
         double radius = 0;
         if (kind == MCG_EDGE) {
-            const auto edge = TopoDS::Edge(subshape);
-            if (!BRep_Tool::IsGeometric(edge) || BRep_Tool::Degenerated(edge)) {
+            const auto circle = analyticEdgeCircle(TopoDS::Edge(subshape));
+            if (!circle) {
                 return status(MCG_INVALID_INPUT, "Select a circular edge to measure its diameter.");
             }
-            const BRepAdaptor_Curve curve(edge);
-            if (curve.GetType() != GeomAbs_Circle) {
-                return status(MCG_INVALID_INPUT, "Select a circular edge to measure its diameter.");
-            }
-            radius = curve.Circle().Radius();
+            radius = circle->Radius();
         } else {
             const BRepAdaptor_Surface surface(TopoDS::Face(subshape));
             if (surface.GetType() != GeomAbs_Cylinder) {
@@ -6340,6 +6343,26 @@ MCGStatus mcg_measure_diameter(const MCGShape *shape, MCGSubshape kind, const ch
             return status(MCG_INVALID_SHAPE, "The diameter could not be measured.");
         }
         *value = diameter;
+        return status();
+    });
+}
+
+MCGStatus mcg_edge_circle_center(const MCGShape *shape, const char *key, uint32_t meshOrdinal, MCGPoint *out) {
+    if (!shape || !out) {
+        return status(MCG_INVALID_INPUT, "A solid and a circle center output are required.");
+    }
+    *out = {};
+    return guarded([&] {
+        const auto subshape = inspectionSubshape(shape, TopAbs_EDGE, key, meshOrdinal);
+        if (subshape.IsNull()) { return status(MCG_REFERENCE_ERROR, "The edge is missing or ambiguous.", MCG_INPUT_EDGES); }
+        const auto circle = analyticEdgeCircle(TopoDS::Edge(subshape));
+        if (!circle) { return status(MCG_INVALID_INPUT, "Select a circular edge to measure its center.", MCG_INPUT_EDGES); }
+        const auto &center = circle->Location();
+        if (!std::isfinite(center.X()) || !std::isfinite(center.Y()) || !std::isfinite(center.Z())
+            || !std::isfinite(circle->Radius()) || circle->Radius() <= 0) {
+            return status(MCG_INVALID_SHAPE, "The circle center could not be measured.", MCG_INPUT_EDGES);
+        }
+        *out = point(center);
         return status();
     });
 }

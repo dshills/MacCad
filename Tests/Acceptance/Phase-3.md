@@ -803,6 +803,18 @@ The hosted regression exercises the end faces and quarter-span cross section, st
 
 The full Xcode suite passed 477 tests in 92.0 seconds with three opt-in skips and zero failures. Hosted scratch was empty, no test processes remained, and the recovery and system temporary file inventories matched their baselines.
 
+## Circle-center distance
+
+### Native workflow
+
+Command-K opened **Measure Center Distance** on the eight-hole flange. Picking adjacent rims in Top view measured 16.838071 mm, with differences of 6.443651 mm along X, 15.556349 mm along Y, and zero along Z. Opposite rims measured 44 mm, or 4.4 cm after changing the display units. Both the shaded and Blueprint panes showed the center crosshairs and span. Reversing the picks gave −44 mm along X with the same distance. Measurement added no Undo entry. The test discarded its temporary unit edit, kept the saved manifest byte-identical, and closed the app.
+
+### Xcode and geometry checks
+
+The hosted regression measured 22 mm between a semicircular notch and a rim on a rotated and translated body. The notch center differed from its edge centroid by 6/π mm along X. Reversing the picks reversed the signed (12, 14, 12) mm differences and preserved the distance. The regression exercised persistent and mesh-ordinal lookups, preselected edges from Command Search, straight-edge rejection, centimeter formatting, and unchanged history.
+
+The full Xcode suite passed 478 tests in 92.1 seconds with three opt-in skips and zero failures. Hosted scratch was empty, no test processes remained, and the recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

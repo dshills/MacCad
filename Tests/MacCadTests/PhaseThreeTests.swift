@@ -8256,6 +8256,116 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testCenterDistanceUsesAnalyticRimsAcrossPlacedBodiesWithoutChangingHistory() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        let stock = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(60, 40)))),
+                            inputs: [.datum(.xy)])
+        let blank = Feature(.extrude(.init(distance: 8)), inputs: [.profile(stock.id)])
+        try await append(stock, to: history)
+        try await append(blank, to: history)
+        let blankVersion = try XCTUnwrap(history.current.bodies.first?.version)
+
+        let notch = SketchDraft(entities: [SketchEntity(.circle(center: Point2(60, 20), radius: 3))])
+        let notchSketch = Feature(.sketch(.init(frame: frame, draft: notch)), inputs: [.datum(.xy)])
+        let pocket = Feature(.extrude(.init(distance: 8, mode: .cut)),
+                             inputs: [.profile(notchSketch.id), .target(blankVersion)])
+        try await append(notchSketch, to: history)
+        try await append(pocket, to: history)
+
+        let disk = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 2))])
+        let diskSketch = Feature(.sketch(.init(frame: frame, draft: disk)), inputs: [.datum(.xy)])
+        let diskSolid = Feature(.extrude(.init(distance: 4)), inputs: [.profile(diskSketch.id)])
+        try await append(diskSketch, to: history)
+        try await append(diskSolid, to: history)
+        let diskVersion = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == diskSolid.id }?.version)
+        let placement = RigidTransform(rotation: SIMD3(.pi / 2, 0, 0), translation: SIMD3(72, 38, 20))
+        let move = Feature(.transform(placement), inputs: [.target(diskVersion)])
+        try await append(move, to: history)
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let baseline = document.part.package.manifest
+        let plate = try XCTUnwrap(document.part.bodies.first { $0.version.featureId == pocket.id })
+        let placedDisk = try XCTUnwrap(document.part.bodies.first { $0.version.featureId == move.id })
+
+        func roundEdge(on body: EvaluatedBody, axis: Int, coordinate: Double, length expected: Double)
+            async throws -> (ordinal: UInt32, centroid: SIMD3<Double>) {
+            for edge in body.scene.mesh.edges where edge.isCircular {
+                let (length, centroid) = try await service.measure(body.scene.solid, key: "", kind: .length,
+                                                                  meshOrdinal: edge.key)
+                if abs(length - expected) < 1e-7, abs(centroid[axis] - coordinate) < 1e-7 {
+                    return (edge.key, centroid)
+                }
+            }
+            return try XCTUnwrap(nil, "No matching circular edge at \(coordinate).")
+        }
+
+        let arc = try await roundEdge(on: plate, axis: 2, coordinate: 8, length: 3 * .pi)
+        let rim = try await roundEdge(on: placedDisk, axis: 1, coordinate: 34, length: 4 * .pi)
+        let arcKey = try XCTUnwrap(plate.scene.mesh.edgeReferences[arc.ordinal])
+        let arcCenter = try await service.circularEdgeCenter(plate.scene.solid, key: arcKey)
+        let rimCenter = try await service.circularEdgeCenter(placedDisk.scene.solid, key: "", meshOrdinal: rim.ordinal)
+        XCTAssertEqual(simd_distance(arcCenter, SIMD3(60, 20, 8)), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(rimCenter, SIMD3(72, 34, 20)), 0, accuracy: 1e-8)
+        XCTAssertEqual(arcCenter.x - arc.centroid.x, 6 / .pi, accuracy: 1e-8)
+        let line = try XCTUnwrap(plate.scene.mesh.edges.first(where: \.isStraight))
+        do {
+            _ = try await service.circularEdgeCenter(plate.scene.solid, key: "", meshOrdinal: line.key)
+            XCTFail("A straight edge has no circle center.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .invalidInput)
+            XCTAssertTrue(failure.message.localizedCaseInsensitiveContains("circular"))
+        }
+
+        let first = SceneDocument.Pick(kind: .edge, version: plate.version, key: arcKey)
+        let second = SceneDocument.Pick(kind: .edge, version: placedDisk.version, key: "", meshOrdinal: rim.ordinal)
+        document.select(first, additive: false, generation: document.viewportGeneration)
+        document.select(second, additive: true, generation: document.viewportGeneration)
+        let commands = CommandSearch.Command.matching("measure center distance", in: document)
+        XCTAssertTrue(commands.contains(.measureCenterDistance))
+        CommandSearch.Command.measureCenterDistance.run(in: document)
+        XCTAssertEqual(document.measurementMode, .distance)
+        XCTAssertEqual(document.distanceSource, .circleCenters)
+        XCTAssertEqual(document.measurementPickKind, .edge)
+        XCTAssertEqual(document.picks, [first, second])
+
+        func currentReading() async throws -> MeasurementReading {
+            for _ in 0..<200 {
+                switch document.measurement {
+                case .reading(let result): return result
+                case .ready, .working: try await Task.sleep(for: .milliseconds(5))
+                default: return try XCTUnwrap(nil, "Expected center distance, received \(document.measurement).")
+                }
+            }
+            return try XCTUnwrap(nil, "Center distance did not publish.")
+        }
+
+        let reading = try await currentReading()
+        let span = try XCTUnwrap(reading.span)
+        XCTAssertEqual(reading.mode, .distance)
+        XCTAssertEqual(reading.magnitude, 22, accuracy: 1e-8)
+        XCTAssertEqual(reading.formatted(in: .cm, locale: Locale(identifier: "en_US_POSIX")), "2.2 cm")
+        XCTAssertEqual(simd_distance(span.first, arcCenter), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(span.second, rimCenter), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(span.delta, SIMD3(12, 14, 12)), 0, accuracy: 1e-8)
+        let straight = SceneDocument.Pick(kind: .edge, version: plate.version, key: "", meshOrdinal: line.key)
+        document.select(straight, additive: true, generation: document.viewportGeneration)
+        XCTAssertEqual(document.picks, [first, second])
+        XCTAssertEqual(document.measurement, .reading(reading))
+
+        document.select(second, additive: false, generation: document.viewportGeneration)
+        document.select(first, additive: true, generation: document.viewportGeneration)
+        let reverse = try await currentReading()
+        XCTAssertEqual(reverse.magnitude, reading.magnitude, accuracy: 1e-8)
+        XCTAssertEqual(try XCTUnwrap(reverse.span).delta, -span.delta)
+        document.finishMeasurement()
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
+    }
+
+    @MainActor
     func testAngleMeasuresFaceNormalsAndUndirectedEdgesAcrossRotatedBodies() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         var stock = try rectangle(.zero, Point2(60, 40))

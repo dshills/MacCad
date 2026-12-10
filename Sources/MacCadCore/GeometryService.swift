@@ -1070,6 +1070,17 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Returns the center of the edge's supporting circle in world coordinates, including trimmed arcs.
+    public func circularEdgeCenter(_ solid: Solid, key: String, meshOrdinal: UInt32? = nil) async throws -> SIMD3<Double> {
+        try await run {
+            var center = MCGPoint()
+            try key.withCString {
+                try Self.check(mcg_edge_circle_center(solid.pointer, $0, meshOrdinal ?? 0, &center))
+            }
+            return center.vector
+        }
+    }
+
     /// Returns one unit direction along an analytic straight edge in world coordinates.
     public func lineDirection(ofEdge key: String, on solid: Solid, meshOrdinal: UInt32? = nil) async throws -> SIMD3<Double> {
         try await run {
