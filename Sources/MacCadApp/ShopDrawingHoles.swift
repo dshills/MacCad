@@ -1,14 +1,73 @@
 import Foundation
 import MacCadCore
 import MacCadSketch
+import simd
+
+struct ShopDrawingCenter: Identifiable, Sendable {
+    let id: ShopDrawingHoleCenter
+    let label: String
+    let world: SIMD3<Double>
+}
 
 struct ShopDrawingHole: Sendable {
     let id: CADID
     let title: String
     let lines: [String]
-    let anchors: [SIMD3<Double>]
+    let centers: [ShopDrawingCenter]
     let outward: SIMD3<Double>
     let issue: String?
+
+    var anchors: [SIMD3<Double>] { centers.map(\.world) }
+}
+
+struct ShopDrawingResolvedDimension: Sendable {
+    let definition: ShopDrawingDimension
+    let value: Double?
+    let points: [ShopDrawingCenter]
+    let issue: String?
+}
+
+extension ShopDrawingSheet {
+    func centers(for view: ShopDrawingDimension.View) -> [ShopDrawingCenter] {
+        let normal = View(dimensionView: view).towardViewer
+        return holes.filter { hole in
+            hole.issue == nil && simd_dot(hole.outward, normal) > 0 &&
+                simd_length(simd_cross(hole.outward, normal)) <= sin(SketchSolver.angularTolerance)
+        }.flatMap(\.centers)
+    }
+
+    func resolve(_ dimension: ShopDrawingDimension) -> ShopDrawingResolvedDimension {
+        func unavailable(_ issue: String) -> ShopDrawingResolvedDimension {
+            ShopDrawingResolvedDimension(definition: dimension, value: nil, points: [], issue: issue)
+        }
+
+        let view = View(dimensionView: dimension.view)
+        let centers = centers(for: dimension.view)
+        guard let first = centers.first(where: { $0.id == dimension.first }) else {
+            return unavailable("The first hole center is unavailable in the \(view.title) view.")
+        }
+
+        let firstProjection = view.project(first.world - origin)
+        let tolerance = SketchSolver.linearTolerance
+        if dimension.kind == .centerSpacing {
+            guard let secondID = dimension.second, let second = centers.first(where: { $0.id == secondID }) else {
+                return unavailable("The second hole center is unavailable in the \(view.title) view.")
+            }
+            let distance = simd_distance(firstProjection, view.project(second.world - origin))
+            guard distance.isFinite, distance > tolerance else {
+                return unavailable("The two hole centers coincide in the \(view.title) view.")
+            }
+            return ShopDrawingResolvedDimension(definition: dimension, value: distance, points: [first, second], issue: nil)
+        }
+
+        let axis = dimension.kind == .fromLeft ? 0 : 1
+        let extent = view.extents(of: size)[axis]
+        let offset = firstProjection[axis] + extent / 2
+        guard offset.isFinite, offset >= -tolerance, offset <= extent + tolerance else {
+            return unavailable("The hole center falls outside the body extents in the \(view.title) view.")
+        }
+        return ShopDrawingResolvedDimension(definition: dimension, value: min(max(0, offset), extent), points: [first], issue: nil)
+    }
 }
 
 @MainActor
@@ -26,7 +85,7 @@ enum ShopDrawingHoles {
             try Task.checkCancellation()
 
             func unavailable(_ message: String) -> ShopDrawingHole {
-                ShopDrawingHole(id: feature.id, title: feature.name, lines: [], anchors: [], outward: .zero, issue: message)
+                ShopDrawingHole(id: feature.id, title: feature.name, lines: [], centers: [], outward: .zero, issue: message)
             }
 
             let state = part.states[feature.id]
@@ -55,14 +114,43 @@ enum ShopDrawingHoles {
             let positions = BlueprintHolePositions(hole: hole, diagnostics: diagnostics)
             let frame = path.placement.frame(path.frame)
             let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: path.sketchCenters)
-            let centers = positions.centers(in: guide)
+            let references: [ShopDrawingHoleCenter.Position]
+            if let pattern = hole.pattern {
+                references = pattern.holePositions.map { position in
+                    switch position {
+                    case .rectangular(let row, let column): .rectangular(row: row, column: column)
+                    case .circular(let instance): .circular(instance: instance)
+                    }
+                }
+            } else if let sketchCenters = hole.sketchCenters {
+                references = sketchCenters.map(ShopDrawingHoleCenter.Position.sketchCenter)
+            } else {
+                references = [.seed]
+            }
+            guard guide.centers.count == references.count else {
+                drawings.append(unavailable("The Hole’s authored positions could not be resolved."))
+                continue
+            }
+            let excluded = positions.excluded
+            let centers = zip(references, guide.centers).enumerated().compactMap { index, entry -> ShopDrawingCenter? in
+                guard !excluded.contains(index + 1) else { return nil }
+                let (position, center) = entry
+                let label = switch position {
+                case .seed: feature.name
+                case .rectangular(let row, let column): "\(feature.name) · Row \(row), column \(column)"
+                case .circular(let instance): "\(feature.name) · Instance \(instance)"
+                case .sketchCenter: "\(feature.name) · Sketch center \(index + 1)"
+                }
+                return ShopDrawingCenter(id: ShopDrawingHoleCenter(featureID: feature.id, position: position),
+                                         label: label, world: frame.world(center))
+            }
             guard !centers.isEmpty, centers.count == positions.cutCount else {
                 drawings.append(unavailable("The Hole has no verified cut positions."))
                 continue
             }
             let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics)
             drawings.append(ShopDrawingHole(id: feature.id, title: feature.name, lines: labels.lines,
-                                            anchors: centers.map(frame.world),
+                                            centers: centers,
                                             outward: path.placement.direction(path.outward), issue: nil))
         }
         try Task.checkCancellation()

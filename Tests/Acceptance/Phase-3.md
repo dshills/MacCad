@@ -1435,6 +1435,14 @@ In MacCad, the 64 × 64 × 14 mm flange displayed its overall dimensions on Top 
 
 The hosted drawing test verifies translated sections normal to X and Y, exact section coordinates and material area, mirrored projection, and dimension labels in the PDF. Package tests verify legacy XY defaults and side-section settings through Undo, Redo, and reopening. The full Xcode suite executed 575 tests in 111.949 seconds with 572 passes, three opt-in skips, and zero failures. All test processes exited and the disposable fixture, exports, renders, and result bundles were removed. Managed scratch was empty.
 
+## Associative hole-center dimensions
+
+On the 64 mm bolt circle flange, the Top view located instance 1 at 54 mm from the left bound and measured 44 mm between instances 1 and 4. Applying a named bolt radius change from 22 to 24 mm updated the two values to 56 and 48 mm and changed the callout to Ø48 mm PCD. Omitting instance 4 left the first dimension resolved and blocked PDF export for the second. Repairing the second dimension to use instance 3 measured 41.569219 mm and enabled export.
+
+The three exported PDFs each rendered as a single A3 landscape sheet. The P1 and P2 center marks, dimension rows, and remaining hole callout stayed legible. In the repaired export, P2 moved to instance 3 and the callout reported five retained holes with one omitted position.
+
+After Save and a fresh launch, the drawing restored the 56 mm location and 41.569219 mm spacing for instances 1 and 3. Omitting instance 3 after another export cleared the prior export confirmation and disabled export for the new drawing. The final hosted Xcode suite executed 577 tests in 113.520 seconds with 574 passes, three opt-in skips, and zero failures. All native and hosted test processes exited. The disposable model, PDFs, renders, and Xcode results were removed, managed scratch was empty, and MacCad recovery returned to its starting state.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

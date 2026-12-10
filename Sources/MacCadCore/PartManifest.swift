@@ -71,6 +71,117 @@ public struct FeatureMoveBounds: Equatable, Sendable {
     public let firstDependent: CADID?
 }
 
+public struct ShopDrawingHoleCenter: Codable, Hashable, Sendable {
+    public enum Position: Codable, Hashable, Sendable {
+        case seed
+        case rectangular(row: Int, column: Int)
+        case circular(instance: Int)
+        case sketchCenter(CADID)
+
+        private enum Kind: String, Codable { case seed, rectangular, circular, sketchCenter }
+
+        fileprivate var isValid: Bool {
+            let count = CutPattern.maximumInstances
+            let positions = 1...count
+            switch self {
+            case .seed, .sketchCenter: return true
+            case .rectangular(let row, let column):
+                return positions.contains(row) && positions.contains(column) && row * column <= count
+            case .circular(let instance): return positions.contains(instance)
+            }
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.container(keyedBy: WireKey.self)
+            switch try object.get("kind") as Kind {
+            case .seed:
+                try object.requireKeys(["kind"])
+                self = .seed
+            case .rectangular:
+                try object.requireKeys(["kind", "row", "column"])
+                self = .rectangular(row: try object.get("row"), column: try object.get("column"))
+            case .circular:
+                try object.requireKeys(["kind", "instance"])
+                self = .circular(instance: try object.get("instance"))
+            case .sketchCenter:
+                try object.requireKeys(["kind", "entityId"])
+                self = .sketchCenter(try object.get("entityId"))
+            }
+            guard isValid else { throw SketchError.invalid("Invalid drawing hole center position.") }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            guard isValid else { throw SketchError.invalid("Invalid drawing hole center position.") }
+            var object = encoder.container(keyedBy: WireKey.self)
+            switch self {
+            case .seed:
+                try object.encode(Kind.seed, forKey: "kind")
+            case .rectangular(let row, let column):
+                try object.encode(Kind.rectangular, forKey: "kind")
+                try object.encode(row, forKey: "row")
+                try object.encode(column, forKey: "column")
+            case .circular(let instance):
+                try object.encode(Kind.circular, forKey: "kind")
+                try object.encode(instance, forKey: "instance")
+            case .sketchCenter(let entity):
+                try object.encode(Kind.sketchCenter, forKey: "kind")
+                try object.encode(entity, forKey: "entityId")
+            }
+        }
+    }
+
+    public let featureID: CADID
+    public let position: Position
+
+    private enum CodingKeys: String, CodingKey { case featureID = "featureId", position }
+
+    public init(featureID: CADID, position: Position) {
+        self.featureID = featureID
+        self.position = position
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["featureId", "position"])
+        self.init(featureID: try object.get("featureId"), position: try object.get("position"))
+    }
+}
+
+public struct ShopDrawingDimension: Codable, Equatable, Identifiable, Sendable {
+    public enum View: String, Codable, CaseIterable, Sendable { case top, front, right }
+    public enum Kind: String, Codable, CaseIterable, Sendable { case fromLeft, fromBottom, centerSpacing }
+
+    public let id: CADID
+    public let view: View
+    public let kind: Kind
+    public let first: ShopDrawingHoleCenter
+    public let second: ShopDrawingHoleCenter?
+
+    public init(id: CADID = CADID(), view: View, kind: Kind, first: ShopDrawingHoleCenter,
+                second: ShopDrawingHoleCenter? = nil) throws {
+        guard first.position.isValid, second?.position.isValid ?? true else {
+            throw SketchError.invalid("Invalid drawing hole center position.")
+        }
+        if kind == .centerSpacing {
+            guard let second, second != first else {
+                throw SketchError.invalid("Choose two different hole centers for the spacing dimension.")
+            }
+        } else if second != nil {
+            throw SketchError.invalid("Choose one hole center for the location dimension.")
+        }
+        self.id = id
+        self.view = view
+        self.kind = kind
+        self.first = first
+        self.second = second
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["id", "view", "kind", "first", "second"])
+        try self.init(id: object.get("id"), view: object.get("view"), kind: object.get("kind"),
+                      first: object.get("first"), second: object.getPresent("second"))
+    }
+}
+
 public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public enum SectionAxis: String, Codable, CaseIterable, Sendable {
         case x, y, z
@@ -94,34 +205,44 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
 
     public static let sectionRange = 0.01...0.99
     public static let maximumCount = 16
+    public static let maximumDimensionCount = 8
 
     public let bodyID: CADID
     /// Position between the current lower and upper body bounds along the section axis.
     public let sectionFraction: Double
     public let sectionAxis: SectionAxis
     public let sectionReversed: Bool
+    public let dimensions: [ShopDrawingDimension]
 
     private enum CodingKeys: String, CodingKey {
         case bodyID = "bodyId"
-        case sectionFraction, sectionAxis, sectionReversed
+        case sectionFraction, sectionAxis, sectionReversed, dimensions
     }
 
     public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
-                sectionReversed: Bool = false) throws {
+                sectionReversed: Bool = false, dimensions: [ShopDrawingDimension] = []) throws {
         guard Self.sectionRange.contains(sectionFraction) else {
             throw SketchError.invalid("Set the section position between 1% and 99% of the body along its cutting axis.")
+        }
+        guard dimensions.count <= Self.maximumDimensionCount else {
+            throw SketchError.invalid("A drawing can store up to \(Self.maximumDimensionCount) hole dimensions.")
+        }
+        guard Set(dimensions.map(\.id)).count == dimensions.count else {
+            throw SketchError.invalid("A drawing cannot repeat a hole dimension identity.")
         }
         self.bodyID = bodyID
         self.sectionFraction = sectionFraction
         self.sectionAxis = sectionAxis
         self.sectionReversed = sectionReversed
+        self.dimensions = dimensions
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionAxis", "sectionReversed"])
+        let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionAxis", "sectionReversed", "dimensions"])
         try self.init(bodyID: object.get("bodyId"), sectionFraction: object.get("sectionFraction"),
                       sectionAxis: object.getPresent("sectionAxis") ?? .z,
-                      sectionReversed: object.getPresent("sectionReversed") ?? false)
+                      sectionReversed: object.getPresent("sectionReversed") ?? false,
+                      dimensions: object.getPresent("dimensions") ?? [])
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -130,6 +251,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         try object.encode(sectionFraction, forKey: .sectionFraction)
         if sectionAxis != .z { try object.encode(sectionAxis, forKey: .sectionAxis) }
         if sectionReversed { try object.encode(sectionReversed, forKey: .sectionReversed) }
+        if !dimensions.isEmpty { try object.encode(dimensions, forKey: .dimensions) }
     }
 }
 

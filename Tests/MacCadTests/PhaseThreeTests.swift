@@ -34,6 +34,7 @@ final class PhaseThreeTests: XCTestCase {
         let legacy = try XCTUnwrap(saved.shopDrawings.first)
         XCTAssertEqual(legacy.sectionAxis, .z)
         XCTAssertFalse(legacy.sectionReversed)
+        XCTAssertTrue(legacy.dimensions.isEmpty)
         let legacyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
         XCTAssertEqual(Set(legacyWire.keys), ["bodyId", "sectionFraction"])
 
@@ -61,6 +62,59 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertThrowsError(try decode((0...ShopDrawingSettings.maximumCount).map { _ in record(CADID()) }))
     }
 
+    func testShopDrawingHoleDimensionWirePreservesAuthoredPositions() throws {
+        let body = CADID(), feature = CADID(), entity = CADID()
+        let seed = ShopDrawingHoleCenter(featureID: feature, position: .seed)
+        let grid = ShopDrawingHoleCenter(featureID: feature, position: .rectangular(row: 2, column: 3))
+        let circle = ShopDrawingHoleCenter(featureID: feature, position: .circular(instance: 4))
+        let sketch = ShopDrawingHoleCenter(featureID: CADID(), position: .sketchCenter(entity))
+        let dimensions = [
+            try ShopDrawingDimension(view: .top, kind: .fromLeft, first: seed),
+            try ShopDrawingDimension(view: .front, kind: .fromBottom, first: grid),
+            try ShopDrawingDimension(view: .right, kind: .centerSpacing, first: circle, second: sketch)
+        ]
+        let layout = try ShopDrawingSettings(bodyID: body, dimensions: dimensions)
+        let encoded = try JSONEncoder().encode(layout)
+        let layoutObject = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let records = try XCTUnwrap(layoutObject["dimensions"] as? [[String: Any]])
+        func position(in record: [String: Any], endpoint: String = "first") throws -> [String: Any] {
+            let reference = try XCTUnwrap(record[endpoint] as? [String: Any])
+            return try XCTUnwrap(reference["position"] as? [String: Any])
+        }
+        XCTAssertEqual(try position(in: records[0])["kind"] as? String, "seed")
+        XCTAssertNil(records[0]["second"])
+        XCTAssertEqual(try position(in: records[1])["row"] as? Int, 2)
+        XCTAssertEqual(try position(in: records[1])["column"] as? Int, 3)
+        XCTAssertEqual(try position(in: records[2])["instance"] as? Int, 4)
+        XCTAssertEqual(try position(in: records[2], endpoint: "second")["entityId"] as? String, entity.description)
+        XCTAssertEqual(try JSONDecoder().decode(ShopDrawingSettings.self, from: encoded), layout)
+
+        func decode(_ dimensions: [[String: Any]]) throws -> ShopDrawingSettings {
+            var wire = layoutObject
+            wire["dimensions"] = dimensions
+            return try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: wire))
+        }
+        var missingEndpoint = records[2]
+        missingEndpoint.removeValue(forKey: "second")
+        XCTAssertThrowsError(try decode([missingEndpoint]))
+        var invalidEndpoint = try XCTUnwrap(records[2]["first"] as? [String: Any])
+        invalidEndpoint["position"] = ["kind": "circular", "instance": 0]
+        var invalidCenter = records[2]
+        invalidCenter["first"] = invalidEndpoint
+        XCTAssertThrowsError(try decode([invalidCenter]))
+        var nullEndpoint = records[0]
+        nullEndpoint["second"] = NSNull()
+        XCTAssertThrowsError(try decode([nullEndpoint]))
+        XCTAssertThrowsError(try decode([records[0], records[0]]))
+
+        let oversized = try (0...ShopDrawingSettings.maximumDimensionCount).map { _ in
+            try ShopDrawingDimension(view: .top, kind: .fromLeft, first: seed)
+        }
+        XCTAssertThrowsError(try ShopDrawingSettings(bodyID: body, dimensions: oversized))
+        XCTAssertThrowsError(try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: seed, second: seed))
+        XCTAssertThrowsError(try ShopDrawingDimension(view: .top, kind: .fromLeft, first: grid, second: sketch))
+    }
+
     @MainActor func testShopDrawingSettingsUndoAndReopenByBodyIdentity() async throws {
         let (history, stock, extrusion) = try await makeStockHistory(thickness: 14)
         let directory = try temporaryFolder()
@@ -69,8 +123,10 @@ final class PhaseThreeTests: XCTestCase {
         defer { document.cancelOperations() }
         let originalSolid = try document.firstBody().scene.solid
         let baseRevision = document.part.package.manifest.revision
+        let danglingCenter = ShopDrawingHoleCenter(featureID: CADID(), position: .circular(instance: 4))
+        let dimension = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: danglingCenter)
         let settings = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.32,
-                                               sectionAxis: .x, sectionReversed: true)
+                                               sectionAxis: .x, sectionReversed: true, dimensions: [dimension])
 
         XCTAssertTrue(document.saveShopDrawing(settings), document.error ?? "")
         XCTAssertEqual(document.part.package.manifest.shopDrawings, [settings])
@@ -100,7 +156,8 @@ final class PhaseThreeTests: XCTestCase {
         reopened.toggleSuppressed()
         await waitForWorker(reopened)
         XCTAssertEqual(try reopened.firstBody().id, stock.id)
-        let changed = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: settings.sectionFraction, sectionAxis: .y)
+        let changed = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: settings.sectionFraction,
+                                              sectionAxis: .y, dimensions: [dimension])
         XCTAssertTrue(reopened.saveShopDrawing(changed), reopened.error ?? "")
         XCTAssertEqual(reopened.part.package.manifest.shopDrawings, [changed])
     }

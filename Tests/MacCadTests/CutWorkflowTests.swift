@@ -3930,6 +3930,71 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(suppressed.isEmpty)
     }
 
+    @MainActor func testShopDrawingDimensionsTrackRetainedPatternPositions() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(origin: Point2(-15, 7), thickness: 10, geometry: service)
+        let support = try await Self.topFace(of: stock, at: 10, geometry: service)
+        let grid = try RectangularCutPattern(columns: 3, rows: 1, columnSpacing: 16, rowSpacing: 0)
+        let hole = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 10), center: Point2(-7, 16),
+                                      diameter: 4, depth: .throughAll, pattern: .rectangular(grid),
+                                      omittedPositions: [.rectangular(row: 1, column: 2)])
+        let holeFeature = Feature(.hole(hole), inputs: [.target(stock.version), .face(stock.version, support.key)],
+                                  expressions: [FeatureExpression(field: .columnSpacing,
+                                                                  formula: try ParameterFormula("drill_pitch", unit: .mm))])
+        func parameter(_ pitch: Double) throws -> DocumentParameter {
+            try DocumentParameter(name: "drill_pitch", kind: .length, formula: ParameterFormula("\(pitch) mm", unit: .mm))
+        }
+        func prepare() async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Pattern Dimension Plate",
+                                               sectionFraction: 0.5, in: history.current, geometry: service)
+        }
+        func center(_ column: Int) -> ShopDrawingHoleCenter {
+            ShopDrawingHoleCenter(featureID: holeFeature.id, position: .rectangular(row: 1, column: column))
+        }
+        let first = center(1), omitted = center(2), third = center(3)
+        let left = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: third)
+        let bottom = try ShopDrawingDimension(view: .top, kind: .fromBottom, first: third)
+        let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: third)
+        let missing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: omitted)
+        let wrongView = try ShopDrawingDimension(view: .front, kind: .fromLeft, first: first)
+
+        var package = history.current.package
+        package.manifest.setParameters([try parameter(16)])
+        package.manifest.features.append(holeFeature)
+        try history.commit(try await history.prepare(package))
+
+        let initial = try await prepare()
+        XCTAssertEqual(initial.centers(for: .top).map(\.id), [first, third])
+        XCTAssertTrue(initial.centers(for: .front).isEmpty)
+        XCTAssertTrue(initial.centers(for: .right).isEmpty)
+        XCTAssertEqual(initial.resolve(left).points.map(\.id), [third])
+        XCTAssertEqual(try XCTUnwrap(initial.resolve(left).value), 40, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(initial.resolve(bottom).value), 9, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(initial.resolve(spacing).value), 32, accuracy: 1e-7)
+        for dimension in [missing, wrongView] {
+            let resolved = initial.resolve(dimension)
+            XCTAssertNil(resolved.value)
+            XCTAssertTrue(resolved.points.isEmpty)
+            XCTAssertNotNil(resolved.issue)
+        }
+
+        package = history.current.package
+        package.manifest.setParameters([try parameter(21)])
+        try history.commit(try await history.prepare(package))
+        let rebuilt = try await prepare()
+        XCTAssertEqual(rebuilt.centers(for: .top).map(\.id), [first, third])
+        XCTAssertEqual(try XCTUnwrap(rebuilt.resolve(left).value), 50, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(rebuilt.resolve(spacing).value), 42, accuracy: 1e-7)
+        let currentPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [spacing])
+        XCTAssertTrue(currentPDF.issues.isEmpty)
+        let currentText = try XCTUnwrap(PDFDocument(data: currentPDF.data)?.page(at: 0)?.string)
+        XCTAssertTrue(currentText.contains("42 mm"))
+        let missingPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [missing])
+        XCTAssertFalse(missingPDF.issues.isEmpty)
+        let missingText = try XCTUnwrap(PDFDocument(data: missingPDF.data)?.page(at: 0)?.string)
+        XCTAssertFalse(missingText.contains("42 mm"))
+    }
+
     @MainActor func testShopDrawingOrientsSideSectionsAndPrintsOverallDimensions() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(size: Point2(60, 42), thickness: 16, geometry: service)

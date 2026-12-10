@@ -23,9 +23,9 @@ struct ShopDrawingPanel: View {
             reversed = layout?.sectionReversed ?? false
         }
 
-        func settings(for body: CADID) throws -> ShopDrawingSettings {
+        func settings(for body: CADID, dimensions: [ShopDrawingDimension]) throws -> ShopDrawingSettings {
             try ShopDrawingSettings(bodyID: body, sectionFraction: fraction,
-                                    sectionAxis: axis, sectionReversed: reversed)
+                                    sectionAxis: axis, sectionReversed: reversed, dimensions: dimensions)
         }
     }
 
@@ -35,6 +35,12 @@ struct ShopDrawingPanel: View {
         let bodyID: CADID
         let meshID: UUID?
         let section: Section
+        let dimensions: [ShopDrawingDimension]
+
+        func hasSameGeometry(as other: Self) -> Bool {
+            documentID == other.documentID && revision == other.revision && bodyID == other.bodyID
+                && meshID == other.meshID && section == other.section
+        }
     }
 
     private struct Preview {
@@ -47,9 +53,11 @@ struct ShopDrawingPanel: View {
     @ObservedObject var document: SceneDocument
     @State private var selectedBody: CADID?
     @State private var section: Section
+    @State private var dimensions: [ShopDrawingDimension]
+    @State private var showsDimensionEditor = false
     @State private var preview: Preview?
     @State private var failure: (Request, String)?
-    @State private var status: String?
+    @State private var feedback: (request: Request, message: String)?
 
     init(document: SceneDocument) {
         self.document = document
@@ -57,8 +65,10 @@ struct ShopDrawingPanel: View {
         let preferred = document.selectedBody.flatMap { document.part.active[$0] == nil ? nil : $0 }
         let body = preferred ?? manifest.shopDrawings.first?.bodyID
             ?? manifest.bodies.first { document.part.active[$0.id] != nil }?.id
+        let layout = manifest.shopDrawings.first { $0.bodyID == body }
         _selectedBody = State(initialValue: body)
-        _section = State(initialValue: Section(layout: manifest.shopDrawings.first { $0.bodyID == body }))
+        _section = State(initialValue: Section(layout: layout))
+        _dimensions = State(initialValue: layout?.dimensions ?? [])
     }
 
     private var bodyOptions: [CADID] {
@@ -74,16 +84,28 @@ struct ShopDrawingPanel: View {
         let manifest = document.part.package.manifest
         let meshID = document.part.active[selectedBody].flatMap { document.part.versions[$0]?.scene.mesh.id }
         return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, meshID: meshID,
-                       section: section)
+                       section: section, dimensions: dimensions)
     }
 
     private var current: Preview? { preview.flatMap { $0.request == request ? $0 : nil } }
     private var currentFailure: String? { failure.flatMap { $0.0 == request ? $0.1 : nil } }
+    private var editorSheet: ShopDrawingSheet? {
+        guard let request, let preview, preview.request.hasSameGeometry(as: request) else { return nil }
+        return preview.sheet
+    }
+
     private var savedLayout: ShopDrawingSettings? {
         document.part.package.manifest.shopDrawings.first { $0.bodyID == selectedBody }
     }
     private var hasLayoutChanges: Bool {
-        savedLayout.map { Section(layout: $0) != section } ?? true
+        savedLayout.map { Section(layout: $0) != section || $0.dimensions != dimensions } ?? true
+    }
+    private var canSaveLayout: Bool {
+        guard !document.editing, hasLayoutChanges, let current else { return false }
+        return current.request.dimensions.allSatisfy {
+            let resolved = current.sheet.resolve($0)
+            return resolved.issue == nil && resolved.value != nil
+        }
     }
 
     var body: some View {
@@ -101,21 +123,36 @@ struct ShopDrawingPanel: View {
             } else {
                 ProgressView("Updating drawing…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            if let status {
+            if let feedback, feedback.request == request {
                 Divider()
-                Text(status).font(.caption).frame(maxWidth: .infinity, alignment: .leading).padding(9)
+                Text(feedback.message).font(.caption).frame(maxWidth: .infinity, alignment: .leading).padding(9)
             }
         }
         .frame(minWidth: 700, minHeight: 510)
         .onChange(of: selectedBody) { _, _ in
-            section = Section(layout: savedLayout)
-            status = nil
+            loadLayout(savedLayout)
         }
         .onChange(of: savedLayout) { _, layout in
-            section = Section(layout: layout)
+            loadLayout(layout)
         }
-        .onChange(of: section) { _, _ in status = nil }
+        .onChange(of: request) { _, key in
+            if feedback?.request != key { feedback = nil }
+        }
         .task(id: request) { await generate(request) }
+        .sheet(isPresented: $showsDimensionEditor) {
+            if let editorSheet {
+                ShopDrawingDimensionEditor(sheet: editorSheet, dimensions: $dimensions)
+            } else {
+                VStack(spacing: 16) {
+                    if let currentFailure { Text(currentFailure) }
+                    else { ProgressView("Updating drawing…") }
+                    Button("Done") { showsDimensionEditor = false }
+                        .keyboardShortcut(.defaultAction)
+                }
+                .padding(20)
+                .frame(minWidth: 460, minHeight: 200)
+            }
+        }
     }
 
     private var controls: some View {
@@ -133,8 +170,10 @@ struct ShopDrawingPanel: View {
                 if document.editing {
                     Text("Showing committed geometry").font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
+                Button("Hole Dimensions…") { showsDimensionEditor = true }
+                    .disabled(document.editing || editorSheet == nil)
                 Button("Save Layout", action: saveLayout)
-                    .disabled(document.editing || current == nil || !hasLayoutChanges)
+                    .disabled(!canSaveLayout)
                 Button("Export PDF…", action: exportPDF)
                     .buttonStyle(.borderedProminent)
                     .disabled(document.editing || current?.pdf.issues.isEmpty != true)
@@ -193,13 +232,18 @@ struct ShopDrawingPanel: View {
             return
         }
         do {
-            try await Task.sleep(for: .milliseconds(140))
-            let name = part.package.manifest.bodies.first { $0.id == body.id }?.name ?? "Body"
-            let sheet = try await ShopDrawingSheet.prepare(for: body, named: name, sectionFraction: key.section.fraction,
-                                                          sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
-                                                          in: part, geometry: document.geometry)
+            let sheet: ShopDrawingSheet
+            if let preview, preview.request.hasSameGeometry(as: key) {
+                sheet = preview.sheet
+            } else {
+                try await Task.sleep(for: .milliseconds(140))
+                let name = part.package.manifest.bodies.first { $0.id == body.id }?.name ?? "Body"
+                sheet = try await ShopDrawingSheet.prepare(for: body, named: name, sectionFraction: key.section.fraction,
+                                                           sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
+                                                           in: part, geometry: document.geometry)
+            }
             try Task.checkCancellation()
-            let pdf = try ShopDrawingPDF.render(sheet)
+            let pdf = try ShopDrawingPDF.render(sheet, dimensions: key.dimensions)
             guard let rendered = PDFDocument(data: pdf.data), rendered.pageCount == 1 else {
                 throw ShopDrawingError.message("MacCad couldn’t open the generated sheet.")
             }
@@ -214,12 +258,22 @@ struct ShopDrawingPanel: View {
     }
 
     private func saveLayout() {
-        guard let current else { return }
+        guard canSaveLayout, let current else { return }
         do {
-            let layout = try current.request.section.settings(for: current.request.bodyID)
-            if document.saveShopDrawing(layout) { status = "Layout saved in the part. Save the part to keep it on disk." }
-            else { status = document.error ?? "The layout couldn’t be saved." }
-        } catch { status = error.localizedDescription }
+            let layout = try current.request.section.settings(for: current.request.bodyID,
+                                                              dimensions: current.request.dimensions)
+            if document.saveShopDrawing(layout) { report("Layout saved in the part. Save the part to keep it on disk.") }
+            else { report(document.error ?? "The layout couldn’t be saved.") }
+        } catch { report(error.localizedDescription) }
+    }
+
+    private func loadLayout(_ layout: ShopDrawingSettings?) {
+        section = Section(layout: layout)
+        dimensions = layout?.dimensions ?? []
+    }
+
+    private func report(_ message: String) {
+        if let request { feedback = (request, message) }
     }
 
     private func exportPDF() {
@@ -229,13 +283,13 @@ struct ShopDrawingPanel: View {
         panel.nameFieldStringValue = current.sheet.bodyName.replacingOccurrences(of: "/", with: "-") + " Drawing.pdf"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard !document.editing, request == current.request else {
-            status = "The part changed. Export the refreshed drawing."
+            report("The part changed. Export the refreshed drawing.")
             return
         }
         do {
             try current.pdf.data.write(to: url, options: .atomic)
-            status = "Exported \(url.lastPathComponent)"
-        } catch { status = error.localizedDescription }
+            report("Exported \(url.lastPathComponent)")
+        } catch { report(error.localizedDescription) }
     }
 }
 

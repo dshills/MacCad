@@ -13,6 +13,14 @@ struct ShopDrawingSheet: Sendable {
 
         static let orthographic: [Self] = [.top, .front, .right]
 
+        init(dimensionView: ShopDrawingDimension.View) {
+            self = switch dimensionView {
+            case .top: .top
+            case .front: .front
+            case .right: .right
+            }
+        }
+
         var title: String {
             switch self {
             case .top: "Top"
@@ -126,7 +134,7 @@ struct ShopDrawingPDF {
     let data: Data
     let issues: [String]
 
-    static func render(_ sheet: ShopDrawingSheet) throws -> Self {
+    static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = []) throws -> Self {
         let pointsPerMillimeter = 72.0 / 25.4
         var page = CGRect(x: 0, y: 0, width: 420 * pointsPerMillimeter, height: 297 * pointsPerMillimeter)
         let bytes = NSMutableData()
@@ -138,10 +146,63 @@ struct ShopDrawingPDF {
 
         let designer = Designer(context: context)
         context.beginPDFPage(nil)
-        let issues = designer.draw(sheet, page: page, pointsPerMillimeter: pointsPerMillimeter)
+        let issues = designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions),
+                                   page: page, pointsPerMillimeter: pointsPerMillimeter)
         context.endPDFPage()
         context.closePDF()
         return Self(data: bytes as Data, issues: issues)
+    }
+
+    private struct HoleDimensions {
+        struct Mark {
+            let number: Int
+            let view: ShopDrawingSheet.View
+            let center: ShopDrawingCenter
+
+            var label: String { "P\(number)" }
+        }
+
+        struct Row {
+            let text: String
+            let value: String?
+        }
+
+        private struct MarkKey: Hashable {
+            let view: ShopDrawingSheet.View
+            let center: ShopDrawingHoleCenter
+        }
+
+        var marks: [Mark] = []
+        var rows: [Row] = []
+        var issues: [String] = []
+
+        init(sheet: ShopDrawingSheet, definitions: [ShopDrawingDimension]) {
+            var numbers: [MarkKey: Int] = [:]
+            for definition in definitions {
+                let result = sheet.resolve(definition)
+                let view = ShopDrawingSheet.View(dimensionView: definition.view)
+                guard let value = result.value, result.points.count == (definition.second == nil ? 1 : 2) else {
+                    rows.append(Row(text: "\(view.title) · Unavailable", value: nil))
+                    issues.append("D\(rows.count) — \(result.issue ?? "The hole dimension is unavailable.")")
+                    continue
+                }
+                let labels = result.points.map { center in
+                    let key = MarkKey(view: view, center: center.id)
+                    if let number = numbers[key] { return "P\(number)" }
+                    let number = marks.count + 1
+                    numbers[key] = number
+                    let mark = Mark(number: number, view: view, center: center)
+                    marks.append(mark)
+                    return mark.label
+                }
+                let description = switch definition.kind {
+                case .fromLeft: "\(labels[0]) from left"
+                case .fromBottom: "\(labels[0]) from bottom"
+                case .centerSpacing: "\(labels[0]) to \(labels[1])"
+                }
+                rows.append(Row(text: "\(view.title) · \(description)", value: sheet.length(value)))
+            }
+        }
     }
 
     private struct Designer {
@@ -161,7 +222,8 @@ struct ShopDrawingPDF {
         private let accent = CGColor(red: 0.07, green: 0.30, blue: 0.50, alpha: 1)
         private let hatch = CGColor(red: 0.53, green: 0.64, blue: 0.74, alpha: 1)
 
-        func draw(_ sheet: ShopDrawingSheet, page: CGRect, pointsPerMillimeter: Double) -> [String] {
+        func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, page: CGRect,
+                  pointsPerMillimeter: Double) -> [String] {
             let margin = 34.0
             let width = page.width - 2 * margin
             let notesWidth = 305.0
@@ -212,9 +274,12 @@ struct ShopDrawingPDF {
             }
 
             var issues = sheet.sourceIssues + sheet.holes.compactMap { hole in hole.issue.map { "\(hole.title) — \($0)" } }
+            issues += dimensions.issues
             if sheet.sectionMesh == nil { issues.append("The section plane misses the body. Change the section position.") }
-            let shown = drawNotes(sheet, x: noteX, top: top + panelHeight, width: notesWidth, bottom: bottom)
+            let shown = drawNotes(sheet, dimensions: dimensions.rows, x: noteX, top: top + panelHeight,
+                                  width: notesWidth, bottom: bottom)
             if shown < sheet.holes.count { issues.append("The verified hole callouts exceed the space on one sheet.") }
+            issues += drawCenterMarks(dimensions.marks, sheet: sheet, panels: panels, scale: scale, avoiding: &dimensionAreas)
             drawLeaders(sheet, count: shown, panels: panels, scale: scale, avoiding: dimensionAreas)
 
             line([CGPoint(x: margin, y: 91), CGPoint(x: page.width - margin, y: 91)], color: rule)
@@ -339,10 +404,11 @@ struct ShopDrawingPDF {
             }
         }
 
-        private func drawNotes(_ sheet: ShopDrawingSheet, x: Double, top: Double, width: Double, bottom: Double) -> Int {
+        private func drawNotes(_ sheet: ShopDrawingSheet, dimensions: [HoleDimensions.Row],
+                               x: Double, top: Double, width: Double, bottom: Double) -> Int {
             text("Overall dimensions", x: x, y: top - 25, size: 15, bold: true)
-            let dimensions = [("X", sheet.size.x), ("Y", sheet.size.y), ("Z", sheet.size.z)]
-            for (index, dimension) in dimensions.enumerated() {
+            let overall = [("X", sheet.size.x), ("Y", sheet.size.y), ("Z", sheet.size.z)]
+            for (index, dimension) in overall.enumerated() {
                 let left = x + Double(index) * width / 3
                 text(dimension.0, x: left, y: top - 47, size: 11, bold: true, color: secondary)
                 text(sheet.length(dimension.1), x: left, y: top - 66, size: 13, maxWidth: width / 3 - 6)
@@ -355,12 +421,13 @@ struct ShopDrawingPDF {
                 text("No authored Hole features", x: x, y: top - 156, size: 12, color: secondary)
             }
 
-            var y = top - 160
+            let dimensionSpace = dimensions.isEmpty ? 0 : 30 + Double(dimensions.count) * 21
+            var y = top - (sheet.holes.isEmpty ? 174 : 160)
             var shown = 0
             for (index, hole) in sheet.holes.enumerated() {
                 let details = hole.issue == nil ? hole.lines : ["Unavailable · review this Hole in MacCad"]
                 let lines = details.flatMap { wrap($0, width: width - 24, size: 11) }
-                guard y - 21 - Double(lines.count) * 15 > bottom else { break }
+                guard y - 21 - Double(lines.count) * 15 > bottom + dimensionSpace else { break }
                 text(String(index + 1), x: x, y: y, size: 11, bold: true, color: accent)
                 text(hole.title, x: x + 22, y: y, size: 12, bold: true, maxWidth: width - 24)
                 y -= 18
@@ -372,7 +439,67 @@ struct ShopDrawingPDF {
                 y -= 14
                 shown += 1
             }
+            if !dimensions.isEmpty {
+                text("Hole dimensions", x: x, y: y - 10, size: 15, bold: true)
+                y -= 32
+                for (index, row) in dimensions.enumerated() {
+                    text("D\(index + 1)", x: x, y: y, size: 10, bold: true, color: accent)
+                    text(row.text, x: x + 22, y: y, size: 11, maxWidth: width - 126)
+                    if let value = row.value {
+                        let label = textLine(value, size: 11, bold: true, color: ink)
+                        drawText(label, x: x + width - CTLineGetTypographicBounds(label, nil, nil, nil), y: y)
+                    }
+                    line([CGPoint(x: x, y: y - 6), CGPoint(x: x + width, y: y - 6)], color: rule, width: 0.45)
+                    y -= 21
+                }
+            }
             return shown
+        }
+
+        private func drawCenterMarks(_ marks: [HoleDimensions.Mark], sheet: ShopDrawingSheet,
+                                     panels: [ShopDrawingSheet.View: Panel], scale: Double,
+                                     avoiding reserved: inout [ShopDrawingSheet.View: [CGRect]]) -> [String] {
+            var issues: [String] = []
+            let offsets: [SIMD2<Double>] = [
+                SIMD2(21, 16), SIMD2(-21, 16), SIMD2(21, -16), SIMD2(-21, -16),
+                SIMD2(30, 0), SIMD2(-30, 0), SIMD2(0, 24), SIMD2(0, -24),
+                SIMD2(36, 24), SIMD2(-36, 24), SIMD2(36, -24), SIMD2(-36, -24)
+            ]
+            for view in ShopDrawingSheet.View.orthographic {
+                guard let panel = panels[view] else { continue }
+                let projected = marks.filter { $0.view == view }.map {
+                    (mark: $0, point: panel.point(view.project($0.center.world - sheet.origin), scale: scale))
+                }
+                var keepClear = reserved[view] ?? []
+                let targets = projected.map { CGRect(x: $0.point.x - 5, y: $0.point.y - 5, width: 10, height: 10) }
+                for item in projected {
+                    let point = item.point
+                    let tag = textLine(item.mark.label, size: 9, bold: true, color: accent)
+                    let width = CTLineGetTypographicBounds(tag, nil, nil, nil) + 7
+                    let options = offsets.map { offset -> CGRect in
+                        let label = translated(point, by: offset)
+                        return CGRect(x: label.x - width / 2, y: label.y - 6, width: width, height: 12)
+                    }
+                    guard let box = options.first(where: { candidate in
+                        panel.frame.insetBy(dx: 8, dy: 29).contains(candidate)
+                            && !(keepClear + targets).contains { $0.intersects(candidate.insetBy(dx: -2, dy: -2)) }
+                    }) else {
+                        issues.append("\(item.mark.label) cannot be labeled on this sheet. Remove a dimension or choose another view.")
+                        continue
+                    }
+                    line([translated(point, by: SIMD2(-4, 0)), translated(point, by: SIMD2(4, 0))], color: accent)
+                    line([translated(point, by: SIMD2(0, -4)), translated(point, by: SIMD2(0, 4))], color: accent)
+                    let label = CGPoint(x: box.midX, y: box.midY)
+                    let offset = simd_normalize(SIMD2(label.x - point.x, label.y - point.y))
+                    line([translated(point, by: offset * 5), label], color: accent, width: 0.55)
+                    context.setFillColor(CGColor(gray: 1, alpha: 1)); context.fill(box)
+                    context.setStrokeColor(accent); context.setLineWidth(0.6); context.stroke(box)
+                    drawText(tag, x: box.minX + 3.5, y: box.minY + 3)
+                    keepClear.append(box)
+                }
+                reserved[view] = keepClear
+            }
+            return issues
         }
 
         private func drawLeaders(_ sheet: ShopDrawingSheet, count: Int, panels: [ShopDrawingSheet.View: Panel], scale: Double,
