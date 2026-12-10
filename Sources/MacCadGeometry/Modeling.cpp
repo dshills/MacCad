@@ -3971,7 +3971,8 @@ MCGStatus checkPatternAddition(const MCGProperties &before, const MCGProperties 
 
 // Match only retained shapes and same-type OCCT modifications. A source that
 // splits into several descendants cannot keep its old selection key.
-void aliasJoinedSource(MCGShape &output, BRepAlgoAPI_Fuse &operation, const MCGShape &source) {
+template <typename Operation>
+void aliasBooleanSource(MCGShape &output, Operation &operation, const MCGShape &source) {
     const auto original = maps(source.solid);
     const auto joined = maps(output.solid);
     using Names = std::array<std::map<std::string, int>, 3>;
@@ -4028,7 +4029,7 @@ void aliasJoinedSource(MCGShape &output, BRepAlgoAPI_Fuse &operation, const MCGS
     }
 }
 
-enum class BooleanPolicy { standard, addingPattern, mirrorJoin, bodyPatternJoin };
+enum class BooleanPolicy { standard, addingPattern, mirrorJoin, bodyPatternJoin, targetedSweep };
 
 template <typename Algorithm, BooleanPolicy policy = BooleanPolicy::standard>
 MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out,
@@ -4039,6 +4040,7 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
     constexpr bool mirrorJoin = policy == BooleanPolicy::mirrorJoin;
     constexpr bool bodyPatternJoin = policy == BooleanPolicy::bodyPatternJoin;
     constexpr bool joinsCopies = mirrorJoin || bodyPatternJoin;
+    constexpr bool targetedSweep = policy == BooleanPolicy::targetedSweep;
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
@@ -4168,6 +4170,12 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                     const auto addition = checkPatternAddition(before, after);
                     if (addition.code != MCG_OK) { return addition; }
                 }
+                if constexpr (targetedSweep && !cut) {
+                    if (after.volume - before.volume <= minimum) {
+                        return status(MCG_NO_MATERIAL_EFFECT, "The sweep adds no measurable material. Move or enlarge the sweep "
+                                                             "so it extends beyond the target while still overlapping it.");
+                    }
+                }
                 if constexpr (cut) {
                     const auto removed = before.volume - after.volume;
                     if (removed <= minimum) {
@@ -4190,7 +4198,7 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                 }
                 result->bodyKey = target->bodyKey;
                 mapHistory(*result, operation, placedInputs);
-                if constexpr (joinsCopies) { aliasJoinedSource(*result, operation, *placedInputs.front()); }
+                if constexpr (joinsCopies || targetedSweep) { aliasBooleanSource(*result, operation, *placedInputs.front()); }
                 if constexpr (cut) {
                     if (pattern) {
                         // A diagnostic with insufficient evidence must not reject a valid cut.
@@ -4255,6 +4263,16 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
 
 MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out) {
     return booleanResult<BRepAlgoAPI_Cut>(target, tools, count, out);
+}
+
+MCGStatus mcg_apply_sweep(const MCGShape *target, const MCGShape *tool, MCGSweepMode mode, MCGShape **out) {
+    switch (mode) {
+        case MCG_SWEEP_JOIN: return booleanResult<BRepAlgoAPI_Fuse, BooleanPolicy::targetedSweep>(target, &tool, 1, out);
+        case MCG_SWEEP_CUT: return booleanResult<BRepAlgoAPI_Cut, BooleanPolicy::targetedSweep>(target, &tool, 1, out);
+        default:
+            if (out) { *out = nullptr; }
+            return status(MCG_INVALID_INPUT, "Choose Join or Cut for a sweep with a target.");
+    }
 }
 
 MCGStatus mcg_intersect(const MCGShape *target, const MCGShape *tool, MCGShape **out) {

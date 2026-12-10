@@ -1066,7 +1066,7 @@ struct ModelCommand: Equatable {
     var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
 
     var needsTarget: Bool {
-        kind != .loft && kind != .sweep && (!kind.usesProfile || kind == .cut || mode != .newBody)
+        kind != .loft && (!kind.usesProfile || kind == .cut || mode != .newBody)
     }
 
     func accepts(_ role: BodyRole) -> Bool {
@@ -1148,12 +1148,16 @@ struct ModelCommand: Equatable {
         if selectedCurves?.isEmpty == true {
             throw ModelInputError("Choose at least one closed contour.", fields: .profile)
         }
+        let targetInput: FeatureInput?
         if needsTarget {
             guard let target else {
                 throw ModelInputError("Select a \(bodyRoleTitle(.target).lowercased()) body.", fields: .target)
             }
-            inputs.append(.target(target))
+            targetInput = .target(target)
+        } else {
+            targetInput = nil
         }
+        if kind != .sweep, let targetInput { inputs.append(targetInput) }
         let parameters: Feature.Parameters
         switch kind {
         case .extrude, .cut:
@@ -1317,7 +1321,8 @@ struct ModelCommand: Equatable {
             }
             let wall = sweep.hollow ? try dimensionValue(.amount, unit: unit) : nil
             inputs.append(.profile(path))
-            parameters = .sweep(try .init(pathEntityIds: sweep.pathEntities, wallThickness: wall))
+            if let targetInput { inputs.append(targetInput) }
+            parameters = .sweep(try .init(pathEntityIds: sweep.pathEntities, wallThickness: wall, mode: mode))
         }
         let fields = parameters.expressionFields
         var expressions: [FeatureExpression] = []

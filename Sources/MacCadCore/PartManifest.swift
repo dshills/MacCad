@@ -299,19 +299,20 @@ public struct PartManifest: Codable, Equatable, Sendable {
                         throw invalidRoles()
                     }
                 }
-            case .sweep:
-                let profiles = try feature.validatedSweepProfiles()
-                for (id, field) in [(profiles.section, ModelInputError.Field.profile), (profiles.path, .path)] {
+            case .sweep(let parameters):
+                let inputs = try feature.validatedSweepInputs(for: parameters.mode)
+                for (id, field) in [(inputs.section, ModelInputError.Field.profile), (inputs.path, .path)] {
                     guard let producer = indexById[id] else { continue }
                     guard case .sketch = features[producer].parameters else {
                         throw GeometryFailure(.invalidInput, "Sweep requires two sketch inputs.", fields: field)
                     }
                 }
-                if let output = feature.outputs.first {
-                    guard feature.outputs == [FeatureOutput(output.bodyId, .create, feature.sweepOutputKey)] else {
-                        throw invalidRoles()
-                    }
+                let created = feature.outputs.filter { $0.disposition == .create }
+                if let output = created.first, created != [FeatureOutput(output.bodyId, .create, feature.sweepOutputKey)] {
+                    throw invalidRoles()
                 }
+                let updated = feature.outputs.filter { $0.disposition == .update }
+                guard inputs.target.map({ validUpdate(updated, $0) }) ?? updated.isEmpty else { throw invalidRoles() }
             case .hole(let parameters):
                 let inputs = try feature.validatedHoleInputs(parameters)
                 guard validUpdate(feature.outputs, inputs.target) else { throw invalidRoles() }

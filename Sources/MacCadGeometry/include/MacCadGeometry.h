@@ -142,6 +142,8 @@ MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame,
                     size_t pathCount, double wallThickness, const char *seed, MCGShape **out);
 MCGStatus mcg_sweep_rectangle(const MCGCurve *section, size_t sectionCount, MCGFrame sectionFrame, MCGFrame pathFrame,
                               const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out);
+// Apply a swept tool to stock while preserving its uniquely determined subshape references.
+MCGStatus mcg_apply_sweep(const MCGShape *target, const MCGShape *tool, MCGSweepMode mode, MCGShape **out);
 MCGStatus mcg_revolve(const MCGCurve *curves, size_t count, MCGFrame frame, MCGPoint2 a, MCGPoint2 b,
                       double angle, MCGSweepMode mode, MCGSolids **out);
 typedef enum { MCG_HOLE_STANDARD, MCG_HOLE_COUNTERBORE, MCG_HOLE_COUNTERSINK } MCGHoleEntrance;

@@ -900,7 +900,7 @@ final class SceneDocument: ObservableObject {
         guard let command else { return nil }
         let cutsMaterial = switch command.kind {
         case .hole, .cut, .shell: true
-        case .extrude, .revolve: command.mode == .cut
+        case .extrude, .revolve, .sweep: command.mode == .cut
         case .boolean: command.operation == .cut || command.operation == .intersect
         default: false
         }
@@ -910,6 +910,7 @@ final class SceneDocument: ObservableObject {
 
     var previewAddedVolume: Double? {
         guard let command, (command.supportsProfilePattern && command.mode == .join && command.patternKind != .none)
+            || (command.kind == .sweep && command.mode == .join)
             || (command.kind == .boolean && command.operation == .union) || command.joinsCopySource else { return nil }
         return previewTargetVolumeChange(for: command)
     }
@@ -3943,7 +3944,10 @@ final class SceneDocument: ObservableObject {
         }
         let profiles = authoringPart.package.manifest.features.filter { authoringPart.sketches[$0.id] != nil }
         if kind == .sweep {
-            var draft = ModelCommand(kind: .sweep, amount: Dimensions.format(1, unit: unit)).usingParameters(parameterValues)
+            let focused = focusedBodies
+            let target = focused.count > 1 ? nil : focused.first?.version ?? authoringPart.visibleBodies.first?.version
+            var draft = ModelCommand(kind: .sweep, target: target, amount: Dimensions.format(1, unit: unit))
+                .usingParameters(parameterValues)
             draft.profile = profiles.last { $0.id == selectedFeature && sweepSectionCenter(for: $0.id) != nil }?.id
                 ?? profiles.last { sweepSectionCenter(for: $0.id) != nil }?.id
             let paths = profiles.filter { $0.id != draft.profile && !sweepPathSegments(in: $0.id).isEmpty }
@@ -4796,6 +4800,7 @@ final class SceneDocument: ObservableObject {
         case .sweep(let parameters):
             let wall = parameters.wallThickness
             var draft = editor(.sweep, amount: Dimensions.format(wall ?? 1, unit: unit), value: wall)
+            draft.mode = parameters.mode
             if case .profile(let path)? = feature.inputs.dropFirst().first {
                 draft.sweep.pathSketch = path
             }

@@ -871,6 +871,12 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func applySweep(_ sweep: Solid, to target: Solid, mode: ExtrudeParameters.Mode) async throws -> Solid {
+        try await run {
+            try self.makeSolid { mcg_apply_sweep(target.pointer, sweep.pointer, mode.nativeSweepMode, $0) }
+        }
+    }
+
     public func intersect(_ target: Solid, with tool: Solid) async throws -> Solid {
         try await intersect(target, with: [tool])
     }

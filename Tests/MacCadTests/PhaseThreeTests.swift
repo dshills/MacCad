@@ -2632,6 +2632,172 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testSweepCutAndJoinKeepTheTargetThroughPreviewReplayAndReopen() async throws {
+        let geometry = self.geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let xy = SketchFrame(.xy)
+        func stock(_ lower: Point2, _ upper: Point2, depth: Double = 10, name: String) async throws -> EvaluatedBody {
+            let outline = Feature(.sketch(.init(frame: xy, draft: try rectangle(lower, upper))), inputs: [.datum(.xy)])
+            let extrusion = Feature(.extrude(.init(distance: depth)), inputs: [.profile(outline.id)], name: name)
+            for feature in [outline, extrusion] { try await append(feature, to: history) }
+            return try XCTUnwrap(history.current.bodies.first { $0.version.featureId == extrusion.id })
+        }
+        let plate = try await stock(Point2(-30, -30), Point2(30, 30), name: "Plate Stock")
+        let separate = try await stock(Point2(45, -5), Point2(55, 5), name: "Separate Stock")
+        let covering = try await stock(Point2(-25, -25), Point2(25, 25), depth: 20, name: "Covering Stock")
+        let bottom = try XCTUnwrap(history.current.package.manifest.features.first { $0.id == plate.version.featureId }?
+            .outputs.first?.sweepCaps?.start)
+        let root = try folder()
+
+        var routeDraft = SketchDraft()
+        let routeID = try routeDraft.positionedCircle(center: .zero, radius: 15)
+        let route = try XCTUnwrap(routeDraft.entities.first { $0.id == routeID })
+        let radius = try XCTUnwrap(routeDraft.constraints.first { $0.kind == .radius && $0.refs == [SketchRef(routeID, .entity)] })
+        let formula = try ParameterFormula("route_radius", unit: .mm)
+        func parameters(_ value: Int) throws -> [DocumentParameter] {
+            [.init(name: "route_radius", kind: .length, formula: try .init("\(value) mm", unit: .mm))]
+        }
+        let path = Feature(.sketch(.init(frame: xy, draft: routeDraft, planeOffset: 10)), inputs: [.datum(.xy)],
+                           name: "Circular Route", expressions: [.init(field: .sketchDimension(.scalar(radius.id)), formula: formula)])
+        let pathFrame = SketchFrame(origin: SIMD3(0, 0, 10), xDirection: xy.xDirection, yDirection: xy.yDirection)
+        let sectionFrame = try SketchFrame.perpendicularToPath(route.curve, at: .quarterTurn, in: pathFrame)
+        let profile = SketchDraft(entities: [.init(.circle(center: .zero, radius: 2))], coordinateSpace: .planarFace)
+        let section = Feature(.sketch(.init(frame: sectionFrame, draft: profile)),
+                              inputs: [.pathNormal(path.id, routeID, .quarterTurn)], name: "Round Tool Section")
+        var setup = history.current.package
+        setup.manifest.features += [path, section]
+        setup.manifest.setParameters(try parameters(15))
+        try history.commit(try await history.prepare(setup, editing: section.id))
+
+        let document = SceneDocument(geometry: geometry, recoveryRoot: root)
+        await document.openCopy(history.current.package).value
+        let baseline = document.part.package.manifest
+        document.selectFeature(section.id)
+        document.beginCommand(.sweep)
+        let command = try XCTUnwrap(document.command)
+        let resultVersion = BodyVersion(plate.id, command.id)
+        let inputs: [FeatureInput] = [.profile(section.id), .profile(path.id), .target(plate.version)]
+        XCTAssertEqual(command.mode, .newBody)
+        XCTAssertEqual(command.profile, section.id)
+        XCTAssertEqual(command.sweep.pathSketch, path.id)
+        XCTAssertEqual(command.sweep.pathEntities, [routeID])
+        document.changeCommand { $0.mode = .cut }
+        document.setCommandBody(plate.version, for: .target)
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let cut = try XCTUnwrap(document.previewBodies.first)
+        let initialDelta = 60 * Double.pi * Double.pi
+        XCTAssertEqual(cut.version, resultVersion)
+        XCTAssertEqual(try XCTUnwrap(document.previewRemovedVolume), initialDelta, accuracy: 1e-5)
+        XCTAssertNil(document.previewAddedVolume)
+
+        document.setCommandBody(separate.version, for: .target)
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertNotNil(document.error)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === cut.scene.solid)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.setCommandBody(plate.version, for: .target)
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+
+        func check(_ mode: ExtrudeParameters.Mode, volume: Double) async throws {
+            let part = document.part
+            XCTAssertEqual(part.active, [plate.id: resultVersion, separate.id: separate.version, covering.id: covering.version])
+            XCTAssertEqual(part.states[command.id], .valid)
+            let feature = try XCTUnwrap(part.package.manifest.features.last)
+            XCTAssertEqual(feature.inputs, inputs)
+            XCTAssertEqual(feature.parameters, .sweep(try .init(pathEntityIds: [routeID], mode: mode)))
+            XCTAssertEqual(feature.outputs, [.init(plate.id, .update, "target/\(plate.id)")])
+            let body = try XCTUnwrap(part.versions[resultVersion])
+            XCTAssertEqual(body.scene.properties.volume, volume, accuracy: 1e-5)
+            let plane = try await geometry.plane(ofFace: bottom, on: body.scene.solid)
+            XCTAssertEqual(simd_distance(plane.normal, SIMD3(0, 0, -1)), 0, accuracy: 1e-8)
+            XCTAssertEqual(plane.origin.z, 0, accuracy: 1e-8)
+        }
+        try await check(.cut, volume: 36_000 - initialDelta)
+        document.undo()
+        XCTAssertEqual(document.part.active, [plate.id: plate.version, separate.id: separate.version, covering.id: covering.version])
+        document.redo()
+        try await check(.cut, volume: 36_000 - initialDelta)
+
+        document.applyParameters(try parameters(18), onReady: {}, onError: { XCTFail($0) })
+        await waitForWorker(document)
+        let revisedDelta = 72 * Double.pi * Double.pi
+        try await check(.cut, volume: 36_000 - revisedDelta)
+        let updatedOrigin = try XCTUnwrap(document.part.sketches[section.id]?.frame.origin)
+        XCTAssertEqual(simd_distance(updatedOrigin, SIMD3(0, 18, 10)), 0, accuracy: 1e-8)
+        document.undo()
+        try await check(.cut, volume: 36_000 - initialDelta)
+        document.redo()
+        try await check(.cut, volume: 36_000 - revisedDelta)
+
+        let file = root.appendingPathComponent("Routed Plate.maccad")
+        try await NativePackage.save(document.part.package, to: file)
+        await document.openPart(file).value
+        try await check(.cut, volume: 36_000 - revisedDelta)
+        document.selectFeature(command.id)
+        document.editSelected()
+        XCTAssertEqual(document.command?.mode, .cut)
+        XCTAssertEqual(document.command?.target, plate.version)
+        XCTAssertEqual(document.command?.sweep.pathEntities, [routeID])
+        document.changeCommand { $0.mode = .join }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertEqual(try XCTUnwrap(document.previewAddedVolume), revisedDelta, accuracy: 1e-5)
+        XCTAssertNil(document.previewRemovedVolume)
+        let join = try XCTUnwrap(document.previewBodies.first)
+        document.setCommandBody(covering.version, for: .target)
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.error?.contains("adds no measurable material") == true, document.error ?? "")
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === join.scene.solid)
+        document.setCommandBody(plate.version, for: .target)
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        try await check(.join, volume: 36_000 + revisedDelta)
+
+        func editResult(_ mode: ExtrudeParameters.Mode) async {
+            document.selectFeature(command.id)
+            document.editSelected()
+            document.changeCommand { $0.mode = mode }
+            if mode != .newBody { document.setCommandBody(plate.version, for: .target) }
+            document.previewCommand()
+            await waitForWorker(document)
+            XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+            document.applyPreview()
+        }
+        await editResult(.newBody)
+        let newBody = try XCTUnwrap(document.part.bodies.first { $0.version.featureId == command.id })
+        XCTAssertNotEqual(newBody.id, plate.id)
+        XCTAssertEqual(newBody.scene.properties.volume, 2 * revisedDelta, accuracy: 1e-5)
+        XCTAssertEqual(document.part.active[plate.id], plate.version)
+        await editResult(.cut)
+        XCTAssertNil(document.part.active[newBody.id])
+        await editResult(.newBody)
+        XCTAssertEqual(document.part.active[newBody.id], newBody.version)
+        XCTAssertEqual(document.part.active[plate.id], plate.version)
+    }
+
+    func testSweepParametersDecodeLegacyNewBodyWithItsHollowThickness() throws {
+        let path = CADID()
+        let hollow = try SweepParameters(pathEntityIds: [path], wallThickness: 0.8)
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        let data = try encoder.encode(hollow)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "mode")
+        XCTAssertEqual(try decoder.decode(SweepParameters.self, from: JSONSerialization.data(withJSONObject: legacy)), hollow)
+
+        let cutter = try SweepParameters(pathEntityIds: [path], wallThickness: 0.8, mode: .cut)
+        XCTAssertEqual(try decoder.decode(SweepParameters.self, from: encoder.encode(cutter)), cutter)
+    }
+
+    @MainActor
     func testPathPlanePickerCreatesSectionAndSeedsSweepFromItsAuthoredEndpoint() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         let segment = SketchEntity(.line(Point2(3, 4), Point2(15, 20)))

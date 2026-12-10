@@ -979,8 +979,9 @@ public struct SweepParameters: Codable, Equatable, Sendable {
 
     public let pathEntityIds: [CADID]
     public let wallThickness: Double?
+    public let mode: ExtrudeParameters.Mode
 
-    public init(pathEntityIds: [CADID], wallThickness: Double? = nil) throws {
+    public init(pathEntityIds: [CADID], wallThickness: Double? = nil, mode: ExtrudeParameters.Mode = .newBody) throws {
         guard Self.pathCountRange.contains(pathEntityIds.count) else {
             throw ModelInputError("Select between 1 and 16 path segments.", fields: .path)
         }
@@ -992,13 +993,22 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         }
         self.pathEntityIds = pathEntityIds
         self.wallThickness = wallThickness
+        self.mode = mode
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["pathEntityIds", "wallThickness"])
+        try object.requireKeys(["pathEntityIds", "wallThickness", "mode"])
+        let mode = try object.contains("mode") ? object.decode(ExtrudeParameters.Mode.self, forKey: "mode") : .newBody
         try self.init(pathEntityIds: object.decode([CADID].self, forKey: "pathEntityIds"),
-                      wallThickness: object.decodeIfPresent(Double.self, forKey: "wallThickness"))
+                      wallThickness: object.decodeIfPresent(Double.self, forKey: "wallThickness"), mode: mode)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        try object.encode(pathEntityIds, forKey: "pathEntityIds")
+        try object.encodeIfPresent(wallThickness, forKey: "wallThickness")
+        if mode != .newBody { try object.encode(mode, forKey: "mode") }
     }
 
     /// Identifies the section in sketch coordinates. Sweep validates its relationship to the path separately.
@@ -2162,13 +2172,27 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 
     func validatedSweepProfiles() throws -> (section: CADID, path: CADID) {
-        guard inputs.count == 2, case .profile(let section) = inputs[0] else {
+        guard case .profile(let section)? = inputs.first else {
             throw GeometryFailure(.invalidInput, "Choose a section sketch and a path sketch for Sweep.", fields: .profile, .path)
         }
-        guard case .profile(let path) = inputs[1], path != section else {
+        guard case .profile(let path)? = inputs.dropFirst().first, path != section else {
             throw GeometryFailure(.invalidInput, "Choose a different sketch for the sweep path.", fields: .path)
         }
         return (section, path)
+    }
+
+    func validatedSweepInputs(for mode: ExtrudeParameters.Mode) throws -> (section: CADID, path: CADID, target: BodyVersion?) {
+        let (section, path) = try validatedSweepProfiles()
+        if mode == .newBody {
+            guard inputs.count == 2 else {
+                throw GeometryFailure(.invalidInput, "Sweep in New Body mode cannot have a target body.", fields: .target)
+            }
+            return (section, path, nil)
+        }
+        guard inputs.count == 3, case .target(let target) = inputs[2] else {
+            throw GeometryFailure(.invalidInput, "Choose a target body for the sweep.", fields: .target)
+        }
+        return (section, path, target)
     }
 
     func validatedLoftProfiles() throws -> [CADID] {

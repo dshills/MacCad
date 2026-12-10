@@ -315,6 +315,7 @@ public struct PartEvaluation: Sendable {
         let mode: String? = switch producer.parameters {
         case .extrude(let parameters) where parameters.mode != .newBody: parameters.mode.title
         case .revolve(let parameters) where parameters.mode != .newBody: parameters.mode.title
+        case .sweep(let parameters) where parameters.mode != .newBody: parameters.mode.title
         case .bodyPattern(let parameters) where parameters.result == .joinSource: parameters.result.title
         case .bodyMirror(let parameters) where parameters.result == .joinSource: parameters.result.title
         default: nil
@@ -677,7 +678,8 @@ public struct PartEvaluator: Sendable {
             let body = GeometryService.ExtrudedBody(profileKey: feature.loftOutputKey, solid: solid, sweepCaps: nil)
             try await publishSweep([body], mode: .newBody, target: nil, feature: feature, index: index, result: &result)
         case .sweep(let parameters):
-            let inputs = try feature.validatedSweepProfiles()
+            let inputs = try feature.validatedSweepInputs(for: parameters.mode)
+            let target = try inputs.target.map { try result.targetBody($0) }
             guard let sectionSketch = result.sketches[inputs.section] else {
                 throw GeometryFailure.unavailableInput("The sweep section is unavailable. Choose another sketch.",
                                                        producer: inputs.section, field: .profile)
@@ -708,8 +710,13 @@ public struct PartEvaluator: Sendable {
             let solid = try await geometry.sweep(section.entities.filter { !$0.construction },
                                                  frame: sectionSketch.frame, path: path, pathFrame: pathSketch.frame,
                                                  parameters: parameters, id: feature.id)
-            let body = GeometryService.ExtrudedBody(profileKey: feature.sweepOutputKey, solid: solid, sweepCaps: nil)
-            try await publishSweep([body], mode: .newBody, target: nil, feature: feature, index: index, result: &result)
+            if let target {
+                let updated = try await geometry.applySweep(solid, to: target.scene.solid, mode: parameters.mode)
+                try await publishUpdate(updated, of: target.version, feature, index, &result)
+            } else {
+                let body = GeometryService.ExtrudedBody(profileKey: feature.sweepOutputKey, solid: solid, sweepCaps: nil)
+                try await publishSweep([body], mode: .newBody, target: nil, feature: feature, index: index, result: &result)
+            }
         case .hole(let parameters):
             let inputs: (target: BodyVersion, entry: String, end: (version: BodyVersion, key: String)?, sketch: CADID?)
             do {

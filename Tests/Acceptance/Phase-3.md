@@ -1125,6 +1125,22 @@ Hosted tests cover both orientations, equal edges, exact centers and radii, and 
 
 The full Xcode suite executed 534 tests in 97.392 seconds with three opt-in skips and no failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Sweep Join and Cut
+
+### Native walkthrough
+
+Searching for “groove” in Command Search found Sweep. The path-normal section preselected its closed circular route. A Ø4 mm section followed a 15 mm pitch radius on the top of a 60 × 60 × 10 mm plate. The viewport target picker selected Plate. Join preview added 592.176 mm³ and showed a raised rib. Switching the same preview to Cut removed 592.176 mm³ and showed a recessed groove. Apply left one Plate solid at 35,407.824 mm³.
+
+Changing the named route radius from 15 mm to 18 mm moved the groove and rebuilt the plate to 35,289.388 mm³. Undo and Redo restored both volumes. A cold reopen showed the revised Sweep as Valid. Edit Feature restored Cut, Plate, the round section, and the closed route. A final reopen with the updated reference handling confirmed the same saved volume and feature state.
+
+### Hosted Xcode checks
+
+The analytic half-torus regression checks added and removed volume, retention of a valid preview after selecting a disjoint target or a target that completely encloses a Join, and exact resolution of the original bottom face after the operation. It covers a named radius edit, Undo and Redo, package replay, and restoration of the same created body when a Sweep returns to New Body. A codec test checks legacy New Body thickness and the targeted result encoding.
+
+An independent OCCT check reopened the saved Cut and resolved all five untouched face keys on the original plate. The top face was split into two regions and its original key remained unresolved.
+
+The full Xcode suite executed 536 tests in 98.071 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

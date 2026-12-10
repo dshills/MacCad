@@ -1973,7 +1973,8 @@ struct WorkspaceView: View {
             return [FeatureValue("Sections", .count(feature.inputs.count)),
                     FeatureValue("Section wall thickness", .length(thickness), input: .amount)]
         case .sweep(let parameters):
-            var values = [FeatureValue("Path segments", .count(parameters.pathEntityIds.count))]
+            var values = [FeatureValue("Result", .text(parameters.mode.title)),
+                          FeatureValue("Path segments", .count(parameters.pathEntityIds.count))]
             if case .profile(let id)? = feature.inputs.first {
                 if let section = document.sweepSectionProfile(for: id) {
                     values.insert(FeatureValue("Cross Section", .text(sweepSectionText(section))), at: 0)
@@ -2130,7 +2131,7 @@ struct WorkspaceView: View {
                                 }
                             }
                         }
-                        if command.accepts(.target) {
+                        if command.kind != .sweep && command.accepts(.target) {
                             bodyRoleField(.target, command: command)
                                 .disabled(document.isPickingBooleanTools)
                         }
@@ -2376,6 +2377,13 @@ struct WorkspaceView: View {
         let closed = document.sweepPathIsClosed(section: command.profile, path: command.sweep.pathSketch,
                                               entities: command.sweep.pathEntities)
         return VStack(alignment: .leading, spacing: 9) {
+            Picker("Result", selection: field(command, \.mode)) {
+                ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .help("Create a solid, add material along the route, or cut a channel")
+            if command.accepts(.target) {
+                bodyRoleField(.target, command: command)
+            }
             Text("Center one circle or rectangle at the path start. Its plane must be perpendicular to the first segment.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
