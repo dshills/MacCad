@@ -963,6 +963,22 @@ The hosted tests verify the volumes and intermediate section areas, exact circul
 
 The full Xcode suite executed 509 tests in 93.857 seconds with three opt-in skips and zero failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Hole placement from sketch centers
+
+### Native walkthrough
+
+**Placement → Sketch Centers** projected the circles from **Mounting Layout** at Z = 18 mm onto the entry face of the 70 × 50 × 14 mm plate. The checklist and viewport guides showed the selected positions. A Ø5 mm Through All shaft with a Ø8 mm counterbore 2.5 mm deep cut three openings, leaving 47,945.603 mm³. Checking the fourth center at X = 77 mm marked that row, kept the previous solid, and disabled Apply. Unchecking it restored Apply.
+
+**Edit Layout** opened the linked sketch. Cancel Sketch restored the three-center preview. After Apply, Blueprint attached a `3× Ø5 mm` callout and the counterbore dimensions to a visible opening. Changing `mount_x` from 13 to 23 mm moved the first bore. **Measure Center Distance** reported 25.179357 mm between the first two bores with offsets of 25 mm in X and 3 mm in Y.
+
+A cold reopen in the final Debug build restored the valid 47,945.603 mm³ solid. Edit Feature showed the updated center at X = 23 mm, the three selected centers, and the Through All counterbore settings.
+
+### Xcode and geometry checks
+
+Hosted tests cover projection from an offset plane, a construction arc center, named coordinate replay, indexed missing and off-face selections, and Blueprint anchoring to an actual entrance rim. Removing the first center retains the surviving rim and floor references and a downstream sketch on that floor. Undo, Redo, and reopening preserve the surviving holes. The standalone OCCT probe verified pointed counterbores and countersinks terminated by an oblique plane, including the position reported for an unreachable end.
+
+The full Xcode suite executed 511 tests in 94.143 seconds with three opt-in skips and zero failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

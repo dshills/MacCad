@@ -347,21 +347,21 @@ struct SolidViewportWorkspace: View {
     }
 
     private enum BlueprintFeature: Sendable {
-        case hole(HoleParameters, SketchFrame, EvaluatedBody, CutPatternDiagnostics?)
+        case hole(HoleParameters, SketchFrame, EvaluatedBody, CutPatternDiagnostics?, sketchCenters: [Point2]?)
         case fillet(Double, Double?, BlueprintFacePath)
         case draft(Double, BlueprintFacePath, walls: Set<String>)
 
         var mesh: DisplayMesh {
             switch self {
-            case .hole(_, _, let body, _): body.scene.mesh
+            case .hole(_, _, let body, _, _): body.scene.mesh
             case .fillet(_, _, let path), .draft(_, let path, _): path.body.scene.mesh
             }
         }
 
         func makeAnchors(using geometry: GeometryService) async throws -> BlueprintAnchors {
             switch self {
-            case .hole(let parameters, let frame, let body, _):
-                .hole(BlueprintHoleAnchors(parameters: parameters, frame: frame, mesh: body.scene.mesh))
+            case .hole(let parameters, let frame, let body, _, let centers):
+                .hole(BlueprintHoleAnchors(parameters: parameters, frame: frame, mesh: body.scene.mesh, sketchCenters: centers))
             case .fillet(_, _, let path):
                 try await .face(path.filletAnchors(using: geometry))
             case .draft(_, let path, let walls):
@@ -396,7 +396,14 @@ struct SolidViewportWorkspace: View {
                   let frame = part.holeLayoutFrames[id],
                   let outward = part.holeOutwardNormals[id],
                   simd_dot(placement.direction(outward), SIMD3<Double>(document.camera.eyeDirection)) > 0.05 else { return nil }
-            return (id, .hole(parameters, placement.frame(frame), body, part.patternCutDiagnostics[id]))
+            let centers: [Point2]?
+            if let selected = parameters.sketchCenters {
+                guard case .profile(let sketchID)? = feature.inputs.last, let sketch = part.sketches[sketchID] else { return nil }
+                centers = SceneDocument.projectedHoleCenters(selected, from: sketch, onto: frame)
+            } else {
+                centers = nil
+            }
+            return (id, .hole(parameters, placement.frame(frame), body, part.patternCutDiagnostics[id], sketchCenters: centers))
         case .fillet(let radius):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
             return (id, .fillet(radius, nil, path))
@@ -420,7 +427,7 @@ struct SolidViewportWorkspace: View {
         let camera = document.camera
         let unit = document.unit
         switch feature {
-        case .hole(let hole, _, let body, let diagnostics):
+        case .hole(let hole, _, let body, let diagnostics, _):
             if case .hole(let anchors) = anchors {
                 let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics)
                 BlueprintCallout(camera: camera, split: split, style: style, tint: style.linear, lines: annotation.lines) { projection in
@@ -855,9 +862,9 @@ struct BlueprintHoleAnchors: Sendable {
     private let mesh: DisplayMesh
     private let rims: [DisplayMesh.Edge]
 
-    init(parameters: HoleParameters, frame: SketchFrame, mesh: DisplayMesh) {
+    init(parameters: HoleParameters, frame: SketchFrame, mesh: DisplayMesh, sketchCenters: [Point2]? = nil) {
         self.mesh = mesh
-        let guide = HolePlacementGuide(parameters: parameters, frame: frame)
+        let guide = HolePlacementGuide(parameters: parameters, frame: frame, sketchCenters: sketchCenters)
         let centers = guide.includedCenters.map { frame.world($0) - mesh.origin }
         let radius = guide.radii.last ?? parameters.diameter / 2
         let edges = Dictionary(uniqueKeysWithValues: mesh.edges.map { ($0.key, $0) })
@@ -1011,7 +1018,8 @@ private struct BlueprintHoleAnnotation {
         case .circular(let pattern): pattern.count
         case nil: nil
         }
-        var result = ["Ø\(length(hole.diameter)) · \(depth)"]
+        let quantity = if let centers = hole.sketchCenters, centers.count > 1 { "\(centers.count)× " } else { "" }
+        var result = ["\(quantity)Ø\(length(hole.diameter)) · \(depth)"]
         switch hole.entrance {
         case .standard: break
         case .counterbore(let diameter, let depth): result.append("Counterbore Ø\(length(diameter)) · \(length(depth)) deep")

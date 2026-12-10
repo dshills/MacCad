@@ -487,8 +487,14 @@ extension Feature.Parameters {
             if p.faceAlignment != nil { return [(.alignmentGap, .length), (.alignmentTwist, .angle)] }
             return (0..<3).map { (.rotation($0), .angle) } + (0..<3).map { (.translation($0), .length) }
         case .hole(let p):
-            var fields: [(ModelInputError.Field, ParameterKind)] = p.pitchCircle == nil
-                ? [(.centerX, .length), (.centerY, .length)] : [(.pitchDiameter, .length), (.seedAngle, .angle)]
+            var fields: [(ModelInputError.Field, ParameterKind)]
+            if p.sketchCenters != nil {
+                fields = []
+            } else if p.pitchCircle != nil {
+                fields = [(.pitchDiameter, .length), (.seedAngle, .angle)]
+            } else {
+                fields = [(.centerX, .length), (.centerY, .length)]
+            }
             fields.append((.diameter, .length))
             if case .blind = p.depth { fields.append((.blindDepth, .length)) }
             if p.drillPointAngle != nil { fields.append((.drillPointAngle, .angle)) }
@@ -716,7 +722,8 @@ extension Feature.Parameters {
                 center: Point2(value(.centerX, p.center.x), value(.centerY, p.center.y)),
                 diameter: value(.diameter, p.diameter), depth: depth, entrance: entrance,
                 pattern: p.pattern.map(resolvedPattern), pitchCircle: pitchCircle, placementOrigin: p.placementOrigin,
-                omittedPositions: p.omittedPositions, drillPointAngle: p.drillPointAngle.map { value(.drillPointAngle, $0) })
+                omittedPositions: p.omittedPositions, drillPointAngle: p.drillPointAngle.map { value(.drillPointAngle, $0) },
+                sketchCenters: p.sketchCenters)
                 .preservingLegacyPlacement(from: p))
         case .loft, .boolean, .importSTEP: return self
         }

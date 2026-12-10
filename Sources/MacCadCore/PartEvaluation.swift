@@ -682,13 +682,13 @@ public struct PartEvaluator: Sendable {
             let body = GeometryService.ExtrudedBody(profileKey: feature.sweepOutputKey, solid: solid, sweepCaps: nil)
             try await publishSweep([body], mode: .newBody, target: nil, feature: feature, index: index, result: &result)
         case .hole(let parameters):
-            let inputs: (target: BodyVersion, entry: String, end: (version: BodyVersion, key: String)?)
+            let inputs: (target: BodyVersion, entry: String, end: (version: BodyVersion, key: String)?, sketch: CADID?)
             do {
-                inputs = try feature.validatedHoleInputs(depth: parameters.depth)
+                inputs = try feature.validatedHoleInputs(parameters)
             } catch let error as ModelInputError {
                 throw GeometryFailure(.reference, error.message, fields: error.fields.first ?? .support)
             }
-            let (version, key, endFace) = inputs
+            let (version, key, endFace, layoutSketch) = inputs
             let body = try result.targetBody(version)
             let target = body.scene.solid
             let frames = try await resolvingReference(from: version.featureId, role: .support) {
@@ -696,8 +696,20 @@ public struct PartEvaluator: Sendable {
             }
             result.holeLayoutFrames[feature.id] = frames.layout
             result.holeOutwardNormals[feature.id] = frames.cutter.normal
-            if parameters.requiresCenterOnFace,
-               try await geometry.contains(frames.cutter.origin, onPlanarFace: key, of: target) == false {
+            let sketchLocations: [GeometryService.HoleSketchLocation]?
+            let cutterFrame: SketchFrame
+            if let layoutSketch, let centers = parameters.sketchCenters {
+                let locations = try await holeSketchLocations(centers, sketchID: layoutSketch, on: frames.layout,
+                                                               entry: key, of: target, in: result)
+                sketchLocations = locations
+                cutterFrame = SketchFrame(origin: locations[0].center, xDirection: frames.cutter.xDirection,
+                                          yDirection: frames.cutter.yDirection)
+            } else {
+                sketchLocations = nil
+                cutterFrame = frames.cutter
+            }
+            if sketchLocations == nil, parameters.requiresCenterOnFace,
+               try await geometry.contains(cutterFrame.origin, onPlanarFace: key, of: target) == false {
                 if parameters.pitchCircle != nil {
                     throw GeometryFailure(.invalidInput, "Adjust the pitch circle to place the seed hole on the selected face.",
                                           fields: .pitchDiameter, .seedAngle)
@@ -719,19 +731,22 @@ public struct PartEvaluator: Sendable {
                                           blockingReference: .init(featureID: endFace.version.featureId, field: .endFace,
                                                                    reason: .missingReference))
                 }
-                solid = try await geometry.cutHole(target, parameters: parameters, frame: frames.cutter,
-                                                   layout: frames.layout, to: plane, id: feature.id)
+                solid = try await geometry.cutHole(target, parameters: parameters, frame: cutterFrame,
+                                                   layout: frames.layout, to: plane, id: feature.id,
+                                                   sketchLocations: sketchLocations)
             } else {
                 let length: Double
                 if case .blind(let depth) = parameters.depth {
                     length = depth
                 } else {
                     let through = ExtrudeParameters(distance: 1, direction: .reverse, mode: .cut, extent: .throughAll)
-                    let inward = -through.sweepRange(frame: frames.cutter, target: body.scene.properties).distance
+                    let inward = -through.sweepRange(frame: cutterFrame, target: body.scene.properties).distance
                     length = max(inward, (parameters.seat?.depth ?? 0) + 0.01)
                 }
-                let cutter = try await geometry.holeTool(parameters, frame: frames.cutter, length: length, id: feature.id)
-                if let circle = parameters.coincidentCircularPattern {
+                let cutter = try await geometry.holeTool(parameters, frame: cutterFrame, length: length, id: feature.id)
+                if let sketchLocations {
+                    solid = try await geometry.cutHoleLayout(target, cutter: cutter, at: sketchLocations, origin: cutterFrame.origin)
+                } else if let circle = parameters.coincidentCircularPattern {
                     solid = try await geometry.cut(target, coincidentHole: cutter, positions: circle.count)
                 } else if let pattern = parameters.pattern {
                     solid = try await geometry.cut(target, with: [cutter], pattern: pattern, frame: frames.layout,
@@ -741,7 +756,7 @@ public struct PartEvaluator: Sendable {
                 }
             }
             try await publishUpdate(solid, of: version, feature, index, &result)
-            if parameters.pattern != nil {
+            if parameters.pattern != nil || sketchLocations != nil {
                 result.patternCutDiagnostics[feature.id] = geometry.cutPatternDiagnostics(of: solid, omittingPositions: omittedPositions)
             }
         case .shell(let parameters):
@@ -998,6 +1013,40 @@ public struct PartEvaluator: Sendable {
             throw GeometryFailure.unavailableInput("The profile sketch is unavailable.", producer: profile, field: .profile)
         }
         return (profile, sketch)
+    }
+
+    private func holeSketchLocations(_ selected: [CADID], sketchID: CADID, on face: SketchFrame, entry: String,
+                                     of target: Solid, in result: PartEvaluation) async throws
+        -> [GeometryService.HoleSketchLocation] {
+        guard let sketch = result.sketches[sketchID] else {
+            throw GeometryFailure.unavailableInput("The hole layout sketch is unavailable. Choose another sketch.",
+                                                   producer: sketchID, field: .profile)
+        }
+        guard HoleParameters.canProjectSketchCenters(from: sketch.frame, onto: face) else {
+            throw GeometryFailure(.invalidInput, "Choose a layout sketch parallel to the hole entry face.", fields: .profile)
+        }
+        let centers = Dictionary(uniqueKeysWithValues: sketch.solution.sketch.entities.compactMap { entity in
+            HoleParameters.sketchCenter(in: entity.curve).map { (entity.id, $0) }
+        })
+        var locations: [GeometryService.HoleSketchLocation] = []
+        for (index, id) in selected.enumerated() {
+            guard let center = centers[id] else {
+                throw GeometryFailure(.reference, "Hole center \(index + 1) is unavailable. Choose a circle or arc to replace it.",
+                                      fields: .profile, sketchEntity: id, inputIndex: index,
+                                      blockingReference: .init(featureID: sketchID, field: .profile, reason: .missingReference))
+            }
+            let world = HoleParameters.projectSketchCenter(center, from: sketch.frame, onto: face)
+            if let other = locations.firstIndex(where: { simd_distance($0.center, world) <= SketchSolver.linearTolerance }) {
+                throw GeometryFailure(.invalidInput, "Hole center \(index + 1) coincides with center \(other + 1).",
+                                      fields: .profile, sketchEntity: id, inputIndex: index)
+            }
+            guard try await geometry.contains(world, onPlanarFace: entry, of: target) else {
+                throw GeometryFailure(.invalidInput, "Hole center \(index + 1) falls outside the selected entry face.",
+                                      fields: .profile, sketchEntity: id, inputIndex: index)
+            }
+            locations.append((id, world))
+        }
+        return locations
     }
 
     private func sweepTarget(_ feature: Feature, mode: ExtrudeParameters.Mode, in result: PartEvaluation) throws -> EvaluatedBody? {

@@ -4198,7 +4198,69 @@ final class SceneDocument: ObservableObject {
     }
 
     var canChangeHolePlacementOrigin: Bool {
-        canChangeHoleSupport && !hasActiveModelPlacement && !isPlacingHolePoint
+        canChangeHoleSupport && command?.usesHoleSketchCenters == false
+            && !hasActiveModelPlacement && !isPlacingHolePoint
+    }
+
+    func holeLayoutOptions(for command: ModelCommand) -> [Feature] {
+        guard let hole = command.hole else { return [] }
+        let part = authoringPart
+        return part.package.manifest.features.prefix { $0.id != command.id }.filter { feature in
+            guard let sketch = part.sketches[feature.id],
+                  HoleParameters.canProjectSketchCenters(from: sketch.frame, onto: hole.layoutFrame) else { return false }
+            return sketch.solution.sketch.entities.contains { HoleParameters.sketchCenter(in: $0.curve) != nil }
+        }
+    }
+
+    func setUsesHoleSketchCenters(_ enabled: Bool) {
+        guard let command, let hole = command.hole, hole.usesSketchCenters != enabled else { return }
+        cancelHolePointPlacement()
+        if stopModelPlacement() { automaticPreview = true }
+        changeCommand { $0.hole?.usesSketchCenters = enabled }
+    }
+
+    func setHoleLayoutSketch(_ id: CADID?) {
+        guard let command, let hole = command.hole, hole.usesSketchCenters, hole.layoutSketch != id,
+              id.map({ selected in holeLayoutOptions(for: command).contains { $0.id == selected } }) ?? true else { return }
+        let curves = id.flatMap { authoringPart.sketches[$0] }?.solution.sketch.entities ?? []
+        let centers = curves.compactMap { HoleParameters.sketchCenter(in: $0.curve) == nil ? nil : $0.id }
+        changeCommand { draft in
+            draft.hole?.layoutSketch = id
+            draft.hole?.sketchCenters = centers.count <= HoleParameters.sketchCenterCount.upperBound ? centers : []
+        }
+    }
+
+    func setHoleSketchCenters(_ ids: [CADID]) {
+        guard command?.usesHoleSketchCenters == true, ids.count <= HoleParameters.sketchCenterCount.upperBound else { return }
+        changeCommand { $0.hole?.sketchCenters = ids }
+    }
+
+    func holeGuide(for command: ModelCommand) -> HolePlacementGuide? {
+        let centers: [Point2]?
+        if let hole = command.hole, hole.usesSketchCenters {
+            guard let id = hole.layoutSketch, let sketch = authoringPart.sketches[id] else { return nil }
+            centers = Self.projectedHoleCenters(hole.sketchCenters, from: sketch, onto: hole.layoutFrame)
+        } else {
+            centers = nil
+        }
+        return command.holePlacementGuide(unit: unit, sketchCenters: centers)
+    }
+
+    static func projectedHoleCenters(_ ids: [CADID], from sketch: EvaluatedSketch, onto face: SketchFrame) -> [Point2] {
+        guard HoleParameters.canProjectSketchCenters(from: sketch.frame, onto: face) else { return [] }
+        let entities = Dictionary(uniqueKeysWithValues: sketch.solution.sketch.entities.map { ($0.id, $0.curve) })
+        return ids.compactMap { id in
+            guard let curve = entities[id], let center = HoleParameters.sketchCenter(in: curve) else { return nil }
+            let world = HoleParameters.projectSketchCenter(center, from: sketch.frame, onto: face)
+            let offset = world - face.origin
+            return Point2(simd_dot(offset, face.xDirection), simd_dot(offset, face.yDirection))
+        }
+    }
+
+    func lookAtHoleLayout() {
+        guard let command, let hole = command.hole, hole.usesSketchCenters else { return }
+        let normal = authoringPart.holeOutwardNormals[command.id] ?? hole.frame.normal
+        orient(to: Camera.angles(facing: normal), animated: true)
     }
 
     func setHolePlacementOrigin(_ origin: HoleParameters.PlacementOrigin) {
@@ -4414,6 +4476,7 @@ final class SceneDocument: ObservableObject {
         case .bodyPattern, .bodyMirror, .bodySplit, .shell, .draft, .twoDistanceChamfer, .distanceAngleChamfer:
             blockedInput?.fields.contains(.support) == true
         case .extrude(let parameters) where parameters.extent == .toFace: blockedInput?.fields.contains(.support) == true
+        case .hole: blockedInput?.fields.contains(.profile) != true && blockedInput?.fields.contains(.endFace) != true
         default: true
         }
         if repairsFace, case .blocked = part.states[feature.id],
@@ -4432,6 +4495,11 @@ final class SceneDocument: ObservableObject {
                           let index = part.blockedInputIndex(for: feature.id), draft.booleanTools.indices.contains(index) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields,
                                                  subshapeKey: draft.booleanTools[index].bodyId.description)
+                } else if draft.usesHoleSketchCenters, issue.fields.contains(.profile), let hole = draft.hole,
+                          let sketch = hole.layoutSketch, part.sketches[sketch] != nil,
+                          let index = part.blockedInputIndex(for: feature.id), hole.sketchCenters.indices.contains(index) {
+                    inputIssue = ModelInputError(issue.message, fields: issue.fields,
+                                                 subshapeKey: hole.sketchCenters[index].description)
                 } else {
                     inputIssue = issue
                 }
@@ -4465,6 +4533,7 @@ final class SceneDocument: ObservableObject {
                                                                              origin: parameters.placementOrigin)
                     try Task.checkCancellation()
                     document.openHoleEditor(feature, parameters, layoutFrame: layout, support: support, target: target)
+                    document.inputIssue = blockedInput
                     document.viewportGeneration = UUID()
                 }
             } else {
@@ -4662,7 +4731,9 @@ final class SceneDocument: ObservableObject {
                            layoutFrame: SketchFrame? = nil, support: FeatureInput, target: BodyVersion) -> ModelCommand {
         var editor = ModelCommand(id: feature.id, name: feature.name, enabled: feature.enabled, kind: .hole,
                                   target: target, amount: "")
-        editor.hole = HoleCommandDraft(parameters, frame: frame, layoutFrame: layoutFrame, support: support, unit: unit)
+        let layoutSketch: CADID? = if case .profile(let id)? = feature.inputs.last { id } else { nil }
+        editor.hole = HoleCommandDraft(parameters, frame: frame, layoutFrame: layoutFrame, support: support, unit: unit,
+                                       layoutSketch: layoutSketch)
         if parameters.depth == .toFace { editor.endFace = feature.inputs.dropFirst(2).first }
         editor.loadPattern(parameters.pattern, unit: unit)
         return editor.usingParameters(parameterValues, expressions: feature.expressions)
@@ -5677,6 +5748,9 @@ final class SceneDocument: ObservableObject {
                 if command.kind == .sweep && index == 1 {
                     throw ModelInputError("Choose an available sweep path sketch.", fields: .path)
                 }
+                if command.usesHoleSketchCenters {
+                    throw ModelInputError("Choose an available layout sketch.", fields: .profile)
+                }
                 throw ModelInputError("Select an available sketch profile.", fields: .profile)
             case .target(let target) where !available.contains(where: { $0.version == target }):
                 throw ModelInputError("Select an available target body.", fields: .target)
@@ -5768,6 +5842,12 @@ final class SceneDocument: ObservableObject {
                     } else if failure.fields.contains(.path), let index = failure.inputIndex,
                               case .sweep(let parameters) = feature.parameters, parameters.pathEntityIds.indices.contains(index) {
                         key = parameters.pathEntityIds[index].description
+                    } else if case .hole(let parameters) = feature.parameters, let centers = parameters.sketchCenters {
+                        if let entity = failure.affectedSketchEntities.first {
+                            key = entity
+                        } else if failure.fields.contains(.endFace), let index = failure.inputIndex, centers.indices.contains(index) {
+                            key = centers[index].description
+                        }
                     } else if feature.parameters.isLoft,
                               (failure.fields.contains(.profile) || failure.fields.contains(.amount)),
                               let index = failure.inputIndex, feature.inputs.indices.contains(index),
@@ -5787,8 +5867,11 @@ final class SceneDocument: ObservableObject {
     var canEditCommandProfile: Bool { commandProfile != nil }
 
     private var commandProfile: Feature? {
-        guard featureInsertion == nil, let command, command.kind.usesProfile,
-              let profile = command.editingProfile, part.sketches[profile] != nil else { return nil }
+        guard featureInsertion == nil, let command else { return nil }
+        let source: CADID? = if command.usesHoleSketchCenters { command.hole?.layoutSketch }
+            else if command.kind.usesProfile { command.editingProfile }
+            else { nil }
+        guard let profile = source, part.sketches[profile] != nil else { return nil }
         return part.package.manifest.features.prefix { $0.id != command.id }.first { $0.id == profile }
     }
 
@@ -6617,7 +6700,7 @@ final class SceneDocument: ObservableObject {
         if let pick, !acceptsMeasurementPick(pick) { return }
         guard pick?.kind != .body else { return }
         if let command, command.hole != nil {
-            if let pick { placeHolePoint(from: pick, in: command, generation: generation) }
+            if !command.usesHoleSketchCenters, let pick { placeHolePoint(from: pick, in: command, generation: generation) }
             return
         }
         if let pick {

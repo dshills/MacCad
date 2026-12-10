@@ -213,7 +213,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             }
         }
         if rebuild || holeCommand != displayedHole {
-            let guide = renderingFailed ? nil : holeCommand?.holePlacementGuide(unit: document.unit)
+            let guide = renderingFailed ? nil : holeCommand.flatMap { document.holeGuide(for: $0) }
             if lightChanged || guide != displayedHoleGuide {
                 renderer.setHolePlacementGuide(guide, light: light)
                 displayedHoleGuide = guide

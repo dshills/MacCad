@@ -2371,6 +2371,152 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testHoleSketchCentersKeepSurvivingFaceReferencesThroughReplay() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        let outline = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(65, 45)))),
+                              inputs: [.datum(.xy)])
+        let plate = Feature(.extrude(.init(distance: 22)), inputs: [.profile(outline.id)])
+        try await append(outline, to: history)
+        try await append(plate, to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let entry = try XCTUnwrap(history.current.shellOpenings(for: stock.version).end)
+        let bottom = try XCTUnwrap(history.current.shellOpenings(for: stock.version).start)
+        let entryFrame = try await service.frame(of: entry, on: stock.scene.solid)
+
+        var draft = SketchDraft()
+        let first = SketchEntity(.arc(center: Point2(18, 13), radius: 2, startAngle: 0, sweep: .pi / 2),
+                                 construction: true)
+        let unused = SketchEntity(.line(Point2(2, 2), Point2(3, 5)))
+        draft.entities = [first, unused]
+        let second = try draft.positionedCircle(center: Point2(41, 31), radius: 1)
+        let fixedCenter = try XCTUnwrap(draft.constraints.first {
+            $0.kind == .fixPoint && $0.refs == [SketchRef(second, .center)]
+        })
+        let centerX = try FeatureExpression(field: .sketchDimension(.coordinate(fixedCenter.id, 0)),
+                                            formula: .init("layout_x", unit: .mm))
+        let layout = Feature(.sketch(.init(frame: frame, draft: draft, planeOffset: 30)),
+                             inputs: [.datum(.xy)], expressions: [centerX])
+        func layoutX(_ value: Int) throws -> DocumentParameter {
+            .init(name: "layout_x", kind: .length, formula: try .init("\(value) mm", unit: .mm))
+        }
+        func parameters(_ centers: [CADID], depth: HoleParameters.Depth = .blind(8)) throws -> Feature.Parameters {
+            .hole(try .init(frame: entryFrame, center: .zero, diameter: 6, depth: depth,
+                            entrance: .counterbore(diameter: 10, depth: 2), sketchCenters: centers))
+        }
+        let drill = Feature(try parameters([first.id, second]),
+                            inputs: [.target(stock.version), .face(stock.version, entry), .profile(layout.id)])
+        let version = BodyVersion(stock.id, drill.id)
+        var setup = history.current.package
+        setup.manifest.setParameters(try [layoutX(41)])
+        setup.manifest.features += [layout, drill]
+        try history.commit(try await history.prepare(setup, editing: drill.id))
+        let holeIndex = try XCTUnwrap(history.current.package.manifest.features.firstIndex { $0.id == drill.id })
+
+        func drillBody(_ part: PartEvaluation, count: Int, depth: Double = 8) throws -> EvaluatedBody {
+            XCTAssertEqual(part.active, [stock.id: version])
+            XCTAssertEqual(part.states[drill.id], .valid)
+            let result = try XCTUnwrap(part.versions[version])
+            XCTAssertEqual(result.scene.properties.solidCount, 1)
+            let removed = Double(count) * .pi * (50 + 9 * (depth - 2))
+            XCTAssertEqual(result.scene.properties.volume, 65 * 45 * 22 - removed, accuracy: 1e-6)
+            return result
+        }
+        func rim(on body: EvaluatedBody, at center: SIMD3<Double>) throws -> String {
+            let mesh = body.scene.mesh
+            let outer = try XCTUnwrap(mesh.circularEdges.first {
+                abs($0.radius - 5) < 1e-7 && simd_distance(mesh.worldPoint($0.center), center) < 1e-7
+            })
+            return try XCTUnwrap(mesh.edgeReferences[outer.key])
+        }
+        let initial = try drillBody(history.current, count: 2)
+        _ = try rim(on: initial, at: SIMD3(18, 13, 22))
+        let retainedRim = try rim(on: initial, at: SIMD3(41, 31, 22))
+        var floor: String?
+        let initialMesh = initial.scene.mesh
+        for key in initialMesh.planarFaceKeys.compactMap({ initialMesh.faceReferences[$0] }) {
+            let (area, center) = try await service.measure(initial.scene.solid, key: key, kind: .area)
+            if abs(area - 9 * .pi) < 1e-6 && simd_distance(center, SIMD3(41, 31, 14)) < 1e-7 {
+                floor = key
+            }
+        }
+        let floorKey = try XCTUnwrap(floor, "The selected circle should drill a flat floor at Z = 14 mm.")
+
+        var toFace = history.current.package
+        toFace.manifest.features[holeIndex].parameters = try parameters([first.id, second], depth: .toFace)
+        toFace.manifest.features[holeIndex].inputs.insert(.face(stock.version, bottom), at: 2)
+        let throughStock = try await history.prepare(toFace, editing: drill.id)
+        _ = try drillBody(throughStock.result, count: 2, depth: 22)
+
+        let witnessFrame = try await service.frame(of: floorKey, on: initial.scene.solid)
+        let witness = Feature(.sketch(.init(frame: witnessFrame, draft: try rectangle(.zero, Point2(1, 1)))),
+                              inputs: [.face(version, floorKey)])
+        try await append(witness, to: history)
+        func check(_ part: PartEvaluation, count: Int, centerX: Double) async throws {
+            let body = try drillBody(part, count: count)
+            XCTAssertEqual(part.states[witness.id], .valid)
+            XCTAssertEqual(try rim(on: body, at: SIMD3(centerX, 31, 22)), retainedRim)
+            let (area, center) = try await service.measure(body.scene.solid, key: floorKey, kind: .area)
+            XCTAssertEqual(area, 9 * .pi, accuracy: 1e-6)
+            XCTAssertEqual(simd_distance(center, SIMD3(centerX, 31, 14)), 0, accuracy: 1e-7)
+        }
+
+        var moved = history.current.package
+        moved.manifest.setParameters(try [layoutX(34)])
+        let move = try await history.prepare(moved)
+        XCTAssertTrue(move.downstreamProblems.isEmpty)
+        try history.commit(move)
+        try await check(history.current, count: 2, centerX: 34)
+
+        var single = history.current.package
+        single.manifest.features[holeIndex].parameters = try parameters([second])
+        let removeFirst = try await history.prepare(single, editing: drill.id)
+        XCTAssertTrue(removeFirst.downstreamProblems.isEmpty)
+        try history.commit(removeFirst)
+        try await check(history.current, count: 1, centerX: 34)
+        history.undo()
+        try await check(history.current, count: 2, centerX: 34)
+        history.undo()
+        try await check(history.current, count: 2, centerX: 41)
+        history.redo()
+        history.redo()
+        try await check(history.current, count: 1, centerX: 34)
+
+        let native = try folder().appendingPathComponent("Irregular Counterbores.maccad")
+        try await NativePackage.save(history.current.package, to: native)
+        let reopened = try await history.prepareOpen(NativePackage.open(native))
+        try await check(reopened, count: 1, centerX: 34)
+        let saved = reopened.package.manifest.features[holeIndex]
+        XCTAssertEqual(saved.inputs, drill.inputs)
+        XCTAssertEqual(saved.parameters, try parameters([second]))
+
+        for invalidCenter in [CADID(), unused.id] {
+            var invalid = history.current.package
+            invalid.manifest.features[holeIndex].parameters = try parameters([second, invalidCenter])
+            do {
+                _ = try await history.prepare(invalid, editing: drill.id)
+                XCTFail("Expected an unavailable sketch center to block the hole.")
+            } catch let failure as GeometryFailure {
+                XCTAssertEqual(failure.kind, .reference)
+                XCTAssertEqual(failure.fields, [.profile])
+                XCTAssertEqual(failure.inputIndex, 1)
+                XCTAssertEqual(failure.affectedSketchEntities, [invalidCenter.description])
+                XCTAssertEqual(failure.blockingReference?.featureID, layout.id)
+            }
+        }
+        var offFace = history.current.package
+        offFace.manifest.setParameters(try [layoutX(70)])
+        let invalidMove = try await history.prepare(offFace)
+        let failure = try XCTUnwrap(invalidMove.result.geometryFailures[drill.id])
+        XCTAssertEqual(failure.kind, .invalidInput)
+        XCTAssertEqual(failure.fields, [.profile])
+        XCTAssertEqual(failure.inputIndex, 0)
+        XCTAssertEqual(failure.affectedSketchEntities, [second.description])
+        try await check(history.current, count: 1, centerX: 34)
+    }
+
+    @MainActor
     func testShellFloorKeepsItsSketchAndThroughHoleAcrossEditsAndReopen() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

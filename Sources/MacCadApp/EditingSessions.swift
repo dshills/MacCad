@@ -725,7 +725,7 @@ enum HolePatternPick: Equatable {
     }
 
     func isAvailable(in command: ModelCommand) -> Bool {
-        guard command.hole != nil else { return false }
+        guard command.hole != nil, command.supportsPattern else { return false }
         switch self {
         case .center: return command.patternKind == .circular
         case .columnStep: return command.patternKind == .rectangular && (try? command.patternCount(command.patternColumns, field: .columns)).map { $0 > 1 } == true
@@ -1003,8 +1003,9 @@ struct ModelCommand: Equatable {
             || (kind == .transform && alignsFaces)
             || usesChamferReferenceFace
     }
-    var supportsPattern: Bool { supportsExtrusionPattern || kind == .hole || kind == .bodyPattern }
-    var usesPitchCircle: Bool { patternKind == .circular && hole?.seedPlacement == .pitchCircle }
+    var usesHoleSketchCenters: Bool { kind == .hole && hole?.usesSketchCenters == true }
+    var supportsPattern: Bool { supportsExtrusionPattern || (kind == .hole && !usesHoleSketchCenters) || kind == .bodyPattern }
+    var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
 
     var needsTarget: Bool {
         kind != .loft && kind != .sweep && (!kind.usesProfile || kind == .cut || mode != .newBody)
@@ -1116,6 +1117,12 @@ struct ModelCommand: Equatable {
                     throw ModelInputError("Choose a planar end face distinct from the hole entry.", fields: .endFace)
                 }
                 inputs.append(endFace)
+            }
+            if hole.usesSketchCenters {
+                guard let layoutSketch = hole.layoutSketch else {
+                    throw ModelInputError("Choose a sketch with circles or arcs to place the holes.", fields: .profile)
+                }
+                inputs.append(.profile(layoutSketch))
             }
             parameters = .hole(try hole.parameters(unit: unit, pattern: repetitionPattern(unit: unit)))
         case .revolve:
@@ -1320,7 +1327,7 @@ struct ModelCommand: Equatable {
     }
 
     mutating func placePattern(_ pick: HolePatternPick, at location: SIMD3<Double>, unit: LengthUnit) throws {
-        guard let hole else { return }
+        guard let hole, !hole.usesSketchCenters else { return }
         let local = hole.placementCoordinates(at: location)
         switch pick {
         case .center:
@@ -1347,14 +1354,14 @@ struct ModelCommand: Equatable {
 
     mutating func setHolePlacementOrigin(_ origin: HoleParameters.PlacementOrigin, layoutFrame: SketchFrame,
                                          unit: LengthUnit) throws {
-        guard let hole, hole.placementOrigin != origin else { return }
+        guard let hole, !hole.usesSketchCenters, hole.placementOrigin != origin else { return }
         let shift = hole.placementCoordinates(at: layoutFrame.origin)
         try translateHoleCenters(by: -shift, unit: unit)
         self.hole?.setPlacementOrigin(origin, layoutFrame: layoutFrame)
     }
 
     mutating func centerHoleOnPlacementOrigin(unit: LengthUnit) throws {
-        guard let hole, hole.placementOrigin == .faceCentroid else { return }
+        guard let hole, !hole.usesSketchCenters, hole.placementOrigin == .faceCentroid else { return }
         let anchor = try (patternKind == .circular ? patternCenter(unit: unit) : hole.cartesianCenter(unit: unit))
         try translateHoleCenters(by: -anchor, unit: unit, centering: true)
     }
@@ -1414,7 +1421,7 @@ struct ModelCommand: Equatable {
     }
 
     mutating func setHoleSeedPlacement(_ placement: HoleCommandDraft.SeedPlacement, unit: LengthUnit) {
-        guard var hole, hole.seedPlacement != placement else { return }
+        guard var hole, !hole.usesSketchCenters, hole.seedPlacement != placement else { return }
         if let orbit = try? patternCenter(unit: unit) {
             switch placement {
             case .pitchCircle:
@@ -1436,7 +1443,7 @@ struct ModelCommand: Equatable {
     }
 
     mutating func placeHole(at location: SIMD3<Double>, unit: LengthUnit) throws {
-        guard var hole else { return }
+        guard var hole, !hole.usesSketchCenters else { return }
         let center = hole.placementCoordinates(at: location)
         if usesPitchCircle {
             hole.setPitchLocation(center - (try patternCenter(unit: unit)), unit: unit)
@@ -1468,12 +1475,26 @@ struct ModelCommand: Equatable {
         }
     }
 
-    func holePlacementGuide(unit: LengthUnit) -> HolePlacementGuide? {
+    func holePlacementGuide(unit: LengthUnit, sketchCenters: [Point2]? = nil) -> HolePlacementGuide? {
         guard let hole else { return nil }
         func placementValue(_ field: ModelInputError.Field) -> Double? {
             guard let input = ModelNumericInput(field, for: self, sketchSpace: .planarFace),
                   let value = input.value(in: self, unit: unit), input.bounds(at: value).contains(value) else { return nil }
             return value
+        }
+        guard let shaft = placementValue(.diameter) else { return nil }
+        let entrance: Double? = if hole.entrance != .standard,
+                                    let diameter = placementValue(.entranceDiameter),
+                                    HoleParameters.acceptsEntranceDiameter(diameter, forShaft: shaft) {
+            diameter
+        } else {
+            nil
+        }
+        if hole.usesSketchCenters {
+            guard let sketchCenters, !sketchCenters.isEmpty else { return nil }
+            return HolePlacementGuide(center: .zero, diameter: shaft, entranceDiameter: entrance, pattern: nil,
+                                      frame: hole.layoutFrame, placementOrigin: .authoredFrame,
+                                      explicitCenters: sketchCenters)
         }
         let center: Point2
         if usesPitchCircle {
@@ -1483,12 +1504,6 @@ struct ModelCommand: Equatable {
         } else {
             guard let x = placementValue(.centerX), let y = placementValue(.centerY) else { return nil }
             center = Point2(x, y)
-        }
-        guard let shaft = placementValue(.diameter) else { return nil }
-        var entrance: Double?
-        if hole.entrance != .standard, let diameter = placementValue(.entranceDiameter),
-           HoleParameters.acceptsEntranceDiameter(diameter, forShaft: shaft) {
-            entrance = diameter
         }
         // Depth and included angle do not change the openings on the support plane.
         return HolePlacementGuide(center: center, diameter: shaft, entranceDiameter: entrance,
@@ -1802,6 +1817,9 @@ struct HoleCommandDraft: Equatable {
     fileprivate var parameterContext = ModelParameterContext()
     var centerX = "0"
     var centerY = "0"
+    var usesSketchCenters = false
+    var layoutSketch: CADID?
+    var sketchCenters: [CADID] = []
     var seedPlacement = SeedPlacement.cartesian
     var pitchDiameter = "0"
     var seedAngle = "0"
@@ -1828,12 +1846,15 @@ struct HoleCommandDraft: Equatable {
     }
 
     init(_ parameters: HoleParameters, frame: SketchFrame? = nil, layoutFrame: SketchFrame? = nil,
-         support: FeatureInput, unit: LengthUnit) {
+         support: FeatureInput, unit: LengthUnit, layoutSketch: CADID? = nil) {
         self.init(frame: frame ?? parameters.frame, layoutFrame: layoutFrame, support: support, unit: unit)
         stored = parameters
         preservesLegacyPlacement = frame == nil
         placementOrigin = parameters.placementOrigin
         omittedPositions = parameters.omittedPositions
+        usesSketchCenters = parameters.sketchCenters != nil
+        self.layoutSketch = layoutSketch
+        sketchCenters = parameters.sketchCenters ?? []
         centerX = Dimensions.format(parameters.center.x, unit: unit)
         centerY = Dimensions.format(parameters.center.y, unit: unit)
         if let pitch = parameters.pitchCircle {
@@ -1970,6 +1991,10 @@ struct HoleCommandDraft: Equatable {
         }
         let diameter = try dimensionValue(.diameter, unit: unit)
         let pointAngle = hasActiveDrillPoint ? try dimensionValue(.drillPointAngle, unit: unit) : nil
+        if usesSketchCenters {
+            return try HoleParameters(frame: frame, center: .zero, diameter: diameter, depth: depth, entrance: entrance,
+                                      drillPointAngle: pointAngle, sketchCenters: sketchCenters)
+        }
         if seedPlacement == .pitchCircle, case .circular(let circular)? = pattern {
             return try HoleParameters(frame: frame, pitchCircle: pitchCircle(unit: unit), diameter: diameter,
                                       depth: depth, entrance: entrance, circularPattern: circular,
@@ -1993,18 +2018,20 @@ struct HolePlacementGuide: Equatable {
     private let positions: [HolePatternPosition]
     private let omittedPositions: Set<HolePatternPosition>
 
-    init(parameters: HoleParameters, frame: SketchFrame) {
+    init(parameters: HoleParameters, frame: SketchFrame, sketchCenters: [Point2]? = nil) {
         let entrance: Double? = switch parameters.entrance {
         case .standard: nil
         case .counterbore(let diameter, _), .countersink(let diameter, _): diameter
         }
         self.init(center: parameters.center, diameter: parameters.diameter, entranceDiameter: entrance,
                   pattern: parameters.pattern, frame: frame, placementOrigin: parameters.placementOrigin,
-                  omittedPositions: parameters.omittedPositions)
+                  omittedPositions: parameters.omittedPositions,
+                  explicitCenters: parameters.sketchCenters == nil ? nil : sketchCenters ?? [])
     }
 
     fileprivate init(center: Point2, diameter: Double, entranceDiameter: Double?, pattern: CutPattern?, frame: SketchFrame,
-                     placementOrigin: HoleParameters.PlacementOrigin, omittedPositions: Set<HolePatternPosition> = []) {
+                     placementOrigin: HoleParameters.PlacementOrigin, omittedPositions: Set<HolePatternPosition> = [],
+                     explicitCenters: [Point2]? = nil) {
         switch pattern {
         case .rectangular(let grid):
             patternCenter = nil
@@ -2028,7 +2055,7 @@ struct HolePlacementGuide: Equatable {
         case nil:
             patternCenter = nil
             orbit = nil
-            centers = [center]
+            centers = explicitCenters ?? [center]
         }
         radii = [diameter / 2] + (entranceDiameter.map { [$0 / 2] } ?? [])
         self.frame = frame

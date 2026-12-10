@@ -184,13 +184,14 @@ struct FeatureReferences {
     private enum Role: String {
         case datum = "Sketch plane", profile = "Profile", target = "Target body", tool = "Tool body"
         case face = "Support face", edge = "Edge", pathNormal = "Path-normal plane", projectedEdge = "Projected edge"
-        case vertex = "Sketch plane vertex"
+        case vertex = "Sketch plane vertex", holeLayout = "Layout sketch"
 
-        init(_ input: FeatureInput) {
+        init(_ input: FeatureInput, for parameters: Feature.Parameters) {
             self = switch input {
             case .datum: .datum
             case .pathNormal: .pathNormal
-            case .profile: .profile
+            case .profile:
+                if case .hole = parameters { .holeLayout } else { .profile }
             case .target: .target
             case .tool: .tool
             case .face: .face
@@ -209,13 +210,13 @@ struct FeatureReferences {
         let links = Self.links(in: part)
         let names = BodyDisplayNames(part.package.manifest.bodies)
         let bodyIDs = Set(part.package.manifest.bodies.map(\.id))
-        let edgeInputs = feature.inputs.indices.filter { Role(feature.inputs[$0]) == .edge }
+        let edgeInputs = feature.inputs.indices.filter { Role(feature.inputs[$0], for: feature.parameters) == .edge }
         let showsFaceOrdinals = switch feature.parameters {
         case .draft, .twoDistanceChamfer, .distanceAngleChamfer, .hole: true
         default: feature.isMidplaneSketch || feature.isAngledSketch
         }
         inputs = feature.inputs.enumerated().compactMap { index, input in
-            let role = Role(input)
+            let role = Role(input, for: feature.parameters)
             if role == .edge && index != edgeInputs.first { return nil }
             let label: String = switch (role, feature.parameters) {
             case (.target, .bodyPattern), (.target, .bodyMirror): "Source body"
@@ -285,7 +286,7 @@ struct FeatureReferences {
         dependents = features.compactMap { candidate in
             var roles: [Role] = []
             for input in candidate.inputs where input.producer == feature.id {
-                let role = Role(input)
+                let role = Role(input, for: candidate.parameters)
                 if !roles.contains(role) { roles.append(role) }
             }
             guard !roles.isEmpty, let link = links[candidate.id] else { return nil }
@@ -1846,7 +1847,15 @@ struct WorkspaceView: View {
                 + [FeatureValue("Angle", .angle(revolve.angle), input: .amount), FeatureValue("Result", .text(revolve.mode.title))]
         case .hole(let hole):
             var values = [FeatureValue("Diameter", .length(hole.diameter), input: .diameter)]
-            if let pitch = hole.pitchCircle {
+            if let centers = hole.sketchCenters {
+                let layoutName: String = if case .profile(let id)? = feature.inputs.last {
+                    document.authoringPart.package.manifest.features.first { $0.id == id }?.name ?? "Missing sketch"
+                } else {
+                    "Missing sketch"
+                }
+                values += [FeatureValue("Layout Sketch", .text(layoutName)),
+                           FeatureValue("Selected centers", .count(centers.count))]
+            } else if let pitch = hole.pitchCircle {
                 values += [FeatureValue("Pitch Diameter", .length(pitch.diameter), input: .pitchDiameter),
                            FeatureValue("Seed Angle", .angle(pitch.seedAngle), input: .seedAngle)]
             } else {
@@ -2180,6 +2189,9 @@ struct WorkspaceView: View {
                     } else if command.kind == .boolean, let key = issue?.subshapeKey,
                               let tool = command.booleanTools.first(where: { $0.bodyId.description == key }) {
                         scroll.scrollTo(tool, anchor: .center)
+                    } else if let key = issue?.subshapeKey,
+                              command.hole?.sketchCenters.contains(where: { $0.description == key }) == true {
+                        scroll.scrollTo("hole-layout-centers", anchor: .center)
                     } else if let field = issue?.fields.first, field != previous?.fields.first {
                         scroll.scrollTo(field)
                     }
@@ -2657,16 +2669,6 @@ struct WorkspaceView: View {
 
     private func holeFields(_ hole: HoleCommandDraft, command: ModelCommand) -> some View {
         let unit = document.unit
-        let placement = Binding(get: { hole.seedPlacement }, set: { selection in
-            document.changeCommand { $0.setHoleSeedPlacement(selection, unit: unit) }
-        })
-        let origin = Binding(get: { hole.placementOrigin }, set: { document.setHolePlacementOrigin($0) })
-        let followsCentroid = hole.placementOrigin == .faceCentroid
-        let centerAction = switch command.patternKind {
-        case .circular: "Center Pattern on Face"
-        case .rectangular: "Center Seed on Face"
-        case .none: "Center Hole on Face"
-        }
         return VStack(alignment: .leading, spacing: 8) {
             if let target = command.target,
                let body = document.authoringPart.package.manifest.bodies.first(where: { $0.id == target.bodyId }) {
@@ -2676,53 +2678,18 @@ struct WorkspaceView: View {
             }
             Button("Change Support…", systemImage: "link", action: document.changeHoleSupport)
                 .disabled(!document.canChangeHoleSupport)
-            Picker("Placement Origin", selection: origin) {
-                Text("Authored Frame").tag(HoleParameters.PlacementOrigin.authoredFrame)
-                Text("Face Centroid").tag(HoleParameters.PlacementOrigin.faceCentroid)
+            Picker("Placement", selection: Binding(get: { hole.usesSketchCenters }, set: document.setUsesHoleSketchCenters)) {
+                Text("Face Coordinates").tag(false)
+                Text("Sketch Centers").tag(true)
             }
-            .disabled(!document.canChangeHolePlacementOrigin)
-            if followsCentroid {
-                Text("Offsets follow the face’s area center as the part changes.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button(centerAction, systemImage: "scope", action: document.centerHoleOnFace)
-                    .disabled(!document.canChangeHolePlacementOrigin)
+            if hole.usesSketchCenters {
+                holeLayoutFields(hole, command: command)
+            } else {
+                holeCoordinateFields(hole, command: command)
             }
-            if command.patternKind == .circular {
-                Picker("Seed Placement", selection: placement) {
-                    ForEach(HoleCommandDraft.SeedPlacement.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
+            LabeledContent("Diameter (\(unit.rawValue))") {
+                commandDimension("Hole diameter", command, input: .diameter).frame(maxWidth: 112)
             }
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                if command.usesPitchCircle {
-                    GridRow {
-                        Text("Pitch Diameter (\(unit.rawValue))")
-                        commandDimension("Pitch Diameter", command, input: .pitchDiameter)
-                    }
-                    GridRow {
-                        Text("Seed Angle (°)")
-                        commandDimension("Seed Angle", command, input: .seedAngle)
-                    }
-                } else {
-                    GridRow {
-                        Text("\(followsCentroid ? "Offset X" : "Center X") (\(unit.rawValue))")
-                        commandDimension(followsCentroid ? "Hole offset X" : "Hole center X", command, input: .centerX)
-                    }
-                    GridRow {
-                        Text("\(followsCentroid ? "Offset Y" : "Center Y") (\(unit.rawValue))")
-                        commandDimension(followsCentroid ? "Hole offset Y" : "Hole center Y", command, input: .centerY)
-                    }
-                }
-                GridRow {
-                    Text("Diameter (\(unit.rawValue))")
-                    commandDimension("Hole diameter", command, input: .diameter)
-                }
-            }
-            let pickingInput = document.preview == nil && !document.isPreviewing
-                && document.holePatternPick == nil && !document.isPickingHoleOmissions && !document.isPickingModelPlaneFace
-            Text("Click the selected face to move the hole center.")
-                .font(.caption).foregroundStyle(.secondary)
-                .opacity(pickingInput ? 1 : 0)
-                .accessibilityHidden(!pickingInput)
             Picker("Depth", selection: holeField(hole, \.depthKind)) {
                 ForEach(HoleCommandDraft.Depth.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
@@ -2770,6 +2737,150 @@ struct WorkspaceView: View {
                 }
             }
         }
+    }
+
+    private func holeCoordinateFields(_ hole: HoleCommandDraft, command: ModelCommand) -> some View {
+        let unit = document.unit
+        let followsCentroid = hole.placementOrigin == .faceCentroid
+        let centerAction = switch command.patternKind {
+        case .circular: "Center Pattern on Face"
+        case .rectangular: "Center Seed on Face"
+        case .none: "Center Hole on Face"
+        }
+        let pickingInput = document.preview == nil && !document.isPreviewing && document.holePatternPick == nil
+            && !document.isPickingHoleOmissions && !document.isPickingModelPlaneFace
+        return Group {
+            Picker("Placement Origin", selection: Binding(get: { hole.placementOrigin }, set: document.setHolePlacementOrigin)) {
+                Text("Authored Frame").tag(HoleParameters.PlacementOrigin.authoredFrame)
+                Text("Face Centroid").tag(HoleParameters.PlacementOrigin.faceCentroid)
+            }
+            .disabled(!document.canChangeHolePlacementOrigin)
+            if followsCentroid {
+                Text("Offsets follow the face’s area center as the part changes.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button(centerAction, systemImage: "scope", action: document.centerHoleOnFace)
+                    .disabled(!document.canChangeHolePlacementOrigin)
+            }
+            if command.patternKind == .circular {
+                Picker("Seed Placement", selection: Binding(get: { hole.seedPlacement }, set: { placement in
+                    document.changeCommand { $0.setHoleSeedPlacement(placement, unit: unit) }
+                })) {
+                    ForEach(HoleCommandDraft.SeedPlacement.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+            }
+            if command.usesPitchCircle {
+                LabeledContent("Pitch Diameter (\(unit.rawValue))") {
+                    commandDimension("Pitch Diameter", command, input: .pitchDiameter).frame(maxWidth: 112)
+                }
+                LabeledContent("Seed Angle (°)") {
+                    commandDimension("Seed Angle", command, input: .seedAngle).frame(maxWidth: 112)
+                }
+            } else {
+                LabeledContent("\(followsCentroid ? "Offset X" : "Center X") (\(unit.rawValue))") {
+                    commandDimension(followsCentroid ? "Hole offset X" : "Hole center X", command, input: .centerX).frame(maxWidth: 112)
+                }
+                LabeledContent("\(followsCentroid ? "Offset Y" : "Center Y") (\(unit.rawValue))") {
+                    commandDimension(followsCentroid ? "Hole offset Y" : "Hole center Y", command, input: .centerY).frame(maxWidth: 112)
+                }
+            }
+            if pickingInput {
+                Text("Click the selected face to move the hole center.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func holeLayoutFields(_ hole: HoleCommandDraft, command: ModelCommand) -> some View {
+        let layouts = document.holeLayoutOptions(for: command)
+        let names = Dictionary(grouping: layouts, by: \.name)
+        let sketch = hole.layoutSketch.flatMap { document.authoringPart.sketches[$0] }
+        let curves = sketch?.solution.sketch.entities.filter { HoleParameters.sketchCenter(in: $0.curve) != nil } ?? []
+        let ids = Set(curves.map(\.id))
+        let missing = hole.sketchCenters.filter { !ids.contains($0) }
+        let selected = Set(hole.sketchCenters)
+        let limit = HoleParameters.sketchCenterCount.upperBound
+        let issue = document.inputIssue
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Layout Sketch", selection: Binding(get: { hole.layoutSketch }, set: document.setHoleLayoutSketch)) {
+                Text("Select a sketch").tag(nil as CADID?)
+                if let current = hole.layoutSketch, !layouts.contains(where: { $0.id == current }) {
+                    let name = document.authoringPart.package.manifest.features.first { $0.id == current }?.name
+                    Text(name.map { "Unavailable · \($0)" } ?? "Missing sketch").tag(Optional(current)).disabled(true)
+                }
+                ForEach(layouts, id: \.id) { layout in
+                    if (names[layout.name]?.count ?? 0) > 1,
+                       let index = document.authoringPart.package.manifest.features.firstIndex(where: { $0.id == layout.id }) {
+                        Text("\(layout.name) · Feature \(index + 1)").tag(Optional(layout.id))
+                    } else {
+                        Text(layout.name).tag(Optional(layout.id))
+                    }
+                }
+            }
+            .modelInput(.profile, issue: issue?.subshapeKey == nil ? issue : nil, tint: style.invalid)
+            if layouts.isEmpty {
+                Text("Finish a parallel sketch with a circle or arc to place hole centers.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if !curves.isEmpty || !missing.isEmpty {
+                HStack {
+                    Text("\(selected.count.formatted()) selected")
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    Spacer()
+                    Button("Select All") { document.setHoleSketchCenters(curves.map(\.id)) }
+                        .disabled(curves.isEmpty || curves.count > limit || selected == ids)
+                    Button("Clear") { document.setHoleSketchCenters([]) }.disabled(selected.isEmpty)
+                }
+                if curves.count > limit {
+                    Text("Select up to \(limit.formatted()) centers.").font(.caption).foregroundStyle(.secondary)
+                }
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(Array(curves.enumerated()), id: \.element.id) { index, entity in
+                                if let center = HoleParameters.sketchCenter(in: entity.curve) {
+                                    let type = entity.curve.kind == .circle ? "Circle" : "Arc"
+                                    let coordinates = "X \(Dimensions.format(center.x, unit: document.unit)) · Y \(dimension(center.y))"
+                                    holeLayoutCenterRow(entity.id, label: "\(type) \(index + 1) · \(coordinates)", hole: hole, missing: false)
+                                }
+                            }
+                            ForEach(Array(missing.enumerated()), id: \.element) { index, id in
+                                holeLayoutCenterRow(id, label: "Missing center \(index + 1)", hole: hole, missing: true)
+                            }
+                        }
+                    }
+                    .onChange(of: issue?.subshapeKey, initial: true) { _, key in
+                        if let id = hole.sketchCenters.first(where: { $0.description == key }) {
+                            scroll.scrollTo(id, anchor: .center)
+                        }
+                    }
+                }
+                .frame(height: min(122, CGFloat(curves.count + missing.count) * 24))
+                .id("hole-layout-centers")
+                HStack {
+                    Button("Look at Layout", systemImage: "scope", action: document.lookAtHoleLayout).disabled(curves.isEmpty)
+                    Button("Edit Layout", systemImage: "square.and.pencil", action: document.editCommandProfile)
+                        .disabled(!document.canEditCommandProfile || document.isWorking)
+                }
+            }
+        }
+    }
+
+    private func holeLayoutCenterRow(_ id: CADID, label: String, hole: HoleCommandDraft, missing: Bool) -> some View {
+        let selected = hole.sketchCenters.contains(id)
+        let issue = document.inputIssue?.subshapeKey == id.description ? document.inputIssue?.message : nil
+        return Toggle(isOn: Binding(get: { selected }, set: { enabled in
+            let ids = enabled ? hole.sketchCenters + [id] : hole.sketchCenters.filter { $0 != id }
+            document.setHoleSketchCenters(ids)
+        })) {
+            if missing || issue != nil {
+                Label(label, systemImage: "exclamationmark.circle").foregroundStyle(style.invalid)
+            } else {
+                Text(label)
+            }
+        }
+        .disabled(!selected && hole.sketchCenters.count >= HoleParameters.sketchCenterCount.upperBound)
+        .help(issue ?? (missing ? "Remove the missing center and select its replacement." : "Use this center in the hole layout."))
+        .id(id)
     }
 
     private func holeField<Value>(_ draft: HoleCommandDraft, _ path: WritableKeyPath<HoleCommandDraft, Value>) -> Binding<Value> {

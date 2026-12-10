@@ -50,7 +50,7 @@ struct CommandSearch: View {
 
         var keywords: String {
             switch self {
-            case .modeling(.hole): "drill blind through countersink counterbore bolt circle"
+            case .modeling(.hole): "drill blind through countersink counterbore bolt circle layout sketch centers"
             case .modeling(.cut): "pocket rectangular circular pattern array through face"
             case .modeling(.fillet): "round roundover radius edge variable radius taper blend"
             case .modeling(.chamfer): "bevel edge two distances unequal asymmetric setback distance and angle slope"

@@ -309,8 +309,14 @@ public struct PartManifest: Codable, Equatable, Sendable {
                     }
                 }
             case .hole(let parameters):
-                let inputs = try feature.validatedHoleInputs(depth: parameters.depth)
+                let inputs = try feature.validatedHoleInputs(parameters)
                 guard validUpdate(feature.outputs, inputs.target) else { throw invalidRoles() }
+                // A removed layout sketch remains a repairable reference.
+                if let id = inputs.sketch, let producer = indexById[id] {
+                    guard case .sketch = features[producer].parameters else {
+                        throw GeometryFailure(.invalidInput, "Hole centers require an upstream sketch.", fields: .profile)
+                    }
+                }
             case .shell:
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
                       case .face(let support, let key) = feature.inputs[1], support == target, key.isProvenanceKey,

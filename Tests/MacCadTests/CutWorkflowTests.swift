@@ -2195,6 +2195,97 @@ final class CutWorkflowTests: XCTestCase {
     }
 
     @MainActor
+    func testHoleSketchCenterChecklistKeepsItsPreviewAndBlueprintEntrance() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (stock, _) = try await makeStock(in: history, thickness: 14)
+        let entry = try await Self.topFace(of: stock, at: 14, geometry: service)
+        let expectedCenters = [Point2(13, 12), Point2(31, 17), Point2(44, 29)]
+        var sketch = SketchDraft()
+        let first = try sketch.positionedCircle(center: expectedCenters[0], radius: 2)
+        let second = try sketch.positionedCircle(center: expectedCenters[1], radius: 3)
+        let arc = SketchEntity(.arc(center: expectedCenters[2], radius: 3, startAngle: 0, sweep: .pi), construction: true)
+        sketch.entities.append(arc)
+        let outside = try sketch.positionedCircle(center: Point2(66, 29), radius: 2)
+        let selected = [first, second, arc.id]
+        let layout = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: sketch, planeOffset: 18)),
+                             inputs: [.datum(.xy)], name: "Mounting Layout")
+        try await append(layout, to: history)
+
+        let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        await document.openCopy(history.current.package).value
+        document.select(.init(kind: .face, version: stock.version, key: entry.key, location: SIMD3(27, 18, 14)),
+                        additive: false, generation: document.viewportGeneration)
+        document.beginCommand(.hole)
+        func waitForPreview() async throws {
+            for _ in 0..<400 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        try await waitForPreview()
+        document.changeCommand {
+            $0.hole?.depthKind = .throughAll
+            $0.hole?.entrance = .counterbore
+            $0.setPatternKind(.rectangular, unit: .mm)
+        }
+        document.setUsesHoleSketchCenters(true)
+        XCTAssertEqual(document.holeLayoutOptions(for: try XCTUnwrap(document.command)).map(\.id), [layout.id])
+        document.setHoleLayoutSketch(layout.id)
+        XCTAssertEqual(document.command?.hole?.sketchCenters, selected + [outside])
+        document.setUsesHoleSketchCenters(false)
+        XCTAssertEqual(document.command?.patternKind, .rectangular)
+        document.setUsesHoleSketchCenters(true)
+        document.setHoleSketchCenters(selected)
+        let command = try XCTUnwrap(document.command)
+        XCTAssertFalse(command.supportsPattern)
+        let guide = try XCTUnwrap(document.holeGuide(for: command))
+        XCTAssertEqual(guide.centers, expectedCenters)
+        XCTAssertEqual(guide.radii, [2.5, 4])
+        XCTAssertTrue(guide.patternedCenters.isEmpty)
+
+        document.previewCommand()
+        try await waitForPreview()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let settled = try XCTUnwrap(document.previewBodies.first)
+        let removed = 3 * Double.pi * (pow(4, 2) * 2.5 + pow(2.5, 2) * (14 - 2.5))
+        XCTAssertEqual(settled.scene.properties.volume, stock.scene.properties.volume - removed, accuracy: 1e-6)
+
+        document.setHoleSketchCenters(selected + [outside])
+        try await waitForPreview()
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.profile])
+        XCTAssertEqual(document.inputIssue?.subshapeKey, outside.description)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === settled.scene.solid)
+        document.setHoleSketchCenters(selected)
+        try await waitForPreview()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+
+        let feature = try XCTUnwrap(document.selectedRecord)
+        let current = try XCTUnwrap(document.part.bodies.first)
+        let frame = try XCTUnwrap(document.part.holeLayoutFrames[feature.id])
+        XCTAssertEqual(feature.inputs, [.target(stock.version), .face(stock.version, entry.key), .profile(layout.id)])
+        guard case .hole(let parameters) = feature.parameters else { return XCTFail("Expected a layout Hole.") }
+        XCTAssertEqual(parameters.sketchCenters, selected)
+        var camera = Camera()
+        camera.fit(minimum: current.scene.properties.minimum, maximum: current.scene.properties.maximum)
+        camera.angles = Camera.Orientation.top.angles
+        let lens = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.1, size: CGSize(width: 800, height: 600),
+                                                     displayScale: 2))
+        let anchors = BlueprintHoleAnchors(parameters: parameters, frame: frame, mesh: current.scene.mesh,
+                                           sketchCenters: expectedCenters)
+        let leader = try XCTUnwrap(anchors.visiblePoint(in: lens, on: current.version, bodies: [current]))
+        let hit = try XCTUnwrap(lens.pick(at: leader, kind: .edge, in: [current], radius: 0.05))
+        let rim = try XCTUnwrap(current.scene.mesh.circularEdges.first { $0.key == hit.meshOrdinal })
+        XCTAssertEqual(rim.radius, 4, accuracy: 1e-7)
+        document.editSelected()
+        XCTAssertEqual(document.command?.hole?.layoutSketch, layout.id)
+        XCTAssertEqual(document.command?.hole?.sketchCenters, selected)
+        document.cancelOperations()
+    }
+
+    @MainActor
     func testPatternedHoleReplaysAndReopensAsAnEditableFeature() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

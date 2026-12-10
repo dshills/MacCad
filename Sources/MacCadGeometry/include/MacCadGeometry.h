@@ -247,6 +247,16 @@ MCGStatus mcg_cut_hole_grid_to_plane(const MCGShape *target, MCGFrame frame, MCG
 MCGStatus mcg_cut_hole_circle_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
                                        const char *seed, MCGCutCircle circle, int32_t coincident,
                                        const uint32_t *omissions, size_t omissionCount, MCGShape **out);
+typedef struct {
+    MCGPoint offset;
+    const char *key;
+} MCGHolePlacement;
+// Offsets are relative to the cutter origin and parallel to the entry plane. The
+// first offset is zero. Each position has a distinct, persistent sketch-curve key.
+MCGStatus mcg_cut_hole_layout(const MCGShape *target, const MCGShape *tool,
+                             const MCGHolePlacement *placements, size_t count, MCGShape **out);
+MCGStatus mcg_cut_hole_layout_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
+                                      const char *seed, const MCGHolePlacement *placements, size_t count, MCGShape **out);
 // The caller has established that the Hole's rotation axis is exactly its shaft axis.
 MCGStatus mcg_cut_coincident_hole(const MCGShape *target, const MCGShape *tool,
                                   uint32_t positions, MCGShape **out);

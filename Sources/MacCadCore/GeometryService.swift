@@ -760,8 +760,11 @@ public final class GeometryService: Sendable {
         }
     }
 
+    typealias HoleSketchLocation = (id: CADID, center: SIMD3<Double>)
+
     func cutHole(_ target: Solid, parameters: HoleParameters, frame: SketchFrame, layout: SketchFrame,
-                 to end: (origin: SIMD3<Double>, normal: SIMD3<Double>), id: CADID) async throws -> Solid {
+                 to end: (origin: SIMD3<Double>, normal: SIMD3<Double>), id: CADID,
+                 sketchLocations: [HoleSketchLocation]? = nil) async throws -> Solid {
         let plane = MCGPlane(origin: MCGPoint(end.origin), normal: MCGPoint(end.normal))
         let tool = Self.holeToolDefinition(parameters, length: 0)
         let pattern = parameters.pattern
@@ -771,7 +774,15 @@ public final class GeometryService: Sendable {
         let coincident: Int32 = parameters.coincidentCircularPattern == nil ? 0 : 1
         return try await run {
             try id.description.withCString { seed in
-                try self.makeSolid { output in
+                if let sketchLocations {
+                    return try Self.withHoleSketchPlacements(sketchLocations, origin: frame.origin) { placements in
+                        try self.makeSolid { output in
+                            mcg_cut_hole_layout_to_plane(target.pointer, frame.native, tool, plane, seed,
+                                                         placements.baseAddress, placements.count, output)
+                        }
+                    }
+                }
+                return try self.makeSolid { output in
                     omissions.withUnsafeBufferPointer { omitted in
                         switch pattern {
                         case .rectangular(let grid):
@@ -787,6 +798,30 @@ public final class GeometryService: Sendable {
                 }
             }
         }
+    }
+
+    func cutHoleLayout(_ target: Solid, cutter: Solid, at locations: [HoleSketchLocation],
+                       origin: SIMD3<Double>) async throws -> Solid {
+        try await run {
+            try Self.withHoleSketchPlacements(locations, origin: origin) { placements in
+                try self.makeSolid {
+                    mcg_cut_hole_layout(target.pointer, cutter.pointer, placements.baseAddress, placements.count, $0)
+                }
+            }
+        }
+    }
+
+    private static func withHoleSketchPlacements<Result>(_ locations: [HoleSketchLocation], origin: SIMD3<Double>,
+        _ perform: (UnsafeBufferPointer<MCGHolePlacement>) throws -> Result) throws -> Result {
+        let keys = locations.map { strdup($0.id.description) }
+        defer { keys.forEach { free($0) } }
+        guard keys.allSatisfy({ $0 != nil }) else {
+            throw GeometryFailure(.kernel, "Could not allocate hole center keys.")
+        }
+        let placements = zip(locations, keys).map { location, key in
+            MCGHolePlacement(offset: MCGPoint(location.center - origin), key: key.map { UnsafePointer($0) })
+        }
+        return try placements.withUnsafeBufferPointer(perform)
     }
 
     private static func holeToolDefinition(_ parameters: HoleParameters, length: Double) -> MCGHoleTool {
