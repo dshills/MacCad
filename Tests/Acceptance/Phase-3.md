@@ -1111,6 +1111,20 @@ Hosted tests compare volumes and cut areas for solid and hollow circular and rec
 
 The full Xcode suite executed 532 tests in 97.676 seconds with three opt-in skips and no failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Regular Polygon
+
+### Native walkthrough
+
+Command Search opened Regular Polygon in an XY sketch offset 8 mm to the top of a 60 × 40 × 8 mm plate. A flat-bottom hexagon used `hex_flats = 24 mm` and `hex_center_x = 30 mm`, with Y at 20 mm. The sketch reported Fully constrained and 0 DOF. A 3 mm reverse Cut removed 1,496.492 mm³ and left one 17,703.508 mm³ solid.
+
+Changing the named size to 28 mm and center X to 32 mm enlarged and moved the pocket, leaving 17,163.108 mm³. Cold reopen showed the revised Cut as Valid. The sketch editor restored both formula links, the 8 mm plane offset, and zero remaining degrees of freedom.
+
+### Xcode and geometry checks
+
+Hosted tests cover both orientations, equal edges, exact centers and radii, and rejection of invalid placement before a draft changes. The pocket regression checks exact volume and stable face references through a named size and center edit, Undo, Redo, and reopening. Standalone Swift checks also solved both orientations at every supported side count.
+
+The full Xcode suite executed 534 tests in 97.392 seconds with three opt-in skips and no failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

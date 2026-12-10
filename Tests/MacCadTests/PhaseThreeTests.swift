@@ -11,6 +11,134 @@ import simd
 import XCTest
 
 final class PhaseThreeTests: XCTestCase {
+    func testRegularPolygonSolvesExactlyAcrossSideCountsAndRejectsInvalidPlacementAtomically() throws {
+        let center = Point2(20, 25)
+        let radius = 9.0
+        for count in [3, 6, 16] {
+            for orientation in SketchDraft.PolygonOrientation.allCases {
+                var draft = SketchDraft()
+                let dimensions = try draft.positionedRegularPolygon(center: center, radius: radius, sides: count,
+                                                                      orientation: orientation)
+                let solved = try SketchSolver().solve(draft)
+                let edges = try regularPolygonEdges(dimensions.edgeIDs, in: solved.sketch)
+                assertRegularPolygon(solved, edges: edges, center: center, radius: radius, count: count)
+                if orientation == .flatBottom {
+                    XCTAssertEqual(edges[0].0.y, edges[0].1.y, accuracy: 1e-7)
+                    XCTAssertEqual(edges.map { $0.0.y }.min() ?? .infinity, center.y - radius * cos(.pi / Double(count)), accuracy: 1e-7)
+                } else {
+                    XCTAssertEqual(edges.map { $0.0.x }.max() ?? -.infinity, center.x + radius, accuracy: 1e-7)
+                    XCTAssertTrue(edges.contains { simd_distance($0.0, center + Point2(radius, 0)) < 1e-7 })
+                }
+            }
+        }
+
+        var draft = SketchDraft()
+        _ = try draft.positionedCircle(center: .zero, radius: 2)
+        let initial = draft
+        for (center, radius, sides) in [(center, 9.0, 2), (center, 9.0, 17), (center, 0.001, 16),
+                                        (Point2(draft.coordinateSpace.coordinateLimit, 0), 9.0, 6)] {
+            XCTAssertThrowsError(try draft.positionedRegularPolygon(center: center, radius: radius, sides: sides,
+                                                                      orientation: .vertexRight))
+            XCTAssertEqual(draft, initial)
+        }
+    }
+
+    @MainActor
+    func testNamedRegularPolygonDrivesAStableHexPocketThroughUndoAndReopen() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let frame = SketchFrame(.xy)
+        let stockOutline = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(60, 40)))),
+                                   inputs: [.datum(.xy)], name: "Plate Outline")
+        let stock = Feature(.extrude(.init(distance: 8)), inputs: [.profile(stockOutline.id)], name: "Plate Stock")
+        try await append(stockOutline, to: history)
+        try await append(stock, to: history)
+        let target = try XCTUnwrap(history.current.bodies.first)
+
+        let flatsToRadius = 2 * cos(Double.pi / 6)
+        var profile = SketchDraft()
+        let dimensions = try profile.positionedRegularPolygon(center: Point2(30, 20), radius: 24 / flatsToRadius,
+                                                                sides: 6, orientation: .flatBottom)
+        let expressions = try [
+            FeatureExpression(field: .sketchDimension(.coordinate(dimensions.anchor, 0)),
+                              formula: .init("hex_center_x", unit: .mm)),
+            FeatureExpression(field: .sketchDimension(.scalar(dimensions.radius)),
+                              formula: .init("hex_flats / \(flatsToRadius)", unit: .mm, locale: Locale(identifier: "en_US_POSIX")))
+        ]
+        let polygon = Feature(.sketch(.init(frame: frame, draft: profile, planeOffset: 8)),
+                              inputs: [.datum(.xy)], name: "Socket Profile", expressions: expressions)
+        let pocket = Feature(.extrude(.init(distance: 3, direction: .reverse, mode: .cut)),
+                             inputs: [.profile(polygon.id), .target(target.version)], name: "Hex Pocket")
+        let version = BodyVersion(target.id, pocket.id)
+
+        func parameters(flats: Double, x: Double) throws -> [DocumentParameter] {
+            try [("hex_flats", flats), ("hex_center_x", x)].map { name, value in
+                DocumentParameter(name: name, kind: .length,
+                                  formula: try .init("\(value) mm", unit: .mm, locale: Locale(identifier: "en_US_POSIX")))
+            }
+        }
+
+        var setup = history.current.package
+        setup.manifest.features += [polygon, pocket]
+        setup.manifest.setParameters(try parameters(flats: 24, x: 30))
+        try history.commit(try await history.prepare(setup, editing: pocket.id))
+
+        func check(_ part: PartEvaluation, flats: Double, x: Double) throws -> Set<String> {
+            let solved = try XCTUnwrap(part.sketches[polygon.id]?.solution)
+            let radius = flats / flatsToRadius
+            let edges = try regularPolygonEdges(dimensions.edgeIDs, in: solved.sketch)
+            assertRegularPolygon(solved, edges: edges, center: Point2(x, 20), radius: radius, count: 6)
+            let heights = edges.map { $0.0.y }
+            XCTAssertEqual(try XCTUnwrap(heights.max()) - XCTUnwrap(heights.min()), flats, accuracy: 1e-7)
+            XCTAssertEqual(part.active, [target.id: version])
+            XCTAssertEqual(part.states[pocket.id], .valid)
+            XCTAssertEqual(part.package.manifest.features.first { $0.id == polygon.id }?.expressions, expressions)
+            let result = try XCTUnwrap(part.versions[version])
+            let pocketArea = 3 * sqrt(3.0) * radius * radius / 2
+            XCTAssertEqual(result.scene.properties.volume, 19_200 - 3 * pocketArea, accuracy: 1e-5)
+            return Set(result.scene.mesh.faceReferences.values)
+        }
+
+        let originalReferences = try check(history.current, flats: 24, x: 30)
+        var edit = history.current.package
+        edit.manifest.setParameters(try parameters(flats: 19, x: 32))
+        let candidate = try await history.prepare(edit, editing: polygon.id)
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+        try history.commit(candidate)
+        XCTAssertEqual(try check(history.current, flats: 19, x: 32), originalReferences)
+        history.undo()
+        XCTAssertEqual(try check(history.current, flats: 24, x: 30), originalReferences)
+        history.redo()
+        let file = try folder().appendingPathComponent("Hex Pocket.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        XCTAssertEqual(try check(reopened, flats: 19, x: 32), originalReferences)
+    }
+
+    private func regularPolygonEdges(_ ids: [CADID], in draft: SketchDraft) throws -> [(Point2, Point2)] {
+        try ids.map { id in
+            let entity = try XCTUnwrap(draft.entities.first { $0.id == id })
+            XCTAssertFalse(entity.construction)
+            guard case .line(let start, let end) = entity.curve else {
+                XCTFail("Expected a straight polygon edge.")
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return (start, end)
+        }
+    }
+
+    private func assertRegularPolygon(_ solved: SketchSolution, edges: [(Point2, Point2)], center: Point2,
+                                      radius: Double, count: Int) {
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        XCTAssertEqual(solved.degreesOfFreedom, 0)
+        XCTAssertEqual(edges.count, count)
+        let edgeLength = 2 * radius * sin(.pi / Double(count))
+        for (index, edge) in edges.enumerated() {
+            XCTAssertEqual(simd_distance(edge.0, center), radius, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(edge.0, edge.1), edgeLength, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(edge.1, edges[(index + 1) % count].0), 0, accuracy: 1e-7)
+        }
+    }
+
     func testNavigatorFilterMatchesNamesAndStatesAcrossWords() {
         XCTAssertTrue(NavigatorFilter("  ").matches("Any feature"))
         XCTAssertFalse(NavigatorFilter("  ").isActive)

@@ -10,7 +10,7 @@ struct CommandSearch: View {
         case alignFaces, alignCircularEdges
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch
-        case sketchPattern, sketchCircularPattern
+        case sketchPattern, sketchCircularPattern, regularPolygon
 
         var title: String {
             switch self {
@@ -44,6 +44,7 @@ struct CommandSearch: View {
             case .sketchOutline: "Offset Outline"
             case .sketchFillet: "Sketch Fillet"
             case .sketchChamfer: "Sketch Chamfer"
+            case .regularPolygon: "Regular Polygon"
             case .featureMove: "Move Feature in History"
             case .featureInsert: "Insert Before…"
             case .alignFaces: "Align Faces"
@@ -104,6 +105,7 @@ struct CommandSearch: View {
             case .sketchOutline: "sketch profile contour inset outset inward outward wall rim"
             case .sketchFillet: "round radius corner tangent sketch profile"
             case .sketchChamfer: "bevel straight corner setbacks equal two distances sketch profile"
+            case .regularPolygon: "hexagon triangle pentagon octagon precision sketch across flats diameter"
             case .featureMove: "reorder timeline earlier later dependency"
             case .featureInsert: "add feature earlier in history timeline rollback marker"
             case .alignFaces: "position move rotate mating planar faces contact gap centroids"
@@ -155,6 +157,8 @@ struct CommandSearch: View {
                 return document.canBeginSketchFillet ? nil : "Finish the current interaction and draw two connected profile lines"
             case .sketchChamfer:
                 return document.canBeginSketchChamfer ? nil : "Finish the current interaction and draw two connected profile lines"
+            case .regularPolygon:
+                return document.canChooseSketchTool ? nil : "Finish the current sketch interaction"
             case .edit:
                 guard let selected = document.selectedRecord else { return "Select a feature" }
                 if case .importSTEP = selected.parameters { return "Choose an editable modeling feature" }
@@ -187,7 +191,7 @@ struct CommandSearch: View {
             if document.showsSketchCanvas {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
                     .sketchMove, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
-                    .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary
+                    .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary, .regularPolygon
                 ]
             } else if document.canStartFeature {
                 let modeling = ModelCommand.Kind.allCases.map(Self.modeling)
@@ -257,6 +261,7 @@ struct CommandSearch: View {
             case .sketchOutline: document.beginSketchOutline()
             case .sketchFillet: document.beginSketchFillet()
             case .sketchChamfer: document.beginSketchChamfer()
+            case .regularPolygon: document.sketchTools.openPolygonInputs()
             case .featureMove: document.beginFeatureMove()
             case .featureInsert: document.beginFeatureInsertion()
             case .alignFaces: document.beginAlignment(.faces)

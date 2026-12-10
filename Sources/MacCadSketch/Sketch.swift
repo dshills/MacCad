@@ -693,6 +693,68 @@ public struct SketchDraft: Equatable, Sendable {
         return circle.id
     }
 
+    public enum PolygonOrientation: String, CaseIterable, Sendable {
+        case flatBottom = "Flat bottom"
+        case vertexRight = "Vertex right"
+    }
+
+    public static let polygonSideRange = 3...16
+
+    public struct PolygonDimensions: Sendable {
+        public let anchor: CADID
+        public let radius: CADID
+        public let edgeIDs: [CADID]
+    }
+
+    /// Creates a regular boundary with an editable center and circumradius. Construction spokes keep the vertices on that radius.
+    @discardableResult
+    public mutating func positionedRegularPolygon(center: Point2, radius: Double, sides: Int,
+                                                  orientation: PolygonOrientation) throws -> PolygonDimensions {
+        guard Self.polygonSideRange.contains(sides) else { throw SketchError.invalid("Enter a polygon side count from 3 to 16.") }
+        guard Curve.supportedRadiusRange.contains(radius), coordinateSpace.contains(center) else {
+            throw SketchError.invalid("Enter a valid polygon center and radius.")
+        }
+
+        let increment = 2 * Double.pi / Double(sides)
+        let startAngle = orientation == .flatBottom ? -(Double.pi + increment) / 2 : 0
+        let vertices = (0..<sides).map { index in
+            let angle = startAngle + Double(index) * increment
+            return center + radius * Point2(cos(angle), sin(angle))
+        }
+        let edges = vertices.indices.map { SketchEntity(.line(vertices[$0], vertices[($0 + 1) % sides])) }
+        let spokes = vertices.map { SketchEntity(.line(center, $0), construction: true) }
+        guard (edges + spokes).allSatisfy({ $0.curve.isValid(in: coordinateSpace) }) else {
+            throw SketchError.invalid("Keep the polygon inside the sketch coordinate range and each side at least 0.001 mm long.")
+        }
+
+        let centerReference = SketchRef(spokes[0].id, .start)
+        let firstSpoke = SketchRef(spokes[0].id, .entity)
+        let anchor = SketchConstraint(.fixPoint, [centerReference], .point(center))
+        let drivingRadius = SketchConstraint(.length, [firstSpoke], .scalar(radius))
+        let horizontal = orientation == .flatBottom ? SketchRef(edges[0].id, .entity) : firstSpoke
+        var additions = [anchor, drivingRadius, SketchConstraint(.horizontal, [horizontal])]
+        for index in vertices.indices {
+            let edge = edges[index].id
+            let nextEdge = edges[(index + 1) % sides].id
+            let spoke = spokes[index].id
+            additions += [
+                SketchConstraint(.coincident, [SketchRef(edge, .end), SketchRef(nextEdge, .start)]),
+                SketchConstraint(.coincident, [SketchRef(spoke, .end), SketchRef(edge, .start)])
+            ]
+            if index > 0 {
+                let reference = SketchRef(spoke, .entity)
+                additions += [
+                    SketchConstraint(.coincident, [centerReference, SketchRef(spoke, .start)]),
+                    SketchConstraint(.equalLength, [firstSpoke, reference]),
+                    SketchConstraint(.angle, [firstSpoke, reference], .scalar(Double(index) * increment))
+                ]
+            }
+        }
+        entities += edges + spokes
+        constraints += additions
+        return PolygonDimensions(anchor: anchor.id, radius: drivingRadius.id, edgeIDs: edges.map(\.id))
+    }
+
     public enum SlotAxis: String, CaseIterable, Sendable {
         case horizontal = "Horizontal"
         case vertical = "Vertical"

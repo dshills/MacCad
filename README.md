@@ -90,6 +90,12 @@ Choose **Sketch Chamfer** to bevel a profile corner. Pick two meeting lines, cho
 
 Use **Trim** to remove a spline span where it meets a line, circle, arc, or another spline. MacCad keeps the remaining curve and asks you to review any control-point constraints the trim would remove.
 
+## Sketch a regular polygon
+
+1. While editing a sketch, search for **Regular Polygon** with Command-K or open it under **Precision tools**. Choose 3 to 16 sides and **Flat bottom** or **Vertex right**.
+2. Enter the center and either an inscribed or circumscribed diameter. For an even-sided polygon, the inscribed diameter is the across-flats size. The center and diameter accept named length expressions.
+3. Choose **Add Regular Polygon**. The profile uses ordinary sketch edges, and construction spokes keep the vertices at a common radius and angular spacing. Finish the sketch to use it in **Extrude** or **Cut**. The driving dimensions remain editable.
+
 ## Drill a hole or bolt circle
 
 1. Click a planar face where you want the hole and choose **Hole**. You can also choose a face from **Subshape Selection**. Refine **Center X**, **Center Y**, and **Diameter** in the inspector, or click the same face again before previewing. MacCad resolves these clicks against the exact face and its rim, including on thin rings.

@@ -577,10 +577,15 @@ struct SketchDimensionInput: Equatable {
     }
 
     func asRadius() throws -> Self {
-        let radiusFormula = try formula.map {
-            try ParameterFormula("(\($0.text)) / 2", unit: $0.lengthUnit, locale: Locale(identifier: "en_US_POSIX"))
+        try divided(by: 2)
+    }
+
+    func divided(by divisor: Double) throws -> Self {
+        let scaledFormula = try formula.map {
+            let scale = divisor == 2 ? "2" : String(divisor)
+            return try ParameterFormula("(\($0.text)) / \(scale)", unit: $0.lengthUnit, locale: Locale(identifier: "en_US_POSIX"))
         }
-        return Self(value: value / 2, formula: radiusFormula)
+        return Self(value: value / divisor, formula: scaledFormula)
     }
 }
 

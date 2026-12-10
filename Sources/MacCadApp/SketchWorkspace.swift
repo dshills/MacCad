@@ -755,6 +755,7 @@ final class SketchTools: ObservableObject {
     @Published private(set) var focusRequest = UUID()
     @Published private(set) var toolActivation = UUID()
     @Published private(set) var cancellation = UUID()
+    @Published private(set) var polygonInputRequest = UUID()
     @Published private(set) var marquee: Marquee?
     var guideSnaps: [SketchSnap?] = []
 
@@ -841,6 +842,11 @@ final class SketchTools: ObservableObject {
     func focus(_ constraint: CADID) {
         focusedConstraint = constraint
         focusRequest = UUID()
+    }
+
+    func openPolygonInputs() {
+        choose(.select)
+        polygonInputRequest = UUID()
     }
 
     static func draw(_ tool: Tool, guides: [Point2], snaps: [SketchSnap?], in draft: inout SketchDraft) throws {
@@ -2239,6 +2245,16 @@ struct SketchInspector: View {
     private enum Input {
         case width, height, centeredDiameter, centerX, centerY, positionedDiameter
         case slotX, slotY, slotDistance, slotWidth
+        case polygonX, polygonY, polygonDiameter
+    }
+
+    private enum PolygonSize: String, CaseIterable {
+        case inscribed = "Inscribed diameter"
+        case circumscribed = "Circumscribed diameter"
+
+        func diameterFactor(sides: Int) -> Double {
+            self == .inscribed ? 2 * cos(.pi / Double(sides)) : 2
+        }
     }
 
     private struct InputIssue: LocalizedError {
@@ -2262,6 +2278,13 @@ struct SketchInspector: View {
     @State private var slotY: String
     @State private var slotDistance: String
     @State private var slotWidth: String
+    @State private var polygonSides = 6
+    @State private var polygonOrientation = SketchDraft.PolygonOrientation.flatBottom
+    @State private var polygonSize = PolygonSize.inscribed
+    @State private var polygonX = "0"
+    @State private var polygonY = "0"
+    @State private var polygonDiameter: String
+    @State private var polygonInputsExpanded = false
     @State private var inputIssue: InputIssue?
     @State private var dimensionDrafts: [CADID: SketchDimensionDraft] = [:]
     @State private var dimensionFailure: SketchDimensionDraft.Failure?
@@ -2281,6 +2304,7 @@ struct SketchInspector: View {
         _slotY = State(initialValue: Dimensions.format(20, unit: document.unit))
         _slotDistance = State(initialValue: Dimensions.format(25, unit: document.unit))
         _slotWidth = State(initialValue: Dimensions.format(8, unit: document.unit))
+        _polygonDiameter = State(initialValue: Dimensions.format(24, unit: document.unit))
     }
 
     var body: some View {
@@ -2318,6 +2342,10 @@ struct SketchInspector: View {
                     } else {
                         scroll.scrollTo(id, anchor: .top)
                     }
+                }
+                .onChange(of: tools.polygonInputRequest) { _, _ in
+                    polygonInputsExpanded = true
+                    scroll.scrollTo("regularPolygon", anchor: .top)
                 }
             }
             if let message = inputIssue?.message ?? document.error ?? document.rejectedSketchEdit?.message {
@@ -2582,6 +2610,40 @@ struct SketchInspector: View {
                 }
                 Button("Add Dimensioned Slot", action: positionedSlot)
             }
+            DisclosureGroup("Regular Polygon", isExpanded: $polygonInputsExpanded) {
+                regularPolygonInputs
+            }
+            .id("regularPolygon")
+        }
+    }
+
+    private var regularPolygonInputs: some View {
+        let diameterLabel = polygonSize == .inscribed && polygonSides.isMultiple(of: 2) ? "Across flats" : "Diameter"
+        return VStack(alignment: .leading, spacing: 7) {
+            Picker("Sides", selection: $polygonSides) {
+                ForEach(SketchDraft.polygonSideRange, id: \.self) { Text(String($0)).tag($0) }
+            }
+            Picker("Orientation", selection: $polygonOrientation) {
+                ForEach(SketchDraft.PolygonOrientation.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            Picker("Size by", selection: $polygonSize) {
+                ForEach(PolygonSize.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                GridRow {
+                    Text("Center X")
+                    numericField("Polygon center X", value: $polygonX, input: .polygonX)
+                }
+                GridRow {
+                    Text("Center Y")
+                    numericField("Polygon center Y", value: $polygonY, input: .polygonY)
+                }
+                GridRow {
+                    Text(diameterLabel)
+                    numericField("Polygon \(diameterLabel.lowercased())", value: $polygonDiameter, input: .polygonDiameter)
+                }
+            }
+            Button("Add Regular Polygon", action: positionedRegularPolygon)
         }
     }
 
@@ -3020,6 +3082,32 @@ struct SketchInspector: View {
                 formulas[.scalar(dimensions.centerDistance)] = distance.formula
                 formulas[.scalar(dimensions.radius)] = radius.formula
             }
+        }
+    }
+
+    private func positionedRegularPolygon() {
+        attempt {
+            let space = session.draft.coordinateSpace
+            let limit = space.coordinateLimit
+            let x = try length(polygonX, field: .polygonX, label: "center X", range: -limit...limit)
+            let y = try length(polygonY, field: .polygonY, label: "center Y", range: -limit...limit)
+            let divisor = polygonSize.diameterFactor(sides: polygonSides)
+            let validRadii = Curve.supportedRadiusRange
+            let range = (divisor * validRadii.lowerBound)...(divisor * validRadii.upperBound)
+            let diameter = try length(polygonDiameter, field: .polygonDiameter, label: "polygon diameter", range: range)
+            let radius = try diameter.divided(by: divisor)
+            var polygon = SketchDraft(coordinateSpace: space)
+            let dimensions = try polygon.positionedRegularPolygon(center: Point2(x.value, y.value), radius: radius.value,
+                                                                   sides: polygonSides, orientation: polygonOrientation)
+            let addition = polygon
+            document.editSketchWithFormulas { draft, formulas in
+                draft.entities.append(contentsOf: addition.entities)
+                draft.constraints.append(contentsOf: addition.constraints)
+                formulas[.coordinate(dimensions.anchor, 0)] = x.formula
+                formulas[.coordinate(dimensions.anchor, 1)] = y.formula
+                formulas[.scalar(dimensions.radius)] = radius.formula
+            }
+            tools.replaceSelection(dimensions.edgeIDs.map { SketchRef($0, .entity) })
         }
     }
 
