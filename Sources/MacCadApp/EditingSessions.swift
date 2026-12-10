@@ -29,7 +29,7 @@ private extension ModelInputError.Field {
 
     var isCommandDimension: Bool {
         switch self {
-        case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .reverseDistance, .otherChamferDistance,
+        case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
              .threadDiameter, .threadPitch, .threadLength: true
@@ -818,7 +818,7 @@ struct ModelCommand: Equatable {
         var originals: [ModelInputError.Field: Double] = [.columnSpacing: Self.defaultPatternStep, .rowSpacing: Self.defaultPatternStep]
         if let storedAmount { originals[.amount] = storedAmount }
         self.fields = NumericFieldStore([
-            .amount: amount, .chamferAngle: "45", .columns: "2", .rows: "1",
+            .amount: amount, .chamferAngle: "45", .extrudeDraftAngle: "0", .columns: "2", .rows: "1",
             .columnSpacing: "15", .rowSpacing: "15", .instances: "6",
             .patternCenterX: "0", .patternCenterY: "0", .sweep: "360",
             .rotation(0): "0", .rotation(1): "0", .rotation(2): "0",
@@ -840,6 +840,9 @@ struct ModelCommand: Equatable {
     var storedThinWallThickness: Double? { get { fields.originals[.thinWallThickness] } set { fields.originals[.thinWallThickness] = newValue } }
     var storedStartOffset: Double? { get { fields.originals[.startOffset] } set { fields.originals[.startOffset] = newValue } }
     var storedReverseDistance: Double? { get { fields.originals[.reverseDistance] } set { fields.originals[.reverseDistance] = newValue } }
+    mutating func loadExtrudeDraftAngle(_ angle: Double, unit: LengthUnit) {
+        fields.setLoaded(angle, for: .extrudeDraftAngle, ofAngle: true, unit: unit)
+    }
     var storedFilletEndRadius: Double? { get { fields.originals[.filletEndRadius] } set { fields.originals[.filletEndRadius] = newValue } }
     var storedOtherChamferDistance: Double? { get { fields.originals[.otherChamferDistance] } set { fields.originals[.otherChamferDistance] = newValue } }
     var storedChamferAngle: Double? { get { fields.originals[.chamferAngle] } set { fields.originals[.chamferAngle] = newValue } }
@@ -926,6 +929,10 @@ struct ModelCommand: Equatable {
     var supportsProfilePattern: Bool { kind == .cut || ((kind == .extrude || kind == .revolve) && mode != .newBody) }
     var sweepExtent: ExtrudeParameters.Extent { extent == .throughAll && !isExtrudedCut ? .distance : extent }
     var usesTwoSidedDepth: Bool { acceptsSweepExtent && sweepExtent == .distance && direction == .twoSides }
+    var acceptsExtrudeDraftAngle: Bool {
+        acceptsSweepExtent && sweepExtent == .distance && direction.supportsDraftAngle && !usesThinWall
+    }
+    var hasInactiveExtrudeDraftAngle: Bool { acceptsSweepExtent && !acceptsExtrudeDraftAngle && fields[.extrudeDraftAngle] != "0" }
     var isThroughCut: Bool { sweepExtent == .throughAll }
     var isToFace: Bool { (acceptsSweepExtent && sweepExtent == .toFace) || hole?.depthKind == .toFace }
     var endFaceField: ModelInputError.Field { kind == .hole ? .endFace : .support }
@@ -1030,7 +1037,7 @@ struct ModelCommand: Equatable {
             return .extrude(.init(distance: distance, direction: direction, mode: mode, extent: sweepExtent,
                                   pattern: try repetitionPattern(unit: unit), thinWallThickness: thickness,
                                   startOffset: try extrusionStartOffset(unit: unit), reverseDistance: reverse,
-                                  profileCurveIDs: selectedCurves))
+                                  profileCurveIDs: selectedCurves, draftAngle: try extrusionDraftAngle(unit: unit)))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)
@@ -1440,6 +1447,17 @@ struct ModelCommand: Equatable {
         return reverse
     }
 
+    private func extrusionDraftAngle(unit: LengthUnit) throws -> Double? {
+        guard acceptsExtrudeDraftAngle else { return nil }
+        let angle = try dimensionValue(.extrudeDraftAngle, unit: unit)
+        try ExtrudeParameters.validateDraftAngle(angle)
+        // An expression that evaluates to zero still drives the wall angle on replay.
+        if angle == 0, !fields.linksParameter(fields[.extrudeDraftAngle], field: .extrudeDraftAngle, kind: .angle, unit: unit) {
+            return nil
+        }
+        return angle
+    }
+
     mutating func setChamferMethod(_ method: ChamferMethod, unit: LengthUnit) {
         chamferMethod = method
         guard method == .twoDistances, otherChamferDistance.isEmpty else { return }
@@ -1463,7 +1481,7 @@ struct ModelCommand: Equatable {
     }
     private func isAngle(_ field: ModelInputError.Field) -> Bool {
         switch field {
-        case .rotation, .alignmentTwist, .chamferAngle, .sweep: true
+        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .sweep: true
         case .amount: kind == .revolve || kind == .draft
         default: false
         }
@@ -1542,6 +1560,9 @@ struct ModelNumericInput {
         case .reverseDistance:
             guard command.usesTwoSidedDepth else { return nil }
             self.init(field, .length, length)
+        case .extrudeDraftAngle:
+            guard command.acceptsExtrudeDraftAngle else { return nil }
+            self.init(field, .angle, ExtrudeParameters.draftAngleRange)
         case .threadDiameter, .threadPitch, .threadLength:
             guard command.kind == .thread else { return nil }
             let limits: ClosedRange<Double> = switch field {

@@ -5874,6 +5874,109 @@ bool matchesDraftWall(const TopoDS_Face &before, const TopoDS_Face &after, const
     return false;
 }
 
+struct TaperedProfile {
+    double halfWidth, halfDepth;
+    bool circular;
+
+    double areaAt(double inset) const {
+        return (circular ? kPi : 4) * (halfWidth - inset) * (halfDepth - inset);
+    }
+};
+
+std::optional<TaperedProfile> taperedProfile(const MCGCurve *curves, size_t count) {
+    if (count == 1 && curves[0].kind == MCG_CIRCLE && localProfilePoint(curves[0].center)
+        && dimension(curves[0].radius)) {
+        return TaperedProfile{curves[0].radius, curves[0].radius, true};
+    }
+    if (count != 4) { return std::nullopt; }
+    const LoftSection section{{gp_Pnt(), gp_Vec(1, 0, 0), gp_Vec(0, 1, 0), gp_Vec(0, 0, 1)}, nullptr, curves, count};
+    const auto basis = loftLineBasis(section, true);
+    const auto rectangle = basis ? loftRectangle(section, *basis) : std::nullopt;
+    if (!rectangle) { return std::nullopt; }
+    return TaperedProfile{rectangle->width / 2, rectangle->depth / 2, false};
+}
+
+MCGStatus taperExtrudedSolid(MCGShape &prism, const TaperedProfile &profile, double depth, double inset,
+                            double angle, double coordinateLimit) {
+    const auto invalid = status(MCG_INVALID_SHAPE, "This draft angle could not produce the requested taper. Try a smaller angle.",
+                                MCG_INPUT_EXTRUDE_DRAFT_ANGLE);
+    const auto [start, end] = prism.sweepCapTags;
+    if (!start || !end) { return invalid; }
+
+    MCGProperties stock{};
+    if (const auto valid = oneValidSolid(prism.solid, stock, coordinateLimit); valid.code != MCG_OK) { return valid; }
+    const auto center = roundedCenter(stock.minimum, stock.maximum);
+    const auto local = localCenterLocation(center);
+    // The prism is a fresh tool with independent topology. Keeping its tag
+    // slots also keeps the cap overrides used by the undrafted extrusion.
+    relocateBooleanGeometry(prism, local);
+    const auto neutral = TopoDS::Face(prism.tags[start - 1].shape);
+    const auto endCap = TopoDS::Face(prism.tags[end - 1].shape);
+    gp_Pln plane, endPlane;
+    if (!supportPlane(neutral, plane) || !supportPlane(endCap, endPlane)) { return invalid; }
+    const auto pull = plane.Axis().Direction().Reversed();
+    const auto faces = mapShapes(prism.solid, TopAbs_FACE);
+    DraftOperation operation(prism.solid);
+    const auto walls = draftCandidates(faces, neutral, plane);
+    if (walls.size() != (profile.circular ? 1 : 4)) { return invalid; }
+    for (const auto ordinal : walls) {
+        if (!operation.addWall(TopoDS::Face(faces(static_cast<int>(ordinal))), pull, angle, plane)) { return invalid; }
+    }
+    operation.Build();
+    if (!operation.IsDone()) { return invalid; }
+    MCGProperties measured{};
+    if (oneValidSolid(operation.Shape(), measured, coordinateLimit * 2).code != MCG_OK) { return invalid; }
+    if (!inEnvelope(shiftPoint(measured.minimum, center), coordinateLimit)
+        || !inEnvelope(shiftPoint(measured.maximum, center), coordinateLimit)) {
+        return status(MCG_INVALID_SHAPE, "The tapered extrusion exceeds the modeling envelope.", MCG_INPUT_EXTRUDE_DRAFT_ANGLE);
+    }
+    const auto finish = soleSolid(operation.Shape());
+    for (TopExp_Explorer shell(finish, TopAbs_SHELL); shell.More(); shell.Next()) {
+        if (!BRep_Tool::IsClosed(shell.Current())) { return invalid; }
+    }
+
+    const auto topology = maps(finish);
+    if (topology[MCG_FACE].Extent() != faces.Extent()) { return invalid; }
+    ShapeMap descendants;
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        const auto &source = TopoDS::Face(faces(i));
+        const int ordinal = topology[MCG_FACE].FindIndex(operation.ModifiedShape(source));
+        if (!ordinal || descendants.Add(topology[MCG_FACE](ordinal)) != i) { return invalid; }
+        const auto &face = TopoDS::Face(descendants(i));
+        if (source.IsSame(neutral)) {
+            if (!fixedDraftNeutral(neutral, face, plane)) { return invalid; }
+        } else if (source.IsSame(endCap)) {
+            gp_Pln resultingPlane;
+            const double expected = profile.areaAt(inset);
+            if (!supportPlane(face, resultingPlane)
+                || !resultingPlane.Axis().Direction().IsEqual(endPlane.Axis().Direction(), 1e-9)
+                || endPlane.Distance(resultingPlane.Location()) > Precision::Confusion()
+                || std::abs(surfaceArea(face) - expected) > std::max(1e-9, expected * 1e-8)) { return invalid; }
+        } else if (!matchesDraftWall(source, face, pull, angle)) { return invalid; }
+    }
+    // Area varies quadratically along both supported sections. Simpson's rule
+    // integrates it exactly and detects a fold.
+    const double expectedVolume = depth * (profile.areaAt(0) + 4 * profile.areaAt(inset / 2) + profile.areaAt(inset)) / 6;
+    if (std::abs(measured.volume - expectedVolume) > std::max(1e-9, expectedVolume * 1e-8)) { return invalid; }
+
+    for (auto &side : prism.cutSideFaces) {
+        side = static_cast<uint32_t>(topology[MCG_FACE].FindIndex(descendants(static_cast<int>(side))));
+    }
+    std::sort(prism.cutSideFaces.begin(), prism.cutSideFaces.end());
+    bool hasAllTags = true;
+    forEachMutableTag(prism, [&](ShapeTag &tag) {
+        const auto &siblings = topology[shapeSlot(tag.shape.ShapeType())];
+        const int ordinal = siblings.FindIndex(operation.ModifiedShape(tag.shape));
+        if (!ordinal) { hasAllTags = false; return; }
+        tag.shape = siblings(ordinal);
+        tag.ordinal = static_cast<uint32_t>(ordinal);
+    });
+    if (!hasAllTags) { return invalid; }
+    prism.solid = finish;
+    relocateBooleanGeometry(prism, local.Inverted());
+    return status();
+}
+
 MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *const *wallKeys,
                     size_t count, double angle, const std::string &feature, MCGShape **out) {
     MCGProperties before{};
@@ -6012,6 +6115,47 @@ MCGStatus mcg_draft_faces(const MCGShape *target, const char *neutralKey, const 
     return guarded([&] { return draftBody(*target, neutralKey, wallKeys, count, angle, seed, out); });
 }
 
+MCGStatus mcg_extrude_tapered(const MCGCurve *curves, size_t count, MCGFrame frame, double start,
+                              double distance, double draftAngle, MCGSweepMode mode, MCGSolids **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A solid output is required."); }
+    *out = nullptr;
+    if (!curves || !count) { return status(MCG_MISSING_INPUT, "Select a profile to extrude.", MCG_INPUT_PROFILE); }
+    if (!std::isfinite(draftAngle) || std::abs(draftAngle) > kPi / 6) {
+        return status(MCG_INVALID_INPUT, "Enter a draft angle from −30° to 30°.", MCG_INPUT_EXTRUDE_DRAFT_ANGLE);
+    }
+    if (draftAngle == 0) { return extrudeProfile(curves, count, frame, start, distance, mode, out); }
+    if (mode == MCG_SWEEP_THROUGH_CUT) {
+        return status(MCG_INVALID_INPUT, "Draft Angle requires Fixed Depth.", MCG_INPUT_EXTRUDE_DRAFT_ANGLE);
+    }
+    if (!std::isfinite(distance) || std::abs(distance) < 0.001 || std::abs(distance) > kEnvelopeLimit) {
+        return status(MCG_INVALID_INPUT, "Enter a valid extrusion distance.", MCG_INPUT_AMOUNT);
+    }
+    return guarded([&] {
+        const auto profile = taperedProfile(curves, count);
+        if (!profile) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Draft Angle requires one circular or rectangular profile.", MCG_INPUT_PROFILE);
+        }
+        const double depth = std::abs(distance), inset = depth * std::tan(draftAngle);
+        const double remaining = (std::min(profile->halfWidth, profile->halfDepth) - inset) * (profile->circular ? 1 : 2);
+        if (!loftOpeningFits(remaining)) {
+            return status(MCG_INVALID_SHAPE, "The draft angle collapses the end profile. Reduce the angle or depth.",
+                          MCG_INPUT_EXTRUDE_DRAFT_ANGLE);
+        }
+        MCGSolids *straight = nullptr;
+        const auto result = extrudeProfile(curves, count, frame, start, distance, mode, &straight);
+        std::unique_ptr<MCGSolids> solids(straight);
+        if (result.code != MCG_OK) { return result; }
+        // Wall displacement below OCCT's linear resolution has no observable taper.
+        if (std::abs(inset) > Precision::Confusion()) {
+            const auto tapered = taperExtrudedSolid(*solids->shapes.front(), *profile, depth, inset, draftAngle,
+                                                     sweepCoordinateLimit(mode));
+            if (tapered.code != MCG_OK) { return tapered; }
+        }
+        *out = solids.release();
+        return status();
+    });
+}
+
 namespace {
 constexpr uint32_t maximumPatternPositions = 100;
 constexpr size_t maximumPatternTools = 256;
@@ -6061,7 +6205,7 @@ RoundCutterSeam reorientRoundCutter(const gp_Pnt &center, const gp_Dir &normal, 
     const auto coverage = std::abs(circle.sweep) == kTwoPi
         ? circle.sweep * (circle.positions - 1) / circle.positions : circle.sweep;
     // A shared seam oblique to the chord avoids placing the periodic boundaries
-    // at the intersection of nearly coincident cylindrical faces.
+    // at the intersection of nearly coincident round faces.
     const auto angle = radialAngle + coverage / 2 + std::copysign(3 * kPi / 4, circle.sweep) + seamOffset;
     gp_Trsf orientation;
     orientation.SetRotation(gp_Ax1(center, normal), angle);

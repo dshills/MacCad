@@ -34,7 +34,8 @@ typedef enum {
     MCG_INPUT_NONE, MCG_INPUT_PROFILE, MCG_INPUT_AXIS, MCG_INPUT_TARGET,
     MCG_INPUT_TOOL, MCG_INPUT_EDGES, MCG_INPUT_SUPPORT, MCG_INPUT_AMOUNT, MCG_INPUT_PATH, MCG_INPUT_FACES,
     MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE, MCG_INPUT_FILLET_END_RADIUS, MCG_INPUT_DRILL_POINT_ANGLE,
-    MCG_INPUT_HOLE_END_FACE, MCG_INPUT_THREAD_DIAMETER, MCG_INPUT_THREAD_PITCH, MCG_INPUT_THREAD_LENGTH
+    MCG_INPUT_HOLE_END_FACE, MCG_INPUT_THREAD_DIAMETER, MCG_INPUT_THREAD_PITCH, MCG_INPUT_THREAD_LENGTH,
+    MCG_INPUT_EXTRUDE_DRAFT_ANGLE
 } MCGInputRole;
 
 typedef struct {
@@ -136,6 +137,8 @@ MCGStatus mcg_make_box(double width, double depth, double height, MCGShape **out
 typedef enum { MCG_SWEEP_NEW_BODY, MCG_SWEEP_JOIN, MCG_SWEEP_CUT, MCG_SWEEP_THROUGH_CUT } MCGSweepMode;
 MCGStatus mcg_extrude(const MCGCurve *curves, size_t count, MCGFrame frame, double start,
                       double distance, MCGSweepMode mode, MCGSolids **out);
+MCGStatus mcg_extrude_tapered(const MCGCurve *curves, size_t count, MCGFrame frame, double start,
+                              double distance, double draftAngle, MCGSweepMode mode, MCGSolids **out);
 MCGStatus mcg_extrude_to_plane(const MCGCurve *curves, size_t count, MCGFrame frame, MCGPlane end,
                                double direction, MCGSweepMode mode, MCGSolids **out);
 typedef struct { MCGFrame frame; const char *id; size_t count; } MCGLoftSection;

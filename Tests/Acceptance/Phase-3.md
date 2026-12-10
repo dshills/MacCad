@@ -1579,6 +1579,14 @@ In native Sketch, continuation started the second cubic at the first span's endp
 
 The isolated Xcode runs overlapped for 57 seconds and passed all seven focused checks. The shared suite executed 645 tests in 140.698 seconds with 642 passes, three opt-in skips, and zero failures. The full command took 190 seconds including the build. All test app and Xcode processes exited. The disposable builds, documents, STEP files, inactive Interface Builder pipes, and empty test recovery lock were removed. Managed scratch was empty and recovery matched its baseline.
 
+## Tapered Extrude and Cut
+
+In the native app, the **Draft Angle** field linked to `wall_draft` at 0°. Changing that parameter to 10° and `plate_thickness` from 8 to 16 mm rebuilt the 60 × 40 mm stock to 34,055.829 mm³. The circular sketch on the end face remained valid and supplied the next cut. Undo restored the original 19,200 mm³ and Redo restored the taper. The hosted rotated-rectangle check measured both caps, checked the analytic volume, and retained the body, cap, and wall keys across depth and angle edits, including zero.
+
+A reverse 10 mm cut from the Ø10 mm circle removed 498.828 mm³ at 12°. Entering 30° reported a collapsed end profile, disabled Apply, and kept the last valid preview. At −12° the preview removed 1,166.594 mm³. Undo restored the uncut body and Redo restored the wider pocket. The XZ section at Y = 20 mm showed the widened floor and measured 793.604637 mm². Reopening restored a 32,889.235 mm³ solid with all four features valid. The STEP export contained one manifold solid and an analytic conical pocket wall. The hosted checks measured exact rim sizes, retained the floor and wall keys across an angle sign change, and verified rectangular and circular cut patterns.
+
+All three focused Xcode tests passed. The final focused command took 42.506 seconds on its warmed isolated build. The shared Xcode suite executed 648 tests in 124.522 seconds with 645 passes, three opt-in skips, and zero failures. The full command took 163.926 seconds including the build. All test instances and Xcode test processes exited. The isolated build, documents, STEP export, logs, and attributed temporary files were removed. Managed scratch was empty and recovery matched its baseline.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

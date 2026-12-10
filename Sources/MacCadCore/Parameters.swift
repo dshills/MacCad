@@ -480,6 +480,7 @@ extension Feature.Parameters {
             if p.thinWallThickness != nil { fields.append((.thinWallThickness, .length)) }
             if p.startOffset != nil { fields.append((.startOffset, .length)) }
             if p.reverseDistance != nil { fields.append((.reverseDistance, .length)) }
+            if p.draftAngle != nil { fields.append((.extrudeDraftAngle, .angle)) }
             return fields + patternFields(p.pattern)
         case .bodyPattern(let p): return patternFields(p.pattern)
         case .bodyScale(let p):
@@ -644,6 +645,7 @@ extension Feature.Parameters {
             p.reverseDistance = try resolveOptional(p.reverseDistance, .reverseDistance) {
                 try ExtrudeParameters.validateTwoSides(forward: p.distance, reverse: $0)
             }
+            p.draftAngle = try resolveOptional(p.draftAngle, .extrudeDraftAngle, validate: ExtrudeParameters.validateDraftAngle)
             return .extrude(p)
         case .bodyPattern(let p):
             let pattern = try resolvedPattern(p.pattern)

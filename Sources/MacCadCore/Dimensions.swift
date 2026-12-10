@@ -8,7 +8,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case columns, rows, columnSpacing, rowSpacing, instances, patternCenterX, patternCenterY, sweep
         case pitchDiameter, seedAngle, alignmentGap, alignmentTwist
         case threadDiameter, threadPitch, threadLength
-        case otherChamferDistance, chamferAngle, filletEndRadius, thinWallThickness, startOffset, reverseDistance
+        case otherChamferDistance, chamferAngle, filletEndRadius, thinWallThickness, startOffset, reverseDistance, extrudeDraftAngle
         case rotation(Int), translation(Int), pivot(Int), sketchDimension(SketchDimensionField)
     }
 

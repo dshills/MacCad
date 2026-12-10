@@ -696,7 +696,8 @@ public struct PartEvaluator: Sendable {
                 let range = parameters.sweepRange(frame: frame, target: target?.scene.properties)
                 solids = try await geometry.extrude(draft, frame: frame,
                                                     start: range.start, distance: range.distance,
-                                                    mode: parameters.mode, extent: parameters.extent, outputs: outputs)
+                                                    mode: parameters.mode, extent: parameters.extent, outputs: outputs,
+                                                    draftAngle: parameters.draftAngle ?? 0)
             }
             try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result,
                                    pattern: pattern)

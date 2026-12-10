@@ -1361,7 +1361,8 @@ struct WorkspaceView: View {
             let dir = e.direction.title(for: e.extent)
             let thin: [FeatureValue] = e.thinWallThickness.map { [.init("Cross Section", .text("Thin Wall")), .init("Wall Thickness", .length($0), input: .thinWallThickness)] } ?? []
             let start: [FeatureValue] = e.startOffset.map { [.init("Start Offset", .length($0), input: .startOffset)] } ?? []
-            return thin + profileGeometryValues(e.profileCurveIDs) + start + depth
+            let draft: [FeatureValue] = e.draftAngle.map { [.init("Draft Angle", .angle($0), input: .extrudeDraftAngle)] } ?? []
+            return thin + profileGeometryValues(e.profileCurveIDs) + start + depth + draft
                 + [.init("Direction", .text(dir)), .init("Result", .text(e.mode.title))] + patternValues(e.pattern)
         case .revolve(let r):
             let axis = if r.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
@@ -2035,6 +2036,15 @@ private struct ModelingInspectorView: View {
                         else if command.isToFace { sweepEndFaceFields }
                         else if command.usesTwoSidedDepth { twoSidedDepthFields }
                         else if command.kind != .loft && command.kind != .sweep && !command.isThroughCut { modelAmount }
+                        if command.acceptsExtrudeDraftAngle {
+                            labeledDimension("Draft Angle (°)", label: "Draft angle", input: .extrudeDraftAngle, maxWidth: 130)
+                                .help("Taper one circle or rectangle. The profile stays the same size at the start plane.")
+                            Text("Positive narrows toward the end. Negative widens.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else if command.hasInactiveExtrudeDraftAngle {
+                            Text("Draft Angle is inactive with these settings. Use Fixed Depth, Solid Profile, and Normal or Reverse.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         if command.supportsPattern { patternFields }
                         if document.preview != nil {
                             previewGeometry

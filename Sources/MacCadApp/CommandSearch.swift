@@ -28,7 +28,7 @@ struct CommandSearch: View {
             let (keywords, missing): (String, String) = switch kind {
             case .hole: ("drill blind through countersink counterbore bolt circle layout sketch centers", "Select one planar face")
             case .thread: ("tap tapped metric screw bolt shaft bore helix threaded pitch internal external", "Create or import a cylindrical bore or shaft")
-            case .cut: ("pocket rectangular circular pattern array through face", "Finish a closed sketch and create a body")
+            case .cut: ("pocket rectangular circular pattern array through face taper tapered draft angle", "Finish a closed sketch and create a body")
             case .fillet: ("round roundover radius edge variable radius taper blend", solid)
             case .chamfer: ("bevel edge two distances unequal asymmetric setback distance and angle slope", solid)
             case .boolean: ("join union cut subtract intersect intersection overlap common keep tool bodies", "Create or import two bodies")
@@ -41,7 +41,7 @@ struct CommandSearch: View {
             case .draft: ("taper mold mould casting neutral face pull", solid)
             case .loft: ("transition reducer eccentric offset circle rectangle rounded corner adapter taper profiles sections hollow duct join boss cut tapered pocket", "Finish two sections on separate parallel planes")
             case .sweep: ("tube pipe routing tangent path hollow elbow torus circle rectangle rounded corners duct spline closed loop gasket channel groove rib", "Finish a section sketch and a path sketch")
-            case .extrude: ("raise protrusion thickness face", "Finish a closed sketch")
+            case .extrude: ("raise protrusion thickness face taper tapered draft angle", "Finish a closed sketch")
             case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern", "Finish a profile sketch")
             }
             return Spec(kind.rawValue, keywords, { $0.canBegin(kind) ? nil : missing }) { $0.beginCommand(kind) }

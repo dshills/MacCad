@@ -155,6 +155,12 @@ Blueprint scales its verified fillet and chamfer lengths with the solid. Shop dr
 2. Use **Sketch Plane** to measure both depths from the profile or **Offset Plane** to shift their common start. With **Show Inputs** on, the amber outlines mark the seed sweep ends.
 3. Choose **Preview** and **Apply**. Use **Edit Feature** to change either depth while keeping the other value and its cap references.
 
+## Taper an extrusion or cut
+
+1. Finish a sketch with one circle or one rectangle. If the sketch has other geometry, choose **Selected Contours** and select only that outline.
+2. Set **Cross Section** to **Solid Profile**, choose **Fixed Depth**, and use **Normal** or **Reverse**. Enter the distance and a **Draft Angle** from −30° to 30°. The start outline keeps the sketch dimensions, including when using **Offset Plane**. A positive angle narrows the profile toward the end, a negative angle widens it, and zero gives straight walls. You can use a named angle parameter.
+3. For a tapered pocket, choose **Cut** and the stock body. **Join** and **Cut** can repeat the tapered tool in a rectangular or circular pattern. Choose **Preview** to check the solid and the material added or removed, then **Apply**. If a positive angle collapses the end profile, reduce the angle or depth. The previous valid preview stays visible while you correct the inputs.
+
 ## Extrude a thin wall from a sketch path
 
 1. Finish a sketch with one connected path of lines and tangent arcs, or a single circle. The path can be open or closed. Mark guides as construction.

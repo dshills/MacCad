@@ -37,6 +37,7 @@ public struct GeometryFailure: LocalizedError, Sendable {
         case MCG_INPUT_FILLET_END_RADIUS: [.filletEndRadius]; case MCG_INPUT_DRILL_POINT_ANGLE: [.drillPointAngle]
         case MCG_INPUT_THREAD_DIAMETER: [.threadDiameter]; case MCG_INPUT_THREAD_PITCH: [.threadPitch]
         case MCG_INPUT_THREAD_LENGTH: [.threadLength]
+        case MCG_INPUT_EXTRUDE_DRAFT_ANGLE: [.extrudeDraftAngle]
         case MCG_INPUT_HOLE_END_FACE: [.endFace]; default: []
         }
         inputIndex = status.inputNumber > 0 ? status.inputNumber - 1 : nil
@@ -568,13 +569,14 @@ public final class GeometryService: Sendable {
 
     func extrude(_ draft: SketchDraft, frame: SketchFrame, start: Double,
                  distance: Double, mode: ExtrudeParameters.Mode, extent: ExtrudeParameters.Extent,
-                 outputs: [FeatureOutput] = []) async throws -> [ExtrudedBody] {
+                 outputs: [FeatureOutput] = [], draftAngle: Double = 0) async throws -> [ExtrudedBody] {
         guard extent != .toFace else {
             throw GeometryFailure(.missingInput, "Choose a planar termination face.", fields: .support)
         }
         let sweepMode = extent == .throughAll ? MCG_SWEEP_THROUGH_CUT : mode.nativeSweepMode
         return try await profileSweep(draft, outputs: outputs) { curves, count, out in
-            mcg_extrude(curves, count, frame.native, start, distance, sweepMode, out)
+            if draftAngle == 0 { return mcg_extrude(curves, count, frame.native, start, distance, sweepMode, out) }
+            return mcg_extrude_tapered(curves, count, frame.native, start, distance, draftAngle, sweepMode, out)
         }
     }
 
