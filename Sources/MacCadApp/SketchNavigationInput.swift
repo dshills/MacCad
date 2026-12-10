@@ -13,12 +13,14 @@ enum ViewportNavigation {
 struct SketchNavigationInput: NSViewRepresentable {
     var pan: (CGSize) -> Void
     var magnify: (Double, CGPoint) -> Void
+    var deleteSelection: () -> Bool
 
     func makeNSView(context: Context) -> EventSurface { EventSurface() }
 
     func updateNSView(_ view: EventSurface, context: Context) {
         view.pan = pan
         view.magnify = magnify
+        view.deleteSelection = deleteSelection
     }
 
     static func dismantleNSView(_ view: EventSurface, coordinator: ()) {
@@ -28,6 +30,7 @@ struct SketchNavigationInput: NSViewRepresentable {
     final class EventSurface: NSView {
         var pan: ((CGSize) -> Void)?
         var magnify: ((Double, CGPoint) -> Void)?
+        var deleteSelection: (() -> Bool)?
         private var monitor: Any?
         private var panning = false
 
@@ -39,7 +42,7 @@ struct SketchNavigationInput: NSViewRepresentable {
             super.viewWillMove(toWindow: newWindow)
             guard newWindow != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [
-                .scrollWheel, .magnify, .rightMouseDown, .rightMouseDragged, .rightMouseUp
+                .scrollWheel, .magnify, .rightMouseDown, .rightMouseDragged, .rightMouseUp, .keyDown
             ]) { [weak self] event in
                 guard let self else { return event }
                 return self.handleNavigation(event)
@@ -54,6 +57,14 @@ struct SketchNavigationInput: NSViewRepresentable {
 
         private func handleNavigation(_ event: NSEvent) -> NSEvent? {
             guard event.window === window, window?.isKeyWindow == true else { return event }
+            if event.type == .keyDown {
+                let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                let deletes = event.keyCode == kVK_Delete || event.keyCode == kVK_ForwardDelete
+                    || ["\u{8}", "\u{7f}", "\u{f728}"].contains(event.charactersIgnoringModifiers ?? "")
+                guard deletes, modifiers.isEmpty, window?.attachedSheet == nil, !(window?.firstResponder is NSText),
+                      deleteSelection?() == true else { return event }
+                return nil
+            }
             let point = convert(event.locationInWindow, from: nil)
             guard bounds.contains(point) || panning else { return event }
             switch event.type {

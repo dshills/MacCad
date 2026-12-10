@@ -461,6 +461,36 @@ final class SceneDocument: ObservableObject {
         sketchTools.replaceSelection(sketch.draft.entities.map { SketchRef($0.id, .entity) })
     }
 
+    var canDeleteSketchCurves: Bool {
+        canBeginSketchPreviewCommand && !commandSearch && sketchTools.marquee == nil
+    }
+
+    var canDeleteSketchSelection: Bool {
+        canDeleteSketchCurves && sketchTools.tool == .select && sketchSelectionDeletion != nil
+    }
+
+    private var selectedSketchCurveIDs: Set<CADID> {
+        Set(sketchTools.selection.compactMap { $0.role == .entity ? $0.entityId : nil })
+    }
+
+    var sketchSelectionDeletion: SketchDeletion? { sketchDeletion(for: selectedSketchCurveIDs) }
+
+    func sketchDeletion(for ids: Set<CADID>) -> SketchDeletion? {
+        guard !ids.isEmpty, let sketch else { return nil }
+        let deletion = sketch.draft.deletion(for: ids)
+        return deletion.entityIDs.isEmpty ? nil : deletion
+    }
+
+    func deleteSelectedSketchCurves() {
+        guard canDeleteSketchSelection else { return }
+        deleteSketchCurves(selectedSketchCurveIDs)
+    }
+
+    func deleteSketchCurves(_ ids: Set<CADID>) {
+        guard canDeleteSketchCurves, sketchDeletion(for: ids) != nil else { return }
+        editSketch { draft in draft.delete(ids) }
+    }
+
     var canFindCommand: Bool { !commandSearch && (canStartFeature || canChooseSketchTool) }
     var canFindInNavigator: Bool { hasNavigatorEntries && canStartFeature && !commandSearch && exportRequest == nil }
 
@@ -2475,17 +2505,8 @@ final class SceneDocument: ObservableObject {
     }
 
     func removeSketchOutline(_ id: CADID) {
-        let outputs = Set(sketch?.draft.outlineOffsets.first(where: { $0.id == id })?.outputIDs ?? [])
-        guard !outputs.isEmpty else { return }
-        sketchTools.selection.removeAll { $0.entityId.map(outputs.contains) ?? false }
-        editSketchWithFormulas { draft, formulas in
-            guard !draft.outlineOffsets.contains(where: { !outputs.isDisjoint(with: $0.sourceIDs) }) else {
-                throw SketchError.invalid("Remove or make dependent offsets independent before removing this offset.")
-            }
-            draft.outlineOffsets.removeAll { $0.id == id }
-            draft.entities.removeAll { outputs.contains($0.id) }
-            formulas[.outlineOffset(id)] = nil
-        }
+        guard let outputs = sketch?.draft.outlineOffsets.first(where: { $0.id == id })?.outputIDs else { return }
+        deleteSketchCurves(Set(outputs))
     }
 
     var sketchFilletOptions: [SketchEntity] {
@@ -2806,6 +2827,16 @@ final class SceneDocument: ObservableObject {
                 session.status = solution.status
                 session.degreesOfFreedom = solution.degreesOfFreedom
                 sketch = session
+                if old.entities.contains(where: { !remainingEntities.contains($0.id) }) {
+                    let retained = sketchTools.selection.filter { $0.entityId.map(remainingEntities.contains) != false }
+                    if retained != sketchTools.selection { sketchTools.selection = retained }
+                    if sketchTools.highlightedReference?.entityId.map(remainingEntities.contains) == false {
+                        sketchTools.highlightedReference = nil
+                    }
+                    let constraints = Set(solution.sketch.constraints.map(\.id))
+                    if let id = sketchTools.focusedConstraint, !constraints.contains(id) { sketchTools.focusedConstraint = nil }
+                    if let id = sketchTools.highlightedConstraint, !constraints.contains(id) { sketchTools.highlightedConstraint = nil }
+                }
                 if inspectingSolidDuringSketch && solution.sketch != old { viewportGeneration = UUID() }
                 if drag == nil {
                     profileIssues = []

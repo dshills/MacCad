@@ -513,6 +513,18 @@ The four lines from the window selection opened **Mirror Sketch** with the const
 
 Hosted tests covered real curve contact, including signed arcs and a cubic tangent, whole-curve selection versus control-handle bounds, Command-drag toggle and Escape cancellation in the selection state, and Select All without a document or sketch edit. The full suite passed 436 tests in 77.5 seconds with three opt-in skips and zero failures. All test app instances exited. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Bulk sketch deletion
+
+### Native workflow
+
+Selecting one generated offset circle and one independent circle showed **Removes 3 curves and 2 linked offsets**. Both Delete keys removed those curves in the sketch, leaving the original 60 mm circle. One Undo restored the independent circle and both linked offsets. With Rectangle Width focused, Delete removed its text and the two-curve selection and linked offsets remained.
+
+**Delete Selected Curves** then applied the same removal from the ledger. The surviving circle extruded to 8 mm and produced one valid 22,619.467 mm³ solid. Save and reopen reproduced that volume. The saved sketch kept its identity and original source curve, and contained neither linked offset.
+
+### Xcode and cleanup
+
+Hosted tests verified chained outline deletion, attached constraints and formulas, removal of a projected edge's input, point-only selection, and exact sketch Undo and Redo. The full suite passed 437 tests in 76.6 seconds with three opt-in skips and zero failures. All test app instances exited. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

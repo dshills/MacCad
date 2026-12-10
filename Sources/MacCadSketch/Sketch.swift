@@ -430,6 +430,12 @@ public enum SketchSnap: Equatable, Sendable {
     }
 }
 
+public struct SketchDeletion: Equatable, Sendable {
+    public let entityIDs: Set<CADID>
+    public let constraintIDs: Set<CADID>
+    public let outlineIDs: Set<CADID>
+}
+
 public struct SketchDraft: Equatable, Sendable {
     public var entities: [SketchEntity]
     public var constraints: [SketchConstraint]
@@ -563,9 +569,36 @@ public struct SketchDraft: Equatable, Sendable {
         return nil
     }
 
+    /// Finds every curve, outline, and constraint affected by deleting the requested entities.
+    public func deletion(for ids: Set<CADID>) -> SketchDeletion {
+        let existing = Set(entities.lazy.map(\.id))
+        var removed = ids.intersection(existing)
+        guard !removed.isEmpty else { return SketchDeletion(entityIDs: [], constraintIDs: [], outlineIDs: []) }
+
+        var outlines: Set<CADID> = []
+        // The validated order places every generated source before the links that use it.
+        for link in outlineOffsets where !removed.isDisjoint(with: link.sourceIDs) || !removed.isDisjoint(with: link.outputIDs) {
+            outlines.insert(link.id)
+            removed.formUnion(link.outputIDs.lazy.filter(existing.contains))
+        }
+        let incident = constraints.lazy.filter { constraint in
+            constraint.refs.contains { $0.entityId.map(removed.contains) ?? false }
+        }.map(\.id)
+        return SketchDeletion(entityIDs: removed, constraintIDs: Set(incident), outlineIDs: outlines)
+    }
+
+    @discardableResult
+    public mutating func delete(_ ids: Set<CADID>) -> SketchDeletion {
+        let plan = deletion(for: ids)
+        guard !plan.entityIDs.isEmpty else { return plan }
+        entities.removeAll { plan.entityIDs.contains($0.id) }
+        constraints.removeAll { plan.constraintIDs.contains($0.id) }
+        outlineOffsets.removeAll { plan.outlineIDs.contains($0.id) }
+        return plan
+    }
+
     public mutating func delete(_ entity: CADID) {
-        entities.removeAll { $0.id == entity }
-        constraints.removeAll { $0.refs.contains { $0.entityId == entity } }
+        delete([entity])
     }
 
     /// Creates independent line entities. Coincidence and alignment remain editable constraints.

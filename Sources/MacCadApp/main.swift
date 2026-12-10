@@ -422,6 +422,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: sender)
         }
     }
+    @objc private func deleteInWorkspace(_ sender: NSMenuItem) {
+        if let editor = NSApp.keyWindow?.firstResponder as? NSText {
+            editor.deleteBackward(sender)
+        } else if current?.window?.attachedSheet == nil {
+            current?.sceneDocument.deleteSelectedSketchCurves()
+        }
+    }
     @objc private func cancelCommand() {
         guard let current else { return }
         if !current.sceneDocument.isRebuildingSketch, current.sceneDocument.sketchTools.marquee == nil,
@@ -601,6 +608,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             menuItem.title = inSketch ? "Select All Sketch Curves" : "Select All"
             if inSketch { return current?.sceneDocument.canSelectAllSketchCurves == true }
             return NSApp.target(forAction: #selector(NSText.selectAll(_:)), to: nil, from: menuItem) != nil
+        case #selector(deleteInWorkspace):
+            if let editor = NSApp.keyWindow?.firstResponder as? NSText {
+                menuItem.title = "Delete"
+                return editor.isEditable
+            }
+            menuItem.title = "Delete Selected Curves"
+            return current?.window?.attachedSheet == nil && current?.sceneDocument.canDeleteSketchSelection == true
         case #selector(cancelCommand): return current != nil
         case #selector(exportCurrent), #selector(exportSTL):
             return current?.sceneDocument.canChooseExport == true && current?.window?.attachedSheet == nil
@@ -683,6 +697,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         _ = add("Select All", #selector(selectAllInWorkspace(_:)), key: "a", to: edit)
+        add("Delete Selected Curves", #selector(deleteInWorkspace(_:)), key: "\u{8}", to: edit).keyEquivalentModifierMask = []
         _ = add("Find in Navigator", #selector(findInNavigator), key: "f", to: edit)
         add("Cancel Command", #selector(cancelCommand), key: "\u{1b}", to: edit).keyEquivalentModifierMask = []
 

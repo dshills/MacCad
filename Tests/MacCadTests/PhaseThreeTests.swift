@@ -5231,6 +5231,111 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testBulkSketchDeletionRemovesChainedOffsetsAndProjectedGuideInOneUndo() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        let profile = Feature(.sketch(.init(frame: frame, draft: try rectangle(Point2(100, 0), Point2(110, 5)))),
+                              inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        try await append(Feature(.extrude(.init(distance: 4)), inputs: [.profile(profile.id)]), to: history)
+        var package = history.current.package
+        let parameters = try [("wall", 2), ("relief", 3), ("guide_length", 10), ("spare_radius", 5)].map { name, value in
+            try DocumentParameter(name: name, kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        package.manifest.setParameters(parameters)
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(package).value
+        let baseline = document.part.package.manifest
+
+        var authored = SketchDraft()
+        let source = try authored.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let seed = try XCTUnwrap(source.first)
+        let spare = try authored.positionedCircle(center: Point2(85, 25), radius: 5)
+        let radius = try XCTUnwrap(authored.constraints.first { $0.kind == .radius && $0.refs.first?.entityId == spare })
+        var draft = authored
+        let guide = SketchEntity(.line(Point2(80, 0), Point2(90, 0)), construction: true)
+        let length = SketchConstraint(.length, [.init(guide.id, .entity)], .scalar(10))
+        let horizontal = SketchConstraint(.horizontal, [.init(guide.id, .entity)])
+        draft.entities.append(guide)
+        draft.constraints += [length, horizontal]
+        draft = try draft.linkedOffsetOutline(from: seed, distance: 2, outward: false).draft
+        let first = try XCTUnwrap(draft.outlineOffsets.last)
+        let generated = try XCTUnwrap(first.outputIDs.first)
+        draft = try draft.linkedOffsetOutline(from: generated, distance: 3, outward: false).draft
+        let second = try XCTUnwrap(draft.outlineOffsets.last)
+
+        let body = try XCTUnwrap(document.part.bodies.first)
+        let mesh = body.scene.mesh
+        let frontEdge = try XCTUnwrap(mesh.edges.first { edge in
+            let points = mesh.edgePoints[edge.points].map(mesh.worldPoint)
+            return points.count == 2 && points.allSatisfy { abs($0.y) < 1e-8 && abs($0.z - 4) < 1e-8 }
+        })
+        let key = try XCTUnwrap(mesh.edgeReferences[frontEdge.key])
+        let endpoints = try await service.lineEndpoints(ofEdge: key, on: body.scene.solid)
+        let projection = try SketchProjection.curve(start: endpoints.start, end: endpoints.end, in: frame, coordinateSpace: .datum)
+        let projected = CADID()
+        try SketchProjection.add(projection, id: projected, to: &draft)
+        let projectedInput = FeatureInput.projectedEdge(body.version, key, projected)
+        let anchorIDs = SketchProjection.fixedConstraints(for: projected, in: draft)
+        let outputs = Set(first.outputIDs + second.outputIDs)
+        let links: Set<CADID> = [first.id, second.id]
+
+        let sourcePlan = draft.deletion(for: [seed])
+        XCTAssertEqual(sourcePlan.entityIDs, outputs.union([seed]))
+        XCTAssertEqual(sourcePlan.outlineIDs, links)
+        XCTAssertTrue(sourcePlan.entityIDs.isDisjoint(with: source.dropFirst()))
+        let picked: Set<CADID> = [generated, guide.id, projected]
+        let plan = draft.deletion(for: picked)
+        XCTAssertEqual(plan.entityIDs, outputs.union(picked))
+        XCTAssertEqual(plan.outlineIDs, links)
+        XCTAssertEqual(plan.constraintIDs, Set(anchorIDs).union([length.id, horizontal.id]))
+        var direct = draft
+        XCTAssertEqual(direct.delete(picked), plan)
+        XCTAssertEqual(direct, authored)
+
+        let spareFormula = try ParameterFormula("spare_radius", unit: .mm)
+        let formulas: [SketchDimensionField: ParameterFormula] = [
+            .outlineOffset(first.id): try .init("wall", unit: .mm),
+            .outlineOffset(second.id): try .init("relief", unit: .mm),
+            .scalar(length.id): try .init("guide_length", unit: .mm),
+            .scalar(radius.id): spareFormula
+        ]
+        document.showSketch(.init(frame: frame, support: .datum(.xy), projectedEdges: [projectedInput],
+                                  draft: draft, dimensionFormulas: formulas))
+        document.sketchTools.select(.origin, additive: false)
+        document.sketchTools.select(.init(guide.id, .start), additive: true)
+        XCTAssertNil(document.sketchSelectionDeletion)
+        document.deleteSelectedSketchCurves()
+        XCTAssertFalse(document.isSolvingSketchDraft)
+        XCTAssertEqual(document.sketch?.draft, draft)
+        XCTAssertFalse(document.canUndo)
+
+        for id in [generated, guide.id, projected] { document.sketchTools.select(.init(id, .entity), additive: true) }
+        XCTAssertEqual(document.sketchSelectionDeletion, plan)
+        document.deleteSelectedSketchCurves()
+        for _ in 0..<200 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(document.isSolvingSketchDraft)
+        XCTAssertEqual(document.sketch?.draft, authored)
+        XCTAssertEqual(document.sketch?.dimensionFormulas, [.scalar(radius.id): spareFormula])
+        XCTAssertEqual(document.sketch?.projectedEdges, [])
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertTrue(document.canUndo)
+
+        document.undo()
+        XCTAssertFalse(document.canUndo)
+        XCTAssertTrue(document.canRedo)
+        XCTAssertEqual(document.sketch?.draft, draft)
+        XCTAssertEqual(document.sketch?.dimensionFormulas, formulas)
+        XCTAssertEqual(document.sketch?.projectedEdges, [projectedInput])
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, authored)
+        XCTAssertEqual(document.sketch?.dimensionFormulas, [.scalar(radius.id): spareFormula])
+        XCTAssertEqual(document.sketch?.projectedEdges, [])
+        XCTAssertEqual(document.part.package.manifest, baseline)
+    }
+
+    @MainActor
     func testLinkedSketchDimensionsSurviveDraftUndoAndUpdateAnExtrusion() async throws {
         let directory = try folder()
         let document = SceneDocument(geometry: geometry, recoveryRoot: directory)
