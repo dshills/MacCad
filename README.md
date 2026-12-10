@@ -171,6 +171,12 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 2. Open **Extrude** or **Cut** and choose **Thin Wall** in **Cross Section**. You can also search for **Thin Extrude** from Command Search. Set **Wall Thickness** to the total width centered on the path. It accepts a length or a named parameter. Line corners are mitered.
 3. Set the direction and extent, then choose **Preview** and **Apply**. Use **Edit Feature** to change the thickness or **Edit Path** to revise the sketch. A thickness that collapses the section keeps the previous preview visible.
 
+## Fillet with two endpoint radii
+
+1. Open **Fillet**, choose **Variable Radius** in **Method**, and select one straight edge that does not continue into another tangent edge.
+2. Enter **Start Radius** and **End Radius**. Both accept named length parameters. Use the **Start** and **End** labels on the input solid to check the orientation, and choose **Swap Ends** to reverse it.
+3. **Preview** and **Apply**. Use **Show Inputs** to see the original edge again or **Edit Feature** to revise the saved radii. If an edit loses an endpoint reference, inspect the current ends before accepting a replacement.
+
 ## Chamfer with two distances or an angle
 
 1. Open **Chamfer** and select one or more edges on the same planar face. Choose **Two Distances** or **Distance and Angle** and pick from the eligible reference faces.

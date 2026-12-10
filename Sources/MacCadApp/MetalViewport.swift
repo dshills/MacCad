@@ -436,7 +436,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                                 || choosingDraftWalls || projectingSketchFace
                                                 || (choosingModelPlaneFace && (command?.kind == .draft || command?.kind == .shell)),
                                              allowedFaceKeys: allowedFaces,
-                                             allowedEdgeKeys: choosingAngledPlane == nil ? nil : document.angledPlaneEdgeKeys,
+                                             allowedEdgeKeys: choosingAngledPlane == nil
+                                                ? document.variableFilletEdgeKeys : document.angledPlaneEdgeKeys,
                                              excludingBody: document.isPickingAlignmentFace(.fixed) ? command?.target : nil,
                                              showsTangentEdges: document.viewportShowsTangentEdges,
                                              drawableSize: drawableSize)

@@ -3845,6 +3845,156 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(record.parameters, .twoDistanceChamfer(try .init(distance: 3, otherDistance: 2)))
     }
 
+    @MainActor
+    func testVariableFilletKeepsItsOrientedRadiiThroughPreviewAndReplay() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(60, 40)))),
+                              inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 16)), inputs: [.profile(outline.id)])
+
+        func radius(_ name: String, _ value: Int) throws -> DocumentParameter {
+            try .init(name: name, kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        var package = history.current.package
+        package.manifest.features = [outline, extrusion]
+        package.manifest.setParameters([try radius("fillet_start", 2), try radius("fillet_end", 6)])
+        try history.commit(try await history.prepare(package, editing: extrusion.id))
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let mesh = stock.scene.mesh
+        let edge = try XCTUnwrap(mesh.edges.first { edge in
+            edge.isStraight && !edge.points.isEmpty && mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy {
+                abs($0.y) < 1e-8 && abs($0.z - 16) < 1e-8
+            }
+        })
+        let edgeKey = try XCTUnwrap(mesh.edgeReferences[edge.key])
+        let endpoints = try await service.variableFilletEndpoints(on: stock.scene.solid, edge: edgeKey)
+        let ordered = [endpoints.start, endpoints.end].sorted { $0.point.x < $1.point.x }
+        let left = ordered[0], right = ordered[1]
+        XCTAssertEqual(simd_distance(left.point, SIMD3(0, 0, 16)), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(right.point, SIMD3(60, 0, 16)), 0, accuracy: 1e-8)
+        XCTAssertNotEqual(left.key, right.key)
+        let bottom = try await planarFace(on: stock, normal: SIMD3(0, 0, -1), with: service)
+
+        // A perpendicular section loses the same square-minus-quarter-circle area at each local radius.
+        func check(_ body: EvaluatedBody, height: Double, leftRadius: Double, rightRadius: Double) async throws {
+            let properties = body.scene.properties
+            let areaFactor = 1 - Double.pi / 4
+            let radiusIntegral = 20 * (leftRadius * leftRadius + leftRadius * rightRadius + rightRadius * rightRadius)
+            XCTAssertEqual(properties.solidCount, 1)
+            XCTAssertEqual(properties.volume, 60 * 40 * height - areaFactor * radiusIntegral, accuracy: 1e-3)
+            XCTAssertEqual(simd_distance(properties.minimum, .zero), 0, accuracy: 2e-7)
+            XCTAssertEqual(simd_distance(properties.maximum, SIMD3(60, 40, height)), 0, accuracy: 2e-7)
+            let solid = body.scene.solid
+            let leftCap = try await planarFace(on: body, normal: SIMD3(-1, 0, 0), offset: 0, with: service)
+            let rightCap = try await planarFace(on: body, normal: SIMD3(1, 0, 0), offset: 60, with: service)
+            let (leftArea, _) = try await service.measure(solid, key: leftCap, kind: .area)
+            let (rightArea, _) = try await service.measure(solid, key: rightCap, kind: .area)
+            XCTAssertEqual(leftArea, 40 * height - areaFactor * leftRadius * leftRadius, accuracy: 1e-4)
+            XCTAssertEqual(rightArea, 40 * height - areaFactor * rightRadius * rightRadius, accuracy: 1e-4)
+            let quarterRadius = 0.75 * leftRadius + 0.25 * rightRadius
+            let quarter = try await service.section(of: solid, origin: SIMD3(15, 0, 0), normal: SIMD3(1, 0, 0))
+            XCTAssertEqual(try XCTUnwrap(quarter).area, 40 * height - areaFactor * quarterRadius * quarterRadius, accuracy: 1e-4)
+        }
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        document.selectBody(stock.id)
+        document.beginCommand(.fillet)
+        document.selectCommandEdge(edgeKey, toggling: false)
+        document.setVariableFillet(true)
+        for _ in 0..<200 where document.variableFilletEndpoints.count != 2 || document.command?.filletStartVertex == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(document.variableFilletEndpoints.count, 2)
+        if document.command?.filletStartVertex != left.key { document.swapVariableFilletEnds() }
+        XCTAssertEqual(document.command?.filletStartVertex, left.key)
+        XCTAssertEqual(document.command?.filletEndVertex, right.key)
+        document.changeCommand {
+            $0.amount = "fillet_start"
+            $0.filletEndRadius = "fillet_end"
+        }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let initial = try XCTUnwrap(document.previewBodies.first)
+        try await check(initial, height: 16, leftRadius: 2, rightRadius: 6)
+
+        document.swapVariableFilletEnds()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let reversed = try XCTUnwrap(document.previewBodies.first)
+        try await check(reversed, height: 16, leftRadius: 6, rightRadius: 2)
+        document.changeCommand { $0.filletEndRadius = "-1 mm" }
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.filletEndRadius])
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === reversed.scene.solid)
+        XCTAssertEqual(document.part.active[stock.id], stock.version)
+
+        document.changeCommand { $0.filletEndRadius = "fillet_end" }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let feature = try XCTUnwrap(document.selectedRecord)
+        let version = BodyVersion(stock.id, feature.id)
+        let inputs: [FeatureInput] = [.target(stock.version), .edge(stock.version, edgeKey)]
+        XCTAssertEqual(feature.inputs, inputs)
+        XCTAssertEqual(feature.expressions.map(\.field), [.amount, .filletEndRadius])
+        XCTAssertEqual(feature.parameters, .variableFillet(try .init(startRadius: 2, endRadius: 6,
+                                                                      startVertexKey: right.key, endVertexKey: left.key)))
+        history.open(try await history.prepareOpen(document.part.package))
+        let applied = try XCTUnwrap(history.current.versions[version])
+        let retainedBottom = try await planarFace(on: applied, normal: SIMD3(0, 0, -1), with: service)
+        let surviving = try await service.survivingFaceKeys([bottom], through: [applied.scene.solid])
+        XCTAssertEqual(surviving, [retainedBottom])
+
+        var edited = history.current.package
+        edited.manifest.setParameters([try radius("fillet_start", 3), try radius("fillet_end", 5)])
+        try edited.manifest.renameParameter("fillet_end", to: "outside_radius")
+        let stockIndex = try XCTUnwrap(edited.manifest.features.firstIndex { $0.id == extrusion.id })
+        edited.manifest.features[stockIndex].parameters = .extrude(.init(distance: 18))
+        let updated = try await history.prepare(edited, editing: extrusion.id)
+        XCTAssertTrue(updated.downstreamProblems.isEmpty, updated.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(updated)
+        let updatedBody = try XCTUnwrap(history.current.versions[version])
+        try await check(updatedBody, height: 18, leftRadius: 5, rightRadius: 3)
+        let updatedBottom = try await planarFace(on: updatedBody, normal: SIMD3(0, 0, -1), with: service)
+        XCTAssertEqual(updatedBottom, retainedBottom)
+
+        history.undo()
+        try await check(try XCTUnwrap(history.current.versions[version]), height: 16, leftRadius: 6, rightRadius: 2)
+        history.redo()
+        let file = try folder().appendingPathComponent("Variable Radius Fillet.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        XCTAssertEqual(reopened.active, [stock.id: version])
+        let reopenedBody = try XCTUnwrap(reopened.versions[version])
+        try await check(reopenedBody, height: 18, leftRadius: 5, rightRadius: 3)
+        let reopenedBottom = try await planarFace(on: reopenedBody, normal: SIMD3(0, 0, -1), with: service)
+        XCTAssertEqual(reopenedBottom, retainedBottom)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.last)
+        XCTAssertEqual(saved.inputs, inputs)
+        XCTAssertEqual(saved.expressions.map(\.formula.text), ["fillet_start", "outside_radius"])
+        XCTAssertEqual(saved.parameters, .variableFillet(try .init(startRadius: 3, endRadius: 5,
+                                                                    startVertexKey: right.key, endVertexKey: left.key)))
+
+        var broken = reopened.package
+        let currentStock = try XCTUnwrap(reopened.versions[stock.version])
+        let otherVertex = try XCTUnwrap(currentStock.scene.mesh.vertexReferences.first { ordinal, _ in
+            let point = currentStock.scene.mesh.worldPoint(currentStock.scene.mesh.corners[Int(ordinal) - 1])
+            return abs(point.z) < 1e-8
+        })
+        let featureIndex = try XCTUnwrap(broken.manifest.features.firstIndex { $0.id == feature.id })
+        broken.manifest.features[featureIndex].parameters = .variableFillet(try .init(startRadius: 3, endRadius: 5,
+                                                                                     startVertexKey: right.key,
+                                                                                     endVertexKey: otherVertex.value))
+        let blocked = try await history.prepare(broken)
+        XCTAssertEqual(blocked.result.states[feature.id]?.title, "Blocked")
+        XCTAssertEqual(blocked.result.blockedInput(for: feature.id)?.fields, [.support])
+        XCTAssertEqual(blocked.result.blockingReference(for: feature.id)?.featureID, extrusion.id)
+    }
+
     func testEdgeFinishRejectsAnUnsupportedSeamEvenWithAValidEdge() async throws {
         let service = geometry
         let profile = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 8))])

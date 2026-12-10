@@ -46,6 +46,7 @@ public struct GeometryFailure: LocalizedError, Sendable {
         case MCG_INPUT_AMOUNT: [.amount]
         case MCG_INPUT_FLOOR_THICKNESS: [.floorThickness]
         case MCG_INPUT_CHAMFER_ANGLE: [.chamferAngle]
+        case MCG_INPUT_FILLET_END_RADIUS: [.filletEndRadius]
         default: []
         }
         inputIndex = status.inputNumber > 0 ? status.inputNumber - 1 : nil
@@ -96,6 +97,11 @@ public struct ShellFaceOpening: Equatable, Sendable {
     public let ordinal: UInt32
     public let normal: SIMD3<Double>
     public let area: Double
+}
+
+public struct VariableFilletEndpoint: Equatable, Sendable {
+    public let key: String
+    public let point: SIMD3<Double>
 }
 
 public struct BodyMassProperties: Equatable, Sendable {
@@ -727,6 +733,36 @@ public final class GeometryService: Sendable {
         try await finishEdges(on: target, edges: edges, distance: radius,
                               method: chamfer ? .chamfer : .fillet,
                               requiresExplicitTangentEdges: requiresExplicitTangentEdges)
+    }
+
+    public func variableFilletEndpoints(on target: Solid, edge: String) async throws
+        -> (start: VariableFilletEndpoint, end: VariableFilletEndpoint) {
+        try await run {
+            try edge.withCString { edgeKey in
+                var start = MCGFilletEndpoint(), end = MCGFilletEndpoint()
+                try Self.check(mcg_variable_fillet_endpoints(target.pointer, edgeKey, &start, &end))
+                guard let startKey = start.key, let endKey = end.key else {
+                    throw GeometryFailure(.reference, "The fillet edge has no persistent endpoints.", fields: .support)
+                }
+                return (VariableFilletEndpoint(key: String(cString: startKey), point: start.point.vector),
+                        VariableFilletEndpoint(key: String(cString: endKey), point: end.point.vector))
+            }
+        }
+    }
+
+    public func variableFillet(_ target: Solid, edge: String, parameters: VariableFilletParameters) async throws -> Solid {
+        try await run {
+            try edge.withCString { edgeKey in
+                try parameters.startVertexKey.withCString { start in
+                    try parameters.endVertexKey.withCString { end in
+                        try self.makeSolid {
+                            mcg_variable_fillet(target.pointer, edgeKey, start, end,
+                                                parameters.startRadius, parameters.endRadius, $0)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     public func chamfer(_ target: Solid, edges: [String], referenceFace: String, distance: Double,

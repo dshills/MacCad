@@ -217,6 +217,12 @@ final class SceneDocument: ObservableObject {
                     resolveChamferReferenceFaces()
                 }
             }
+            if oldValue?.variableFillet == true || command?.variableFillet == true {
+                if oldValue?.id != command?.id || oldValue?.target != command?.target
+                    || oldValue?.edgeSlots != command?.edgeSlots || oldValue?.variableFillet != command?.variableFillet {
+                    resolveVariableFilletEndpoints()
+                }
+            }
             if oldValue?.kind == .shell || command?.kind == .shell {
                 if oldValue?.id != command?.id || oldValue?.target != command?.target {
                     resolveShellOpenings()
@@ -232,6 +238,10 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var isCheckingChamferReferenceFaces = false
     @Published private(set) var chamferReferenceIssue: String?
     private var chamferReferenceTask: Task<Void, Never>?
+    @Published private(set) var variableFilletEndpoints: [VariableFilletEndpoint] = []
+    @Published private(set) var isCheckingVariableFilletEndpoints = false
+    @Published private(set) var variableFilletEndpointIssue: String?
+    private var variableFilletEndpointTask: Task<Void, Never>?
     @Published var commandSearch = false
     @Published private(set) var url: URL?
     @Published private(set) var saving = false
@@ -365,7 +375,7 @@ final class SceneDocument: ObservableObject {
     }
     var canPreviewCommand: Bool {
         command != nil && !isWorking && !isPlacingHolePoint && !hasActiveModelPlacement
-            && bodyPickRole == nil && confirmation == nil
+            && bodyPickRole == nil && confirmation == nil && !isCheckingVariableFilletEndpoints
             && (command?.kind != .shell || !isCheckingShellOpenings)
             && (command?.kind != .draft || (command?.draftNeutral != nil && command?.draftWalls.isEmpty == false))
     }
@@ -4042,6 +4052,14 @@ final class SceneDocument: ObservableObject {
         case .fillet(let radius), .chamfer(let radius):
             let kind: ModelCommand.Kind = if case .fillet = feature.parameters { .fillet } else { .chamfer }
             return ready(edgeFinish(kind, distance: radius))
+        case .variableFillet(let parameters):
+            var draft = edgeFinish(.fillet, distance: parameters.startRadius)
+            draft.variableFillet = true
+            draft.filletEndRadius = Dimensions.format(parameters.endRadius, unit: unit)
+            draft.storedFilletEndRadius = parameters.endRadius
+            draft.filletStartVertex = parameters.startVertexKey
+            draft.filletEndVertex = parameters.endVertexKey
+            return ready(draft)
         case .twoDistanceChamfer(let chamfer):
             var draft = edgeFinish(.chamfer, distance: chamfer.distance)
             draft.chamferMethod = .twoDistances
@@ -4178,6 +4196,10 @@ final class SceneDocument: ObservableObject {
         var value = previous
         change(&value)
         if let index = value.replacingEdgeIndex, !value.edgeSlots.indices.contains(index) { value.replacingEdgeIndex = nil }
+        if previous.target != value.target || previous.edgeSlots != value.edgeSlots {
+            value.filletStartVertex = nil
+            value.filletEndVertex = nil
+        }
         guard value != previous else { return }
         cancelHolePointPlacement()
         if previous.target != value.target || previous.edgeSlots != value.edgeSlots { clearEdgeInspection() }
@@ -4210,6 +4232,7 @@ final class SceneDocument: ObservableObject {
                              || previous.alignsFaces != value.alignsFaces
                              || previous.chamferReferenceFace != value.chamferReferenceFace
                              || previous.chamferMethod != value.chamferMethod
+                             || previous.filletStartVertex != value.filletStartVertex || previous.filletEndVertex != value.filletEndVertex
                              || previous.draftWalls != value.draftWalls
                              || previous.loftProfiles != value.loftProfiles || previous.sweep != value.sweep) {
             viewportGeneration = UUID()
@@ -4641,6 +4664,84 @@ final class SceneDocument: ObservableObject {
         changeCommand { $0.setChamferMethod(method, unit: unit) }
     }
 
+    func setVariableFillet(_ enabled: Bool) {
+        guard let command, command.kind == .fillet, command.variableFillet != enabled else { return }
+        changeCommand {
+            $0.variableFillet = enabled
+            if enabled && $0.filletEndRadius.isEmpty {
+                let radius = (try? $0.dimensionValue(.amount, unit: unit)) ?? 1
+                $0.storedFilletEndRadius = radius
+                $0.filletEndRadius = $0.exactDimensionText(radius, for: .filletEndRadius, unit: unit)
+            }
+        }
+    }
+
+    var orientedVariableFilletEndpoints: (start: VariableFilletEndpoint, end: VariableFilletEndpoint)? {
+        guard let command, command.variableFillet,
+              let start = variableFilletEndpoints.first(where: { $0.key == command.filletStartVertex }),
+              let end = variableFilletEndpoints.first(where: { $0.key == command.filletEndVertex }),
+              start.key != end.key else { return nil }
+        return (start, end)
+    }
+
+    var showsVariableFilletGuide: Bool {
+        guard showsModelInputs, let command, command.variableFillet, let target = command.target else { return false }
+        return visibleGeometry.contains { $0.version == target }
+    }
+
+    var variableFilletEdgeKeys: Set<String>? {
+        guard let command, command.variableFillet, let body = edgeTarget(for: command) else { return nil }
+        let mesh = body.scene.mesh
+        return Set(mesh.edges.lazy.filter(\.isStraight).compactMap { mesh.edgeReferences[$0.key] })
+    }
+
+    func swapVariableFilletEnds() {
+        guard let endpoints = orientedVariableFilletEndpoints else { return }
+        changeCommand {
+            $0.filletStartVertex = endpoints.end.key
+            $0.filletEndVertex = endpoints.start.key
+        }
+    }
+
+    func useCurrentVariableFilletEnds() {
+        guard let start = variableFilletEndpoints.first, let end = variableFilletEndpoints.last,
+              start.key != end.key else { return }
+        changeCommand {
+            $0.filletStartVertex = start.key
+            $0.filletEndVertex = end.key
+        }
+    }
+
+    private func resolveVariableFilletEndpoints() {
+        variableFilletEndpointTask?.cancel()
+        variableFilletEndpointTask = nil
+        variableFilletEndpoints = []
+        isCheckingVariableFilletEndpoints = false
+        variableFilletEndpointIssue = nil
+        guard let command, command.variableFillet, command.edgeSlots.count == 1,
+              let body = edgeTarget(for: command), let key = command.resolvedEdgeKeys(in: body).first else { return }
+        isCheckingVariableFilletEndpoints = true
+        variableFilletEndpointTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            do {
+                let ends = try await geometry.variableFilletEndpoints(on: body.scene.solid, edge: key)
+                try Task.checkCancellation()
+                variableFilletEndpoints = [ends.start, ends.end]
+                isCheckingVariableFilletEndpoints = false
+                if self.command?.filletStartVertex == nil, self.command?.filletEndVertex == nil {
+                    useCurrentVariableFilletEnds()
+                } else if automaticPreview {
+                    previewCommand()
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                isCheckingVariableFilletEndpoints = false
+                variableFilletEndpointIssue = error.localizedDescription
+            }
+            variableFilletEndpointTask = nil
+        }
+    }
+
     func setChamferReferenceFace(_ key: String) {
         guard canPickModelPlaneFace, let command, command.kind == .chamfer,
               chamferReferenceFaces.contains(where: { $0.key == key }) else { return }
@@ -4990,7 +5091,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func requestPreview(_ command: ModelCommand, delay: Duration = .zero, liveUpdate: Bool = false) {
-        guard !hasActiveModelPlacement, !isPlacingHolePoint else { return }
+        guard !hasActiveModelPlacement, !isPlacingHolePoint, !isCheckingVariableFilletEndpoints else { return }
         previewMatchesInputs = false
         let feature: Feature
         do {
@@ -5739,7 +5840,9 @@ final class SceneDocument: ObservableObject {
             }
         } else {
             changeCommand { value in
-                if !toggling { value.edgeSlots = [selected.map { command.edgeSlots[$0] } ?? replacement] }
+                if !toggling || (command.variableFillet && selected == nil) {
+                    value.edgeSlots = [selected.map { command.edgeSlots[$0] } ?? replacement]
+                }
                 else if let selected { value.edgeSlots.remove(at: selected) }
                 else { value.edgeSlots.append(replacement) }
             }

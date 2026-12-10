@@ -81,6 +81,9 @@ struct SolidViewportWorkspace: View {
                 if let guide = document.viewportBodyPatternGuide {
                     bodyPatternGuide(guide, section: activeSection)
                 }
+                if document.showsVariableFilletGuide, let ends = document.orientedVariableFilletEndpoints {
+                    variableFilletGuide(start: ends.start.point, end: ends.end.point, section: activeSection)
+                }
                 if let split {
                     if showBlueprintDimensions, let dimensions {
                         BlueprintDimensionsOverlay(dimensions: dimensions, scope: dimensionScope(dimensionBodies),
@@ -332,13 +335,13 @@ struct SolidViewportWorkspace: View {
 
     private enum BlueprintFeature: Sendable {
         case hole(HoleParameters, SketchFrame, EvaluatedBody, CutPatternDiagnostics?)
-        case fillet(Double, BlueprintFacePath)
+        case fillet(Double, Double?, BlueprintFacePath)
         case draft(Double, BlueprintFacePath, walls: Set<String>)
 
         var mesh: DisplayMesh {
             switch self {
             case .hole(_, _, let body, _): body.scene.mesh
-            case .fillet(_, let path), .draft(_, let path, _): path.body.scene.mesh
+            case .fillet(_, _, let path), .draft(_, let path, _): path.body.scene.mesh
             }
         }
 
@@ -346,7 +349,7 @@ struct SolidViewportWorkspace: View {
             switch self {
             case .hole(let parameters, let frame, let body, _):
                 .hole(BlueprintHoleAnchors(parameters: parameters, frame: frame, mesh: body.scene.mesh))
-            case .fillet(_, let path):
+            case .fillet(_, _, let path):
                 try await .face(path.filletAnchors(using: geometry))
             case .draft(_, let path, let walls):
                 try await .face(path.draftAnchors(walls: walls, using: geometry))
@@ -358,7 +361,7 @@ struct SolidViewportWorkspace: View {
         guard document.measurementMode == nil else { return nil }
         let part: PartEvaluation
         let id: CADID
-        if let command = document.command, command.kind == .draft || command.kind == .hole,
+        if let command = document.command, command.kind == .draft || command.kind == .hole || command.variableFillet,
            let preview = document.preview,
            document.confirmation == nil, document.showsUncommittedGeometry {
             // Keep the callout synchronized with the displayed mesh when a draft leaves an earlier preview visible.
@@ -383,7 +386,10 @@ struct SolidViewportWorkspace: View {
             return (id, .hole(parameters, placement.frame(frame), body, part.patternCutDiagnostics[id]))
         case .fillet(let radius):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
-            return (id, .fillet(radius, path))
+            return (id, .fillet(radius, nil, path))
+        case .variableFillet(let parameters):
+            guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
+            return (id, .fillet(parameters.startRadius, parameters.endRadius, path))
         case .draft(let parameters):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
             let walls = Set(feature.inputs.dropFirst(2).compactMap { input in
@@ -408,11 +414,14 @@ struct SolidViewportWorkspace: View {
                     anchors.visiblePoint(in: projection, on: body.version, bodies: bodies)
                 }
             }
-        case .fillet(let radius, let path):
+        case .fillet(let radius, let endRadius, let path):
             if case .face(let anchors) = anchors {
                 let value = Dimensions.format(radius, unit: unit)
+                let annotation = endRadius.map { end in
+                    String(localized: "R \(value) → \(Dimensions.format(end, unit: unit)) \(unit.rawValue)")
+                } ?? String(localized: "R \(value) \(unit.rawValue)")
                 BlueprintCallout(camera: camera, split: split, style: style, tint: style.linear,
-                                 lines: [String(localized: "R \(value) \(unit.rawValue)")]) { projection in
+                                 lines: [annotation]) { projection in
                     anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
                 }
             }
@@ -533,6 +542,34 @@ struct SolidViewportWorkspace: View {
                 marker.addLine(to: CGPoint(x: point.x, y: point.y + 10))
                 context.stroke(marker, with: .color(style.paper), lineWidth: 4)
                 context.stroke(marker, with: .color(style.count), lineWidth: 1.5)
+            }
+        }
+    }
+
+    private func variableFilletGuide(start: SIMD3<Double>, end: SIMD3<Double>, section: ViewportSection?) -> some View {
+        let camera = document.camera
+        return ViewportGuideCanvas(camera: camera, split: split, section: section) { canvas, size, matrix, pane, section in
+            let ends: [(SIMD3<Double>, String, Color, CGFloat)] = [
+                (start, "Start", style.linear, -1), (end, "End", style.count, 1)
+            ]
+            var context = canvas
+            context.clip(to: Path(pane))
+            for (world, title, tint, direction) in ends {
+                guard section?.retains(world, relativeTo: .zero) != false,
+                      let point = camera.screenPoint(world, matrix: matrix, size: size), pane.contains(point) else { continue }
+                let marker = Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
+                context.fill(marker, with: .color(style.paper))
+                context.stroke(marker, with: .color(tint), lineWidth: 1.5)
+
+                let label = context.resolve(Text(title).font(.caption2.weight(.semibold)).foregroundStyle(tint))
+                let labelSize = label.measure(in: size)
+                let width = labelSize.width + 10, height = labelSize.height + 4
+                let x = max(pane.minX, min(point.x - width / 2, pane.maxX - width))
+                let y = point.y + direction * (height / 2 + 8) - height / 2
+                let rect = CGRect(x: x, y: y, width: width, height: height)
+                guard pane.contains(rect) else { continue }
+                context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(style.paper))
+                context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY))
             }
         }
     }
@@ -1021,7 +1058,7 @@ extension Feature.Parameters {
         case .draft: "angle"
         case .loft, .hollowLoft: "square.stack.3d.up"
         case .sweep: "point.topleft.down.to.point.bottomright.curvepath"
-        case .fillet: "link"
+        case .fillet, .variableFillet: "link"
         case .importSTEP: "square.and.arrow.down"
         }
     }

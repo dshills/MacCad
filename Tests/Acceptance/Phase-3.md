@@ -787,6 +787,22 @@ Hosted checks verify exact material volume and intermediate section areas in an 
 
 The full Xcode suite passed 476 tests in 90.8 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and system temporary file inventories matched their baselines.
 
+## Variable-radius Fillet
+
+### Native workflow
+
+In **Model → Fillet → Variable Radius**, Edge 4 of the 60 × 40 × 16 mm blank showed separate Start and End labels. Linked radii of 2 and 6 mm previewed at 38,176.814 mm³. Swap Ends moved the wider blend to the opposite side and kept the volume and outside dimensions. Entering −1 mm marked End Radius, retained that preview, and disabled Apply. Restoring the expression enabled Apply. Undo restored 38,400 mm³, and Redo restored the fillet at 38,176.814 mm³.
+
+After a cold reopen, the Fillet was Valid. Edit Feature showed the selected edge, both named radius expressions, and reversed endpoint labels. Blueprint showed **R 2 → 6 mm** on the blend. Both native test instances exited.
+
+### Xcode and geometry checks
+
+A 60 × 40 × 16 mm block with a 2 mm to 6 mm taper along its 60 mm edge measured 38,176.81378 mm³. The analytic volume for a linear change in radius is 38,176.81409 mm³. Sampled section areas in both taper directions differed from the analytic areas by less than 0.000012 mm². OCCT fits the taper from 65 radius samples. The probe also checked persistent endpoint order after a rigid rotation and field-specific errors for an unrelated endpoint and an invalid end radius.
+
+The hosted regression exercises the end faces and quarter-span cross section, stable body and underside references after a stock-height edit, named radii and parameter renaming, Undo, Redo, and package replay. It also checks that an unrelated vertex blocks the feature and identifies the source extrusion for repair.
+
+The full Xcode suite passed 477 tests in 92.0 seconds with three opt-in skips and zero failures. Hosted scratch was empty, no test processes remained, and the recovery and system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

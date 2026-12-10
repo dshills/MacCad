@@ -461,6 +461,7 @@ extension Feature.Parameters {
         case .revolve, .draft: return [(.amount, .angle)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
         case .fillet, .chamfer, .bodyMirror, .bodySplit, .hollowLoft: return [(.amount, .length)]
+        case .variableFillet: return [(.amount, .length), (.filletEndRadius, .length)]
         case .twoDistanceChamfer: return [(.amount, .length), (.otherChamferDistance, .length)]
         case .distanceAngleChamfer: return [(.amount, .length), (.chamferAngle, .angle)]
         case .shell(let p):
@@ -617,6 +618,10 @@ extension Feature.Parameters {
             }
             return .revolve(p)
         case .fillet(let p): return .fillet(try length(p))
+        case .variableFillet(let p):
+            return .variableFillet(try .init(startRadius: value(.amount, p.startRadius),
+                                             endRadius: value(.filletEndRadius, p.endRadius),
+                                             startVertexKey: p.startVertexKey, endVertexKey: p.endVertexKey))
         case .chamfer(let p): return .chamfer(try length(p))
         case .twoDistanceChamfer(let p):
             return .twoDistanceChamfer(try .init(distance: value(.amount, p.distance),

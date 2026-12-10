@@ -793,6 +793,13 @@ public struct PartEvaluator: Sendable {
                                            requiresExplicitTangentEdges: feature.requiresExplicitTangentEdges)
             }
             try await publishUpdate(rounded, of: version, feature, index, &result)
+        case .variableFillet(let parameters):
+            let inputs = try feature.validatedVariableFilletInputs()
+            let target = try result.target(inputs.target)
+            let rounded = try await resolvingReference(from: inputs.target.featureId, role: .edges) {
+                try await geometry.variableFillet(target, edge: inputs.edge, parameters: parameters)
+            }
+            try await publishUpdate(rounded, of: inputs.target, feature, index, &result)
         case .twoDistanceChamfer(let parameters):
             let inputs = try feature.validatedFaceChamferInputs()
             let target = try result.target(inputs.target)
@@ -1093,7 +1100,7 @@ private extension Feature {
         case .bodyPattern: return .bodyPattern
         case .bodyMirror: return .bodyMirror
         case .bodySplit: return .bodySplit
-        case .fillet: return .fillet
+        case .fillet, .variableFillet: return .fillet
         case .importSTEP: return .stepImport
         }
     }

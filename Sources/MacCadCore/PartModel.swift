@@ -1302,6 +1302,31 @@ public enum BooleanOperation: String, CaseIterable, Codable, Sendable {
     }
 }
 
+public struct VariableFilletParameters: Equatable, Sendable {
+    public static let radiusRange = 0.001...100_000.0
+
+    public let startRadius: Double
+    public let endRadius: Double
+    public let startVertexKey: String
+    public let endVertexKey: String
+
+    public init(startRadius: Double, endRadius: Double, startVertexKey: String, endVertexKey: String) throws {
+        guard Self.radiusRange.contains(startRadius) else {
+            throw ModelInputError("Enter a start radius from 0.001 to 100,000 mm.", fields: .amount)
+        }
+        guard Self.radiusRange.contains(endRadius) else {
+            throw ModelInputError("Enter an end radius from 0.001 to 100,000 mm.", fields: .filletEndRadius)
+        }
+        guard startVertexKey.isProvenanceKey, endVertexKey.isProvenanceKey, startVertexKey != endVertexKey else {
+            throw ModelInputError("Choose two distinct endpoints of the fillet edge.", fields: .support)
+        }
+        self.startRadius = startRadius
+        self.endRadius = endRadius
+        self.startVertexKey = startVertexKey
+        self.endVertexKey = endVertexKey
+    }
+}
+
 public struct TwoDistanceChamferParameters: Equatable, Sendable {
     public static let distanceRange = 0.001...100_000.0
 
@@ -1521,6 +1546,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case loft, hollowLoft(wallThickness: Double), sweep(SweepParameters)
         case boolean(BooleanOperation, keepTool: Bool = false)
         case fillet(Double), chamfer(Double), shell(ShellParameters), draft(DraftParameters)
+        case variableFillet(VariableFilletParameters)
         case twoDistanceChamfer(TwoDistanceChamferParameters), distanceAngleChamfer(DistanceAngleChamferParameters)
         case transform(RigidTransform)
         case bodyPattern(BodyPatternParameters), bodyMirror(BodyMirrorParameters), bodySplit(BodySplitParameters)
@@ -1534,7 +1560,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .sweep: return "Sweep"
             case .hole: return "Hole"
             case .boolean(let operation, _): return "Boolean \(operation.title)"
-            case .fillet: return "Fillet"
+            case .fillet, .variableFillet: return "Fillet"
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: return "Chamfer"
             case .shell: return "Shell"
             case .draft: return "Draft Faces"
@@ -1611,6 +1637,16 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 
     private var edgeKeys: Set<String> {
         Set(inputs.compactMap { if case .edge(_, let key) = $0 { key } else { nil } })
+    }
+
+    func validatedVariableFilletInputs() throws -> (target: BodyVersion, edge: String) {
+        guard case .target(let target)? = inputs.first else {
+            throw ModelInputError("Choose the body to fillet.", fields: .target)
+        }
+        guard inputs.count == 2, case .edge(let owner, let edge) = inputs[1], owner == target, edge.isProvenanceKey else {
+            throw ModelInputError("Choose one straight edge on the body to fillet.", fields: .edges)
+        }
+        return (target, edge)
     }
 
     func validatedFaceChamferInputs() throws -> (target: BodyVersion, face: String, edges: [String]) {
@@ -1741,7 +1777,9 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "chamfer", "fillet":
             let amountKey: WireKey = type == "fillet" ? "radius" : "distance"
             var keys: Set<String> = [amountKey.stringValue, "explicitTangentEdges"]
+            let variableFilletKeys: [WireKey] = ["endRadius", "startVertexKey", "endVertexKey"]
             if type == "chamfer" { keys.formUnion(["otherDistance", "angle"]) }
+            else { keys.formUnion(variableFilletKeys.map(\.stringValue)) }
             try body.requireKeys(keys)
             let amount = try body.decode(Double.self, forKey: amountKey)
             guard (0.001...100_000).contains(amount) else {
@@ -1750,6 +1788,12 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             requiresExplicitTangentEdges = body.contains("explicitTangentEdges")
             if requiresExplicitTangentEdges, try !body.decode(Bool.self, forKey: "explicitTangentEdges") {
                 throw SketchError.invalid("The explicit tangent edge marker must be true.")
+            }
+            if type == "fillet", variableFilletKeys.contains(where: body.contains) {
+                parameters = .variableFillet(try .init(startRadius: amount, endRadius: body.decode(Double.self, forKey: "endRadius"),
+                                                       startVertexKey: body.decode(String.self, forKey: "startVertexKey"),
+                                                       endVertexKey: body.decode(String.self, forKey: "endVertexKey")))
+                break
             }
             switch (body.contains("otherDistance"), body.contains("angle")) {
             case (true, true):
@@ -1840,6 +1884,14 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             try object.encode("fillet", forKey: "type")
             var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
             try body.encode(radius, forKey: "radius")
+            if requiresExplicitTangentEdges { try body.encode(true, forKey: "explicitTangentEdges") }
+        case .variableFillet(let fillet):
+            try object.encode("fillet", forKey: "type")
+            var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
+            try body.encode(fillet.startRadius, forKey: "radius")
+            try body.encode(fillet.endRadius, forKey: "endRadius")
+            try body.encode(fillet.startVertexKey, forKey: "startVertexKey")
+            try body.encode(fillet.endVertexKey, forKey: "endVertexKey")
             if requiresExplicitTangentEdges { try body.encode(true, forKey: "explicitTangentEdges") }
         case .importSTEP(let name, let parts):
             try object.encode("importSTEP", forKey: "type")

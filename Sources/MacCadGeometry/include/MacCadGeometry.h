@@ -32,7 +32,7 @@ typedef enum {
 typedef enum {
     MCG_INPUT_NONE, MCG_INPUT_PROFILE, MCG_INPUT_AXIS, MCG_INPUT_TARGET,
     MCG_INPUT_TOOL, MCG_INPUT_EDGES, MCG_INPUT_SUPPORT, MCG_INPUT_AMOUNT, MCG_INPUT_PATH, MCG_INPUT_FACES,
-    MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE
+    MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE, MCG_INPUT_FILLET_END_RADIUS
 } MCGInputRole;
 
 typedef struct {
@@ -243,6 +243,12 @@ MCGCutPatternDiagnostics mcg_cut_pattern_diagnostics(const MCGShape *shape);
 // keys. A missing or ambiguous member leaves the output null. Release the bytes with mcg_release_bytes.
 MCGStatus mcg_fillet(const MCGShape *target, const char *const *edges, size_t count, double radius,
                      int32_t explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys);
+typedef struct { const char *key; MCGPoint point; } MCGFilletEndpoint;
+// Endpoint keys borrow storage from the input shape.
+MCGStatus mcg_variable_fillet_endpoints(const MCGShape *target, const char *edge,
+                                       MCGFilletEndpoint *start, MCGFilletEndpoint *end);
+MCGStatus mcg_variable_fillet(const MCGShape *target, const char *edge, const char *startVertex, const char *endVertex,
+                             double startRadius, double endRadius, MCGShape **out);
 MCGStatus mcg_join(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
 MCGStatus mcg_chamfer(const MCGShape *target, const char *const *edges, size_t count, double distance,
                       int32_t explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys);

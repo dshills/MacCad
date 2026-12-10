@@ -1762,6 +1762,9 @@ struct WorkspaceView: View {
             return values + patternValues(hole.pattern)
         case .fillet(let radius):
             return [FeatureValue("Radius", .length(radius), input: .amount)]
+        case .variableFillet(let parameters):
+            return [FeatureValue("Start Radius", .length(parameters.startRadius), input: .amount),
+                    FeatureValue("End Radius", .length(parameters.endRadius), input: .filletEndRadius)]
         case .chamfer(let distance):
             return [FeatureValue("Distance", .length(distance), input: .amount)]
         case .twoDistanceChamfer(let chamfer):
@@ -1982,11 +1985,19 @@ struct WorkspaceView: View {
                                 ForEach(extents, id: \.self) { Text($0.title).tag($0) }
                             }
                         }
+                        if command.kind == .fillet {
+                            Picker("Method", selection: Binding(get: { command.variableFillet }, set: document.setVariableFillet)) {
+                                Text("Constant Radius").tag(false)
+                                Text("Variable Radius").tag(true)
+                            }
+                        }
                         if command.kind.usesEdges {
                             if let body = document.edgeTarget(for: command) {
                                 missingEdgeControls(command, in: body)
-                                Text(command.replacingEdgeIndex == nil ? "Select edges in the viewport or list."
-                                     : "Select a replacement in the viewport or list.")
+                                let prompt = if command.replacingEdgeIndex != nil { "Select a replacement in the viewport or list." }
+                                    else if command.variableFillet { "Select one straight edge." }
+                                    else { "Select edges in the viewport or list." }
+                                Text(prompt)
                                     .font(.caption).foregroundStyle(.secondary)
                                 if let inspection = document.edgeInspection {
                                     edgeInspectionDetails(inspection, body: body, command: command).id("inspectedEdge")
@@ -2022,6 +2033,8 @@ struct WorkspaceView: View {
                             draftFields(command)
                         } else if command.kind == .chamfer {
                             chamferFields(command)
+                        } else if command.variableFillet {
+                            variableFilletFields(command)
                         } else if command.isToFace {
                             sweepEndFaceFields(command)
                         } else if command.kind != .loft && command.kind != .sweep && !command.isThroughCut {
@@ -2398,6 +2411,29 @@ struct WorkspaceView: View {
             commandDimension(label, command, input: .amount, autofocus: true)
                 .id(command.id)
         }
+    }
+
+    private func variableFilletFields(_ command: ModelCommand) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent("Start Radius (\(document.unit.rawValue))") {
+                commandDimension("Start Radius", command, input: .amount).frame(maxWidth: 130)
+            }
+            LabeledContent("End Radius (\(document.unit.rawValue))") {
+                commandDimension("End Radius", command, input: .filletEndRadius).frame(maxWidth: 130)
+            }
+            if document.isCheckingVariableFilletEndpoints {
+                ProgressView("Checking edge endpoints…").controlSize(.small)
+            } else if let issue = document.variableFilletEndpointIssue {
+                Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(style.invalid)
+            } else if document.orientedVariableFilletEndpoints != nil {
+                Button("Swap Ends", systemImage: "arrow.left.arrow.right", action: document.swapVariableFilletEnds)
+                    .help("Move each radius to the other endpoint")
+            } else if !document.variableFilletEndpoints.isEmpty {
+                Button("Use Current Ends", action: document.useCurrentVariableFilletEnds)
+                    .help("Replace the saved endpoints with the selected edge’s current endpoints")
+            }
+        }
+        .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
     }
 
     private func chamferFields(_ command: ModelCommand) -> some View {
@@ -3165,7 +3201,7 @@ struct WorkspaceView: View {
         let suggested = Set(document.inputIssue?.missingTangentEdges ?? [])
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 4) {
-                ForEach(mesh.edges, id: \.key) { edge in
+                ForEach(command.variableFillet ? mesh.edges.filter(\.isStraight) : mesh.edges, id: \.key) { edge in
                     if let key = mesh.edgeReferences[edge.key] {
                         let rejected = rejectedKey == key
                         let tangent = suggested.contains(key)

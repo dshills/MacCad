@@ -784,6 +784,11 @@ struct ModelCommand: Equatable {
     var direction = ExtrudeParameters.Direction.normal
     var edgeSlots: [EdgeSlot] = []
     var replacingEdgeIndex: Int?
+    var variableFillet = false
+    var filletEndRadius = ""
+    var storedFilletEndRadius: Double?
+    var filletStartVertex: String?
+    var filletEndVertex: String?
     var chamferMethod = ChamferMethod.symmetric
     var usesChamferReferenceFace: Bool { kind == .chamfer && chamferMethod != .symmetric }
     var chamferReferenceFace: String?
@@ -911,6 +916,7 @@ struct ModelCommand: Equatable {
     }
     var amountLabel: String {
         switch kind {
+        case .fillet where variableFillet: "Start Radius"
         case .fillet: "Radius"
         case .chamfer where usesChamferReferenceFace: "Reference face distance"
         case .revolve, .draft: "Angle (degrees)"
@@ -987,7 +993,17 @@ struct ModelCommand: Equatable {
                 throw ModelInputError("Replace or remove the edges from the previous target.", fields: .edges)
             }
             let distance = try length(unit)
-            if usesChamferReferenceFace {
+            if variableFillet {
+                guard edgeSlots.count == 1 else {
+                    throw ModelInputError("Choose one straight edge for a variable-radius fillet.", fields: .edges)
+                }
+                guard let start = filletStartVertex, let end = filletEndVertex else {
+                    throw ModelInputError("Choose an edge with two available endpoints.", fields: .support)
+                }
+                parameters = .variableFillet(try .init(startRadius: distance,
+                                                      endRadius: dimensionValue(.filletEndRadius, unit: unit),
+                                                      startVertexKey: start, endVertexKey: end))
+            } else if usesChamferReferenceFace {
                 guard let chamferReferenceFace, chamferReferenceFace.isProvenanceKey else {
                     throw ModelInputError("Choose a planar reference face shared by the selected edges.", fields: .support)
                 }
@@ -1342,6 +1358,7 @@ struct ModelCommand: Equatable {
         let original: Double?
         switch field {
         case .amount: (text, original) = (amount, storedAmount)
+        case .filletEndRadius: (text, original) = (filletEndRadius, storedFilletEndRadius)
         case .thinWallThickness: (text, original) = (thinWallThickness, storedThinWallThickness)
         case .startOffset: (text, original) = (startOffset, storedStartOffset)
         case .otherChamferDistance: (text, original) = (otherChamferDistance, storedOtherChamferDistance)
@@ -1496,6 +1513,9 @@ struct ModelNumericInput {
             default: length
             }
             self.init(field, .command(\.amount), angle ? .angle : .length, range, keepSign: angle)
+        case .filletEndRadius:
+            guard command.kind == .fillet, command.variableFillet else { return nil }
+            self.init(field, .command(\.filletEndRadius), .length, VariableFilletParameters.radiusRange)
         case .thinWallThickness:
             guard command.acceptsSweepExtent, command.usesThinWall else { return nil }
             self.init(field, .command(\.thinWallThickness), .length, SketchDraft.thinWallThicknessRange)

@@ -5296,6 +5296,37 @@ struct ReferencedChamfer {
 };
 
 template <typename Algorithm>
+MCGStatus buildEdgeFinish(const MCGShape *target, Algorithm &finish, const char *failure, MCGShape **out) {
+    finish.Build();
+    if (!finish.IsDone()) { return status(MCG_INVALID_SHAPE, failure, MCG_INPUT_AMOUNT); }
+    MCGProperties measured{};
+    const auto check = oneValidSolid(finish.Shape(), measured);
+    if (check.code != MCG_OK) { return check; }
+    auto result = std::make_unique<MCGShape>();
+    result->solid = soleSolid(finish.Shape());
+    const auto cavities = validateFinishCavities(result->solid);
+    if (cavities.code != MCG_OK) { return cavities; }
+    result->bodyKey = target->bodyKey;
+    mapHistory(*result, finish, {target});
+    if constexpr (std::is_same_v<Algorithm, BRepFilletAPI_MakeFillet>) {
+        ShapeMap faces;
+        TopExp::MapShapes(result->solid, TopAbs_FACE, faces);
+        std::set<uint32_t> blends;
+        for (int surface = 1; surface <= finish.NbSurfaces(); ++surface) {
+            for (const auto &face : finish.NewFaces(surface)) {
+                const int ordinal = faces.FindIndex(face);
+                if (ordinal > 0 && BRepAdaptor_Surface(TopoDS::Face(face)).GetType() != GeomAbs_Plane) {
+                    blends.insert(static_cast<uint32_t>(ordinal));
+                }
+            }
+        }
+        result->filletFaceKeys.assign(blends.begin(), blends.end());
+    }
+    *out = result.release();
+    return status();
+}
+
+template <typename Algorithm>
 MCGStatus finishEdges(const MCGShape *target, const char *const *edges, size_t count, double radius,
                       bool explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys,
                       std::optional<ReferencedChamfer> chamfer = std::nullopt) {
@@ -5393,45 +5424,117 @@ MCGStatus finishEdges(const MCGShape *target, const char *const *edges, size_t c
             return status(MCG_UNSUPPORTED_TOPOLOGY, "Select all tangent edges in this contour.", MCG_INPUT_EDGES,
                           firstIncomplete);
         }
-        fillet.Build();
-        if (!fillet.IsDone()) {
-            const auto message = chamfer && chamfer->method == ReferencedChamfer::Method::distanceAngle
-                ? "The selected edges cannot use this distance and angle."
-                : "The selected edges cannot use this radius or distance.";
-            return status(MCG_INVALID_SHAPE, message, MCG_INPUT_AMOUNT);
-        }
-        MCGProperties measured{};
-        const auto check = oneValidSolid(fillet.Shape(), measured);
-        if (check.code != MCG_OK) { return check; }
-        auto result = std::make_unique<MCGShape>();
-        result->solid = soleSolid(fillet.Shape());
-        const auto cavities = validateFinishCavities(result->solid);
-        if (cavities.code != MCG_OK) { return cavities; }
-        result->bodyKey = target->bodyKey;
-        mapHistory(*result, fillet, {target});
-        if constexpr (std::is_same_v<Algorithm, BRepFilletAPI_MakeFillet>) {
-            ShapeMap faces;
-            TopExp::MapShapes(result->solid, TopAbs_FACE, faces);
-            std::set<uint32_t> blends;
-            for (int surface = 1; surface <= fillet.NbSurfaces(); ++surface) {
-                for (const auto &face : fillet.NewFaces(surface)) {
-                    const int ordinal = faces.FindIndex(face);
-                    if (ordinal > 0 && BRepAdaptor_Surface(TopoDS::Face(face)).GetType() != GeomAbs_Plane) {
-                        blends.insert(static_cast<uint32_t>(ordinal));
-                    }
-                }
-            }
-            result->filletFaceKeys.assign(blends.begin(), blends.end());
-        }
-        *out = result.release();
-        return status();
+        const auto message = chamfer && chamfer->method == ReferencedChamfer::Method::distanceAngle
+            ? "The selected edges cannot use this distance and angle."
+            : "The selected edges cannot use this radius or distance.";
+        return buildEdgeFinish(target, fillet, message, out);
     });
+}
+
+MCGStatus prepareVariableFillet(const MCGShape *target, const char *edgeKey, BRepFilletAPI_MakeFillet &fillet,
+                                int &contour, std::array<TopoDS_Vertex, 2> &endpoints) {
+    const auto *shape = resolve(target, TopAbs_EDGE, edgeKey);
+    if (!shape) {
+        return status(MCG_REFERENCE_ERROR, "The fillet edge is missing or ambiguous.", MCG_INPUT_EDGES, 1);
+    }
+    const auto &edge = TopoDS::Edge(*shape);
+    if (!straightEdgeEndpoints(edge) || BRep_Tool::IsClosed(edge)) {
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a straight edge for a variable radius.", MCG_INPUT_EDGES, 1);
+    }
+    fillet.Add(edge);
+    contour = fillet.Contour(edge);
+    if (!contour || fillet.NbEdges(contour) != 1) {
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose an edge that rounds independently of neighboring edges.",
+                      MCG_INPUT_EDGES, 1);
+    }
+    endpoints = {fillet.FirstVertex(contour), fillet.LastVertex(contour)};
+    if (endpoints[0].IsNull() || endpoints[1].IsNull() || endpoints[0].IsSame(endpoints[1])) {
+        return status(MCG_REFERENCE_ERROR, "The edge needs two distinct endpoints.", MCG_INPUT_SUPPORT);
+    }
+    return status();
 }
 }
 
 MCGStatus mcg_fillet(const MCGShape *target, const char *const *edges, size_t count, double radius,
                      int32_t explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys) {
     return finishEdges<BRepFilletAPI_MakeFillet>(target, edges, count, radius, explicitTangentEdges != 0, out, missingKeys);
+}
+
+MCGStatus mcg_variable_fillet_endpoints(const MCGShape *target, const char *edge,
+                                       MCGFilletEndpoint *start, MCGFilletEndpoint *end) {
+    if (!start || !end || start == end) { return status(MCG_INVALID_INPUT, "Two endpoint outputs are required."); }
+    *start = {};
+    *end = {};
+    if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
+    return guarded([&] {
+        BRepFilletAPI_MakeFillet fillet(target->solid);
+        int contour = 0;
+        std::array<TopoDS_Vertex, 2> endpoints;
+        const auto selection = prepareVariableFillet(target, edge, fillet, contour, endpoints);
+        if (selection.code != MCG_OK) { return selection; }
+
+        ShapeMap vertices;
+        TopExp::MapShapes(target->solid, TopAbs_VERTEX, vertices);
+        std::array<MCGFilletEndpoint, 2> resolved;
+        for (size_t i = 0; i < endpoints.size(); ++i) {
+            const auto ordinal = static_cast<uint32_t>(vertices.FindIndex(endpoints[i]));
+            const auto *key = ordinal ? mcg_subshape_key(target, MCG_VERTEX, ordinal) : nullptr;
+            const auto *vertex = resolve(target, TopAbs_VERTEX, key);
+            if (!vertex || !vertex->IsSame(endpoints[i])) {
+                return status(MCG_REFERENCE_ERROR, "Choose an edge with two persistent endpoints.", MCG_INPUT_SUPPORT);
+            }
+            resolved[i] = {key, point(BRep_Tool::Pnt(endpoints[i]))};
+        }
+        *start = resolved[0];
+        *end = resolved[1];
+        return status();
+    });
+}
+
+MCGStatus mcg_variable_fillet(const MCGShape *target, const char *edge, const char *startVertex, const char *endVertex,
+                             double startRadius, double endRadius, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
+    if (!(startRadius >= 0.001 && startRadius <= 100000)) {
+        return status(MCG_INVALID_INPUT, "Enter a start radius between 0.001 and 100,000 mm.", MCG_INPUT_AMOUNT);
+    }
+    if (!(endRadius >= 0.001 && endRadius <= 100000)) {
+        return status(MCG_INVALID_INPUT, "Enter an end radius between 0.001 and 100,000 mm.", MCG_INPUT_FILLET_END_RADIUS);
+    }
+    return guarded([&] {
+        BRepFilletAPI_MakeFillet fillet(target->solid);
+        int contour = 0;
+        std::array<TopoDS_Vertex, 2> endpoints;
+        const auto selection = prepareVariableFillet(target, edge, fillet, contour, endpoints);
+        if (selection.code != MCG_OK) { return selection; }
+
+        const auto *start = resolve(target, TopAbs_VERTEX, startVertex);
+        const auto *end = resolve(target, TopAbs_VERTEX, endVertex);
+        const bool forward = start && end && endpoints[0].IsSame(*start) && endpoints[1].IsSame(*end);
+        const bool backward = start && end && endpoints[0].IsSame(*end) && endpoints[1].IsSame(*start);
+        if (!forward && !backward) {
+            return status(MCG_REFERENCE_ERROR, "The saved endpoints no longer bound this edge. Choose its current ends.",
+                          MCG_INPUT_SUPPORT);
+        }
+        if (startRadius == endRadius) {
+            fillet.SetRadius(startRadius, contour, 1);
+        } else {
+            // OCCT applies its law in spine order. Match that order to the saved vertices.
+            const auto first = forward ? startRadius : endRadius;
+            const auto last = forward ? endRadius : startRadius;
+            // OCCT clamps the interpolating law to zero slope at each end. Supply linear
+            // samples so that the endpoint constraint has minimal effect on the taper.
+            constexpr int sampleCount = 65;
+            NCollection_Array1<gp_Pnt2d> radii(1, sampleCount);
+            for (int sample = 1; sample <= sampleCount; ++sample) {
+                const double t = static_cast<double>(sample - 1) / (sampleCount - 1);
+                radii.SetValue(sample, gp_Pnt2d(t, (1.0 - t) * first + t * last));
+            }
+            fillet.SetRadius(radii, contour, 1);
+        }
+        return buildEdgeFinish(target, fillet, "The edge cannot use these fillet radii.", out);
+    });
 }
 
 MCGStatus mcg_chamfer(const MCGShape *target, const char *const *edges, size_t count, double distance,
