@@ -86,6 +86,10 @@ private struct SketchDrivingInput: View {
         let invalid = WorkspaceStyle(light: colorScheme == .light).invalid
         VStack(alignment: .leading, spacing: 9) {
             Text("Driving \(choice.kind.title.lowercased())").font(.headline)
+            if let axis = choice.kind.distanceAxis {
+                Text(axis == 0 ? "Second point’s X minus the first’s." : "Second point’s Y minus the first’s.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             TextField(choice.kind == .angle ? "Value in degrees" : "Value in \(unit.rawValue)", text: $text)
                 .accessibilityLabel(choice.kind.title)
                 .focused($fieldFocused)

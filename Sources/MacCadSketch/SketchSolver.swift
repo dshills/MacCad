@@ -146,6 +146,9 @@ public struct SketchSolver: Sendable {
         if canRetry(result), !expired(), let incidences = system.seededCurveIncidences(from: endpointSeed ?? initial) {
             result = try solve(system, from: incidences, drag: drag, expired: expired)
         }
+        if canRetry(result), !expired(), let projected = system.seededProjectedArcEnds(from: endpointSeed ?? initial) {
+            result = try solve(system, from: projected, drag: drag, expired: expired)
+        }
         if canRetry(result), !expired(), let joints = system.seededArcJoints(from: initial) {
             // The radius seed can leave an attached chord at its old size.
             // Retry with the line ends on the resized arc's previous branch.
@@ -273,7 +276,7 @@ public struct SketchSolver: Sendable {
         guard rows > 0, columns > 0 else { return Factorization(rows: rows, columns: columns, matrix: []) }
 
         workspace.prepare(rows: rows, columns: columns, values: values, baseSteps: system.steps, forRank: forRank)
-        let diagonalRows = forRank ? system.diagonalRankRows(values, in: residual) : [:]
+        let rankRows = forRank ? system.rankRowOverrides(values, in: residual) : [:]
 
         for group in pattern.groups {
             if expired() { return nil }
@@ -289,7 +292,7 @@ public struct SketchSolver: Sendable {
                     // Trim limits restrict where the point can slide, without consuming a degree of freedom.
                     if forRank && residual.boundRows.contains(row) { continue }
                     let value: Double
-                    if let override = diagonalRows[row] {
+                    if let override = rankRows[row] {
                         value = override[column, default: 0]
                     } else {
                         let rawDifference = (workspace.upper.values[row] / workspace.upper.scales[row])
@@ -467,6 +470,7 @@ private struct ConstraintTopology {
     var fixedPoints: [SketchRef: Point2] = [.origin: .zero]
     var centerAnchors: [SketchRef: Point2] = [:], centerLinks: [SketchRef: [SketchRef]] = [:]
     var distanceIndices: [Int] = [], minimumLengthIndices: [Int] = [], pointOnCurveIndices: [Int] = []
+    var axisDistanceIndices: [Int] = []
     var hasLineTangency = false
 
     init(_ draft: SketchDraft, positions: [CADID: Int]) {
@@ -525,6 +529,8 @@ private struct ConstraintTopology {
                    SketchConstraint.linearDimensionRange.contains(length) { lineLengths[id] = length }
             case (.distance, 2):
                 distanceIndices.append(index)
+            case (.horizontalDistance, 2), (.verticalDistance, 2):
+                axisDistanceIndices.append(index)
             case (.pointOnCurve, 2):
                 pointOnCurveIndices.append(index)
             case (.fixPoint, 1):
@@ -917,7 +923,7 @@ private struct Equations {
         return seeded == values ? nil : seeded
     }
 
-    func diagonalRankRows(_ values: [Double], in residual: Residual) -> [Int: [Int: Double]] {
+    func rankRowOverrides(_ values: [Double], in residual: Residual) -> [Int: [Int: Double]] {
         var rows: [Int: [Int: Double]] = [:]
         for (index, axis) in freeDiagonalAxes {
             let refs = draft.constraints[index].refs
@@ -934,7 +940,66 @@ private struct Equations {
             }
             rows[residual.constraintRows[index].lowerBound] = row
         }
+        for index in topology.axisDistanceIndices {
+            guard let projection = fixedArcProjection(draft.constraints[index]), projection.isExtremum else { continue }
+            // With the center, radius, and other point fixed, an exact extremum
+            // fixes the endpoint angle even though its axial derivative vanishes.
+            let start = offsets[projection.entity]
+            var row = [start + 3: 1.0]
+            if projection.role == .end { row[start + 4] = 1 }
+            rows[residual.constraintRows[index].lowerBound] = row
+        }
         return rows
+    }
+
+    private struct FixedArcProjection {
+        let entity: Int, axis: Int, role: SketchRef.Role
+        let displacement: Double, radius: Double
+        let isExtremum: Bool
+    }
+
+    private func fixedArcProjection(_ constraint: SketchConstraint) -> FixedArcProjection? {
+        guard let axis = constraint.kind.distanceAxis, case .scalar(let value) = constraint.value else { return nil }
+        func fixedPoint(_ ref: SketchRef) -> Point2? {
+            if let fixed = topology.fixedPoints[ref] { return fixed }
+            let known = reachable(from: ref, through: topology.centerLinks).compactMap { topology.fixedPoints[$0] }
+            guard let point = known.first, known.allSatisfy({ $0 == point }) else { return nil }
+            return point
+        }
+        for moving in [1, 0] {
+            let endpoint = constraint.refs[moving]
+            guard endpoint.role.isEndpoint, let id = endpoint.entityId, !topology.lockedCurves.contains(id),
+                  let entity = positions[id], draft.entities[entity].curve.kind == .arc,
+                  let radius = topology.drivenRadii[id], let center = fixedPoint(SketchRef(id, .center)),
+                  let other = fixedPoint(constraint.refs[1 - moving]) else { continue }
+            let target = other[axis] + (moving == 1 ? value : -value), delta = target - center[axis]
+            let roundoff = 8 * max(target.ulp, center[axis].ulp, radius.ulp)
+            guard abs(delta) <= radius + roundoff else { continue }
+            return FixedArcProjection(entity: entity, axis: axis, role: endpoint.role,
+                                      displacement: min(radius, max(-radius, delta)), radius: radius,
+                                      isExtremum: abs(abs(delta) - radius) <= roundoff)
+        }
+        return nil
+    }
+
+    func seededProjectedArcEnds(from values: [Double]) -> [Double]? {
+        var seeded = values
+        for index in topology.axisDistanceIndices {
+            guard let arc = fixedArcProjection(draft.constraints[index]) else { continue }
+            let start = offsets[arc.entity], absDelta = abs(arc.displacement)
+            let prior = values[start + 3] + (arc.role == .end ? values[start + 4] : 0)
+            let other = arc.axis == 0 ? sin(prior) : cos(prior)
+            // Use the side of the old endpoint while seeding an angular move
+            // away from a stalled cardinal direction.
+            let height = sqrt((arc.radius - absDelta) * (arc.radius + absDelta))
+            var radial = Point2.zero
+            radial[arc.axis] = arc.displacement; radial[1 - arc.axis] = other < 0 ? -height : height
+            if !seedArcEndpoint(arc.role, on: arc.entity, toward: atan2(radial.y, radial.x), into: &seeded) {
+                radial[1 - arc.axis] = -radial[1 - arc.axis]
+                _ = seedArcEndpoint(arc.role, on: arc.entity, toward: atan2(radial.y, radial.x), into: &seeded)
+            }
+        }
+        return seeded == values ? nil : seeded
     }
 
     private func seedDrivenArcChords(into values: inout [Double]) {
@@ -987,6 +1052,15 @@ private struct Equations {
         switch role { case .start: 0; case .control1: 2; case .control2: 4; case .end: 6; default: nil }
     }
 
+    private func seedArcEndpoint(_ role: SketchRef.Role, on entity: Int, toward angle: Double, into values: inout [Double]) -> Bool {
+        let start = offsets[entity], priorStart = values[start + 3], priorSweep = values[start + 4]
+        let first = role == .start ? angle : priorStart, last = role == .end ? angle : priorStart + priorSweep
+        let magnitude = Curve.positiveAngle(priorSweep > 0 ? last - first : first - last)
+        guard magnitude > 0 else { return false }
+        values[start + 3] = first; values[start + 4] = priorSweep > 0 ? magnitude : -magnitude
+        return true
+    }
+
     func seedDraggedPoint(_ drag: SketchSolver.Drag, into values: inout [Double]) -> Bool {
         let role = drag.reference.role
         guard draft.coordinateSpace.contains(drag.position),
@@ -1001,11 +1075,7 @@ private struct Equations {
             guard role == .start || role == .end else { return false }
             let offset = drag.position - Point2(values[start], values[start + 1]) * scale
             guard offset != .zero else { return false }
-            let angle = atan2(offset.y, offset.x), priorStart = values[start + 3], priorSweep = values[start + 4]
-            let first = role == .start ? angle : priorStart, last = role == .end ? angle : priorStart + priorSweep
-            let magnitude = Curve.positiveAngle(priorSweep > 0 ? last - first : first - last)
-            guard magnitude > 0 else { return false }
-            values[start + 3] = first; values[start + 4] = priorSweep > 0 ? magnitude : -magnitude
+            return seedArcEndpoint(role, on: entity, toward: atan2(offset.y, offset.x), into: &values)
         case .circle: return false
         case .spline:
             guard let offset = splineOffset(of: role) else { return false }
@@ -1235,10 +1305,15 @@ private struct Equations {
                     throw SketchError.invalid("Enter an angle greater than 0° and less than 360°.")
                 case .radius where !Curve.supportedRadiusRange.contains(value):
                     throw SketchError.invalid("Enter a driving radius of at least 0.001 mm and at most 100,000 mm.")
+                case .horizontalDistance, .verticalDistance:
+                    guard SketchConstraint.axisDistanceRange.contains(value) else {
+                        throw SketchError.invalid("Enter a driving offset between −200,000 mm and 200,000 mm.")
+                    }
                 case let k where k != .angle && k != .radius && !SketchConstraint.linearDimensionRange.contains(value):
                     throw SketchError.invalid("Enter a driving length of at least 0.001 mm and at most 200,000 mm.")
-                default: dimension = value
+                default: break
                 }
+                dimension = value
             } else if kind != .fixPoint && constraint.value != nil { throw invalid() }
             switch kind {
             case .coincident: difference(try point(refs[0]) - point(refs[1]))
@@ -1262,6 +1337,9 @@ private struct Equations {
             case .equalLength: linear(try simd_length(vector(refs[0])) - simd_length(vector(refs[1])))
             case .equalRadius: linear(try radius(refs[0]) - radius(refs[1]))
             case .distance: linear(try simd_distance(point(refs[0]), point(refs[1])) - dimension)
+            case .horizontalDistance, .verticalDistance:
+                guard refs[0] != refs[1], let axis = kind.distanceAxis else { throw invalid() }
+                linear(try point(refs[1])[axis] - point(refs[0])[axis] - dimension)
             case .length: linear(try simd_length(vector(refs[0])) - dimension)
             case .radius: linear(try radius(refs[0]) - dimension)
             case .angle: angle(try direction(refs[1]) - direction(refs[0]) - dimension)

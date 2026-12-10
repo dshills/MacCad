@@ -615,6 +615,7 @@ extension Feature.Parameters {
                     let valid = switch constraint.kind {
                     case .angle: amount > 0 && amount < 2 * .pi
                     case .radius: Curve.supportedRadiusRange.contains(amount)
+                    case .horizontalDistance, .verticalDistance: SketchConstraint.axisDistanceRange.contains(amount)
                     default: SketchConstraint.linearDimensionRange.contains(amount)
                     }
                     guard valid else {

@@ -383,11 +383,12 @@ public struct SketchRef: Hashable, Codable, Sendable {
 
 public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
     public static let linearDimensionRange = 0.001...200_000.0
+    public static let axisDistanceRange = -200_000.0...200_000.0
 
     public enum Kind: String, CaseIterable, Codable, Sendable {
         case coincident, horizontal, vertical, parallel, perpendicular, equalLength, equalRadius
         case distance, midpoint, length, radius, angle, fixPoint, concentric, tangent, tangentInside, tangentAtJoin
-        case horizontalAlignment, verticalAlignment, pointOnCurve, lockCurve
+        case horizontalAlignment, verticalAlignment, horizontalDistance, verticalDistance, pointOnCurve, lockCurve
 
         public var title: String {
             switch self {
@@ -398,12 +399,51 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
             case .tangentAtJoin: "Tangent at Join"
             case .horizontalAlignment: "Horizontal Alignment"
             case .verticalAlignment: "Vertical Alignment"
+            case .horizontalDistance: "Horizontal Distance"
+            case .verticalDistance: "Vertical Distance"
             case .pointOnCurve: "Point on Curve"
             case .lockCurve: "Projected Curve"
             default: rawValue.capitalized
             }
         }
-        public var hasScalar: Bool { [.distance, .length, .radius, .angle].contains(self) }
+        public var hasScalar: Bool { [.distance, .length, .radius, .angle, .horizontalDistance, .verticalDistance].contains(self) }
+
+        /// The sketch-axis component measured from the first point to the second.
+        public var distanceAxis: Int? {
+            switch self {
+            case .horizontalDistance: 0
+            case .verticalDistance: 1
+            default: nil
+            }
+        }
+
+        fileprivate var pairedAxisConstraint: Self? {
+            switch self {
+            case .horizontalDistance: .verticalAlignment
+            case .verticalDistance: .horizontalAlignment
+            case .horizontalAlignment: .verticalDistance
+            case .verticalAlignment: .horizontalDistance
+            default: nil
+            }
+        }
+
+        fileprivate var swappedAxes: Self? {
+            switch self {
+            case .horizontal: .vertical
+            case .vertical: .horizontal
+            case .horizontalAlignment: .verticalAlignment
+            case .verticalAlignment: .horizontalAlignment
+            case .horizontalDistance: .verticalDistance
+            case .verticalDistance: .horizontalDistance
+            default: nil
+            }
+        }
+
+        fileprivate func reversesDistance(to transformed: Self, x: Point2, y: Point2) -> Bool {
+            guard let axis = distanceAxis, let transformedAxis = transformed.distanceAxis else { return false }
+            return (axis == 0 ? x : y)[transformedAxis] < 0
+        }
+
         var referenceCount: Int {
             [.horizontal, .vertical, .length, .radius, .fixPoint, .lockCurve].contains(self) ? 1 : 2
         }
@@ -447,6 +487,14 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
         if kind == .pointOnCurve,
            refs.count != 2 || refs[0].role == .entity || refs[1].role != .entity || refs[0].entityId == refs[1].entityId {
             throw SketchError.invalid("Point on Curve requires a point and a different curve.")
+        }
+        if kind.distanceAxis != nil {
+            guard refs.count == 2, refs[0] != refs[1], refs.allSatisfy({ $0.role != .entity }) else {
+                throw SketchError.invalid("\(kind.title) requires two distinct sketch points.")
+            }
+            guard case .scalar(let amount)? = value, Self.axisDistanceRange.contains(amount) else {
+                throw SketchError.invalid("Enter a signed sketch distance from −200,000 to 200,000 mm.")
+            }
         }
     }
 
@@ -545,7 +593,7 @@ public struct SketchDraft: Equatable, Sendable {
         func centerRef(_ ref: SketchRef) -> SketchRef { ref.entityId.map { SketchRef($0, .center) } ?? .origin }
         func duplicate(_ kind: SketchConstraint.Kind, _ refs: [SketchRef]) -> Bool {
             constraints.contains { existing in
-                guard existing.kind == kind else { return false }
+                guard existing.kind == kind || existing.kind == kind.pairedAxisConstraint else { return false }
                 let prior = kind == .concentric ? existing.refs.map(centerRef) : existing.refs
                 return kind == .midpoint ? prior == refs : Set(prior) == Set(refs)
             }
@@ -566,6 +614,9 @@ public struct SketchDraft: Equatable, Sendable {
                 if kind == .distance { value = .scalar(simd_distance(a, b)) }
             case .horizontalAlignment, .verticalAlignment:
                 guard points[0] != nil, points[1] != nil else { return nil }
+            case .horizontalDistance, .verticalDistance:
+                guard let a = points[0], let b = points[1], let axis = kind.distanceAxis else { return nil }
+                value = .scalar(b[axis] - a[axis])
             case .midpoint:
                 guard (points[0] != nil && lines[1] != nil) || (points[1] != nil && lines[0] != nil) else { return nil }
                 if lines[0] != nil { refs.reverse() }
@@ -1078,14 +1129,7 @@ public struct SketchRotation: Equatable, Sendable {
     }
 
     func constraintKind(_ kind: SketchConstraint.Kind) throws -> SketchConstraint.Kind {
-        let swapped: SketchConstraint.Kind
-        switch kind {
-        case .horizontal: swapped = .vertical
-        case .vertical: swapped = .horizontal
-        case .horizontalAlignment: swapped = .verticalAlignment
-        case .verticalAlignment: swapped = .horizontalAlignment
-        default: return kind
-        }
+        guard let swapped = kind.swappedAxes else { return kind }
         if sine == 0 { return kind }
         if cosine == 0 { return swapped }
         throw SketchError.invalid("The \(kind.title) constraint limits rotation to multiples of 90°. Edit the constraint to rotate by a different angle.")
@@ -1237,6 +1281,10 @@ public extension SketchDraft {
                 throw SketchError.invalid("The \(constraint.kind.title) constraint reaches outside the selection. Select all the curves it connects.")
             }
             result.constraints[index].kind = try edit.constraintKind(constraint.kind)
+            if let rotation = edit.rotation,
+               constraint.kind.reversesDistance(to: result.constraints[index].kind, x: rotation.x, y: rotation.y) {
+                result.constraints[index].refs.reverse()
+            }
             if case .point(let fixed)? = constraint.value, constraint.kind == .fixPoint {
                 let point = edit.point(fixed)
                 guard coordinateSpace.contains(point) else {
@@ -1248,7 +1296,11 @@ public extension SketchDraft {
             } else if let scale = edit.scale, constraint.kind.hasScalar, constraint.kind != .angle,
                       case .scalar(let value)? = constraint.value {
                 let scaled = value * scale.factor
-                let range = constraint.kind == .radius ? Curve.supportedRadiusRange : SketchConstraint.linearDimensionRange
+                let range: ClosedRange<Double> = switch constraint.kind {
+                case .radius: Curve.supportedRadiusRange
+                case .horizontalDistance, .verticalDistance: SketchConstraint.axisDistanceRange
+                default: SketchConstraint.linearDimensionRange
+                }
                 guard range.contains(scaled) else {
                     throw SketchError.invalid("The scaled \(constraint.kind.title.lowercased()) would exceed the sketch dimension limits.")
                 }
@@ -1411,6 +1463,8 @@ private extension SketchConstraint {
         case (.fixPoint, .point(let point)) where coordinateSpace.contains(point): break
         case (.angle, .scalar(let angle)) where angle > 0 && angle < 2 * .pi: break
         case (.radius, .scalar(let radius)) where Curve.supportedRadiusRange.contains(radius): break
+        case (.horizontalDistance, .scalar(let amount)), (.verticalDistance, .scalar(let amount)):
+            guard Self.axisDistanceRange.contains(amount) else { return false }
         case (.length, .scalar(let length)), (.distance, .scalar(let length)):
             guard Self.linearDimensionRange.contains(length) else { return false }
         case (_, nil) where kind != .fixPoint && !kind.hasScalar: break
@@ -1424,7 +1478,8 @@ private extension SketchConstraint {
         case .radius, .equalRadius: return refs.indices.allSatisfy(round)
         case .fixPoint: return referenced[0].fixPointLocation(refs[0].role) != nil
         case .coincident, .distance: return refs.indices.allSatisfy(point)
-        case .horizontalAlignment, .verticalAlignment: return refs[0] != refs[1] && refs.indices.allSatisfy(point)
+        case .horizontalAlignment, .verticalAlignment, .horizontalDistance, .verticalDistance:
+            return refs[0] != refs[1] && refs.indices.allSatisfy(point)
         case .midpoint: return point(0) && line(1)
         case .pointOnCurve:
             return point(0) && refs[1].role == .entity && referenced[1].kind != .spline
@@ -1522,7 +1577,7 @@ struct SketchReflection {
         guard source.kind != .lockCurve else {
             throw SketchError.invalid("Make the projected edge independent before mirroring it.")
         }
-        let refs = try source.refs.map { ref -> SketchRef in
+        var refs = try source.refs.map { ref -> SketchRef in
             if let id = ref.entityId, let copy = entityIDs[id] { return SketchRef(copy, ref.role) }
             if ref == .origin {
                 guard translation == .zero else {
@@ -1536,6 +1591,7 @@ struct SketchReflection {
             throw SketchError.invalid("The \(source.kind.title) constraint reaches outside the selection. Select all the curves it connects.")
         }
         let kind = try direction(for: source.kind)
+        if source.kind.reversesDistance(to: kind, x: x, y: y) { refs.reverse() }
         var value = source.value
         switch (kind, source.value) {
         case (.angle, .scalar(let angle)):
@@ -1551,14 +1607,7 @@ struct SketchReflection {
     }
 
     private func direction(for kind: SketchConstraint.Kind) throws -> SketchConstraint.Kind {
-        let swapped: SketchConstraint.Kind
-        switch kind {
-        case .horizontal: swapped = .vertical
-        case .vertical: swapped = .horizontal
-        case .horizontalAlignment: swapped = .verticalAlignment
-        case .verticalAlignment: swapped = .horizontalAlignment
-        default: return kind
-        }
+        guard let swapped = kind.swappedAxes else { return kind }
         if x.y == 0 { return kind }
         if x.x == 0 { return swapped }
         throw SketchError.invalid("The \(kind.title) constraint needs a horizontal, vertical, or 45° mirror axis.")

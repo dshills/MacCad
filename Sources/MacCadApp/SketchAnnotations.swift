@@ -86,6 +86,11 @@ struct SketchDimensionMark: Identifiable {
             case .distance:
                 guard constraint.refs.count == 2, let a = anchor(constraint.refs[0]), let b = anchor(constraint.refs[1]) else { continue }
                 projection = linear(a, b, in: plane); label = "\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
+            case .horizontalDistance, .verticalDistance:
+                guard constraint.refs.count == 2, let a = anchor(constraint.refs[0]), let b = anchor(constraint.refs[1]) else { continue }
+                let horizontal = constraint.kind == .horizontalDistance
+                projection = axisDistance(a, b, horizontal: horizontal, in: plane)
+                label = "\(horizontal ? "X" : "Y") \(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
             case .radius:
                 guard let curve = curve(0), let center = curve.point(.center), let radius = curve.radius else { continue }
                 let direction = if case .arc(_, _, let start, let sweep) = curve { start + sweep / 2 } else { Double.pi / 5 }
@@ -163,7 +168,7 @@ struct SketchDimensionMark: Identifiable {
         case .tangent, .tangentAtJoin: "T"
         case .tangentInside: "Ti"
         case .fixPoint: kind.title
-        case .distance, .length, .radius, .angle, .lockCurve: nil
+        case .distance, .horizontalDistance, .verticalDistance, .length, .radius, .angle, .lockCurve: nil
         }
     }
 
@@ -201,6 +206,23 @@ struct SketchDimensionMark: Identifiable {
         let path = stroke([[start + normal * 3, left + normal * 5], [end + normal * 3, right + normal * 5],
                            [left, right], tick(at: left, tangent: tangent), tick(at: right, tangent: tangent)])
         return (path, midpoint + normal * 35, midpoint + normal * 24)
+    }
+
+    private static func axisDistance(_ a: Point2, _ b: Point2, horizontal: Bool, in plane: Paper) -> DimensionProjection {
+        let start = vector(plane.screen(a)), end = vector(plane.screen(b))
+        let tangent = horizontal ? CGVector(dx: 1, dy: 0) : CGVector(dx: 0, dy: 1)
+        let outward = horizontal ? CGVector(dx: 0, dy: 1) : CGVector(dx: 1, dy: 0)
+        let first = horizontal ? start.dy : start.dx, second = horizontal ? end.dy : end.dx
+        let center = (horizontal ? plane.size.height : plane.size.width) / 2
+        let direction: CGFloat = (first + second) / 2 >= center ? 1 : -1
+        let normal = outward * direction
+        let rail = (direction > 0 ? max(first, second) : min(first, second)) + 24 * direction
+        let left = start + outward * (rail - first), right = end + outward * (rail - second)
+        let middle = (left + right) * 0.5
+        var segments = [[start + normal * 3, left + normal * 5], [end + normal * 3, right + normal * 5],
+                        [left, right], tick(at: left, tangent: tangent)]
+        if hypot(left.dx - right.dx, left.dy - right.dy) >= 4 { segments.append(tick(at: right, tangent: tangent)) }
+        return (stroke(segments), middle + normal * 13, middle)
     }
 
     private static func angle(from first: Point2, to second: Point2, at a: Point2,

@@ -22,6 +22,8 @@ The sketch ledger shows the remaining degrees of freedom. Drag across a driving 
 
 To let a point slide along another curve, select the point and Shift-click the whole line, arc, or circle. Choose **Constrain → Point on Curve**. The point follows edits to the guide and can slide as far as either endpoint of a line or arc. Use **Entities** to select the exact point or curve when handles overlap.
 
+Select two points and choose **Horizontal Distance** or **Vertical Distance** in **Constrain** to drive their X or Y spacing independently. The value is the second point’s coordinate minus the first’s. For example, `-8 mm` in Horizontal Distance puts the second point 8 mm to the left of the first. Use the origin as the first point for a dimension from the sketch origin. Enter zero to align the points on that axis, or enter a named length parameter to adjust spacing later. Click the **X** or **Y** dimension on the canvas to edit it.
+
 In the Select tool, drag a point or center to move it within its existing constraints. If a feasible position is within one screen point of the pointer, the handle can move there. Otherwise it holds the last valid position.
 
 Press **Delete** or choose **Delete Selected Curves** in the sketch ledger to remove the selection and its attached constraints. A deleted outline source or generated curve removes its linked offset group and any offsets based on it. The ledger shows the removal totals, and one Sketch Undo restores the edit.

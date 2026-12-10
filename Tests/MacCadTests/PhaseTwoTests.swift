@@ -4970,6 +4970,224 @@ final class PhaseTwoTests: XCTestCase {
         }
     }
 
+    func testProjectedSketchDimensionChoicesUseSelectionOrderAndRejectDuplicateAxes() throws {
+        let line = SketchEntity(.line(Point2(6, 2), Point2(-3, 9)))
+        let start = SketchRef(line.id, .start), end = SketchRef(line.id, .end), entity = SketchRef(line.id, .entity)
+        let draft = SketchDraft(entities: [line])
+        let axes: [(SketchConstraint.Kind, SketchConstraint.Kind, Double, Double)] = [
+            (.horizontalDistance, .verticalAlignment, -9, 6),
+            (.verticalDistance, .horizontalAlignment, 7, 2)
+        ]
+        for (dimension, alignment, delta, originDelta) in axes {
+            for (refs, value) in [([start, end], delta), ([end, start], -delta), ([.origin, start], originDelta)] {
+                let choice = try XCTUnwrap(draft.constraintChoices(for: refs).first { $0.kind == dimension })
+                XCTAssertEqual(choice.references, refs)
+                XCTAssertEqual(choice.currentValue, .scalar(value))
+            }
+            let dimensioned = SketchDraft(entities: [line], constraints: [.init(dimension, [start, end], .scalar(delta))])
+            let other = dimension == .horizontalDistance ? SketchConstraint.Kind.verticalDistance : .horizontalDistance
+            for refs in [[start, end], [end, start]] {
+                let choices = dimensioned.constraintChoices(for: refs).map(\.kind)
+                XCTAssertFalse(choices.contains(dimension))
+                XCTAssertFalse(choices.contains(alignment))
+                XCTAssertTrue(choices.contains(other))
+            }
+            let aligned = SketchDraft(entities: [line], constraints: [.init(alignment, [start, end])])
+            XCTAssertFalse(aligned.constraintChoices(for: [end, start]).contains { $0.kind == dimension })
+            XCTAssertFalse(draft.constraintChoices(for: [start, entity]).contains { $0.kind == dimension })
+            XCTAssertFalse(draft.constraintChoices(for: [start, start]).contains { $0.kind == dimension })
+            let invalid = SketchConstraint(dimension, [start, entity], .scalar(1))
+            XCTAssertThrowsError(try JSONDecoder().decode(SketchConstraint.self, from: JSONEncoder().encode(invalid)))
+        }
+    }
+
+    func testProjectedSketchDimensionsDriveOneCoordinateAndAcceptExactZero() throws {
+        let circle = SketchEntity(.circle(center: Point2(-8, 4), radius: 2))
+        let center = SketchRef(circle.id, .center), curve = SketchRef(circle.id, .entity)
+        let solver = SketchSolver(), tolerance = SketchSolver.linearTolerance
+        var draft = SketchDraft(entities: [circle], constraints: [
+            .init(.radius, [curve], .scalar(2)),
+            .init(.horizontalDistance, [.origin, center], .scalar(0))
+        ])
+        let horizontal = try solver.solve(draft)
+        XCTAssertEqual(horizontal.status, .underconstrained)
+        XCTAssertEqual(horizontal.degreesOfFreedom, 1)
+        assertXY(try XCTUnwrap(horizontal.sketch.point(center)), 0, 4, accuracy: tolerance)
+        let dragged = try solver.solve(horizontal.sketch, drag: .init(center, to: Point2(0, -3)))
+        XCTAssertTrue(dragged.status.accepted)
+        assertXY(try XCTUnwrap(dragged.sketch.point(center)), 0, -3, accuracy: tolerance)
+        let conflict = try solver.solve(dragged.sketch, drag: .init(center, to: Point2(1, -3)))
+        XCTAssertFalse(conflict.status.accepted)
+        XCTAssertEqual(conflict.sketch, dragged.sketch)
+
+        draft = dragged.sketch
+        draft.constraints.append(.init(.verticalDistance, [center, .origin], .scalar(2)))
+        let both = try solver.solve(draft)
+        XCTAssertEqual(both.status, .fullyConstrained)
+        XCTAssertEqual(both.degreesOfFreedom, 0)
+        assertXY(try XCTUnwrap(both.sketch.point(center)), 0, -2, accuracy: tolerance)
+        draft.constraints[2].value = .scalar(-200_000.001)
+        XCTAssertThrowsError(try solver.solve(draft))
+    }
+
+    func testProjectedSketchDimensionsCanEditAnArcEndpointAtItsXExtremum() throws {
+        let arc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: 0, sweep: .pi / 2))
+        let start = SketchRef(arc.id, .start), center = SketchRef(arc.id, .center)
+        let offset = SketchConstraint(.horizontalDistance, [.origin, start], .scalar(10))
+        let fixed: [SketchConstraint] = [.init(.fixPoint, [center], .point(.zero)),
+                                         .init(.radius, [.init(arc.id, .entity)], .scalar(10))]
+        let solver = SketchSolver(), tolerance = SketchSolver.linearTolerance
+        let extreme = try solver.solve(.init(entities: [arc], constraints: fixed + [offset]))
+        XCTAssertEqual(extreme.status, .underconstrained)
+        XCTAssertEqual(extreme.degreesOfFreedom, 1)
+        assertXY(try XCTUnwrap(extreme.sketch.point(start)), 10, 0, accuracy: tolerance)
+
+        var edit = extreme.sketch
+        edit.constraints[2].value = .scalar(8)
+        let moved = try solver.solve(edit)
+        XCTAssertEqual(moved.status, .underconstrained)
+        XCTAssertEqual(moved.degreesOfFreedom, 1)
+        let endpoint = try XCTUnwrap(moved.sketch.point(start))
+        XCTAssertEqual(endpoint.x, 8, accuracy: tolerance)
+        XCTAssertEqual(abs(endpoint.y), 6, accuracy: tolerance)
+        guard case .arc(let solvedCenter, let radius, _, let sweep) = moved.sketch.entities[0].curve else {
+            return XCTFail("The driving dimension must preserve the analytic arc.")
+        }
+        assertXY(solvedCenter, 0, 0, accuracy: tolerance)
+        XCTAssertEqual(radius, 10, accuracy: tolerance)
+        XCTAssertGreaterThan(sweep, 0)
+
+        let vertical = SketchConstraint(.verticalDistance, [.origin, start], .scalar(endpoint.y))
+        edit = moved.sketch
+        edit.constraints[2] = vertical
+        let signed = try solver.solve(edit)
+        XCTAssertEqual(signed.status, .underconstrained)
+        edit = signed.sketch
+        edit.constraints[2].value = .scalar(endpoint.y.sign == .minus ? -8 : 8)
+        let movedAgain = try solver.solve(edit)
+        XCTAssertEqual(movedAgain.status, .underconstrained)
+        let next = try XCTUnwrap(movedAgain.sketch.point(start))
+        assertXY(next, 6, endpoint.y.sign == .minus ? -8 : 8, accuracy: tolerance)
+
+        edit = movedAgain.sketch
+        edit.constraints[2].value = .scalar(11)
+        XCTAssertFalse(try solver.solve(edit).status.accepted)
+    }
+
+    func testProjectedSketchDimensionsPreserveNamedFormulasAcrossTransforms() throws {
+        let circle = SketchEntity(.circle(center: Point2(-6, 8), radius: 2))
+        let vertical = SketchEntity(.line(Point2(0, -15), Point2(0, 15)), construction: true)
+        let diagonal = SketchEntity(.line(.zero, Point2(10, 10)), construction: true)
+        let oblique = SketchEntity(.line(.zero, Point2(10, 4)), construction: true)
+        let center = SketchRef(circle.id, .center)
+        let x = SketchConstraint(.horizontalDistance, [.origin, center], .scalar(-6))
+        let y = SketchConstraint(.verticalDistance, [.origin, center], .scalar(8))
+        let draft = SketchDraft(entities: [circle, vertical, diagonal, oblique], constraints: [x, y])
+        let xField = SketchDimensionField.scalar(x.id), yField = SketchDimensionField.scalar(y.id)
+        let formulas: [SketchDimensionField: ParameterFormula] = [xField: try .init("offset_x", unit: .mm),
+                                                                 yField: try .init("offset_y", unit: .mm)]
+        let parameters = ["offset_x": ParameterValue(kind: .length, value: -6), "offset_y": .init(kind: .length, value: 8)]
+        let rotated = try draft.rotating([circle.id], by: .pi / 2, around: .zero)
+        XCTAssertEqual(rotated.draft.constraints, [
+            .init(.verticalDistance, [.origin, center], .scalar(-6), id: x.id),
+            .init(.horizontalDistance, [center, .origin], .scalar(8), id: y.id)
+        ])
+        XCTAssertEqual(try rotated.transportingRotationFormulas(formulas, from: draft, parameters: parameters), formulas)
+        XCTAssertTrue(try SketchSolver().solve(rotated.draft).status.accepted)
+
+        for (axis, xKind, yKind, reverseX) in [(vertical, SketchConstraint.Kind.horizontalDistance, SketchConstraint.Kind.verticalDistance, true),
+                                               (diagonal, .verticalDistance, .horizontalDistance, false)] {
+            let mirror = try draft.mirror([circle.id], across: axis.id)
+            let reflected = SketchRef(try XCTUnwrap(mirror.entityIDs[circle.id]), .center)
+            let remappedX = try XCTUnwrap(mirror.constraintIDs[x.id]), remappedY = try XCTUnwrap(mirror.constraintIDs[y.id])
+            XCTAssertEqual(mirror.draft.constraints.first { $0.id == remappedX },
+                           .init(xKind, reverseX ? [reflected, .origin] : [.origin, reflected], .scalar(-6), id: remappedX))
+            XCTAssertEqual(mirror.draft.constraints.first { $0.id == remappedY },
+                           .init(yKind, [.origin, reflected], .scalar(8), id: remappedY))
+            let copied = try mirror.dimensionFormulas(copying: formulas, from: draft, parameters: parameters)
+            XCTAssertEqual(copied[.scalar(remappedX)], formulas[xField])
+            XCTAssertEqual(copied[.scalar(remappedY)], formulas[yField])
+            XCTAssertTrue(try SketchSolver().solve(mirror.draft).status.accepted)
+        }
+        XCTAssertThrowsError(try draft.rotating([circle.id], by: .pi / 4, around: .zero))
+        XCTAssertThrowsError(try draft.mirror([circle.id], across: oblique.id))
+
+        let scaled = try draft.scaling([circle.id], by: 0.5, around: .zero)
+        XCTAssertEqual(scaled.draft.constraints.map(\.value), [.scalar(-3), .scalar(4)])
+        let carried = try scaled.transportingScaleFormulas(formulas, from: draft, parameters: parameters)
+        for (field, value, name) in [(xField, -3.0, "offset_x"), (yField, 4.0, "offset_y")] {
+            let formula = try XCTUnwrap(carried[field])
+            XCTAssertEqual(try formula.references(), [name])
+            XCTAssertEqual(try formula.evaluate(as: .length) { try XCTUnwrap(parameters[$0]) }, value, accuracy: 1e-12)
+        }
+    }
+
+    @MainActor func testProjectedSketchDimensionsReplayThroughZeroAndReopenTheSameExtrusion() async throws {
+        let history = makeHistory(), radius = 2.0, depth = 8.0
+        func parameters(_ x: Int, _ y: Int) throws -> [DocumentParameter] {
+            try [DocumentParameter(name: "hole_dx", kind: .length, formula: .init("\(x) mm", unit: .mm)),
+                 DocumentParameter(name: "hole_dy", kind: .length, formula: .init("\(y) mm", unit: .mm))]
+        }
+        try await setParameters(parameters(-7, 4), in: history)
+        let circle = SketchEntity(.circle(center: Point2(-7, 4), radius: radius))
+        let center = SketchRef(circle.id, .center)
+        let sketch = Feature.sketch(.init(entities: [circle], constraints: [.init(.radius, [.init(circle.id, .entity)], .scalar(radius))]))
+        try await append(sketch, to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        document.editFeature(sketch.id)
+        let x = SketchConstraint(.horizontalDistance, [.origin, center], .scalar(-7))
+        let y = SketchConstraint(.verticalDistance, [center, .origin], .scalar(-4))
+        for (constraint, amount, formula) in [(x, -7.0, "hole_dx"), (y, -4.0, "-hole_dy")] {
+            let draft = try XCTUnwrap(document.sketch?.draft)
+            let choice = try XCTUnwrap(draft.constraintChoices(for: constraint.refs).first { $0.kind == constraint.kind })
+            document.addSketchConstraint(choice, amount: amount, id: constraint.id, formula: try .init(formula, unit: .mm))
+            try await waitUntil { document.sketch?.draft.constraints.contains(constraint) == true }
+        }
+        await document.finishSketchAndWait()
+        document.selectFeature(sketch.id)
+        document.beginCommand(.extrude) { $0.amount = "8 mm" }
+        await document.applyAndWait()
+        let original = try document.firstBody()
+
+        func check(_ document: SceneDocument, x xValue: Double, y yValue: Double) throws {
+            let solution = try XCTUnwrap(document.part.sketches[sketch.id]?.solution)
+            XCTAssertEqual(solution.status, .fullyConstrained)
+            XCTAssertEqual(solution.degreesOfFreedom, 0)
+            let solved = solution.sketch
+            for (constraint, value) in [(x, xValue), (y, -yValue)] {
+                let replayed = try XCTUnwrap(solved.constraints.first { $0.id == constraint.id })
+                XCTAssertEqual(replayed.kind, constraint.kind)
+                XCTAssertEqual(replayed.refs, constraint.refs)
+                XCTAssertEqual(replayed.value, .scalar(value))
+            }
+            assertXY(try XCTUnwrap(solved.point(center)), xValue, yValue, accuracy: SketchSolver.linearTolerance)
+            let body = try document.firstBody()
+            XCTAssertEqual(body.version, original.version)
+            XCTAssertEqual(body.scene.properties.volume, .pi * radius * radius * depth, accuracy: 1e-6)
+            assertDistance(body.scene.properties.minimum, SIMD3(xValue - radius, yValue - radius, 0), accuracy: 1e-6)
+            assertDistance(body.scene.properties.maximum, SIMD3(xValue + radius, yValue + radius, depth), accuracy: 1e-6)
+        }
+        func update(_ document: SceneDocument, x: Int, y: Int) async throws {
+            var candidate = document.part.package.manifest
+            candidate.setParameters(try parameters(x, y))
+            document.beginParameterEditing()
+            document.previewParameterChanges(candidate)
+            await document.waitUntilIdle()
+            XCTAssertTrue(document.canApplyParameterPreview(candidate), document.error ?? "")
+            document.applyParameterPreview(candidate)
+            try check(document, x: Double(x), y: Double(y))
+        }
+        try check(document, x: -7, y: 4)
+        try await update(document, x: 0, y: -6)
+        document.undo()
+        try check(document, x: -7, y: 4)
+        document.redo()
+        try check(document, x: 0, y: -6)
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Projected Sketch Dimensions.maccad")
+        try check(reopened, x: 0, y: -6)
+        try await update(reopened, x: 9, y: 0)
+    }
+
     func testPointOnCurveSolvesAndSlidesAlongFiniteGeometry() throws {
         let arcCenter = Point2(30, 30), circleCenter = Point2(-20, 12), radius = 6.0
         func radialPoint(_ center: Point2, at angle: Double, distance: Double = 6) -> Point2 {

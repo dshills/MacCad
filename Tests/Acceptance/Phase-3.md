@@ -1707,6 +1707,16 @@ The hosted Metal regression covered an analytic pocket rim with a face 0.009 mm 
 
 The full Xcode run finished in 155.28 seconds with 679 passes, three opt-in skips, and zero failures. Verification instances exited, managed scratch was empty, and recovery matched its baseline. The disposable fixture, isolated builds, results, logs, and verified temporary directories were removed.
 
+## Signed sketch X and Y dimensions
+
+In the native sketch editor, selecting a construction circle center followed by a profile circle center offered **Horizontal Distance** and **Vertical Distance**. Linking them to `layout_x = 20 mm` and `layout_y = 12 mm` gave separate X and Y witness lines and reduced two remaining degrees of freedom to zero. The 8 mm extrusion measured 402.124 mm³.
+
+Editing the named values to −10 mm and 0 mm moved the profile center from (8, 12) to (−22, 0) mm relative to the sketch origin. The reference center stayed at (−12, 0) mm. The extrusion rebuilt at the same volume. Undo and Redo restored and reapplied the parameter edit together. Saving and reopening showed a Valid extrusion, both named links, and editable X −10 mm and Y 0 mm dimensions in the fully constrained sketch.
+
+All six final focused Xcode tests passed. They checked ordered signed distances, redundant alignment filtering, drag and rejection, document replay through zero, equivalent mirrored and rotated axes, scaled named dimensions, and exact fixed-radius arc endpoint edits at and away from a cardinal extremum.
+
+The full Xcode suite finished in 152.97 seconds with 684 passes, three opt-in skips, and zero failures. All verification instances exited and managed scratch was empty. The disposable document, isolated build, test results, logs, and verified temporary directories were removed. Removing the idle verification session’s empty lock restored the recovery directory to its baseline.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

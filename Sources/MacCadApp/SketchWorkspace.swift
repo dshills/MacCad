@@ -2717,6 +2717,7 @@ extension SketchConstraint.Kind {
     var scrubBounds: ClosedRange<Double>? {
         switch self {
         case .length, .distance: SketchConstraint.linearDimensionRange
+        case .horizontalDistance, .verticalDistance: SketchConstraint.axisDistanceRange
         case .radius: Curve.supportedRadiusRange
         case .angle: 1e-6...(2 * .pi - 1e-6)
         default: nil
@@ -2733,6 +2734,7 @@ extension SketchConstraint.Kind {
         switch self {
         case .angle: amount > 0 && amount < 2 * .pi
         case .radius: Curve.supportedRadiusRange.contains(amount)
+        case .horizontalDistance, .verticalDistance: SketchConstraint.axisDistanceRange.contains(amount)
         default: SketchConstraint.linearDimensionRange.contains(amount)
         }
     }
@@ -2741,6 +2743,7 @@ extension SketchConstraint.Kind {
         switch self {
         case .angle: "Enter an angle greater than 0° and less than 360°."
         case .radius: "Enter a radius from 0.001 to 100,000 mm."
+        case .horizontalDistance, .verticalDistance: "Enter a signed distance from −200,000 to 200,000 mm."
         default: "Enter a value from 0.001 to 200,000 mm."
         }
     }
