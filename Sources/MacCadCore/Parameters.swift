@@ -509,6 +509,7 @@ extension Feature.Parameters {
             var fields: [(ModelInputError.Field, ParameterKind)] = [(.planeOffset, .length)]
             if p.planeAngle != nil { fields.append((.planeAngle, .angle)) }
             if p.pathAngle != nil { fields.append((.pathAngle, .angle)) }
+            if p.pathDistance != nil { fields.append((.pathDistance, .length)) }
             fields += p.outlineOffsets.map { (.sketchDimension(.outlineOffset($0.id)), .length) }
             func sketchPatternFields(_ id: CADID, dimensions: [SketchPatternDimension]) -> [(ModelInputError.Field, ParameterKind)] {
                 dimensions.map { (.sketchDimension(.pattern(id, $0)), $0.parameterKind) }
@@ -583,6 +584,11 @@ extension Feature.Parameters {
                 let resolved = value(.pathAngle, angle)
                 try SketchParameters.validatePathAngle(resolved)
                 p.pathAngle = resolved
+            }
+            if let distance = p.pathDistance {
+                let resolved = value(.pathDistance, distance)
+                try SketchParameters.validatePathDistance(resolved)
+                p.pathDistance = resolved
             }
             for index in p.outlineOffsets.indices {
                 let field = ModelInputError.Field.sketchDimension(.outlineOffset(p.outlineOffsets[index].id))

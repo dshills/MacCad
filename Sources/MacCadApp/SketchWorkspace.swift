@@ -1617,7 +1617,8 @@ struct SketchCanvas: View {
         case (.datum(let plane), nil): support = plane.rawValue
         case (.pathNormal(let path, let segment, let endpoint), nil):
             let curve = document.sweepPathSegments(in: path).first { $0.id == segment }?.curve
-            let position = endpoint.positionTitle(on: curve, angle: session.pathAngle?.value)
+            let position = endpoint.positionTitle(on: curve, angle: session.pathAngle?.value,
+                                                  distance: session.pathDistance?.value, unit: document.unit)
             support = "Normal to path · \(position)"
         default: support = "Planar face"
         }

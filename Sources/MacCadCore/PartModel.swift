@@ -5,11 +5,13 @@ import simd
 public enum DatumPlane: String, CaseIterable, Codable, Sendable { case xy = "XY", xz = "XZ", yz = "YZ" }
 
 public enum SketchPathEndpoint: String, CaseIterable, Codable, Sendable {
-    case start, end, quarterTurn, halfTurn, threeQuarterTurn, customAngle
+    case start, end, quarterTurn, halfTurn, threeQuarterTurn, customAngle, distanceFromStart, distanceFromEnd
+
+    public var usesPathDistance: Bool { self == .distanceFromStart || self == .distanceFromEnd }
 
     public static func supportedPositions(for curve: Curve) -> [Self] {
         if case .circle = curve { return [.start, .quarterTurn, .halfTurn, .threeQuarterTurn, .customAngle] }
-        return [.start, .end]
+        return [.start, .end, .distanceFromStart, .distanceFromEnd]
     }
 
     fileprivate var circleRadial: Point2? {
@@ -18,7 +20,7 @@ public enum SketchPathEndpoint: String, CaseIterable, Codable, Sendable {
         case .quarterTurn: return Point2(0, 1)
         case .halfTurn: return Point2(-1, 0)
         case .threeQuarterTurn: return Point2(0, -1)
-        case .end, .customAngle: return nil
+        case .end, .customAngle, .distanceFromStart, .distanceFromEnd: return nil
         }
     }
 }
@@ -99,10 +101,22 @@ public struct SketchFrame: Codable, Equatable, Sendable {
 
     /// Use the path normal as local X and face the direction of travel at the selected station.
     public static func perpendicularToPath(_ curve: Curve, at endpoint: SketchPathEndpoint,
-                                           in path: SketchFrame, circleAngle: Double? = nil) throws -> SketchFrame {
+                                           in path: SketchFrame, circleAngle: Double? = nil,
+                                           pathDistance: Double? = nil) throws -> SketchFrame {
         let invalid = GeometryFailure(.reference, "Choose a usable position on the path.", fields: .support)
-        guard curve.isValid(in: .planarFace) else { throw invalid }
-        guard endpoint == .customAngle || circleAngle == nil else { throw invalid }
+        if endpoint.usesPathDistance {
+            guard let pathDistance, circleAngle == nil else {
+                throw GeometryFailure(.reference, "Enter a distance along the open path segment.", fields: .pathDistance)
+            }
+            let segment = try pathSegment(curve, at: endpoint, distance: pathDistance)
+            do {
+                return try perpendicularToPath(segment, at: endpoint == .distanceFromStart ? .start : .end, in: path)
+            } catch let failure as GeometryFailure {
+                throw GeometryFailure(.reference, failure.message, fields: .pathDistance)
+            }
+        }
+        guard pathDistance == nil, endpoint == .customAngle || circleAngle == nil,
+              curve.isValid(in: .planarFace) else { throw invalid }
         let point: Point2
         let tangent: Point2
         if case .circle(let center, let radius) = curve {
@@ -160,6 +174,59 @@ public struct SketchFrame: Codable, Equatable, Sendable {
         return SketchFrame(origin: origin, xDirection: x, yDirection: simd_cross(direction / directionLength, x))
     }
 
+    public static func pathLength(_ curve: Curve) throws -> Double {
+        guard curve.isValid(in: .planarFace) else {
+            throw GeometryFailure(.reference, "Choose a usable path segment.", fields: .pathDistance)
+        }
+        switch curve {
+        case .line(let start, let end): return simd_distance(start, end)
+        case .arc(_, let radius, _, let sweep): return radius * abs(sweep)
+        case .circle(_, let radius): return 2 * .pi * radius
+        case .spline(let start, let first, let second, let end):
+            return try CubicPathStation(start: start, first: first, second: second, end: end).length(to: 1)
+        }
+    }
+
+    /// Keep the remaining span toward the opposite endpoint, with the curve's authored traversal intact.
+    public static func pathSegment(_ curve: Curve, at position: SketchPathEndpoint, distance: Double) throws -> Curve {
+        guard position.usesPathDistance, curve.kind != .circle else {
+            throw GeometryFailure(.reference, "Choose an open line, arc, or spline for a distance station.", fields: .pathDistance)
+        }
+        try SketchParameters.validatePathDistance(distance)
+        let length = try pathLength(curve)
+        let lengthRoundoff = 4 * max(length.ulp, distance.ulp)
+        guard length - distance + lengthRoundoff >= SketchParameters.pathDistanceRange.lowerBound else {
+            throw GeometryFailure(.reference, "Leave at least 0.001 mm between the station and the opposite endpoint.",
+                                  fields: .pathDistance)
+        }
+        let fromStart = position == .distanceFromStart
+        let traveled = fromStart ? distance : length - distance
+        let result: Curve
+        switch curve {
+        case .line(let start, let end):
+            let station = start + (end - start) * (traveled / length)
+            result = fromStart ? .line(station, end) : .line(start, station)
+        case .arc(let center, let radius, let start, let sweep):
+            let walkedAngle = (sweep > 0 ? 1.0 : -1.0) * (traveled / radius)
+            if fromStart {
+                result = .arc(center: center, radius: radius, startAngle: Curve.positiveAngle(start + walkedAngle),
+                              sweep: sweep - walkedAngle)
+            } else {
+                result = .arc(center: center, radius: radius, startAngle: start, sweep: walkedAngle)
+            }
+        case .spline(let start, let first, let second, let end):
+            let cubic = CubicPathStation(start: start, first: first, second: second, end: end)
+            let parameter = try cubic.parameter(at: traveled, totalLength: length)
+            result = cubic.segment(at: parameter, keepingEnd: fromStart)
+        case .circle:
+            throw GeometryFailure(.reference, "Choose an open line, arc, or spline for a distance station.", fields: .pathDistance)
+        }
+        guard result.isValid(in: .planarFace) else {
+            throw GeometryFailure(.reference, "The remaining path segment collapses at this distance.", fields: .pathDistance)
+        }
+        return result
+    }
+
     public func world(_ p: Point2) -> SIMD3<Double> { origin + p.x * xDirection + p.y * yDirection }
 
     public func offsetAlongNormal(by distance: Double) -> SketchFrame {
@@ -191,6 +258,84 @@ public struct SketchFrame: Codable, Equatable, Sendable {
 
     fileprivate static func validOrigin(_ value: SIMD3<Double>) -> Bool {
         [value.x, value.y, value.z].allSatisfy { abs($0) <= SketchCoordinateSpace.faceFrameOriginLimit }
+    }
+}
+
+private struct CubicPathStation {
+    let start: Point2
+    let first: Point2
+    let second: Point2
+    let end: Point2
+
+    private var firstVelocity: Point2 { 3 * (first - start) }
+    private var middleVelocity: Point2 { 3 * (second - first) }
+    private var lastVelocity: Point2 { 3 * (end - second) }
+
+    private func speed(at t: Double) -> Double {
+        let r = 1 - t
+        let velocity = (r * r) * firstVelocity + (2 * r * t) * middleVelocity + (t * t) * lastVelocity
+        return simd_length(velocity)
+    }
+
+    private func accuracy(for length: Double) -> Double { max(1e-9, abs(length) * 1e-13) }
+
+    func length(to parameter: Double) throws -> Double {
+        func integrate(_ a: Double, _ b: Double, _ fa: Double, _ fm: Double, _ fb: Double,
+                       _ estimate: Double, _ tolerance: Double, _ depth: Int) throws -> Double {
+            let middle = (a + b) / 2
+            let leftSpeed = speed(at: (a + middle) / 2)
+            let rightSpeed = speed(at: (middle + b) / 2)
+            let left = (middle - a) * (fa + 4 * leftSpeed + fm) / 6
+            let right = (b - middle) * (fm + 4 * rightSpeed + fb) / 6
+            let error = left + right - estimate
+            if abs(error) <= 15 * tolerance { return left + right + error / 15 }
+            guard depth > 0 else {
+                throw GeometryFailure(.reference, "The spline length could not be measured precisely.", fields: .pathDistance)
+            }
+            try Task.checkCancellation()
+            return try integrate(a, middle, fa, leftSpeed, fm, left, tolerance / 2, depth - 1)
+                + integrate(middle, b, fm, rightSpeed, fb, right, tolerance / 2, depth - 1)
+        }
+        let a = speed(at: 0)
+        let m = speed(at: parameter / 2)
+        let b = speed(at: parameter)
+        let estimate = parameter * (a + 4 * m + b) / 6
+        // A non-dyadic stationary point can need deeper subdivision near the speed cusp.
+        return try integrate(0, parameter, a, m, b, estimate, accuracy(for: estimate), 48)
+    }
+
+    func parameter(at distance: Double, totalLength: Double) throws -> Double {
+        let tolerance = accuracy(for: totalLength)
+        var low = 0.0
+        var high = 1.0
+        var parameter = distance / totalLength
+        for _ in 0..<52 {
+            try Task.checkCancellation()
+            let error = try length(to: parameter) - distance
+            if abs(error) <= tolerance { break }
+            if error < 0 { low = parameter } else { high = parameter }
+            parameter = (low + high) / 2
+        }
+        // At a cusp the arc-length inversion can round to either side of the stationary point.
+        let acceleration = 2 * max(simd_distance(firstVelocity, middleVelocity),
+                                   simd_distance(middleVelocity, lastVelocity))
+        let resolvableSpeed = max(SketchSolver.linearTolerance, sqrt(8 * tolerance * acceleration))
+        guard speed(at: parameter) > resolvableSpeed else {
+            throw GeometryFailure(.reference, "The spline has no usable tangent at this distance.", fields: .pathDistance)
+        }
+        return parameter
+    }
+
+    func segment(at t: Double, keepingEnd: Bool) -> Curve {
+        func interpolate(_ a: Point2, _ b: Point2) -> Point2 { a + (b - a) * t }
+        let a = interpolate(start, first)
+        let b = interpolate(first, second)
+        let c = interpolate(second, end)
+        let left = interpolate(a, b)
+        let right = interpolate(b, c)
+        let station = interpolate(left, right)
+        return keepingEnd ? .spline(start: station, control1: right, control2: c, end: end)
+            : .spline(start: start, control1: a, control2: left, end: station)
     }
 }
 
@@ -498,6 +643,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public static let planeOffsetRange = -100_000.0...100_000.0
     public static let planeAngleRange = -Double.pi...Double.pi
     public static let pathAngleRange = (-2 * Double.pi)...(2 * Double.pi)
+    public static let pathDistanceRange = 0.001...1_000_000.0
 
     /// The frame on the unshifted support, used to reattach to an edited face.
     public var frame: SketchFrame
@@ -510,6 +656,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public var planeOffset: Double
     public var planeAngle: Double?
     public var pathAngle: Double?
+    public var pathDistance: Double?
     var hasLinkedCopies: Bool { !rectangularPatterns.isEmpty || !circularPatterns.isEmpty || !mirrorLinks.isEmpty }
     public var draft: SketchDraft {
         SketchDraft(entities: entities, constraints: constraints, outlineOffsets: outlineOffsets,
@@ -517,7 +664,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     }
 
     public init(frame: SketchFrame, draft: SketchDraft, planeOffset: Double = 0,
-                planeAngle: Double? = nil, pathAngle: Double? = nil) {
+                planeAngle: Double? = nil, pathAngle: Double? = nil, pathDistance: Double? = nil) {
         self.frame = frame
         // Linked copies are rebuilt from the solved source on every replay.
         let derived = draft.linkedCopyEntities
@@ -530,12 +677,13 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         self.planeOffset = planeOffset
         self.planeAngle = planeAngle
         self.pathAngle = pathAngle
+        self.pathDistance = pathDistance
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
         try object.requireKeys(["frame", "entities", "constraints", "outlineOffsets", "rectangularPatterns", "circularPatterns",
-                                "mirrorLinks", "planeOffset", "planeAngle", "pathAngle"])
+                                "mirrorLinks", "planeOffset", "planeAngle", "pathAngle", "pathDistance"])
         let entities = try object.decode([SketchEntity].self, forKey: "entities")
         let rectangular = try object.decodeIfPresent([SketchRectangularPattern].self, forKey: "rectangularPatterns") ?? []
         let circular = try object.decodeIfPresent([SketchCircularPattern].self, forKey: "circularPatterns") ?? []
@@ -552,10 +700,12 @@ public struct SketchParameters: Codable, Equatable, Sendable {
                                      rectangularPatterns: rectangular, circularPatterns: circular, mirrorLinks: mirrors),
                   planeOffset: try object.decodeIfPresent(Double.self, forKey: "planeOffset") ?? 0,
                   planeAngle: try object.decodeIfPresent(Double.self, forKey: "planeAngle"),
-                  pathAngle: try object.decodeIfPresent(Double.self, forKey: "pathAngle"))
+                  pathAngle: try object.decodeIfPresent(Double.self, forKey: "pathAngle"),
+                  pathDistance: try object.decodeIfPresent(Double.self, forKey: "pathDistance"))
         try Self.validatePlaneOffset(planeOffset)
         if let planeAngle { try Self.validatePlaneAngle(planeAngle) }
         if let pathAngle { try Self.validatePathAngle(pathAngle) }
+        if let pathDistance { try Self.validatePathDistance(pathDistance) }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -570,6 +720,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         if planeOffset != 0 { try object.encode(planeOffset, forKey: "planeOffset") }
         try object.encodeIfPresent(planeAngle, forKey: "planeAngle")
         try object.encodeIfPresent(pathAngle, forKey: "pathAngle")
+        try object.encodeIfPresent(pathDistance, forKey: "pathDistance")
     }
 
     static func validatePlaneOffset(_ distance: Double) throws {
@@ -587,6 +738,12 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public static func validatePathAngle(_ angle: Double) throws {
         guard pathAngleRange.contains(angle) else {
             throw ModelInputError("Enter a path angle from −360° to 360°.", fields: .pathAngle)
+        }
+    }
+
+    public static func validatePathDistance(_ distance: Double) throws {
+        guard pathDistanceRange.contains(distance) else {
+            throw ModelInputError("Enter a path distance from 0.001 to 1,000,000 mm.", fields: .pathDistance)
         }
     }
 }

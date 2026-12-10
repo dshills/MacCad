@@ -1379,6 +1379,20 @@ The hosted regression verifies both cap orientations, analytic corner radii and 
 
 The full Xcode suite executed 564 tests in 109.001 seconds with 561 passes, three opt-in skips, and zero failures. All native and hosted test processes exited. Hosted scratch was empty. The disposable fixture and result bundle, empty recovery lock and temporary folders, and the diagnostic from the disposable fixture generator were removed.
 
+## Distance stations on open paths
+
+### Native walkthrough
+
+In Sketch Normal to Path, From Start offered a 30 mm midpoint on the first 60 mm line of a three-segment elbow. Entering 61 mm kept the guide visible, marked the distance field, and disabled Open Sketch. Entering the named length `station` opened the section sketch at 20 mm. Positioned Circle created a fully constrained Ø8 mm section at the sketch origin.
+
+Sweep showed a 20 mm start and three segments in Connected Path. Preview and Apply produced one valid body of 5,097.72 mm³. Editing the position to `station + 10 mm` retained the section and rebuilt Sweep at 4,595.066 mm³. Undo and Redo restored both volumes. After saving and quitting, a fresh launch showed all three features valid and retained the 30 mm expression and rebuilt volume.
+
+### Hosted Xcode and cleanup checks
+
+The four new tests verify physical distance and tangent on lines, clockwise arcs, and cubic splines from both endpoints. They also verify the manifest encoding, reverse Sweep traversal, named edits, stable body and cap references, Undo, Redo, save and reopen, and repair after shortening a source segment.
+
+The full Xcode suite executed 568 tests in 108.500 seconds with 565 passes, three opt-in skips, and zero failures. All MacCad and hosted test processes exited. Hosted scratch was empty. The model, result bundles, three temporary folders, and one empty recovery lock were removed. No new test entries remained in the user or system temporary directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

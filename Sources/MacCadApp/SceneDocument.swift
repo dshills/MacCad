@@ -1948,7 +1948,14 @@ final class SceneDocument: ObservableObject {
             draft.angle = SketchDimensionInput(value: value, formula: formula)
             draft.angleText = formula?.localized() ?? Dimensions.formatAngle(value)
         }
+        if let value = parameters.pathDistance {
+            let formula = feature.expressions.first { $0.field == .pathDistance }?.formula
+            let distance = SketchDimensionInput(value: value, formula: formula)
+            draft.distance = distance
+            draft.distanceText = pathPlaneDistanceText(distance)
+        }
         pathPlane = draft
+        refreshPathPlaneDistance(replaceGuide: true)
         error = nil
         viewportGeneration = UUID()
     }
@@ -1969,6 +1976,7 @@ final class SceneDocument: ObservableObject {
         if let curve, !SketchPathEndpoint.supportedPositions(for: curve).contains(draft.endpoint) {
             pathPlane?.endpoint = .start
         }
+        refreshPathPlaneDistance(replaceGuide: true)
         viewportGeneration = UUID()
     }
 
@@ -1977,6 +1985,7 @@ final class SceneDocument: ObservableObject {
               let curve = sweepPathSegments(in: draft.path).first(where: { $0.id == draft.segment })?.curve,
               SketchPathEndpoint.supportedPositions(for: curve).contains(endpoint) else { return }
         pathPlane?.endpoint = endpoint
+        refreshPathPlaneDistance(replaceGuide: true)
         viewportGeneration = UUID()
     }
 
@@ -1994,6 +2003,52 @@ final class SceneDocument: ObservableObject {
         viewportGeneration = UUID()
     }
 
+    func pathPlaneDistanceText(_ input: SketchDimensionInput) -> String {
+        input.formula?.localized() ?? Dimensions.formatMeasurement(input.value / unit.multiplier,
+                                                                    fractionDigits: 10, grouped: false)
+    }
+
+    func setPathPlaneDistance(_ text: String) {
+        guard let draft = pathPlane, draft.endpoint.usesPathDistance, text != draft.distanceText else { return }
+        pathPlane?.distanceText = text
+        refreshPathPlaneDistance(replaceGuide: false)
+        viewportGeneration = UUID()
+    }
+
+    private func refreshPathPlaneDistance(replaceGuide: Bool) {
+        guard var draft = pathPlane, draft.endpoint.usesPathDistance else { return }
+        if replaceGuide {
+            draft.distanceFrame = nil
+            draft.segmentLength = nil
+            draft.distanceIssue = nil
+        }
+        guard let path = draft.path, let source = authoringPart.sketches[path],
+              let curve = sweepPathSegments(in: path).first(where: { $0.id == draft.segment })?.curve else {
+            pathPlane = draft
+            return
+        }
+        do {
+            let length = try draft.segmentLength ?? SketchFrame.pathLength(curve)
+            draft.segmentLength = length
+            let input: SketchDimensionInput
+            if replaceGuide, draft.distance == nil, draft.distanceText.isEmpty {
+                input = SketchDimensionInput(value: length / 2)
+                draft.distanceText = pathPlaneDistanceText(input)
+            } else if let accepted = draft.distance, draft.distanceText == pathPlaneDistanceText(accepted) {
+                input = accepted
+            } else {
+                input = try SketchDimensionInput(draft.distanceText, kind: .length, unit: unit, parameters: parameterValues)
+            }
+            draft.distanceFrame = try SketchFrame.perpendicularToPath(curve, at: draft.endpoint, in: source.frame,
+                                                                      pathDistance: input.value)
+            draft.distance = input
+            draft.distanceIssue = nil
+        } catch {
+            draft.distanceIssue = error.localizedDescription
+        }
+        pathPlane = draft
+    }
+
     func selectPathPlaneSegment(_ reference: ViewportSketchPath.Reference, generation: UUID) {
         guard generation == viewportGeneration, canPickInViewport, let draft = pathPlane,
               pathPlaneOptions(before: draft.sketchToReplace).contains(where: { $0.id == reference.profile }),
@@ -2003,14 +2058,16 @@ final class SceneDocument: ObservableObject {
     }
 
     private func pathPlaneFrame(path: CADID, segment: CADID, endpoint: SketchPathEndpoint,
-                                circleAngle: Double? = nil) -> SketchFrame? {
+                                circleAngle: Double? = nil, pathDistance: Double? = nil) -> SketchFrame? {
         guard let source = authoringPart.sketches[path],
               let curve = sweepPathSegments(in: path).first(where: { $0.id == segment })?.curve else { return nil }
-        return try? SketchFrame.perpendicularToPath(curve, at: endpoint, in: source.frame, circleAngle: circleAngle)
+        return try? SketchFrame.perpendicularToPath(curve, at: endpoint, in: source.frame,
+                                                    circleAngle: circleAngle, pathDistance: pathDistance)
     }
 
     private var selectedPathPlaneFrame: SketchFrame? {
         guard let draft = pathPlane, let path = draft.path, let segment = draft.segment else { return nil }
+        if draft.endpoint.usesPathDistance { return draft.distanceFrame }
         return pathPlaneFrame(path: path, segment: segment, endpoint: draft.endpoint, circleAngle: draft.circleAngle?.value)
     }
 
@@ -2026,17 +2083,19 @@ final class SceneDocument: ObservableObject {
 
     func openPathPlaneSketch() {
         guard let draft = pathPlane, let path = draft.path, let segment = draft.segment,
-              let frame = selectedPathPlaneFrame, draft.currentAngleIssue == nil, !isWorking else { return }
+              let frame = selectedPathPlaneFrame, draft.currentAngleIssue == nil, draft.currentDistanceIssue == nil,
+              !isWorking else { return }
         let support = FeatureInput.pathNormal(path, segment, draft.endpoint)
         if let id = draft.sketchToReplace {
             guard let feature = part.package.manifest.features.first(where: { $0.id == id }),
                   case .sketch(let parameters) = feature.parameters else { return }
             pathPlane = nil
-            openSketchEditor(feature, parameters, frame: frame, support: support, pathAngle: draft.circleAngle)
+            openSketchEditor(feature, parameters, frame: frame, support: support,
+                             pathAngle: draft.circleAngle, pathDistance: draft.stationDistance)
         } else {
             pathPlane = nil
             showSketch(SketchSession(name: availableFeatureName("Sketch"), frame: frame, support: support,
-                                     pathAngle: draft.circleAngle))
+                                     pathAngle: draft.circleAngle, pathDistance: draft.stationDistance))
         }
         viewportGeneration = UUID()
     }
@@ -3924,8 +3983,10 @@ final class SceneDocument: ObservableObject {
         if let formula = session.planeOffset.formula { expressions.append(.init(field: .planeOffset, formula: formula)) }
         if let formula = session.planeAngle?.formula { expressions.append(.init(field: .planeAngle, formula: formula)) }
         if let formula = session.pathAngle?.formula { expressions.append(.init(field: .pathAngle, formula: formula)) }
+        if let formula = session.pathDistance?.formula { expressions.append(.init(field: .pathDistance, formula: formula)) }
         let parameters = SketchParameters(frame: session.frame, draft: session.draft, planeOffset: session.planeOffset.value,
-                                          planeAngle: session.planeAngle?.value, pathAngle: session.pathAngle?.value)
+                                          planeAngle: session.planeAngle?.value, pathAngle: session.pathAngle?.value,
+                                          pathDistance: session.pathDistance?.value)
         return Feature(.sketch(parameters), inputs: session.supports + session.projectedEdges,
                        name: session.name, id: session.id, enabled: session.enabled, expressions: expressions)
     }
@@ -4807,7 +4868,7 @@ final class SceneDocument: ObservableObject {
             guard let support = feature.inputs.first else { return }
             if case .pathNormal(let path, let segment, let endpoint) = support {
                 guard let frame = pathPlaneFrame(path: path, segment: segment, endpoint: endpoint,
-                                                 circleAngle: parameters.pathAngle) else {
+                                                 circleAngle: parameters.pathAngle, pathDistance: parameters.pathDistance) else {
                     replaceSketchPathPlane()
                     return
                 }
@@ -5005,7 +5066,7 @@ final class SceneDocument: ObservableObject {
     private func openSketchEditor(_ feature: Feature, _ parameters: SketchParameters,
                                   frame: SketchFrame? = nil, support: FeatureInput, secondSupport: FeatureInput? = nil,
                                   thirdSupport: FeatureInput? = nil, planeAngle: SketchDimensionInput? = nil,
-                                  pathAngle: SketchDimensionInput? = nil) {
+                                  pathAngle: SketchDimensionInput? = nil, pathDistance: SketchDimensionInput? = nil) {
         let solved = part.sketches[feature.id]
         let formulas = Dictionary(uniqueKeysWithValues: feature.expressions.compactMap { binding in
             if case .sketchDimension(let field) = binding.field { return (field, binding.formula) }
@@ -5019,9 +5080,15 @@ final class SceneDocument: ObservableObject {
         let angle = planeAngle ?? parameters.planeAngle.map { value in
             SketchDimensionInput(value: value, formula: feature.expressions.first { $0.field == .planeAngle }?.formula)
         }
-        let station: SketchDimensionInput? = if case .pathNormal(_, _, .customAngle) = support {
+        let stationAngle: SketchDimensionInput? = if case .pathNormal(_, _, .customAngle) = support {
             pathAngle ?? parameters.pathAngle.map { value in
                 SketchDimensionInput(value: value, formula: feature.expressions.first { $0.field == .pathAngle }?.formula)
+            }
+        } else { nil }
+        let stationDistance: SketchDimensionInput? = if case .pathNormal(_, _, let position) = support,
+                                                          position.usesPathDistance {
+            pathDistance ?? parameters.pathDistance.map { value in
+                SketchDimensionInput(value: value, formula: feature.expressions.first { $0.field == .pathDistance }?.formula)
             }
         } else { nil }
         showSketch(SketchSession(id: feature.id, name: feature.name, frame: frame ?? solved?.supportFrame ?? parameters.frame,
@@ -5029,7 +5096,7 @@ final class SceneDocument: ObservableObject {
                                  draft: solved?.solution.sketch ?? parameters.draft,
                                  status: solved?.solution.status, degreesOfFreedom: solved?.solution.degreesOfFreedom,
                                  enabled: feature.enabled, dimensionFormulas: formulas, planeOffset: offset, planeAngle: angle,
-                                 pathAngle: station))
+                                 pathAngle: stationAngle, pathDistance: stationDistance))
     }
 
     private func openHoleEditor(_ feature: Feature, _ parameters: HoleParameters, frame: SketchFrame? = nil,
@@ -5391,10 +5458,12 @@ final class SceneDocument: ObservableObject {
         var facing = section.frame.normal
         if let path = command.sweep.pathSketch, let first = command.sweep.pathEntities.first,
            let center = sweepCenterInPath(for: command),
-           let curve = sweepPathSegments(in: path).first(where: { $0.id == first })?.curve,
+           let pathFrame = authoringPart.sketches[path]?.frame,
+           let route = try? authoringPart.sweepPathDraft(section: profile, path: path, startingAt: first),
+           let curve = route.entities.first(where: { $0.id == first && SweepParameters.isPathSegment($0) })?.curve,
            let start = curve.point(.start), let end = curve.point(.end) {
             let endpoint: SketchPathEndpoint = simd_distance(start, center) < simd_distance(end, center) ? .start : .end
-            if let startPlane = pathPlaneFrame(path: path, segment: first, endpoint: endpoint),
+            if let startPlane = try? SketchFrame.perpendicularToPath(curve, at: endpoint, in: pathFrame),
                simd_dot(facing, startPlane.normal) > 0 {
                 facing = -facing
             }
@@ -5414,12 +5483,16 @@ final class SceneDocument: ObservableObject {
     }
 
     func sweepPathIsClosed(section: CADID?, path: CADID?, entities: [CADID]) -> Bool {
-        guard let path, let draft = authoringPart.sketches[path]?.solution.sketch,
+        guard let path, let draft = try? authoringPart.sweepPathDraft(section: section, path: path, startingAt: entities.first),
               let start = sweepCenterInPath(section: section, path: path) else { return false }
         return SweepParameters.pathIsClosed(in: draft, entities: entities, startingNear: start)
     }
 
     private func suggestedSweepStart(for command: ModelCommand) -> CADID? {
+        if let path = command.sweep.pathSketch,
+           let station = authoringPart.sweepPathStation(for: command.profile, on: path) {
+            return station.segment
+        }
         let segments = sweepPathSegments(in: command.sweep.pathSketch)
         if segments.count == 1 { return segments.first?.id }
         guard let center = sweepCenterInPath(for: command) else { return nil }
@@ -5439,9 +5512,10 @@ final class SceneDocument: ObservableObject {
         command.sweep.routeIssue = nil
         command.sweep.pathEntities = first.map { [$0] } ?? []
         guard command.sweep.route == .connected, let first, let center = sweepCenterInPath(for: command),
-              let id = command.sweep.pathSketch, let path = part.sketches[id] else { return }
+              let id = command.sweep.pathSketch else { return }
         do {
-            command.sweep.pathEntities = try SweepParameters.connectedPath(in: path.solution.sketch, startingAt: first, near: center)
+            guard let route = try authoringPart.sweepPathDraft(section: command.profile, path: id, startingAt: first) else { return }
+            command.sweep.pathEntities = try SweepParameters.connectedPath(in: route, startingAt: first, near: center)
         } catch {
             command.sweep.routeIssue = ModelInputError(error.localizedDescription, fields: .path)
         }

@@ -289,6 +289,8 @@ If a section loses its endpoint, select it in the navigator and choose **Replace
 
 In a path-normal sketch, **Dimensioned Rectangle** and **Rounded Rectangle** default to **Center** at the origin. Bind width, height, and corner radius to their own parameters. Resizing keeps the section on the route.
 
+On a line, arc, or spline, choose **From Start** or **From End** in **Position** to place the sketch a measured distance along the curve. Enter a length or named length expression. Use **Edit Path Position** on the feature to change it later. Sweep along the same segment starts at that distance and uses the remaining span. **Connected Path** continues from there toward the opposite end of the selected segment and along the connected route.
+
 For a circular route, draw one circle and choose **Sketch Normal to Path**. In **Position**, choose a quarter-turn preset or **Custom**. Enter a signed angle from −360° to 360° or a named angle expression. Positive angles run counterclockwise from the path sketch’s local +X axis. The section follows the circle as its center and radius change. Use **Edit Path Position** on the section sketch to change its bearing. In **Sweep**, the circle uses the entire loop automatically.
 
 ## Model, inspect, and exchange

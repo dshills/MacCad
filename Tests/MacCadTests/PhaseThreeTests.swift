@@ -9870,6 +9870,254 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    func testOpenPathDistanceStationsUseArcLengthAndFaceTheRemainingSegment() throws {
+        let basis = SketchFrame(origin: SIMD3(5, -8, 12), xDirection: SIMD3(0.6, 0.8, 0),
+                                yDirection: SIMD3(0, 0, 1))
+
+        func check(_ curve: Curve, length: Double, distance: Double, at point: Point2, toward tangent: Point2,
+                   positionTolerance: Double = 1e-8) throws {
+            let positions: [SketchPathEndpoint] = [.distanceFromStart, .distanceFromEnd]
+            XCTAssertEqual(try SketchFrame.pathLength(curve), length, accuracy: positionTolerance)
+            for position in positions {
+                let fromStart = position == .distanceFromStart
+                let travel = fromStart ? distance : length - distance
+                let stationary = try SketchFrame.perpendicularToPath(curve, at: position, in: basis, pathDistance: travel)
+                let forward = tangent.x * basis.xDirection + tangent.y * basis.yDirection
+                let normal = fromStart ? forward : -forward
+                XCTAssertEqual(simd_distance(stationary.origin, basis.world(point)), 0, accuracy: positionTolerance)
+                XCTAssertEqual(simd_distance(stationary.normal, normal), 0, accuracy: 1e-7)
+                XCTAssertEqual(simd_distance(stationary.xDirection, basis.normal), 0, accuracy: 1e-9)
+
+                let remaining = try SketchFrame.pathSegment(curve, at: position, distance: travel)
+                let entry = try XCTUnwrap(remaining.point(fromStart ? .start : .end))
+                XCTAssertEqual(simd_distance(entry, point), 0, accuracy: positionTolerance)
+                let remoteEnd = fromStart ? SketchRef.Role.end : .start
+                let retainedEnd = try XCTUnwrap(remaining.point(remoteEnd))
+                let originalEnd = try XCTUnwrap(curve.point(remoteEnd))
+                XCTAssertEqual(simd_distance(retainedEnd, originalEnd), 0, accuracy: positionTolerance)
+                XCTAssertEqual(try SketchFrame.pathLength(remaining), length - travel, accuracy: positionTolerance)
+            }
+        }
+
+        let line = Curve.line(Point2(3, 4), Point2(15, 20))
+        try check(line, length: 20, distance: 6, at: Point2(6.6, 8.8), toward: Point2(0.6, 0.8))
+
+        let center = Point2(6, 9)
+        let radius = 10.0
+        let start = Double.pi / 2
+        let arc = Curve.arc(center: center, radius: radius, startAngle: start, sweep: -.pi / 2)
+        let distance = 6.3
+        let angle = start - distance / radius
+        try check(arc, length: radius * .pi / 2, distance: distance,
+                  at: center + radius * Point2(cos(angle), sin(angle)), toward: Point2(sin(angle), -cos(angle)))
+
+        // These poles trace (10t, 12t²). Its analytic length distinguishes path length from the Bézier parameter.
+        let cubic = Curve.spline(start: .zero, control1: Point2(10.0 / 3, 0),
+                                 control2: Point2(20.0 / 3, 4), end: Point2(10, 12))
+        func cubicLength(at t: Double) -> Double {
+            let scaled = 24 * t / 10
+            return (t * hypot(10, 24 * t) + (100.0 / 24) * asinh(scaled)) / 2
+        }
+        let t = 0.37
+        let speed = simd_normalize(Point2(10, 24 * t))
+        try check(cubic, length: cubicLength(at: 1), distance: cubicLength(at: t),
+                  at: Point2(10 * t, 12 * t * t), toward: speed, positionTolerance: 2e-6)
+
+        for value in [0.0, 0.0001, 19.9999, 20, 22, .infinity, .nan] {
+            XCTAssertThrowsError(try SketchFrame.perpendicularToPath(line, at: .distanceFromStart,
+                                                                     in: basis, pathDistance: value))
+        }
+        XCTAssertThrowsError(try SketchFrame.perpendicularToPath(line, at: .distanceFromEnd, in: basis))
+        XCTAssertThrowsError(try SketchFrame.perpendicularToPath(line, at: .start, in: basis, pathDistance: 5))
+        XCTAssertThrowsError(try SketchFrame.perpendicularToPath(.circle(center: .zero, radius: 10),
+                                                                  at: .distanceFromEnd, in: basis, pathDistance: 5))
+    }
+
+    func testPathDistanceRequiresAnInteriorStationSupportInTheManifest() throws {
+        let line = SketchEntity(.line(.zero, Point2(20, 0)))
+        let path = sweepPath([line])
+        let profile = SketchDraft(entities: [.init(.circle(center: .zero, radius: 2))])
+        let basis = SketchFrame(.xy)
+        let frame = try SketchFrame.perpendicularToPath(line.curve, at: .distanceFromEnd, in: basis, pathDistance: 7)
+        let support = FeatureInput.pathNormal(path.id, line.id, .distanceFromEnd)
+        var manifest = PartManifest(occt: geometry.version)
+        let station = Feature(.sketch(.init(frame: frame, draft: profile)), inputs: [support])
+        manifest.features = [path, station]
+        XCTAssertThrowsError(try manifest.validate())
+
+        manifest.features[1].parameters = .sketch(.init(frame: frame, draft: profile, pathDistance: 7))
+        try manifest.validate()
+        let data = try JSONEncoder().encode(manifest)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let features = try XCTUnwrap(object["features"] as? [[String: Any]])
+        let parameters = try XCTUnwrap(features[1]["parameters"] as? [String: Any])
+        XCTAssertEqual(parameters["pathDistance"] as? Double, 7)
+        XCTAssertNil(parameters["pathAngle"])
+        XCTAssertEqual(try JSONDecoder().decode(PartManifest.self, from: data), manifest)
+
+        for input in [FeatureInput.pathNormal(path.id, line.id, .end), .datum(.xy)] {
+            manifest.features[1].inputs = [input]
+            XCTAssertThrowsError(try manifest.validate())
+        }
+        manifest.features[1].inputs = [support]
+        manifest.features[1].parameters = .sketch(.init(frame: frame, draft: profile, pathDistance: 0))
+        XCTAssertThrowsError(try manifest.validate())
+    }
+
+    @MainActor
+    func testDistanceFromEndSweepsTowardTheAuthoredStartAndItsContinuation() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let before = SketchEntity(.line(Point2(-8, 0), .zero))
+        let lead = SketchEntity(.line(.zero, Point2(20, 0)))
+        let after = SketchEntity(.line(Point2(20, 0), Point2(27, 0)))
+        let path = sweepPath([before, lead, after])
+        let frame = try SketchFrame.perpendicularToPath(lead.curve, at: .distanceFromEnd, in: SketchFrame(.xy),
+                                                        pathDistance: 6)
+        let circle = SketchEntity(.circle(center: .zero, radius: 2))
+        let section = Feature(.sketch(.init(frame: frame, draft: SketchDraft(entities: [circle]), pathDistance: 6)),
+                              inputs: [.pathNormal(path.id, lead.id, .distanceFromEnd)])
+        for feature in [path, section] { try await append(feature, to: history) }
+        let placed = try XCTUnwrap(history.current.sketches[section.id])
+        XCTAssertEqual(placed.frame.origin, SIMD3<Double>(14, 0, 0))
+        XCTAssertEqual(placed.frame.normal, SIMD3<Double>(-1, 0, 0))
+        let trimmed = try XCTUnwrap(history.current.sweepPathDraft(section: section.id, path: path.id, startingAt: lead.id))
+        let route = try SweepParameters.connectedPath(in: trimmed, startingAt: lead.id, near: Point2(14, 0))
+        XCTAssertEqual(route, [lead.id, before.id])
+        let sweep = Feature(.sweep(try .init(pathEntityIds: route)), inputs: [.profile(section.id), .profile(path.id)])
+        try await append(sweep, to: history)
+        let body = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(body.scene.properties.volume, 22 * 4 * .pi, accuracy: 1e-7)
+        let key = try await planarFace(on: body, normal: SIMD3(1, 0, 0), with: geometry)
+        let inlet = try await geometry.plane(ofFace: key, on: body.scene.solid)
+        XCTAssertEqual(inlet.origin.x, 14, accuracy: 1e-7)
+    }
+
+    @MainActor
+    func testDistanceStationKeepsTheSweepOnTheRemainingRouteThroughNamedEdits() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let before = SketchEntity(.line(Point2(-8, 0), .zero))
+        let lead = SketchEntity(.line(.zero, Point2(20, 0)))
+        let arc = SketchEntity(.arc(center: Point2(20, 10), radius: 10, startAngle: -.pi / 2, sweep: .pi / 2))
+        let tail = SketchEntity(.line(Point2(30, 10), Point2(30, 28)))
+        let path = sweepPath([before, lead, arc, tail])
+        let route = [lead.id, arc.id, tail.id]
+        func parameter(_ distance: Double) throws -> DocumentParameter {
+            try .init(name: "route_station", kind: .length, formula: .init("\(distance) mm", unit: .mm))
+        }
+        var setup = history.current.package
+        setup.manifest.setParameters([try parameter(6)])
+        setup.manifest.features = [path]
+        try history.commit(try await history.prepare(setup, editing: path.id))
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        defer { document.cancelOperations() }
+        await document.openCopy(history.current.package).value
+        document.selectFeature(path.id)
+        document.choosePathPlane()
+        let pick = ViewportSketchPath.Reference(profile: path.id, entity: lead.id, isAxis: false)
+        document.selectPathPlaneSegment(pick, generation: document.viewportGeneration)
+        document.setPathPlaneEndpoint(.distanceFromStart)
+        XCTAssertEqual(document.pathPlane?.segmentLength, 20)
+        XCTAssertEqual(document.pathPlane?.distance?.value, 10)
+        document.setPathPlaneDistance("route_station")
+        let guide = try XCTUnwrap(document.viewportPathPlane).frame
+        XCTAssertEqual(simd_distance(guide.origin, SIMD3(6, 0, 0)), 0, accuracy: 1e-8)
+        document.setPathPlaneDistance("21 mm")
+        XCTAssertNotNil(document.pathPlane?.currentDistanceIssue)
+        XCTAssertEqual(document.viewportPathPlane?.frame, guide)
+        document.openPathPlaneSketch()
+        XCTAssertNil(document.sketch)
+        XCTAssertNotNil(document.pathPlane)
+        document.setPathPlaneDistance("route_station")
+        XCTAssertNil(document.pathPlane?.currentDistanceIssue)
+        document.openPathPlaneSketch()
+        let support = FeatureInput.pathNormal(path.id, lead.id, .distanceFromStart)
+        XCTAssertEqual(document.sketch?.support, support)
+        let circle = SketchEntity(.circle(center: .zero, radius: 2))
+        document.editSketch { $0.entities.append(circle) }
+        await waitForWorker(document)
+        document.finishSketch()
+        await waitForWorker(document)
+        let section = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(section.inputs, [support])
+        XCTAssertEqual(section.expressions, [.init(field: .pathDistance, formula: try .init("route_station", unit: .mm))])
+
+        document.beginCommand(.sweep)
+        XCTAssertEqual(document.command?.profile, section.id)
+        XCTAssertEqual(document.command?.sweep.pathSketch, path.id)
+        XCTAssertEqual(document.command?.sweep.pathEntities.first, lead.id)
+        document.setSweepRoute(.connected)
+        XCTAssertEqual(document.command?.sweep.pathEntities, route)
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let sweep = try XCTUnwrap(document.selectedRecord)
+        let body = try XCTUnwrap(document.part.bodies.first)
+        let version = body.version
+        let inlet = try await planarFace(on: body, normal: SIMD3(-1, 0, 0), with: service)
+        history.open(document.part)
+
+        func check(_ part: PartEvaluation, station: Double, from start: Double) async throws {
+            XCTAssertEqual(part.active, [body.id: version])
+            XCTAssertEqual(part.states[section.id], .valid)
+            XCTAssertEqual(part.states[sweep.id], .valid)
+            let positioned = try XCTUnwrap(part.sketches[section.id])
+            let x = start + station
+            XCTAssertEqual(positioned.frame.origin.x, x, accuracy: 1e-8)
+            XCTAssertEqual(positioned.frame.normal, SIMD3(1, 0, 0))
+            XCTAssertEqual(positioned.solution.sketch.entities, [circle])
+            let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == section.id })
+            XCTAssertEqual(saved.inputs, [support])
+            XCTAssertEqual(saved.expressions, section.expressions)
+            guard case .sketch(let definition) = saved.parameters else {
+                XCTFail("Expected the path station to replay as a sketch.")
+                return
+            }
+            XCTAssertEqual(definition.pathDistance, station)
+            let swept = try XCTUnwrap(part.versions[version])
+            XCTAssertEqual(swept.scene.properties.volume, 4 * .pi * (20 - x + 5 * .pi + 18), accuracy: 1e-6)
+            let cap = try await service.plane(ofFace: inlet, on: swept.scene.solid)
+            XCTAssertEqual(cap.origin.x, x, accuracy: 1e-7)
+            let storedSweep = try XCTUnwrap(part.package.manifest.features.first { $0.id == sweep.id })
+            guard case .sweep(let parameters) = storedSweep.parameters else {
+                XCTFail("Expected a saved Sweep.")
+                return
+            }
+            XCTAssertEqual(parameters.pathEntityIds, route)
+        }
+        try await check(history.current, station: 6, from: 0)
+        var adjusted = history.current.package
+        adjusted.manifest.setParameters([try parameter(12)])
+        try history.commit(try await history.prepare(adjusted, editing: section.id))
+        try await check(history.current, station: 12, from: 0)
+        history.undo()
+        try await check(history.current, station: 6, from: 0)
+        history.redo()
+        try await check(history.current, station: 12, from: 0)
+
+        let url = try folder().appendingPathComponent("Distance Station Sweep.maccad")
+        try await NativePackage.save(history.current.package, to: url)
+        let reopened = try await history.prepareOpen(NativePackage.open(url))
+        try await check(reopened, station: 12, from: 0)
+
+        var shortened = history.current.package
+        let pathIndex = try XCTUnwrap(shortened.manifest.features.firstIndex { $0.id == path.id })
+        let shorterLead = SketchEntity(.line(Point2(12, 0), Point2(20, 0)), id: lead.id)
+        shortened.manifest.features[pathIndex].parameters = sweepPath([before, shorterLead, arc, tail]).parameters
+        let candidate = try await history.prepare(shortened, editing: path.id)
+        XCTAssertEqual(candidate.result.states[section.id]?.title, "Blocked")
+        XCTAssertEqual(candidate.result.blockedInput(for: section.id)?.fields, [.pathDistance])
+        XCTAssertEqual(candidate.result.states[sweep.id]?.title, "Blocked")
+        XCTAssertEqual(history.current.active, [body.id: version])
+        try history.commit(candidate)
+
+        var repaired = history.current.package
+        repaired.manifest.setParameters([try parameter(6)])
+        try history.commit(try await history.prepare(repaired, editing: section.id))
+        try await check(history.current, station: 6, from: 12)
+    }
+
     func testCircleStationAngleRequiresACustomPathSupportInTheManifest() throws {
         let entity = SketchEntity(.circle(center: .zero, radius: 25))
         let path = sweepPath([entity])

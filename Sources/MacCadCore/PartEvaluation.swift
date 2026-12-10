@@ -235,6 +235,30 @@ public struct PartEvaluation: Sendable {
         return !package.manifest.features.contains { states[$0.id] == .valid && $0.inputs.contains(.profile(id)) }
     }
 
+    public func sweepPathStation(for section: CADID?, on path: CADID)
+        -> (segment: CADID, position: SketchPathEndpoint, distance: Double)? {
+        guard let section, sketches[section] != nil,
+              let feature = package.manifest.features.first(where: { $0.id == section }),
+              case .sketch(let parameters) = feature.parameters,
+              case .pathNormal(let source, let segment, let position)? = feature.inputs.first,
+              source == path, position.usesPathDistance, let distance = parameters.pathDistance else { return nil }
+        return (segment, position, distance)
+    }
+
+    /// The transient route keeps the authored entity IDs for connectivity and geometry lineage.
+    public func sweepPathDraft(section: CADID?, path: CADID, startingAt first: CADID?) throws -> SketchDraft? {
+        guard var route = sketches[path]?.solution.sketch else { return nil }
+        guard let first, let station = sweepPathStation(for: section, on: path),
+              station.segment == first else { return route }
+        guard let index = route.entities.firstIndex(where: { $0.id == first && SweepParameters.isPathSegment($0) }) else {
+            throw GeometryFailure.unavailableInput("The first sweep segment is unavailable. Choose another segment.",
+                                                   producer: path, field: .path)
+        }
+        route.entities[index].curve = try SketchFrame.pathSegment(route.entities[index].curve, at: station.position,
+                                                                 distance: station.distance)
+        return route
+    }
+
     /// Persistent opening faces of a fixed-depth New Body extrusion, including a stock
     /// version that was subsequently consumed by a feature.
     public func shellOpenings(for version: BodyVersion) -> (start: String?, end: String?) {
@@ -483,7 +507,12 @@ public struct PartEvaluator: Sendable {
                                       blockingReference: .init(featureID: pathID, field: .support, reason: .missingReference))
             }
             return try await resolvingReference(from: pathID, role: .support) {
-                try SketchFrame.perpendicularToPath(entity.curve, at: endpoint, in: path.frame, circleAngle: sketch.pathAngle)
+                do {
+                    return try SketchFrame.perpendicularToPath(entity.curve, at: endpoint, in: path.frame,
+                                                              circleAngle: sketch.pathAngle, pathDistance: sketch.pathDistance)
+                } catch let error as ModelInputError where endpoint.usesPathDistance {
+                    throw GeometryFailure(.reference, error.message, fields: .pathDistance)
+                }
             }
         default: throw GeometryFailure(.invalidInput, "Select a sketch plane.")
         }
@@ -618,7 +647,7 @@ public struct PartEvaluator: Sendable {
                 || sketch.hasLinkedCopies {
                 let accepted = SketchParameters(frame: sketch.frame, draft: solution.sketch,
                                                 planeOffset: sketch.planeOffset, planeAngle: sketch.planeAngle,
-                                                pathAngle: sketch.pathAngle)
+                                                pathAngle: sketch.pathAngle, pathDistance: sketch.pathDistance)
                 result.package.manifest.features[index].parameters = .sketch(accepted)
             }
         case .extrude(let parameters):
@@ -693,7 +722,9 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure.unavailableInput("The sweep section is unavailable. Choose another sketch.",
                                                        producer: inputs.section, field: .profile)
             }
-            guard let pathSketch = result.sketches[inputs.path] else {
+            guard let pathSketch = result.sketches[inputs.path],
+                  let route = try result.sweepPathDraft(section: inputs.section, path: inputs.path,
+                                                       startingAt: parameters.pathEntityIds.first) else {
                 throw GeometryFailure.unavailableInput("The sweep path is unavailable. Choose another sketch.",
                                                        producer: inputs.path, field: .path)
             }
@@ -702,7 +733,7 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure(.unsupportedTopology, "Draw one complete circle, rectangle, or rounded rectangle in the sweep section sketch.",
                                       fields: .profile)
             }
-            let eligible = pathSketch.solution.sketch.entities.filter(SweepParameters.isPathSegment)
+            let eligible = route.entities.filter(SweepParameters.isPathSegment)
             let byId = Dictionary(uniqueKeysWithValues: eligible.map { ($0.id, $0) })
             let path = try parameters.pathEntityIds.enumerated().map { index, id in
                 guard let entity = byId[id] else {
