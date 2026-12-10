@@ -212,19 +212,19 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.part.bodies.isEmpty)
 
         document.setUsesSelectedContours(true)
-        let choices = document.extrusionContourOptions
+        let choices = document.profileContourOptions
         let outer = try XCTUnwrap(choices.first { Set($0.entities) == Set(outline) })
         let inner = try XCTUnwrap(choices.first { $0.entities == [bore] })
         XCTAssertTrue(choices.contains { $0.entities == [spare] })
         XCTAssertFalse(choices.contains { $0.entities.contains(open.id) })
-        document.toggleExtrusionContourPicking()
-        XCTAssertTrue(document.isPickingExtrusionContour)
+        document.toggleProfileContourPicking()
+        XCTAssertTrue(document.isPickingProfileContour)
         let edge = try XCTUnwrap(outer.entities.first)
         document.selectSketchPath(.init(profile: layout.id, entity: edge, isAxis: false), additive: false,
                                   generation: document.viewportGeneration)
         XCTAssertEqual(Set(try XCTUnwrap(document.command?.profileCurveIDs)), Set(outline))
-        if document.isPickingExtrusionContour { document.toggleExtrusionContourPicking() }
-        document.toggleExtrusionContour(inner.id)
+        if document.isPickingProfileContour { document.toggleProfileContourPicking() }
+        document.toggleProfileContour(inner.id)
         await waitForWorker(document)
         document.previewCommand()
         await waitForWorker(document)
@@ -250,11 +250,11 @@ final class PhaseThreeTests: XCTestCase {
         await document.openCopy(history.current.package).value
         document.selectFeature(extrusion.id)
         document.editSelected()
-        XCTAssertTrue(document.hasUnavailableExtrusionContours)
-        document.clearExtrusionContours()
-        let replacement = try XCTUnwrap(document.extrusionContourOptions.first { Set($0.entities) == Set(outline) })
-        document.toggleExtrusionContour(replacement.id)
-        XCTAssertFalse(document.hasUnavailableExtrusionContours)
+        XCTAssertTrue(document.hasUnavailableProfileContours)
+        document.clearProfileContours()
+        let replacement = try XCTUnwrap(document.profileContourOptions.first { Set($0.entities) == Set(outline) })
+        document.toggleProfileContour(replacement.id)
+        XCTAssertFalse(document.hasUnavailableProfileContours)
         document.previewCommand()
         await waitForWorker(document)
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
@@ -3873,6 +3873,140 @@ final class PhaseThreeTests: XCTestCase {
         }
         let unchanged = try await service.properties(of: cylinder)
         XCTAssertEqual(unchanged.volume, scene.properties.volume, accuracy: 1e-6)
+    }
+
+    @MainActor
+    func testRevolveContoursShareAnAxisForStockAndGrooveThroughReplay() async throws {
+        let service = geometry
+        let evaluator = PartEvaluator(geometry: service)
+        let history = PartHistory(evaluator: evaluator)
+        let frame = SketchFrame(.xy)
+        var draft = SketchDraft()
+        let shaft = try draft.rectangle(.zero, Point2(50, 12), dimensioned: true)
+        let groove = try draft.rectangle(Point2(20, 9), Point2(25, 14), dimensioned: true)
+        let axis = SketchEntity(.line(Point2(-5, 0), Point2(55, 0)), construction: true)
+        let guide = SketchEntity(.line(Point2(-2, 17), Point2(52, 17)))
+        draft.entities += [axis, guide]
+        let width = try XCTUnwrap(draft.constraints.first {
+            $0.kind == .length && $0.refs == [SketchRef(groove[0], .entity)]
+        })
+        func grooveWidth(_ value: String) throws -> DocumentParameter {
+            .init(name: "groove_width", kind: .length, formula: try ParameterFormula(value, unit: .mm))
+        }
+        let layout = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)], name: "Turning Layout",
+                             expressions: [.init(field: .sketchDimension(.scalar(width.id)),
+                                                 formula: try ParameterFormula("groove_width", unit: .mm))])
+        var initial = history.current.package
+        initial.manifest.setParameters(try [grooveWidth("5 mm")])
+        initial.manifest.features.append(layout)
+        try history.commit(try await history.prepare(initial, editing: layout.id))
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        document.selectFeature(layout.id)
+        document.beginCommand(.revolve)
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.profile])
+        XCTAssertTrue(document.part.bodies.isEmpty)
+
+        document.setUsesSelectedContours(true)
+        XCTAssertEqual(document.command?.axis, axis.id)
+        XCTAssertEqual(Set(document.profileContourOptions.map { Set($0.entities) }), Set([Set(shaft), Set(groove)]))
+        document.toggleProfileContourPicking()
+        XCTAssertTrue(document.isPickingProfileContour)
+        document.selectSketchPath(.init(profile: layout.id, entity: axis.id, isAxis: true), additive: false,
+                                  generation: document.viewportGeneration)
+        XCTAssertEqual(document.command?.profileCurveIDs, [])
+        document.selectSketchPath(.init(profile: layout.id, entity: shaft[1], isAxis: false), additive: false,
+                                  generation: document.viewportGeneration)
+        XCTAssertEqual(Set(try XCTUnwrap(document.command?.profileCurveIDs)), Set(shaft))
+        XCTAssertEqual(document.command?.axis, axis.id)
+        document.toggleProfileContourPicking()
+        await waitForWorker(document)
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertEqual(try XCTUnwrap(document.previewBodies.first).scene.properties.volume, 7_200 * .pi, accuracy: 1e-7)
+        document.applyPreview()
+        let turning = try XCTUnwrap(document.selectedRecord)
+        let stock = try XCTUnwrap(document.part.bodies.first)
+
+        document.selectFeature(layout.id)
+        document.beginCommand(.revolve)
+        document.changeCommand {
+            $0.mode = .cut
+            $0.target = stock.version
+        }
+        document.setUsesSelectedContours(true)
+        let grooveOption = try XCTUnwrap(document.profileContourOptions.first { Set($0.entities) == Set(groove) })
+        document.toggleProfileContour(grooveOption.id)
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let before = document.part.package.manifest.revision
+        let groovePreview = try XCTUnwrap(document.previewBodies.first)
+        let initialVolume = 6_885 * Double.pi
+        XCTAssertEqual(groovePreview.id, stock.id)
+        XCTAssertEqual(groovePreview.scene.properties.volume, initialVolume, accuracy: 1e-7)
+
+        document.changeCommand { $0.axis = CADID() }
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.axis])
+        XCTAssertEqual(try XCTUnwrap(document.previewBodies.first).scene.properties.volume, initialVolume, accuracy: 1e-7)
+        XCTAssertEqual(document.part.package.manifest.revision, before)
+        document.changeCommand { $0.axis = axis.id }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let cut = try XCTUnwrap(document.selectedRecord)
+        let cutBody = try XCTUnwrap(document.part.bodies.first)
+        XCTAssertEqual(cutBody.id, stock.id)
+
+        history.open(try await history.prepareOpen(document.part.package))
+        let end = try await planarFace(on: cutBody, normal: SIMD3(1, 0, 0), offset: 50, with: service)
+        let endFrame = try await service.frame(of: end, on: cutBody.scene.solid)
+        let witness = Feature(.sketch(.init(frame: endFrame, draft: try rectangle(Point2(2, 2), Point2(3, 3)))),
+                              inputs: [.face(cutBody.version, end)])
+        try await append(witness, to: history)
+        var edited = history.current.package
+        edited.manifest.setParameters(try [grooveWidth("7 mm")])
+        let update = try await history.prepare(edited, editing: layout.id)
+        XCTAssertTrue(update.downstreamProblems.isEmpty, update.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(update)
+        let updatedVolume = 6_759 * Double.pi
+
+        func check(_ result: PartEvaluation, expected: Double) async throws {
+            XCTAssertEqual(result.active, [stock.id: cutBody.version])
+            XCTAssertEqual(result.states[witness.id], .valid)
+            let uncut = try XCTUnwrap(result.versions[stock.version])
+            XCTAssertEqual(uncut.scene.properties.volume, 7_200 * .pi, accuracy: 1e-7)
+            let grooved = try XCTUnwrap(result.versions[cutBody.version])
+            XCTAssertEqual(grooved.scene.properties.volume, expected, accuracy: 1e-7)
+            XCTAssertEqual(grooved.scene.properties.solidCount, 1)
+            let face = try await service.plane(ofFace: end, on: grooved.scene.solid)
+            XCTAssertEqual(face.origin.x, 50, accuracy: 1e-8)
+        }
+        try await check(history.current, expected: updatedVolume)
+        history.undo()
+        try await check(history.current, expected: initialVolume)
+        history.redo()
+        try await check(history.current, expected: updatedVolume)
+
+        let file = try folder().appendingPathComponent("Shared Turning Layout.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let saved = try await NativePackage.open(file)
+        let reopened = try await evaluator.evaluate(saved)
+        try await check(reopened, expected: updatedVolume)
+        for (record, ids) in [(turning, shaft), (cut, groove)] {
+            let restored = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == record.id })
+            guard case .revolve(let parameters) = restored.parameters else { return XCTFail("Expected a revolve.") }
+            XCTAssertEqual(restored.inputs.first, .profile(layout.id))
+            XCTAssertEqual(parameters.axisEntityId, axis.id)
+            XCTAssertEqual(Set(try XCTUnwrap(parameters.profileCurveIDs)), Set(ids))
+        }
     }
 
     @MainActor

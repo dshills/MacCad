@@ -262,8 +262,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         try renderer.setSketchPaths(paths, profile: document.viewportHighlightedProfile,
                                     axis: document.command?.axis, invalid: document.profileIssues,
                                     sweepPath: selectedPath,
-                                    selectedContours: document.viewportSelectedExtrusionContours,
-                                    pickableContours: document.viewportPickableExtrusionContours,
+                                    selectedContours: document.viewportSelectedProfileContours,
+                                    pickableContours: document.viewportPickableProfileContours,
                                     layout: layout, light: light)
         sketchPaths = paths
         sketchProjection = projection
@@ -394,10 +394,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             allowedFaces = nil
         }
         let choosingProfile = selectionKind == nil && command?.kind.usesProfile == true
-        let choosingContours = document.isPickingExtrusionContour
+        let choosingContours = document.isPickingProfileContour
         let selectableSketches: [ViewportSketchPath]
         if choosingContours {
-            let references = document.viewportPickableExtrusionContours
+            let references = document.viewportPickableProfileContours
             selectableSketches = sketchPaths.filter { references.contains($0.reference) }
         } else if let choosingPathPlane {
             let pathRefs = Set(document.pathPlaneOptions(before: choosingPathPlane.sketchToReplace).flatMap { path in

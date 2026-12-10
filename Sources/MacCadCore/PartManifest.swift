@@ -263,7 +263,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
                     try pattern.validateCenter(in: .datum)
                 }
             case .revolve(let parameters):
-                guard (1e-6...2 * Double.pi).contains(abs(parameters.angle)) else { throw invalidRoles() }
+                try parameters.validate()
                 try validateProfile(feature, mode: parameters.mode)
             case .loft:
                 let profiles = try feature.validatedLoftProfiles()

@@ -1256,20 +1256,37 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     public var angle: Double
     public var mode: ExtrudeParameters.Mode
     public var axisEntityId: CADID
+    public var profileCurveIDs: [CADID]?
 
-    public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axisEntityId: CADID) {
+    public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axisEntityId: CADID,
+                profileCurveIDs: [CADID]? = nil) {
         self.angle = angle
         self.mode = mode
         self.axisEntityId = axisEntityId
+        self.profileCurveIDs = profileCurveIDs
+    }
+
+    func validate() throws {
+        guard (1e-6...2 * Double.pi).contains(abs(angle)) else { throw SketchError.invalid("Invalid revolve angle.") }
+        if let profileCurveIDs {
+            guard !profileCurveIDs.isEmpty, Set(profileCurveIDs).count == profileCurveIDs.count else {
+                throw ModelInputError("Select at least one contour and include each curve once.", fields: .profile)
+            }
+            guard !profileCurveIDs.contains(axisEntityId) else {
+                throw ModelInputError("Choose the construction axis separately from the profile contours.", fields: .profile)
+            }
+        }
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["angle", "mode", "axisEntityId"])
+        try object.requireKeys(["angle", "mode", "axisEntityId", "profileCurveIDs"])
+        let profileCurveIDs = object.contains("profileCurveIDs")
+            ? try object.decode([CADID].self, forKey: "profileCurveIDs") : nil
         self.init(angle: try object.decode(Double.self, forKey: "angle"),
                   mode: try object.decode(ExtrudeParameters.Mode.self, forKey: "mode"),
-                  axisEntityId: try object.decode(CADID.self, forKey: "axisEntityId"))
-        guard (1e-6...2 * Double.pi).contains(abs(angle)) else { throw SketchError.invalid("Invalid revolve angle.") }
+                  axisEntityId: try object.decode(CADID.self, forKey: "axisEntityId"), profileCurveIDs: profileCurveIDs)
+        try validate()
     }
 }
 

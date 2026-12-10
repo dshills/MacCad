@@ -633,7 +633,7 @@ struct SweepCommandDraft: Equatable {
     var routeIssue: ModelInputError?
 }
 
-struct ExtrusionContour: Identifiable {
+struct ProfileContour: Identifiable {
     let entities: [CADID]
     let kindLabel: String
     var id: CADID { entities[0] }
@@ -854,6 +854,7 @@ struct ModelCommand: Equatable {
     }
 
     var acceptsSweepExtent: Bool { kind == .extrude || kind == .cut }
+    var acceptsSelectedContours: Bool { kind == .revolve || (acceptsSweepExtent && !usesThinWall) }
     var isExtrudedCut: Bool { kind == .cut || (kind == .extrude && mode == .cut) }
     var supportsExtrusionPattern: Bool { kind == .cut || (kind == .extrude && mode != .newBody) }
     var sweepExtent: ExtrudeParameters.Extent { extent == .throughAll && !isExtrudedCut ? .distance : extent }
@@ -935,6 +936,10 @@ struct ModelCommand: Equatable {
             }
             inputs.append(.profile(profile))
         }
+        let selectedCurves = acceptsSelectedContours ? profileCurveIDs : nil
+        if selectedCurves?.isEmpty == true {
+            throw ModelInputError("Choose at least one closed contour.", fields: .profile)
+        }
         if needsTarget {
             guard let target else {
                 throw ModelInputError("Select a \(bodyRoleTitle(.target).lowercased()) body.", fields: .target)
@@ -945,10 +950,6 @@ struct ModelCommand: Equatable {
         switch kind {
         case .extrude, .cut:
             let mode = kind == .cut ? .cut : self.mode
-            let selectedCurves = usesThinWall ? nil : profileCurveIDs
-            if selectedCurves?.isEmpty == true {
-                throw ModelInputError("Choose at least one closed contour.", fields: .profile)
-            }
             if isToFace {
                 guard case .face? = endFace, let endFace else {
                     throw ModelInputError("Select a planar end face.", fields: .support)
@@ -977,7 +978,7 @@ struct ModelCommand: Equatable {
             guard (1e-6...2 * Double.pi).contains(abs(angle)) else {
                 throw ModelInputError("Enter a nonzero angle up to 360°.", fields: .amount)
             }
-            parameters = .revolve(.init(angle: angle, mode: mode, axisEntityId: axis))
+            parameters = .revolve(.init(angle: angle, mode: mode, axisEntityId: axis, profileCurveIDs: selectedCurves))
         case .fillet, .chamfer:
             guard let target, !edgeSlots.isEmpty else { throw ModelInputError("Select at least one edge.", fields: .edges) }
             guard edgeSlots.allSatisfy({ $0.body == target }) else {

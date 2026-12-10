@@ -553,7 +553,7 @@ public struct PartEvaluator: Sendable {
             } catch let issue as ModelInputError {
                 throw GeometryFailure(.invalidInput, issue.message, fields: .startOffset)
             }
-            let source = try extrusionProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
+            let source = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
             let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
             let outputs = parameters.mode == .newBody ? feature.outputs : []
             let pattern = parameters.pattern.map { ($0, frame) }
@@ -584,8 +584,10 @@ public struct PartEvaluator: Sendable {
         case .revolve(let parameters):
             let target = try sweepTarget(feature, mode: parameters.mode, in: result)
             let (producer, sketch) = try profile(feature, in: result)
+            let draft = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer,
+                                            retainingAxis: parameters.axisEntityId)
             let solids = try await resolvingReference(from: producer, role: .axis) {
-                try await geometry.revolve(sketch.solution.sketch, frame: sketch.frame,
+                try await geometry.revolve(draft, frame: sketch.frame,
                                            axis: parameters.axisEntityId, angle: parameters.angle,
                                            mode: parameters.mode,
                                            outputs: parameters.mode == .newBody ? feature.outputs : [])
@@ -877,10 +879,14 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private func extrusionProfile(_ draft: SketchDraft, selecting curveIDs: [CADID]?, producer: CADID) throws -> SketchDraft {
+    private func selectedProfile(_ draft: SketchDraft, selecting curveIDs: [CADID]?, producer: CADID,
+                                 retainingAxis axis: CADID? = nil) throws -> SketchDraft {
         guard let curveIDs else { return draft }
         var unavailable = Set(curveIDs)
-        let entities = draft.entities.filter { !$0.construction && unavailable.remove($0.id) != nil }
+        let entities = draft.entities.filter { entity in
+            if entity.construction { return entity.id == axis }
+            return unavailable.remove(entity.id) != nil
+        }
         if let first = curveIDs.first(where: unavailable.contains) {
             throw GeometryFailure(.reference, "A selected contour curve is missing or marked as construction. Choose the contours again.",
                                   fields: .profile, sketchEntity: first,

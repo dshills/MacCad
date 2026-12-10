@@ -105,9 +105,11 @@ Set **Placement Origin** to **Face Centroid** when the hole or bolt circle shoul
 
 ## Reuse contours from one sketch
 
-1. Open **Extrude** or **Cut**, choose your sketch, and set **Profile Geometry** to **Selected Contours**. Use the contour checkboxes or choose **Pick Contours** and click their outlines in the viewport. Choose **Done Picking** to return to the preview controls.
+1. Open **Extrude**, **Cut**, or **Revolve**, choose your sketch, and set **Profile Geometry** to **Selected Contours**. Use the contour checkboxes or choose **Pick Contours** and click their outlines in the viewport. Choose **Done Picking** to return to the preview controls.
 2. Select an outer contour and any enclosed contours that should become holes. Separate open geometry can stay in the sketch. Use Preview to check the result, then Apply.
 3. Start another feature from the same sketch to use a different set of contours. Each feature follows edits to its chosen curves. If a source curve is deleted or changed to construction, edit the affected feature and choose its current contours again.
+
+For a turned shaft, draw the blank and groove sections in one sketch with a straight construction axis. Use the blank contour in **Revolve → New Body**, then use the groove contour in **Revolve → Cut** with the same axis.
 
 ## Pattern an additive extrusion
 

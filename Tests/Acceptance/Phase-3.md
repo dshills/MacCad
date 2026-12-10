@@ -745,6 +745,20 @@ Hosted checks compare shared-sketch Extrude and Cut volumes, rebuild a named bor
 
 The full Xcode suite passed 471 tests in 90.5 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and system temporary file inventories matched their baselines.
 
+## Selected Revolve contours
+
+### Native workflow
+
+**Revolve → Selected Contours** listed the shaft and groove outlines in Turning Layout. The viewport picker kept Construction Line 1 as the axis while selecting the shaft outline. A 360° turn made a Ø24 × 50 mm blank at 22,619.467 mm³. Reusing the same sketch and axis with **Revolve → Cut** removed 989.602 mm³ from the original body and left 21,629.865 mm³. Changing `groove_width` from 5 to 7 mm rebuilt the part at 21,234.025 mm³. Diameter measurement on the groove wall read 18 mm.
+
+A cold reopen showed both Revolve features as Valid and one body at the saved volume. Edit Feature restored the groove contour, Cut mode, and Construction Line 1. Both native instances exited.
+
+### Xcode and replay checks
+
+The hosted shaft-and-groove check verifies exact volumes, the original body, a downstream sketch on the shaft end, invalid-axis preview retention, and replay through Undo, Redo, and reopening. A standalone check removed a selected groove curve and observed a missing profile reference on the Cut while the stock remained Valid. Removing the construction line instead reported a missing axis reference on the stock.
+
+The full Xcode suite passed 472 tests in 90.5 seconds with three opt-in skips and zero failures. Hosted scratch was empty. Removing one empty test recovery lock restored the recovery baseline, and the system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
