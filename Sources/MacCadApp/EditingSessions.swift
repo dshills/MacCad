@@ -1532,6 +1532,12 @@ struct ModelNumericInput {
         var parameterKind: ParameterKind { switch self { case .length: .length; case .angle: .angle; case .count, .number: .number } }
     }
 
+    struct LinkedScrub {
+        let gesture: UUID, command: CADID, field: ModelInputError.Field
+        let formula: ParameterFormula, value: Double
+        let adjusted: ParameterFormula
+    }
+
     let field: ModelInputError.Field
     let kind: Kind
     private let range: ClosedRange<Double>
@@ -1656,6 +1662,36 @@ struct ModelNumericInput {
         guard let text = text(in: command),
               command.fields.linksParameter(text, field: field, kind: kind.parameterKind, unit: unit) else { return nil }
         return text
+    }
+
+    func scrub(to next: Double, unit: LengthUnit, gesture: UUID?, previous: LinkedScrub?,
+               in command: inout ModelCommand) throws -> LinkedScrub? {
+        guard next.isFinite, kind != .count || Int(exactly: next) != nil else {
+            throw ModelInputError("Enter a valid value for this dimension.", fields: field)
+        }
+        guard let currentValue = value(in: command, unit: unit) else { return nil }
+        guard let text = linkedExpression(in: command, unit: unit) else {
+            setExact(next, unit: unit, in: &command)
+            return nil
+        }
+        let current = try command.fields.formula(for: text, field: field) ?? ParameterFormula(text, unit: unit)
+        let start: (formula: ParameterFormula, value: Double)
+        if let previous, gesture == previous.gesture, previous.command == command.id,
+           previous.field == field, previous.adjusted == current {
+            start = (previous.formula, previous.value)
+        } else {
+            start = (current, currentValue)
+        }
+        let tolerance = 4 * max(1, abs(next), abs(start.value)).ulp
+        let destination = abs(next - start.value) <= tolerance ? start.value : next
+        let adjusted = try start.formula.adjusted(from: start.value, to: destination, as: kind.parameterKind)
+        // The command owns the persisted expression, while Hole fields also evaluate in their own store.
+        command.fields.formulas[field] = adjusted
+        if field.isHoleDimension { command.hole?.fields.formulas[field] = adjusted }
+        setText(adjusted.localized(), in: &command)
+        guard let gesture else { return nil }
+        return LinkedScrub(gesture: gesture, command: command.id, field: field,
+                           formula: start.formula, value: start.value, adjusted: adjusted)
     }
 
     func setText(_ text: String, in command: inout ModelCommand) {

@@ -24,15 +24,13 @@ struct ModelDimensionField: NSViewRepresentable {
     let submit: () -> Void, cancel: () -> Void
     let scrub: Scrub?
     var autofocus = false, textColor: Color? = nil, focusRequest: UUID? = nil
-    var restoredValueOnEscape: String? = nil, activate: (() -> Void)? = nil, endScrub: (() -> Void)? = nil
+    var restoredValueOnEscape: String? = nil
 
     func makeNSView(context: Context) -> NSTextField {
         let field = Entry(string: value)
-        field.isEditable = activate == nil; field.isSelectable = activate == nil
         field.isBezeled = true; field.drawsBackground = true
         field.setAccessibilityLabel(label); field.delegate = context.coordinator
-        field.scrub = scrub; field.autofocus = autofocus; field.activate = activate; field.endScrub = endScrub
-        if activate != nil { field.setAccessibilityRole(.button) }
+        field.scrub = scrub; field.autofocus = autofocus
         if textColor != nil { field.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular) }
         return field
     }
@@ -40,11 +38,10 @@ struct ModelDimensionField: NSViewRepresentable {
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.control = self
         if let entry = field as? Entry {
-            entry.scrub = scrub; entry.activate = activate; entry.endScrub = endScrub
+            entry.scrub = scrub
             entry.requestFocus(focusRequest)
         }
-        let entryHelp = activate == nil ? "Enter a value or an expression such as (8 + 4) / 2."
-            : "Click to enter a value or an expression."
+        let entryHelp = "Enter a value or an expression such as (8 + 4) / 2."
         let dragHelp = scrub.map { DimensionDrag.scrubHelp(integral: $0.integral) }
         field.toolTip = [entryHelp, dragHelp].compactMap { $0 }.joined(separator: " ")
         field.textColor = textColor.map { NSColor($0) } ?? .controlTextColor
@@ -86,18 +83,8 @@ struct ModelDimensionField: NSViewRepresentable {
     }
 
     private final class Entry: NSTextField {
-        var scrub: Scrub?, autofocus = false, activate: (() -> Void)?, endScrub: (() -> Void)?
+        var scrub: Scrub?, autofocus = false
         private var focusRequest: UUID?
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            guard activate != nil else { return super.hitTest(point) }
-            return !isHiddenOrHasHiddenAncestor && visibleRect.contains(convert(point, from: superview)) ? self : nil
-        }
-
-        override func accessibilityPerformPress() -> Bool {
-            guard let activate else { return super.accessibilityPerformPress() }
-            activate(); return true
-        }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             PointerRouter.shared.detach(self); super.viewWillMove(toWindow: newWindow)
@@ -134,7 +121,7 @@ struct ModelDimensionField: NSViewRepresentable {
         private struct PointerTracking {
             weak var field: Entry?
             let down: NSEvent
-            var pending: [NSEvent] = [], drag: DimensionDrag?, endScrub: (() -> Void)?
+            var pending: [NSEvent] = [], drag: DimensionDrag?
         }
 
         static let shared = PointerRouter()
@@ -157,23 +144,15 @@ struct ModelDimensionField: NSViewRepresentable {
 
         func detach(_ field: Entry) {
             fields.remove(field)
-            if pointer?.field === field { interruptPointer() }
+            if pointer?.field === field { pointer = nil }
             guard fields.count == 0 else { return }
             if let monitor { NSEvent.removeMonitor(monitor) }
             NotificationCenter.default.removeObserver(self)
-            monitor = nil; interruptPointer(); replayedDown = nil
+            monitor = nil; pointer = nil; replayedDown = nil
         }
 
         @objc private func windowInterruptedPointer(_ notification: Notification) {
-            if let window = notification.object as? NSWindow, pointer?.down.window === window { interruptPointer() }
-        }
-
-        @discardableResult private func interruptPointer() -> Bool {
-            let finish = pointer?.endScrub; pointer = nil
-            guard let finish else { return false }
-            // Detachment can happen during SwiftUI reconciliation.
-            DispatchQueue.main.async { finish() }
-            return true
+            if let window = notification.object as? NSWindow, pointer?.down.window === window { pointer = nil }
         }
 
         func cancelFocusedValue(in window: NSWindow) -> Bool {
@@ -199,7 +178,7 @@ struct ModelDimensionField: NSViewRepresentable {
             }
             if event.type == .leftMouseDown {
                 defer { replayedDown = nil }
-                if interruptPointer() { return event }
+                pointer = nil
                 if let replayedDown, event.eventNumber == replayedDown.eventNumber, event.timestamp == replayedDown.timestamp {
                     return event
                 }
@@ -208,23 +187,18 @@ struct ModelDimensionField: NSViewRepresentable {
                 pointer = PointerTracking(field: field, down: event); return nil
             }
             guard var tracking = pointer, let field = tracking.field, let window = field.window,
-                  window.isKeyWindow, window.attachedSheet == nil else { interruptPointer(); return event }
+                  window.isKeyWindow, window.attachedSheet == nil else { pointer = nil; return event }
             let released = event.type == .leftMouseUp
             let distance = event.locationInWindow.x - tracking.down.locationInWindow.x
             if tracking.drag == nil {
                 let vertical = abs(event.locationInWindow.y - tracking.down.locationInWindow.y), horizontal = abs(distance)
                 guard let scrub = field.scrub, horizontal >= DimensionDrag.detent, horizontal > vertical else {
-                    if released, horizontal < DimensionDrag.detent, vertical < DimensionDrag.detent,
-                       hitField(event) === field, let activate = field.activate {
-                        pointer = nil; activate(); return nil
-                    }
                     tracking.pending.append(event)
                     if released || vertical >= DimensionDrag.detent { replay(tracking) } else { pointer = tracking }
                     return nil
                 }
                 tracking.pending.removeAll()
                 tracking.drag = DimensionDrag(value: scrub.value)
-                tracking.endScrub = field.endScrub
             }
             let scrub = field.scrub
             let next = scrub.flatMap {
@@ -233,7 +207,6 @@ struct ModelDimensionField: NSViewRepresentable {
             }
             pointer = released ? nil : tracking
             if let next { performDimensionDetentFeedback(); scrub?.change(next, tracking.drag?.gesture) }
-            if released { tracking.endScrub?() }
             return nil
         }
 

@@ -294,6 +294,7 @@ final class SceneDocument: ObservableObject {
     private let history: PartHistory, sketchSolver: SketchSolver
     private var cameraTurn: Task<Void, Never>?, projectionTransition: Task<Void, Never>?, load: Task<Void, Never>?
     private var pendingPreview: PreviewRequest?, parameterPreviewManifest: PartManifest?
+    private var linkedModelScrub: ModelNumericInput.LinkedScrub?
     private var edgeInspectionTask: Task<Void, Never>?, export: Task<Void, Never>?
     private var previewMatchesInputs = false, automaticPreview = false, revision = 0
     private var pendingSketchEdits: [SketchEdit] = [], sketchHistory = SketchDraftHistory(), sketchRevision = 0
@@ -367,7 +368,10 @@ final class SceneDocument: ObservableObject {
     }
     var command: ModelCommand? {
         get { if case .command(let v) = editingMode { v } else { nil } }
-        set { if let newValue { editingMode = .command(newValue) } else if case .command = editingMode { editingMode = .none } }
+        set {
+            if command?.id != newValue?.id { linkedModelScrub = nil }
+            if let newValue { editingMode = .command(newValue) } else if case .command = editingMode { editingMode = .none }
+        }
     }
     private(set) var isEditingParameters: Bool {
         get { if case .parameters = editingMode { true } else { false } }
@@ -4376,6 +4380,21 @@ final class SceneDocument: ObservableObject {
         return editor.usingParameters(parameterValues, expressions: feature.expressions)
     }
 
+    func scrubCommand(_ input: ModelNumericInput, to value: Double, gesture: UUID?) {
+        guard let current = command, !isWorking || isPreviewing, confirmation == nil else { return }
+        var edited = current
+        do {
+            linkedModelScrub = try input.scrub(to: value, unit: unit, gesture: gesture, previous: linkedModelScrub, in: &edited)
+            if current == edited, inputIssue?.fields.contains(input.field) == true { requestPreview(edited, liveUpdate: true) }
+            else { changeCommand(livePreview: true) { $0 = edited } }
+        } catch {
+            previewMatchesInputs = false
+            if isPreviewing { cancelLoad(keepingPreview: true) }
+            let issue = ModelInputError(error.localizedDescription, fields: input.field)
+            inputIssue = issue; self.error = issue.message
+        }
+    }
+
     func changeCommand(livePreview: Bool = false, _ change: (inout ModelCommand) -> Void) {
         guard let previous = command, !isWorking || isPreviewing, confirmation == nil else { return }
         var value = previous
@@ -6505,6 +6524,7 @@ final class SceneDocument: ObservableObject {
             if restoringSketchSelection { selectedFeature = previousView.selectedFeature; selectedBody = previousView.selectedBody }
         }
         previousView = nil; reviewCamera = nil; profileRepair = nil
+        linkedModelScrub = nil
         if sketch != nil { sketchTools.reset() }
         editingMode = .none; sketchSubEditor = nil; modelPlacement = nil; featureInsertion = nil
         inspectingSolidDuringSketch = false; resumesPreviewAfterPlacement = false

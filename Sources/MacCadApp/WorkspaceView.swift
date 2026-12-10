@@ -1288,20 +1288,18 @@ struct WorkspaceView: View {
                             case .count: Int(value).formatted()
                             case .number: ModelCommand.numberText(value)
                             }
-                            let scrub = ModelDimensionField.Scrub(value: value, step: input.step, bounds: input.bounds(at: value),
-                                                                  integral: input.kind == .count) { next, _ in scrubFeature(feature.id, input: input, value: next) }
                             let expression = input.linkedExpression(in: draft, unit: document.unit)
                             HStack(spacing: 4) {
                                 if let expression {
                                     Image(systemName: "function").foregroundStyle(style.linear)
                                         .help(expression).accessibilityLabel("Linked expression: \(expression)")
                                 }
-                                ModelDimensionField(label: row.label, value: .constant(display),
-                                                    submit: { editFeatureValue(feature.id, field: field) }, cancel: document.cancelCommand,
-                                                    scrub: expression == nil ? scrub : nil, textColor: color,
-                                                    activate: { editFeatureValue(feature.id, field: field) },
-                                                    endScrub: { finishFeatureScrub(feature.id, field: field) })
-                                    .frame(width: 122, height: 21)
+                                DimensionScrubber(label: row.label, value: value, step: input.step, bounds: input.bounds(at: value),
+                                                  color: color, integral: input.kind == .count, displayValue: display,
+                                                  activate: { editFeatureValue(feature.id, field: field) },
+                                                  endScrub: { finishFeatureScrub(feature.id, field: field) }) { next, gesture in
+                                    scrubFeature(feature.id, input: input, value: next, gesture: gesture)
+                                }
                                     .inputFeedback(document.inputIssue?.fields.contains(field) == true ? document.inputIssue?.message : nil, tint: style.invalid)
                             }
                         } else if let field = row.input, [.planeOffset, .planeAngle, .pathAngle, .pathDistance].contains(field),
@@ -1329,7 +1327,7 @@ struct WorkspaceView: View {
         modelFocus = ModelFocus(feature: feature, field: field); document.editSelected()
     }
 
-    private func scrubFeature(_ feature: CADID, input: ModelNumericInput, value: Double) {
+    private func scrubFeature(_ feature: CADID, input: ModelNumericInput, value: Double, gesture: UUID?) {
         guard document.selectedFeature == feature else { return }
         if document.command == nil {
             guard !document.editing else { return }
@@ -1337,7 +1335,7 @@ struct WorkspaceView: View {
             if document.command?.id != feature { inlineScrub = nil }
         }
         guard inlineScrub == feature, document.command?.id == feature else { return }
-        document.changeCommand(livePreview: true) { input.setExact(value, unit: document.unit, in: &$0) }
+        document.scrubCommand(input, to: value, gesture: gesture)
     }
 
     private func finishFeatureScrub(_ feature: CADID, field: ModelInputError.Field) {
@@ -2866,10 +2864,10 @@ private struct ModelingInspectorView: View {
             let unit = document.unit
             let binding = Binding(get: { input.text(in: command) ?? "" }, set: { text in document.changeCommand { input.setText(text, in: &$0) } })
             let scrub = input.value(in: command, unit: unit).flatMap { value -> ModelDimensionField.Scrub? in
-                guard value.isFinite, input.linkedExpression(in: command, unit: unit) == nil else { return nil }
+                guard value.isFinite else { return nil }
                 return ModelDimensionField.Scrub(value: value, step: input.step, bounds: input.bounds(at: value),
-                                                 integral: input.kind == .count) { next, _ in
-                    document.changeCommand(livePreview: true) { input.setExact(next, unit: unit, in: &$0) }
+                                                 integral: input.kind == .count) { next, gesture in
+                    document.scrubCommand(input, to: next, gesture: gesture)
                 }
             }
             let focus = modelFocus?.feature == command.id ? modelFocus : nil
@@ -3385,7 +3383,7 @@ private struct ModelingInspectorView: View {
     }
 }
 
-private extension SceneDocument {
+extension SceneDocument {
     func numericInput(_ field: ModelInputError.Field, for command: ModelCommand) -> ModelNumericInput? {
         let sketchSpace = command.kind.usesProfile
             ? (command.profile.flatMap { authoringPart.sketches[$0]?.solution.sketch.coordinateSpace } ?? .datum) : .datum

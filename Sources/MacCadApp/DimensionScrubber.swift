@@ -43,6 +43,7 @@ struct DimensionScrubber: View {
     var displayValue: String?
     var canScrub = true
     var activate: (() -> Void)?
+    var endScrub: (() -> Void)?
     let change: (Double, UUID?) -> Void
     @State private var active: DimensionDrag?
 
@@ -61,7 +62,10 @@ struct DimensionScrubber: View {
         .help(helpText)
         .gesture(DragGesture(minimumDistance: 3)
             .onChanged { update(distance: $0.translation.width) }
-            .onEnded { update(distance: $0.translation.width); active = nil }
+            .onEnded {
+                update(distance: $0.translation.width); active = nil
+                endScrub?()
+            }
             .exclusively(before: TapGesture().onEnded { activate?() }))
         .accessibilityElement()
         .accessibilityLabel(displayValue == nil ? "Adjust \(label.lowercased())" : label)
@@ -76,7 +80,7 @@ struct DimensionScrubber: View {
             @unknown default: 0
             }
             let next = min(bounds.upperBound, max(bounds.lowerBound, value + delta))
-            if next != value { change(next, nil) }
+            if next != value { change(next, nil); endScrub?() }
         }
     }
 

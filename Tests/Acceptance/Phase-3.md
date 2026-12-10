@@ -1747,6 +1747,14 @@ Hosted regression checks exercise the net adjustment across several detents, exa
 
 The full Xcode suite ran on an isolated snapshot based on `4fd83c2` during separate onboarding work. It finished in 172.63 seconds with 690 passes, three opt-in skips, and zero failures. The verification apps exited, managed scratch was empty, and recovery matched its baseline. The disposable part, isolated build, results, logs, and test temporary files were removed.
 
+## Scrubbing linked solid modeling inputs
+
+In the native First Plate example, dragging Distance in the committed feature inspector started a 10 mm preview at 24,000 mm³ with `plate_thickness + 2 mm` in the active command. Cancel restored the 8 mm plate at 19,200 mm³. Clicking the inspector value opened the exact expression. Scrubbing the active Extrude command from 8 mm to 11 mm retained `plate_thickness + 3 mm` and showed 26,400 mm³. Apply, Undo, and Redo produced 11 mm, 8 mm, and 11 mm respectively. Changing `plate_thickness` from 8 mm to 9 mm then rebuilt the plate to 12 mm and 28,800 mm³. The saved part reopened with the same dimensions and expression.
+
+The hosted regressions check expression authoring units, consecutive detents, return to the original expression, retained geometry after an invalid input, and replay after reopening. They also check that a patterned Hole retains both a linked diameter and a linked integer column count.
+
+The full Xcode suite ran on an isolated snapshot based on `4cdc9be` during separate onboarding work. It finished in 190.86 seconds with 692 passes, three opt-in skips, and zero failures. The verification apps exited, managed scratch was empty, and recovery matched its baseline. The disposable model, isolated build, results, logs, and test temporary files were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

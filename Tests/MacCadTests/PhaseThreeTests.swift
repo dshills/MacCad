@@ -16771,6 +16771,141 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(sweep.angle.bitPattern, Double(1e-6).bitPattern)
     }
 
+    @MainActor func testLinkedSolidScrubKeepsOneAdjustmentAndReplaysThroughReopen() async throws {
+        let history = makeHistory()
+        let profile = try await add(Feature.rectSketch(.zero, Point2(20, 10)), to: history)
+        func height(_ text: String) throws -> DocumentParameter {
+            try .init(name: "nominal_height", kind: .length, formula: .init(text, unit: .mm))
+        }
+        try await setParameters([height("16 mm")], in: history)
+        let source = try ParameterFormula("nominal_height / 2 + 1", unit: .cm)
+        let adjusted = try ParameterFormula("nominal_height / 2 + 1 + 3 mm", unit: .cm)
+        let extrusion = try await add(Feature.extrude(profile.id, distance: 18,
+                                                     expressions: [.init(field: .amount, formula: source)]), to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        let original = document.part.package.manifest
+        let body = try document.firstBody()
+        XCTAssertEqual(document.unit, .mm)
+        document.editFeature(extrusion.id)
+        let command = try XCTUnwrap(document.command)
+        let input = try XCTUnwrap(document.numericInput(.amount, for: command))
+        let gesture = UUID()
+
+        func scrub(_ value: Double, gesture: UUID) async {
+            document.scrubCommand(input, to: value, gesture: gesture)
+            await document.waitUntilIdle()
+        }
+        func checkPreview(_ depth: Double, _ formula: ParameterFormula, file: StaticString = #filePath, line: UInt = #line) throws {
+            XCTAssertTrue(document.canApplyPreview, document.error ?? "", file: file, line: line)
+            let record = try XCTUnwrap(document.preview?.result.package.manifest.features.first { $0.id == extrusion.id }, file: file, line: line)
+            XCTAssertEqual(record.expressions, [.init(field: .amount, formula: formula)], file: file, line: line)
+            XCTAssertEqual(try document.firstPreviewBody().scene.properties.maximum.z, depth, accuracy: 1e-7, file: file, line: line)
+        }
+        await scrub(19, gesture: gesture)
+        try checkPreview(19, ParameterFormula("nominal_height / 2 + 1 + 1 mm", unit: .cm))
+        await scrub(21, gesture: gesture)
+        try checkPreview(21, adjusted)
+        await scrub(18, gesture: gesture)
+        try checkPreview(18, source)
+        XCTAssertEqual(document.command?.amount, source.localized())
+
+        await scrub(21, gesture: gesture)
+        await scrub(0, gesture: gesture)
+        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(try document.firstPreviewBody().scene.properties.maximum.z, 21, accuracy: 1e-7)
+        document.applyPreview()
+        XCTAssertEqual(document.part.package.manifest, original)
+        document.cancelCommand()
+        XCTAssertNil(document.preview)
+        XCTAssertNil(document.command)
+        XCTAssertEqual(document.part.package.manifest, original)
+
+        document.editFeature(extrusion.id)
+        let nextGesture = UUID()
+        await scrub(20, gesture: nextGesture)
+        await scrub(21, gesture: nextGesture)
+        try checkPreview(21, adjusted)
+        document.applyPreview()
+        XCTAssertEqual(document.part.package.manifest.revision, original.revision + 1)
+        let committed = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == extrusion.id })
+        XCTAssertEqual(committed.expressions, [.init(field: .amount, formula: adjusted)])
+        XCTAssertEqual(try document.firstBody().id, body.id)
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features.first { $0.id == extrusion.id }?.expressions,
+                       [.init(field: .amount, formula: source)])
+        XCTAssertEqual(try document.firstBody().scene.properties.maximum.z, 18, accuracy: 1e-7)
+        document.redo()
+        XCTAssertEqual(try document.firstBody().scene.properties.maximum.z, 21, accuracy: 1e-7)
+
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Scrubbed Extrusion.maccad")
+        var edited = reopened.part.package.manifest
+        edited.setParameters(try [height("20 mm")])
+        reopened.beginParameterEditing()
+        await reopened.previewParametersAndWait(edited)
+        XCTAssertTrue(reopened.canApplyParameterPreview(edited), reopened.error ?? "")
+        reopened.applyParameterPreview(edited)
+        let replayed = try reopened.firstBody()
+        XCTAssertEqual(replayed.id, body.id)
+        XCTAssertEqual(replayed.scene.properties.maximum.z, 23, accuracy: 1e-7)
+        XCTAssertEqual(reopened.part.package.manifest.features.first { $0.id == extrusion.id }?.expressions,
+                       [.init(field: .amount, formula: adjusted)])
+    }
+
+    @MainActor func testLinkedHoleScrubKeepsDiameterAndWholePatternCountAssociative() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 10)
+        func parameters(diameter: String, columns: String) throws -> [DocumentParameter] {
+            try [.init(name: "bore_size", kind: .length, formula: .init(diameter, unit: .mm)),
+                 .init(name: "pattern_columns", kind: .number, formula: .init(columns, unit: .mm))]
+        }
+        try await setParameters(parameters(diameter: "3 mm", columns: "2"), in: history)
+        let top = try await stock.topFace(at: 10, geometry: geometry)
+        let pattern = CutPattern.rectangular(try .init(columns: 2, rows: 1, columnSpacing: 10, rowSpacing: 0))
+        let hole = try HoleParameters(frame: top.frame, center: Point2(12, 20), diameter: 4, depth: .throughAll, pattern: pattern)
+        let (body, feature) = try await addBody(.hole(hole), inputs: [.target(stock.version), .face(stock.version, top.key)],
+                                               expressions: [.init(field: .diameter, formula: .init("bore_size + (1 / 10)", unit: .cm)),
+                                                             .init(field: .columns, formula: .init("pattern_columns", unit: .mm))],
+                                               to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        document.editFeature(feature.id)
+        let command = try XCTUnwrap(document.command)
+        let diameter = try XCTUnwrap(document.numericInput(.diameter, for: command))
+        let columns = try XCTUnwrap(document.numericInput(.columns, for: command))
+        let diameterGesture = UUID()
+        document.scrubCommand(diameter, to: 5, gesture: diameterGesture)
+        await document.waitUntilIdle()
+        document.scrubCommand(diameter, to: 6, gesture: diameterGesture)
+        await document.waitUntilIdle()
+        let countGesture = UUID()
+        document.scrubCommand(columns, to: 3, gesture: countGesture)
+        await document.waitUntilIdle()
+        document.scrubCommand(columns, to: 4, gesture: countGesture)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+
+        let adjustedDiameter = try ParameterFormula("bore_size + (1 / 10) + 2 mm", unit: .cm)
+        let adjustedColumns = try ParameterFormula("pattern_columns + 2", unit: .mm)
+        func check(_ document: SceneDocument, diameter: Double, columns: Int) throws {
+            let record = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == feature.id })
+            XCTAssertEqual(record.expressions.first { $0.field == .diameter }?.formula, adjustedDiameter)
+            XCTAssertEqual(record.expressions.first { $0.field == .columns }?.formula, adjustedColumns)
+            assertValid(document.part, feature.id)
+            let result = try document.firstBody()
+            XCTAssertEqual(result.id, body.id)
+            let removed = Double(columns) * .pi * pow(diameter / 2, 2) * 10
+            XCTAssertEqual(result.scene.properties.volume, 24_000 - removed, accuracy: 1e-6)
+        }
+        try check(document, diameter: 6, columns: 4)
+        var edited = document.part.package.manifest
+        edited.setParameters(try parameters(diameter: "5 mm", columns: "3"))
+        document.beginParameterEditing()
+        await document.previewParametersAndWait(edited)
+        XCTAssertTrue(document.canApplyParameterPreview(edited), document.error ?? "")
+        document.applyParameterPreview(edited)
+        try check(document, diameter: 8, columns: 5)
+    }
+
     @MainActor func testLivePreviewCoalescesDraftsAndCannotApplyAnObsoleteSolid() async throws {
         let directory = try temporaryFolder()
         let (history, _, extrusion) = try await makeStockHistory(size: Point2(10, 10), thickness: 8)
