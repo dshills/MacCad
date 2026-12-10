@@ -203,26 +203,46 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         }
     }
 
+    public enum SectionPosition: Equatable, Sendable {
+        /// Fraction from the current lower to upper body bound along the section axis.
+        case fraction(Double)
+        /// Signed world coordinate along the section axis, in millimeters.
+        case coordinate(Double)
+    }
+
     public static let sectionRange = 0.01...0.99
+    public static let sectionCoordinateRange = ModelLimits.signedOffset
     public static let maximumCount = 16
     public static let maximumDimensionCount = 8
 
     public let bodyID: CADID
-    /// Position between the current lower and upper body bounds along the section axis.
-    public let sectionFraction: Double
+    public let sectionPosition: SectionPosition
     public let sectionAxis: SectionAxis
     public let sectionReversed: Bool
     public let dimensions: [ShopDrawingDimension]
 
     private enum CodingKeys: String, CodingKey {
         case bodyID = "bodyId"
-        case sectionFraction, sectionAxis, sectionReversed, dimensions
+        case sectionFraction, sectionCoordinate, sectionAxis, sectionReversed, dimensions
     }
 
     public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, dimensions: [ShopDrawingDimension] = []) throws {
-        guard Self.sectionRange.contains(sectionFraction) else {
-            throw SketchError.invalid("Set the section position between 1% and 99% of the body along its cutting axis.")
+        try self.init(bodyID: bodyID, sectionPosition: .fraction(sectionFraction), sectionAxis: sectionAxis,
+                      sectionReversed: sectionReversed, dimensions: dimensions)
+    }
+
+    public init(bodyID: CADID, sectionPosition: SectionPosition, sectionAxis: SectionAxis = .z,
+                sectionReversed: Bool = false, dimensions: [ShopDrawingDimension] = []) throws {
+        switch sectionPosition {
+        case .fraction(let fraction):
+            guard Self.sectionRange.contains(fraction) else {
+                throw SketchError.invalid("Set the section position between 1% and 99% of the body along its cutting axis.")
+            }
+        case .coordinate(let coordinate):
+            guard Self.sectionCoordinateRange.contains(coordinate) else {
+                throw SketchError.invalid("Set the world section coordinate between −100,000 and 100,000 mm.")
+            }
         }
         guard dimensions.count <= Self.maximumDimensionCount else {
             throw SketchError.invalid("A drawing can store up to \(Self.maximumDimensionCount) hole dimensions.")
@@ -231,15 +251,24 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
             throw SketchError.invalid("A drawing cannot repeat a hole dimension identity.")
         }
         self.bodyID = bodyID
-        self.sectionFraction = sectionFraction
+        self.sectionPosition = sectionPosition
         self.sectionAxis = sectionAxis
         self.sectionReversed = sectionReversed
         self.dimensions = dimensions
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionAxis", "sectionReversed", "dimensions"])
-        try self.init(bodyID: object.get("bodyId"), sectionFraction: object.get("sectionFraction"),
+        let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate",
+                                                          "sectionAxis", "sectionReversed", "dimensions"])
+        let fraction: Double? = try object.getPresent("sectionFraction")
+        let coordinate: Double? = try object.getPresent("sectionCoordinate")
+        let sectionPosition: SectionPosition
+        switch (fraction, coordinate) {
+        case (.some(let value), nil): sectionPosition = .fraction(value)
+        case (nil, .some(let value)): sectionPosition = .coordinate(value)
+        default: throw SketchError.invalid("The drawing layout must store exactly one section position.")
+        }
+        try self.init(bodyID: object.get("bodyId"), sectionPosition: sectionPosition,
                       sectionAxis: object.getPresent("sectionAxis") ?? .z,
                       sectionReversed: object.getPresent("sectionReversed") ?? false,
                       dimensions: object.getPresent("dimensions") ?? [])
@@ -248,7 +277,10 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var object = encoder.container(keyedBy: CodingKeys.self)
         try object.encode(bodyID, forKey: .bodyID)
-        try object.encode(sectionFraction, forKey: .sectionFraction)
+        switch sectionPosition {
+        case .fraction(let value): try object.encode(value, forKey: .sectionFraction)
+        case .coordinate(let value): try object.encode(value, forKey: .sectionCoordinate)
+        }
         if sectionAxis != .z { try object.encode(sectionAxis, forKey: .sectionAxis) }
         if sectionReversed { try object.encode(sectionReversed, forKey: .sectionReversed) }
         if !dimensions.isEmpty { try object.encode(dimensions, forKey: .dimensions) }

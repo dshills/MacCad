@@ -35,8 +35,32 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(legacy.sectionAxis, .z)
         XCTAssertFalse(legacy.sectionReversed)
         XCTAssertTrue(legacy.dimensions.isEmpty)
+        XCTAssertEqual(legacy.sectionPosition, .fraction(0.25))
         let legacyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
         XCTAssertEqual(Set(legacyWire.keys), ["bodyId", "sectionFraction"])
+
+        let fixedBody = CADID()
+        for coordinate in [-7.125, 0, 100_000.0] {
+            let absolute = try ShopDrawingSettings(bodyID: fixedBody, sectionPosition: .coordinate(coordinate),
+                                                    sectionAxis: .x, sectionReversed: true)
+            let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(absolute)) as? [String: Any])
+            XCTAssertEqual(Set(wire.keys), ["bodyId", "sectionCoordinate", "sectionAxis", "sectionReversed"])
+            XCTAssertEqual(wire["sectionCoordinate"] as? Double, coordinate)
+            XCTAssertEqual(try decode([record(missing), wire]).shopDrawings, [legacy, absolute])
+        }
+        for invalid: [String: Any] in [
+            ["bodyId": missing.description],
+            ["bodyId": missing.description, "sectionFraction": 0.25, "sectionCoordinate": 0],
+            ["bodyId": missing.description, "sectionFraction": 0.25, "sectionCoordinate": NSNull()],
+            ["bodyId": missing.description, "sectionCoordinate": NSNull()],
+            ["bodyId": missing.description, "sectionCoordinate": "0"],
+            ["bodyId": missing.description, "sectionCoordinate": -100_000.001]
+        ] {
+            XCTAssertThrowsError(try decode([invalid]))
+        }
+        for coordinate in [Double.nan, .infinity, -.infinity] {
+            XCTAssertThrowsError(try ShopDrawingSettings(bodyID: missing, sectionPosition: .coordinate(coordinate)))
+        }
 
         for (axis, plane, index, reversed): (ShopDrawingSettings.SectionAxis, String, Int, Bool) in [
             (.x, "YZ", 0, true), (.y, "XZ", 1, false), (.z, "XY", 2, true)
@@ -140,23 +164,34 @@ final class PhaseThreeTests: XCTestCase {
         document.redo()
         XCTAssertEqual(document.part.package.manifest.shopDrawings, [settings])
 
+        let exact = try ShopDrawingSettings(bodyID: stock.id, sectionPosition: .coordinate(7.125),
+                                            sectionAxis: .x, sectionReversed: true, dimensions: [dimension])
+        let revisionBeforeExact = document.part.package.manifest.revision
+        XCTAssertTrue(document.saveShopDrawing(exact), document.error ?? "")
+        XCTAssertEqual(document.part.package.manifest.revision, revisionBeforeExact + 1)
+        XCTAssertEqual(document.part.package.manifest.shopDrawings, [exact])
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.shopDrawings, [settings])
+        document.redo()
+        XCTAssertEqual(document.part.package.manifest.shopDrawings, [exact])
+
         document.selectFeature(extrusion.id)
         document.toggleSuppressed()
         await waitForWorker(document)
         XCTAssertNil(document.part.active[stock.id])
-        XCTAssertEqual(document.part.package.manifest.shopDrawings, [settings])
-        XCTAssertFalse(document.saveShopDrawing(settings))
+        XCTAssertEqual(document.part.package.manifest.shopDrawings, [exact])
+        XCTAssertFalse(document.saveShopDrawing(exact))
         await document.saveAndAssert(to: drawingFile)
 
         let reopened = try await openDocument(at: drawingFile)
         defer { reopened.cancelOperations() }
         XCTAssertNil(reopened.part.active[stock.id])
-        XCTAssertEqual(reopened.part.package.manifest.shopDrawings, [settings])
+        XCTAssertEqual(reopened.part.package.manifest.shopDrawings, [exact])
         reopened.selectFeature(extrusion.id)
         reopened.toggleSuppressed()
         await waitForWorker(reopened)
         XCTAssertEqual(try reopened.firstBody().id, stock.id)
-        let changed = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: settings.sectionFraction,
+        let changed = try ShopDrawingSettings(bodyID: stock.id, sectionPosition: settings.sectionPosition,
                                               sectionAxis: .y, dimensions: [dimension])
         XCTAssertTrue(reopened.saveShopDrawing(changed), reopened.error ?? "")
         XCTAssertEqual(reopened.part.package.manifest.shopDrawings, [changed])

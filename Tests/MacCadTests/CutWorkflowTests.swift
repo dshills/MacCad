@@ -4237,6 +4237,64 @@ final class CutWorkflowTests: XCTestCase {
         }
     }
 
+    @MainActor func testShopDrawingWorldCoordinateStaysFixedAsBodyBoundsChange() async throws {
+        let service = geometry
+        let (history, stock, extrusion) = try await makeStockHistory(thickness: 16, geometry: service)
+        let (_, move) = try await addBody(.transform(.init(translation: SIMD3(0, 0, -10))),
+                                         inputs: [.target(stock.version)], to: history)
+        let coordinate = -9.925
+        let layout = try ShopDrawingSettings(bodyID: stock.id, sectionPosition: .coordinate(coordinate), sectionReversed: true)
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        func prepare(_ position: ShopDrawingSettings.SectionPosition) async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "World Coordinate Plate",
+                                               sectionPosition: position, sectionAxis: layout.sectionAxis,
+                                               sectionReversed: layout.sectionReversed, in: history.current, geometry: service)
+        }
+
+        func verifySection(_ drawing: ShopDrawingSheet) throws {
+            XCTAssertEqual(drawing.sectionCoordinate, coordinate, accuracy: 1e-9)
+            XCTAssertTrue(drawing.sectionReversed)
+            let mesh = try XCTUnwrap(drawing.sectionMesh)
+            XCTAssertFalse(mesh.vertices.isEmpty)
+            XCTAssertTrue(mesh.vertices.allSatisfy { abs(mesh.worldPoint($0.position).z - coordinate) < 1e-7 })
+            let pdf = try ShopDrawingPDF.render(drawing)
+            XCTAssertTrue(pdf.issues.isEmpty)
+            let text = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+            XCTAssertTrue(text.contains("Section plane · Z \(drawing.length(coordinate))"))
+        }
+
+        // This coordinate is inside the solid and closer to the end than the 1% slider minimum.
+        try await verifySection(prepare(layout.sectionPosition))
+        var package = history.current.package
+        let extrusionIndex = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == extrusion.id })
+        package.manifest.features[extrusionIndex].parameters = .extrude(.init(distance: 22))
+        package.manifest.displayLengthUnit = .inch
+        try history.commit(try await history.prepare(package, editing: extrusion.id))
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [layout])
+        let resized = try await prepare(layout.sectionPosition)
+        XCTAssertEqual(resized.unit, .inch)
+        try verifySection(resized)
+        let relative = try await prepare(.fraction(0.5))
+        XCTAssertEqual(relative.sectionCoordinate, 1, accuracy: 1e-7)
+
+        package = history.current.package
+        let moveIndex = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == move.id })
+        package.manifest.features[moveIndex].parameters = .transform(.init(translation: SIMD3(0, 0, -8)))
+        try history.commit(try await history.prepare(package, editing: move.id))
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [layout])
+        do {
+            _ = try await prepare(layout.sectionPosition)
+            XCTFail("A fixed section outside the resized body must not produce an exportable sheet.")
+        } catch let error as ShopDrawingError {
+            XCTAssertTrue(error.localizedDescription.contains("world Z coordinate"))
+            XCTAssertTrue(error.localizedDescription.contains(" in"))
+        }
+        let repaired = try await prepare(.coordinate(-3.125))
+        XCTAssertEqual(repaired.sectionCoordinate, -3.125, accuracy: 1e-9)
+        XCTAssertTrue(try ShopDrawingPDF.render(repaired).issues.isEmpty)
+    }
+
     private static func topFace(of body: EvaluatedBody, at height: Double, geometry: GeometryService) async throws
         -> (key: String, frame: SketchFrame) {
         try await planarFace(of: body, geometry: geometry) { $0.normal.z > 0.9 && abs($0.origin.z - height) < 1e-5 }

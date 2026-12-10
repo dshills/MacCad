@@ -6,6 +6,7 @@ import simd
 
 struct ShopDrawingSheet: Sendable {
     typealias SectionAxis = ShopDrawingSettings.SectionAxis
+    typealias SectionPosition = ShopDrawingSettings.SectionPosition
 
     enum View: Hashable, Sendable {
         case top, front, right
@@ -87,12 +88,21 @@ struct ShopDrawingSheet: Sendable {
     static func prepare(for body: EvaluatedBody, named name: String, sectionFraction: Double,
                         sectionAxis: SectionAxis = .z, sectionReversed: Bool = false,
                         in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
+        try await prepare(for: body, named: name, sectionPosition: .fraction(sectionFraction),
+                          sectionAxis: sectionAxis, sectionReversed: sectionReversed, in: part, geometry: geometry)
+    }
+
+    @MainActor
+    static func prepare(for body: EvaluatedBody, named name: String, sectionPosition: SectionPosition,
+                        sectionAxis: SectionAxis = .z, sectionReversed: Bool = false,
+                        in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
         let properties = body.scene.properties
         let size = properties.maximum - properties.minimum
         let origin = properties.minimum + size / 2
-        let index = sectionAxis.index
+        let unit = part.package.manifest.displayLengthUnit
+        let coordinate = try resolveSectionCoordinate(sectionPosition, axis: sectionAxis, bounds: properties, unit: unit)
         var sectionOrigin = origin
-        sectionOrigin[index] = properties.minimum[index] + size[index] * sectionFraction
+        sectionOrigin[sectionAxis.index] = coordinate
         let sectionView = View.section(axis: sectionAxis, reversed: sectionReversed)
         var projections: [View: GeometryService.DrawingProjection] = [:]
         for view in View.orthographic {
@@ -115,15 +125,42 @@ struct ShopDrawingSheet: Sendable {
             guard !holeIDs.contains(feature.id) else { return nil }
             return "\(feature.name) — \(part.states[feature.id]?.message ?? "The result is unavailable.")"
         }
-        return Self(bodyName: name, unit: part.package.manifest.displayLengthUnit,
+        return Self(bodyName: name, unit: unit,
                     revision: part.package.manifest.revision, origin: origin, size: size,
-                    sectionAxis: sectionAxis, sectionReversed: sectionReversed, sectionCoordinate: sectionOrigin[index],
+                    sectionAxis: sectionAxis, sectionReversed: sectionReversed, sectionCoordinate: coordinate,
                     outlines: projections.mapValues(\.lines), visibleEntries: visibleEntries, sectionMesh: section?.mesh, holes: holes,
                     sourceIssues: sourceIssues)
     }
 
+    static func resolveSectionCoordinate(_ position: SectionPosition, axis: SectionAxis,
+                                         bounds: SolidProperties, unit: LengthUnit) throws -> Double {
+        let extent = axis.worldBounds(of: bounds)
+        switch position {
+        case .fraction(let fraction):
+            guard ShopDrawingSettings.sectionRange.contains(fraction) else {
+                throw ShopDrawingError.message("Set the section position between 1% and 99% of the body.")
+            }
+            return extent.lowerBound + (extent.upperBound - extent.lowerBound) * fraction
+        case .coordinate(let coordinate):
+            guard ShopDrawingSettings.sectionCoordinateRange.contains(coordinate),
+                  coordinate > extent.lowerBound, coordinate < extent.upperBound else {
+                let axisLabel = axis.rawValue.uppercased()
+                let minimum = unit.formatLength(extent.lowerBound, grouped: false)
+                let maximum = unit.formatLength(extent.upperBound, grouped: false)
+                throw ShopDrawingError.message("Enter a world \(axisLabel) coordinate strictly between \(minimum) and \(maximum), or choose Percentage.")
+            }
+            return coordinate
+        }
+    }
+
     func length(_ value: Double) -> String {
         "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)"
+    }
+}
+
+extension ShopDrawingSettings.SectionAxis {
+    func worldBounds(of properties: SolidProperties) -> ClosedRange<Double> {
+        properties.minimum[index]...properties.maximum[index]
     }
 }
 
