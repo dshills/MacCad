@@ -1349,6 +1349,20 @@ The Draft regression checks both openings, exact volume, normal thickness on a s
 
 The full Xcode suite executed 561 tests in 107.515 seconds with 558 passes, three opt-in skips, and zero failures. All app and test processes exited. Hosted scratch was empty. The disposable package and result bundle, one empty recovery lock directory, and four empty Xcode temporary directories were removed.
 
+## Conical Shell and wall inspection
+
+### Native walkthrough
+
+Draft Faces tapered a Ø40 × 20 mm blank by 12°, leaving 20,169.114 mm³. With a 2.5 mm wall and 4 mm floor, Shell previewed 7,661.664 mm³ through the wide opening and 8,971.005 mm³ through the narrow opening. Both kept the outside bounds and showed a 16 mm cavity depth. A 20 mm wall disabled Apply and kept the last valid cavity on screen.
+
+Measure Wall Thickness read 2.5 mm on the sloped exterior in Front view and 4 mm at the cavity floor in Top view. Editing the taper to 8° rebuilt the shell at 9,214.141 mm³. Undo and Redo restored the respective volumes. A cold reopen retained the valid Draft Faces and Shell features, the opening, the 2.5 mm wall, and the 4 mm floor.
+
+### Hosted Xcode and OCCT checks
+
+The drafted-round regression checks exact volumes and both conical wall normals, with picks offset from the true surface to simulate viewport tessellation. The moved coaxial Loft regression verifies the floor and a downstream drain through named changes, Undo, Redo, and native reopening, then shells the STEP-imported stock. Standalone OCCT probes also checked both openings after rigid placement and STEP import, and verified the exact wall spans from seam and off-surface picks.
+
+The full Xcode suite executed 563 tests in 108.194 seconds with 560 passes, three opt-in skips, and zero failures. All native and hosted test processes exited. Hosted scratch was empty. The disposable fixture and result bundle, one empty recovery lock directory, and four empty temporary directories were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
