@@ -686,7 +686,8 @@ extension Feature.Parameters {
             return .hollowLoft(wallThickness: resolved)
         case .sweep(let p):
             return .sweep(try SweepParameters(pathEntityIds: p.pathEntityIds,
-                                              wallThickness: p.wallThickness.map { value(.amount, $0) }, mode: p.mode))
+                                              wallThickness: p.wallThickness.map { value(.amount, $0) }, mode: p.mode,
+                                              closesAtStation: p.closesAtStation))
         case .revolve(var p):
             p.angle = value(.amount, p.angle)
             guard (1e-6...2 * Double.pi).contains(abs(p.angle)) else {

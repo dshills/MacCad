@@ -1171,13 +1171,19 @@ public struct SweepParameters: Codable, Equatable, Sendable {
     public let pathEntityIds: [CADID]
     public let wallThickness: Double?
     public let mode: ExtrudeParameters.Mode
+    public let closesAtStation: Bool
 
-    public init(pathEntityIds: [CADID], wallThickness: Double? = nil, mode: ExtrudeParameters.Mode = .newBody) throws {
+    public init(pathEntityIds: [CADID], wallThickness: Double? = nil, mode: ExtrudeParameters.Mode = .newBody,
+                closesAtStation: Bool = false) throws {
         guard Self.pathCountRange.contains(pathEntityIds.count) else {
             throw ModelInputError("Select between 1 and 16 path segments.", fields: .path)
         }
         guard Set(pathEntityIds).count == pathEntityIds.count else {
             throw ModelInputError("Choose each sweep path segment only once.", fields: .path)
+        }
+        if closesAtStation, pathEntityIds.count < 2 {
+            throw ModelInputError("Choose a connected loop of at least two segments to close Sweep at a distance station.",
+                                  fields: .path)
         }
         if let wallThickness, !Self.wallThicknessRange.contains(wallThickness) {
             throw ModelInputError("Enter a wall thickness from 0.001 to 100,000 mm.", fields: .amount)
@@ -1185,14 +1191,16 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         self.pathEntityIds = pathEntityIds
         self.wallThickness = wallThickness
         self.mode = mode
+        self.closesAtStation = closesAtStation
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["pathEntityIds", "wallThickness", "mode"])
+        try object.requireKeys(["pathEntityIds", "wallThickness", "mode", "closesAtStation"])
         let mode = try object.contains("mode") ? object.decode(ExtrudeParameters.Mode.self, forKey: "mode") : .newBody
         try self.init(pathEntityIds: object.decode([CADID].self, forKey: "pathEntityIds"),
-                      wallThickness: object.decodeIfPresent(Double.self, forKey: "wallThickness"), mode: mode)
+                      wallThickness: object.decodeIfPresent(Double.self, forKey: "wallThickness"), mode: mode,
+                      closesAtStation: object.decodeIfPresent(Bool.self, forKey: "closesAtStation") ?? false)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1200,6 +1208,7 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         try object.encode(pathEntityIds, forKey: "pathEntityIds")
         try object.encodeIfPresent(wallThickness, forKey: "wallThickness")
         if mode != .newBody { try object.encode(mode, forKey: "mode") }
+        if closesAtStation { try object.encode(true, forKey: "closesAtStation") }
     }
 
     /// Identifies the section in sketch coordinates. Sweep validates its relationship to the path separately.

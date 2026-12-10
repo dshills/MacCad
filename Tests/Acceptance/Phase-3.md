@@ -1393,6 +1393,20 @@ The four new tests verify physical distance and tangent on lines, clockwise arcs
 
 The full Xcode suite executed 568 tests in 108.500 seconds with 565 passes, three opt-in skips, and zero failures. All MacCad and hosted test processes exited. Hosted scratch was empty. The model, result bundles, three temporary folders, and one empty recovery lock were removed. No new test entries remained in the user or system temporary directories.
 
+## Closed loops from interior Sweep stations
+
+### Native walkthrough
+
+On a 50 × 32 mm route with four R10 corners, Sketch Normal to Path placed a Ø8 mm section at a named distance of 8 mm from the end of the first corner arc. With a 1 mm wall, Single Segment previewed 169.507 mm³. Connected Path showed a closed loop of all eight authored segments and previewed 3,229.001 mm³. After Apply, Section at Y = 0 mm showed two clear bores and reported 43.982297 mm² of material.
+
+Changing the station expression to `bearing_station + 2 mm` moved the section to 10 mm from the end. Sweep retained the same closed-loop volume. A fresh launch showed all three features valid and preserved the expression, the closed route, and the single solid.
+
+### Hosted Xcode and cleanup checks
+
+The regressions verify reverse traversal, exact volumes and cap placement, stable wall and edge references for a closed rectangular duct, named edits, Undo and Redo, and native package reopening. They verify that replay blocks a saved loop when its closing join opens, rejects an off-center section with a station-specific error, and retains the previous geometry for legacy trimmed routes.
+
+The final full Xcode suite executed 570 tests in 109.555 seconds with 567 passes, three opt-in skips, and zero failures. The native and hosted test processes exited. Hosted scratch was empty. The model, result bundles, empty temporary folders, and one empty recovery lock were removed. User and system temporary directories had no new test entries after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

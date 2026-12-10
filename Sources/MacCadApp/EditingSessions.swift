@@ -808,6 +808,7 @@ struct SweepCommandDraft: Equatable {
 
     var pathSketch: CADID?
     var pathEntities: [CADID] = []
+    var closesAtStation = false
     var route = Route.single
     var picking = Picking.section
     var hollow = false
@@ -1374,7 +1375,8 @@ struct ModelCommand: Equatable {
             let wall = sweep.hollow ? try dimensionValue(.amount, unit: unit) : nil
             inputs.append(.profile(path))
             if let targetInput { inputs.append(targetInput) }
-            parameters = .sweep(try .init(pathEntityIds: sweep.pathEntities, wallThickness: wall, mode: mode))
+            parameters = .sweep(try .init(pathEntityIds: sweep.pathEntities, wallThickness: wall, mode: mode,
+                                          closesAtStation: sweep.closesAtStation))
         }
         let fields = parameters.expressionFields
         var expressions: [FeatureExpression] = []

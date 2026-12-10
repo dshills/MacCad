@@ -5054,6 +5054,7 @@ final class SceneDocument: ObservableObject {
                 draft.sweep.pathSketch = path
             }
             draft.sweep.pathEntities = parameters.pathEntityIds
+            draft.sweep.closesAtStation = parameters.closesAtStation
             draft.sweep.route = parameters.pathEntityIds.count > 1 ? .connected : .single
             draft.sweep.hollow = wall != nil
             if profile.flatMap({ part.sketches[$0] }) != nil { draft.sweep.picking = .path }
@@ -5482,8 +5483,12 @@ final class SceneDocument: ObservableObject {
         return Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
     }
 
-    func sweepPathIsClosed(section: CADID?, path: CADID?, entities: [CADID]) -> Bool {
-        guard let path, let draft = try? authoringPart.sweepPathDraft(section: section, path: path, startingAt: entities.first),
+    func sweepPathIsClosed(section: CADID?, path: CADID?, entities: [CADID], closesAtStation: Bool) -> Bool {
+        guard let path else { return false }
+        if closesAtStation {
+            return authoringPart.sweepLoopIsClosed(section: section, path: path, entities: entities)
+        }
+        guard let draft = try? authoringPart.sweepPathDraft(section: section, path: path, startingAt: entities.first),
               let start = sweepCenterInPath(section: section, path: path) else { return false }
         return SweepParameters.pathIsClosed(in: draft, entities: entities, startingNear: start)
     }
@@ -5511,11 +5516,13 @@ final class SceneDocument: ObservableObject {
     private func updateSweepRoute(_ command: inout ModelCommand, startingAt first: CADID?) {
         command.sweep.routeIssue = nil
         command.sweep.pathEntities = first.map { [$0] } ?? []
+        command.sweep.closesAtStation = false
         guard command.sweep.route == .connected, let first, let center = sweepCenterInPath(for: command),
               let id = command.sweep.pathSketch else { return }
         do {
-            guard let route = try authoringPart.sweepPathDraft(section: command.profile, path: id, startingAt: first) else { return }
-            command.sweep.pathEntities = try SweepParameters.connectedPath(in: route, startingAt: first, near: center)
+            let route = try authoringPart.connectedSweepPath(section: command.profile, path: id, startingAt: first, near: center)
+            command.sweep.pathEntities = route.entities
+            command.sweep.closesAtStation = route.closesAtStation
         } catch {
             command.sweep.routeIssue = ModelInputError(error.localizedDescription, fields: .path)
         }

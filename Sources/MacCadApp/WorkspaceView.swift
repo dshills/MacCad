@@ -2051,8 +2051,11 @@ struct WorkspaceView: View {
                     values.insert(FeatureValue("Cross Section", .text(sectionProfileText(section))), at: 0)
                 }
                 if case .profile(let path)? = feature.inputs.dropFirst().first,
-                   document.sweepPathIsClosed(section: id, path: path, entities: parameters.pathEntityIds) {
+                   document.sweepPathIsClosed(section: id, path: path, entities: parameters.pathEntityIds,
+                                              closesAtStation: parameters.closesAtStation) {
                     values.append(FeatureValue("Path", .text("Closed loop")))
+                } else if parameters.closesAtStation {
+                    values.append(FeatureValue("Path", .text("Closed loop · Needs repair")))
                 }
             }
             if let thickness = parameters.wallThickness {
@@ -2434,7 +2437,8 @@ struct WorkspaceView: View {
         default: "Hollow tube"
         }
         let closed = document.sweepPathIsClosed(section: command.profile, path: command.sweep.pathSketch,
-                                              entities: command.sweep.pathEntities)
+                                              entities: command.sweep.pathEntities,
+                                              closesAtStation: command.sweep.closesAtStation)
         return VStack(alignment: .leading, spacing: 9) {
             Picker("Result", selection: field(command, \.mode)) {
                 ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -2502,7 +2506,10 @@ struct WorkspaceView: View {
         let options = document.sweepPathSegments(in: draft.pathSketch)
         let count = draft.pathEntities.count
         let isCircle = options.first { $0.id == draft.pathEntities.first }?.curve.kind == .circle
-        let routeTitle = closed ? "Closed loop · \(count) segments" : (count == 1 ? "1 segment in route" : "\(count) segments in route")
+        let routeTitle = if closed { "Closed loop · \(count) segments" }
+        else if draft.closesAtStation { "Closed loop · Needs repair" }
+        else if count == 1 { "1 segment in route" }
+        else { "\(count) segments in route" }
         let labels = Dictionary(uniqueKeysWithValues: options.enumerated().map { index, segment in
             let name = segment.curve.kind.rawValue.capitalized
             return (segment.id, "Segment \(index + 1) · \(name)")
@@ -2534,7 +2541,9 @@ struct WorkspaceView: View {
                     let endpoint = station.position == .distanceFromStart ? "start" : "end"
                     LabeledContent("Sweep start", value: "\(dimension(station.distance)) from \(endpoint)")
                         .font(.caption)
-                        .help("The route begins at the section station and follows the rest of the first segment.")
+                        .help(draft.closesAtStation
+                              ? "The section travels around the full loop and returns to the station."
+                              : "The route begins at the section station and follows the rest of the first segment.")
                 }
                 if isCircle {
                     Text(closed ? "Closed loop · Circle" : "Center the section on the circular path.")

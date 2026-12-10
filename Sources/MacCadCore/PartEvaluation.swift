@@ -259,6 +259,61 @@ public struct PartEvaluation: Sendable {
         return route
     }
 
+    public func connectedSweepPath(section: CADID?, path: CADID, startingAt first: CADID, near center: Point2)
+        throws -> (entities: [CADID], closesAtStation: Bool) {
+        if let original = sketches[path]?.solution.sketch,
+           let entry = sweepStationEntry(section: section, path: path, first: first, in: original),
+           let loop = try? SweepParameters.connectedPath(in: original, startingAt: first, near: entry.point),
+           SweepParameters.pathIsClosed(in: original, entities: loop, startingNear: entry.point) {
+            return (loop, true)
+        }
+        guard let draft = try sweepPathDraft(section: section, path: path, startingAt: first) else {
+            throw GeometryFailure.unavailableInput("The sweep path is unavailable. Choose another sketch.",
+                                                   producer: path, field: .path)
+        }
+        return (try SweepParameters.connectedPath(in: draft, startingAt: first, near: center), false)
+    }
+
+    public func sweepLoopIsClosed(section: CADID?, path: CADID, entities: [CADID]) -> Bool {
+        guard let first = entities.first, let draft = sketches[path]?.solution.sketch,
+              let entry = sweepStationEntry(section: section, path: path, first: first, in: draft) else { return false }
+        return SweepParameters.pathIsClosed(in: draft, entities: entities, startingNear: entry.point)
+    }
+
+    private func sweepStationEntry(section: CADID?, path: CADID, first: CADID, in draft: SketchDraft)
+        -> (curve: Curve, position: SketchPathEndpoint, point: Point2)? {
+        guard let station = sweepPathStation(for: section, on: path), station.segment == first,
+              let curve = draft.entities.first(where: { $0.id == first && SweepParameters.isPathSegment($0) })?.curve,
+              curve.kind != .circle else { return nil }
+        let forward = station.position == .distanceFromStart
+        guard let point = curve.point(forward ? .start : .end) else { return nil }
+        return (curve, forward ? .start : .end, point)
+    }
+
+    fileprivate func sweepLoopSectionFrame(section: CADID, path: CADID, entities: [CADID]) throws -> SketchFrame {
+        guard let sectionSketch = sketches[section], let pathSketch = sketches[path], let first = entities.first,
+              let entry = sweepStationEntry(section: section, path: path, first: first, in: pathSketch.solution.sketch) else {
+            throw GeometryFailure.unavailableInput("A closed Sweep at a distance station needs its section on the first path segment.",
+                                                   producer: section, field: .profile)
+        }
+        guard SweepParameters.pathIsClosed(in: pathSketch.solution.sketch, entities: entities, startingNear: entry.point) else {
+            throw GeometryFailure.unavailableInput("The saved Sweep route no longer closes. Repair the path or choose another route.",
+                                                   producer: path, field: .path)
+        }
+        let entryFrame = try SketchFrame.perpendicularToPath(entry.curve, at: entry.position, in: pathSketch.frame)
+        let stationFrame = sectionSketch.supportFrame
+        // Transport the section to the first junction for OCCT without splitting an authored wall.
+        // Preserve the placed sketch's relation to its support so the kernel still checks its fit.
+        func rotate(_ vector: SIMD3<Double>) -> SIMD3<Double> {
+            simd_dot(vector, stationFrame.xDirection) * entryFrame.xDirection
+                + simd_dot(vector, stationFrame.yDirection) * entryFrame.yDirection
+                + simd_dot(vector, stationFrame.normal) * entryFrame.normal
+        }
+        return SketchFrame(origin: entryFrame.origin + rotate(sectionSketch.frame.origin - stationFrame.origin),
+                           xDirection: rotate(sectionSketch.frame.xDirection),
+                           yDirection: rotate(sectionSketch.frame.yDirection))
+    }
+
     /// Persistent opening faces of a fixed-depth New Body extrusion, including a stock
     /// version that was subsequently consumed by a feature.
     public func shellOpenings(for version: BodyVersion) -> (start: String?, end: String?) {
@@ -722,14 +777,15 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure.unavailableInput("The sweep section is unavailable. Choose another sketch.",
                                                        producer: inputs.section, field: .profile)
             }
-            guard let pathSketch = result.sketches[inputs.path],
-                  let route = try result.sweepPathDraft(section: inputs.section, path: inputs.path,
-                                                       startingAt: parameters.pathEntityIds.first) else {
+            guard let pathSketch = result.sketches[inputs.path] else {
                 throw GeometryFailure.unavailableInput("The sweep path is unavailable. Choose another sketch.",
                                                        producer: inputs.path, field: .path)
             }
+            let route = if parameters.closesAtStation { pathSketch.solution.sketch }
+                else { try result.sweepPathDraft(section: inputs.section, path: inputs.path,
+                                                startingAt: parameters.pathEntityIds.first) ?? pathSketch.solution.sketch }
             let section = sectionSketch.solution.sketch
-            guard SweepParameters.sectionProfile(in: section) != nil else {
+            guard let profile = SweepParameters.sectionProfile(in: section) else {
                 throw GeometryFailure(.unsupportedTopology, "Draw one complete circle, rectangle, or rounded rectangle in the sweep section sketch.",
                                       fields: .profile)
             }
@@ -747,8 +803,16 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure(.unsupportedTopology, "Choose a full circle as the only sweep path curve.", fields: .path,
                                       sketchEntity: path[circle].id, inputIndex: circle + 1)
             }
+            let sectionFrame = if parameters.closesAtStation {
+                try result.sweepLoopSectionFrame(section: inputs.section, path: inputs.path, entities: parameters.pathEntityIds)
+            } else { sectionSketch.frame }
+            if let station = result.sweepPathStation(for: inputs.section, on: inputs.path),
+               station.segment == parameters.pathEntityIds.first,
+               simd_distance(sectionSketch.frame.world(profile.center), sectionSketch.supportFrame.origin) > SketchSolver.linearTolerance {
+                throw GeometryFailure(.invalidInput, "Center the section on the distance station in the path sketch.", fields: .profile)
+            }
             let solid = try await geometry.sweep(section.entities.filter { !$0.construction },
-                                                 frame: sectionSketch.frame, path: path, pathFrame: pathSketch.frame,
+                                                 frame: sectionFrame, path: path, pathFrame: pathSketch.frame,
                                                  parameters: parameters, id: feature.id)
             if let target {
                 let updated = try await geometry.applySweep(solid, to: target.scene.solid, mode: parameters.mode)

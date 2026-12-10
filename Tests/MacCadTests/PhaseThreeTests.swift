@@ -9085,6 +9085,182 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testConnectedSweepFromAnInteriorArcStationKeepsTheClosedRouteAndItsReferences() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let radius = 12.0
+        let length = 34.0
+        let segments = sweepStadium(radius: radius, length: length)
+        let entry = segments[1]
+        let reverseRoute = [1, 0, 5, 4, 3, 2].map { segments[$0].id }
+        let path = sweepPath(segments)
+        var sectionDraft = SketchDraft(coordinateSpace: .planarFace)
+        _ = try sectionDraft.rectangle(Point2(-3, -4), Point2(3, 4), dimensioned: true)
+        let startingDistance = 6.0
+        let stationFormula = try ParameterFormula("loop_station", unit: .mm)
+        let wallFormula = try ParameterFormula("loop_wall", unit: .mm)
+        func parameters(distance: Double, wall: Double) throws -> [DocumentParameter] {
+            [
+                try .init(name: "loop_station", kind: .length, formula: .init("\(distance) mm", unit: .mm)),
+                try .init(name: "loop_wall", kind: .length, formula: .init("\(wall) mm", unit: .mm))
+            ]
+        }
+        let frame = try SketchFrame.perpendicularToPath(entry.curve, at: .distanceFromEnd, in: SketchFrame(.xy),
+                                                        pathDistance: startingDistance)
+        let section = Feature(.sketch(.init(frame: frame, draft: sectionDraft, pathDistance: startingDistance)),
+                              inputs: [.pathNormal(path.id, entry.id, .distanceFromEnd)],
+                              expressions: [.init(field: .pathDistance, formula: stationFormula)])
+        var setup = history.current.package
+        setup.manifest.setParameters(try parameters(distance: startingDistance, wall: 1))
+        setup.manifest.features = [path, section]
+        try history.commit(try await history.prepare(setup))
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        defer { document.cancelOperations() }
+        await document.openCopy(history.current.package).value
+        document.selectFeature(section.id)
+        document.beginCommand(.sweep)
+        XCTAssertEqual(document.command?.sweep.pathEntities, [entry.id])
+        XCTAssertEqual(document.command?.sweep.closesAtStation, false)
+        document.changeCommand {
+            $0.sweep.hollow = true
+            $0.amount = "loop_wall"
+        }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let open = try XCTUnwrap(document.previewBodies.first)
+        let startingArea = 24.0
+        let openLength = radius * .pi / 2 - startingDistance
+        XCTAssertEqual(open.scene.properties.volume, startingArea * openLength, accuracy: 1e-5)
+        let endCap = try await planarFace(on: open, normal: SIMD3(-1, 0, 0), offset: -length, with: service)
+        let (capArea, _) = try await service.measure(open.scene.solid, key: endCap, kind: .area)
+        XCTAssertEqual(capArea, startingArea, accuracy: 1e-6)
+
+        document.setSweepRoute(.connected)
+        await waitForWorker(document)
+        XCTAssertEqual(document.command?.sweep.pathEntities, reverseRoute)
+        XCTAssertEqual(document.command?.sweep.closesAtStation, true)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let sweep = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(document.modelDraft(for: sweep)?.sweep.closesAtStation, true)
+        let body = try XCTUnwrap(document.part.bodies.first)
+        let top = try await planarFace(on: body, normal: SIMD3(0, 0, 1), offset: 3, with: service)
+        let topFrame = try await service.frame(of: top, on: body.scene.solid)
+        let witness = Feature(.sketch(.init(frame: topFrame, draft: try rectangle(.zero, Point2(2, 1)))),
+                              inputs: [.face(body.version, top)])
+        let originalFaces = Set(body.scene.mesh.faceReferences.values)
+        let originalEdges = Set(body.scene.mesh.edgeReferences.values)
+        history.open(document.part)
+        try await append(witness, to: history)
+
+        func check(_ part: PartEvaluation, distance: Double, wall: Double) async throws {
+            XCTAssertEqual(part.active, [body.id: body.version])
+            XCTAssertEqual(part.states[section.id], .valid)
+            XCTAssertEqual(part.states[sweep.id], .valid)
+            XCTAssertEqual(part.states[witness.id], .valid)
+            XCTAssertTrue(part.sweepLoopIsClosed(section: section.id, path: path.id, entities: reverseRoute))
+            let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == sweep.id })
+            XCTAssertEqual(saved.parameters, .sweep(try .init(pathEntityIds: reverseRoute, wallThickness: wall,
+                                                               closesAtStation: true)))
+            XCTAssertEqual(saved.expressions, [.init(field: .amount, formula: wallFormula)])
+            let moved = try XCTUnwrap(part.sketches[section.id]?.frame)
+            let angle = -distance / radius
+            let location = SIMD3(length + radius * cos(angle), radius * sin(angle), 0)
+            let tangent = SIMD3(sin(angle), -cos(angle), 0)
+            XCTAssertEqual(simd_distance(moved.origin, location), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(moved.normal, tangent), 0, accuracy: 1e-8)
+
+            let output = try XCTUnwrap(part.versions[body.version])
+            let area = 48 - (6 - 2 * wall) * (8 - 2 * wall)
+            XCTAssertEqual(output.scene.properties.volume, area * (2 * length + 2 * .pi * radius), accuracy: 1e-5)
+            // Four sides on each of the six original spans, on both cavity and exterior.
+            XCTAssertEqual(Set(output.scene.mesh.faceKeys).count, 48)
+            XCTAssertEqual(Set(output.scene.mesh.faceReferences.values), originalFaces)
+            XCTAssertEqual(Set(output.scene.mesh.edgeReferences.values), originalEdges)
+            let slice = try await service.section(of: output.scene.solid, origin: SIMD3(length / 2, 0, 0), normal: SIMD3(1, 0, 0))
+            XCTAssertEqual(try XCTUnwrap(slice).area, 2 * area, accuracy: 1e-6)
+        }
+
+        try await check(history.current, distance: startingDistance, wall: 1)
+        var adjusted = history.current.package
+        adjusted.manifest.setParameters(try parameters(distance: 10, wall: 1.25))
+        let edited = try await history.prepareParameterEdit(adjusted)
+        XCTAssertTrue(edited.downstreamProblems.isEmpty)
+        try history.commit(edited)
+        try await check(history.current, distance: 10, wall: 1.25)
+        history.undo()
+        try await check(history.current, distance: startingDistance, wall: 1)
+        history.redo()
+        try await check(history.current, distance: 10, wall: 1.25)
+
+        let url = try folder().appendingPathComponent("Closed Station Sweep.maccad")
+        try await NativePackage.save(history.current.package, to: url)
+        let reopened = try await history.prepareOpen(NativePackage.open(url))
+        try await check(reopened, distance: 10, wall: 1.25)
+    }
+
+    @MainActor
+    func testSavedStationSweepRejectsAnOpenedLoopAndPreservesLegacyTrimming() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let segments = sweepStadium(radius: 12, length: 34)
+        let path = sweepPath(segments)
+        let ids = segments.map(\.id)
+        let station = 6.0
+        let frame = try SketchFrame.perpendicularToPath(segments[0].curve, at: .distanceFromStart, in: SketchFrame(.xy),
+                                                        pathDistance: station)
+        let circle = SketchDraft(entities: [.init(.circle(center: .zero, radius: 2))])
+        let support = FeatureInput.pathNormal(path.id, ids[0], .distanceFromStart)
+        let section = Feature(.sketch(.init(frame: frame, draft: circle, pathDistance: station)), inputs: [support])
+        let legacy = try SweepParameters(pathEntityIds: ids)
+        let sweep = Feature(.sweep(legacy), inputs: [.profile(section.id), .profile(path.id)])
+        let legacyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
+        XCTAssertNil(legacyWire["closesAtStation"])
+        for feature in [path, section, sweep] { try await append(feature, to: history) }
+        let open = try XCTUnwrap(history.current.bodies.first)
+        let loopLength = 68 + 24 * Double.pi
+        let area = 4 * Double.pi
+        XCTAssertEqual(open.scene.properties.volume, area * (loopLength - station), accuracy: 1e-5)
+        XCTAssertEqual(open.scene.mesh.planarFaceKeys.count, 2)
+
+        var fullLoop = history.current.package
+        fullLoop.manifest.features[2].parameters = .sweep(try .init(pathEntityIds: ids, closesAtStation: true))
+        try history.commit(try await history.prepare(fullLoop, editing: sweep.id))
+        let closed = try XCTUnwrap(history.current.versions[open.version])
+        XCTAssertEqual(closed.scene.properties.volume, area * loopLength, accuracy: 1e-5)
+        XCTAssertTrue(closed.scene.mesh.planarFaceKeys.isEmpty)
+
+        // The station and all six identities survive. Only the final join to the original start is broken.
+        var broken = history.current.package
+        var shortened = segments
+        shortened[0].curve = .line(Point2(2, -12), Point2(34, -12))
+        broken.manifest.features[0].parameters = sweepPath(shortened).parameters
+        let rejected = try await history.prepare(broken, editing: path.id)
+        XCTAssertEqual(rejected.result.states[section.id], .valid)
+        XCTAssertEqual(rejected.result.geometryFailures[sweep.id]?.fields, [.path])
+        XCTAssertNil(rejected.result.active[open.id])
+        XCTAssertEqual(rejected.downstreamProblems.map(\.id), [sweep.id])
+        XCTAssertTrue(history.current.versions[open.version]?.scene.solid === closed.scene.solid)
+        broken.manifest.features[2].parameters = .sweep(legacy)
+        let restored = try await history.prepare(broken, editing: sweep.id)
+        let restoredBody = try XCTUnwrap(restored.result.versions[open.version])
+        XCTAssertEqual(restoredBody.scene.properties.volume, area * (loopLength - 2 - station), accuracy: 1e-5)
+        XCTAssertEqual(restoredBody.scene.mesh.planarFaceKeys.count, 2)
+
+        // Moving the section off the path must fail even when the underlying route still closes.
+        var offset = history.current.package
+        offset.manifest.features[1].parameters = .sketch(.init(frame: frame, draft: circle, planeOffset: 1,
+                                                               pathDistance: station))
+        let offPath = try await history.prepare(offset, editing: section.id)
+        XCTAssertEqual(offPath.result.states[section.id], .valid)
+        XCTAssertEqual(offPath.result.geometryFailures[sweep.id]?.message,
+                       "Center the section on the distance station in the path sketch.")
+        XCTAssertEqual(offPath.result.geometryFailures[sweep.id]?.fields, [.profile])
+        XCTAssertNil(offPath.result.active[open.id])
+    }
+
+    @MainActor
     func testClosedSweepLoopReplaysAPathAndNamedWallEditWithStableFaceSupport() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         let route = sweepStadium(radius: 12, length: 34)
