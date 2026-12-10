@@ -717,6 +717,20 @@ Hosted checks cover a rotated STEP blank and a moved cylinder. They verify the o
 
 The full hosted suite passed 467 tests in 89.6 seconds with three opt-in skips and zero failures. Hosted scratch was empty. Removing one empty test recovery lock restored the recovery baseline, and the system temporary file inventories matched their baselines.
 
+## Patterns to a sloped face
+
+### Native workflow
+
+A rectangular **Extrude → Join** used `boss_pitch = 15 mm`, a −1 mm start offset, and the upper face of Angled Stop. The three bosses reached different heights on the same sloped plane and added 466.527 mm³ to Stock Plate. Changing the step to −10 mm flagged Column 2, Row 1, kept the previous preview, and disabled Apply. After restoring the named pitch, the saved part cold-reopened with a valid Join, the linked expression, and a stock volume of 19,666.527 mm³.
+
+A circular **Cut** swept two Ø6 pockets through 90° and ended both on the lower face of Angled Stop. It removed 169.646 mm³ and left one 19,030.354 mm³ stock solid. Moving the pivot from (15, 25) to (15, 35) mm flagged Instance 2 and kept the previous preview. Restoring the pivot enabled Apply, and the Cut committed as Valid. The Cut walkthrough used unsaved changes on the disposable fixture so the Join could be checked on cold reopen. Both native instances exited.
+
+### Xcode and geometry checks
+
+Hosted checks verified the exact angles, areas, and volumes of rectangular ribs and circular pocket floors. Moving the stop rebuilt a downstream sketch on a copied floor with the same reference through Undo, Redo, and reopening. Standalone checks covered coincident circular copies, a reachable copy that missed the stock, and failure beyond the 100,000 mm travel limit. Two nearly coincident circular copies at a 0.000001 rad sweep matched the analytic cut volume within 0.000000001 mm³.
+
+The full Xcode suite passed 469 tests in 89.6 seconds with three opt-in skips and zero failures. Hosted scratch was empty. Removing one empty test recovery lock restored the recovery baseline, and the system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

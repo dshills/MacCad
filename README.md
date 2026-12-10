@@ -106,7 +106,7 @@ Set **Placement Origin** to **Face Centroid** when the hole or bolt circle shoul
 ## Pattern an additive extrusion
 
 1. Finish a boss or rib sketch, open **Extrude**, and choose **Join** and its target body. Set a start and direction that overlap the stock and extend beyond it. For a sketch on the top face, a small negative **Start Offset** brings the profile inside the stock before an outward extrusion.
-2. Choose **Rectangular** or **Circular** in **Pattern**. Set the signed spacings or circular center and sweep. The viewport shows all positions before Preview. A **To Face** end can drive the height of every copy when the face is parallel to the sketch.
+2. Choose **Rectangular** or **Circular** in **Pattern**. Set the signed spacings or circular center and sweep. The viewport shows all positions before Preview. Use **To Face** on a sloped face to give each copy the height it needs to reach the same plane.
 3. Check **Material added**, then choose **Apply**. The same target body contains the complete array. Edit the extrusion to change the layout, pitch, or depth together.
 
 ## Pattern a solid
@@ -149,7 +149,7 @@ Set **Placement Origin** to **Face Centroid** when the hole or bolt circle shoul
 
 1. Choose **To Face** in Extrude's **Extent** or Cut's **Depth**. Set the sweep direction to **Normal** or **Reverse**.
 2. Choose **Pick End Face** and click a planar face. Use **Choose Face** to select a face by body, including a hidden body. The sweep ends on the full plane of that face, including beyond its trimmed edges.
-3. Preview and apply the feature. Moving the end face through an upstream edit changes the sweep automatically. Rectangular and circular cut patterns can use an end face parallel to the sketch.
+3. Preview and apply the feature. Moving the end face through an upstream edit changes the sweep automatically. For rectangular and circular patterns, each copy ends on that same plane. If a copy cannot reach the plane across its whole profile, MacCad identifies its column and row or circular instance and keeps the last valid preview.
 
 ## Start an extrusion or cut on an offset plane
 

@@ -493,6 +493,39 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func extrude(_ draft: SketchDraft, frame: SketchFrame, to end: (origin: SIMD3<Double>, normal: SIMD3<Double>),
+                 direction: Double, pattern: CutPattern, target: Solid, joining: Bool) async throws -> Solid {
+        let mode: ExtrudeParameters.Mode = joining ? .join : .cut
+        if simd_length(simd_cross(frame.normal, end.normal)) <= 1e-12 {
+            // Keep parallel patterns on the established rigid-copy path so older references replay unchanged.
+            let distance = simd_dot(end.origin - frame.origin, end.normal) / simd_dot(frame.normal, end.normal)
+            guard (0.001...100_000).contains(distance * direction) else {
+                throw GeometryFailure(.invalidInput,
+                                      "The termination face must be 0.001 to 100,000 mm ahead of the start plane in the chosen direction.",
+                                      fields: .support)
+            }
+            let seeds = try await extrude(draft, frame: frame, start: 0, distance: distance, mode: mode, extent: .distance)
+            return try await cut(target, with: seeds.map(\.solid), pattern: pattern, frame: frame, joining: joining)
+        }
+
+        return try await run {
+            let curves = draft.entities.filter { !$0.construction }.map(\.nativeCurve)
+            let plane = MCGPlane(origin: MCGPoint(end.origin), normal: MCGPoint(end.normal))
+            return try curves.withUnsafeBufferPointer { profile in
+                try self.makeSolid { output in
+                    switch pattern {
+                    case .rectangular(let grid):
+                        return mcg_extrude_grid_to_plane(target.pointer, profile.baseAddress, profile.count, frame.native,
+                                                         plane, direction, mode.nativeSweepMode, Self.patternGrid(grid, in: frame), output)
+                    case .circular(let circle):
+                        return mcg_extrude_circle_to_plane(target.pointer, profile.baseAddress, profile.count, frame.native,
+                                                           plane, direction, mode.nativeSweepMode, Self.patternCircle(circle, in: frame), output)
+                    }
+                }
+            }
+        }
+    }
+
     public func revolve(_ draft: SketchDraft, frame: SketchFrame, axis: CADID, angle: Double) async throws -> [ExtrudedBody] {
         try await revolve(draft, frame: frame, axis: axis, angle: angle, mode: .newBody, outputs: [])
     }
@@ -640,23 +673,28 @@ public final class GeometryService: Sendable {
                     try self.makeSolid { output in
                         switch pattern {
                         case .rectangular(let pattern):
-                            let grid = MCGCutGrid(columns: UInt32(pattern.columns), rows: UInt32(pattern.rows),
-                                                  columnStep: MCGPoint(frame.xDirection * pattern.columnSpacing),
-                                                  rowStep: MCGPoint(frame.yDirection * pattern.rowSpacing))
                             let combine = joining ? mcg_join_grid : mcg_cut_grid
-                            return combine(target.pointer, buffer.baseAddress, buffer.count, grid, output)
+                            return combine(target.pointer, buffer.baseAddress, buffer.count, Self.patternGrid(pattern, in: frame), output)
                         case .circular(let pattern):
-                            let circle = MCGCutCircle(positions: UInt32(pattern.count), center: MCGPoint(frame.world(pattern.center)),
-                                                      normal: MCGPoint(frame.normal), sweep: pattern.sweep,
-                                                      sketchCenter: MCGPoint2(x: pattern.center.x, y: pattern.center.y),
-                                                      sketchFrame: frame.native)
                             let combine = joining ? mcg_join_circle : mcg_cut_circle
-                            return combine(target.pointer, buffer.baseAddress, buffer.count, circle, output)
+                            return combine(target.pointer, buffer.baseAddress, buffer.count, Self.patternCircle(pattern, in: frame), output)
                         }
                     }
                 }
             }
         }
+    }
+
+    private static func patternGrid(_ pattern: RectangularCutPattern, in frame: SketchFrame) -> MCGCutGrid {
+        MCGCutGrid(columns: UInt32(pattern.columns), rows: UInt32(pattern.rows),
+                   columnStep: MCGPoint(frame.xDirection * pattern.columnSpacing),
+                   rowStep: MCGPoint(frame.yDirection * pattern.rowSpacing))
+    }
+
+    private static func patternCircle(_ pattern: CircularCutPattern, in frame: SketchFrame) -> MCGCutCircle {
+        MCGCutCircle(positions: UInt32(pattern.count), center: MCGPoint(frame.world(pattern.center)),
+                     normal: MCGPoint(frame.normal), sweep: pattern.sweep,
+                     sketchCenter: MCGPoint2(x: pattern.center.x, y: pattern.center.y), sketchFrame: frame.native)
     }
 
     func cutPatternDiagnostics(of solid: Solid) -> CutPatternDiagnostics {

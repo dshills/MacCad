@@ -1111,6 +1111,182 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testRectangularReverseJoinToAnObliqueFaceKeepsTheLastValidPreview() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        let stockProfile = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(30, 20)))),
+                                   inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 4, direction: .reverse)), inputs: [.profile(stockProfile.id)])
+        for feature in [stockProfile, stock] { try await append(feature, to: history) }
+        let target = try XCTUnwrap(history.current.bodies.first)
+        let stop = try await makeObliquePatternStop(intercept: -4, in: history, using: service)
+        let rib = Feature(.sketch(.init(frame: frame, draft: try rectangle(Point2(4, 4), Point2(6, 8)))),
+                          inputs: [.datum(.xy)])
+        try await append(rib, to: history)
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let baseline = document.part.package.manifest
+        document.selectFeature(rib.id)
+        document.beginCommand(.extrude)
+        document.changeCommand {
+            $0.mode = .join
+            $0.direction = .reverse
+            $0.setPatternKind(.rectangular, unit: .mm)
+            $0.patternColumns = "2"
+            $0.patternRows = "1"
+            $0.columnSpacing = "6 mm"
+        }
+        document.setCommandBody(target.version, for: .target)
+        document.setSweepExtent(.toFace)
+        document.setSweepEndFace(stop.body.version, key: stop.key)
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected a valid two-rib preview.")
+        let preview = try XCTUnwrap(document.previewBodies.first)
+        XCTAssertEqual(preview.id, target.id)
+        XCTAssertEqual(preview.scene.properties.volume, 2_464, accuracy: 1e-7)
+        XCTAssertEqual(preview.scene.properties.minimum.z, -10, accuracy: 1e-8)
+        XCTAssertEqual(try XCTUnwrap(document.previewAddedVolume), 64, accuracy: 1e-7)
+
+        // The seed still reaches the stop. The second rib starts on the far side of it.
+        document.changeCommand { $0.columnSpacing = "-14 mm" }
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.support])
+        let issue = try XCTUnwrap(document.inputIssue?.message)
+        XCTAssertTrue(issue.localizedCaseInsensitiveContains("column 2"), issue)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === preview.scene.solid)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.changeCommand { $0.columnSpacing = "6 mm" }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected the repaired preview to apply.")
+        document.applyPreview()
+        let join = try XCTUnwrap(document.selectedRecord)
+        let joinedVersion = BodyVersion(target.id, join.id)
+        let joined = try XCTUnwrap(document.part.versions[joinedVersion])
+        XCTAssertEqual(document.part.active, [target.id: joinedVersion, stop.body.id: stop.body.version])
+        let outward = simd_normalize(SIMD3<Double>(-0.5, 0, -1))
+        let caps = try await patternCaps(on: joined, normal: outward, using: service)
+        XCTAssertEqual(caps.count, 2)
+        for (cap, x) in zip(caps, [5.0, 11.0]) {
+            XCTAssertEqual(cap.center.x, x, accuracy: 1e-8)
+            XCTAssertEqual(cap.center.y, 6, accuracy: 1e-8)
+            XCTAssertEqual(cap.center.z, -4 - x / 2, accuracy: 1e-8)
+            XCTAssertEqual(cap.area, 8 * sqrt(1.25), accuracy: 1e-8)
+        }
+    }
+
+    @MainActor
+    func testCircularCutToAnObliqueFaceKeepsTheCopiedFloorThroughReplay() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        let stockProfile = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(30, 28)))),
+                                   inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 16)), inputs: [.profile(stockProfile.id)])
+        for feature in [stockProfile, stock] { try await append(feature, to: history) }
+        let target = try XCTUnwrap(history.current.bodies.first)
+        let stop = try await makeObliquePatternStop(intercept: 12, in: history, using: service)
+
+        var draft = SketchDraft()
+        let radius = 1.5
+        try draft.positionedCircle(center: Point2(14, 12), radius: radius)
+        let profile = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        let pattern = CutPattern.circular(try .init(count: 3, center: Point2(10, 12), sweep: -.pi / 2))
+        let cut = Feature(.extrude(.init(distance: 8, mode: .cut, extent: .toFace, pattern: pattern)),
+                          inputs: [.profile(profile.id), .target(target.version), .face(stop.body.version, stop.key)])
+        try await append(cut, to: history)
+        let cutVersion = BodyVersion(target.id, cut.id)
+        let active = [target.id: cutVersion, stop.body.id: stop.body.version]
+        XCTAssertEqual(history.current.active, active)
+        XCTAssertEqual(history.current.patternCutDiagnostics[cut.id]?.positionsWithoutMaterial, [])
+        let initial = try XCTUnwrap(history.current.versions[cutVersion])
+        let outward = simd_normalize(SIMD3<Double>(-0.5, 0, -1))
+        let floors = try await patternCaps(on: initial, normal: outward, using: service)
+        XCTAssertEqual(floors.count, 3)
+        let arcOffset = 4 / sqrt(2.0)
+        let centers = [Point2(10, 8), Point2(10 + arcOffset, 12 - arcOffset), Point2(14, 12)]
+        let footprint = .pi * radius * radius
+        let expectedDepths = centers.map { 12 - $0.x / 2 }
+        let initialVolume = 13_440 - footprint * expectedDepths.reduce(0, +)
+        XCTAssertEqual(initial.scene.properties.volume, initialVolume, accuracy: 1e-7)
+        for ((floor, center), depth) in zip(zip(floors, centers), expectedDepths) {
+            XCTAssertEqual(simd_distance(floor.center, SIMD3(center.x, center.y, depth)), 0, accuracy: 1e-8)
+            XCTAssertEqual(floor.area, footprint * sqrt(1.25), accuracy: 1e-8)
+        }
+
+        let copiedFloor = try XCTUnwrap(floors.first)
+        let attachmentFrame = try await service.frame(of: copiedFloor.key, on: initial.scene.solid)
+        let attached = Feature(.sketch(.init(frame: attachmentFrame, draft: try rectangle(.zero, Point2(1, 1)))),
+                               inputs: [.face(cutVersion, copiedFloor.key)])
+        try await append(attached, to: history)
+        var raised = history.current.package
+        let moveIndex = try XCTUnwrap(raised.manifest.features.firstIndex { $0.id == stop.move.id })
+        guard case .transform(let tilt) = stop.move.parameters else { return XCTFail("Expected the rotated stop.") }
+        raised.manifest.features[moveIndex].parameters = .transform(.init(rotation: tilt.rotation,
+                                                                          translation: tilt.translation + SIMD3(0, 0, 2)))
+        let edit = try await history.prepare(raised, editing: stop.move.id)
+        XCTAssertTrue(edit.downstreamProblems.isEmpty, edit.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(edit)
+        XCTAssertEqual(history.current.active, active)
+        let rebuilt = try XCTUnwrap(history.current.versions[cutVersion])
+        let raisedVolume = initialVolume - 6 * footprint
+        XCTAssertEqual(rebuilt.scene.properties.volume, raisedVolume, accuracy: 1e-7)
+        let rebuiltFloor = try await service.plane(ofFace: copiedFloor.key, on: rebuilt.scene.solid)
+        XCTAssertEqual(simd_distance(rebuiltFloor.normal, outward), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_dot(rebuiltFloor.origin - SIMD3(10, 8, 9), outward), 0, accuracy: 1e-8)
+        history.undo()
+        XCTAssertEqual(history.current.versions[cutVersion]?.scene.properties.volume, initial.scene.properties.volume)
+        history.redo()
+        XCTAssertEqual(history.current.versions[cutVersion]?.scene.properties.volume, rebuilt.scene.properties.volume)
+
+        let file = try folder().appendingPathComponent("Angled Pocket Array.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        XCTAssertEqual(reopened.active, active)
+        XCTAssertEqual(reopened.states[attached.id], .valid)
+        XCTAssertEqual(reopened.package.manifest.features.last?.inputs, attached.inputs)
+        let reopenedCut = try XCTUnwrap(reopened.versions[cutVersion])
+        XCTAssertEqual(reopenedCut.scene.properties.volume, raisedVolume, accuracy: 1e-7)
+        let replayedFrame = try XCTUnwrap(reopened.sketches[attached.id]?.frame)
+        XCTAssertEqual(simd_dot(replayedFrame.origin - SIMD3(10, 8, 9), outward), 0, accuracy: 1e-8)
+    }
+
+    @MainActor
+    private func makeObliquePatternStop(intercept: Double, in history: PartHistory, using service: GeometryService)
+        async throws -> (move: Feature, body: EvaluatedBody, key: String) {
+        let outline = try rectangle(Point2(60, 0), Point2(64, 4))
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: outline)), inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 2)), inputs: [.profile(profile.id)])
+        for feature in [profile, extrusion] { try await append(feature, to: history) }
+        let stock = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == extrusion.id })
+        let angle = atan(0.5)
+        let tilt = RigidTransform(rotation: SIMD3(0, angle, 0), translation: SIMD3(0, 0, intercept - 2 / cos(angle)))
+        let move = Feature(.transform(tilt), inputs: [.target(stock.version)])
+        try await append(move, to: history)
+        let stop = try XCTUnwrap(history.current.versions[BodyVersion(stock.id, move.id)])
+        let face = try await planarFace(on: stop, normal: SIMD3(sin(angle), 0, cos(angle)), with: service)
+        return (move, stop, face)
+    }
+
+    private func patternCaps(on body: EvaluatedBody, normal: SIMD3<Double>, using service: GeometryService)
+        async throws -> [(key: String, area: Double, center: SIMD3<Double>)] {
+        let mesh = body.scene.mesh
+        var caps: [(key: String, area: Double, center: SIMD3<Double>)] = []
+        for key in mesh.planarFaceKeys.compactMap({ mesh.faceReferences[$0] }) {
+            let plane = try await service.plane(ofFace: key, on: body.scene.solid)
+            guard simd_distance(plane.normal, normal) < 1e-8 else { continue }
+            let (area, center) = try await service.measure(body.scene.solid, key: key, kind: .area)
+            caps.append((key, area, center))
+        }
+        return caps.sorted { $0.center.x < $1.center.x }
+    }
+
+    @MainActor
     func testReverseJoinAndSameTargetCutToFaceKeepTheTargetIdentity() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))
@@ -1174,13 +1350,10 @@ final class PhaseThreeTests: XCTestCase {
         try await append(profile, to: history)
 
         let end = FeatureInput.face(support.version, stopFace)
-        let pattern = CutPattern.rectangular(try .init(columns: 2, rows: 1, columnSpacing: 4, rowSpacing: 0))
         let rejected = [
             Feature(.extrude(.init(distance: 8, direction: .reverse, extent: .toFace)), inputs: [.profile(profile.id), end]),
             Feature(.extrude(.init(distance: 8, extent: .toFace)),
-                    inputs: [.profile(profile.id), .face(support.version, tangent)]),
-            Feature(.extrude(.init(distance: 8, mode: .cut, extent: .toFace, pattern: pattern)),
-                    inputs: [.profile(profile.id), .target(support.version), end])
+                    inputs: [.profile(profile.id), .face(support.version, tangent)])
         ]
         let baseline = history.current.package.manifest
         for feature in rejected {

@@ -556,10 +556,23 @@ public struct PartEvaluator: Sendable {
             let source = sketch.solution.sketch
             let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
             let outputs = parameters.mode == .newBody ? feature.outputs : []
+            let pattern = parameters.pattern.map { ($0, frame) }
             let solids: [GeometryService.ExtrudedBody]
             if parameters.extent == .toFace {
-                solids = try await extrudeToFace(feature, draft: draft, frame: frame, parameters: parameters,
-                                                 outputs: outputs, in: result)
+                let end = try await extrusionEndFace(for: feature, parameters: parameters, in: result)
+                let direction = parameters.direction == .reverse ? -1.0 : 1.0
+                if let target, let repetition = parameters.pattern {
+                    let solid = try await geometry.extrude(draft, frame: frame, to: end, direction: direction,
+                                                           pattern: repetition, target: target.scene.solid,
+                                                           joining: parameters.mode == .join)
+                    try await publishUpdate(solid, of: target.version, feature, index, &result)
+                    if parameters.mode == .cut {
+                        result.patternCutDiagnostics[feature.id] = geometry.cutPatternDiagnostics(of: solid)
+                    }
+                    return
+                }
+                solids = try await geometry.extrude(draft, frame: frame, to: end, direction: direction,
+                                                     mode: parameters.mode, outputs: outputs)
             } else {
                 let range = parameters.sweepRange(frame: frame, target: target?.scene.properties)
                 solids = try await geometry.extrude(draft, frame: frame,
@@ -567,7 +580,7 @@ public struct PartEvaluator: Sendable {
                                                     mode: parameters.mode, extent: parameters.extent, outputs: outputs)
             }
             try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result,
-                                   pattern: parameters.pattern.map { ($0, frame) })
+                                   pattern: pattern)
         case .revolve(let parameters):
             let target = try sweepTarget(feature, mode: parameters.mode, in: result)
             let (producer, sketch) = try profile(feature, in: result)
@@ -864,8 +877,8 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private func extrudeToFace(_ feature: Feature, draft: SketchDraft, frame: SketchFrame, parameters: ExtrudeParameters,
-                               outputs: [FeatureOutput], in result: PartEvaluation) async throws -> [GeometryService.ExtrudedBody] {
+    private func extrusionEndFace(for feature: Feature, parameters: ExtrudeParameters, in result: PartEvaluation) async throws
+        -> (origin: SIMD3<Double>, normal: SIMD3<Double>) {
         guard parameters.direction != .symmetric else {
             throw GeometryFailure(.invalidInput, "To Face requires the Normal or Reverse direction.", fields: .support)
         }
@@ -874,30 +887,9 @@ public struct PartEvaluator: Sendable {
             throw GeometryFailure(.reference, "Choose a persistent planar termination face.", fields: .support)
         }
         let body = try result.targetBody(version, role: .termination)
-        let end = try await resolvingReference(from: version.featureId, role: .support) {
+        return try await resolvingReference(from: version.featureId, role: .support) {
             try await geometry.plane(ofFace: key, on: body.scene.solid)
         }
-        let sign = parameters.direction == .reverse ? -1.0 : 1.0
-        if parameters.pattern == nil {
-            return try await geometry.extrude(draft, frame: frame, to: end,
-                                              direction: sign, mode: parameters.mode, outputs: outputs)
-        }
-
-        // A translated or rotated extrusion only keeps the same termination plane
-        // if that plane is parallel to the sketch being patterned.
-        let normal = frame.normal
-        guard simd_length(simd_cross(normal, end.normal)) <= 1e-12 else {
-            throw GeometryFailure(.unsupportedTopology,
-                                  "Choose a face parallel to the sketch or remove the pattern.", fields: .support)
-        }
-        let distance = simd_dot(end.origin - frame.origin, end.normal) / simd_dot(normal, end.normal)
-        guard (0.001...100_000).contains(distance * sign) else {
-            throw GeometryFailure(.invalidInput,
-                                  "The termination face must be 0.001 to 100,000 mm ahead of the start plane in the chosen direction.",
-                                  fields: .support)
-        }
-        return try await geometry.extrude(draft, frame: frame, start: 0, distance: distance,
-                                          mode: parameters.mode, extent: .distance, outputs: outputs)
     }
 
     private func profile(_ feature: Feature, in result: PartEvaluation) throws -> (CADID, EvaluatedSketch) {

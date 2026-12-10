@@ -2936,6 +2936,8 @@ struct WorkspaceView: View {
                 namedPlanarFaceMenu(bodies, select: document.setSweepEndFace)
             }
             Text(bodies.isEmpty ? "Create an earlier body with a planar face."
+                 : command.supportsExtrusionPattern && command.patternKind != .none
+                 ? "Each copy ends on the same plane. Choose a face that every copy can reach."
                  : "The sweep ends at the plane of the selected face.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

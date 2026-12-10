@@ -221,6 +221,10 @@ MCGStatus mcg_cut_circle(const MCGShape *target, const MCGShape *const *tools,
                          size_t count, MCGCutCircle circle, MCGShape **out);
 MCGStatus mcg_join_circle(const MCGShape *target, const MCGShape *const *tools,
                          size_t count, MCGCutCircle circle, MCGShape **out);
+MCGStatus mcg_extrude_grid_to_plane(const MCGShape *target, const MCGCurve *curves, size_t count, MCGFrame frame,
+                                    MCGPlane end, double direction, MCGSweepMode mode, MCGCutGrid grid, MCGShape **out);
+MCGStatus mcg_extrude_circle_to_plane(const MCGShape *target, const MCGCurve *curves, size_t count, MCGFrame frame,
+                                      MCGPlane end, double direction, MCGSweepMode mode, MCGCutCircle circle, MCGShape **out);
 // The caller has established that the Hole's rotation axis is exactly its shaft axis.
 MCGStatus mcg_cut_coincident_hole(const MCGShape *target, const MCGShape *tool,
                                   uint32_t positions, MCGShape **out);
