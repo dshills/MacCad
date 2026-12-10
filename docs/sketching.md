@@ -36,6 +36,10 @@ To reposition existing geometry, select whole curves and choose **Move**. Enter 
 
 Use **Trim** to remove a spline span where it meets a line, circle, arc, or another spline. MacCad keeps the remaining curve and asks you to review any control-point constraints the trim would remove.
 
+An accepted endpoint becomes the start of the next spline span. Place the two handles and new endpoint to continue. Turn on **Tangent Join** before placing the first handle to follow the outgoing tangent at the shared endpoint. Snapping the endpoint to existing geometry ends the chain. **New Start** or Escape ends the current chain and keeps the accepted spans.
+
+In **Select**, choose two joined curves or their shared endpoints and use **Constrain → Tangent at Join** to add the relation after drawing. The tangent is shared while each span keeps its own handles. The result can close an extruded profile or form a smooth Sweep path.
+
 ## Sketch a regular polygon
 
 1. While editing a sketch, search for **Regular Polygon** with Command-K or open it under **Precision tools**. Choose 3 to 16 sides and **Flat bottom** or **Vertex right**.

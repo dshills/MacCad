@@ -1571,6 +1571,14 @@ The bolt-circle drawing exported from the native app as one landscape Letter pag
 
 The isolated builds overlapped for 80 seconds. Their warmed verification runs overlapped for 36 seconds and passed all eight selected tests. The shared Xcode suite executed 640 tests in 126.868 seconds with 637 passes, three opt-in skips, and zero failures. The full command took 190 seconds including the build. All test app and Xcode processes exited. The disposable builds, documents, PDFs, and inactive Interface Builder pipes were removed. Managed scratch was empty and recovery matched its baseline.
 
+## Modeled threads and connected spline spans
+
+In the native app, **Thread** modeled a right-hand M10 × 1.5 thread over a named 6 mm engagement on a Ø10 × 8 mm shaft and inside a Ø8.5 mm pilot bore in Ø18 × 8 mm stock. Selecting the start rim at Z = 0 left 2 mm of original stock beyond the stop. The shaft preview removed 83.908 mm³ and the bore preview removed 61.342 mm³. **Replace Face** reopened the cylindrical-wall picker, and reopening the shaft restored the named engagement. Both native STEP exports contained one manifold solid with spline surfaces. Hosted OCCT checks reimported threaded STEP geometry, verified the modeled removal and stop, and measured zero common volume over the engaged length of the matching pair.
+
+In native Sketch, continuation started the second cubic at the first span's endpoint. **Tangent Join** aligned the outgoing handle, and Escape ended the chain with both spans in place. A closing line produced an editable profile that extruded to 3,411.778 mm³ at 8 mm depth. Moving the shared-end handle kept the tangent constraint and rebuilt the extrusion to 3,529.234 mm³. Undo and Redo restored the corresponding volumes, and reopening preserved the edited solid and tangent constraint. Hosted checks also covered tangent editing on a sweep path and verified the dependent sweep rebuilt.
+
+The isolated Xcode runs overlapped for 57 seconds and passed all seven focused checks. The shared suite executed 645 tests in 140.698 seconds with 642 passes, three opt-in skips, and zero failures. The full command took 190 seconds including the build. All test app and Xcode processes exited. The disposable builds, documents, STEP files, inactive Interface Builder pipes, and empty test recovery lock were removed. Managed scratch was empty and recovery matched its baseline.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

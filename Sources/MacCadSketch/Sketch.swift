@@ -121,6 +121,27 @@ public enum Curve: Equatable, Sendable {
         }
     }
 
+    /// The unit tangent pointing from the endpoint into this curve.
+    public func tangentAwayFromEndpoint(_ role: SketchRef.Role) -> Point2? {
+        guard role.isEndpoint else { return nil }
+        let isStart = role == .start, tangent: Point2
+        switch self {
+        case .line(let start, let end):
+            tangent = isStart ? end - start : start - end
+        case .arc(_, _, let start, let sweep):
+            let angle = isStart ? start : start + sweep
+            let radial = Point2(cos(angle), sin(angle))
+            tangent = (isStart == (sweep > 0) ? 1 : -1) * Point2(-radial.y, radial.x)
+        case .spline(let start, let firstHandle, let secondHandle, let end):
+            tangent = isStart ? firstHandle - start : secondHandle - end
+        case .circle:
+            return nil
+        }
+        let length = simd_length(tangent)
+        guard length.isFinite, length > 0 else { return nil }
+        return tangent / length
+    }
+
     public var radius: Double? {
         switch self { case .circle(_, let r), .arc(_, let r, _, _): r; case .line, .spline: nil }
     }
@@ -365,7 +386,8 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
     }
 
     static func supportsTangentJoin(_ first: Curve.Kind, _ second: Curve.Kind) -> Bool {
-        (first == .line && (second == .line || second == .arc)) || (first == .arc && second == .line)
+        guard first != .circle, second != .circle else { return false }
+        return first != .arc || second != .arc
     }
 
     private static let baseKeys: Set<String> = ["id", "kind", "refs"]
@@ -528,9 +550,20 @@ public struct SketchDraft: Equatable, Sendable {
                    || radii[1] != nil && lines[0] != nil else { return nil }
             case .tangentInside: guard radii[0] != nil, radii[1] != nil else { return nil }
             case .tangentAtJoin:
-                guard let first = curves[0]?.kind, let second = curves[1]?.kind,
-                      SketchConstraint.supportsTangentJoin(first, second),
-                      refs.allSatisfy({ $0.role.isEndpoint }), duplicate(.coincident, refs) else { return nil }
+                guard let first = curves[0], let second = curves[1], refs[0].entityId != refs[1].entityId,
+                      SketchConstraint.supportsTangentJoin(first.kind, second.kind) else { return nil }
+                // When exactly one shared endpoint is possible, users can select the two curves directly.
+                let candidates = refs.map { ref -> [SketchRef] in
+                    guard ref.role == .entity, let id = ref.entityId else { return [ref] }
+                    return [SketchRef(id, .start), SketchRef(id, .end)]
+                }
+                let joins = candidates[0].flatMap { a in candidates[1].compactMap { b -> [SketchRef]? in
+                    guard first.tangentAwayFromEndpoint(a.role) != nil, second.tangentAwayFromEndpoint(b.role) != nil,
+                          duplicate(.coincident, [a, b]) else { return nil }
+                    return [a, b]
+                } }
+                guard joins.count == 1 else { return nil }
+                refs = joins[0]
             case .lockCurve: return nil
             }
             guard !duplicate(kind, refs) else { return nil }

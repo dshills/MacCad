@@ -1154,15 +1154,10 @@ private struct Equations {
         }
         func direction(_ ref: SketchRef) throws -> Double { let v = try vector(ref); return atan2(v.y, v.x) }
         func awayFromJoin(_ ref: SketchRef, on curve: Curve) throws -> Double {
-            guard ref.role.isEndpoint else { throw invalid() }
-            let reversing = ref.role == .end
-            let travel: Double
-            switch curve {
-            case .line(let a, let b): let v = b - a; travel = atan2(v.y, v.x)
-            case .arc(_, _, let start, let sweep): travel = start + (reversing ? sweep : 0) + (sweep < 0 ? -.pi / 2 : .pi / 2)
-            case .circle, .spline: throw invalid()
+            guard let tangent = curve.tangentAwayFromEndpoint(ref.role) else {
+                throw SketchError.invalid("Tangent at Join needs a defined tangent at both endpoints.")
             }
-            return travel + (reversing ? .pi : 0)
+            return atan2(tangent.y, tangent.x)
         }
         for constraint in draft.constraints {
             let start = result.values.count, kind = constraint.kind, refs = constraint.refs
