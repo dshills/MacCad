@@ -495,7 +495,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)), size: bounds.size, camera: document.camera,
             bodies: choosingContours ? [] : displayedBodies, sketches: selectableSketches,
             sketchesOnly: choosingProfile || pathPlane != nil, datums: displayedDatums,
-            kind: kind, target: target, split: blueprintSplit, section: section,
+            kind: kind, additionalKind: document.additionalMeasurementViewportPickKind,
+            target: target, split: blueprintSplit, section: section,
             sectionSurfaces: choosingContours ? [] : sectionGeometry?.surfaces ?? [],
             planarFacesOnly: sketchPlane || midplane || angled != nil || repair
                 || (modelPlane && circularKeys == nil) || finishFace || projectFace || command?.hole != nil,

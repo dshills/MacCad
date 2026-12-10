@@ -5,7 +5,9 @@ import MacCadSketch
 public final class PartHistory {
     public struct DownstreamProblem: Identifiable, Sendable {
         public let id: CADID, name: String, state: FeatureState
-        public var message: String { state.message ?? "Depends on the selected feature." }
+        fileprivate let reviewDetail: String?
+        public var isFailure: Bool { state.message != nil }
+        public var message: String { state.message ?? reviewDetail ?? "Depends on the selected feature." }
     }
 
     public struct Candidate: Sendable {
@@ -33,11 +35,11 @@ public final class PartHistory {
 
     public func prepare(_ package: PartPackage, editing: CADID? = nil,
                         deletingOrSuppressing: CADID? = nil) async throws -> Candidate {
-        try await prepare(package, editing: editing, deletingOrSuppressing: deletingOrSuppressing, reviewingOrder: false)
+        try await prepare(package, editing: editing, deletingOrSuppressing: deletingOrSuppressing, review: .edit)
     }
 
     public func prepareParameterEdit(_ package: PartPackage) async throws -> Candidate {
-        try await prepare(package, editing: nil, deletingOrSuppressing: nil, reviewingOrder: false, validatingParameterSketches: true)
+        try await prepare(package, editing: nil, deletingOrSuppressing: nil, review: .edit, validatingParameterSketches: true)
     }
 
     public func prepareMove(_ featureID: CADID, to index: Int) async throws -> Candidate {
@@ -46,7 +48,7 @@ public final class PartHistory {
             throw SketchError.invalid("Choose a different position in the feature history.")
         }
         try package.manifest.moveFeature(featureID, to: index)
-        return try await prepare(package, editing: nil, deletingOrSuppressing: nil, reviewingOrder: true)
+        return try await prepare(package, editing: nil, deletingOrSuppressing: nil, review: .move)
     }
 
     public func prepareInsertion(_ feature: Feature, before anchor: CADID, continuingBody: Bool) async throws -> Candidate {
@@ -80,7 +82,7 @@ public final class PartHistory {
             package.manifest.bodies.append(BodyRecord(id: output.bodyId, name: "Body \(package.manifest.bodies.count + 1)"))
         }
         return try await prepare(package, editing: feature.id, deletingOrSuppressing: nil,
-                                 reviewingOrder: true, insertionContinuation: continuation)
+                                 review: .insert, insertionContinuation: continuation)
     }
 
     private func insertionTarget(of feature: Feature) -> BodyVersion? {
@@ -99,8 +101,10 @@ public final class PartHistory {
         return feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
     }
 
+    private enum Review { case edit, move, insert }
+
     private func prepare(_ package: PartPackage, editing: CADID?, deletingOrSuppressing: CADID?,
-                         reviewingOrder: Bool, insertionContinuation: CADID? = nil,
+                         review: Review, insertionContinuation: CADID? = nil,
                          validatingParameterSketches: Bool = false) async throws -> Candidate {
         let base = current, evaluating = generation
         var package = package
@@ -131,16 +135,34 @@ public final class PartHistory {
         }
         var affected: Set<CADID> = []
         if let removed = deletingOrSuppressing { affected.insert(removed) }
+        let bodyNames = review == .move ? Dictionary(uniqueKeysWithValues: result.package.manifest.bodies.map { ($0.id, $0.name) }) : [:]
         let problems = result.package.manifest.features.compactMap { feature -> DownstreamProblem? in
             let depends = feature.inputs.contains { $0.producer.map(affected.contains) ?? false }
             if depends { affected.insert(feature.id) }
             guard let state = result.states[feature.id] else { return nil }
             let previous = base.states[feature.id]
-            let changedFailure = reviewingOrder
-                ? (state != previous || result.blockingReference(for: feature.id) != base.blockingReference(for: feature.id))
-                : state.title != previous?.title
+            let changedFailure = review == .edit ? state.title != previous?.title
+                : (state != previous || result.blockingReference(for: feature.id) != base.blockingReference(for: feature.id))
+            if review == .move, state == .valid {
+                let newInputs = feature.inputs.compactMap { input -> String? in
+                    let version: BodyVersion
+                    switch input {
+                    case .target(let target), .tool(let target): version = target
+                    default: return nil
+                    }
+                    guard result.consumer(of: version) == feature.id, base.consumer(of: version) != feature.id else { return nil }
+                    return bodyNames[version.bodyId]
+                }
+                let detail: String
+                if !newInputs.isEmpty {
+                    detail = "Now consumes \(ListFormatter.localizedString(byJoining: newInputs)) in the proposed order."
+                } else if previous?.message != nil {
+                    detail = "Evaluates successfully in the proposed order."
+                } else { return nil }
+                return DownstreamProblem(id: feature.id, name: feature.name, state: state, reviewDetail: detail)
+            }
             guard depends || (state.message != nil && changedFailure) else { return nil }
-            return DownstreamProblem(id: feature.id, name: feature.name, state: state)
+            return DownstreamProblem(id: feature.id, name: feature.name, state: state, reviewDetail: nil)
         }
         return Candidate(generation: evaluating, result: result, downstreamProblems: problems,
                          insertionContinuation: insertionContinuation)

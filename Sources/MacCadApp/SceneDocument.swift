@@ -632,7 +632,7 @@ final class SceneDocument: ObservableObject {
     func showCommandSearch() { if canFindCommand { commandSearch = true } }
     var showsModelInputs: Bool { preview == nil && confirmation == nil }
     var viewportShowsTangentEdges: Bool {
-        showsTangentEdges || measurementPickKind == .edge
+        showsTangentEdges || measurementPickKind == .edge || additionalMeasurementViewportPickKind == .edge
             || (measuresMixedDistance && distanceSource.supports(.edge)) || angledPlane?.picking == .edge
             || sketchEdgeProjection != nil || isPickingRevolveAxisEdge || threadReferencePick == .rim
             || (showsModelInputs && command?.kind.usesEdges == true)
@@ -6231,6 +6231,11 @@ final class SceneDocument: ObservableObject {
         case .angle: angleSource.pickKind
         default: measurementMode?.pickKind
         }
+    }
+
+    var additionalMeasurementViewportPickKind: Pick.Kind? {
+        guard measuresMixedDistance, picks.count == 2 else { return nil }
+        return picks.first?.kind
     }
 
     var measuresCircleCenters: Bool { measurementMode == .distance && distanceSource == .circleCenters }

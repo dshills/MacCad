@@ -1847,6 +1847,22 @@ The focused analytic-picking and Hole support runs overlapped in separate Derive
 
 The full Xcode suite ran on an isolated snapshot based on `8f13ee8` with the changes in this batch during separate onboarding work. It finished in 190.99 seconds with 701 passes, three opt-in skips, and zero failures. All verification apps exited. Managed scratch was empty, recovery had no new entries, and the temporary builds, fixtures, result bundles, and Xcode scratch were removed.
 
+## Edit both mixed Distance endpoints
+
+In a native Top view of First Plate, **Measure Vertex to Edge** read 40 mm from a corner to the opposite edge. Shift-clicking a corner on that same edge replaced the first pick and changed the reading to 0 mm. Shift-clicking the corner again removed it and left the edge selected, with the prompt to pick a vertex. Hosted viewport tests also replaced and removed endpoints in Vertex and Face and Edge and Face, checked face-first order, and verified that inspection leaves the manifest and Undo unchanged.
+
+## Move in History reports recovered features
+
+In a native plate with two moves targeting the same extrusion, moving Second Move ahead of First Move showed Second Move as Valid with “Now consumes Plate in the proposed order.” First Move was Blocked with Second Move identified as its cause. Current and Proposed were both available. **Keep Move** changed the active consumer, and one Undo restored the previous order and states. In a separate copy-pattern fixture, the proposed order recovered Plate Copies without blocking another feature. The review listed the recovered pattern and offered **Apply Move**. Cancel left the original order intact.
+
+## Responsive shop drawing regeneration
+
+In the native Steel Threaded Stud drawing, enabled Hidden Edges and Isometric View, then changed the paper to Tabloid. Export produced a single 1224 × 792 pt PDF. A raster inspection confirmed the Tabloid header, sampled Top, Front, Right, and isometric views, hatched Section A–A, and the external M10 × 1.5 callout with a 4.5 mm threaded length. The focused hosted test held a PDF render worker while the main actor canceled it and checked that the superseded result could not publish. Other focused checks covered preview zoom, sampled thread geometry, and coordinated PDF replacement.
+
+The focused measurement, history, and drawing runs used separate temporary DerivedData folders. The runs overlapped, and all eleven focused checks passed.
+
+The first integrated run found that the synthetic orbit event inherited Shift from the preceding native walkthrough. The orbit test now supplies an unmodified event from a private input source. It passed a focused run while the session still reported Shift. Shift was released before the full rerun. The full Xcode suite ran on a stable snapshot based on `996edd8` with this batch’s changes during separate onboarding work. It finished in 132.26 seconds with 704 passes, three opt-in skips, and zero failures. All test apps exited. Managed scratch was empty, recovery had no new entries, and the temporary builds, fixtures, results, and attributable Xcode scratch were removed. One system temporary directory of unknown origin was preserved.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

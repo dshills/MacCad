@@ -1782,9 +1782,16 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(move.result.active[target.bodyId], BodyVersion(target.bodyId, second.id))
         let moved = try XCTUnwrap(move.result.bodies.first)
         XCTAssertEqual(moved.scene.properties.minimum.x, 20, accuracy: 1e-7)
-        let reviewed = Dictionary(uniqueKeysWithValues: move.downstreamProblems.map { ($0.id, $0.state) })
+        XCTAssertEqual(move.downstreamProblems.map(\.id), [second.id, first.id, third.id])
+        let reviewed = Dictionary(uniqueKeysWithValues: move.downstreamProblems.map { ($0.id, $0) })
+        let newConsumer = try XCTUnwrap(reviewed[second.id])
+        let bodyName = try XCTUnwrap(original.package.manifest.bodies.first { $0.id == target.bodyId }?.name)
+        XCTAssertEqual(newConsumer.state, .valid)
+        XCTAssertFalse(newConsumer.isFailure)
+        XCTAssertEqual(newConsumer.message, "Now consumes \(bodyName) in the proposed order.")
         for blocked in [first.id, third.id] {
-            XCTAssertEqual(reviewed[blocked]?.title, "Blocked")
+            XCTAssertEqual(reviewed[blocked]?.state.title, "Blocked")
+            XCTAssertEqual(reviewed[blocked]?.isFailure, true)
             let cause = move.result.blockingReference(for: blocked)
             XCTAssertEqual(cause?.featureID, second.id)
             XCTAssertEqual(cause?.field, .target)
@@ -1797,6 +1804,31 @@ final class PhaseTwoTests: XCTestCase {
         history.redo()
         XCTAssertEqual(history.current.active[target.bodyId], BodyVersion(target.bodyId, second.id))
         XCTAssertEqual(history.current.blockingReference(for: third.id)?.featureID, second.id)
+    }
+
+    @MainActor func testFeatureHistoryMoveReviewsRecoveryWithoutAConsumerChange() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 75, rowSpacing: 0)
+        let pattern = try await add(.bodyPattern(try .init(plane: .xy, pattern: .rectangular(grid))),
+                                    inputs: [.target(stock.version)], to: history)
+        let move = try await add(.transform(.init(translation: SIMD3(0, 0, 12))), inputs: [.target(stock.version)], to: history)
+        let copy = try bodyFor(pattern.id, in: history)
+
+        let blocked = try await history.prepareMove(pattern.id, to: 3)
+        XCTAssertEqual(blocked.downstreamProblems.map(\.id), [pattern.id])
+        XCTAssertEqual(blocked.downstreamProblems.first?.isFailure, true)
+        XCTAssertEqual(blocked.result.blockingReference(for: pattern.id)?.featureID, move.id)
+        try history.commit(blocked)
+
+        let restored = try await history.prepareMove(pattern.id, to: 2)
+        XCTAssertEqual(restored.downstreamProblems.map(\.id), [pattern.id])
+        XCTAssertEqual(restored.downstreamProblems.first?.state, .valid)
+        XCTAssertEqual(restored.downstreamProblems.first?.isFailure, false)
+        XCTAssertEqual(restored.downstreamProblems.first?.message, "Evaluates successfully in the proposed order.")
+        XCTAssertEqual(restored.result.active[copy.id], copy.version)
+        XCTAssertEqual(restored.result.consumer(of: stock.version), move.id)
+        XCTAssertEqual(history.current.consumer(of: stock.version), move.id)
+        XCTAssertNil(history.current.active[copy.id])
     }
 
     @MainActor func testFeatureHistoryInsertionContinuesExactConsumerAndReopens() async throws {
@@ -6973,8 +7005,10 @@ final class PhaseTwoTests: XCTestCase {
         let uploads = viewport.sketchPathUploadCount
         XCTAssertGreaterThan(uploads, 0)
 
-        let drag = try XCTUnwrap(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged,
+        let source = try XCTUnwrap(CGEventSource(stateID: .privateState))
+        let drag = try XCTUnwrap(CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged,
                                          mouseCursorPosition: CGPoint(x: 450, y: 350), mouseButton: .left))
+        drag.flags = []
         drag.setIntegerValueField(.mouseEventDeltaY, value: 12)
         viewport.mouseDragged(with: try XCTUnwrap(NSEvent(cgEvent: drag)))
         XCTAssertEqual(document.camera.angles.y, 0.108, accuracy: 1e-6)

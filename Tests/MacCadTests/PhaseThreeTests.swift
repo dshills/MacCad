@@ -10503,7 +10503,9 @@ final class PhaseThreeTests: XCTestCase {
         await document.waitUntilIdle()
         XCTAssertTrue(document.canReturnToEditorFromReview)
         XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertEqual(document.confirmation?.downstreamProblems.map(\.id), [earlier.id])
+        let affected = try XCTUnwrap(document.confirmation?.downstreamProblems)
+        XCTAssertEqual(affected.map(\.id), [later.id, earlier.id])
+        XCTAssertEqual(affected.map(\.isFailure), [false, true])
         XCTAssertEqual(document.displayPart.blockingReference(for: earlier.id)?.featureID, later.id)
         XCTAssertEqual(document.visibleGeometry.first?.version, BodyVersion(stock.id, later.id))
         document.setReviewView(.current)
@@ -12894,6 +12896,55 @@ final class PhaseThreeTests: XCTestCase {
         try await assertGeometryFailure("A missing edge must fail.") {
             _ = try await service.edgeDistance(first.solid, key: firstKey, to: second.solid, targetKey: "unavailable-edge")
         } verify: { failure in XCTAssertEqual(failure.kind, .reference) }
+    }
+
+    @MainActor func testMixedDistanceLetsViewportReplaceAndRemoveEitherEndpoint() async throws {
+        let history = makeHistory(geometry: geometry)
+        let stock = try Feature.rectSketch(.zero, Point2(24, 16))
+        try await append([stock, .extrude(stock.id, distance: 8)], to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: geometry, assertNoError: false)
+        let body = try document.firstBody(), baseline = document.part.package.manifest
+        var camera = document.camera
+        camera.angles = Camera.Orientation.top.angles
+        let size = CGSize(width: 800, height: 600)
+
+        @discardableResult
+        func click(_ world: SIMD3<Double>, kind: SceneDocument.Pick.Kind, shift: Bool = false) throws -> SceneDocument.Pick {
+            let hit = ViewportPick.findSelection(point: camera.screenPoint(world, in: size), size: size, camera: camera,
+                                                 bodies: [body], kind: document.measurementPickKind,
+                                                 additionalKind: document.additionalMeasurementViewportPickKind)
+            guard case .solid(let pick)? = hit else { return try XCTUnwrap(nil, "Expected a \(kind) at \(world)") }
+            XCTAssertEqual(pick.kind, kind)
+            document.select(pick, additive: shift, generation: document.viewportGeneration)
+            return pick
+        }
+
+        document.measureVertexEdgeDistance()
+        try click(SIMD3(0, 0, 8), kind: .vertex)
+        let edge = try click(SIMD3(12, 16, 8), kind: .edge, shift: true)
+        let corner = try click(SIMD3(24, 0, 8), kind: .vertex, shift: true)
+        XCTAssertEqual(document.picks, [corner, edge])
+        try click(SIMD3(12, 16, 8), kind: .edge, shift: true)
+        XCTAssertEqual(document.picks, [corner])
+        XCTAssertEqual(document.measurementPickKind, .edge)
+
+        document.setDistanceSource(.vertexFace)
+        let face = try click(SIMD3(12, 8, 8), kind: .face, shift: true)
+        try click(SIMD3(24, 0, 8), kind: .vertex, shift: true)
+        XCTAssertEqual(document.picks, [face])
+        let differentCorner = try click(SIMD3(0, 16, 8), kind: .vertex, shift: true)
+        XCTAssertEqual(document.picks, [face, differentCorner])
+
+        document.setDistanceSource(.edgeFace)
+        try click(SIMD3(12, 16, 8), kind: .edge, shift: true)
+        XCTAssertEqual(document.picks, [face, edge])
+        let otherEdge = try click(SIMD3(12, 0, 8), kind: .edge, shift: true)
+        XCTAssertEqual(document.picks, [face, otherEdge])
+        try click(SIMD3(12, 8, 8), kind: .face, shift: true)
+        XCTAssertEqual(document.picks, [otherEdge])
+        XCTAssertNil(document.additionalMeasurementViewportPickKind)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
     }
 
     @MainActor func testVertexEdgeDistanceUsesFiniteTrimsAndReturnsOrderedWorldWitnesses() async throws {

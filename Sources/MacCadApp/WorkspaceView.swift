@@ -1014,13 +1014,14 @@ struct WorkspaceView: View {
         let issues = candidate.downstreamProblems, section = document.blueprintSplit == nil ? document.viewportSection : nil
         let proposedLinks = FeatureReferences.links(in: candidate.result), currentLinks = FeatureReferences.links(in: document.part)
         let move = document.featureMove, insertion = document.featureInsertion
+        let hasWarnings = move == nil ? !issues.isEmpty : issues.contains(where: \.isFailure)
         let position = move.flatMap { draft in draft.destination.map { featureMovePosition($0, in: featureMoveNeighbors(draft), links: currentLinks) } }
         let title = insertion != nil ? "Review Feature Insertion" : move != nil ? "Review Feature Move" : "Downstream Features"
         let applyTitle = insertion != nil ? (issues.isEmpty ? "Insert Feature" : "Keep Insertion")
-            : move != nil ? (issues.isEmpty ? "Apply Move" : "Keep Move") : "Keep Edit"
+            : move != nil ? (hasWarnings ? "Keep Move" : "Apply Move") : "Keep Edit"
         let bodies = document.displayPart.visibleBodies, anyRetained = bodies.contains { section?.retainsAny(of: $0.scene.properties) ?? true }
         return VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: issues.isEmpty ? "arrow.up.arrow.down" : "exclamationmark.triangle").font(.headline)
+            Label(title, systemImage: hasWarnings ? "exclamationmark.triangle" : "arrow.up.arrow.down").font(.headline)
             if let insertion, let anchor = currentLinks[insertion.anchor] {
                 LabeledContent("Proposed position", value: "Before \(anchor.title)").font(.caption)
                 if let id = candidate.insertionContinuation, let nextFeature = proposedLinks[id] {

@@ -36,7 +36,7 @@ struct ShopDrawingPanel: View {
         case coordinate = "World Coordinate"
     }
 
-    private struct Section: Equatable {
+    private struct Section: Equatable, Sendable {
         var position: ShopDrawingSettings.SectionPosition
         var axis: ShopDrawingSettings.SectionAxis
         var reversed: Bool
@@ -55,7 +55,7 @@ struct ShopDrawingPanel: View {
         }
     }
 
-    private struct Request: Equatable {
+    private struct Request: Equatable, Sendable {
         let documentID: CADID
         let revision: UInt64
         let bodyID: CADID
@@ -537,16 +537,18 @@ struct ShopDrawingPanel: View {
                                                            includesHiddenEdges: key.hiddenEdges, includesIsometricView: key.isometricView,
                                                            in: part, geometry: document.geometry)
             }
+            let pdf = try await ShopDrawingPDF.renderPreview { [sheet] in
+                try ShopDrawingPDF.render(sheet, dimensions: key.dimensions, centerMarks: key.centerMarks,
+                                          boltCircles: key.boltCircles, holeDimensionGuides: key.holeDimensionGuides,
+                                          hiddenEdges: key.hiddenEdges, isometricView: key.isometricView,
+                                          paperSize: key.paperSize, printScale: key.printScale,
+                                          titleBlock: key.titleBlock)
+            }
             try Task.checkCancellation()
-            let pdf = try ShopDrawingPDF.render(sheet, dimensions: key.dimensions, centerMarks: key.centerMarks,
-                                                boltCircles: key.boltCircles, holeDimensionGuides: key.holeDimensionGuides,
-                                                hiddenEdges: key.hiddenEdges, isometricView: key.isometricView,
-                                                paperSize: key.paperSize, printScale: key.printScale,
-                                                titleBlock: key.titleBlock)
+            guard key == request else { return }
             guard let rendered = PDFDocument(data: pdf.data), rendered.pageCount == 1 else {
                 throw ShopDrawingError.message("MacCad couldn’t open the generated sheet.")
             }
-            guard key == request else { return }
             failure = nil
             preview = Preview(request: key, sheet: sheet, pdf: pdf, document: rendered)
         } catch is CancellationError {

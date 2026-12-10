@@ -4787,6 +4787,47 @@ final class CutWorkflowTests: XCTestCase {
         try verify(reduced, scaleLabel: "Scale 1:2", ratio: 0.5)
     }
 
+    @MainActor func testShopDrawingVectorPreviewRunsOffMainAndDiscardsCanceledWork() async throws {
+        let (history, body, _) = try await makeStockHistory(thickness: 8)
+        let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Responsive Drawing", sectionFraction: 0.5,
+                                                       in: history.current, geometry: geometry)
+        let preview = try await ShopDrawingPDF.renderPreview {
+            guard !Thread.isMainThread else { throw ShopDrawingError.message("Vector rendering occupied the main thread.") }
+            return try ShopDrawingPDF.render(sheet)
+        }
+        XCTAssertTrue(preview.issues.isEmpty)
+        let pdf = try XCTUnwrap(PDFDocument(data: preview.data))
+        XCTAssertEqual(pdf.pageCount, 1)
+        XCTAssertTrue(pdf.page(at: 0)?.string?.contains("Responsive Drawing") == true)
+
+        let (started, notifyStarted) = AsyncStream<Bool>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        let canceled = OSAllocatedUnfairLock(initialState: false)
+        let obsolete = Task {
+            try await ShopDrawingPDF.renderPreview {
+                let offMain = !Thread.isMainThread
+                notifyStarted.yield(offMain)
+                notifyStarted.finish()
+                guard offMain, release.wait(timeout: .now() + 5) == .success else {
+                    throw ShopDrawingError.message("The main thread could not act while rendering.")
+                }
+                canceled.withLock { $0 = Task.isCancelled }
+                return preview
+            }
+        }
+        var starts = started.makeAsyncIterator()
+        let startedOffMain = await starts.next()
+        XCTAssertEqual(startedOffMain, true)
+        obsolete.cancel()
+        release.signal()
+        do {
+            _ = try await obsolete.value
+            XCTFail("A canceled generation returned a publishable PDF.")
+        } catch is CancellationError {
+            XCTAssertTrue(canceled.withLock { $0 })
+        }
+    }
+
     @MainActor func testShopDrawingPreviewZoomSurvivesSheetReplacement() async throws {
         let service = geometry
         let (history, _, _) = try await makeStockHistory(size: Point2(60, 40), thickness: 8, geometry: service)

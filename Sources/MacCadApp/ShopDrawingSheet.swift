@@ -233,9 +233,20 @@ enum ShopDrawingError: LocalizedError {
     }
 }
 
-struct ShopDrawingPDF {
+struct ShopDrawingPDF: Sendable {
     let data: Data
     let issues: [String]
+
+    static func renderPreview(_ operation: @escaping @Sendable () throws -> Self) async throws -> Self {
+        try Task.checkCancellation()
+        let worker = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return try operation()
+        }
+        let rendered = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+        try Task.checkCancellation()
+        return rendered
+    }
 
     static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = [],
                        centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false, hiddenEdges: Bool = false,
@@ -243,6 +254,7 @@ struct ShopDrawingPDF {
                        paperSize: ShopDrawingSettings.PaperSize = .a3,
                        printScale: ShopDrawingSettings.PrintScale = .automatic,
                        titleBlock: ShopDrawingSettings.TitleBlock = .init()) throws -> Self {
+        try Task.checkCancellation()
         guard !hiddenEdges || sheet.hiddenOutlines != nil else {
             throw ShopDrawingError.message("The hidden drawing edges have not been prepared.")
         }
@@ -265,14 +277,19 @@ struct ShopDrawingPDF {
         }
 
         let designer = Designer(context: context)
-        context.beginPDFPage(nil)
-        let issues = designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions), centerMarks: centerMarks,
-                                   boltCircles: boltCircles, holeDimensionGuides: holeDimensionGuides,
-                                   hiddenEdges: hiddenEdges, isometricView: isometricView,
-                                   paperSize: paperSize, printScale: printScale,
-                                   titleBlock: titleBlock, page: page, pointsPerMillimeter: pointsPerMillimeter)
-        context.endPDFPage()
-        context.closePDF()
+        let issues: [String]
+        do {
+            context.beginPDFPage(nil)
+            defer {
+                context.endPDFPage()
+                context.closePDF()
+            }
+            issues = try designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions), centerMarks: centerMarks,
+                                       boltCircles: boltCircles, holeDimensionGuides: holeDimensionGuides,
+                                       hiddenEdges: hiddenEdges, isometricView: isometricView,
+                                       paperSize: paperSize, printScale: printScale,
+                                       titleBlock: titleBlock, page: page, pointsPerMillimeter: pointsPerMillimeter)
+        }
         return Self(data: bytes as Data, issues: issues)
     }
 
@@ -387,7 +404,7 @@ struct ShopDrawingPDF {
                   holeDimensionGuides: Bool, hiddenEdges: Bool,
                   isometricView: Bool,
                   paperSize: ShopDrawingSettings.PaperSize, printScale: ShopDrawingSettings.PrintScale,
-                  titleBlock: ShopDrawingSettings.TitleBlock, page: CGRect, pointsPerMillimeter: Double) -> [String] {
+                  titleBlock: ShopDrawingSettings.TitleBlock, page: CGRect, pointsPerMillimeter: Double) throws -> [String] {
             let layout = Layout(paperSize: paperSize, pageHeight: page.height)
             let margin = layout.margin
             let width = page.width - 2 * margin
@@ -427,19 +444,23 @@ struct ShopDrawingPDF {
             var dimensionAreas: [ShopDrawingSheet.View: [CGRect]] = [:]
             var cutAreas: [CGRect] = []
             for view in ShopDrawingSheet.View.orthographic + [sheet.sectionView] {
+                try Task.checkCancellation()
                 guard let panel = panels[view] else { continue }
                 context.setStrokeColor(rule); context.setLineWidth(0.6); context.stroke(panel.frame)
                 text(view.title, x: panel.frame.minX + 12, y: panel.frame.maxY - 22, size: 13, bold: true)
                 if view == sheet.sectionView {
-                    drawSection(sheet, in: panel, scale: scale)
+                    try drawSection(sheet, in: panel, scale: scale)
                     if sheet.sectionMesh == nil {
                         text("No material at this position", x: panel.frame.minX + 12, y: panel.frame.minY + 12,
                              size: 12, color: secondary)
                     }
                 } else {
-                    if hiddenEdges, let spans = sheet.hiddenOutlines?[view] { drawHiddenEdges(spans, in: panel, scale: scale) }
+                    if hiddenEdges, let spans = sheet.hiddenOutlines?[view] { try drawHiddenEdges(spans, in: panel, scale: scale) }
                     if boltCircles { drawBoltCircles(sheet, view: view, in: panel, scale: scale) }
-                    for span in sheet.outlines[view] ?? [] { line(span.map { panel.point($0, scale: scale) }, color: ink, width: 0.9) }
+                    for span in sheet.outlines[view] ?? [] {
+                        try Task.checkCancellation()
+                        line(span.map { panel.point($0, scale: scale) }, color: ink, width: 0.9)
+                    }
                     if centerMarks {
                         let labeled = dimensions.marks.filter { $0.view == view }.map(\.center)
                         for center in sheet.standaloneCenterMarks(in: view, excluding: labeled) {
@@ -473,7 +494,7 @@ struct ShopDrawingPDF {
                 if titleBlockLimit != nil, shown.holes == sheet.holes.count, shown.dimensions == dimensions.rows.count,
                    shown.threads == sheet.threads.count, insetHeight >= 80 {
                     let frame = CGRect(x: noteX, y: notesBottom, width: notesWidth, height: insetHeight)
-                    if !drawIsometricView(outlines, in: frame) { issues.append("The isometric view has no drawable outline.") }
+                    if try !drawIsometricView(outlines, in: frame) { issues.append("The isometric view has no drawable outline.") }
                 } else {
                     let suggestion = switch paperSize {
                     case .a4: "Choose A3 or turn off Isometric View."
@@ -506,10 +527,11 @@ struct ShopDrawingPDF {
             return issues
         }
 
-        private func drawIsometricView(_ outlines: [[SIMD2<Double>]], in frame: CGRect) -> Bool {
+        private func drawIsometricView(_ outlines: [[SIMD2<Double>]], in frame: CGRect) throws -> Bool {
             var minimum = SIMD2<Double>(repeating: .infinity)
             var maximum = SIMD2<Double>(repeating: -.infinity)
             for outline in outlines {
+                try Task.checkCancellation()
                 for point in outline {
                     minimum = simd_min(minimum, point)
                     maximum = simd_max(maximum, point)
@@ -526,6 +548,7 @@ struct ShopDrawingPDF {
             context.stroke(frame)
             text(ShopDrawingSheet.View.isometric.title, x: frame.minX + 12, y: frame.maxY - 22, size: 13, bold: true)
             for outline in outlines {
+                try Task.checkCancellation()
                 let points = outline.map { point in
                     let p = (point - center) * scale
                     return CGPoint(x: drawingArea.midX + p.x, y: drawingArea.midY + p.y)
@@ -620,7 +643,7 @@ struct ShopDrawingPDF {
             line([translated(tail, by: -across), tip, translated(tail, by: across)], color: color, width: 0.7)
         }
 
-        private func drawSection(_ sheet: ShopDrawingSheet, in panel: Panel, scale: Double) {
+        private func drawSection(_ sheet: ShopDrawingSheet, in panel: Panel, scale: Double) throws {
             guard let mesh = sheet.sectionMesh else { return }
             func point(_ p: SIMD3<Double>) -> CGPoint {
                 panel.point(sheet.sectionView.project(mesh.worldPoint(p) - sheet.origin), scale: scale)
@@ -628,6 +651,7 @@ struct ShopDrawingPDF {
             let vertices = mesh.vertices.map { point($0.position) }
             let material = CGMutablePath()
             for index in stride(from: 0, to: mesh.indices.count - mesh.indices.count % 3, by: 3) {
+                try Task.checkCancellation()
                 let a = vertices[Int(mesh.indices[index])]
                 let b = vertices[Int(mesh.indices[index + 1])]
                 let c = vertices[Int(mesh.indices[index + 2])]
@@ -648,6 +672,7 @@ struct ShopDrawingPDF {
             }
             context.restoreGState()
             for edge in mesh.edges {
+                try Task.checkCancellation()
                 mesh.forEachDisplaySegment(of: edge) { a, b in line([point(a), point(b)], color: ink, width: 0.9) }
             }
         }
@@ -925,13 +950,14 @@ struct ShopDrawingPDF {
             return box
         }
 
-        private func drawHiddenEdges(_ spans: [[SIMD2<Double>]], in panel: Panel, scale: Double) {
+        private func drawHiddenEdges(_ spans: [[SIMD2<Double>]], in panel: Panel, scale: Double) throws {
             guard !spans.isEmpty else { return }
             context.saveGState()
             defer { context.restoreGState() }
             context.clip(to: panel.frame.insetBy(dx: 1, dy: 1))
             context.setLineDash(phase: 0, lengths: [3, 2])
             for span in spans {
+                try Task.checkCancellation()
                 line(span.map { panel.point($0, scale: scale) }, color: secondary, width: 0.55)
             }
         }

@@ -442,7 +442,8 @@ enum ViewportPick {
     static func findSelection(point cursor: SIMD2<Float>, size: CGSize, camera: Camera, bodies: [EvaluatedBody],
                               sketches: [ViewportSketchPath] = [], sketchesOnly: Bool = false,
                               datums: [ViewportDatum] = [],
-                              kind: SceneDocument.Pick.Kind? = nil, target: BodyVersion? = nil, split: Double? = nil,
+                              kind: SceneDocument.Pick.Kind? = nil, additionalKind: SceneDocument.Pick.Kind? = nil,
+                              target: BodyVersion? = nil, split: Double? = nil,
                               section: ViewportSection? = nil, sectionSurfaces: [ViewportSectionGeometry.Slice] = [],
                               planarFacesOnly: Bool = false, persistentEdgesOnly: Bool = false, projectableEdgesOnly: Bool = false,
                               circularEdgesOnly: Bool = false, persistentVerticesOnly: Bool = false,
@@ -486,8 +487,12 @@ enum ViewportPick {
         if let activeSection { modelPlanes.append(centered.inverse.transpose * activeSection.equation(relativeTo: camera.center)) }
         let surfaceTolerance = 0.000001, lineTolerance = 0.00008
         let surfaceKind: SceneDocument.Pick.Kind = kind == .body ? .body : .face
-        let acceptsSurfaces = !sketchesOnly && (kind == nil || kind == surfaceKind)
-        let pointQuery = radius == 0 && !sketchesOnly && datums.isEmpty && (kind == .face || kind == .body)
+        func accepts(_ candidate: SceneDocument.Pick.Kind) -> Bool {
+            kind == nil || kind == candidate || additionalKind == candidate
+        }
+        let acceptsSurfaces = !sketchesOnly && accepts(surfaceKind)
+        let acceptsEdges = !sketchesOnly && accepts(.edge), acceptsVertices = !sketchesOnly && accepts(.vertex)
+        let pointQuery = radius == 0 && acceptsSurfaces && !acceptsEdges && !acceptsVertices && datums.isEmpty
 
         func unproject(_ location: SIMD2<Double>, depth: Double) -> SIMD3<Double>? {
             let local = centered.inverse * SIMD4(2 * location.x / viewportSize.x - 1, 2 * location.y / viewportSize.y - 1, depth, 1)
@@ -559,7 +564,7 @@ enum ViewportPick {
             guard mesh.pickIndex.bounds.intersects(boundsPlanes) else { continue }
             projectFaces(mesh, transform: transform, boundsPlanes: boundsPlanes, planes: modelPlanes,
                          selectable: eligible ? (bodyIndex, body.version) : nil)
-            if !pointQuery, !sketchesOnly, kind != .face, kind != .body, eligible {
+            if acceptsEdges || acceptsVertices, eligible {
                 selectableMeshes.append((body, transform, boundsPlanes))
             }
         }
@@ -617,10 +622,10 @@ enum ViewportPick {
                                                              aspect: aspect, backingScale: projectionSize.width / size.width) : nil
         for (body, transform, boundsPlanes) in selectableMeshes {
             let mesh = body.scene.mesh
-            if kind != .edge {
+            if acceptsVertices {
                 mesh.pickIndex.vertices.forEach(overlapping: boundsPlanes) { index in
                     let role = mesh.cornerRoles[index]
-                    guard kind == .vertex || role == .feature || (role == .tangent && showsTangentEdges) else { return }
+                    guard (kind != nil && accepts(.vertex)) || role == .feature || (role == .tangent && showsTangentEdges) else { return }
                     let clip = transform * SIMD4(mesh.corners[index], 1)
                     guard modelPlanes.allSatisfy({ simd_dot($0, clip) >= 0 }), let projected = screen(clip) else { return }
                     let pos = SIMD2(projected.x, projected.y), dist = simd_distance(point, pos)
@@ -632,7 +637,7 @@ enum ViewportPick {
                     }
                 }
             }
-            guard kind != .vertex else { continue }
+            guard acceptsEdges else { continue }
             mesh.pickIndex.edges.forEach(overlapping: boundsPlanes) { index in
                 let edge = mesh.edges[index], key = mesh.edgeReferences[edge.key] ?? ""
                 guard !persistentEdgesOnly || !key.isEmpty, !projectableEdgesOnly || edge.isProjectable,
@@ -640,7 +645,7 @@ enum ViewportPick {
                       analyticFilter != .straightEdge || edge.isStraight,
                       allowedEdgeKeys?.contains(key) ?? true, edge.role != .seam,
                       allowedEdges?.contains(.init(body: body.version, key: key)) ?? true,
-                      edge.role == .feature || kind == .edge || showsTangentEdges else { return }
+                      edge.role == .feature || kind != nil || showsTangentEdges else { return }
                 let selection = Selection.solid(.init(kind: .edge, version: body.version, key: key))
                 let ordinal = Int(edge.key)
                 if let blueprintWire {
