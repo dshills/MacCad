@@ -121,9 +121,11 @@ Choose **Project Face Boundary** on a sketch parallel to an earlier planar face.
 
 ## Trim, extend, and finish corners
 
-Use **Trim** in the sketch toolbar to remove a line, arc, or circle span at its intersections. The canvas highlights the span. If the cut would remove a driving dimension or relation, choose **Trim and Remove Constraints** or **Keep Span**. Compatible endpoint joints appear in the constraints list.
+Use **Trim** in the sketch toolbar to remove a line, arc, circle, or spline span at its intersections. The canvas highlights the span. Point on Curve follows the surviving guide if the point is on exactly one retained span. If the cut would remove a driving dimension or relation, choose **Trim and Remove Constraints** or **Keep Span**.
 
 Use **Extend** to lengthen a line or circular arc to the first boundary it reaches. Click an endpoint to preview the added span, or select the exact endpoint in **Entities** and choose **Preview Selected Endpoint**. Confirm with **Extend Endpoint**. If the edit would remove constraints, the preview names them and asks you to confirm that change. Use Sketch Undo to restore the prior geometry and dimensions.
+
+Trim and Extend try to keep a new endpoint attached to the intersecting boundary. The constraints list shows **Coincident** for an endpoint join or **Point on Curve** for the interior of a single line, arc, or circle. An accepted relation keeps the endpoint on that boundary when you edit it later.
 
 Choose **Sketch Fillet** to round a profile corner before extruding it. Pick its two straight sides, enter a **Radius** or a named parameter, and choose **Preview**. The canvas shows the tangent arc and marks the two spans it replaces. If shortening the lines removes a driving constraint, the inspector names it and asks you to **Apply and Remove Constraints**. After applying, edit the radius in the sketch ledger or change its named parameter.
 

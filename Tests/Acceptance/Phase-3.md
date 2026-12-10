@@ -1679,6 +1679,16 @@ Six focused hosted Xcode tests passed in 64.26 seconds including the cold build.
 
 The full hosted Xcode suite finished in 142.61 seconds with 670 passes, three opt-in skips, and zero failures. All verification app instances exited. Managed scratch was empty, recovery matched its baseline, and the temporary document, focused build, result bundles, logs, and temporary directories were removed.
 
+## Associative sketch Trim and Extend
+
+In the native sketch editor, trimming the middle of a horizontal construction rail kept a circle attached to the right-hand fragment with its original Point on Curve constraint ID. The trim attached both new rail ends to the vertical cutters. A proposed trim through the guided circle center named Point on Curve in its removal review. Choosing **Keep Span** preserved the guide. A different trim preview reported that it would keep Point on Curve while removing the endpoint anchor.
+
+Extend highlighted the unique vertical cutter and attached the new endpoint to its interior. Sketch Undo and Redo removed and restored that endpoint and its constraint together. Changing the cutter's fixed X from −7 to −4 mm moved the trimmed rail endpoint to (−4, 0) and the extended line endpoint to (−4, −7). The circle still slid along its surviving rail. Its 8 mm extrusion had a volume of 226.195 mm³ and reopened as Valid.
+
+All 27 focused hosted Xcode tests passed in 66.68 seconds including the cold build. They covered retained line and circular guide spans, signed arcs, ambiguous and unsupported boundary associations, cutter-driven endpoint replay, and existing spline trim and extrusion behavior.
+
+The full Xcode suite finished in 164.05 seconds with 675 passes, three opt-in skips, and zero failures. Verification instances exited, managed scratch was empty, and recovery matched its baseline. The disposable document, focused build, test results, logs, and temporary build directories were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

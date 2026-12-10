@@ -983,7 +983,8 @@ struct SketchCanvas: View {
                     Text("\(session.name) · \(supportLabel)").foregroundStyle(style.secondary).allowsHitTesting(false)
                     if let pendingTrim = tools.pendingTrim {
                         let labels = pendingTrim.releasedConstraints.map(\.kind.title).joined(separator: ", ")
-                        constraintReleaseReview("This trim removes \(labels).", cancelTitle: "Keep Span",
+                        let message = ["This trim removes \(labels).", retainedTrimMessage(pendingTrim)].compactMap { $0 }.joined(separator: " ")
+                        constraintReleaseReview(message, cancelTitle: "Keep Span",
                                                 confirmTitle: "Trim and Remove Constraints", tint: style.invalid,
                                                 cancel: { tools.pendingTrim = nil; interaction.trim = nil },
                                                 confirm: {
@@ -993,7 +994,9 @@ struct SketchCanvas: View {
                     } else if let pendingExtend = tools.pendingExtend {
                         let removes = !pendingExtend.releasedConstraints.isEmpty
                         let labels = pendingExtend.releasedConstraints.map(\.kind.title).joined(separator: ", ")
-                        constraintReleaseReview(removes ? "Extending this endpoint removes \(labels)." : "Extend to the highlighted boundary.",
+                        let endpointNote = pendingExtend.boundaryCurve == nil ? "Extend to the previewed intersection."
+                            : "A Point on Curve constraint can keep the endpoint on the highlighted boundary."
+                        constraintReleaseReview(removes ? "Extending this endpoint removes \(labels)." : endpointNote,
                                                 cancelTitle: "Cancel",
                                                 confirmTitle: removes ? "Extend and Remove Constraints" : "Extend Endpoint",
                                                 tint: removes ? style.invalid : style.linear,
@@ -1232,6 +1235,7 @@ struct SketchCanvas: View {
         let previewDraft = cornerReview?.preview.session.draft ?? editingMirror?.session.draft ?? editingOffset?.session.draft
             ?? pasted?.session.draft ?? movePreview?.session.draft ?? patternPreview?.session.draft
         let previewCurves = editingMirror?.created ?? editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? patternPreview?.created ?? []
+        let extendBoundary = extensionPreview?.boundaryCurve?.entityId ?? extensionPreview?.boundaryEndpoint?.entityId
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let circular, let draft = patternPreview?.session.draft { drawCircularPatternGuide(circular, in: draft, plane: plane, context: context) }
@@ -1248,7 +1252,7 @@ struct SketchCanvas: View {
             }
             for entity in previewDraft?.entities ?? session.draft.entities where !previewCurves.contains(entity.id) {
                 let chosen = selectedEntities.contains(entity.id) || tools.highlightedReference?.entityId == entity.id
-                    || relatedEntities.contains(entity.id) || interaction.hover == SketchRef(entity.id, .entity)
+                    || relatedEntities.contains(entity.id) || interaction.hover == SketchRef(entity.id, .entity) || extendBoundary == entity.id
                 let invalid = document.profileIssues.contains(entity.id.description) || rejection?.entities.contains(entity.id) == true
                 let isMirrorAxis = mirror?.axis == entity.id
                 let isOutline = outline?.boundary == entity.id || outline?.preview?.source.contains(entity.id) == true
@@ -1647,7 +1651,16 @@ struct SketchCanvas: View {
     }
 
     private func trimPrompt(_ trim: SketchTrim?) -> String? {
-        trim?.releasedConstraints.isEmpty == false ? "Click to review the affected constraints." : nil
+        guard let trim else { return nil }
+        return trim.releasedConstraints.isEmpty ? retainedTrimMessage(trim) : "Click to review the affected constraints."
+    }
+
+    private func retainedTrimMessage(_ trim: SketchTrim) -> String? {
+        switch trim.retainedPointOnCurveCount {
+        case 0: nil
+        case 1: "Keeps the Point on Curve constraint on the retained span."
+        case let count: "Keeps \(count) Point on Curve constraints on their retained spans."
+        }
     }
 
     private var selectedExtendEndpoint: SketchRef? {

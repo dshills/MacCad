@@ -29,32 +29,67 @@ private extension SketchConstraint.Kind {
 
 public struct SketchTrim: Equatable, Sendable {
     public let removed: Curve, releasedConstraints: [SketchConstraint]
+    public var retainedPointOnCurveCount: Int { retainedIncidences.count }
     fileprivate let source: SketchEntity, cursor: Point2, fragments: [Fragment]
-    fileprivate struct Fragment: Equatable, Sendable { let curve: Curve; let keepsStart: Bool; let keepsEnd: Bool }
+    fileprivate let retainedIncidences: [CADID: Int]
+
+    fileprivate struct Fragment: Equatable, Sendable {
+        let curve: Curve
+        let keepsStart: Bool, keepsEnd: Bool
+        let startBoundary: SketchRef?, endBoundary: SketchRef?
+    }
 }
 
 public struct SketchTrimPlan: Sendable {
-    fileprivate let source: SketchEntity, stops: [Double], parameterTolerance: Double
+    fileprivate struct Stop: Sendable {
+        let parameter: Double
+        var boundaries: [SketchEntity]
+
+        mutating func add(_ boundary: SketchEntity) {
+            if !boundaries.contains(where: { $0.id == boundary.id }) { boundaries.append(boundary) }
+        }
+    }
+
+    fileprivate let source: SketchEntity, stops: [Stop], parameterTolerance: Double
     fileprivate let coordinateSpace: SketchCoordinateSpace, constraints: [SketchConstraint]
+    fileprivate let incidencePoints: [CADID: Point2], generated: Set<CADID>
 
     public func preview(near cursor: Point2) throws -> SketchTrim {
         let curve = source.curve, closed = curve.kind == .circle, picked = curve.closestTrimParameter(to: cursor)
         guard !stops.contains(where: {
-            let d = abs($0 - picked); return d <= parameterTolerance || (closed && 1 - d <= parameterTolerance)
+            let d = abs($0.parameter - picked); return d <= parameterTolerance || (closed && 1 - d <= parameterTolerance)
         }) else { throw SketchError.invalid("Click the span away from the intersection.") }
-        let start = stops.last(where: { $0 < picked }) ?? (closed ? stops[stops.count - 1] - 1 : 0)
-        let end = stops.first(where: { $0 > picked }) ?? (closed ? stops[0] + 1 : 1)
+        let preceding = stops.last { $0.parameter < picked }, following = stops.first { $0.parameter > picked }
+        let start = preceding?.parameter ?? (closed ? stops[stops.count - 1].parameter - 1 : 0)
+        let end = following?.parameter ?? (closed ? stops[0].parameter + 1 : 1)
+        func fragment(from a: Double, to b: Double, startStop: Stop? = nil, endStop: Stop? = nil) -> SketchTrim.Fragment {
+            let retained = curve.trimmed(from: a, to: b)
+            func boundary(_ role: SketchRef.Role, at stop: Stop?) -> SketchRef? {
+                guard let stop, let point = retained.point(role) else { return nil }
+                return boundaryReference(at: point, on: stop.boundaries, excluding: generated)
+            }
+            return .init(curve: retained, keepsStart: startStop == nil, keepsEnd: endStop == nil,
+                         startBoundary: boundary(.start, at: startStop), endBoundary: boundary(.end, at: endStop))
+        }
         let fragments: [SketchTrim.Fragment] = if closed {
-            [.init(curve: curve.trimmed(from: end, to: start + 1), keepsStart: false, keepsEnd: false)]
+            [fragment(from: end, to: start + 1, startStop: following ?? stops.first, endStop: preceding ?? stops.last)]
         } else {
-            (start > 0 ? [.init(curve: curve.trimmed(from: 0, to: start), keepsStart: true, keepsEnd: false)] : [])
-                + (end < 1 ? [.init(curve: curve.trimmed(from: end, to: 1), keepsStart: false, keepsEnd: true)] : [])
+            (start > 0 ? [fragment(from: 0, to: start, endStop: preceding)] : [])
+                + (end < 1 ? [fragment(from: end, to: 1, startStop: following)] : [])
         }
         guard fragments.allSatisfy({ $0.curve.isValid(in: coordinateSpace) }) else {
             throw SketchError.invalid("The trim would leave a span below the minimum sketch size.")
         }
+        var retainedIncidences: [CADID: Int] = [:]
         let released = constraints.filter { constraint in
-            constraint.refs.contains { ref in
+            if constraint.kind == .pointOnCurve, constraint.refs.last == SketchRef(source.id, .entity) {
+                guard let point = incidencePoints[constraint.id] else { return true }
+                let matching = fragments.indices.filter { fragments[$0].curve.distance(to: point) <= SketchSolver.linearTolerance }
+                guard matching.count == 1 else { return true }
+                retainedIncidences[constraint.id] = matching[0]
+                return false
+            }
+            return constraint.refs.contains { ref in
                 guard ref.entityId == source.id else { return false }
                 switch ref.role {
                 case .start: return !fragments.contains(where: \.keepsStart)
@@ -66,14 +101,33 @@ public struct SketchTrimPlan: Sendable {
             }
         }
         return SketchTrim(removed: curve.trimmed(from: start, to: end), releasedConstraints: released,
-                          source: source, cursor: cursor, fragments: fragments)
+                          source: source, cursor: cursor, fragments: fragments, retainedIncidences: retainedIncidences)
     }
 }
 
 public struct SketchExtend: Equatable, Sendable {
     public let added: Curve, endpoint: SketchRef.Role, releasedConstraints: [SketchConstraint], boundaryEndpoint: SketchRef?
+    public let boundaryCurve: SketchRef?
     public var sourceID: CADID { source.id }
     fileprivate let source: SketchEntity, boundaries: [SketchEntity], replacement: Curve
+}
+
+private func boundaryReference(at point: Point2, on boundaries: [SketchEntity], excluding generated: Set<CADID>) -> SketchRef? {
+    let tolerance = SketchSolver.linearTolerance
+    let eligible = boundaries.filter { !generated.contains($0.id) }
+    let endpoints = eligible.flatMap { candidate in
+        [SketchRef.Role.start, .end].compactMap { role in
+            candidate.curve.point(role).flatMap { simd_distance($0, point) <= tolerance ? SketchRef(candidate.id, role) : nil }
+        }
+    }
+    if endpoints.count == 1 { return endpoints[0] }
+    guard endpoints.isEmpty, eligible.count == 1, let boundary = eligible.first,
+          boundary.curve.kind != .spline, boundary.curve.distance(to: point) <= tolerance else { return nil }
+    return SketchRef(boundary.id, .entity)
+}
+
+private func boundaryJoint(from endpoint: SketchRef, to boundary: SketchRef) -> SketchConstraint {
+    SketchConstraint(boundary.role == .entity ? .pointOnCurve : .coincident, [endpoint, boundary])
 }
 
 public struct SketchOutlineOffset: Equatable, Sendable {
@@ -952,37 +1006,46 @@ public extension SketchDraft {
         let curve = source.curve, sourceBounds = curve.trimBounds, aabbMargin = 2 * SketchSolver.linearTolerance
         let support = curve.trimSupport, parameterTolerance = SketchSolver.linearTolerance / curve.trimLength
         let closed = curve.kind == .circle
-        var intersections: [Double] = []
+        var intersections: [(parameter: Double, boundary: SketchEntity)] = []
         for other in entities where other.id != entity && other.curve.isValid(in: coordinateSpace) {
             guard boxesOverlap(sourceBounds, other.curve.trimBounds, margin: aabbMargin) else { continue }
             let boundary = other.curve.trimSupport
             if case .spline(let first) = support, case .spline(let second) = boundary {
                 // Retain each intersection's parameter on the actual segment.
-                intersections += try first.intersectionParameters(with: second).map(\.first)
+                intersections += try first.intersectionParameters(with: second).map { ($0.first, other) }
             } else {
                 for point in try support.intersections(with: boundary) {
                     if let parameter = curve.trimParameter(at: point), other.curve.trimParameter(at: point) != nil {
-                        intersections.append(parameter)
+                        intersections.append((parameter, other))
                     }
                 }
             }
         }
-        var stops: [Double] = []
-        for value in intersections.sorted() {
-            if !closed, value <= parameterTolerance || value >= 1 - parameterTolerance { continue }
-            if value - (stops.last ?? -.infinity) > parameterTolerance { stops.append(value) }
+        var stops: [SketchTrimPlan.Stop] = []
+        for (parameter, boundary) in intersections.sorted(by: { $0.parameter < $1.parameter }) {
+            if !closed, parameter <= parameterTolerance || parameter >= 1 - parameterTolerance { continue }
+            if let last = stops.indices.last, parameter - stops[last].parameter <= parameterTolerance {
+                stops[last].add(boundary)
+            } else { stops.append(.init(parameter: parameter, boundaries: [boundary])) }
         }
         if closed, stops.count > 1, let first = stops.first, let last = stops.last,
-           1 - last + first <= parameterTolerance {
+           1 - last.parameter + first.parameter <= parameterTolerance {
             stops.removeLast()
+            for boundary in last.boundaries { stops[0].add(boundary) }
         }
         guard stops.count >= (closed ? 2 : 1) else {
             throw SketchError.invalid(closed ? "A circle needs two distinct intersections to trim."
                                             : "The curve needs an intersection between its endpoints to trim.")
         }
+        let affected = constraints.filter { $0.refs.contains { $0.entityId == entity } }
+        var incidencePoints: [CADID: Point2] = [:]
+        for constraint in affected where constraint.kind == .pointOnCurve && constraint.refs.count == 2
+            && constraint.refs[1] == SketchRef(entity, .entity) {
+            incidencePoints[constraint.id] = point(constraint.refs[0])
+        }
         return SketchTrimPlan(source: source, stops: stops, parameterTolerance: parameterTolerance,
-                              coordinateSpace: coordinateSpace,
-                              constraints: constraints.filter { $0.refs.contains { $0.entityId == entity } })
+                              coordinateSpace: coordinateSpace, constraints: affected,
+                              incidencePoints: incidencePoints, generated: linkedGeneratedEntities)
     }
 
     func previewTrim(_ entity: CADID, near cursor: Point2) throws -> SketchTrim {
@@ -995,7 +1058,7 @@ public extension SketchDraft {
         constraints.removeAll { ids.contains($0.id) }
     }
 
-    /// Returns suggested endpoint coincidences. The solver can accept each compatible joint.
+    /// Returns proposed endpoint attachments so the solver can accept each compatible joint.
     @discardableResult
     mutating func applyTrim(_ trim: SketchTrim, releasingConstraints: Bool = false) throws -> [SketchConstraint] {
         guard let index = entities.firstIndex(where: { $0.id == trim.source.id }),
@@ -1011,19 +1074,16 @@ public extension SketchDraft {
             let oldEnd = SketchRef(trim.source.id, .end), newEnd = SketchRef(last.id, .end)
             for i in constraints.indices { constraints[i].refs = constraints[i].refs.map { $0 == oldEnd ? newEnd : $0 } }
         }
-        let copies = linkedCopyEntities
+        for i in constraints.indices {
+            if let fragment = trim.retainedIncidences[constraints[i].id] {
+                constraints[i].refs[1] = SketchRef(retained[fragment].id, .entity)
+            }
+        }
         var joints: [SketchConstraint] = []
         for (fragment, replacement) in zip(trim.fragments, retained) {
-            for role in [SketchRef.Role.start, .end] where !((role == .start && fragment.keepsStart) || (role == .end && fragment.keepsEnd)) {
-                guard let point = replacement.curve.point(role) else { continue }
-                for other in entities where other.id != trim.source.id && !copies.contains(other.id) {
-                    if let end = [SketchRef.Role.start, .end].first(where: {
-                        other.curve.point($0).map { simd_distance($0, point) <= SketchSolver.linearTolerance } == true
-                    }) {
-                        joints.append(SketchConstraint(.coincident, [SketchRef(replacement.id, role), SketchRef(other.id, end)]))
-                        break
-                    }
-                }
+            for (role, boundary) in [(SketchRef.Role.start, fragment.startBoundary), (.end, fragment.endBoundary)] {
+                guard let boundary else { continue }
+                joints.append(boundaryJoint(from: SketchRef(replacement.id, role), to: boundary))
             }
         }
         entities.replaceSubrange(index...index, with: retained)
@@ -1084,12 +1144,7 @@ public extension SketchDraft {
         }
         let boundaryIDs = Set(hits.lazy.filter { $0.travel - travel <= tolerance }.map { $0.boundary.id })
         let boundaries = entities.filter { boundaryIDs.contains($0.id) }.sorted { $0.id < $1.id }
-        let copies = linkedCopyEntities
-        let boundaryEndpoints = boundaries.filter { !copies.contains($0.id) }.flatMap { boundary in
-            ends.compactMap { role in
-                boundary.curve.point(role).flatMap { simd_distance($0, destination) <= tolerance ? SketchRef(boundary.id, role) : nil }
-            }
-        }
+        let boundary = boundaryReference(at: destination, on: boundaries, excluding: linkedGeneratedEntities)
         let released = affected.filter { constraint in
             constraint.refs.contains { ref in
                 guard ref.entityId == entity else { return false }
@@ -1098,11 +1153,12 @@ public extension SketchDraft {
             }
         }
         return SketchExtend(added: added, endpoint: endpoint, releasedConstraints: released,
-                            boundaryEndpoint: boundaryEndpoints.count == 1 ? boundaryEndpoints[0] : nil,
+                            boundaryEndpoint: boundary?.role.isEndpoint == true ? boundary : nil,
+                            boundaryCurve: boundary?.role == .entity ? boundary : nil,
                             source: source, boundaries: boundaries, replacement: replacement)
     }
 
-    /// Returns a suggested endpoint coincidence for the solver to accept if compatible.
+    /// Returns a proposed endpoint attachment for the solver to accept if compatible.
     @discardableResult
     mutating func applyExtend(_ plan: SketchExtend, releasingConstraints: Bool = false) throws -> [SketchConstraint] {
         guard let index = entities.firstIndex(where: { $0.id == plan.sourceID }),
@@ -1112,7 +1168,7 @@ public extension SketchDraft {
         try releaseConstraints(plan.releasedConstraints, allowed: releasingConstraints,
                                message: "Review the affected constraints before extending this endpoint.")
         entities[index] = SketchEntity(plan.replacement, construction: plan.source.construction, id: plan.sourceID)
-        return plan.boundaryEndpoint.map { [SketchConstraint(.coincident, [SketchRef(plan.sourceID, plan.endpoint), $0])] } ?? []
+        return (plan.boundaryEndpoint ?? plan.boundaryCurve).map { [boundaryJoint(from: SketchRef(plan.sourceID, plan.endpoint), to: $0)] } ?? []
     }
 }
 

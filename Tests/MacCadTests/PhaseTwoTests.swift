@@ -3270,13 +3270,80 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertThrowsError(try draft.applyTrim(trim))
         XCTAssertEqual(draft, original)
         let joints = try draft.applyTrim(trim, releasingConstraints: true)
-        XCTAssertTrue(joints.isEmpty)
         XCTAssertEqual(draft.entities[0].id, line.id)
         XCTAssertEqual(draft.entities[0].curve, .line(Point2(-10, 0), Point2(-3, 0)))
         XCTAssertEqual(draft.entities[1].curve, .line(Point2(4, 0), Point2(10, 0)))
         XCTAssertTrue(draft.entities.prefix(2).allSatisfy(\.construction))
+        XCTAssertEqual(joints.map(\.kind), [.pointOnCurve, .pointOnCurve])
+        XCTAssertEqual(joints.map(\.refs), [
+            [.init(line.id, .end), .init(limits[0].id, .entity)],
+            [.init(draft.entities[1].id, .start), .init(limits[1].id, .entity)]
+        ])
         XCTAssertEqual(draft.constraints, [start, .init(.fixPoint, [.init(draft.entities[1].id, .end)], .point(Point2(10, 0)), id: end.id)])
         XCTAssertThrowsError(try draft.applyTrim(trim, releasingConstraints: true))
+    }
+
+    func testTrimPreservesPointOnCurveOnBothRetainedLineFragments() throws {
+        let guide = SketchEntity(.line(Point2(-10, 0), Point2(10, 0)), construction: true)
+        let cutters = [-4.0, 4.0].map { x in SketchEntity(.line(Point2(x, -5), Point2(x, 5)), construction: true) }
+        let centers = [Point2(-7, 0), .zero, Point2(7, 0)]
+        // The probe centers are on the guide but their circles do not intersect it.
+        let probes = centers.map { SketchEntity(.circle(center: $0, radius: 30), construction: true) }
+        let attachments = probes.map {
+            SketchConstraint(.pointOnCurve, [.init($0.id, .center), .init(guide.id, .entity)])
+        }
+        let original = SketchDraft(entities: [guide] + cutters + probes, constraints: attachments)
+        var draft = original
+        let trim = try draft.previewTrim(guide.id, near: .zero)
+        XCTAssertEqual(trim.retainedPointOnCurveCount, 2)
+        XCTAssertEqual(trim.releasedConstraints, [attachments[1]])
+        XCTAssertThrowsError(try draft.applyTrim(trim))
+        XCTAssertEqual(draft, original)
+
+        var changed = original
+        changed.entities[5].curve = .circle(center: Point2(-8, 0), radius: 30)
+        let beforeRejection = changed
+        XCTAssertThrowsError(try changed.applyTrim(trim, releasingConstraints: true))
+        XCTAssertEqual(changed, beforeRejection)
+
+        let joints = try draft.applyTrim(trim, releasingConstraints: true)
+        let right = draft.entities[1]
+        XCTAssertEqual(draft.entities[0].id, guide.id)
+        XCTAssertNotEqual(right.id, guide.id)
+        XCTAssertEqual(draft.constraints, [attachments[0],
+            .init(.pointOnCurve, [attachments[2].refs[0], .init(right.id, .entity)], id: attachments[2].id)])
+        XCTAssertEqual(draft.point(attachments[0].refs[0]), centers[0])
+        XCTAssertEqual(draft.point(attachments[2].refs[0]), centers[2])
+        draft.constraints += joints
+        XCTAssertTrue(try SketchSolver().solve(draft).status.accepted)
+    }
+
+    func testTrimPreservesPointOnCurveOnlyOnTheRetainedRoundSpan() throws {
+        let circle = Curve.circle(center: .zero, radius: 10)
+        let arc = Curve.arc(center: .zero, radius: 10, startAngle: .pi / 2, sweep: -.pi)
+        let circleCutter = Curve.line(Point2(5, -12), Point2(5, 12))
+        let arcCutter = Curve.circle(center: Point2(8, 0), radius: 6)
+        for (guideCurve, cutterCurve, retainedPoint) in [(circle, circleCutter, Point2(-10, 0)), (arc, arcCutter, Point2(0, -10))] {
+            let removedPoint = Point2(10, 0)
+            let guide = SketchEntity(guideCurve, construction: true), cutter = SketchEntity(cutterCurve, construction: true)
+            let kept = SketchEntity(.circle(center: retainedPoint, radius: 30), construction: true)
+            let removed = SketchEntity(.circle(center: removedPoint, radius: 30), construction: true)
+            let onKept = SketchConstraint(.pointOnCurve, [.init(kept.id, .center), .init(guide.id, .entity)])
+            let onRemoved = SketchConstraint(.pointOnCurve, [.init(removed.id, .center), .init(guide.id, .entity)])
+            var draft = SketchDraft(entities: [guide, cutter, kept, removed], constraints: [onKept, onRemoved])
+            let trim = try draft.previewTrim(guide.id, near: removedPoint)
+            XCTAssertEqual(trim.retainedPointOnCurveCount, 1)
+            XCTAssertEqual(trim.releasedConstraints, [onRemoved])
+            let joints = try draft.applyTrim(trim, releasingConstraints: true)
+            let keptFragment = draft.entities[guideCurve.kind == .circle ? 0 : 1]
+            XCTAssertEqual(keptFragment.curve.kind, .arc)
+            XCTAssertEqual(draft.constraints, [
+                .init(.pointOnCurve, [onKept.refs[0], .init(keptFragment.id, .entity)], id: onKept.id)
+            ])
+            XCTAssertEqual(draft.point(onKept.refs[0]), retainedPoint)
+            draft.constraints += joints
+            XCTAssertTrue(try SketchSolver().solve(draft).status.accepted)
+        }
     }
 
     func testTrimHandlesCircleWrapAndSignedArcIntersections() throws {
@@ -3340,6 +3407,7 @@ final class PhaseTwoTests: XCTestCase {
         let tiedPlan = try tied.previewExtend(source.id, endpoint: .end)
         XCTAssertEqual(tiedPlan.added, extensionAtEnd.added)
         XCTAssertNil(tiedPlan.boundaryEndpoint)
+        XCTAssertNil(tiedPlan.boundaryCurve)
         var changed = draft
         changed.delete(right.id)
         let before = changed
@@ -3352,10 +3420,110 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(draft.constraints, [start, horizontal])
         let extensionAtStart = try draft.previewExtend(source.id, endpoint: .start)
         XCTAssertNil(extensionAtStart.boundaryEndpoint)
+        XCTAssertNil(extensionAtStart.boundaryCurve)
         XCTAssertEqual(extensionAtStart.releasedConstraints, [start])
         XCTAssertTrue(try draft.applyExtend(extensionAtStart, releasingConstraints: true).isEmpty)
         XCTAssertEqual(draft.entities.first, SketchEntity(.line(Point2(-4, 0), Point2(8, 0)), construction: true, id: source.id))
         XCTAssertEqual(draft.constraints, [horizontal])
+    }
+
+    func testTrimAndExtendSuggestOnlyUnambiguousInteriorBoundaries() throws {
+        let short = SketchEntity(.line(.zero, Point2(4, 0)))
+        let long = SketchEntity(.line(.zero, Point2(16, 0)))
+        let vertical = SketchEntity(.line(Point2(10, -4), Point2(10, 4)))
+        let diagonal = SketchEntity(.line(Point2(8, -4), Point2(12, 4)))
+        let spline = SketchEntity(.spline(start: Point2(10, -4), control1: Point2(10, -2),
+                                         control2: Point2(10, 2), end: Point2(10, 4)))
+        for cutters in [[vertical, diagonal], [spline]] {
+            var toExtend = SketchDraft(entities: [short] + cutters)
+            let plan = try toExtend.previewExtend(short.id, endpoint: .end)
+            XCTAssertEqual(plan.added, .line(Point2(4, 0), Point2(10, 0)))
+            XCTAssertNil(plan.boundaryEndpoint)
+            XCTAssertNil(plan.boundaryCurve)
+            XCTAssertTrue(try toExtend.applyExtend(plan).isEmpty)
+
+            var toTrim = SketchDraft(entities: [long] + cutters)
+            let trim = try toTrim.previewTrim(long.id, near: Point2(14, 0))
+            XCTAssertEqual(trim.removed, .line(Point2(10, 0), Point2(16, 0)))
+            XCTAssertTrue(try toTrim.applyTrim(trim).isEmpty)
+        }
+    }
+
+    func testTrimAndExtendSuggestPointOnFiniteArcAndCircleInteriors() throws {
+        let short = SketchEntity(.line(.zero, Point2(4, 0)))
+        let long = SketchEntity(.line(.zero, Point2(10, 0)))
+        let center = Point2(10, 0)
+        for curve in [Curve.circle(center: center, radius: 2), .arc(center: center, radius: 2, startAngle: .pi * 0.75, sweep: .pi / 2)] {
+            let cutter = SketchEntity(curve, construction: true), cutterRef = SketchRef(cutter.id, .entity)
+            var toExtend = SketchDraft(entities: [short, cutter])
+            let extensionPlan = try toExtend.previewExtend(short.id, endpoint: .end)
+            XCTAssertNil(extensionPlan.boundaryEndpoint)
+            XCTAssertEqual(extensionPlan.boundaryCurve, cutterRef)
+            let extensionJoints = try toExtend.applyExtend(extensionPlan)
+            XCTAssertEqual(extensionJoints.map(\.kind), [.pointOnCurve])
+            XCTAssertEqual(extensionJoints.map(\.refs), [[.init(short.id, .end), cutterRef]])
+            assertXY(try XCTUnwrap(toExtend.point(.init(short.id, .end))), 8, 0, accuracy: SketchSolver.linearTolerance)
+
+            var toTrim = SketchDraft(entities: [long, cutter])
+            let trim = try toTrim.previewTrim(long.id, near: Point2(9, 0))
+            let trimJoints = try toTrim.applyTrim(trim)
+            XCTAssertEqual(trimJoints.map(\.kind), [.pointOnCurve])
+            XCTAssertEqual(trimJoints.map(\.refs), [[.init(long.id, .end), cutterRef]])
+            assertXY(try XCTUnwrap(toTrim.point(.init(long.id, .end))), 8, 0, accuracy: SketchSolver.linearTolerance)
+        }
+    }
+
+    @MainActor func testTrimAndExtendInteriorEndpointsFollowTheirCutterThroughEditAndReopen() async throws {
+        enum Operation: String, CaseIterable { case trim = "Trim", extend = "Extend" }
+        for operation in Operation.allCases {
+            let document = try makeDocument()
+            let source = SketchEntity(.line(.zero, Point2(operation == .trim ? 16 : 4, 0)))
+            let cutter = SketchEntity(.line(Point2(10, -5), Point2(10, 5)), construction: true)
+            let sourceWhole = SketchRef(source.id, .entity), sourceEnd = SketchRef(source.id, .end)
+            let cutterWhole = SketchRef(cutter.id, .entity)
+            let anchor = SketchConstraint(.fixPoint, [cutterWhole], .point(Point2(10, 0)))
+            let original = SketchDraft(entities: [source, cutter], constraints: [
+                .init(.fixPoint, [.init(source.id, .start)], .point(.zero)), .init(.horizontal, [sourceWhole]),
+                anchor, .init(.vertical, [cutterWhole]), .init(.length, [cutterWhole], .scalar(10))
+            ])
+            let session = document.showSketch(draft: original)
+            switch operation {
+            case .trim:
+                let trim = try original.previewTrim(source.id, near: Point2(14, 0))
+                XCTAssertTrue(trim.releasedConstraints.isEmpty)
+                document.trimSketch(trim, releasingConstraints: false)
+            case .extend:
+                let plan = try document.previewSketchExtension(at: sourceEnd)
+                XCTAssertNil(plan.boundaryEndpoint)
+                XCTAssertEqual(plan.boundaryCurve, cutterWhole)
+                XCTAssertTrue(plan.releasedConstraints.isEmpty)
+                document.extendSketch(plan, releasingConstraints: false)
+            }
+            try await waitUntil { document.sketch?.draft.constraints.contains(where: { $0.kind == .pointOnCurve }) == true }
+            let joined = try XCTUnwrap(document.sketch?.draft, document.error ?? "")
+            let attachment = try XCTUnwrap(joined.constraints.first { $0.kind == .pointOnCurve })
+            XCTAssertEqual(attachment.refs, [sourceEnd, cutterWhole])
+            assertXY(try XCTUnwrap(joined.point(sourceEnd)), 10, 0, accuracy: SketchSolver.linearTolerance)
+
+            let movedAnchor = SketchConstraint(.fixPoint, anchor.refs, .point(Point2(13, 0)), id: anchor.id)
+            document.replaceSketchConstraint(anchor.id, with: movedAnchor, scrubbing: false)
+            try await waitUntil { document.sketch?.draft.constraints.contains(movedAnchor) == true }
+            let edited = try XCTUnwrap(document.sketch?.draft, document.error ?? "")
+            XCTAssertTrue(edited.constraints.contains(attachment))
+            assertXY(try XCTUnwrap(edited.point(sourceEnd)), 13, 0, accuracy: SketchSolver.linearTolerance)
+            document.undo()
+            XCTAssertEqual(document.sketch?.draft, joined)
+            document.redo()
+            XCTAssertEqual(document.sketch?.draft, edited)
+
+            await document.finishSketchAndWait()
+            XCTAssertNil(document.sketch)
+            let (reopened, _) = try await saveAndReopenDocument(document, named: "Associative \(operation.rawValue).maccad")
+            let restored = try XCTUnwrap(reopened.part.sketches[session.id]?.solution)
+            XCTAssertEqual(restored.status, .fullyConstrained)
+            XCTAssertEqual(restored.sketch.constraints, edited.constraints)
+            assertXY(try XCTUnwrap(restored.sketch.point(sourceEnd)), 13, 0, accuracy: SketchSolver.linearTolerance)
+        }
     }
 
     func testExtendClockwiseArcInBothDirectionsKeepsItsSupportAndUntouchedEndpoint() throws {
