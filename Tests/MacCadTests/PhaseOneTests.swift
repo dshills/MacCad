@@ -2094,6 +2094,125 @@ final class PhaseOneTests: XCTestCase {
                           "Stroke width is in screen points and does not depend on zoom or backing scale.")
     }
 
+    @MainActor func testBlueprintRefinedCountersinkStaysVisibleThroughOrbitAt2xBackingScale() async throws {
+        let service = geometry
+        let gallery = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples", isDirectory: true)
+        let flange = gallery.appendingPathComponent("03 Steel Bolt-Circle Flange.maccad", isDirectory: true)
+        let package = try await NativePackage.open(flange)
+        let body = try firstBody(in: await makeHistory(geometry: service).prepareOpen(package))
+        let original = body.scene.mesh
+        let top = body.scene.properties.maximum.z
+        let bottom = body.scene.properties.minimum.z
+        let mouth = SIMD3<Double>(22, 0, top)
+        let bore = SIMD3<Double>(mouth.x, mouth.y, bottom)
+        let pixels = 640, scale = 2, openLens = 0.12
+        let size = CGSize(width: pixels, height: pixels), center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let paperGreen: UInt8 = 36
+        let renderer = try ViewportRenderer()
+        let target = try ViewportPixelTarget(device: renderer.device, size: pixels)
+
+        func cameraRequest(_ camera: Camera) -> ViewportDetailCache.Request {
+            ViewportDetailCache.request(for: [body], enabled: true, canRefine: true,
+                                        pixelsPerMillimeter: camera.orthographicPointsPerMillimeter(in: size, aspect: 1))
+        }
+        func projected(_ world: SIMD3<Double>, camera: Camera) throws -> CGPoint {
+            let matrix = camera.matrix(aspect: 1, projection: .orthographic, relativeTo: camera.center)
+            return try XCTUnwrap(camera.screenPoint(world, matrix: matrix, size: size))
+        }
+        func greenNear(_ world: SIMD3<Double>, in image: [UInt8], camera: Camera, divider: Int) throws -> [UInt8] {
+            let point = try projected(world, camera: camera)
+            let x = Int(point.x), y = Int(point.y)
+            guard x >= divider + 2, x < pixels - 2, y >= 2, y < pixels - 2 else {
+                XCTFail("The rim probe must be inside the Blueprint pane.")
+                return []
+            }
+            return (y - 2...y + 2).flatMap { row in
+                (x - 2...x + 2).map { column in image[(row * pixels + column) * 4 + 1] }
+            }
+        }
+        func checkRim(at worldCenter: SIMD3<Double>, radius: Double, in image: [UInt8],
+                      camera: Camera, split: Double, visible: Bool) throws {
+            let divider = try XCTUnwrap(ViewportDivider(split, drawableWidth: pixels)).column
+            for sector in 0..<12 {
+                let angle = Double(sector) * .pi / 6
+                let sample = worldCenter + SIMD3(radius * cos(angle), radius * sin(angle), 0)
+                let values = try greenNear(sample, in: image, camera: camera, divider: divider)
+                if visible {
+                    XCTAssertTrue(values.contains { $0 > 80 }, "Missing rim ink in sector \(sector) at camera \(camera.angles).")
+                } else {
+                    XCTAssertEqual(Set(values), Set([paperGreen]), "The underside must occlude the countersink entrance.")
+                }
+            }
+        }
+
+        var fit = Camera()
+        fit.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+        fit.angles = Camera.Orientation.top.angles
+        XCTAssertNil(cameraRequest(fit).level)
+        try renderer.setMesh(original)
+        let fitted = try await target.render(renderer, camera: fit, split: 0.5, scale: scale)
+        try checkRim(at: mouth, radius: 4, in: fitted, camera: fit, split: 0.5, visible: true)
+
+        var close = fit
+        let focus = (mouth + bore) / 2, framing = SIMD3<Double>(24, 24, 12)
+        close.fit(minimum: focus - framing, maximum: focus + framing)
+        let initialDensity = close.orthographicPointsPerMillimeter(in: size, aspect: 1)
+        close.zoom(Float(log(54 / initialDensity)), anchoredAt: center, in: size)
+        let request = cameraRequest(close)
+        XCTAssertEqual(request.level, .fine)
+        let prepared = try await ViewportDetailCache().refining([body], to: XCTUnwrap(request.level), using: service)
+        let refined = try XCTUnwrap(try XCTUnwrap(prepared).meshes[original.id])
+        let entrance = try XCTUnwrap(refined.circularEdges.first { rim in
+            abs(rim.radius - 4) < 1e-8 && simd_distance(refined.worldPoint(rim.center), mouth) < 1e-8
+        })
+        let edge = try XCTUnwrap(refined.edges.first { $0.key == entrance.key })
+        let originalEdge = try XCTUnwrap(original.edges.first { $0.key == edge.key })
+        XCTAssertGreaterThan(edge.displayIndices.count, originalEdge.displayIndices.count)
+        let rimKey = try XCTUnwrap(original.edgeReferences[edge.key])
+        XCTAssertEqual(refined.edgeReferences[edge.key], rimKey)
+        func undirected(_ a: UInt32, _ b: UInt32) -> SIMD2<UInt32> { SIMD2(min(a, b), max(a, b)) }
+        var triangleSides: Set<SIMD2<UInt32>> = []
+        for index in stride(from: 0, to: refined.indices.count, by: 3) {
+            let a = refined.indices[index], b = refined.indices[index + 1], c = refined.indices[index + 2]
+            triangleSides.formUnion([undirected(a, b), undirected(b, c), undirected(c, a)])
+        }
+        let wire = refined.edgeDisplayIndices[edge.displayIndices]
+        XCTAssertTrue(zip(wire, wire.dropFirst()).allSatisfy { triangleSides.contains(undirected($0.0, $0.1)) })
+        try renderer.setMesh(refined)
+
+        let initialAngles = SIMD2<Float>(-.pi / 2, .pi / 2), finalAngles = SIMD2<Float>(-0.65, .pi * 0.44)
+        var previous: [UInt8]?
+        for step in 0...5 {
+            close.angles = Camera.turn(from: initialAngles, to: finalAngles, progress: Float(step) / 5)
+            XCTAssertEqual(cameraRequest(close), request)
+            let image = try await target.render(renderer, camera: close, split: openLens, scale: scale)
+            if let previous { XCTAssertFalse(image == previous, "Every camera step should reach the Metal output.") }
+            previous = image
+            try checkRim(at: mouth, radius: 4, in: image, camera: close, split: openLens, visible: true)
+        }
+
+        close.angles = Camera.Orientation.bottom.angles
+        let underside = try await target.render(renderer, camera: close, split: openLens, scale: scale)
+        try checkRim(at: mouth, radius: 4, in: underside, camera: close, split: openLens, visible: false)
+        try checkRim(at: bore, radius: 2, in: underside, camera: close, split: openLens, visible: true)
+
+        close.angles = Camera.Orientation.top.angles
+        let shaded = try await target.render(renderer, camera: close, scale: scale)
+        let clipped = try await target.render(renderer, camera: close, split: 0.5, scale: scale)
+        XCTAssertTrue((0..<pixels).allSatisfy { y in
+            let start = y * pixels * 4, end = start + pixels / 2 * 4
+            return shaded[start..<end] == clipped[start..<end]
+        }, "Moving the divider across the rim must preserve the shaded pixels on its left.")
+        for angle in [-Double.pi / 3, 0, Double.pi / 3] {
+            let onRim = mouth + SIMD3(4 * cos(angle), 4 * sin(angle), 0)
+            let values = try greenNear(onRim, in: clipped, camera: close, divider: pixels / 2)
+            XCTAssertTrue(values.contains { $0 > 80 }, "The remaining half of the clipped rim must stay readable.")
+        }
+        let solidAtDivider = try projected(mouth + SIMD3(0, 5, 0), camera: close)
+        let probe = (Int(solidAtDivider.y) * pixels + pixels / 2) * 4
+        XCTAssertEqual(clipped[probe + 1], paperGreen, "Clipping the plate at the divider must not create an ink edge.")
+    }
+
     @MainActor func testComparisonPicksUseTheVisibleLensAndDrawableDivider() async throws {
         let box = try await geometry.box(width: 60, depth: 40, height: 25)
         let scene = try await geometry.scene(for: box)

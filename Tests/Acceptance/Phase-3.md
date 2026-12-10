@@ -1597,11 +1597,19 @@ Both focused Xcode tests passed in 0.288 seconds. The final warmed focused comma
 
 ## Blueprint close-up geometry
 
-In the native app on the development Mac's 1× display, the magnified countersink rim stayed continuous and the bore measured exactly 4 mm. The hole callout followed the active rim from Top to Isometric. The rounded enclosure kept its smooth inner lip and outer wall at close zoom. At Fit, its XZ section at Y = 27 mm showed the hatched cap and its exact 468 mm² area. Starting and canceling a Shell edit after zooming returned the valid 34,611.734 mm³ enclosure without an undo entry. Native Retina playback and continuous pointer-drag orbit remain manual checks.
+In the native app on the development Mac's 1× display, the magnified countersink rim stayed continuous and the bore measured exactly 4 mm. The hole callout followed the active rim from Top to Isometric. The rounded enclosure kept its smooth inner lip and outer wall at close zoom. At Fit, its XZ section at Y = 27 mm showed the hatched cap and its exact 468 mm² area. Starting and canceling a Shell edit after zooming returned the valid 34,611.734 mm³ enclosure without an undo entry.
 
 The OCCT cylinder probe reduced the worst packed rim chord error from 0.049460 mm to 0.003115 mm and kept the original face and edge identities. An in-flight canceled refinement returned no mesh. The focused hosted tests also covered a tighter outer rim and bore, shared face and wire boundaries, a persistent pick at the improved silhouette, the exact triangle budget boundary, and reuse of a single refined mesh upload across an orbit. Recomputing the default mesh returned the same positions and indices. The serialized B-rep matched byte for byte.
 
 All three focused tests passed in 0.058 seconds. The final warmed focused command took 39.789 seconds. The full Xcode suite executed 652 tests in 123.556 seconds with 649 passes, three opt-in skips, and zero failures. The full command took 163.797 seconds including the build. All test processes exited, managed scratch was empty, and recovery matched its baseline. The disposable native fixtures, isolated build folders, and test results were removed.
+
+## Blueprint pointer orbit
+
+On the development Mac's 1× external display, a viewport drag left the previous build in Top view. The same drag in the new build orbited the flange to a custom view. At close zoom the countersink leader followed the visible rim. Dragging the divider from 50% to 41% shaded clipped the geometry cleanly. The callout disappeared when the drag exposed the underside and returned on the reverse drag. The rounded enclosure also orbited at fit and close zoom, and Section retained its 468 mm² area. Native playback on a physical Retina display remains open.
+
+The hosted AppKit checks covered position-only drag samples, reported deltas, Shift-pan, and a fresh click after releasing a drag. The orbit reused the refined mesh upload and preserved model history. The Metal check drew the fitted and refined countersink at 2× across six camera steps, verified occlusion from below, and checked rim ink and shaded pixels after moving the divider. The two isolated Xcode commands overlapped for 65.847 seconds and passed all three focused checks.
+
+The full Xcode suite executed 654 tests in 121.718 seconds with 651 passes, three opt-in skips, and zero failures. The full command took 158.312 seconds including the build. The test apps exited, managed scratch was empty, and recovery matched its baseline. The disposable models, isolated builds, result bundles, logs, and two inactive Interface Builder pipe directories were removed.
 
 ## Development performance observation
 

@@ -166,7 +166,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard fittingSection != nil, displayedGeneration == document?.viewportGeneration else { return [] }
         return sectionGeometry?.surfaces ?? []
     }
-    private var mouseDownPoint: NSPoint?, didDrag = false, orbitOnly = false
+    private var mouseDownPoint: NSPoint?, previousDragLocation: NSPoint?
+    private var didDrag = false, orbitOnly = false
     private var scrollMode: ViewportScrollMode?, scrollDivider: Double?
     private var orbit: (camera: Camera, started: TimeInterval?, presentations: ViewportPresentations)?
     private static let signposts = OSSignposter(subsystem: "org.maccad.app", category: "performance")
@@ -387,17 +388,28 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self); document?.stopCameraTurn()
         mouseDownPoint = convert(event.locationInWindow, from: nil)
+        previousDragLocation = event.locationInWindow
         didDrag = false; orbitOnly = ViewportNavigation.spaceHeld
     }
 
     override func mouseDragged(with event: NSEvent) {
         didDrag = true
-        if event.modifierFlags.contains(.shift) { rightMouseDragged(with: event) }
-        else { document?.camera.orbit(horizontal: Float(event.deltaX), vertical: Float(event.deltaY)) }
+        var horizontal = event.deltaX, vertical = event.deltaY
+        if let previous = previousDragLocation {
+            let location = event.locationInWindow
+            previousDragLocation = location
+            if horizontal == 0, vertical == 0 {
+                // Some AppKit drag events carry positions without deltas. Window Y increases upward.
+                horizontal = location.x - previous.x
+                vertical = previous.y - location.y
+            }
+        }
+        if event.modifierFlags.contains(.shift) { pan(horizontal: horizontal, vertical: vertical) }
+        else { document?.camera.orbit(horizontal: Float(horizontal), vertical: Float(vertical)) }
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { mouseDownPoint = nil; orbitOnly = false }
+        defer { mouseDownPoint = nil; previousDragLocation = nil; orbitOnly = false }
         guard let point = mouseDownPoint, !didDrag, !orbitOnly, !renderingFailed, let document,
               document.canPickInViewport, bounds.width > 0, bounds.height > 0,
               let generation = displayedGeneration, generation == document.viewportGeneration else { return }
@@ -551,8 +563,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func rightMouseDragged(with event: NSEvent) {
+        pan(horizontal: event.deltaX, vertical: event.deltaY)
+    }
+
+    private func pan(horizontal: CGFloat, vertical: CGFloat) {
         document?.stopCameraTurn()
-        document?.camera.pan(horizontal: Float(event.deltaX), vertical: Float(event.deltaY), viewport: bounds.size)
+        document?.camera.pan(horizontal: Float(horizontal), vertical: Float(vertical), viewport: bounds.size)
     }
 
     override func otherMouseDragged(with event: NSEvent) {

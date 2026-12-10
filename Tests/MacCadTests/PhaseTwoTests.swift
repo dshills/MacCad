@@ -5888,6 +5888,77 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertFalse(visible.spans.isEmpty)
     }
 
+    @MainActor func testPositionOnlyPointerDragsOrbitAndPanTheBlueprintViewport() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let sketch = Feature.sketch(try .circle(center: .zero, radius: 16))
+        try await append([sketch, .extrude(sketch.id, distance: 8)], to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let body = try firstBody(in: document.part)
+        let cache = try await ViewportDetailCache().refining([body], to: .fine, using: service)
+        let refinements = try XCTUnwrap(cache).meshes
+        XCTAssertNotNil(refinements[body.scene.mesh.id])
+
+        let viewport = try DrawableViewport(document: document)
+        let window = NSWindow(contentRect: CGRect(x: 120, y: 120, width: 900, height: 700),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        defer { window.close() }
+        window.orderFrontRegardless()
+
+        document.orient(.front, animated: false)
+        let originalManifest = document.part.package.manifest
+        func update() { viewport.update(increasedContrast: false, light: false, blueprintSplit: 0.5, refinements: refinements) }
+        update()
+        let uploads = viewport.meshUploadCount
+        XCTAssertEqual(uploads, 1)
+        let originalSelection = document.picks
+
+        func pointer(_ type: NSEvent.EventType, at point: CGPoint, flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags,
+                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                             context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+        }
+
+        let start = viewport.convert(CGPoint(x: viewport.bounds.midX, y: viewport.bounds.midY), to: nil)
+        let first = CGPoint(x: start.x + 32, y: start.y + 16)
+        let second = CGPoint(x: first.x + 20, y: first.y - 25)
+        var expectedCamera = document.camera
+        viewport.mouseDown(with: try pointer(.leftMouseDown, at: start))
+        let firstDrag = try pointer(.leftMouseDragged, at: first)
+        XCTAssertEqual(firstDrag.deltaX, 0)
+        XCTAssertEqual(firstDrag.deltaY, 0)
+        expectedCamera.orbit(horizontal: 32, vertical: -16)
+        viewport.mouseDragged(with: firstDrag)
+        XCTAssertEqual(document.camera, expectedCamera)
+
+        expectedCamera.orbit(horizontal: 20, vertical: 25)
+        viewport.mouseDragged(with: try pointer(.leftMouseDragged, at: second))
+        viewport.mouseUp(with: try pointer(.leftMouseUp, at: second))
+        XCTAssertEqual(document.camera, expectedCamera)
+        XCTAssertEqual(document.picks, originalSelection, "Releasing an orbit must not pick under the initial pointer.")
+        viewport.mouseDragged(with: try pointer(.leftMouseDragged, at: start))
+        XCTAssertEqual(document.camera, expectedCamera, "A position-only event needs an active pointer gesture.")
+
+        let panEnd = CGPoint(x: start.x - 18, y: start.y + 11)
+        viewport.mouseDown(with: try pointer(.leftMouseDown, at: start, flags: .shift))
+        expectedCamera.pan(horizontal: -18, vertical: -11, viewport: viewport.bounds.size)
+        viewport.mouseDragged(with: try pointer(.leftMouseDragged, at: panEnd, flags: .shift))
+        viewport.mouseUp(with: try pointer(.leftMouseUp, at: panEnd, flags: .shift))
+        XCTAssertEqual(document.camera, expectedCamera)
+        XCTAssertEqual(document.picks, originalSelection)
+        update()
+        XCTAssertEqual(viewport.meshUploadCount, uploads)
+
+        viewport.mouseDown(with: try pointer(.leftMouseDown, at: start))
+        viewport.mouseUp(with: try pointer(.leftMouseUp, at: start))
+        XCTAssertEqual(document.picks.first?.version, body.version, "A fresh click still picks the visible body.")
+        XCTAssertEqual(document.camera, expectedCamera)
+        XCTAssertEqual(document.part.package.manifest, originalManifest)
+        XCTAssertEqual(document.visibleGeometry.first?.scene.mesh.id, body.scene.mesh.id)
+    }
+
     @MainActor func testEditingNewBodyExposesTheAlternativeProfileBehindTheCommittedSolid() async throws {
         let history = makeHistory()
         func addProfile(_ start: Point2, _ end: Point2) async throws -> Feature {

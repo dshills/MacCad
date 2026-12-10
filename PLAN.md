@@ -51,7 +51,7 @@ UI/UX is a major implementation workstream owned by the macOS interface responsi
 ### Backlog
 
 - [x] **Sharpen Blueprint linework.** Smooth silhouette and feature strokes, keep line weights stable as the user zooms, and distinguish stronger silhouettes from finer interior edges. [Acceptance results](Tests/Acceptance/Phase-3.md#blueprint-stroke-quality)
-- [ ] **Reveal small details in Blueprint close-ups.** Make small hole rims, narrow slots, and fillet edges readable as the user zooms in. Compare a countersunk flange and a rounded enclosure at fit and close-up zoom on standard and Retina displays. Verify smooth orbiting, correct occlusion and divider clipping, and callouts that stay anchored to the visible geometry.
+- [ ] **Reveal small details in Blueprint close-ups.** Make small hole rims, narrow slots, and fillet edges readable as the user zooms in. Compare a countersunk flange and a rounded enclosure at fit and close-up zoom on standard and Retina displays. Verify smooth orbiting, correct occlusion and divider clipping, and callouts that stay anchored to the visible geometry. The standard-display pointer checks and 2× offscreen rendering checks are recorded. [Acceptance results](Tests/Acceptance/Phase-3.md#blueprint-pointer-orbit)
 
 ## Architecture and build boundaries
 
