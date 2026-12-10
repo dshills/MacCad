@@ -149,8 +149,8 @@ struct MCGMesh {
 };
 struct MCGSTLMesh { std::vector<MCGSTLFacet> facets; };
 struct MCGDrawing {
-    std::vector<MCGPoint2> points;
-    std::vector<MCGDrawingSpan> spans;
+    std::vector<MCGPoint2> points, hiddenPoints;
+    std::vector<MCGDrawingSpan> spans, hiddenSpans;
     std::vector<MCGDrawingCircularArc> visibleCircularArcs;
 };
 
@@ -1819,7 +1819,7 @@ MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, 
 void mcg_release_mesh(MCGMesh *mesh) { delete mesh; }
 
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
-                            MCGPoint towardViewer, MCGDrawing **out) {
+                            MCGPoint towardViewer, int32_t includesHiddenEdges, MCGDrawing **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A drawing output is required."); }
     *out = nullptr;
     const auto rightLength = std::hypot(right.x, right.y, right.z);
@@ -1857,9 +1857,10 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
         algorithm->Add(shape->solid);
         algorithm->Update();
         algorithm->Hide();
-        HLRBRep_HLRToShape visible(algorithm);
+        HLRBRep_HLRToShape linework(algorithm);
         auto drawing = std::make_unique<MCGDrawing>();
-        for (const auto &compound : {visible.VCompound(), visible.OutLineVCompound()}) {
+        const auto append = [&](const TopoDS_Shape &compound, std::vector<MCGPoint2> &points,
+                                std::vector<MCGDrawingSpan> &spans) -> MCGStatus {
             for (TopExp_Explorer edges(compound, TopAbs_EDGE); edges.More(); edges.Next()) {
                 const auto edge = TopoDS::Edge(edges.Current());
                 if (BRep_Tool::Degenerated(edge)) { continue; }
@@ -1869,14 +1870,14 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
                 double firstParameter, lastParameter;
                 BRep_Tool::CurveOnSurface(edge, curve, surface, location, firstParameter, lastParameter);
                 if (curve.IsNull() || !std::isfinite(firstParameter) || !std::isfinite(lastParameter)) {
-                    return status(MCG_INVALID_SHAPE, "A visible drawing curve could not be read.");
+                    return status(MCG_INVALID_SHAPE, "A drawing curve could not be read.");
                 }
                 // HLR's projected edges carry their exact p-curves on the XY plane.
                 const Geom2dAdaptor_Curve adaptor(curve, firstParameter, lastParameter);
                 const GCPnts_TangentialDeflection samples(adaptor, 0.08, deflection);
-                const auto first = drawing->points.size();
+                const auto first = points.size();
                 const auto count = static_cast<size_t>(samples.NbPoints());
-                if (drawing->spans.size() >= maxDrawingSpans || count > maxDrawingPoints - first) {
+                if (spans.size() >= maxDrawingSpans || count > maxDrawingPoints - first) {
                     return status(MCG_UNSUPPORTED_TOPOLOGY, "This drawing view exceeds the vector detail limit.");
                 }
                 for (int index = 1; index <= samples.NbPoints(); ++index) {
@@ -1884,17 +1885,29 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
                     if (!std::isfinite(point.X()) || !std::isfinite(point.Y())) {
                         return status(MCG_INVALID_SHAPE, "A drawing curve produced nonfinite coordinates.");
                     }
-                    drawing->points.push_back({point.X(), point.Y()});
+                    points.push_back({point.X(), point.Y()});
                 }
-                if (count >= 2) { drawing->spans.push_back({first, count}); }
-                else { drawing->points.resize(first); }
+                if (count >= 2) { spans.push_back({first, count}); }
+                else { points.resize(first); }
             }
+            return status();
+        };
+        for (const auto &compound : {linework.VCompound(), linework.OutLineVCompound()}) {
+            const auto result = append(compound, drawing->points, drawing->spans);
+            if (result.code != MCG_OK) { return result; }
         }
         if (drawing->spans.empty()) { return status(MCG_EMPTY_RESULT, "The drawing view has no visible outlines."); }
+        if (includesHiddenEdges) {
+            // HLR keeps smooth transitions and periodic seams in separate categories.
+            for (const auto &compound : {linework.HCompound(), linework.OutLineHCompound()}) {
+                const auto result = append(compound, drawing->hiddenPoints, drawing->hiddenSpans);
+                if (result.code != MCG_OK) { return result; }
+            }
+        }
 
         // Use the same visibility result before projection so coincident circles at different
         // depths do not make a hidden opening appear visible.
-        const auto visibleEdges = visible.CompoundOfEdges(HLRBRep_Sharp, true, true);
+        const auto visibleEdges = linework.CompoundOfEdges(HLRBRep_Sharp, true, true);
         for (TopExp_Explorer edges(visibleEdges, TopAbs_EDGE); edges.More(); edges.Next()) {
             const auto edge = TopoDS::Edge(edges.Current());
             if (BRep_Tool::Degenerated(edge)) { continue; }
@@ -1922,7 +1935,9 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
 MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing) {
     return drawing ? MCGDrawingView{drawing->points.data(), drawing->points.size(),
                                     drawing->spans.data(), drawing->spans.size(),
-                                    drawing->visibleCircularArcs.data(), drawing->visibleCircularArcs.size()} : MCGDrawingView{};
+                                    drawing->visibleCircularArcs.data(), drawing->visibleCircularArcs.size(),
+                                    drawing->hiddenPoints.data(), drawing->hiddenPoints.size(),
+                                    drawing->hiddenSpans.data(), drawing->hiddenSpans.size()} : MCGDrawingView{};
 }
 
 void mcg_release_drawing(MCGDrawing *drawing) { delete drawing; }

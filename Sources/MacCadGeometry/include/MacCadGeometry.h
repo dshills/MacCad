@@ -427,12 +427,17 @@ typedef struct {
     size_t spanCount;
     const MCGDrawingCircularArc *visibleCircularArcs;
     size_t visibleCircularArcCount;
+    const MCGPoint2 *hiddenPoints;
+    size_t hiddenPointCount;
+    const MCGDrawingSpan *hiddenSpans;
+    size_t hiddenSpanCount;
 } MCGDrawingView;
 // Visible orthographic linework in millimeters relative to origin. Up is towardViewer crossed with right.
 // Circular sharp-edge fragments carry their world-space circle and one point inside the visible arc.
+// If requested, hidden sharp edges and outlines use separate projected spans.
 // The view borrows the drawing handle.
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
-                            MCGPoint towardViewer, MCGDrawing **out);
+                            MCGPoint towardViewer, int32_t includesHiddenEdges, MCGDrawing **out);
 MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing);
 void mcg_release_drawing(MCGDrawing *drawing);
 typedef struct { float x, y, z; } MCGSTLPoint;

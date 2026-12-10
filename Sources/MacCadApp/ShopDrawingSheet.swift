@@ -76,6 +76,7 @@ struct ShopDrawingSheet: Sendable {
     let sectionReversed: Bool
     let sectionCoordinate: Double
     let outlines: [View: [[SIMD2<Double>]]]
+    private(set) var hiddenOutlines: [View: [[SIMD2<Double>]]]? = nil
     let visibleEntries: [View: [ShopDrawingHoleCenter: SIMD3<Double>]]
     let sectionMesh: DisplayMesh?
     let holes: [ShopDrawingHole]
@@ -86,15 +87,16 @@ struct ShopDrawingSheet: Sendable {
 
     @MainActor
     static func prepare(for body: EvaluatedBody, named name: String, sectionFraction: Double,
-                        sectionAxis: SectionAxis = .z, sectionReversed: Bool = false,
+                        sectionAxis: SectionAxis = .z, sectionReversed: Bool = false, includesHiddenEdges: Bool = false,
                         in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
         try await prepare(for: body, named: name, sectionPosition: .fraction(sectionFraction),
-                          sectionAxis: sectionAxis, sectionReversed: sectionReversed, in: part, geometry: geometry)
+                          sectionAxis: sectionAxis, sectionReversed: sectionReversed, includesHiddenEdges: includesHiddenEdges,
+                          in: part, geometry: geometry)
     }
 
     @MainActor
     static func prepare(for body: EvaluatedBody, named name: String, sectionPosition: SectionPosition,
-                        sectionAxis: SectionAxis = .z, sectionReversed: Bool = false,
+                        sectionAxis: SectionAxis = .z, sectionReversed: Bool = false, includesHiddenEdges: Bool = false,
                         in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
         let properties = body.scene.properties
         let size = properties.maximum - properties.minimum
@@ -108,7 +110,8 @@ struct ShopDrawingSheet: Sendable {
         for view in View.orthographic {
             try Task.checkCancellation()
             let projection = try await geometry.drawingProjection(of: body.scene.solid, origin: origin,
-                                                                   right: view.right, towardViewer: view.towardViewer)
+                                                                   right: view.right, towardViewer: view.towardViewer,
+                                                                   includesHiddenEdges: includesHiddenEdges)
             guard !projection.lines.isEmpty else {
                 throw ShopDrawingError.message("The \(view.title.lowercased()) view has no drawable outline.")
             }
@@ -128,8 +131,24 @@ struct ShopDrawingSheet: Sendable {
         return Self(bodyName: name, unit: unit,
                     revision: part.package.manifest.revision, origin: origin, size: size,
                     sectionAxis: sectionAxis, sectionReversed: sectionReversed, sectionCoordinate: coordinate,
-                    outlines: projections.mapValues(\.lines), visibleEntries: visibleEntries, sectionMesh: section?.mesh, holes: holes,
+                    outlines: projections.mapValues(\.lines),
+                    hiddenOutlines: includesHiddenEdges ? projections.mapValues(\.hiddenLines) : nil,
+                    visibleEntries: visibleEntries, sectionMesh: section?.mesh, holes: holes,
                     sourceIssues: sourceIssues)
+    }
+
+    func addingHiddenEdges(of solid: Solid, geometry: GeometryService) async throws -> Self {
+        guard hiddenOutlines == nil else { return self }
+        var traces: [View: [[SIMD2<Double>]]] = [:]
+        for view in View.orthographic {
+            try Task.checkCancellation()
+            let projection = try await geometry.drawingProjection(of: solid, origin: origin, right: view.right,
+                                                                   towardViewer: view.towardViewer, includesHiddenEdges: true)
+            traces[view] = projection.hiddenLines
+        }
+        var sheet = self
+        sheet.hiddenOutlines = traces
+        return sheet
     }
 
     static func resolveSectionCoordinate(_ position: SectionPosition, axis: SectionAxis,
@@ -177,10 +196,13 @@ struct ShopDrawingPDF {
     let issues: [String]
 
     static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = [],
-                       centerMarks: Bool = false, boltCircles: Bool = false,
+                       centerMarks: Bool = false, boltCircles: Bool = false, hiddenEdges: Bool = false,
                        paperSize: ShopDrawingSettings.PaperSize = .a3,
                        printScale: ShopDrawingSettings.PrintScale = .automatic,
                        titleBlock: ShopDrawingSettings.TitleBlock = .init()) throws -> Self {
+        guard !hiddenEdges || sheet.hiddenOutlines != nil else {
+            throw ShopDrawingError.message("The hidden drawing edges have not been prepared.")
+        }
         let pointsPerMillimeter = 72.0 / 25.4
         let millimeters = paperSize == .a3 ? CGSize(width: 420, height: 297) : CGSize(width: 297, height: 210)
         var page = CGRect(x: 0, y: 0, width: millimeters.width * pointsPerMillimeter, height: millimeters.height * pointsPerMillimeter)
@@ -194,7 +216,7 @@ struct ShopDrawingPDF {
         let designer = Designer(context: context)
         context.beginPDFPage(nil)
         let issues = designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions), centerMarks: centerMarks,
-                                   boltCircles: boltCircles, paperSize: paperSize, printScale: printScale,
+                                   boltCircles: boltCircles, hiddenEdges: hiddenEdges, paperSize: paperSize, printScale: printScale,
                                    titleBlock: titleBlock, page: page, pointsPerMillimeter: pointsPerMillimeter)
         context.endPDFPage()
         context.closePDF()
@@ -289,7 +311,7 @@ struct ShopDrawingPDF {
         private let accent = CGColor(red: 0.07, green: 0.30, blue: 0.50, alpha: 1)
         private let hatch = CGColor(red: 0.53, green: 0.64, blue: 0.74, alpha: 1)
 
-        func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool, boltCircles: Bool,
+        func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool, boltCircles: Bool, hiddenEdges: Bool,
                   paperSize: ShopDrawingSettings.PaperSize, printScale: ShopDrawingSettings.PrintScale,
                   titleBlock: ShopDrawingSettings.TitleBlock, page: CGRect, pointsPerMillimeter: Double) -> [String] {
             let layout = Layout(paperSize: paperSize, pageHeight: page.height)
@@ -340,6 +362,7 @@ struct ShopDrawingPDF {
                              size: 12, color: secondary)
                     }
                 } else {
+                    if hiddenEdges, let spans = sheet.hiddenOutlines?[view] { drawHiddenEdges(spans, in: panel, scale: scale) }
                     if boltCircles { drawBoltCircles(sheet, view: view, in: panel, scale: scale) }
                     for span in sheet.outlines[view] ?? [] { line(span.map { panel.point($0, scale: scale) }, color: ink, width: 0.9) }
                     if centerMarks {
@@ -655,6 +678,17 @@ struct ShopDrawingPDF {
         private func drawCenterCross(at point: CGPoint, halfLength: Double, color: CGColor, width: Double) {
             line([translated(point, by: SIMD2(-halfLength, 0)), translated(point, by: SIMD2(halfLength, 0))], color: color, width: width)
             line([translated(point, by: SIMD2(0, -halfLength)), translated(point, by: SIMD2(0, halfLength))], color: color, width: width)
+        }
+
+        private func drawHiddenEdges(_ spans: [[SIMD2<Double>]], in panel: Panel, scale: Double) {
+            guard !spans.isEmpty else { return }
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.clip(to: panel.frame.insetBy(dx: 1, dy: 1))
+            context.setLineDash(phase: 0, lengths: [3, 2])
+            for span in spans {
+                line(span.map { panel.point($0, scale: scale) }, color: secondary, width: 0.55)
+            }
         }
 
         private func drawBoltCircles(_ sheet: ShopDrawingSheet, view: ShopDrawingSheet.View, in panel: Panel, scale: Double) {

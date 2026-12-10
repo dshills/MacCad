@@ -4189,6 +4189,99 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertFalse(emptyText.contains("Material"))
     }
 
+    @MainActor func testShopDrawingHiddenEdgesPersistsAndDefaultsOff() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let original = try ShopDrawingSettings(bodyID: stock.id, centerMarks: true, paperSize: .a4, printScale: .halfSize)
+        let data = try JSONEncoder().encode(original)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(record["hiddenEdges"])
+        XCTAssertFalse(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).hiddenEdges)
+        var malformed = record
+        malformed["hiddenEdges"] = "show"
+        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: malformed)))
+
+        let shown = try ShopDrawingSettings(bodyID: stock.id, centerMarks: true, hiddenEdges: true,
+                                           paperSize: .a4, printScale: .halfSize)
+        XCTAssertTrue(try history.saveShopDrawing(original))
+        XCTAssertTrue(try history.saveShopDrawing(shown))
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [original])
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Drawing With Hidden Edges.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [shown])
+    }
+
+    @MainActor func testShopDrawingHiddenEdgesShowBlindFloorWithDashedVectors() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(50, 30), thickness: 10, geometry: service)
+        let top = try await Self.topFace(of: stock, at: 10, geometry: service)
+        let hole = try HoleParameters(frame: top.frame, center: Point2(20, 15), diameter: 8, depth: .blind(4))
+        _ = try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+        let drilled = try firstBody(in: history)
+        let part = history.current
+        let base = try await ShopDrawingSheet.prepare(for: drilled, named: "Blind Bore Plate", sectionFraction: 0.5,
+                                                      in: part, geometry: service)
+        XCTAssertNil(base.hiddenOutlines)
+        let traced = try await base.addingHiddenEdges(of: drilled.scene.solid, geometry: service)
+        let hidden = try XCTUnwrap(traced.hiddenOutlines)
+        XCTAssertEqual(Set(hidden.keys), Set(ShopDrawingSheet.View.orthographic))
+        XCTAssertNil(hidden[traced.sectionView])
+        XCTAssertEqual(traced.outlines, base.outlines)
+        XCTAssertEqual(traced.visibleEntries, base.visibleEntries)
+        let center = hole.frame.world(hole.center)
+        let projectedFloor = ShopDrawingSheet.View.front.project(center - SIMD3(0, 0, 4) - base.origin)
+        let matchesFloor: ([SIMD2<Double>]) -> Bool = { span in
+            guard let first = span.first, let last = span.last else { return false }
+            return abs(first.y - projectedFloor.y) < 1e-6 && abs(last.y - projectedFloor.y) < 1e-6
+                && abs(abs(first.x - last.x) - 8) < 1e-6
+                && abs((first.x + last.x) / 2 - projectedFloor.x) < 1e-6
+        }
+        XCTAssertTrue(try XCTUnwrap(hidden[.front]).contains(where: matchesFloor))
+        XCTAssertFalse(try XCTUnwrap(base.outlines[.front]).contains(where: matchesFloor))
+
+        let onLoad = try await ShopDrawingSheet.prepare(for: drilled, named: "Blind Bore Plate", sectionFraction: 0.5,
+                                                        includesHiddenEdges: true, in: part, geometry: service)
+        XCTAssertEqual(onLoad.hiddenOutlines, hidden)
+        for enabled in [false, true] {
+            let rendered = try ShopDrawingPDF.render(traced, hiddenEdges: enabled, printScale: .actualSize)
+            XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: " "))
+            let document = try XCTUnwrap(PDFDocument(data: rendered.data))
+            XCTAssertEqual(document.pageCount, 1)
+            let page = try XCTUnwrap(document.page(at: 0))
+            try withExtendedLifetime(document) {
+                try assertDrawingHasHorizontalVectorSpan(50 * 72 / 25.4, on: page)
+                XCTAssertEqual(try drawingHasHiddenDash(on: page), enabled)
+            }
+            XCTAssertTrue(try XCTUnwrap(page.string).contains("4 mm deep"))
+        }
+    }
+
+    private func drawingHasHiddenDash(on page: PDFPage) throws -> Bool {
+        final class DashState {
+            var found = false
+        }
+        let state = DashState()
+        let table = try XCTUnwrap(CGPDFOperatorTableCreate())
+        defer { CGPDFOperatorTableRelease(table) }
+        CGPDFOperatorTableSetCallback(table, "d") { scanner, info in
+            guard let info else { return }
+            var phase: CGPDFReal = 0, on: CGPDFReal = 0, off: CGPDFReal = 0
+            var lengths: CGPDFArrayRef?
+            guard CGPDFScannerPopNumber(scanner, &phase), CGPDFScannerPopArray(scanner, &lengths),
+                  let lengths, CGPDFArrayGetCount(lengths) == 2,
+                  CGPDFArrayGetNumber(lengths, 0, &on), CGPDFArrayGetNumber(lengths, 1, &off),
+                  phase == 0, on == 3, off == 2 else { return }
+            Unmanaged<DashState>.fromOpaque(info).takeUnretainedValue().found = true
+        }
+        let pdfPage = try XCTUnwrap(page.pageRef)
+        let stream = try XCTUnwrap(CGPDFContentStreamCreateWithPage(pdfPage))
+        defer { CGPDFContentStreamRelease(stream) }
+        let scanner = try XCTUnwrap(CGPDFScannerCreate(stream, table, Unmanaged.passUnretained(state).toOpaque()))
+        defer { CGPDFScannerRelease(scanner) }
+        XCTAssertTrue(CGPDFScannerScan(scanner))
+        return state.found
+    }
+
     @MainActor func testA4ShopDrawingRetainsPhysicalScaleAndReadableNotes() async throws {
         let service = geometry
         let (history, stock, extrusion) = try await makeStockHistory(size: Point2(44, 30), thickness: 8, geometry: service)

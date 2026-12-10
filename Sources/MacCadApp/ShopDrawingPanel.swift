@@ -62,6 +62,7 @@ struct ShopDrawingPanel: View {
         let section: Section
         let centerMarks: Bool
         let boltCircles: Bool
+        let hiddenEdges: Bool
         let paperSize: ShopDrawingSettings.PaperSize
         let printScale: ShopDrawingSettings.PrintScale
         let dimensions: [ShopDrawingDimension]
@@ -93,6 +94,7 @@ struct ShopDrawingPanel: View {
     @State private var section: Section
     @State private var centerMarks: Bool
     @State private var boltCircles: Bool
+    @State private var hiddenEdges: Bool
     @State private var paperSize: ShopDrawingSettings.PaperSize
     @State private var printScale: ShopDrawingSettings.PrintScale
     @State private var dimensions: [ShopDrawingDimension]
@@ -118,6 +120,7 @@ struct ShopDrawingPanel: View {
         _section = State(initialValue: Section(layout: layout))
         _centerMarks = State(initialValue: layout?.centerMarks ?? false)
         _boltCircles = State(initialValue: layout?.boltCircles ?? false)
+        _hiddenEdges = State(initialValue: layout?.hiddenEdges ?? false)
         _paperSize = State(initialValue: layout?.paperSize ?? .a3)
         _printScale = State(initialValue: layout?.printScale ?? .automatic)
         _dimensions = State(initialValue: layout?.dimensions ?? [])
@@ -139,7 +142,7 @@ struct ShopDrawingPanel: View {
         let manifest = part.package.manifest
         let meshID = part.active[selectedBody].flatMap { part.versions[$0]?.scene.mesh.id }
         return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, meshID: meshID,
-                       section: section, centerMarks: centerMarks, boltCircles: boltCircles,
+                       section: section, centerMarks: centerMarks, boltCircles: boltCircles, hiddenEdges: hiddenEdges,
                        paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock)
     }
 
@@ -167,7 +170,7 @@ struct ShopDrawingPanel: View {
     private var hasLayoutChanges: Bool {
         guard let savedLayout else { return true }
         return Section(layout: savedLayout) != section || savedLayout.centerMarks != centerMarks
-            || savedLayout.boltCircles != boltCircles || savedLayout.paperSize != paperSize
+            || savedLayout.boltCircles != boltCircles || savedLayout.hiddenEdges != hiddenEdges || savedLayout.paperSize != paperSize
             || savedLayout.printScale != printScale || savedLayout.dimensions != dimensions || savedLayout.titleBlock != titleBlock
     }
     private var canSaveLayout: Bool {
@@ -311,6 +314,10 @@ struct ShopDrawingPanel: View {
                 .toggleStyle(.checkbox)
                 .fixedSize()
                 .help("Draw pitch circles through visible openings of circular Hole patterns")
+            Toggle("Hidden Edges", isOn: $hiddenEdges)
+                .toggleStyle(.checkbox)
+                .fixedSize()
+                .help("Draw occluded features as dashed lines in the orthographic views")
         }
     }
 
@@ -459,17 +466,21 @@ struct ShopDrawingPanel: View {
         do {
             let sheet: ShopDrawingSheet
             if let preview, preview.request.hasSameGeometry(as: key) {
-                sheet = preview.sheet
+                sheet = if key.hiddenEdges {
+                    try await preview.sheet.addingHiddenEdges(of: body.scene.solid, geometry: document.geometry)
+                } else { preview.sheet }
             } else {
                 try await Task.sleep(for: .milliseconds(140))
                 let name = part.package.manifest.bodies.first { $0.id == body.id }?.name ?? "Body"
                 sheet = try await ShopDrawingSheet.prepare(for: body, named: name, sectionPosition: key.section.position,
                                                            sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
+                                                           includesHiddenEdges: key.hiddenEdges,
                                                            in: part, geometry: document.geometry)
             }
             try Task.checkCancellation()
             let pdf = try ShopDrawingPDF.render(sheet, dimensions: key.dimensions, centerMarks: key.centerMarks,
-                                                boltCircles: key.boltCircles, paperSize: key.paperSize, printScale: key.printScale,
+                                                boltCircles: key.boltCircles, hiddenEdges: key.hiddenEdges,
+                                                paperSize: key.paperSize, printScale: key.printScale,
                                                 titleBlock: key.titleBlock)
             guard let rendered = PDFDocument(data: pdf.data), rendered.pageCount == 1 else {
                 throw ShopDrawingError.message("MacCad couldn’t open the generated sheet.")
@@ -490,7 +501,7 @@ struct ShopDrawingPanel: View {
             let key = current.request
             let layout = try ShopDrawingSettings(bodyID: key.bodyID, sectionPosition: key.section.position,
                                                  sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
-                                                 centerMarks: key.centerMarks, boltCircles: key.boltCircles,
+                                                 centerMarks: key.centerMarks, boltCircles: key.boltCircles, hiddenEdges: key.hiddenEdges,
                                                  paperSize: key.paperSize, printScale: key.printScale,
                                                  dimensions: key.dimensions, titleBlock: key.titleBlock)
             if document.saveShopDrawing(layout) { report("Layout saved in the part. Save the part to keep it on disk.") }
@@ -503,6 +514,7 @@ struct ShopDrawingPanel: View {
         section = Section(layout: layout)
         centerMarks = layout?.centerMarks ?? false
         boltCircles = layout?.boltCircles ?? false
+        hiddenEdges = layout?.hiddenEdges ?? false
         paperSize = layout?.paperSize ?? .a3
         printScale = layout?.printScale ?? .automatic
         dimensions = layout?.dimensions ?? []

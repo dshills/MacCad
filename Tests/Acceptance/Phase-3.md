@@ -1515,6 +1515,14 @@ In the native flange drawing, Cancel discarded the draft part number. Applying P
 
 The final warmed focused Xcode runs overlapped for 32 seconds and passed all seven selected checks. The shared suite executed 611 tests in 111.232 seconds with 608 passes, three opt-in skips, and zero failures. All test instances exited. The isolated builds, test documents, and exported artifacts were removed. Managed scratch was empty, and recovery matched its pre-test baseline.
 
+## Loft Join and Cut and shop drawing hidden edges
+
+In the native app, **Loft → Join** previewed a tapered boss between 12 mm and 6 mm square sections. It added 743.333 mm³ to the 60 × 40 × 8 mm plate and produced a single 18 mm tall body. Editing the same Loft to **Cut** removed 264.667 mm³ and left a tapered pocket in the original 8 mm plate. The saved feature kept the target body ID. Hosted checks covered named dimensions, cap replay, Undo and Redo, save and reopen, and a detached loft that kept the last valid preview. An unaffected blind hole retained its verified callout through both modes.
+
+In the native flange drawing, **Hidden Edges** started off. Turning it on added dashed bore walls and floors in Front and Right. The exported single-page A3 PDF was rendered and inspected at 125 dpi. It showed the dashed lines behind the visible outlines, the hatched section, and the 8 mm depth and Ø8 mm countersink callout at 1:1. Saving and reopening the flange restored the setting. Hosted checks verified the blind-floor geometry, dashed PDF vectors, and fixed A4 print scale.
+
+The isolated cold builds overlapped for 82 seconds. The warmed focused runs overlapped for five seconds and passed all eight selected checks. The shared Xcode suite executed 617 tests in 115.068 seconds with 614 passes, three opt-in skips, and zero failures. Its command took 191 seconds including the build. All test instances exited. The disposable builds, documents, PDF, and abandoned Interface Builder pipes were removed. Managed scratch was empty and recovery entries matched the baseline.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
