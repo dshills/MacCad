@@ -97,6 +97,16 @@ public struct PartEvaluation: Sendable {
     mutating func reidentify(_ id: CADID) { package.manifest.reidentify(id) }
     mutating func setRevision(_ revision: UInt64) { package.manifest.revision = revision }
     mutating func setShopDrawing(_ settings: ShopDrawingSettings) throws { try package.manifest.setShopDrawing(settings) }
+    mutating func setBodyVisibility(_ shown: Bool, for ids: Set<CADID>) -> Bool {
+        var changed = false
+        for index in package.manifest.bodies.indices {
+            let record = package.manifest.bodies[index]
+            guard ids.contains(record.id), active[record.id] != nil, record.visible != shown else { continue }
+            package.manifest.bodies[index].visible = shown
+            changed = true
+        }
+        return changed
+    }
     private func feature(id: CADID) -> Feature? { featureIndices[id].map { package.manifest.features[$0] } }
 
     public var bodies: [EvaluatedBody] {

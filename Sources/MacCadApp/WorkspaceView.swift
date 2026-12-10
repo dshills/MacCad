@@ -1795,6 +1795,8 @@ private struct NavigatorSidebarView: View {
             return assembly?.labelsByBody[body.id].map { filter.matchesAssembly($0 + [name], visibility: vis) } ?? filter.matches(name, vis)
         }
         let bodiesByID = Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) })
+        let matchingBodyIDs = Set(bodiesByID.keys)
+        let visibleBodyIDs = Set(part.bodies.lazy.filter { recordsByID[$0.id]?.visible != false }.map(\.id))
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 9) {
                 if filter.isActive && features.isEmpty && bodies.isEmpty {
@@ -1826,22 +1828,27 @@ private struct NavigatorSidebarView: View {
                             .font(.caption).foregroundStyle(contrast == .increased ? Color.primary : Color.secondary).accessibilityHidden(true)
                     }
                 }
-                if !filter.isActive || !bodies.isEmpty || hasAssemblies {
+                if !filter.isActive || !part.bodies.isEmpty {
                     if !filter.isActive || !features.isEmpty { Divider() }
                     HStack {
                         Text("Bodies").font(.headline).accessibilityAddTraits(.isHeader)
                         Spacer()
                         if hasAssemblies { Toggle("By Assembly", isOn: $groupBodiesByAssembly).toggleStyle(.button).controlSize(.small) }
+                        if !part.bodies.isEmpty {
+                            bodyVisibilityMenu(matching: matchingBodyIDs, filtered: filter.isActive && matchingBodyIDs.count < part.bodies.count)
+                        }
                     }
                     if part.bodies.isEmpty { Text(document.entry?.name ?? "No bodies").foregroundStyle(.secondary) }
                 }
                 if let assembly {
-                    ForEach(assembly.rows(matching: Set(bodiesByID.keys), collapsed: filter.isActive ? [] : collapsedAssemblies)) { row in
+                    ForEach(assembly.rows(matching: matchingBodyIDs, collapsed: filter.isActive ? [] : collapsedAssemblies)) { row in
                         Group {
                             switch row.id {
                             case .group(let id):
                                 if let group = assembly.groups[id], let title = row.title {
-                                    assemblyGroup(id, title: title, bodies: group.bodies, searching: filter.isActive)
+                                    let scope = filter.isActive ? group.bodies.intersection(matchingBodyIDs) : group.bodies
+                                    assemblyGroup(id, title: title, bodies: group.bodies, visibilityScope: scope,
+                                                  visible: scope.intersection(visibleBodyIDs).count, searching: filter.isActive)
                                 }
                             case .body(let id):
                                 if let body = bodiesByID[id] {
@@ -1860,13 +1867,50 @@ private struct NavigatorSidebarView: View {
         }
     }
 
-    private func assemblyGroup(_ id: AssemblyNavigator.GroupID, title: String, bodies: Set<CADID>, searching: Bool) -> some View {
+    private func bodyVisibilityMenu(matching: Set<CADID>, filtered: Bool) -> some View {
+        Menu {
+            Button("Show All Bodies", systemImage: "eye") { document.setAllBodiesVisible(true) }
+                .disabled(!document.canSetAllBodiesVisible(true))
+            Button("Hide All Bodies", systemImage: "eye.slash") { document.setAllBodiesVisible(false) }
+                .disabled(!document.canSetAllBodiesVisible(false))
+            if filtered {
+                Divider()
+                visibilityActions("Matching Bodies", ids: matching)
+            }
+        } label: {
+            Label("Body Visibility", systemImage: "eye").labelStyle(.iconOnly)
+        }
+        .menuStyle(.borderlessButton).fixedSize().controlSize(.small)
+        .help("Body visibility actions").accessibilityLabel("Body Visibility")
+        .disabled(!document.canSetAllBodiesVisible(true) && !document.canSetAllBodiesVisible(false))
+    }
+
+    @ViewBuilder private func visibilityActions(_ scope: String, ids: Set<CADID>) -> some View {
+        Button("Show \(scope)", systemImage: "eye") { document.setBodyVisibility(true, for: ids) }
+            .disabled(!document.canSetBodyVisibility(true, for: ids))
+        Button("Hide \(scope)", systemImage: "eye.slash") { document.setBodyVisibility(false, for: ids) }
+            .disabled(!document.canSetBodyVisibility(false, for: ids))
+    }
+
+    private func assemblyGroup(_ id: AssemblyNavigator.GroupID, title: String, bodies: Set<CADID>,
+                               visibilityScope: Set<CADID>, visible: Int, searching: Bool) -> some View {
         let expanded = searching || !collapsedAssemblies.contains(id)
+        let scope = searching ? "Matching Group Bodies" : "Group Bodies"
+        let state = "\(visible) of \(visibilityScope.count) \(searching ? "matching " : "")bodies visible"
+        let symbol = visible == 0 ? "eye.slash" : visible == visibilityScope.count ? "eye" : "circle.lefthalf.filled"
         return HStack(spacing: 6) {
             Button { if expanded { collapsedAssemblies.insert(id) } else { collapsedAssemblies.remove(id) } } label: {
                 Label(title, systemImage: expanded ? "chevron.down" : "chevron.right").lineLimit(1)
             }.disabled(searching).help(title).accessibilityLabel(expanded ? "Collapse \(title)" : "Expand \(title)")
             Spacer(minLength: 4)
+            Menu {
+                visibilityActions(scope, ids: visibilityScope)
+            } label: {
+                Label("Visibility for \(title)", systemImage: symbol).labelStyle(.iconOnly)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().controlSize(.small)
+            .help(state).accessibilityLabel("Visibility for \(title)").accessibilityValue(state)
+            .disabled(!document.canSetBodyVisibility(true, for: visibilityScope) && !document.canSetBodyVisibility(false, for: visibilityScope))
             Button { document.isolateBodies(bodies) } label: { Image(systemName: "scope") }
                 .disabled(!document.canIsolateBodies(bodies)).help("Isolate visible bodies in \(title)").accessibilityLabel("Isolate \(title)")
         }.buttonStyle(.borderless).font(.caption)

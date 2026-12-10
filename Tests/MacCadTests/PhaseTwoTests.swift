@@ -10,6 +10,65 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testBulkBodyVisibilityUsesOneUndoAndPreservesAssemblyGeometry() async throws {
+        let source = fixtures.appendingPathComponent("Exchange/colored-nested-occurrences.step")
+        let document = try await openSTEPDocument(at: source)
+        await document.openSTEP(source).value
+        document.assertCleanImport()
+        let baseline = document.part.package.manifest
+        let bodies = document.part.bodies, ids = Set(bodies.map(\.id))
+        let importedAssembly = try XCTUnwrap(baseline.features.first?.id)
+        let group = try XCTUnwrap(document.assemblyNavigator.groups[.init(importFeature: importedAssembly, path: [])])
+        let filter = NavigatorFilter("carrier b")
+        let matches = Set(ids.filter { filter.matchesAssembly(document.assemblyNavigator.labelsByBody[$0] ?? [], visibility: "Visible") })
+        let firstGroupMatches = matches.intersection(group.bodies)
+        XCTAssertEqual(ids.count, 6)
+        XCTAssertEqual(group.bodies.count, 3)
+        XCTAssertEqual(matches.count, 2)
+        XCTAssertEqual(firstGroupMatches.count, 1)
+        let camera = document.camera
+
+        document.setBodyVisibility(false, for: firstGroupMatches)
+        let filtered = ids.subtracting(firstGroupMatches)
+        XCTAssertEqual(Set(document.exportScope().visibleBodies.map(\.id)), filtered)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        XCTAssertFalse(document.canSetBodyVisibility(false, for: firstGroupMatches))
+        document.setBodyVisibility(false, for: firstGroupMatches)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        document.setBodyVisibility(false, for: group.bodies)
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), ids.subtracting(group.bodies))
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 2)
+        document.undo()
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), filtered)
+        document.redo()
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), ids.subtracting(group.bodies))
+        XCTAssertEqual(document.camera, camera)
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        for body in document.part.bodies {
+            let before = try XCTUnwrap(bodies.first { $0.version == body.version })
+            XCTAssertTrue(body.scene.solid === before.scene.solid)
+            XCTAssertEqual(body.scene.mesh.id, before.scene.mesh.id)
+        }
+
+        let unrelated = ids.subtracting(group.bodies)
+        document.isolateBodies(unrelated)
+        document.setAllBodiesVisible(true)
+        XCTAssertTrue(document.showsBodyIsolation)
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), unrelated)
+        XCTAssertEqual(Set(document.exportScope().visibleBodies.map(\.id)), ids)
+        document.exitBodyIsolation()
+        document.setAllBodiesVisible(false)
+        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        XCTAssertFalse(document.canSetAllBodiesVisible(false))
+        document.undo()
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), ids)
+
+        document.setBodyVisibility(false, for: matches)
+        let saved = try await saveAndReopenDocument(document, named: "Assembly Visibility.maccad").document
+        XCTAssertEqual(Set(saved.visibleGeometry.map(\.id)), ids.subtracting(matches))
+        XCTAssertEqual(saved.part.package.manifest.features, baseline.features)
+    }
+
     @MainActor func testRotateSketchCurvesTransportsNamedAnchorsAndRebuildsTheSameSolid() async throws {
         let history = makeHistory()
         let stockX = try DocumentParameter(name: "stock_x", kind: .length, formula: .init("7 mm", unit: .mm))

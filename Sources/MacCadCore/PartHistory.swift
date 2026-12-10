@@ -252,6 +252,14 @@ public final class PartHistory {
         return true
     }
 
+    /// Visibility edits reuse evaluated solids and form one undo entry for the entire selection.
+    public func setBodyVisibility(_ shown: Bool, for ids: Set<CADID>) throws -> Bool {
+        var result = current
+        guard result.setBodyVisibility(shown, for: ids) else { return false }
+        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
+        return true
+    }
+
     public func undo() {
         guard canUndo, let preceding = past.popLast() else { return }
         future.append(current); advance(to: preceding)

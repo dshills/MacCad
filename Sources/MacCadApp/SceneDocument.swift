@@ -5346,7 +5346,33 @@ final class SceneDocument: ObservableObject {
     }
 
     func toggleBodyVisibility(_ id: CADID) {
-        mutate { if let index = $0.manifest.bodies.firstIndex(where: { $0.id == id }) { $0.manifest.bodies[index].visible.toggle() } }
+        setBodyVisibility(!visibleBodyIDs.contains(id), for: [id])
+    }
+
+    func canSetBodyVisibility(_ shown: Bool, for ids: Set<CADID>) -> Bool {
+        guard !editing else { return false }
+        let visible = visibleBodyIDs
+        return ids.contains { part.active[$0] != nil && visible.contains($0) != shown }
+    }
+
+    func setBodyVisibility(_ shown: Bool, for ids: Set<CADID>) {
+        guard canSetBodyVisibility(shown, for: ids) else { return }
+        do {
+            if try history.setBodyVisibility(shown, for: ids) {
+                error = nil
+                refresh()
+            }
+        } catch { report(error) }
+    }
+
+    func canSetAllBodiesVisible(_ shown: Bool) -> Bool {
+        guard !editing else { return false }
+        let visible = visibleBodyIDs
+        return part.active.keys.contains { visible.contains($0) != shown }
+    }
+
+    func setAllBodiesVisible(_ shown: Bool) {
+        setBodyVisibility(shown, for: Set(part.active.keys))
     }
 
     private func validatedName(_ name: String, errorMessage: String) -> String? {

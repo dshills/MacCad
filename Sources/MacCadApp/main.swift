@@ -550,6 +550,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func fitSelection() { current?.sceneDocument.fitSelection() }
     @objc private func isolateSelection() { current?.sceneDocument.isolateSelection() }
     @objc private func exitBodyIsolation() { current?.sceneDocument.exitBodyIsolation() }
+    @objc private func showAllBodies() { current?.sceneDocument.setAllBodiesVisible(true) }
+    @objc private func hideAllBodies() { current?.sceneDocument.setAllBodiesVisible(false) }
     @objc private func toggleTangentEdges() { current?.sceneDocument.toggleTangentEdges() }
     @objc private func newSketch() { if let doc = current?.sceneDocument { doc.beginSketch(plane: doc.sketchDatum) } }
 
@@ -622,6 +624,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(fitSelection): return doc?.canFitSelection == true
         case #selector(isolateSelection): return doc?.canIsolateSelection == true
         case #selector(exitBodyIsolation): return doc?.showsBodyIsolation == true
+        case #selector(showAllBodies): return doc?.canSetAllBodiesVisible(true) == true
+        case #selector(hideAllBodies): return doc?.canSetAllBodiesVisible(false) == true
         case #selector(toggleTangentEdges):
             guard let doc else { return false }
             menuItem.state = doc.showsTangentEdges ? .on : .off
@@ -691,6 +695,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Fit All", #selector(fit), key: "0", to: view)
         add("Fit Selection", #selector(fitSelection), key: "0", modifiers: [.command, .shift], to: view)
         addItems([("Isolate Selection", #selector(isolateSelection), ""), ("Exit Isolation", #selector(exitBodyIsolation), ""),
+                  ("Show All Bodies", #selector(showAllBodies), ""), ("Hide All Bodies", #selector(hideAllBodies), ""),
                   ("Show Tangent Edges", #selector(toggleTangentEdges), "")], to: view)
         add("Select Body…", #selector(selectBodyFromNavigator), key: "b", modifiers: [.command, .option], to: view)
         view.addItem(.separator())
