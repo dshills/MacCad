@@ -29,6 +29,14 @@ The owner column names a responsibility. One implementer can carry several respo
 
 The first integration path is P01 → P02 → P04 → P05 → P06 → P08. P03 and P07 can finish while the sketch or modeling work proceeds. After P08, keep P09 and P10 independently testable. P11 starts after both are accepted because export uses the coordinated replacement path delivered by P10. P14 measures the optimized build and P16 repeats the required timing and correctness gates on the exact signed candidate before release.
 
+## Completed core CAD milestones
+
+This batch followed the Letter and Tabloid shop drawing milestone.
+
+1. **Internal and external threads.** Model straight, single-start metric threads on cylindrical bores and shafts with editable nominal diameter, pitch, and threaded length. Acceptance covered a matching M10 × 1.5 pair, modeled engagement limits, and STEP exchange. [Acceptance results](Tests/Acceptance/Phase-3.md#modeled-threads-and-connected-spline-spans)
+2. **Connected spline spans.** Continue cubic splines through exact tangent joins. Acceptance covered editable control points, rebuilding a closed extruded profile, and save and reopen. [Acceptance results](Tests/Acceptance/Phase-3.md#modeled-threads-and-connected-spline-spans)
+3. **Tapered Extrude and Cut.** Apply a signed draft angle to fixed-depth extrusions and cuts of circular and rectangular profiles. Acceptance covered tapered bounds, supported downstream references, and recovery from a collapsed preview. [Acceptance results](Tests/Acceptance/Phase-3.md#tapered-extrude-and-cut)
+
 ## UI and UX workstream
 
 UI/UX is a major implementation workstream owned by the macOS interface responsibility. Budget it separately from kernel and persistence work. Review the interaction design before wiring each milestone's UI, then exercise the implemented flow in the native app. Include viewport space, window resizing, menus, focus and keyboard navigation, visible progress and recovery, and accessibility in the review. Track usability findings with a reproduction and the task that owns the fix.
@@ -39,6 +47,11 @@ UI/UX is a major implementation workstream owned by the macOS interface responsi
 | M2 · P08 | Design and review the editable bracket flow, including sketch entry and exit, dimension fields, selection order, preview versus commit, and the transition from a failed reference to an explicit repair. | Complete the bracket workflow using the normal controls. Inspect keyboard focus, Cancel, invalid inputs, Undo/Redo, and Keep Edit or Cancel with a blocked fillet. |
 | M3 · P12, P13 | Review discoverability of modeling commands, visibility and picking, save conflicts, recovery, and import/export errors. Test keyboard access and VoiceOver while implementing these flows. | Record the AT-12 run, the measurements and selection checks, and the conflict, recovery, and cancellation exercises. Assign and resolve issues that prevent the specified workflows. |
 | M4 · P14, P16 | Review perceived responsiveness on reference hardware and retest the keyboard, VoiceOver, and offline workflows on the signed candidate. | Retain the viewport and interaction timing evidence and the signed-candidate AT-10 and AT-12 results in the release record. |
+
+### Backlog
+
+- [x] **Sharpen Blueprint linework.** Smooth silhouette and feature strokes, keep line weights stable as the user zooms, and distinguish stronger silhouettes from finer interior edges. [Acceptance results](Tests/Acceptance/Phase-3.md#blueprint-stroke-quality)
+- [ ] **Reveal small details in Blueprint close-ups.** Make small hole rims, narrow slots, and fillet edges readable as the user zooms in. Compare a countersunk flange and a rounded enclosure at fit and close-up zoom on standard and Retina displays. Verify smooth orbiting, correct occlusion and divider clipping, and callouts that stay anchored to the visible geometry.
 
 ## Architecture and build boundaries
 
