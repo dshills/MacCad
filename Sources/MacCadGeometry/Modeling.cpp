@@ -3946,6 +3946,188 @@ MCGStatus mcg_follow_face(const MCGShape *shape, const char *previousKey, const 
     });
 }
 
+namespace {
+gp_Vec radialFrom(const gp_Ax1 &axis, const gp_Pnt &point) {
+    const gp_Vec direction(axis.Direction());
+    const gp_Vec fromAxis(axis.Location(), point);
+    return fromAxis - direction * fromAxis.Dot(direction);
+}
+
+std::optional<bool> planarTrimFacesCavity(const TopoDS_Face &face, const TopoDS_Shape &sharedEdge,
+                                          const gp_Pln &plane, const gp_Ax1 &axis) {
+    TopoDS_Edge use;
+    for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
+        if (!edges.Current().IsSame(sharedEdge)) { continue; }
+        if (!use.IsNull()) { return std::nullopt; }
+        use = TopoDS::Edge(edges.Current());
+    }
+    if (use.IsNull() || (use.Orientation() != TopAbs_FORWARD && use.Orientation() != TopAbs_REVERSED)) {
+        return std::nullopt;
+    }
+    const BRepAdaptor_Curve curve(use);
+    const auto first = curve.FirstParameter(), last = curve.LastParameter();
+    if (!std::isfinite(first) || !std::isfinite(last) || last <= first) { return std::nullopt; }
+    gp_Pnt point;
+    gp_Vec tangent;
+    curve.D1(first + (last - first) / 2, point, tangent);
+    if (use.Orientation() == TopAbs_REVERSED) { tangent.Reverse(); }
+    const auto radial = radialFrom(axis, point);
+    if (tangent.Magnitude() <= Precision::Confusion() || radial.Magnitude() <= Precision::Confusion()) {
+        return std::nullopt;
+    }
+    // The oriented planar boundary has material on the left. An inward-facing
+    // trim is a shoulder or floor; the usual surrounding stock is radially outside.
+    const auto inward = gp_Vec(plane.Axis().Direction()).Crossed(tangent.Normalized());
+    const auto side = inward.Dot(radial.Normalized());
+    if (std::abs(side) <= Precision::Angular()) { return std::nullopt; }
+    return side < 0;
+}
+}
+
+MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drilled,
+                                   const MCGPoint *centers, size_t centerCount, MCGPoint outward, double entranceRadius,
+                                   const MCGShape *const *versions, const uint8_t *rigidSteps,
+                                   size_t count, int32_t *unchanged) {
+    if (!stock || !drilled || !centers || !centerCount || centerCount > 100 || !unchanged
+        || (count && (!versions || !rigidSteps))) {
+        return status(MCG_INVALID_INPUT, "Stock, the drilled body, and its subsequent versions are required.");
+    }
+    *unchanged = 0;
+    return guarded([&] {
+        gp_Vec holeOutward(outward.x, outward.y, outward.z);
+        if (!std::isfinite(holeOutward.Magnitude()) || holeOutward.Magnitude() <= Precision::Confusion()
+            || !dimension(entranceRadius)) { return status(MCG_INVALID_INPUT, "The hole inspection frame is invalid."); }
+        holeOutward.Normalize();
+        std::vector<gp_Pnt> mouths;
+        mouths.reserve(centerCount);
+        for (size_t index = 0; index < centerCount; ++index) {
+            const auto &center = centers[index];
+            if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z)) {
+                return status(MCG_INVALID_INPUT, "The hole centers must be finite.");
+            }
+            mouths.emplace_back(center.x, center.y, center.z);
+        }
+
+        // Trimmed stock faces keep their supporting surfaces. New cutter surfaces
+        // include the shaft and any seat, shoulder, floor, or drill point.
+        std::map<const Geom_Surface *, std::vector<TopLoc_Location>> stockSurfaces;
+        for (TopExp_Explorer explorer(stock->solid, TopAbs_FACE); explorer.More(); explorer.Next()) {
+            TopLoc_Location location;
+            const auto &surface = BRep_Tool::Surface(TopoDS::Face(explorer.Current()), location);
+            stockSurfaces[surface.get()].push_back(location);
+        }
+
+        ShapeMap currentFaces;
+        TopExp::MapShapes(drilled->solid, TopAbs_FACE, currentFaces);
+        std::set<int> protectedFaces;
+        std::map<int, gp_Ax1> roundWalls;
+        std::vector<bool> witnessed(centerCount);
+        for (int ordinal = 1; ordinal <= currentFaces.Extent(); ++ordinal) {
+            const auto &face = TopoDS::Face(currentFaces(ordinal));
+            TopLoc_Location location;
+            const auto &surface = BRep_Tool::Surface(face, location);
+            if (surface.IsNull()) { return status(); }
+            const auto found = stockSurfaces.find(surface.get());
+            if (found == stockSurfaces.end() || std::find(found->second.begin(), found->second.end(), location)
+                    == found->second.end()) { protectedFaces.insert(ordinal); }
+
+            // A cutter can deepen a previously machined seat without replacing
+            // its wall. Include all inward round faces on the authored axes.
+            const BRepAdaptor_Surface adaptor(face);
+            const auto type = adaptor.GetType();
+            if (type != GeomAbs_Cylinder && type != GeomAbs_Cone) { continue; }
+            const auto axis = type == GeomAbs_Cylinder ? adaptor.Cylinder().Axis() : adaptor.Cone().Axis();
+            if (std::abs(gp_Vec(axis.Direction()).Dot(holeOutward)) < 1 - 1e-10) { continue; }
+            const gp_Lin line(axis);
+            std::vector<size_t> matching;
+            for (size_t index = 0; index < mouths.size(); ++index) {
+                if (line.Distance(mouths[index]) <= tolerance) { matching.push_back(index); }
+            }
+            if (matching.empty()) { continue; }
+            if (matching.size() != 1 || (face.Orientation() != TopAbs_FORWARD && face.Orientation() != TopAbs_REVERSED)) {
+                return status();
+            }
+            const auto u = (adaptor.FirstUParameter() + adaptor.LastUParameter()) / 2;
+            const auto v = (adaptor.FirstVParameter() + adaptor.LastVParameter()) / 2;
+            if (!std::isfinite(u) || !std::isfinite(v)) { return status(); }
+            gp_Pnt point;
+            gp_Vec du, dv;
+            adaptor.D1(u, v, point, du, dv);
+            auto normal = du.Crossed(dv);
+            if (face.Orientation() == TopAbs_REVERSED) { normal.Reverse(); }
+            const auto radial = radialFrom(axis, point);
+            if (normal.Magnitude() <= Precision::Confusion() || radial.Magnitude() <= Precision::Confusion()) {
+                return status();
+            }
+            const auto side = normal.Normalized().Dot(radial.Normalized());
+            if (std::abs(side) <= Precision::Angular()) { return status(); }
+            if (side > 0) { continue; }
+            roundWalls.emplace(ordinal, axis);
+            protectedFaces.insert(ordinal);
+            if (radial.Magnitude() <= entranceRadius + tolerance) { witnessed[matching.front()] = true; }
+        }
+        if (std::find(witnessed.begin(), witnessed.end(), false) != witnessed.end()) { return status(); }
+
+        NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> adjacent;
+        TopExp::MapShapesAndUniqueAncestors(drilled->solid, TopAbs_EDGE, TopAbs_FACE, adjacent);
+        for (const auto &[ordinal, axis] : roundWalls) {
+            const auto &wall = TopoDS::Face(currentFaces(ordinal));
+            for (TopExp_Explorer edges(wall, TopAbs_EDGE); edges.More(); edges.Next()) {
+                const auto &edge = TopoDS::Edge(edges.Current());
+                if (BRep_Tool::Degenerated(edge) || BRep_Tool::IsClosed(edge, wall)) { continue; }
+                const auto *neighbors = adjacent.Seek(edge);
+                if (!neighbors || neighbors->Size() != 2) { return status(); }
+                const auto &other = neighbors->First().IsSame(wall) ? neighbors->Last() : neighbors->First();
+                const auto neighbor = currentFaces.FindIndex(other);
+                if (!neighbor) { return status(); }
+                if (protectedFaces.count(neighbor)) { continue; }
+                const auto &face = TopoDS::Face(currentFaces(neighbor));
+                gp_Pln plane;
+                if (!supportPlane(face, plane)) { return status(); }
+                const auto inside = planarTrimFacesCavity(face, edge, plane, axis);
+                if (!inside) { return status(); }
+                if (*inside) { protectedFaces.insert(neighbor); }
+            }
+        }
+
+        std::vector<TopoDS_Shape> witnesses;
+        witnesses.reserve(protectedFaces.size());
+        for (const auto ordinal : protectedFaces) { witnesses.push_back(currentFaces(ordinal)); }
+        const auto *current = drilled;
+        for (size_t step = 0; step < count; ++step) {
+            const auto *next = versions[step];
+            if (!next) { return status(MCG_INVALID_INPUT, "A subsequent body version is missing."); }
+            ShapeMap nextFaces;
+            TopExp::MapShapes(next->solid, TopAbs_FACE, nextFaces);
+            std::set<int> seen;
+            for (auto &face : witnesses) {
+                int ordinal = 0;
+                if (rigidSteps[step]) {
+                    const auto prior = currentFaces.FindIndex(face);
+                    const auto *key = prior ? mcg_subshape_key(current, MCG_FACE, static_cast<uint32_t>(prior)) : nullptr;
+                    const char *following = nullptr;
+                    if (!key) { return status(); }
+                    const auto mapped = mcg_follow_face(next, key, &following);
+                    if (mapped.code != MCG_OK) { return mapped; }
+                    const auto *candidate = following ? resolve(next, TopAbs_FACE, following) : nullptr;
+                    ordinal = candidate ? nextFaces.FindIndex(*candidate) : 0;
+                } else {
+                    // A modified or replaced face can keep a reference while changing a
+                    // bore's depth or opening. Only the same oriented trim is sufficient.
+                    ordinal = nextFaces.FindIndex(face);
+                    if (ordinal && !face.IsEqual(nextFaces(ordinal))) { return status(); }
+                }
+                if (!ordinal || !seen.insert(ordinal).second) { return status(); }
+                face = nextFaces(ordinal);
+            }
+            current = next;
+            currentFaces = std::move(nextFaces);
+        }
+        *unchanged = 1;
+        return status();
+    });
+}
+
 const char *mcg_stable_subshape_key(const MCGShape *shape, MCGSubshape type, const char *key) {
     if (!shape || type < MCG_FACE || type > MCG_VERTEX || shape->stableTags.empty()) { return nullptr; }
     const auto shapeType = selectable[type];

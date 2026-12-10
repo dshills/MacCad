@@ -170,6 +170,12 @@ const char *mcg_subshape_key(const MCGShape *shape, MCGSubshape type, uint32_t o
 const char *mcg_face_lineage_key(const MCGShape *shape, const char *key);
 const char *mcg_legacy_face_key(const MCGShape *shape, uint32_t ordinal, const char *current);
 MCGStatus mcg_follow_face(const MCGShape *shape, const char *previousKey, const char **out);
+/* Checks whether the cavity faces survive consecutive material-removing or rigid steps.
+ * A rigid flag uses the move's exact face history. Other steps require the same trimmed faces. */
+MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drilled,
+                                   const MCGPoint *centers, size_t centerCount, MCGPoint outward, double entranceRadius,
+                                   const MCGShape *const *versions, const uint8_t *rigidSteps,
+                                   size_t count, int32_t *unchanged);
 const char *mcg_stable_subshape_key(const MCGShape *shape, MCGSubshape type, const char *key);
 /* Returns an earlier unambiguous name for the same edge, when it differs. */
 const char *mcg_legacy_edge_key(const MCGShape *shape, uint32_t ordinal, const char *current);

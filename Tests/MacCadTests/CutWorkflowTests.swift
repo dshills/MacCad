@@ -4863,6 +4863,9 @@ final class CutWorkflowTests: XCTestCase {
         try verifyRim(seed, in: wide, bodies: [result], x: 15)
         let copy = try XCTUnwrap(anchors.visiblePoint(in: right, on: result.version, bodies: [result]))
         try verifyRim(copy, in: right, bodies: [result], x: 45)
+        let miss = CutPatternDiagnostics(positionsWithoutMaterial: [2], coincidentPositions: [])
+        let machined = BlueprintHoleAnchors(parameters: parameters, frame: frame, mesh: result.scene.mesh, diagnostics: miss)
+        XCTAssertNil(machined.visiblePoint(in: right, on: result.version, bodies: [result]))
         let uncovered = [result, seedCover]
         let visible = try XCTUnwrap(anchors.visiblePoint(in: wide, on: result.version, bodies: uncovered))
         try verifyRim(visible, in: wide, bodies: uncovered, x: 45)
@@ -4902,6 +4905,147 @@ final class CutWorkflowTests: XCTestCase {
         try await append(Feature(.hole(pocket), inputs: [.target(moved.version), .face(moved.version, newSupport.key)]), to: history)
         let changed = try XCTUnwrap(history.current.bodies.first)
         XCTAssertNil(BlueprintRigidPlacement(from: result.version, to: changed.version, in: history.current))
+    }
+
+    @MainActor
+    func testBlueprintHoleCalloutChecksTheReusedSeatOfAPatternPosition() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (blank, _) = try await makeStock(in: history, thickness: 10)
+        let xy = SketchFrame(.xy)
+        let frame = xy.offsetAlongNormal(by: 10)
+        let oldEntry = try await Self.topFace(of: blank, at: 10, geometry: service)
+        let recess = try HoleParameters(frame: frame, center: Point2(45, 20), diameter: 8, depth: .blind(1))
+        try await append(Feature(.hole(recess), inputs: [.target(blank.version), .face(blank.version, oldEntry.key)]), to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+
+        let entry = try await Self.topFace(of: stock, at: 10, geometry: service)
+        let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 30, rowSpacing: 0)
+        let pattern = try HoleParameters(frame: frame, center: Point2(15, 20), diameter: 4, depth: .blind(5),
+                                         entrance: .counterbore(diameter: 8, depth: 1), pattern: .rectangular(grid))
+        let feature = Feature(.hole(pattern), inputs: [.target(stock.version), .face(stock.version, entry.key)])
+        try await append(feature, to: history)
+        let drilled = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(stock.scene.properties.volume - drilled.scene.properties.volume, 48 * .pi, accuracy: 1e-6)
+
+        func cut(_ a: Point2, _ b: Point2, at z: Double, depth: Double,
+                 direction: ExtrudeParameters.Direction) async throws -> EvaluatedBody {
+            let target = try XCTUnwrap(history.current.bodies.first)
+            var draft = SketchDraft()
+            try draft.rectangle(a, b)
+            let profile = Feature(.sketch(.init(frame: xy, draft: draft, planeOffset: z)), inputs: [.datum(.xy)])
+            try await append(profile, to: history)
+            let cut = Feature(.extrude(.init(distance: depth, direction: direction, mode: .cut)),
+                              inputs: [.profile(profile.id), .target(target.version)])
+            try await append(cut, to: history)
+            return try XCTUnwrap(history.current.bodies.first)
+        }
+
+        let remotelyCut = try await cut(Point2(5, 5), Point2(9, 9), at: 10, depth: 2, direction: .reverse)
+        let remotePath = try XCTUnwrap(BlueprintHolePath(from: drilled.version, to: remotelyCut, in: history.current))
+        let unchanged = try await remotePath.retainsCavity(using: service)
+        XCTAssertTrue(unchanged)
+
+        // The groove intersects the inherited seat wall between its shoulder
+        // and rim. The new shaft and both circular entry rims remain whole.
+        let grooved = try await cut(Point2(47.5, 19.5), Point2(50, 20.5), at: 9.25, depth: 0.25, direction: .normal)
+        let mesh = grooved.scene.mesh
+        for center in [SIMD3<Double>(15, 20, 10), SIMD3<Double>(45, 20, 10)] {
+            XCTAssertTrue(mesh.circularEdges.contains {
+                abs($0.radius - 4) < 1e-7 && simd_distance(mesh.worldPoint($0.center), center) < 1e-7
+            })
+        }
+        let groovedPath = try XCTUnwrap(BlueprintHolePath(from: drilled.version, to: grooved, in: history.current))
+        let unchangedAfterGroove = try await groovedPath.retainsCavity(using: service)
+        XCTAssertFalse(unchangedAfterGroove)
+    }
+
+    @MainActor
+    func testBlueprintHoleCalloutRequiresIntactCavitiesAfterMachining() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (stock, _) = try await makeStock(in: history, thickness: 10)
+        let xy = SketchFrame(.xy)
+        let support = try await Self.topFace(of: stock, at: 10, geometry: service)
+        let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 30, rowSpacing: 0)
+        let parameters = try HoleParameters(frame: xy.offsetAlongNormal(by: 10), center: Point2(15, 20),
+                                            diameter: 4, depth: .blind(5),
+                                            entrance: .counterbore(diameter: 8, depth: 1), pattern: .rectangular(grid))
+        let hole = Feature(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, support.key)])
+        try await append(hole, to: history)
+        let drilled = try XCTUnwrap(history.current.bodies.first)
+
+        let mesh = drilled.scene.mesh
+        let corner = try XCTUnwrap(mesh.edges.first { edge in
+            let points = mesh.edgePoints[edge.points].map(mesh.worldPoint)
+            return points.count >= 2 && points.allSatisfy { abs($0.x) < 1e-7 && abs($0.y) < 1e-7 }
+        })
+        let cornerKey = try XCTUnwrap(mesh.edgeReferences[corner.key])
+        let finish = Feature(.chamfer(0.8), inputs: [.target(drilled.version), .edge(drilled.version, cornerKey)])
+        try await append(finish, to: history)
+        let finished = try XCTUnwrap(history.current.bodies.first)
+        let move = Feature(.transform(.init(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(100, 4, 3))),
+                           inputs: [.target(finished.version)])
+        try await append(move, to: history)
+
+        func machine(_ a: Point2, _ b: Point2, z: Double, depth: Double,
+                     direction: ExtrudeParameters.Direction = .normal,
+                     mode: ExtrudeParameters.Mode = .cut) async throws -> EvaluatedBody {
+            let target = try XCTUnwrap(history.current.bodies.first)
+            var draft = SketchDraft()
+            try draft.rectangle(a, b)
+            let profile = Feature(.sketch(.init(frame: xy, draft: draft, planeOffset: z)), inputs: [.datum(.xy)])
+            try await append(profile, to: history)
+            let feature = Feature(.extrude(.init(distance: depth, direction: direction, mode: mode)),
+                                  inputs: [.profile(profile.id), .target(target.version)])
+            try await append(feature, to: history)
+            return try XCTUnwrap(history.current.bodies.first)
+        }
+
+        let machined = try await machine(Point2(87, 27), Point2(93, 34), z: 13, depth: 2, direction: .reverse)
+        let machinedPart = history.current
+        let path = try XCTUnwrap(BlueprintHolePath(from: drilled.version, to: machined, in: machinedPart))
+        let intact = try await path.retainsCavity(using: service)
+        XCTAssertTrue(intact)
+
+        let frame = try XCTUnwrap(machinedPart.holeLayoutFrames[hole.id])
+        let movedFrame = path.placement.frame(frame)
+        let seed = SIMD3<Double>(80, 19, 13)
+        let copy = SIMD3<Double>(80, 49, 13)
+        XCTAssertEqual(simd_distance(movedFrame.world(parameters.center), seed), 0, accuracy: 1e-7)
+
+        func visibleEntrance(on body: EvaluatedBody) throws {
+            let mesh = body.scene.mesh
+            for center in [seed, copy] {
+                XCTAssertTrue(mesh.circularEdges.contains {
+                    abs($0.radius - 4) < 1e-7 && simd_distance(mesh.worldPoint($0.center), center) < 1e-7
+                })
+            }
+            var camera = Camera()
+            camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+            camera.angles = Camera.Orientation.top.angles
+            let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.1,
+                                                                size: CGSize(width: 800, height: 600), displayScale: 2))
+            let anchors = BlueprintHoleAnchors(parameters: parameters, frame: movedFrame, mesh: mesh)
+            let point = try XCTUnwrap(anchors.visiblePoint(in: projection, on: body.version, bodies: [body]))
+            let hit = try XCTUnwrap(projection.pick(at: point, kind: .edge, in: [body], radius: 0.05))
+            let rim = try XCTUnwrap(mesh.circularEdges.first { $0.key == hit.meshOrdinal })
+            XCTAssertEqual(rim.radius, 4, accuracy: 1e-7)
+        }
+        try visibleEntrance(on: machined)
+
+        // Open the floor of the second blind hole from below. The counterbore
+        // entrances survive, so their continued visibility alone cannot certify the label.
+        let breached = try await machine(Point2(75, 44), Point2(85, 54), z: 3, depth: 6)
+        try visibleEntrance(on: breached)
+        let breachedPath = try XCTUnwrap(BlueprintHolePath(from: drilled.version, to: breached, in: history.current))
+        let unchangedAfterBreakthrough = try await breachedPath.retainsCavity(using: service)
+        XCTAssertFalse(unchangedAfterBreakthrough)
+        XCTAssertEqual(machined.scene.properties.volume - breached.scene.properties.volume, 600 - 4 * .pi, accuracy: 1e-5)
+
+        history.open(machinedPart)
+        let added = try await machine(Point2(66, 34), Point2(73, 40), z: 12, depth: 2, mode: .join)
+        XCTAssertNil(BlueprintHolePath(from: drilled.version, to: added, in: history.current))
     }
 
     private static func topFace(of body: EvaluatedBody, at height: Double, geometry: GeometryService) async throws

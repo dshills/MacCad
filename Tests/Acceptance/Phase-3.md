@@ -1291,6 +1291,22 @@ The regressions check intersecting diagnostic categories, dormant omissions, inc
 
 The full Xcode suite executed 555 tests in 104.825 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and the recovery and temporary inventories matched their baselines after cleanup.
 
+## Blueprint hole callouts after machining
+
+### Native walkthrough
+
+Selecting Bolt Holes in the Finished Flange model displayed two Ø4 mm × 6 mm blind holes, Ø8 mm counterbores 1.5 mm deep, and a +50 mm grid step. The leader reached a visible counterbore rim with Remote Pocket active.
+
+Enabling Underside Breakthrough opened a blind floor and left both entry rims visible in Top view. Selecting Bolt Holes no longer displayed the blind-depth callout. Undo restored the suppressed breakthrough and the original callout. The test edits were discarded on quit.
+
+### Hosted Xcode checks
+
+One regression follows the original hole through a remote chamfer, a rigid move, and an independent pocket. It compares the visible rim before and after a cut opens the blind floor and checks that the cavity proof fails for the changed bore. It also checks that a later material addition ends the verified path.
+
+A second regression deepens a pre-existing counterbore at a copied pattern position. The callout survives a remote pocket. An internal groove then changes only the inherited seat wall, and the callout is suppressed even though both entrance rims remain intact.
+
+The full Xcode suite executed 557 tests in 105.661 seconds with 554 passes, three opt-in skips, and zero failures. The native check used the same build. MacCad and the Xcode test processes exited, hosted scratch was empty, and the disposable fixture, result bundle, and inspected empty temporary folders were removed. No new recovery or system temporary entries remained.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

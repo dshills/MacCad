@@ -354,28 +354,31 @@ struct SolidViewportWorkspace: View {
     }
 
     private enum BlueprintFeature: Sendable {
-        case hole(HoleParameters, SketchFrame, EvaluatedBody, CutPatternDiagnostics?, sketchCenters: [Point2]?)
+        case hole(HoleParameters, BlueprintHolePath, CutPatternDiagnostics?)
         case fillet(Double, Double?, BlueprintFacePath)
         case chamfer(BlueprintChamferAnnotation, BlueprintFacePath)
         case draft(Double, BlueprintFacePath, walls: Set<String>)
 
         var mesh: DisplayMesh {
             switch self {
-            case .hole(_, _, let body, _, _): body.scene.mesh
+            case .hole(_, let path, _): path.body.scene.mesh
             case .fillet(_, _, let path), .chamfer(_, let path), .draft(_, let path, _): path.body.scene.mesh
             }
         }
 
-        func makeAnchors(using geometry: GeometryService) async throws -> BlueprintAnchors {
+        func makeAnchors(using geometry: GeometryService) async throws -> BlueprintAnchors? {
             switch self {
-            case .hole(let parameters, let frame, let body, _, let centers):
-                .hole(BlueprintHoleAnchors(parameters: parameters, frame: frame, mesh: body.scene.mesh, sketchCenters: centers))
+            case .hole(let parameters, let path, let diagnostics):
+                guard try await path.retainsCavity(using: geometry) else { return nil }
+                return .hole(BlueprintHoleAnchors(parameters: parameters, frame: path.placement.frame(path.frame),
+                                                  mesh: path.body.scene.mesh, sketchCenters: path.sketchCenters,
+                                                  diagnostics: diagnostics))
             case .fillet(_, _, let path):
-                try await .face(path.filletAnchors(using: geometry))
+                return try await .face(path.filletAnchors(using: geometry))
             case .chamfer(_, let path):
-                try await .face(path.chamferAnchors(using: geometry))
+                return try await .face(path.chamferAnchors(using: geometry))
             case .draft(_, let path, let walls):
-                try await .face(path.draftAnchors(walls: walls, using: geometry))
+                return try await .face(path.draftAnchors(walls: walls, using: geometry))
             }
         }
     }
@@ -402,18 +405,9 @@ struct SolidViewportWorkspace: View {
         let source = BodyVersion(body.id, id)
         switch feature.parameters {
         case .hole(let parameters):
-            guard let placement = BlueprintRigidPlacement(from: source, to: body.version, in: part),
-                  let frame = part.holeLayoutFrames[id],
-                  let outward = part.holeOutwardNormals[id],
-                  simd_dot(placement.direction(outward), SIMD3<Double>(document.camera.eyeDirection)) > 0.05 else { return nil }
-            let centers: [Point2]?
-            if let selected = parameters.sketchCenters {
-                guard case .profile(let sketchID)? = feature.inputs.last, let sketch = part.sketches[sketchID] else { return nil }
-                centers = SceneDocument.projectedHoleCenters(selected, from: sketch, onto: frame)
-            } else {
-                centers = nil
-            }
-            return (id, .hole(parameters, placement.frame(frame), body, part.patternCutDiagnostics[id], sketchCenters: centers))
+            guard let path = BlueprintHolePath(from: source, to: body, in: part),
+                  simd_dot(path.placement.direction(path.outward), SIMD3<Double>(document.camera.eyeDirection)) > 0.05 else { return nil }
+            return (id, .hole(parameters, path, part.patternCutDiagnostics[id]))
         case .fillet(let radius):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
             return (id, .fillet(radius, nil, path))
@@ -441,11 +435,11 @@ struct SolidViewportWorkspace: View {
         let camera = document.camera
         let unit = document.unit
         switch feature {
-        case .hole(let hole, _, let body, let diagnostics, _):
+        case .hole(let hole, let path, let diagnostics):
             if case .hole(let anchors) = anchors {
                 let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics)
                 BlueprintCallout(camera: camera, split: split, style: style, tint: style.linear, lines: annotation.lines) { projection in
-                    anchors.visiblePoint(in: projection, on: body.version, bodies: bodies)
+                    anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
                 }
             }
         case .fillet(let radius, let endRadius, let path):
@@ -755,23 +749,60 @@ struct SolidViewportWorkspace: View {
     }
 }
 
-struct BlueprintRigidPlacement {
+fileprivate struct BlueprintBodyPath: Sendable {
+    struct Step: Sendable {
+        let feature: Feature
+        let body: EvaluatedBody
+
+        var isRigid: Bool {
+            if case .transform = feature.parameters { return true }
+            return false
+        }
+    }
+
+    let source: EvaluatedBody
+    let steps: [Step]
+
+    init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation) {
+        guard source.bodyId == body.id, let original = part.versions[source] else { return nil }
+        var current = body
+        var steps: [Step] = []
+        for feature in part.package.manifest.features.reversed() {
+            if current.version == source { break }
+            guard feature.id == current.version.featureId else { continue }
+            let target = feature.inputs.compactMap { input -> BodyVersion? in
+                if case .target(let version) = input { return version }
+                return nil
+            }.first
+            guard part.states[feature.id] == .valid, let target, target.bodyId == body.id,
+                  let previous = part.versions[target] else { return nil }
+            steps.append(Step(feature: feature, body: current))
+            current = previous
+        }
+        guard current.version == source else { return nil }
+        self.source = original
+        self.steps = Array(steps.reversed())
+    }
+}
+
+struct BlueprintRigidPlacement: Sendable {
     private let rotation: simd_quatd
     private let translation: SIMD3<Double>
 
     init?(from source: BodyVersion, to destination: BodyVersion, in part: PartEvaluation) {
-        guard source.bodyId == destination.bodyId, part.versions[source] != nil else { return nil }
-        var current = destination
+        guard let body = part.versions[destination],
+              let path = BlueprintBodyPath(from: source, to: body, in: part),
+              path.steps.allSatisfy(\.isRigid) else { return nil }
+        self.init(movesAlong: path, in: part)
+    }
+
+    fileprivate init?(movesAlong path: BlueprintBodyPath, in part: PartEvaluation) {
         var rotation = simd_quatd(real: 1, imag: .zero)
         var translation = SIMD3<Double>.zero
-        // Hole depths and seats may change with later material operations.
-        for feature in part.package.manifest.features.reversed() {
-            if current == source { break }
-            guard feature.id == current.featureId else { continue }
-            guard part.states[feature.id] == .valid, case .transform(let move) = feature.parameters,
-                  case .target(let previous) = feature.inputs.first, previous.bodyId == source.bodyId else { return nil }
+        for step in path.steps.reversed() {
+            guard case .transform(let move) = step.feature.parameters else { continue }
             if move.faceAlignment != nil {
-                guard let alignment = part.resolvedFaceMoves[feature.id] else { return nil }
+                guard let alignment = part.resolvedFaceMoves[step.feature.id] else { return nil }
                 translation += rotation.act(alignment.translation)
                 rotation = simd_normalize(rotation * alignment.rotation)
             } else {
@@ -781,9 +812,7 @@ struct BlueprintRigidPlacement {
                 translation += rotation.act(move.translation)
                 rotation = simd_normalize(rotation * (z * y * x))
             }
-            current = previous
         }
-        guard current == source else { return nil }
         self.rotation = rotation
         self.translation = translation
     }
@@ -796,6 +825,79 @@ struct BlueprintRigidPlacement {
     }
 }
 
+struct BlueprintHolePath: Sendable {
+    private struct CavityEvidence: Sendable {
+        let stock: Solid
+        let drilled: Solid
+        let centers: [SIMD3<Double>]
+        let entranceRadius: Double
+        let transitions: [GeometryService.HoleFaceTransition]
+    }
+
+    let body: EvaluatedBody
+    let placement: BlueprintRigidPlacement
+    let frame: SketchFrame
+    let outward: SIMD3<Double>
+    let sketchCenters: [Point2]?
+    private let evidence: CavityEvidence?
+
+    @MainActor
+    init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation) {
+        guard let path = BlueprintBodyPath(from: source, to: body, in: part),
+              let feature = part.package.manifest.features.first(where: { $0.id == source.featureId }),
+              case .hole(let hole) = feature.parameters,
+              let frame = part.holeLayoutFrames[source.featureId], let outward = part.holeOutwardNormals[source.featureId],
+              path.steps.allSatisfy({ Self.canInspectCavityAfter($0.feature.parameters) }),
+              let placement = BlueprintRigidPlacement(movesAlong: path, in: part) else { return nil }
+        self.body = body
+        self.placement = placement
+        self.frame = frame
+        self.outward = outward
+        if let ids = hole.sketchCenters {
+            guard case .profile(let sketchID)? = feature.inputs.last, let sketch = part.sketches[sketchID] else { return nil }
+            let centers = SceneDocument.projectedHoleCenters(ids, from: sketch, onto: frame)
+            guard centers.count == ids.count else { return nil }
+            sketchCenters = centers
+        } else {
+            sketchCenters = nil
+        }
+        if path.steps.allSatisfy(\.isRigid) {
+            evidence = nil
+            return
+        }
+        guard case .target(let target)? = feature.inputs.first,
+              let stock = part.versions[target] else { return nil }
+        let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: sketchCenters)
+        let positions = BlueprintHolePositions(hole: hole, diagnostics: part.patternCutDiagnostics[source.featureId])
+        let centers = positions.centers(in: guide).map(frame.world)
+        guard !centers.isEmpty, let entranceRadius = guide.radii.last else { return nil }
+        let transitions = path.steps.map {
+            GeometryService.HoleFaceTransition(solid: $0.body.scene.solid, isRigidPlacement: $0.isRigid)
+        }
+        evidence = CavityEvidence(stock: stock.scene.solid, drilled: path.source.scene.solid, centers: centers,
+                                  entranceRadius: entranceRadius, transitions: transitions)
+    }
+
+    func retainsCavity(using geometry: GeometryService) async throws -> Bool {
+        guard let evidence else { return true }
+        return try await geometry.holeFacesRemainUnchanged(stock: evidence.stock, drilled: evidence.drilled,
+                                                           centers: evidence.centers, outward: outward,
+                                                           entranceRadius: evidence.entranceRadius,
+                                                           transitions: evidence.transitions)
+    }
+
+    private static func canInspectCavityAfter(_ parameters: Feature.Parameters) -> Bool {
+        switch parameters {
+        case .transform, .hole, .boolean(.cut, _), .fillet, .variableFillet,
+             .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: true
+        case .extrude(let extrusion): extrusion.mode == .cut
+        case .revolve(let revolution): revolution.mode == .cut
+        case .sweep(let sweep): sweep.mode == .cut
+        default: false
+        }
+    }
+}
+
 struct BlueprintFacePath: Sendable {
     let body: EvaluatedBody
     private let source: EvaluatedBody
@@ -803,28 +905,11 @@ struct BlueprintFacePath: Sendable {
     private let onlyRigidMoves: Bool
 
     init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation) {
-        guard source.bodyId == body.id, let original = part.versions[source] else { return nil }
-        var current = body
-        var downstream: [Solid] = []
-        var onlyRigidMoves = true
-        for feature in part.package.manifest.features.reversed() {
-            if current.version == source { break }
-            guard feature.id == current.version.featureId else { continue }
-            let target = feature.inputs.compactMap { input -> BodyVersion? in
-                if case .target(let version) = input { return version }
-                return nil
-            }.first
-            guard part.states[feature.id] == .valid, let target, target.bodyId == body.id,
-                  let previous = part.versions[target] else { return nil }
-            if case .transform = feature.parameters {} else { onlyRigidMoves = false }
-            downstream.append(current.scene.solid)
-            current = previous
-        }
-        guard current.version == source else { return nil }
+        guard let path = BlueprintBodyPath(from: source, to: body, in: part) else { return nil }
         self.body = body
-        self.source = original
-        self.downstream = Array(downstream.reversed())
-        self.onlyRigidMoves = onlyRigidMoves
+        self.source = path.source
+        downstream = path.steps.map { $0.body.scene.solid }
+        onlyRigidMoves = path.steps.allSatisfy(\.isRigid)
     }
 
     func filletAnchors(using geometry: GeometryService) async throws -> BlueprintFaceAnchors {
@@ -927,10 +1012,12 @@ struct BlueprintHoleAnchors: Sendable {
     private let mesh: DisplayMesh
     private let rims: [DisplayMesh.Edge]
 
-    init(parameters: HoleParameters, frame: SketchFrame, mesh: DisplayMesh, sketchCenters: [Point2]? = nil) {
+    init(parameters: HoleParameters, frame: SketchFrame, mesh: DisplayMesh, sketchCenters: [Point2]? = nil,
+         diagnostics: CutPatternDiagnostics? = nil) {
         self.mesh = mesh
         let guide = HolePlacementGuide(parameters: parameters, frame: frame, sketchCenters: sketchCenters)
-        let centers = guide.includedCenters.map { frame.world($0) - mesh.origin }
+        let positions = BlueprintHolePositions(hole: parameters, diagnostics: diagnostics)
+        let centers = positions.centers(in: guide).map { frame.world($0) - mesh.origin }
         let radius = guide.radii.last ?? parameters.diameter / 2
         let edges = Dictionary(uniqueKeysWithValues: mesh.edges.map { ($0.key, $0) })
         // Match real circular result edges to the entrance plane and positions.

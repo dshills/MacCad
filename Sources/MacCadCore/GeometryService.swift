@@ -1319,6 +1319,42 @@ public final class GeometryService: Sendable {
         }
     }
 
+    public struct HoleFaceTransition: Sendable {
+        public let solid: Solid
+        public let isRigidPlacement: Bool
+
+        public init(solid: Solid, isRigidPlacement: Bool) {
+            self.solid = solid
+            self.isRigidPlacement = isRigidPlacement
+        }
+    }
+
+    /// Proves cavity faces unchanged through consecutive cuts, edge finishes, or rigid moves of the drilled body.
+    public func holeFacesRemainUnchanged(stock: Solid, drilled: Solid,
+                                         centers: [SIMD3<Double>], outward: SIMD3<Double>, entranceRadius: Double,
+                                         transitions: [HoleFaceTransition]) async throws -> Bool {
+        try await run {
+            try withExtendedLifetime(transitions) {
+                let versions: [OpaquePointer?] = transitions.map { $0.solid.pointer }
+                let rigid = transitions.map { UInt8($0.isRigidPlacement ? 1 : 0) }
+                let mouths = centers.map { MCGPoint($0) }
+                var unchanged: Int32 = 0
+                try mouths.withUnsafeBufferPointer { positions in
+                    try versions.withUnsafeBufferPointer { bodies in
+                        try rigid.withUnsafeBufferPointer { moves in
+                            try Self.check(mcg_hole_faces_unchanged(stock.pointer, drilled.pointer,
+                                                                    positions.baseAddress, positions.count,
+                                                                    MCGPoint(outward), entranceRadius,
+                                                                    bodies.baseAddress, moves.baseAddress,
+                                                                    bodies.count, &unchanged))
+                        }
+                    }
+                }
+                return unchanged != 0
+            }
+        }
+    }
+
     /// Returns the measure and centroid for an edge or face, or the position of a vertex.
     /// An optional mesh ordinal refers to a subshape of this exact Solid handle.
     public func measure(_ solid: Solid, key: String, kind: Measurement, meshOrdinal: UInt32? = nil) async throws -> (Double, SIMD3<Double>) {

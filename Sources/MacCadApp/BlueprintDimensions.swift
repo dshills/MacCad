@@ -1,4 +1,5 @@
 import MacCadCore
+import MacCadSketch
 import SwiftUI
 import simd
 
@@ -248,6 +249,39 @@ struct BlueprintDimensionsOverlay: View {
     }
 }
 
+struct BlueprintHolePositions {
+    let count: Int
+    let omitted: Set<Int>
+    let missed: Set<Int>
+    let coincident: Set<Int>
+
+    init(hole: HoleParameters, diagnostics: CutPatternDiagnostics?) {
+        let positions = hole.pattern?.holePositions ?? []
+        let count = hole.pattern == nil ? (hole.sketchCenters?.count ?? 1) : positions.count
+        func activePositions(_ indices: [Int]?) -> Set<Int> {
+            Set((indices ?? []).filter { (1...count).contains($0) })
+        }
+        let modeledOmissions = positions.enumerated().compactMap { index, position in
+            hole.omittedPositions.contains(position) ? index + 1 : nil
+        }
+        self.count = count
+        // Each excluded position gets one reason, with explicit omissions taking priority.
+        omitted = activePositions(diagnostics?.omittedPositions).union(modeledOmissions)
+        missed = activePositions(diagnostics?.positionsWithoutMaterial).subtracting(omitted)
+        coincident = activePositions(diagnostics?.coincidentPositions).subtracting(omitted).subtracting(missed)
+    }
+
+    var excluded: Set<Int> { omitted.union(missed).union(coincident) }
+    var cutCount: Int { count - omitted.count - missed.count - coincident.count }
+
+    func centers(in guide: HolePlacementGuide) -> [Point2] {
+        let excluded = excluded
+        return guide.centers.enumerated().compactMap { index, center in
+            excluded.contains(index + 1) ? nil : center
+        }
+    }
+}
+
 struct BlueprintHoleAnnotation {
     let hole: HoleParameters
     let unit: LengthUnit
@@ -259,8 +293,8 @@ struct BlueprintHoleAnnotation {
         case .throughAll: "Through All"
         case .toFace: "To Face"
         }
-        let summary = positionSummary
-        let quantity = summary.map { "\($0.cutCount)× " } ?? ""
+        let positions = BlueprintHolePositions(hole: hole, diagnostics: diagnostics)
+        let quantity = hole.pattern != nil || hole.sketchCenters != nil ? "\(positions.cutCount)× " : ""
         var result = ["\(quantity)Ø\(length(hole.diameter)) · \(depth)"]
         switch hole.entrance {
         case .standard: break
@@ -287,28 +321,13 @@ struct BlueprintHoleAnnotation {
             }
         case nil: break
         }
-        if let exclusions = summary?.exclusions { result.append(exclusions) }
+        if (hole.pattern != nil || hole.sketchCenters != nil), positions.cutCount < positions.count {
+            let reasons = [(positions.omitted.count, "omitted"), (positions.missed.count, "off stock"),
+                           (positions.coincident.count, "coincident")]
+                .compactMap { count, label in count > 0 ? "\(count) \(label)" : nil }
+            result.append((["\(positions.count) planned"] + reasons).joined(separator: " · "))
+        }
         return result
-    }
-
-    private var positionSummary: (cutCount: Int, exclusions: String?)? {
-        let positions = hole.pattern?.holePositions
-        guard let planned = positions?.count ?? hole.sketchCenters?.count else { return nil }
-        func activePositions(_ indices: [Int]?) -> Set<Int> {
-            Set((indices ?? []).filter { (1...planned).contains($0) })
-        }
-        let modeledOmissions = (positions ?? []).enumerated().compactMap { index, position in
-            hole.omittedPositions.contains(position) ? index + 1 : nil
-        }
-        let omitted = activePositions(diagnostics?.omittedPositions).union(modeledOmissions)
-        // Each excluded position gets one reason, with explicit omissions taking priority.
-        let missed = activePositions(diagnostics?.positionsWithoutMaterial).subtracting(omitted)
-        let coincident = activePositions(diagnostics?.coincidentPositions).subtracting(omitted).subtracting(missed)
-        let cutCount = planned - omitted.count - missed.count - coincident.count
-        guard cutCount < planned else { return (cutCount, nil) }
-        let reasons = [(omitted.count, "omitted"), (missed.count, "off stock"), (coincident.count, "coincident")]
-            .compactMap { count, label in count > 0 ? "\(count) \(label)" : nil }
-        return (cutCount, (["\(planned) planned"] + reasons).joined(separator: " · "))
     }
 
     private func length(_ value: Double) -> String { "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
