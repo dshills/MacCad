@@ -4335,6 +4335,7 @@ final class SceneDocument: ObservableObject {
         let layoutSketch: CADID? = if case .profile(let id)? = feature.inputs.last { id } else { nil }
         editor.hole = HoleCommandDraft(parameters, frame: frame, layoutFrame: layoutFrame, support: support, unit: unit, layoutSketch: layoutSketch)
         if parameters.depth == .toFace { editor.endFace = feature.inputs.dropFirst(2).first }
+        if let offset = parameters.endOffset { editor.loadEndOffset(offset, unit: unit) }
         editor.loadPattern(parameters.pattern, unit: unit)
         return editor.usingParameters(parameterValues, expressions: feature.expressions)
     }

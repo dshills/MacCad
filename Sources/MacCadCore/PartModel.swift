@@ -1252,6 +1252,8 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     public let center: Point2
     public let diameter: Double
     public let depth: Depth
+    /// Signed perpendicular distance from the To Face support. Positive values stop short of the face.
+    public let endOffset: Double?
     public let entrance: Entrance
     public let pattern: CutPattern?
     public let pitchCircle: PitchCircle?
@@ -1268,10 +1270,12 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     public init(frame: SketchFrame, pitchCircle: PitchCircle, diameter: Double, depth: Depth,
                 entrance: Entrance = .standard, circularPattern: CircularCutPattern,
                 placementOrigin: PlacementOrigin = .authoredFrame,
-                omittedPositions: Set<HolePatternPosition> = [], drillPointAngle: Double? = nil) throws {
+                omittedPositions: Set<HolePatternPosition> = [], drillPointAngle: Double? = nil,
+                endOffset: Double? = nil) throws {
         try self.init(frame: frame, center: circularPattern.center, diameter: diameter, depth: depth,
                       entrance: entrance, pattern: .circular(circularPattern), pitchCircle: pitchCircle,
-                      placementOrigin: placementOrigin, omittedPositions: omittedPositions, drillPointAngle: drillPointAngle)
+                      placementOrigin: placementOrigin, omittedPositions: omittedPositions, drillPointAngle: drillPointAngle,
+                      endOffset: endOffset)
     }
 
     /// With a pitch circle, the seed center is derived from the circular pattern's orbit center.
@@ -1279,7 +1283,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
                 entrance: Entrance = .standard, pattern: CutPattern? = nil, pitchCircle: PitchCircle? = nil,
                 placementOrigin: PlacementOrigin = .authoredFrame,
                 omittedPositions: Set<HolePatternPosition> = [], drillPointAngle: Double? = nil,
-                sketchCenters: [CADID]? = nil) throws {
+                sketchCenters: [CADID]? = nil, endOffset: Double? = nil) throws {
         if let sketchCenters {
             guard Self.sketchCenterCount.contains(sketchCenters.count), Set(sketchCenters).count == sketchCenters.count else {
                 throw ModelInputError("Choose 1 to 100 distinct circle or arc centers.", fields: .profile)
@@ -1309,7 +1313,12 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         guard omittedPositions.allSatisfy({ $0.canOmit(in: pattern) }) else {
             throw SketchError.invalid("Omitted positions must identify copies in the hole's pattern type.")
         }
+        if let endOffset {
+            guard depth == .toFace else { throw ModelInputError("End Offset requires To Face.", fields: .endOffset) }
+            try ModelLimits.validateEndOffset(endOffset)
+        }
         self.frame = frame; self.center = seedCenter; self.diameter = diameter; self.depth = depth
+        self.endOffset = endOffset
         self.entrance = entrance; self.pattern = pattern; self.pitchCircle = pitchCircle
         self.placementOrigin = placementOrigin; self.omittedPositions = omittedPositions
         self.drillPointAngle = drillPointAngle; self.sketchCenters = sketchCenters
@@ -1425,7 +1434,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         switch depthKind {
         case .blind: keys.formUnion(["depth", "drillPointAngle"]); depth = .blind(try object.get("depth"))
         case .throughAll: depth = .throughAll
-        case .toFace: depth = .toFace
+        case .toFace: keys.insert("endOffset"); depth = .toFace
         }
         let entrance: Entrance
         switch entranceKind {
@@ -1448,7 +1457,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
                       depth: depth, entrance: entrance, pattern: object.getIfPresent("pattern"),
                       pitchCircle: object.getIfPresent("pitchCircle"), placementOrigin: placementOrigin,
                       omittedPositions: omittedPositions, drillPointAngle: object.getPresent("drillPointAngle"),
-                      sketchCenters: object.getPresent("sketchCenters"))
+                      sketchCenters: object.getPresent("sketchCenters"), endOffset: object.getPresent("endOffset"))
         let centerOnFace = try object.getIfPresent("centerOnFace") ?? false
         requiresCenterOnFace = sketchCenters != nil || placementOrigin == .faceCentroid || pitchCircle != nil || centerOnFace
     }
@@ -1464,7 +1473,9 @@ public struct HoleParameters: Codable, Equatable, Sendable {
             try object.encode(DepthKind.blind, forKey: "depthKind"); try object.encode(value, forKey: "depth")
             try object.encodeIfPresent(drillPointAngle, forKey: "drillPointAngle")
         case .throughAll: try object.encode(DepthKind.throughAll, forKey: "depthKind")
-        case .toFace: try object.encode(DepthKind.toFace, forKey: "depthKind")
+        case .toFace:
+            try object.encode(DepthKind.toFace, forKey: "depthKind")
+            try object.encodeIfPresent(endOffset, forKey: "endOffset")
         }
         switch entrance {
         case .standard: try object.encode(EntranceKind.standard, forKey: "entrance")
@@ -1612,7 +1623,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     }
 
     public static func validateEndOffset(_ offset: Double) throws {
-        try requireInRange(offset, endOffsetRange, "Enter an end offset from −100,000 to 100,000 mm.", fields: .endOffset)
+        try ModelLimits.validateEndOffset(offset)
     }
 
     public static func validateDraftAngle(_ angle: Double) throws {
@@ -2508,6 +2519,10 @@ enum ModelLimits {
     static let sweepAngle = 1e-6...(2 * Double.pi)
     static let signedFullTurn = (-2 * Double.pi)...(2 * Double.pi)
     static let openStraightAngle = 1e-6...(Double.pi - 1e-6)
+
+    static func validateEndOffset(_ offset: Double) throws {
+        try requireInRange(offset, signedOffset, "Enter an end offset from −100,000 to 100,000 mm.", fields: .endOffset)
+    }
 }
 
 @discardableResult

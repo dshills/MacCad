@@ -2641,6 +2641,94 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(repaired.result.patternCutDiagnostics[hole.id]?.omittedPositions, [2, 3])
     }
 
+    @MainActor func testHoleToFaceEndOffsetReplaysObliquePatternAndRetainsTheLastValidPreview() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 16, geometry: service)
+        let entry = try await Self.topFace(of: stock, at: 16, geometry: service)
+        let stopSketch = try await add(Feature.rectSketch(Point2(68, 10), Point2(74, 24)), to: history)
+        let stopExtrusion = try await add(Feature.extrude(stopSketch.id, distance: 2), to: history)
+        let stopBlank = try bodyFor(stopExtrusion.id, in: history)
+        let angle = -atan(0.2), normal = SIMD3(sin(angle), 0, cos(angle))
+        let tilt = RigidTransform(rotation: SIMD3(0, angle, 0), translation: SIMD3(0, 0, 4 - 2 / cos(angle)))
+        let moved = try await add(.transform(tilt), inputs: [.target(stopBlank.version)], to: history)
+        let stop = try bodyFor(moved.id, in: history)
+        let end = try await Self.planarFace(of: stop, geometry: service) { simd_distance($0.normal, normal) < 1e-8 }
+        let grid = try RectangularCutPattern(columns: 3, rows: 1, columnSpacing: 15, rowSpacing: 0)
+        let center = Point2(10, 20), omitted = HolePatternPosition.rectangular(row: 1, column: 2)
+        let parameters = try HoleParameters(frame: entry.frame, center: center, diameter: 8, depth: .toFace,
+                                            entrance: .counterbore(diameter: 12, depth: 2), pattern: .rectangular(grid),
+                                            omittedPositions: [omitted])
+        let inputs: [FeatureInput] = [.target(stock.version), .face(stock.version, entry.key), .face(stop.version, end.key)]
+        let hole = try await add(.hole(parameters), inputs: inputs, to: history)
+        let version = BodyVersion(stock.id, hole.id)
+
+        func allowance(_ value: Double) throws -> DocumentParameter {
+            try DocumentParameter(name: "floor_allowance", kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        try await setParameters([allowance(0.5)], in: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let committed = document.part.package.manifest
+        let original = try XCTUnwrap(document.part.versions[version])
+        let rim = try original.holeRim(center: center, height: 16, radius: 6)
+        document.editFeature(hole.id)
+        let command = try XCTUnwrap(document.command)
+        let offset = try XCTUnwrap(ModelNumericInput(.endOffset, for: command, sketchSpace: .datum))
+
+        func check(_ part: PartEvaluation, offset value: Double) async throws {
+            let body = try XCTUnwrap(part.versions[version])
+            let shiftZ = value / normal.z
+            let expectedVolume = 38_400.0 - (304 - 32 * shiftZ) * .pi
+            XCTAssertEqual(part.active, [stock.id: version, stop.id: stop.version])
+            XCTAssertEqual(part.patternCutDiagnostics[hole.id]?.omittedPositions, [2])
+            XCTAssertEqual(body.scene.properties.volume, expectedVolume, accuracy: 1e-6)
+            XCTAssertEqual(try body.holeRim(center: center, height: 16, radius: 6), rim)
+            let plane = try XCTUnwrap(part.holeEndPlanes[hole.id])
+            XCTAssertEqual(simd_dot(plane.origin - end.frame.origin, normal), value, accuracy: 1e-8)
+            let mesh = body.scene.mesh
+            var floors: [(area: Double, center: SIMD3<Double>)] = []
+            for key in mesh.planarFaceKeys.compactMap({ mesh.faceReferences[$0] }) {
+                let face = try await service.plane(ofFace: key, on: body.scene.solid)
+                if simd_distance(face.normal, normal) < 1e-8 {
+                    floors.append(try await service.measure(body.scene.solid, key: key, kind: .area))
+                }
+            }
+            XCTAssertEqual(floors.count, 2)
+            for (x, floor) in zip([10.0, 40.0], floors.sorted { $0.center.x < $1.center.x }) {
+                assertDistance(floor.center, SIMD3(x, 20, 4 + 0.2 * x + shiftZ), accuracy: 1e-7)
+                XCTAssertEqual(floor.area, 16 * .pi / normal.z, accuracy: 1e-7)
+            }
+            let feature = try XCTUnwrap(part.package.manifest.features.first { $0.id == hole.id })
+            XCTAssertEqual(feature.inputs, inputs)
+            XCTAssertEqual(feature.expressions.map(\.field), [.endOffset])
+            guard case .hole(let solved) = feature.parameters else { return XCTFail("Expected a Hole.") }
+            XCTAssertEqual(solved.endOffset, value)
+        }
+
+        await document.previewCommand { offset.setText("floor_allowance", in: &$0) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let valid = try XCTUnwrap(document.preview)
+        try await check(valid.result, offset: 0.5)
+        await document.changeAndWait { offset.setText("2 mm", in: &$0) }
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.endFace, .endOffset])
+        XCTAssertTrue(document.inputIssue?.message.hasPrefix("Column 3, Row 1:") == true)
+        XCTAssertTrue(document.previewBodies.first { $0.version == version }?.scene.solid === valid.result.versions[version]?.scene.solid)
+        XCTAssertEqual(document.part.package.manifest, committed)
+        await document.changeAndApply { offset.setText("floor_allowance", in: &$0) }
+        history.open(document.part)
+
+        let invalid = try await prepareEdit(history) { $0.manifest.setParameters([try allowance(2)]) }
+        XCTAssertEqual(invalid.result.geometryFailures[hole.id]?.inputIndex, 2)
+        try await setParameters([allowance(-1.25)], in: history, checkDownstream: true)
+        try await check(history.current, offset: -1.25)
+        history.undo()
+        try await check(history.current, offset: 0.5)
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Oblique Hole End Offset.maccad")
+        try await check(reopened, offset: -1.25)
+    }
+
     @MainActor func testHolePatternCopyOnExistingBoreReportsAMissAndKeepsTheChamfer() async throws {
         let radius = 2.0, boreCenter = Point2(31, 20), seed = Point2(1, 20), chamferSize = 0.2
         func areaInsidePlate(radius: Double) -> Double {
@@ -3341,6 +3429,29 @@ final class CutWorkflowTests: XCTestCase {
         fields["entranceAngle"] = 90
         let invalid = try JSONSerialization.data(withJSONObject: fields)
         XCTAssertThrowsError(try JSONDecoder().decode(HoleParameters.self, from: invalid))
+    }
+
+    func testHoleEndOffsetWireIsOptionalAndLimitedToFaceDepth() throws {
+        let frame = SketchFrame(.xy), decoder = JSONDecoder(), encoder = JSONEncoder()
+        let legacy = try HoleParameters(frame: frame, center: .zero, diameter: 4, depth: .toFace)
+        var wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(legacy)) as? [String: Any])
+        XCTAssertNil(wire["endOffset"])
+        XCTAssertNil(try decoder.decode(HoleParameters.self, from: encoder.encode(legacy)).endOffset)
+        for offset in [-100_000.0, -2.125, 0, 100_000] {
+            let hole = try HoleParameters(frame: frame, center: .zero, diameter: 4, depth: .toFace, endOffset: offset)
+            XCTAssertEqual(try decoder.decode(HoleParameters.self, from: encoder.encode(hole)), hole)
+        }
+        for offset: Any in [NSNull(), 100_000.001] {
+            wire["endOffset"] = offset
+            XCTAssertThrowsError(try decoder.decode(HoleParameters.self, from: JSONSerialization.data(withJSONObject: wire)))
+        }
+        for depth: HoleParameters.Depth in [.blind(5), .throughAll] {
+            XCTAssertThrowsError(try HoleParameters(frame: frame, center: .zero, diameter: 4, depth: depth, endOffset: 0))
+            let hole = try HoleParameters(frame: frame, center: .zero, diameter: 4, depth: depth)
+            var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(hole)) as? [String: Any])
+            fields["endOffset"] = 1.5
+            XCTAssertThrowsError(try decoder.decode(HoleParameters.self, from: JSONSerialization.data(withJSONObject: fields)))
+        }
     }
 
     func testInvalidCommandInputsIdentifyTheFieldsToCorrect() throws {
@@ -4918,7 +5029,7 @@ final class CutWorkflowTests: XCTestCase {
         let layout = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.5, sectionAxis: .y, dimensions: [dimension])
         XCTAssertTrue(try history.saveShopDrawing(layout))
 
-        func check(_ part: PartEvaluation, planeHeight: Double) async throws {
+        func check(_ part: PartEvaluation, planeHeight: Double, offsetNote: String? = nil) async throws {
             let plane = try XCTUnwrap(part.holeEndPlanes[hole.id])
             let center = SIMD3<Double>(15, 20, 10)
             let depth = simd_dot(plane.origin - center, plane.normal) / -plane.normal.z
@@ -4929,8 +5040,14 @@ final class CutWorkflowTests: XCTestCase {
             let callout = try XCTUnwrap(drawing.holes.first)
             XCTAssertNil(callout.issue)
             XCTAssertTrue(callout.lines.contains("2× Ø4 mm · To Face"))
+            XCTAssertEqual(callout.lines.first { $0.hasPrefix("End offset ") }, offsetNote)
             XCTAssertEqual(try XCTUnwrap(drawing.resolve(dimension).value), 15, accuracy: 1e-7)
-            XCTAssertTrue(try ShopDrawingPDF.render(drawing, dimensions: [dimension]).issues.isEmpty)
+            let pdf = try ShopDrawingPDF.render(drawing, dimensions: [dimension])
+            XCTAssertTrue(pdf.issues.isEmpty)
+            if let offsetNote {
+                let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+                XCTAssertTrue(page.precomposedStringWithCompatibilityMapping.contains(offsetNote), page)
+            }
         }
 
         try await check(history.current, planeHeight: 7.8)
@@ -4944,6 +5061,19 @@ final class CutWorkflowTests: XCTestCase {
         try await check(history.current, planeHeight: 8.3)
         let reopened = try await roundTrip(history, named: "To Face Reinforced Plate.maccad")
         try await check(reopened, planeHeight: 8.3)
+
+        func setOffset(_ offset: Double) async throws {
+            try await editFeature(hole.id, in: history, checkDownstream: true) {
+                $0.parameters = .hole(try HoleParameters(frame: holeParameters.frame, center: holeParameters.center,
+                                                        diameter: holeParameters.diameter, depth: holeParameters.depth,
+                                                        entrance: holeParameters.entrance, pattern: holeParameters.pattern,
+                                                        endOffset: offset))
+            }
+        }
+        try await setOffset(0.4)
+        try await check(history.current, planeHeight: 8.3 + 0.4 / normal.z, offsetNote: "End offset +0.4 mm")
+        try await setOffset(-0.25)
+        try await check(history.current, planeHeight: 8.3 - 0.25 / normal.z, offsetNote: "End offset -0.25 mm")
     }
 
     @MainActor func testShopDrawingKeepsOnlyVisibleHoleRimsAfterAJoin() async throws {

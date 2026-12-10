@@ -1651,6 +1651,16 @@ Six focused tests passed in 0.878 seconds. They verified positive, negative, and
 
 The full Xcode suite completed in 161.99 seconds with 660 passes, three opt-in skips, and zero failures. All test instances exited, managed scratch was empty, and recovery matched its baseline. The disposable model, isolated build, result bundles, logs, and verification temporary directories were removed.
 
+## End offset for patterned holes
+
+In a native copy of the Counterbored Mounting Plate example, Four Counterbored Holes used To Face with the underside as the end face and `hole_floor = 2 mm` as End Offset. Preview retained four Ø10 mm counterbores with their 3 mm seats and left the underside unbroken. An 8 mm offset left too little space for the shaft. The command identified Column 1, Row 1, disabled Apply, and retained the last valid preview.
+
+Wall Thickness measured 2 mm from the underside to the floor of a pocket. Changing the named parameter to 3 mm rebuilt all four counterbores and gave 3 mm at the same point. Blueprint displayed **End offset +3 mm** together with the diameter, depth mode, counterbore and grid details. The exported A3 PDF showed the same note, a leader attached to a visible opening, and a hatched section through two holes at Y = 12 mm. The saved model reopened with the same offset and the Hole feature Valid.
+
+Five focused tests passed in 0.776 seconds. They covered exact floors and volume in a sloped pattern, the original rim and omitted position through named edits and reopening, invalid-preview retention with a copy index, legacy records, and retained hole verification and signed notes in the shop drawing after downstream modeling.
+
+The full Xcode suite completed in 162.62 seconds with 662 passes, three opt-in skips, and zero failures. All test instances exited, managed scratch was empty, and recovery matched its baseline. The disposable model, PDF and rendered page, isolated build, result bundles, logs, and verified temporary artifacts were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -499,6 +499,7 @@ extension Feature.Parameters {
                 else { [(.centerX, .length), (.centerY, .length)] }
             fields.append((.diameter, .length))
             if case .blind = p.depth { fields.append((.blindDepth, .length)) }
+            if p.endOffset != nil { fields.append((.endOffset, .length)) }
             if p.drillPointAngle != nil { fields.append((.drillPointAngle, .angle)) }
             switch p.entrance {
             case .standard: break
@@ -714,7 +715,7 @@ extension Feature.Parameters {
                 diameter: value(.diameter, p.diameter), depth: depth, entrance: entrance,
                 pattern: p.pattern.map(resolvedPattern), pitchCircle: pitchCircle, placementOrigin: p.placementOrigin,
                 omittedPositions: p.omittedPositions, drillPointAngle: p.drillPointAngle.map { value(.drillPointAngle, $0) },
-                sketchCenters: p.sketchCenters).preservingLegacyPlacement(from: p))
+                sketchCenters: p.sketchCenters, endOffset: p.endOffset.map { value(.endOffset, $0) }).preservingLegacyPlacement(from: p))
         case .loft, .boolean, .importSTEP: return self
         }
     }

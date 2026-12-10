@@ -12,6 +12,8 @@
 
 Choose **Horizontal Spacing** or **Vertical Spacing** for the distance along one axis of the selected view. **Center Spacing** measures the straight-line span in that view. All three dimensions can use the same pair of centers and will update when the part changes.
 
+Hole callouts include a nonzero **End Offset** for To Face depth. The signed value is measured perpendicular to the selected end face.
+
 The coordinate field keeps a saved expression’s original units and shows its evaluated position in the current document units. Committing a parameter edit moves the cut to the new position. A literal world coordinate stays fixed. If a result falls outside the body or a parameter is unavailable, correct the expression or position to restore the drawing and PDF export.
 
 Use **Cancel Export** while MacCad is preparing the PDF. An earlier file stays intact until the new sheet is installed. MacCad reports the destination when the export finishes.

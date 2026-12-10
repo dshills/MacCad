@@ -849,10 +849,17 @@ public struct PartEvaluator: Sendable {
                                           blockingReference: .init(featureID: endFace.version.featureId, field: .endFace,
                                                                    reason: .missingReference))
                 }
-                solid = try await geometry.cutHole(target, parameters: parameters, frame: cutterFrame,
-                                                   layout: frames.layout, to: plane, id: feature.id,
-                                                   sketchLocations: sketchLocations)
-                result.holeEndPlanes[feature.id] = plane
+                let end = offsetEndPlane(plane, by: parameters.endOffset, travel: -cutterFrame.normal)
+                do {
+                    solid = try await geometry.cutHole(target, parameters: parameters, frame: cutterFrame,
+                                                       layout: frames.layout, to: end, id: feature.id,
+                                                       sketchLocations: sketchLocations)
+                } catch let failure as GeometryFailure
+                    where (parameters.endOffset ?? 0) != 0 && failure.fields == [.endFace]
+                        && (failure.kind == .invalidInput || failure.kind == .invalidShape) {
+                    throw GeometryFailure(failure.kind, failure.message, fields: .endFace, .endOffset, inputIndex: failure.inputIndex)
+                }
+                result.holeEndPlanes[feature.id] = end
             } else {
                 let length: Double
                 if case .blind(let depth) = parameters.depth {
@@ -1133,7 +1140,12 @@ public struct PartEvaluator: Sendable {
         let plane = try await resolvingReference(from: version.featureId, role: .support) {
             try await geometry.plane(ofFace: key, on: body.scene.solid)
         }
-        guard let offset = parameters.endOffset, offset != 0 else { return plane }
+        return offsetEndPlane(plane, by: parameters.endOffset, travel: travel)
+    }
+
+    private func offsetEndPlane(_ plane: (origin: SIMD3<Double>, normal: SIMD3<Double>),
+                                by offset: Double?, travel: SIMD3<Double>) -> (origin: SIMD3<Double>, normal: SIMD3<Double>) {
+        guard let offset, offset != 0 else { return plane }
         let towardStart = simd_dot(plane.normal, travel) > 0 ? -plane.normal : plane.normal
         return (plane.origin + offset * towardStart, plane.normal)
     }

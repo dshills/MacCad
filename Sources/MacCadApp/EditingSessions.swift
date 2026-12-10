@@ -939,7 +939,6 @@ struct ModelCommand: Equatable {
     var hasInactiveExtrudeDraftAngle: Bool { acceptsSweepExtent && !acceptsExtrudeDraftAngle && fields[.extrudeDraftAngle] != "0" }
     var isThroughCut: Bool { sweepExtent == .throughAll }
     var isToFace: Bool { (acceptsSweepExtent && sweepExtent == .toFace) || hole?.depthKind == .toFace }
-    var acceptsEndOffset: Bool { acceptsSweepExtent && isToFace }
     var endFaceField: ModelInputError.Field { kind == .hole ? .endFace : .support }
     var picksModelFace: Bool {
         kind.usesSolidPlane || kind == .bodyPattern || kind == .shell || kind == .draft || isToFace
@@ -1043,7 +1042,7 @@ struct ModelCommand: Equatable {
                                   pattern: try repetitionPattern(unit: unit), thinWallThickness: thickness,
                                   startOffset: try extrusionStartOffset(unit: unit), reverseDistance: reverse,
                                   profileCurveIDs: selectedCurves, draftAngle: try extrusionDraftAngle(unit: unit),
-                                  endOffset: try extrusionEndOffset(unit: unit)))
+                                  endOffset: try resolvedEndOffset(unit: unit)))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)
@@ -1059,7 +1058,8 @@ struct ModelCommand: Equatable {
                 }
                 inputs.append(.profile(layoutSketch))
             }
-            return .hole(try hole.parameters(unit: unit, pattern: repetitionPattern(unit: unit)))
+            return .hole(try hole.parameters(unit: unit, pattern: repetitionPattern(unit: unit),
+                                             endOffset: resolvedEndOffset(unit: unit)))
         case .revolve:
             let revolveAxis: RevolveParameters.Axis
             switch revolveAxisSource {
@@ -1439,8 +1439,8 @@ struct ModelCommand: Equatable {
         return offset
     }
 
-    private func extrusionEndOffset(unit: LengthUnit) throws -> Double? {
-        guard acceptsEndOffset else { return nil }
+    private func resolvedEndOffset(unit: LengthUnit) throws -> Double? {
+        guard isToFace else { return nil }
         let offset = try dimensionValue(.endOffset, unit: unit)
         try ExtrudeParameters.validateEndOffset(offset)
         if offset == 0, !fields.linksParameter(endOffset, field: .endOffset, kind: .length, unit: unit) { return nil }
@@ -1572,7 +1572,7 @@ struct ModelNumericInput {
             guard command.acceptsSweepExtent, command.usesStartOffset else { return nil }
             self.init(field, .length, ExtrudeParameters.startOffsetRange)
         case .endOffset:
-            guard command.acceptsEndOffset else { return nil }
+            guard command.isToFace else { return nil }
             self.init(field, .length, ExtrudeParameters.endOffsetRange)
         case .reverseDistance:
             guard command.usesTwoSidedDepth else { return nil }
@@ -1795,7 +1795,7 @@ struct HoleCommandDraft: Equatable {
         return total.isFinite ? total : nil
     }
 
-    func parameters(unit: LengthUnit, pattern: CutPattern?) throws -> HoleParameters {
+    func parameters(unit: LengthUnit, pattern: CutPattern?, endOffset: Double? = nil) throws -> HoleParameters {
         let depth: HoleParameters.Depth = switch depthKind {
         case .blind: .blind(try dimensionValue(.blindDepth, unit: unit))
         case .throughAll: .throughAll; case .toFace: .toFace
@@ -1811,17 +1811,17 @@ struct HoleCommandDraft: Equatable {
         let pointAngle = hasActiveDrillPoint ? try dimensionValue(.drillPointAngle, unit: unit) : nil
         if usesSketchCenters {
             return try HoleParameters(frame: frame, center: .zero, diameter: diameter, depth: depth, entrance: entrance,
-                                      drillPointAngle: pointAngle, sketchCenters: sketchCenters)
+                                      drillPointAngle: pointAngle, sketchCenters: sketchCenters, endOffset: endOffset)
         }
         if seedPlacement == .pitchCircle, case .circular(let circular)? = pattern {
             return try HoleParameters(frame: frame, pitchCircle: pitchCircle(unit: unit), diameter: diameter,
                                       depth: depth, entrance: entrance, circularPattern: circular,
                                       placementOrigin: placementOrigin, omittedPositions: omittedPositions,
-                                      drillPointAngle: pointAngle)
+                                      drillPointAngle: pointAngle, endOffset: endOffset)
         }
         return try HoleParameters(frame: frame, center: cartesianCenter(unit: unit), diameter: diameter,
                                   depth: depth, entrance: entrance, pattern: pattern, placementOrigin: placementOrigin,
-                                  omittedPositions: omittedPositions, drillPointAngle: pointAngle)
+                                  omittedPositions: omittedPositions, drillPointAngle: pointAngle, endOffset: endOffset)
             .preservingLegacyPlacement(from: preservesLegacyPlacement && stored?.placementOrigin == placementOrigin ? stored : nil)
     }
 }

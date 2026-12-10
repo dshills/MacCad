@@ -240,6 +240,7 @@ struct BlueprintHoleAnnotation {
         let positions = BlueprintHolePositions(hole: hole, diagnostics: diagnostics)
         let isMultiple = hole.pattern != nil || hole.sketchCenters != nil
         var result = ["\(isMultiple ? "\(positions.cutCount)× " : "")Ø\(length(hole.diameter)) · \(depth)"]
+        if let offset = hole.endOffset, offset != 0 { result.append("End offset \(signedLength(offset))") }
         switch hole.entrance {
         case .standard: break
         case .counterbore(let d, let depth): result.append("Counterbore Ø\(length(d)) · \(length(depth)) deep")

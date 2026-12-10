@@ -1391,6 +1391,7 @@ struct WorkspaceView: View {
             case .throughAll: values.append(.init("Depth", .text("Through All")))
             case .toFace:
                 values += [.init("Depth", .text("To Face")), .init("End Face", .text(document.sweepEndFaceLabel(feature.inputs.dropFirst(2).first, before: feature.id)))]
+                if let offset = h.endOffset { values.append(.init("End Offset", .length(offset), input: .endOffset)) }
             }
             switch h.entrance {
             case .standard: values.append(.init("Entrance", .text("Standard")))
@@ -2032,15 +2033,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .thread { threadFields }
                         else if command.kind == .chamfer { chamferFields }
                         else if command.variableFillet { variableFilletFields }
-                        else if command.isToFace {
-                            sweepEndFaceFields
-                            if command.acceptsEndOffset {
-                                labeledDimension("End Offset (\(document.unit.rawValue))", label: "End offset",
-                                                 input: .endOffset, maxWidth: 130)
-                                Text("Positive stops short of the face. Negative goes past it.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
+                        else if command.isToFace { sweepEndFaceFields }
                         else if command.usesTwoSidedDepth { twoSidedDepthFields }
                         else if command.kind != .loft && command.kind != .sweep && !command.isThroughCut { modelAmount }
                         if command.acceptsExtrudeDraftAngle {
@@ -3133,18 +3126,22 @@ private struct ModelingInspectorView: View {
     private var sweepEndFaceFields: some View {
         let bodies = document.sweepEndFaceBodies(for: command)
         let hint = bodies.isEmpty ? "Create an earlier body with a planar face."
-            : command.supportsPattern && command.patternKind != .none ? "Choose a plane that every copy can reach."
-            : command.kind == .hole ? "The hole ends at the plane of the selected face." : nil
+            : command.supportsPattern && command.patternKind != .none ? "Choose a plane that every copy can reach." : nil
         return VStack(alignment: .leading, spacing: 8) {
-            LabeledContent("End Face", value: document.sweepEndFaceLabel(command.endFace, before: command.id))
-            HStack(spacing: 8) {
-                PickToggleButton(active: document.isPickingModelPlaneFace, title: "Pick End Face",
-                                 activeTitle: "Cancel Face Pick", action: document.toggleModelPlaneFacePicking)
-                    .disabled(!document.isPickingModelPlaneFace && !document.canPickSweepEndFaceInViewport)
-                namedPlanarFaceMenu(bodies, title: command.kind == .hole ? "Choose End Face" : "Choose Face", select: document.setSweepEndFace)
-            }
-            if let hint { Text(hint).font(.caption).foregroundStyle(.secondary) }
-        }.modelInput(command.endFaceField, issue: document.inputIssue, tint: style.invalid)
+            VStack(alignment: .leading, spacing: 8) {
+                LabeledContent("End Face", value: document.sweepEndFaceLabel(command.endFace, before: command.id))
+                HStack(spacing: 8) {
+                    PickToggleButton(active: document.isPickingModelPlaneFace, title: "Pick End Face",
+                                     activeTitle: "Cancel Face Pick", action: document.toggleModelPlaneFacePicking)
+                        .disabled(!document.isPickingModelPlaneFace && !document.canPickSweepEndFaceInViewport)
+                    namedPlanarFaceMenu(bodies, title: command.kind == .hole ? "Choose End Face" : "Choose Face", select: document.setSweepEndFace)
+                }
+                if let hint { Text(hint).font(.caption).foregroundStyle(.secondary) }
+            }.modelInput(command.endFaceField, issue: document.inputIssue, tint: style.invalid)
+            labeledDimension("End Offset (\(document.unit.rawValue))", label: "End offset", input: .endOffset, maxWidth: 130)
+            Text("Positive stops short of the face. Negative goes past it.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     private func namedPlanarFaceMenu(_ bodies: [EvaluatedBody], title: String = "Choose Face",
