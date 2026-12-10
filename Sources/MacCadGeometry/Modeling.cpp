@@ -1859,18 +1859,32 @@ private:
 MCGStatus finishAnalyticBody(const std::vector<AnalyticBoundaryFace> &faces, double expectedVolume,
                              const std::string &operation, const char *seed, MCGShape **out,
                              double rimTolerance = Precision::Confusion(), double volumeTolerance = 1e-6,
-                             bool preserveRims = false, std::optional<size_t> cavityFace = std::nullopt) {
+                             bool preserveRims = false, std::optional<size_t> cavityFace = std::nullopt,
+                             bool singleFaceShells = false) {
     const auto invalid = status(MCG_INVALID_SHAPE, "OCCT could not close the faces into one valid solid.");
     CircularRimSewing sewing(rimTolerance, preserveRims);
-    for (const auto &face : faces) { sewing.Add(face.face); }
-    sewing.Perform();
-    if (sewing.SewedShape().IsNull() || sewing.NbFreeEdges() || sewing.NbMultipleEdges()
-        || sewing.NbDeletedFaces()) { return invalid; }
     ShapeMap shells;
-    TopExp::MapShapes(sewing.SewedShape(), TopAbs_SHELL, shells);
+    if (singleFaceShells) {
+        // OCCT leaves a completely periodic torus face as a face after sewing.
+        const BRep_Builder builder;
+        for (const auto &face : faces) {
+            TopoDS_Shell shell;
+            builder.MakeShell(shell);
+            builder.Add(shell, face.face);
+            if (!BRep_Tool::IsClosed(shell)) { return invalid; }
+            shell.Closed(true);
+            shells.Add(shell);
+        }
+    } else {
+        for (const auto &face : faces) { sewing.Add(face.face); }
+        sewing.Perform();
+        if (sewing.SewedShape().IsNull() || sewing.NbFreeEdges() || sewing.NbMultipleEdges()
+            || sewing.NbDeletedFaces()) { return invalid; }
+        TopExp::MapShapes(sewing.SewedShape(), TopAbs_SHELL, shells);
+    }
     if (shells.Extent() != (cavityFace ? 2 : 1)) { return invalid; }
     const auto sewnFace = [&](const TopoDS_Face &source) {
-        return sewing.IsModified(source) ? sewing.Modified(source) : TopoDS_Shape(source);
+        return !singleFaceShells && sewing.IsModified(source) ? sewing.Modified(source) : TopoDS_Shape(source);
     };
     int outerIndex = 1;
     if (cavityFace) {
@@ -2566,6 +2580,25 @@ MCGStatus readSweepSegment(const MCGCurve &curve, const SketchPlaneGeometry &pla
     if (segment.id.empty()) {
         return status(MCG_MISSING_INPUT, "Replace the missing path segment.", MCG_INPUT_PATH, index + 1);
     }
+    if (curve.kind == MCG_CIRCLE && localProfilePoint(curve.center) && dimension(curve.radius)) {
+        if (!(curve.radius - sectionRadius > tolerance)) {
+            return status(MCG_INVALID_INPUT, sweepBendMessage(kind), MCG_INPUT_PROFILE);
+        }
+        const auto center = plane.pointAt(curve.center);
+        const gp_Vec sectionOffset(center, previous);
+        const auto projected = sectionOffset - plane.normal * sectionOffset.Dot(plane.normal);
+        if (projected.Magnitude() <= Precision::Confusion()) {
+            return status(MCG_INVALID_INPUT, "Center the section on the circular path.", MCG_INPUT_PROFILE);
+        }
+        const auto radial = projected.Normalized();
+        segment.start = segment.end = center.Translated(radial * curve.radius);
+        segment.arc = gp_Ax2(center, gp_Dir(plane.normal), gp_Dir(radial));
+        segment.startTangent = segment.endTangent = plane.normal.Crossed(radial);
+        segment.length = fullCircle * curve.radius;
+        segment.bendRadius = curve.radius;
+        segment.turn = fullCircle;
+        return status();
+    }
     if (curve.kind == MCG_LINE && localProfilePoint(curve.start) && localProfilePoint(curve.end)
         && supportedSketchLine(curve.start, curve.end)) {
         segment.start = plane.pointAt(curve.start);
@@ -2643,7 +2676,7 @@ MCGStatus readSweepSegment(const MCGCurve &curve, const SketchPlaneGeometry &pla
         segment.turn = turn;
         return status();
     }
-    return status(MCG_UNSUPPORTED_TOPOLOGY, "Use nonzero lines, circular arcs, or splines in the path.",
+    return status(MCG_UNSUPPORTED_TOPOLOGY, "Use one circle or nonzero lines, circular arcs, and splines in the path.",
                   MCG_INPUT_PATH, index + 1);
 }
 
@@ -2888,6 +2921,9 @@ MCGStatus readSweepRoute(const MCGCurve *path, size_t pathCount, const SketchPla
     segments.reserve(pathCount);
     Strings pathIDs;
     for (size_t i = 0; i < pathCount; ++i) {
+        if (path[i].kind == MCG_CIRCLE && pathCount != 1) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Use a complete circle as the whole sweep path.", MCG_INPUT_PATH, i + 1);
+        }
         auto &segment = segments.emplace_back();
         const auto &prior = i ? segments[i - 1].end : center;
         const auto check = readSweepSegment(path[i], pathPlane, prior, halfWidth, kind, i, segment);
@@ -2897,6 +2933,9 @@ MCGStatus readSweepRoute(const MCGCurve *path, size_t pathCount, const SketchPla
         }
         const double gap = segment.start.Distance(prior);
         if (gap > tolerance) {
+            if (path[i].kind == MCG_CIRCLE) {
+                return status(MCG_INVALID_INPUT, "Center the section on the circular path.", MCG_INPUT_PROFILE);
+            }
             return i ? status(MCG_INVALID_INPUT, "Connect the endpoints of consecutive path segments.",
                               MCG_INPUT_PATH, i + 1)
                      : status(MCG_INVALID_INPUT, kind == SweepSectionKind::circle
@@ -2960,6 +2999,8 @@ TopoDS_Face sweepWall(const SweepPathSegment &segment, const gp_Vec &pathNormal,
     }
     const auto &axis = *segment.arc;
     const gp_Torus torus(gp_Ax3(axis), segment.bendRadius, radius);
+    // Build the natural periodic face so OCCT shares both pairs of seam edges.
+    if (segment.turn == fullCircle) { return BRepBuilderAPI_MakeFace(torus).Face(); }
     // Put the seam of every rim at the same side of the path plane.
     const double seam = std::copysign(fullCircle / 4, gp_Vec(axis.Direction()).Dot(pathNormal));
     return BRepBuilderAPI_MakeFace(torus, 0, segment.turn, seam, seam + fullCircle).Face();
@@ -3094,7 +3135,8 @@ MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame,
         }
         const double area = (fullCircle / 2) * (outerRadius - innerRadius) * (outerRadius + innerRadius);
         return finishAnalyticBody(faces, area * route.length, "sweep", seed, out, sweepSewingTolerance,
-                                  std::max(1e-6, 2 * area * route.rimDrift), route.usesSpline, cavityFace);
+                                  std::max(1e-6, 2 * area * route.rimDrift), route.usesSpline, cavityFace,
+                                  route.closed && segments.size() == 1);
     });
 }
 

@@ -4,7 +4,24 @@ import simd
 
 public enum DatumPlane: String, CaseIterable, Codable, Sendable { case xy = "XY", xz = "XZ", yz = "YZ" }
 
-public enum SketchPathEndpoint: String, CaseIterable, Codable, Sendable { case start, end }
+public enum SketchPathEndpoint: String, CaseIterable, Codable, Sendable {
+    case start, end, quarterTurn, halfTurn, threeQuarterTurn
+
+    public static func supportedPositions(for curve: Curve) -> [Self] {
+        if case .circle = curve { return [.start, .quarterTurn, .halfTurn, .threeQuarterTurn] }
+        return [.start, .end]
+    }
+
+    fileprivate var circleRadial: Point2? {
+        switch self {
+        case .start: return Point2(1, 0)
+        case .quarterTurn: return Point2(0, 1)
+        case .halfTurn: return Point2(-1, 0)
+        case .threeQuarterTurn: return Point2(0, -1)
+        case .end: return nil
+        }
+    }
+}
 
 public struct SketchFrame: Codable, Equatable, Sendable {
     public let origin: SIMD3<Double>
@@ -80,29 +97,37 @@ public struct SketchFrame: Codable, Equatable, Sendable {
         return SketchFrame(origin: origin, xDirection: x, yDirection: simd_cross(normal / perpendicularDistance, x))
     }
 
-    /// Use the path plane's normal as the local X axis and point the section normal into the segment.
+    /// Use the path normal as local X and face the direction of travel at the selected station.
     public static func perpendicularToPath(_ curve: Curve, at endpoint: SketchPathEndpoint,
                                            in path: SketchFrame) throws -> SketchFrame {
-        let invalid = GeometryFailure(.reference, "Choose the endpoint of a usable path segment.", fields: .support)
-        guard curve.isValid(in: .planarFace),
-              let point = curve.point(endpoint == .start ? .start : .end) else { throw invalid }
-        let travel = endpoint == .start ? 1.0 : -1.0
+        let invalid = GeometryFailure(.reference, "Choose a usable position on the path.", fields: .support)
+        guard curve.isValid(in: .planarFace) else { throw invalid }
+        let point: Point2
         let tangent: Point2
-        switch curve {
-        case .line(let start, let end):
-            tangent = travel * (end - start)
-        case .arc(_, _, let start, let sweep):
-            let angle = endpoint == .start ? start : start + sweep
-            tangent = travel * (sweep > 0 ? 1 : -1) * Point2(-sin(angle), cos(angle))
-        case .spline(let start, let first, let second, let end):
-            // At a stationary endpoint, the first distinct pole gives the
-            // limiting direction into the curve for a construction plane.
-            let poles = endpoint == .start ? [first, second, end] : [second, first, start]
-            guard let next = poles.first(where: { $0 != point }) else { throw invalid }
-            let direction = next - point
-            tangent = direction / max(abs(direction.x), abs(direction.y))
-        case .circle:
-            throw invalid
+        if case .circle(let center, let radius) = curve {
+            guard let radial = endpoint.circleRadial else { throw invalid }
+            point = center + radius * radial
+            tangent = Point2(-radial.y, radial.x)
+        } else {
+            guard endpoint == .start || endpoint == .end,
+                  let limit = curve.point(endpoint == .start ? .start : .end) else { throw invalid }
+            point = limit
+            let travel = endpoint == .start ? 1.0 : -1.0
+            switch curve {
+            case .line(let start, let end):
+                tangent = travel * (end - start)
+            case .arc(_, _, let start, let sweep):
+                let angle = endpoint == .start ? start : start + sweep
+                tangent = travel * (sweep > 0 ? 1 : -1) * Point2(-sin(angle), cos(angle))
+            case .spline(let start, let first, let second, let end):
+                // The first distinct pole gives the limiting direction at a stationary endpoint.
+                let poles = endpoint == .start ? [first, second, end] : [second, first, start]
+                guard let next = poles.first(where: { $0 != point }) else { throw invalid }
+                let direction = next - point
+                tangent = direction / max(abs(direction.x), abs(direction.y))
+            case .circle:
+                throw invalid
+            }
         }
         let origin = path.world(point)
         let pathNormal = path.normal
@@ -1017,11 +1042,7 @@ public struct SweepParameters: Codable, Equatable, Sendable {
     }
 
     public static func isPathSegment(_ entity: SketchEntity) -> Bool {
-        guard !entity.construction else { return false }
-        switch entity.curve {
-        case .line, .arc, .spline: return true
-        case .circle: return false
-        }
+        !entity.construction
     }
 
     private struct PathSegment {
@@ -1049,9 +1070,18 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         simd_distance(a, b) <= SketchSolver.linearTolerance
     }
 
-    /// Tests whether an ordered selection returns to its starting endpoint in the path sketch's coordinates.
+    private static func point(_ point: Point2, liesOnCircle curve: Curve) -> Bool {
+        guard case .circle(let center, let radius) = curve else { return false }
+        return abs(simd_distance(point, center) - radius) <= SketchSolver.linearTolerance
+    }
+
+    /// Tests whether a path returns to its selected starting point in the path sketch's coordinates.
     /// The geometry kernel independently checks tangent continuity and clearance.
     public static func pathIsClosed(in draft: SketchDraft, entities: [CADID], startingNear start: Point2) -> Bool {
+        if entities.count == 1, let id = entities.first,
+           let entity = draft.entities.first(where: { $0.id == id && isPathSegment($0) }) {
+            return point(start, liesOnCircle: entity.curve)
+        }
         let selected = Set(entities)
         guard entities.count >= 2, pathCountRange.contains(entities.count), selected.count == entities.count else { return false }
         let segments = draft.entities.compactMap { selected.contains($0.id) ? PathSegment($0) : nil }
@@ -1071,6 +1101,12 @@ public struct SweepParameters: Codable, Equatable, Sendable {
     /// Follow the unbranched route from an open endpoint or around a closed loop in the path sketch's coordinates.
     /// Preview still verifies that the sections and path meet the kernel's geometric requirements.
     public static func connectedPath(in draft: SketchDraft, startingAt first: CADID, near start: Point2) throws -> [CADID] {
+        if let entity = draft.entities.first(where: { $0.id == first && isPathSegment($0) }), case .circle = entity.curve {
+            guard point(start, liesOnCircle: entity.curve) else {
+                throw ModelInputError("Center the section on the path circle.", fields: .path)
+            }
+            return [first]
+        }
         let segments = draft.entities.compactMap(PathSegment.init)
         func neighbors(at point: Point2, excluding id: CADID) -> [(id: CADID, next: Point2)] {
             segments.flatMap { segment -> [(id: CADID, next: Point2)] in
@@ -1085,7 +1121,7 @@ public struct SweepParameters: Codable, Equatable, Sendable {
                                      fields: .path)
         let invalidStart = ModelInputError("Start at an open endpoint or follow a complete closed loop.", fields: .path)
         guard let segment = segments.first(where: { $0.id == first }) else {
-            throw ModelInputError("Select a line, arc, or spline to start the sweep path.", fields: .path)
+            throw ModelInputError("Select a line, arc, spline, or circle to start the sweep path.", fields: .path)
         }
         guard let firstExit = segment.exit(from: start) else {
             throw ModelInputError("Center the section at one endpoint of the first path segment.", fields: .path)

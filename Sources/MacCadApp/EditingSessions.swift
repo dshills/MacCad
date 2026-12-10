@@ -383,6 +383,18 @@ struct PathPlaneDraft: Equatable {
     var endpoint = SketchPathEndpoint.start
 }
 
+extension SketchPathEndpoint {
+    func positionTitle(on curve: Curve?) -> String {
+        switch self {
+        case .start: return curve?.kind == .circle ? "0°" : "Start"
+        case .end: return "End"
+        case .quarterTurn: return "90°"
+        case .halfTurn: return "180°"
+        case .threeQuarterTurn: return "270°"
+        }
+    }
+}
+
 struct MidplaneDraft {
     enum Slot: String, CaseIterable {
         case first = "First"

@@ -1097,6 +1097,20 @@ Hosted tests verify closed-route tracing in both directions, branch and closing-
 
 The full Xcode suite executed 530 tests in 97.305 seconds with three opt-in skips and no failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Sweep a single circle
+
+### Native walkthrough
+
+Replace Path Reference offered 0°, 90°, 180°, and 270° and moved the existing 8 × 6 mm section from 0° to 90°. Sweep recognized the whole circle as a closed loop. At a 20 mm path radius the solid preview measured 6,031.858 mm³. Hollow duct with `duct_wall = 1 mm` measured 3,015.929 mm³. The YZ cut at X = 0 showed two hollow cross-sections with a combined material area of 48 mm².
+
+Changing `duct_radius` to 24 mm moved the section with the circle and rebuilt one 3,619.115 mm³ body. The document reopened with the revised volume, the 90° reference, the closed circle route, and the editable named wall thickness.
+
+### Xcode and geometry checks
+
+Hosted tests compare volumes and cut areas for solid and hollow circular and rectangular sections, verify the absence of end caps, and check stable wall references, downstream support, Undo, Redo, and native reopening after a named radius edit. They also check an arbitrary on-circle section and reject a section off the circle, inadequate bend clearance, and mixed routes. Standalone STEP round-trips preserved one solid, the volume, and the cut area for both a hollow torus and a hollow rectangular duct.
+
+The full Xcode suite executed 532 tests in 97.676 seconds with three opt-in skips and no failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

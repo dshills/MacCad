@@ -1601,7 +1601,8 @@ struct SketchCanvas: View {
         case (_, .edge): "Angled plane"
         case (_, .some): "Midplane"
         case (.datum(let plane), nil): plane.rawValue
-        case (.pathNormal(_, _, let endpoint), nil): "Normal to path · \(endpoint.rawValue.capitalized)"
+        case (.pathNormal(let path, let segment, let endpoint), nil):
+            "Normal to path · \(endpoint.positionTitle(on: document.sweepPathSegments(in: path).first { $0.id == segment }?.curve))"
         default: "Planar face"
         }
         guard session.planeOffset.value != 0 else { return support }

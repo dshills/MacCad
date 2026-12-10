@@ -1937,19 +1937,24 @@ final class SceneDocument: ObservableObject {
               path.map({ id in pathPlaneOptions(before: draft.sketchToReplace).contains { $0.id == id } }) ?? true else { return }
         let segments = sweepPathSegments(in: path)
         pathPlane?.path = path
-        pathPlane?.segment = segments.count == 1 ? segments.first?.id : nil
-        viewportGeneration = UUID()
+        setPathPlaneSegment(segments.count == 1 ? segments.first?.id : nil)
     }
 
     func setPathPlaneSegment(_ segment: CADID?) {
-        guard let draft = pathPlane,
-              segment.map({ id in sweepPathSegments(in: draft.path).contains { $0.id == id } }) ?? true else { return }
+        guard let draft = pathPlane else { return }
+        let curve = sweepPathSegments(in: draft.path).first { $0.id == segment }?.curve
+        guard segment == nil || curve != nil else { return }
         pathPlane?.segment = segment
+        if let curve, !SketchPathEndpoint.supportedPositions(for: curve).contains(draft.endpoint) {
+            pathPlane?.endpoint = .start
+        }
         viewportGeneration = UUID()
     }
 
     func setPathPlaneEndpoint(_ endpoint: SketchPathEndpoint) {
-        guard pathPlane != nil else { return }
+        guard let draft = pathPlane,
+              let curve = sweepPathSegments(in: draft.path).first(where: { $0.id == draft.segment })?.curve,
+              SketchPathEndpoint.supportedPositions(for: curve).contains(endpoint) else { return }
         pathPlane?.endpoint = endpoint
         viewportGeneration = UUID()
     }
@@ -1959,8 +1964,7 @@ final class SceneDocument: ObservableObject {
               pathPlaneOptions(before: draft.sketchToReplace).contains(where: { $0.id == reference.profile }),
               sweepPathSegments(in: reference.profile).contains(where: { $0.id == reference.entity }) else { return }
         pathPlane?.path = reference.profile
-        pathPlane?.segment = reference.entity
-        viewportGeneration = UUID()
+        setPathPlaneSegment(reference.entity)
     }
 
     private func pathPlaneFrame(path: CADID, segment: CADID, endpoint: SketchPathEndpoint) -> SketchFrame? {
@@ -5218,8 +5222,12 @@ final class SceneDocument: ObservableObject {
         let segments = sweepPathSegments(in: command.sweep.pathSketch)
         if segments.count == 1 { return segments.first?.id }
         guard let center = sweepCenterInPath(for: command) else { return nil }
+        let draft = command.sweep.pathSketch.flatMap { authoringPart.sketches[$0]?.solution.sketch }
         let starts = segments.filter { entity in
-            [entity.curve.point(.start), entity.curve.point(.end)].contains { point in
+            if entity.curve.kind == .circle, let draft {
+                return SweepParameters.pathIsClosed(in: draft, entities: [entity.id], startingNear: center)
+            }
+            return [entity.curve.point(.start), entity.curve.point(.end)].contains { point in
                 point.map { simd_distance($0, center) <= SketchSolver.linearTolerance } ?? false
             }
         }

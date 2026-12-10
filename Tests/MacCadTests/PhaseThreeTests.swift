@@ -6880,6 +6880,138 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testSingleCircleSweepKeepsAnExactClosedSectionAndReplaysItsNamedRadius() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let center = Point2(4, -3)
+        var spine = SketchDraft()
+        let pathID = try spine.positionedCircle(center: center, radius: 20)
+        let radiusDimension = try XCTUnwrap(spine.constraints.first { $0.kind == .radius && $0.refs == [SketchRef(pathID, .entity)] })
+        let radiusFormula = try ParameterFormula("duct_radius", unit: .mm)
+        let wallFormula = try ParameterFormula("duct_wall", unit: .mm)
+        func parameters(radius: Double) throws -> [DocumentParameter] {
+            [.init(name: "duct_radius", kind: .length, formula: try .init("\(radius) mm", unit: .mm)),
+             .init(name: "duct_wall", kind: .length, formula: try .init("1 mm", unit: .mm))]
+        }
+        let pathFrame = SketchFrame(.xy)
+        let path = Feature(.sketch(.init(frame: pathFrame, draft: spine)), inputs: [.datum(.xy)],
+                           expressions: [.init(field: .sketchDimension(.scalar(radiusDimension.id)), formula: radiusFormula)])
+        let curve = try XCTUnwrap(spine.entities.first(where: { $0.id == pathID })?.curve)
+        let frame = try SketchFrame.perpendicularToPath(curve, at: .quarterTurn, in: pathFrame)
+        let support = FeatureInput.pathNormal(path.id, pathID, .quarterTurn)
+        let circle = SketchDraft(entities: [.init(.circle(center: .zero, radius: 3))], coordinateSpace: .planarFace)
+        var rectangleSection = SketchDraft(coordinateSpace: .planarFace)
+        _ = try rectangleSection.rectangle(Point2(-3, -4), Point2(3, 4), dimensioned: true)
+        var section = Feature(.sketch(.init(frame: frame, draft: circle)), inputs: [support])
+        let sweep = Feature(.sweep(try .init(pathEntityIds: [pathID])), inputs: [.profile(section.id), .profile(path.id)])
+        var setup = history.current.package
+        setup.manifest.setParameters(try parameters(radius: 20))
+        setup.manifest.features = [path, section, sweep]
+        try history.commit(try await history.prepare(setup, editing: sweep.id))
+        let initial = try XCTUnwrap(history.current.bodies.first)
+        let version = initial.version
+
+        func check(_ part: PartEvaluation, radius: Double, sectionArea: Double, planar: Bool) async throws -> EvaluatedBody {
+            let result = try XCTUnwrap(part.versions[version])
+            XCTAssertEqual(part.active, [initial.id: version])
+            XCTAssertEqual(result.scene.properties.solidCount, 1)
+            XCTAssertEqual(result.scene.properties.volume, sectionArea * 2 * .pi * radius, accuracy: 1e-5)
+            let cut = try await geometry.section(of: result.scene.solid, origin: SIMD3(center.x, center.y, 0), normal: SIMD3(1, 0, 0))
+            XCTAssertEqual(try XCTUnwrap(cut).area, 2 * sectionArea, accuracy: 1e-6)
+            let mesh = result.scene.mesh
+            XCTAssertEqual(mesh.planarFaceKeys.isEmpty, !planar)
+            XCTAssertEqual(mesh.faceReferences.count, Set(mesh.faceKeys).count)
+            for key in mesh.planarFaceKeys.compactMap({ mesh.faceReferences[$0] }) {
+                let plane = try await geometry.plane(ofFace: key, on: result.scene.solid)
+                XCTAssertEqual(abs(plane.normal.z), 1, accuracy: 1e-8, "A circular sweep has no start or end cap.")
+            }
+            let resolved = try XCTUnwrap(part.sketches[section.id]?.supportFrame)
+            XCTAssertEqual(simd_distance(resolved.origin, SIMD3(center.x, center.y + radius, 0)), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(resolved.normal, SIMD3(-1, 0, 0)), 0, accuracy: 1e-8)
+            return result
+        }
+
+        _ = try await check(history.current, radius: 20, sectionArea: 9 * .pi, planar: false)
+        for example: (draft: SketchDraft, wall: Double?, area: Double, planar: Bool) in [
+            (circle, 1, 5 * .pi, false), (rectangleSection, nil, 48, true), (rectangleSection, 1, 24, true)
+        ] {
+            var edit = history.current.package
+            section.parameters = .sketch(.init(frame: frame, draft: example.draft))
+            edit.manifest.features[1] = section
+            edit.manifest.features[2].parameters = .sweep(try .init(pathEntityIds: [pathID], wallThickness: example.wall))
+            if example.wall != nil { edit.manifest.features[2].expressions = [.init(field: .amount, formula: wallFormula)] }
+            else { edit.manifest.features[2].expressions = [] }
+            try history.commit(try await history.prepare(edit, editing: sweep.id))
+            _ = try await check(history.current, radius: 20, sectionArea: example.area, planar: example.planar)
+        }
+
+        let hollow = try XCTUnwrap(history.current.versions[version])
+        let caplessTop = try await planarFace(on: hollow, normal: SIMD3(0, 0, 1), offset: 3, with: geometry)
+        let topFrame = try await geometry.frame(of: caplessTop, on: hollow.scene.solid)
+        let witness = Feature(.sketch(.init(frame: topFrame, draft: try rectangle(.zero, Point2(2, 1)))),
+                              inputs: [.face(version, caplessTop)])
+        try await append(witness, to: history)
+        var edit = history.current.package
+        edit.manifest.setParameters(try parameters(radius: 24))
+        try history.commit(try await history.prepare(edit, editing: path.id))
+        let revised = try await check(history.current, radius: 24, sectionArea: 24, planar: true)
+        XCTAssertEqual(history.current.states[witness.id], .valid)
+        XCTAssertEqual(Set(revised.scene.mesh.faceReferences.values), Set(hollow.scene.mesh.faceReferences.values))
+        history.undo()
+        _ = try await check(history.current, radius: 20, sectionArea: 24, planar: true)
+        history.redo()
+        let file = try folder().appendingPathComponent("Circular Duct.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        _ = try await check(reopened, radius: 24, sectionArea: 24, planar: true)
+        XCTAssertEqual(reopened.states[witness.id], .valid)
+        XCTAssertEqual(reopened.package.manifest.features[1].inputs, [support])
+        XCTAssertEqual(reopened.package.manifest.features[2].expressions.first?.formula, wallFormula)
+    }
+
+    @MainActor
+    func testSingleCircleSweepAcceptsAnArbitraryOnCircleSectionAndRejectsInvalidRoutes() async throws {
+        let route = SketchEntity(.circle(center: .zero, radius: 20))
+        let unrelatedLine = SketchEntity(.line(Point2(24, 24), Point2(27, 30)))
+        let wire = SketchDraft(entities: [route, unrelatedLine])
+        let radial = simd_normalize(Point2(1, 1))
+        let start = 20 * radial
+        XCTAssertEqual(try SweepParameters.connectedPath(in: wire, startingAt: route.id, near: start), [route.id])
+        XCTAssertTrue(SweepParameters.pathIsClosed(in: wire, entities: [route.id], startingNear: start))
+        XCTAssertFalse(SweepParameters.pathIsClosed(in: wire, entities: [route.id, unrelatedLine.id], startingNear: start))
+        XCTAssertFalse(SweepParameters.pathIsClosed(in: wire, entities: [route.id], startingNear: 19 * radial))
+        let frame = SketchFrame(origin: SIMD3(start.x, start.y, 0), xDirection: SIMD3(0, 0, 1),
+                                yDirection: SIMD3(radial.x, radial.y, 0))
+        let circle = SketchEntity(.circle(center: .zero, radius: 3))
+        let pathFrame = SketchFrame(.xy)
+        let sweepID = CADID()
+        let parameters = try SweepParameters(pathEntityIds: [route.id])
+        let solid = try await geometry.sweep(circle, frame: frame, path: [route], pathFrame: pathFrame,
+                                             parameters: parameters, id: sweepID)
+        let analytic = try await geometry.properties(of: solid)
+        XCTAssertEqual(analytic.volume, 360 * .pi * .pi, accuracy: 1e-5)
+
+        for profile: Curve in [.circle(center: Point2(0, 1), radius: 3), .circle(center: .zero, radius: 20)] {
+            var entity = circle
+            entity.curve = profile
+            do {
+                _ = try await geometry.sweep(entity, frame: frame, path: [route], pathFrame: pathFrame,
+                                             parameters: parameters, id: sweepID)
+                XCTFail("Accepted an invalid circular sweep profile.")
+            } catch let failure as GeometryFailure {
+                XCTAssertEqual(failure.fields, [.profile], failure.message)
+            }
+        }
+        do {
+            let mixed = try SweepParameters(pathEntityIds: [route.id, unrelatedLine.id])
+            _ = try await geometry.sweep(circle, frame: frame, path: wire.entities, pathFrame: pathFrame,
+                                         parameters: mixed, id: sweepID)
+            XCTFail("Accepted a mixed route with a complete circle.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.fields, [.path], failure.message)
+        }
+    }
+
+    @MainActor
     func testRotatedRectangularSweepCarriesAnOpenSectionAlongACubicPath() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

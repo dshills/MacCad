@@ -247,8 +247,8 @@ struct FeatureReferences {
                 detail = "\(plane.rawValue) datum"
             case .pathNormal(let path, let segment, let endpoint):
                 let segments = part.sketches[path]?.solution.sketch.entities.filter(SweepParameters.isPathSegment)
-                if let index = segments?.firstIndex(where: { $0.id == segment }) {
-                    detail = "Segment \(index + 1) · \(endpoint.rawValue.capitalized)"
+                if let segments, let index = segments.firstIndex(where: { $0.id == segment }) {
+                    detail = "Segment \(index + 1) · \(endpoint.positionTitle(on: segments[index].curve))"
                 } else {
                     detail = "Path segment unavailable"
                 }
@@ -1029,10 +1029,14 @@ struct WorkspaceView: View {
         let paths = document.pathPlaneOptions(before: draft.sketchToReplace)
         let labels = FeatureReferences.links(in: document.authoringPart)
         let segments = paths.contains(where: { $0.id == draft.path }) ? document.sweepPathSegments(in: draft.path) : []
+        let curve = segments.first { $0.id == draft.segment }?.curve
+        let isCircle = curve?.kind == .circle
+        let positions = curve.map(SketchPathEndpoint.supportedPositions) ?? [.start, .end]
         return VStack(alignment: .leading, spacing: 10) {
             Text(draft.sketchToReplace == nil ? "Normal to Path" : "Replace Path Reference")
                 .font(.headline).accessibilityAddTraits(.isHeader)
-            Text("Pick a line, arc, or spline. The section plane follows the tangent at the chosen endpoint.")
+            Text(isCircle ? "Choose a position around the circle. The section plane stays normal to the path as the circle changes."
+                 : "Pick a line, arc, spline, or circle. The section plane follows the tangent at the chosen position.")
                 .font(.caption).foregroundStyle(style.secondary)
             Picker("Path sketch", selection: Binding(get: { draft.path }, set: { document.setPathPlanePath($0) })) {
                 Text("Select a sketch").tag(nil as CADID?)
@@ -1054,13 +1058,14 @@ struct WorkspaceView: View {
                 }
             }
             .disabled(segments.isEmpty)
-            Picker("Endpoint", selection: Binding(get: { draft.endpoint }, set: { document.setPathPlaneEndpoint($0) })) {
-                ForEach(SketchPathEndpoint.allCases, id: \.self) { endpoint in
-                    Text(endpoint.rawValue.capitalized).tag(endpoint)
+            Picker(isCircle ? "Position" : "Endpoint", selection: Binding(get: { draft.endpoint }, set: { document.setPathPlaneEndpoint($0) })) {
+                ForEach(positions, id: \.self) { endpoint in
+                    Text(endpoint.positionTitle(on: curve)).tag(endpoint)
                 }
+                if !positions.contains(draft.endpoint) { Text("Unavailable position").tag(draft.endpoint).disabled(true) }
             }
             .pickerStyle(.segmented)
-            .disabled(draft.segment == nil)
+            .disabled(curve == nil)
             if document.viewportPathPlane != nil {
                 Button("Look at Section Plane", systemImage: "viewfinder") {
                     document.lookAtPathPlane()
@@ -2426,6 +2431,7 @@ struct WorkspaceView: View {
         let draft = command.sweep
         let options = document.sweepPathSegments(in: draft.pathSketch)
         let count = draft.pathEntities.count
+        let isCircle = options.first { $0.id == draft.pathEntities.first }?.curve.kind == .circle
         let routeTitle = closed ? "Closed loop · \(count) segments" : (count == 1 ? "1 segment in route" : "\(count) segments in route")
         let labels = Dictionary(uniqueKeysWithValues: options.enumerated().map { index, segment in
             let name = segment.curve.kind.rawValue.capitalized
@@ -2437,11 +2443,13 @@ struct WorkspaceView: View {
                 profileOptions(command, sweepRole: .path)
             }
             if draft.pathSketch != nil {
-                Picker("Route", selection: Binding(get: { draft.route }, set: { document.setSweepRoute($0) })) {
-                    ForEach(SweepCommandDraft.Route.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                if !isCircle {
+                    Picker("Route", selection: Binding(get: { draft.route }, set: { document.setSweepRoute($0) })) {
+                        ForEach(SweepCommandDraft.Route.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
-                Picker("Start segment", selection: Binding(get: { draft.pathEntities.first }, set: { document.setSweepStart($0) })) {
+                Picker(isCircle ? "Path curve" : "Start segment", selection: Binding(get: { draft.pathEntities.first }, set: { document.setSweepStart($0) })) {
                     Text("Select a segment").tag(nil as CADID?)
                     if let first = draft.pathEntities.first, labels[first] == nil {
                         Text("Missing segment").tag(Optional(first)).disabled(true)
@@ -2450,7 +2458,10 @@ struct WorkspaceView: View {
                         if let label = labels[entity.id] { Text(label).tag(Optional(entity.id)) }
                     }
                 }
-                if draft.route == .connected, let start = draft.pathEntities.first {
+                if isCircle {
+                    Text(closed ? "Closed loop · Circle" : "Center the section on the circular path.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if draft.route == .connected, let start = draft.pathEntities.first {
                     HStack {
                         DisclosureGroup(routeTitle) {
                             ForEach(Array(draft.pathEntities.enumerated()), id: \.element) { index, id in

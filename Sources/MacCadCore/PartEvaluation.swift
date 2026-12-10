@@ -471,7 +471,9 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure(.reference, "The path segment is unavailable. Select a replacement segment.", fields: .support,
                                       blockingReference: .init(featureID: pathID, field: .support, reason: .missingReference))
             }
-            return try SketchFrame.perpendicularToPath(entity.curve, at: endpoint, in: path.frame)
+            return try await resolvingReference(from: pathID, role: .support) {
+                try SketchFrame.perpendicularToPath(entity.curve, at: endpoint, in: path.frame)
+            }
         default: throw GeometryFailure(.invalidInput, "Select a sketch plane.")
         }
     }
@@ -698,6 +700,10 @@ public struct PartEvaluator: Sendable {
                                           blockingReference: .init(featureID: inputs.path, field: .path, reason: .missingReference))
                 }
                 return entity
+            }
+            if path.count > 1, let circle = path.firstIndex(where: { $0.curve.kind == .circle }) {
+                throw GeometryFailure(.unsupportedTopology, "Choose a full circle as the only sweep path curve.", fields: .path,
+                                      sketchEntity: path[circle].id, inputIndex: circle + 1)
             }
             let solid = try await geometry.sweep(section.entities.filter { !$0.construction },
                                                  frame: sectionSketch.frame, path: path, pathFrame: pathSketch.frame,

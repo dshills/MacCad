@@ -259,6 +259,8 @@ Turn on **Hollow Loft** for an open transition or duct. Enter a **Wall Thickness
 
 If a section loses its endpoint, select it in the navigator and choose **Replace Reference**. Pick another earlier path segment, then use **Open Sketch** and **Finish Sketch** to keep the existing section geometry on the new plane.
 
+For a circular route, draw one circle and choose **Sketch Normal to Path**. Use **Position** to place the section at 0°, 90°, 180°, or 270° in the path sketch. The section follows the circle as its center and radius change. In **Sweep**, picking that circle uses the entire loop automatically.
+
 ## Model, inspect, and exchange
 
 - Use **Model** to revolve a sketch around a construction line, combine active bodies, finish edges, or move and rotate a body. Choose the result mode and target in the inspector, then preview and apply. Drag across a numeric modeling value or its adjacent arrows to scrub it. Click the value to type. Option makes fine steps on dimensions and angles. Shift makes coarse steps on dimensions, angles, and counts. Once a preview is active, later edits update it automatically. Use **Show Inputs** in hole and edge commands to return to picking the original geometry.
