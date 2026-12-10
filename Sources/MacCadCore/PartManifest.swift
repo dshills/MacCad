@@ -311,9 +311,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 let draft = try feature.validatedDraftInputs()
                 guard validUpdate(feature.outputs, draft.target) else { throw invalidRoles() }
             case .boolean:
-                guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
-                      case .tool(let tool) = feature.inputs[1], tool.bodyId != target.bodyId,
-                      validUpdate(feature.outputs, target) else { throw invalidRoles() }
+                let boolean = try feature.validatedBooleanInputs()
+                guard validUpdate(feature.outputs, boolean.target) else { throw invalidRoles() }
             case .transform(let transform):
                 if transform.faceAlignment != nil {
                     let faces = try feature.validatedFaceAlignmentInputs()

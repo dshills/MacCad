@@ -166,9 +166,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                     let focused = Set(document.focusedBodies.map(\.id))
                     selection = IndexSet(parts.indices.filter { focused.contains(parts[$0].id) })
                 }
-                let tool: Int? = if checkingInterference { parts.firstIndex { $0.id == document.clearanceBodies.second } }
-                    else if showingRoles { parts.firstIndex { $0.version == document.command?.tool } } else { nil }
-                renderer.bodyAppearance = .init(selectedBodies: selection, tool: tool, showingRoles: showingRoles,
+                let tools: IndexSet
+                if checkingInterference {
+                    tools = IndexSet(parts.indices.filter { parts[$0].id == document.clearanceBodies.second })
+                } else if showingRoles {
+                    let versions = Set(document.command?.booleanTools ?? [])
+                    tools = IndexSet(parts.indices.filter { versions.contains(parts[$0].version) })
+                } else {
+                    tools = IndexSet()
+                }
+                renderer.bodyAppearance = .init(selectedBodies: selection, tools: tools, showingRoles: showingRoles,
                                                 checkingInterference: checkingInterference,
                                                 changedBodies: document.changedBodyIndices(in: parts),
                                                 increasedContrast: increasedContrast, light: light)
@@ -377,7 +384,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let choosingDraftWalls = document.isPickingDraftWalls
         let projectingSketchFace = document.sketchEdgeProjection?.faceBoundary == true
         let projectingSketchEdge = document.sketchEdgeProjection?.faceBoundary == false
-        let selectionKind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil { .body }
+        let selectionKind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil || document.isPickingBooleanTools { .body }
         else if choosingVertexPlane { .vertex }
         else if let choosingAngledPlane { choosingAngledPlane.picking == .face ? .face : .edge }
         else if choosingSketchPlane || choosingMidplane || repairingFace || choosingModelPlaneFace

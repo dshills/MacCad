@@ -871,7 +871,18 @@ struct ModelCommand: Equatable {
     private var dimensionEdits = DimensionEdits()
     private var parameterContext = ModelParameterContext()
     var axis: CADID?
-    var tool: BodyVersion?
+    var booleanTools: [BodyVersion] = []
+    var tool: BodyVersion? {
+        get { booleanTools.first }
+        set {
+            if let newValue {
+                if booleanTools.isEmpty { booleanTools.append(newValue) }
+                else { booleanTools[0] = newValue }
+            } else if !booleanTools.isEmpty {
+                booleanTools.removeFirst()
+            }
+        }
+    }
     var operation = BooleanOperation.union
     var keepBooleanTool = false
     var rotation = ["0", "0", "0"]
@@ -1076,11 +1087,17 @@ struct ModelCommand: Equatable {
             }
             inputs += edgeSlots.map { .edge($0.body, $0.key) }
         case .boolean:
-            guard let tool else { throw ModelInputError("Select a tool body.", fields: .tool) }
-            guard tool.bodyId != target?.bodyId else {
-                throw ModelInputError("Select a different body as the tool.", fields: .tool)
+            guard !booleanTools.isEmpty else {
+                throw ModelInputError("Select a tool body.", fields: .tool)
             }
-            inputs.append(.tool(tool))
+            guard booleanTools.count <= Feature.booleanToolLimit else {
+                throw ModelInputError("Select at most \(Feature.booleanToolLimit) tool bodies.", fields: .tool)
+            }
+            let ids = Set(booleanTools.map(\.bodyId))
+            guard ids.count == booleanTools.count, target.map({ !ids.contains($0.bodyId) }) == true else {
+                throw ModelInputError("Select distinct tool bodies other than the target.", fields: .tool)
+            }
+            inputs += booleanTools.map(FeatureInput.tool)
             parameters = .boolean(operation, keepTool: keepBooleanTool)
         case .transform:
             if alignsFaces {

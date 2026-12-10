@@ -1710,6 +1710,7 @@ public struct FeatureOutput: Codable, Equatable, Sendable {
 public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public static let loftSectionCount = 2...8
     public static let loftWallThicknessRange = 0.001...100_000.0
+    public static let booleanToolLimit = 32
 
     public enum Parameters: Equatable, Sendable {
         case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters), hole(HoleParameters)
@@ -1771,6 +1772,14 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         inputs.filter(\.isProjectedEdge)
     }
 
+    public var booleanTools: [BodyVersion] {
+        guard case .boolean = parameters else { return [] }
+        return inputs.dropFirst().compactMap { input in
+            if case .tool(let version) = input { return version }
+            return nil
+        }
+    }
+
     public var isMidplaneSketch: Bool {
         guard case .sketch = parameters else { return false }
         let supports = sketchPlaneInputs
@@ -1817,6 +1826,25 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 
     private var edgeKeys: Set<String> {
         Set(inputs.compactMap { if case .edge(_, let key) = $0 { key } else { nil } })
+    }
+
+    func validatedBooleanInputs() throws -> (target: BodyVersion, tools: [BodyVersion]) {
+        guard case .target(let target)? = inputs.first else {
+            throw GeometryFailure(.invalidInput, "Choose a target body for the Boolean.", fields: .target)
+        }
+        guard (1...Self.booleanToolLimit).contains(inputs.count - 1) else {
+            throw GeometryFailure(.invalidInput, "Choose between 1 and \(Self.booleanToolLimit) tool bodies.", fields: .tool)
+        }
+        var bodies: Set<CADID> = [target.bodyId]
+        var tools: [BodyVersion] = []
+        for (index, input) in inputs.dropFirst().enumerated() {
+            guard case .tool(let tool) = input, bodies.insert(tool.bodyId).inserted else {
+                throw GeometryFailure(.invalidInput, "Choose a distinct body for tool \(index + 1).",
+                                      fields: .tool, inputIndex: index)
+            }
+            tools.append(tool)
+        }
+        return (target, tools)
     }
 
     func validatedHoleInputs(depth: HoleParameters.Depth)

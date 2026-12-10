@@ -183,7 +183,7 @@ public struct PartEvaluation: Sendable {
         var available: [CADID: EvaluatedBody] = [:]
         for feature in features[..<boundary] where states[feature.id] == .valid {
             if let updated = feature.updatedTarget { available[updated.bodyId] = nil }
-            if let tool = feature.consumedTool { available[tool.bodyId] = nil }
+            for tool in feature.consumedTools { available[tool.bodyId] = nil }
             for output in feature.outputs {
                 if let body = versions[BodyVersion(output.bodyId, feature.id)] { available[output.bodyId] = body }
             }
@@ -290,15 +290,20 @@ public struct PartEvaluation: Sendable {
         }
     }
 
-    fileprivate func targetBody(_ version: BodyVersion, role: Operand = .target) throws -> EvaluatedBody {
+    fileprivate func targetBody(_ version: BodyVersion, role: Operand = .target, inputIndex: Int? = nil,
+                                label: String? = nil) throws -> EvaluatedBody {
         guard active[version.bodyId] == version, let body = versions[version] else {
+            let subject = label ?? "the \(role.rawValue) body version"
             if let consumed = consumers[version], let feature = package.manifest.features.first(where: { $0.id == consumed }) {
-                throw GeometryFailure(.reference, "\(feature.name) already consumed the \(role.rawValue) body version.",
-                                      fields: role.field,
+                throw GeometryFailure(.reference, "\(feature.name) already consumed \(subject).",
+                                      fields: role.field, inputIndex: inputIndex,
                                       blockingReference: .init(featureID: consumed, field: role.field, reason: .consumedBody))
             }
-            let message = unavailableBodyMessage(version, fallback: "The \(role.rawValue) body version is unavailable.")
-            throw GeometryFailure.unavailableInput(message, producer: version.featureId, field: role.field)
+            let fallback = label.map { "Replace \($0). Its body version is unavailable." }
+                ?? "The \(role.rawValue) body version is unavailable."
+            let message = unavailableBodyMessage(version, fallback: fallback)
+            throw GeometryFailure.unavailableInput(message, producer: version.featureId, field: role.field,
+                                                   inputIndex: inputIndex)
         }
         return body
     }
@@ -317,8 +322,9 @@ public struct PartEvaluation: Sendable {
         return "\(name) is unavailable while \(producer.name) uses \(mode.title)."
     }
 
-    fileprivate mutating func publish(_ produced: [EvaluatedBody], replacing target: BodyVersion?, consuming tool: BodyVersion? = nil, by feature: CADID) {
-        for version in [target, tool].compactMap({ $0 }) {
+    fileprivate mutating func publish(_ produced: [EvaluatedBody], replacing target: BodyVersion?,
+                                      consuming tools: [BodyVersion] = [], by feature: CADID) {
+        for version in [target].compactMap({ $0 }) + tools {
             active[version.bodyId] = nil
             consumers[version] = feature
         }
@@ -360,7 +366,7 @@ public struct PartEvaluation: Sendable {
             }
             let produced = feature.outputs.compactMap { previous.versions[BodyVersion($0.bodyId, feature.id)] }
             guard !produced.isEmpty else { return false }
-            publish(produced, replacing: feature.updatedTarget, consuming: feature.consumedTool, by: feature.id)
+            publish(produced, replacing: feature.updatedTarget, consuming: feature.consumedTools, by: feature.id)
         }
         holeLayoutFrames[feature.id] = previous.holeLayoutFrames[feature.id]
         holeOutwardNormals[feature.id] = previous.holeOutwardNormals[feature.id]
@@ -763,19 +769,24 @@ public struct PartEvaluator: Sendable {
             }
             try await publishUpdate(solid, of: input.target, feature, index, &result)
         case .boolean(let operation, _):
-            guard case .target(let version) = feature.inputs.first,
-                  case .tool(let tool) = feature.inputs.dropFirst().first, tool.bodyId != version.bodyId else {
-                throw GeometryFailure(.invalidInput, "Select distinct target and tool bodies.")
+            let inputs = try feature.validatedBooleanInputs()
+            let target = try result.target(inputs.target)
+            let tools = try inputs.tools.enumerated().map { index, tool in
+                let label: String? = if inputs.tools.count > 1 {
+                    result.package.manifest.bodies.first(where: { $0.id == tool.bodyId })
+                        .map { "tool \(index + 1) (\($0.name))" } ?? "tool \(index + 1)"
+                } else {
+                    nil
+                }
+                return try result.targetBody(tool, role: .tool, inputIndex: index, label: label).scene.solid
             }
-            let target = try result.target(version)
-            let toolBody = try result.targetBody(tool, role: .tool)
             let solid = switch operation {
             case .union, .cut:
-                try await geometry.cut(target, with: [toolBody.scene.solid], joining: operation == .union)
+                try await geometry.cut(target, with: tools, joining: operation == .union)
             case .intersect:
-                try await geometry.intersect(target, with: toolBody.scene.solid)
+                try await geometry.intersect(target, with: tools)
             }
-            try await publishUpdate(solid, of: version, feature, index, &result)
+            try await publishUpdate(solid, of: inputs.target, feature, index, &result)
         case .transform(let transform):
             guard case .target(let version) = feature.inputs.first else {
                 throw GeometryFailure(.invalidInput, "Select the body to move.")
@@ -1045,7 +1056,7 @@ public struct PartEvaluator: Sendable {
         var outputs = feature.outputs.filter { $0.disposition == .create }
         outputs.append(FeatureOutput(target.bodyId, .update, "target/\(target.bodyId)"))
         result.package.manifest.features[index].outputs = outputs
-        result.publish([updated], replacing: target, consuming: feature.consumedTool, by: feature.id)
+        result.publish([updated], replacing: target, consuming: feature.consumedTools, by: feature.id)
     }
 
     private func publishPattern(_ parameters: BodyPatternParameters, in frame: SketchFrame,
@@ -1134,10 +1145,9 @@ extension GeometryService {
 }
 
 private extension Feature {
-    var consumedTool: BodyVersion? {
-        guard case .boolean(_, keepTool: false) = parameters,
-              case .tool(let tool) = inputs.dropFirst().first else { return nil }
-        return tool
+    var consumedTools: [BodyVersion] {
+        guard case .boolean(_, keepTool: false) = parameters else { return [] }
+        return booleanTools
     }
 
     var updatedTarget: BodyVersion? {

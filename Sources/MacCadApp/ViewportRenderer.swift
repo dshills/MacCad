@@ -74,7 +74,7 @@ final class ViewportRenderer {
 
     struct BodyAppearance {
         var selectedBodies = IndexSet()
-        var tool: Int? = nil
+        var tools = IndexSet()
         var showingRoles = false
         var checkingInterference = false
         var changedBodies = IndexSet()
@@ -582,13 +582,11 @@ final class ViewportRenderer {
         let surfaceColor = style.checkingInterference && faceColor.w == 0
             ? SIMD4(Self.neutralBodyColor(light: style.light), -1) : faceColor
         let validIndices = IndexSet(integersIn: ranges.indices)
-        var selected = style.selectedBodies.intersection(validIndices)
-        if let tool = style.tool { selected.remove(tool) }
+        let tools = style.tools.intersection(validIndices)
+        let selected = style.selectedBodies.intersection(validIndices).subtracting(tools)
         var accents: [(bodies: Range<Int>, tint: SIMD3<Float>)] = selected.rangeView.map { ($0, targetTint) }
-        if let tool = style.tool, ranges.indices.contains(tool) {
-            accents.append((tool..<tool + 1, toolTint))
-            accents.sort { $0.bodies.lowerBound < $1.bodies.lowerBound }
-        }
+        accents += tools.rangeView.map { ($0, toolTint) }
+        accents.sort { $0.bodies.lowerBound < $1.bodies.lowerBound }
         func color(_ value: SIMD4<Float>) {
             var value = value
             encoder.setFragmentBytes(&value, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)

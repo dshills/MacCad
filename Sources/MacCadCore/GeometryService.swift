@@ -816,8 +816,17 @@ public final class GeometryService: Sendable {
     }
 
     public func intersect(_ target: Solid, with tool: Solid) async throws -> Solid {
+        try await intersect(target, with: [tool])
+    }
+
+    public func intersect(_ target: Solid, with tools: [Solid]) async throws -> Solid {
         try await run {
-            try self.makeSolid { mcg_intersect(target.pointer, tool.pointer, $0) }
+            let pointers: [OpaquePointer?] = tools.map { $0.pointer }
+            return try withExtendedLifetime(tools) {
+                try pointers.withUnsafeBufferPointer { buffer in
+                    try self.makeSolid { mcg_intersect_many(target.pointer, buffer.baseAddress, buffer.count, $0) }
+                }
+            }
         }
     }
 

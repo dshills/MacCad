@@ -159,7 +159,8 @@ final class SceneDocument: ObservableObject {
     @Published private var transientPreview: PartHistory.Candidate?
     var preview: PartHistory.Candidate? {
         let pickingHoleEnd = isPickingModelPlaneFace && command?.kind == .hole
-        return isPickingProfileContour || isPickingHoleOmissions || pickingHoleEnd ? nil : (transientPreview ?? settledPreview)
+        return isPickingProfileContour || isPickingHoleOmissions || pickingHoleEnd || isPickingBooleanTools
+            ? nil : (transientPreview ?? settledPreview)
     }
     @Published private(set) var confirmation: PartHistory.Candidate?
     @Published private(set) var reviewView = ReviewView.proposed
@@ -175,6 +176,8 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var vertexPlane: VertexPlaneDraft?
     @Published private(set) var faceRepair: FaceReferenceRepair?
     @Published private(set) var bodyPickRole: ModelCommand.BodyRole?
+    @Published private var booleanToolPickSnapshot: [BodyVersion]?
+    var isPickingBooleanTools: Bool { booleanToolPickSnapshot != nil }
     @Published private(set) var holePatternPick: HolePatternPick?
     @Published private var holeOmissionSnapshot: Set<HolePatternPosition>?
     var isPickingHoleOmissions: Bool { holeOmissionSnapshot != nil }
@@ -387,7 +390,7 @@ final class SceneDocument: ObservableObject {
     }
     private var hasActiveModelPlacement: Bool {
         isPickingPatternCenter || isPickingModelPlaneFace || isPickingDraftWalls || isPickingProfileContour
-            || isPickingHoleOmissions || holePatternPick != nil
+            || isPickingHoleOmissions || holePatternPick != nil || isPickingBooleanTools
     }
     var canPickInViewport: Bool {
         !isEditingParameters && featureMove == nil && confirmation == nil && (faceRepair != nil || (!isWorking && preview == nil
@@ -834,15 +837,10 @@ final class SceneDocument: ObservableObject {
         if confirmation == nil, let command, preview != nil {
             let outputs = Set(previewBodies.map(\.id))
             // Use the displayed feature so an invalid operand edit keeps the settled preview isolated.
-            let coveredTool: CADID? = if command.kind == .boolean,
-                let feature = displayed.package.manifest.features.first(where: { $0.id == command.id }),
-                case .tool(let tool) = feature.inputs.last {
-                tool.bodyId
-            } else {
-                nil
-            }
+            let feature = displayed.package.manifest.features.first { $0.id == command.id }
+            let coveredTools = Set(feature?.booleanTools.map(\.bodyId) ?? [])
             return displayed.package.manifest.bodies.compactMap { body in
-                guard body.id != coveredTool, body.visible || outputs.contains(body.id),
+                guard !coveredTools.contains(body.id), body.visible || outputs.contains(body.id),
                       let version = displayed.active[body.id] else { return nil }
                 return displayed.versions[version]
             }
@@ -884,7 +882,8 @@ final class SceneDocument: ObservableObject {
     }
 
     var previewAddedVolume: Double? {
-        guard let command, command.kind == .extrude, command.mode == .join, command.patternKind != .none else { return nil }
+        guard let command, (command.kind == .extrude && command.mode == .join && command.patternKind != .none)
+            || (command.kind == .boolean && command.operation == .union) else { return nil }
         return previewTargetVolumeChange(for: command)
     }
 
@@ -1390,8 +1389,8 @@ final class SceneDocument: ObservableObject {
         }
         if let command {
             let target = command.needsTarget ? command.target : nil
-            let tool = command.accepts(.tool) ? command.tool : nil
-            return bodies.filter { $0.version == target || $0.version == tool }
+            let tools = Set(command.booleanTools)
+            return bodies.filter { $0.version == target || tools.contains($0.version) }
         }
         let selected = Set(focusedBodies.map(\.id))
         return bodies.filter { selected.contains($0.id) }
@@ -3620,14 +3619,15 @@ final class SceneDocument: ObservableObject {
             kind != .shell || canShell($0.version)
         }?.version
         let target = focused.count > 1 || (kind == .shell && !canShell(suggested)) ? nil : suggested
-        let tool = kind == .boolean ? authoringPart.visibleBodies.first { $0.id != target?.bodyId }?.version : nil
+        let otherVisible = kind == .boolean ? authoringPart.visibleBodies.filter { $0.id != target?.bodyId } : []
+        let tools = otherVisible.count == 1 ? otherVisible.map(\.version) : []
         let splitOffset = kind == .bodySplit ? centeredSplitOffset(target, on: .yz) : nil
         let amount = if kind == .revolve { "360" }
             else if kind == .draft { "1.5" }
             else if kind.usesSolidPlane { Dimensions.format(splitOffset ?? 0, unit: unit) }
             else { Dimensions.format(kind.usesEdges || kind == .shell ? 1 : 8, unit: unit) }
         command = ModelCommand(kind: kind, profile: profile?.id, target: target, amount: amount, storedAmount: splitOffset,
-                               axis: axes(in: profile?.id).first?.id, tool: tool).usingParameters(parameterValues)
+                               axis: axes(in: profile?.id).first?.id, booleanTools: tools).usingParameters(parameterValues)
         command?.loadPattern(nil, unit: unit)
         if kind == .bodyMirror, let face = planarSupport {
             command?.solidPlane = .face(face.version, face.key)
@@ -4156,6 +4156,10 @@ final class SceneDocument: ObservableObject {
                 if draft.kind == .loft, let source = part.blockingReference(for: feature.id)?.featureID,
                    draft.loftProfiles.contains(source) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: source.description)
+                } else if draft.kind == .boolean, issue.fields.contains(.tool),
+                          let index = part.blockedInputIndex(for: feature.id), draft.booleanTools.indices.contains(index) {
+                    inputIssue = ModelInputError(issue.message, fields: issue.fields,
+                                                 subshapeKey: draft.booleanTools[index].bodyId.description)
                 } else {
                     inputIssue = issue
                 }
@@ -4276,7 +4280,7 @@ final class SceneDocument: ObservableObject {
             var draft = editor(.boolean)
             draft.operation = operation
             draft.keepBooleanTool = keepTool
-            draft.tool = feature.inputs.compactMap { if case .tool(let version) = $0 { version } else { nil } }.first
+            draft.booleanTools = feature.booleanTools
             return ready(draft)
         case .transform(let transform):
             var draft = editor(.transform)
@@ -4426,7 +4430,7 @@ final class SceneDocument: ObservableObject {
             automaticPreview = true
         }
         if preview == nil && (!profileIssues.isEmpty || previous.needsTarget != value.needsTarget ||
-                             previous.target != value.target || previous.tool != value.tool ||
+                             previous.target != value.target || previous.booleanTools != value.booleanTools ||
                              previous.edgeSlots != value.edgeSlots || previous.profile != value.profile || previous.axis != value.axis
                              || previous.profileCurveIDs != value.profileCurveIDs || previous.usesThinWall != value.usesThinWall
                              || previous.modelFaceSupport != value.modelFaceSupport
@@ -5264,6 +5268,7 @@ final class SceneDocument: ObservableObject {
         draftWallPickSnapshot = nil
         holePatternPick = nil
         holeOmissionSnapshot = nil
+        booleanToolPickSnapshot = nil
         resumesPreviewAfterPlacement = false
         if inputIssue == nil { error = nil }
         viewportGeneration = UUID()
@@ -5341,6 +5346,7 @@ final class SceneDocument: ObservableObject {
         draftWallPickSnapshot = nil
         holePatternPick = nil
         holeOmissionSnapshot = nil
+        booleanToolPickSnapshot = nil
         resumesPreviewAfterPlacement = false
         if inputIssue == nil { error = nil }
         profileIssues = []
@@ -5391,7 +5397,9 @@ final class SceneDocument: ObservableObject {
             case .target(let target) where !available.contains(where: { $0.version == target }):
                 throw ModelInputError("Select an available target body.", fields: .target)
             case .tool(let tool) where !available.contains(where: { $0.version == tool }):
-                throw ModelInputError("Select an available tool body.", fields: .tool)
+                let label = bodyDisplayNames.label(for: tool.bodyId)
+                throw ModelInputError("Replace Tool \(index), \(label), or remove it from the Boolean.",
+                                      fields: [.tool], subshapeKey: tool.bodyId.description)
             case .edge(let target, let edge):
                 guard let mesh = part.versions[target]?.scene.mesh,
                       mesh.edgeReferences.values.contains(mesh.preferredEdgeReference(edge)) else {
@@ -5759,6 +5767,11 @@ final class SceneDocument: ObservableObject {
                 if stopModelPlacement() { previewCommand() }
                 return
             }
+            if let snapshot = booleanToolPickSnapshot {
+                changeCommand { $0.booleanTools = snapshot }
+                if stopModelPlacement() { previewCommand() }
+                return
+            }
             if isPickingPatternCenter || isPickingModelPlaneFace {
                 if isPickingModelPlaneFace, command?.kind == .bodyPattern || command?.kind == .draft, isWorking, !isPreviewing {
                     cancelLoad(keepingPreview: true)
@@ -5940,6 +5953,52 @@ final class SceneDocument: ObservableObject {
         return command.kind == .shell ? bodies.filter { canShell($0.version) } : bodies
     }
 
+    func booleanToolChoices(for command: ModelCommand, replacing index: Int? = nil) -> [EvaluatedBody] {
+        let assigned = Set(command.booleanTools.enumerated().compactMap { position, tool in
+            position == index ? nil : tool.bodyId
+        })
+        return commandBodies(for: command).filter { body in
+            body.id != command.target?.bodyId && !assigned.contains(body.id)
+        }
+    }
+
+    func setBooleanTool(_ version: BodyVersion?, at index: Int? = nil) {
+        guard let command, command.kind == .boolean, confirmation == nil, !isWorking || isPreviewing else { return }
+        if let index {
+            guard command.booleanTools.indices.contains(index) else { return }
+        } else {
+            guard version != nil, command.booleanTools.count < Feature.booleanToolLimit else { return }
+        }
+        if let version, !booleanToolChoices(for: command, replacing: index).contains(where: { $0.version == version }) {
+            let issue = ModelInputError("Choose an available body other than the target or an included tool.", fields: .tool)
+            inputIssue = issue
+            error = issue.message
+            return
+        }
+        changeCommand { value in
+            if let index {
+                if let version { value.booleanTools[index] = version }
+                else { value.booleanTools.remove(at: index) }
+            } else if let version {
+                value.booleanTools.append(version)
+            }
+        }
+    }
+
+    func toggleBooleanToolPicking() {
+        if isPickingBooleanTools {
+            if stopModelPlacement() { previewCommand() }
+            return
+        }
+        guard let command, canPickBody(for: .tool), !fileFinalizing else { return }
+        let resumePreview = preview != nil || isPreviewing
+        if isPreviewing { cancelLoad(keepingPreview: true) }
+        bodyPickRole = nil
+        booleanToolPickSnapshot = command.booleanTools
+        resumesPreviewAfterPlacement = resumePreview
+        viewportGeneration = UUID()
+    }
+
     func toggleBodyPicking(for role: ModelCommand.BodyRole) {
         if bodyPickRole == role {
             bodyPickRole = nil
@@ -5960,6 +6019,12 @@ final class SceneDocument: ObservableObject {
         }
         if role == .tool, let version, version.bodyId == command.target?.bodyId {
             let issue = ModelInputError("Choose a different body as the tool.", fields: .tool)
+            inputIssue = issue
+            error = issue.message
+            return
+        }
+        if role == .tool, let version, command.booleanTools.dropFirst().contains(where: { $0.bodyId == version.bodyId }) {
+            let issue = ModelInputError("This body is already included as a tool.", fields: .tool)
             inputIssue = issue
             error = issue.message
             return
@@ -5996,7 +6061,7 @@ final class SceneDocument: ObservableObject {
                 if value.kind == .chamfer { value.chamferReferenceFace = nil }
                 if !editingFinish { value.edgeSlots.removeAll() }
                 value.replacingEdgeIndex = edgeTarget(for: value).flatMap { value.missingEdgeIndices(in: $0).first }
-                if let version, value.tool?.bodyId == version.bodyId { value.tool = nil }
+                if let version { value.booleanTools.removeAll { $0.bodyId == version.bodyId } }
             case .tool:
                 value.tool = version
             }
@@ -6170,6 +6235,15 @@ final class SceneDocument: ObservableObject {
         }
         guard canPickInViewport else { return }
         if let pick, !isWithinBodyIsolation(pick.version.bodyId) { return }
+        if isPickingBooleanTools {
+            guard let pick, pick.kind == .body, visibleGeometry.contains(where: { $0.version == pick.version }) else { return }
+            if let index = command?.booleanTools.firstIndex(of: pick.version) {
+                setBooleanTool(nil, at: index)
+            } else {
+                setBooleanTool(pick.version)
+            }
+            return
+        }
         if let role = bodyPickRole {
             guard let pick else { setCommandBody(nil, for: role); return }
             guard pick.kind == .body, visibleGeometry.contains(where: { $0.version == pick.version }) else { return }
@@ -6747,6 +6821,7 @@ final class SceneDocument: ObservableObject {
         inspectingSolidDuringSketch = false
         faceRepair = nil
         bodyPickRole = nil
+        booleanToolPickSnapshot = nil
         holePatternPick = nil
         holeOmissionSnapshot = nil
         isPickingPatternCenter = false

@@ -1902,7 +1902,7 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertGreaterThan(changed.count, 1_000)
         XCTAssertTrue(changed.allSatisfy { ($0 / 4) % size >= size / 2 })
 
-        renderer.bodyAppearance = .init(tool: 0, showingRoles: true)
+        renderer.bodyAppearance = .init(tools: IndexSet(integer: 0), showingRoles: true)
         let toolPixels = try await render()
         XCTAssertGreaterThan(toolPixels[center + 2], toolPixels[center])
         let toolBlueprint = try await render(split: 0.5)

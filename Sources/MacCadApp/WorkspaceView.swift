@@ -235,6 +235,7 @@ struct FeatureReferences {
             case (.profile, .sweep): index == 0 ? "Circle section" : "Path sketch"
             case (.face, .extrude(let parameters)) where parameters.extent == .toFace: "End face"
             case (.face, .hole): index == 2 ? "End face" : "Entry face"
+            case (.tool, .boolean) where feature.booleanTools.count > 1: "Tool \(index)"
             case (.edge, _) where edgeInputs.count > 1: "\(edgeInputs.count) edge references"
             default: role.rawValue
             }
@@ -1953,7 +1954,7 @@ struct WorkspaceView: View {
             return values
         case .boolean(let operation, let keepTool):
             return [FeatureValue("Operation", .text(operation.title)),
-                    FeatureValue("Keep Tool Body", .text(keepTool ? "On" : "Off"))]
+                    FeatureValue("Keep Tools", .text(keepTool ? "On" : "Off"))]
         case .importSTEP:
             return []
         }
@@ -2095,6 +2096,7 @@ struct WorkspaceView: View {
                         }
                         if command.accepts(.target) {
                             bodyRoleField(.target, command: command)
+                                .disabled(document.isPickingBooleanTools)
                         }
                         if command.acceptsSweepExtent {
                             let extents = ExtrudeParameters.Extent.allCases.filter { command.isExtrudedCut || $0 != .throughAll }
@@ -2130,15 +2132,7 @@ struct WorkspaceView: View {
                         if let hole = command.hole {
                             holeFields(hole, command: command)
                         } else if command.kind == .boolean {
-                            Picker("Operation", selection: field(command, \.operation)) {
-                                ForEach(BooleanOperation.allCases, id: \.self) { Text($0.title).tag($0) }
-                            }
-                            .help("Union combines the bodies. Cut removes the tool volume. Intersect keeps their shared volume.")
-                            bodyRoleField(.tool, command: command)
-                            Toggle("Keep Tool Body", isOn: field(command, \.keepBooleanTool))
-                                .help("Keep the tool as a separate body for later features")
-                            Text("Apply consumes the tool when this is off.")
-                                .font(.caption).foregroundStyle(.secondary)
+                            booleanFields(command)
                         } else if command.kind == .transform {
                             transformFields(command)
                         } else if command.kind == .bodyPattern {
@@ -2175,10 +2169,13 @@ struct WorkspaceView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .onChange(of: document.inputIssue) { previous, issue in
+                .onChange(of: document.inputIssue, initial: true) { previous, issue in
                     if command.kind == .loft, let key = issue?.subshapeKey,
                        let section = command.loftProfiles.firstIndex(where: { $0?.description == key }) {
                         scroll.scrollTo("loft-section-\(section)", anchor: .center)
+                    } else if command.kind == .boolean, let key = issue?.subshapeKey,
+                              let tool = command.booleanTools.first(where: { $0.bodyId.description == key }) {
+                        scroll.scrollTo(tool, anchor: .center)
                     } else if let field = issue?.fields.first, field != previous?.fields.first {
                         scroll.scrollTo(field)
                     }
@@ -3009,6 +3006,66 @@ struct WorkspaceView: View {
 
     private func field<Value>(_ command: ModelCommand, _ path: WritableKeyPath<ModelCommand, Value>) -> Binding<Value> {
         Binding(get: { command[keyPath: path] }, set: { value in document.changeCommand { $0[keyPath: path] = value } })
+    }
+
+    private func booleanFields(_ command: ModelCommand) -> some View {
+        let picking = document.isPickingBooleanTools
+        let names = document.bodyDisplayNames
+        let options = document.booleanToolChoices(for: command)
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Operation", selection: field(command, \.operation)) {
+                ForEach(BooleanOperation.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .help("Union combines the bodies. Cut removes all tool volumes. Intersect keeps the volume shared by every body.")
+            .disabled(picking)
+            HStack {
+                Text("Tools").font(.callout.weight(.medium))
+                Text("\(command.booleanTools.count)").monospacedDigit().foregroundStyle(style.secondary)
+                Spacer()
+                Button(picking ? "Done Picking" : "Pick Tools", systemImage: picking ? "checkmark" : "cursorarrow",
+                       action: document.toggleBooleanToolPicking)
+                    .disabled(!picking && !document.canPickBody(for: .tool))
+            }
+            ForEach(command.booleanTools.indices, id: \.self) { index in
+                booleanToolRow(index, command: command)
+                    .id(command.booleanTools[index])
+            }
+            Menu("Add Tool", systemImage: "plus") {
+                ForEach(options, id: \.version) { body in
+                    Button(names.label(for: body.id, includingVisibility: true)) { document.setBooleanTool(body.version) }
+                }
+            }
+            .disabled(options.isEmpty || command.booleanTools.count >= Feature.booleanToolLimit)
+            .modelInput(.tool, issue: command.booleanTools.isEmpty ? document.inputIssue : nil, tint: style.invalid)
+            Toggle("Keep Tools", isOn: field(command, \.keepBooleanTool))
+                .help("Retain the selected tools as separate bodies for later features")
+                .disabled(picking)
+        }
+    }
+
+    private func booleanToolRow(_ index: Int, command: ModelCommand) -> some View {
+        let version = command.booleanTools[index]
+        let choices = document.booleanToolChoices(for: command, replacing: index)
+        let available = choices.contains { $0.version == version }
+        let names = document.bodyDisplayNames
+        let issue = document.inputIssue
+        let rowIssue = issue?.subshapeKey == version.bodyId.description ? issue : nil
+        return HStack(spacing: 7) {
+            Picker("Tool \(index + 1)", selection: Binding(get: { version }, set: { document.setBooleanTool($0, at: index) })) {
+                if !available {
+                    Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
+                }
+                ForEach(choices, id: \.version) { body in
+                    Text(names.label(for: body.id, includingVisibility: true)).tag(body.version)
+                }
+            }
+            .modelInput(.tool, issue: rowIssue, tint: style.invalid)
+            Button("Remove Tool \(index + 1)", systemImage: "minus.circle") {
+                document.setBooleanTool(nil, at: index)
+            }
+            .labelStyle(.iconOnly)
+            .help("Remove this tool from the Boolean")
+        }
     }
 
     private func bodyRoleField(_ role: ModelCommand.BodyRole, command: ModelCommand) -> some View {

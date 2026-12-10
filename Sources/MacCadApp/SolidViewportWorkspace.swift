@@ -212,6 +212,9 @@ struct SolidViewportWorkspace: View {
                                icon: "scope", tint: style.count)
                 } else if let pick = document.holePatternPick {
                     pickPrompt(pick.prompt, icon: "scope", tint: style.count)
+                } else if document.isPickingBooleanTools {
+                    pickPrompt("Click a body to include or remove it. Choose Done Picking to finish.",
+                               icon: "cursorarrow", tint: style.count)
                 } else if let role = document.bodyPickRole {
                     let name = document.command?.bodyRoleTitle(role) ?? role.rawValue
                     pickPrompt("Click a visible body for the \(name.lowercased()).", icon: "cursorarrow",

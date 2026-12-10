@@ -1,5 +1,6 @@
 #include "GeometryInternal.h"
 
+#include <BOPAlgo_CellsBuilder.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -1182,7 +1183,7 @@ void mapHistory(MCGShape &output, Operation &operation, const std::vector<const 
     const auto shapes = maps(output.solid);
     constexpr bool isBoolean = std::is_same_v<Operation, BRepAlgoAPI_Cut>
         || std::is_same_v<Operation, BRepAlgoAPI_Fuse> || std::is_same_v<Operation, BRepAlgoAPI_Common>
-        || std::is_same_v<Operation, BRepAlgoAPI_Splitter>;
+        || std::is_same_v<Operation, BRepAlgoAPI_Splitter> || std::is_same_v<Operation, BOPAlgo_CellsBuilder>;
     constexpr bool isFinish = std::is_same_v<Operation, BRepFilletAPI_MakeChamfer>
         || std::is_same_v<Operation, BRepFilletAPI_MakeFillet>;
     const bool cutter = std::is_same_v<Operation, BRepAlgoAPI_Cut> && std::any_of(inputs.begin() + 1, inputs.end(),
@@ -3398,7 +3399,8 @@ MCGStatus checkPatternAddition(const MCGProperties &before, const MCGProperties 
 template <typename Algorithm, bool requiresAddition = false>
 MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out,
                         const CutPositionInputs *pattern = nullptr) {
-    constexpr bool intersect = std::is_same_v<Algorithm, BRepAlgoAPI_Common>;
+    constexpr bool allMembers = std::is_same_v<Algorithm, BOPAlgo_CellsBuilder>;
+    constexpr bool intersect = std::is_same_v<Algorithm, BRepAlgoAPI_Common> || allMembers;
     constexpr bool cut = std::is_same_v<Algorithm, BRepAlgoAPI_Cut>;
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
@@ -3415,10 +3417,12 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
         if (check.code != MCG_OK) { return check; }
         double referenceVolume = before.volume;
         if constexpr (intersect) {
-            MCGProperties tool{};
-            check = oneValidSolid(inputs[1]->solid, tool);
-            if (check.code != MCG_OK) { return check; }
-            referenceVolume = std::min(referenceVolume, tool.volume);
+            for (size_t index = 1; index < inputs.size(); ++index) {
+                MCGProperties tool{};
+                check = oneValidSolid(inputs[index]->solid, tool);
+                if (check.code != MCG_OK) { return check; }
+                referenceVolume = std::min(referenceVolume, tool.volume);
+            }
         }
         // Intersect measures the resulting region directly, so it does not
         // need the larger floor used for differences of measured volumes.
@@ -3448,12 +3452,31 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                     }
                 }
                 Algorithm operation;
-                if (!build(operation)) { return status(MCG_KERNEL_ERROR, "OCCT could not combine the solids."); }
+                if constexpr (allMembers) {
+                    // OCCT Common keeps the overlap of two *groups*. An all-body
+                    // intersection keeps only cells shared by every individual input.
+                    for (const auto &profile : profiles) { arguments.Append(profile); }
+                    operation.SetArguments(arguments);
+                    operation.SetNonDestructive(true);
+                    operation.SetRunParallel(false);
+                    operation.Perform();
+                    if (operation.HasErrors()) { return status(MCG_KERNEL_ERROR, "OCCT could not find the volume shared by all the bodies."); }
+                    // Selecting cells refreshes their history. With immediate
+                    // boundary removal OCCT skips that refresh for a lone cell.
+                    operation.AddToResult(arguments, {}, 1);
+                    operation.RemoveInternalBoundaries();
+                    if (operation.HasErrors()) { return status(MCG_KERNEL_ERROR, "OCCT could not combine the shared volumes."); }
+                } else if (!build(operation)) {
+                    return status(MCG_KERNEL_ERROR, "OCCT could not combine the solids.");
+                }
                 MCGProperties after{};
                 const auto resultCheck = oneValidSolid(operation.Shape().Moved(toWorld), after);
                 if constexpr (intersect) {
                     if (resultCheck.code == MCG_EMPTY_RESULT || (resultCheck.code == MCG_OK && after.volume <= minimum)) {
-                        return status(MCG_NO_MATERIAL_EFFECT, "Intersect requires a shared solid volume. Choose overlapping bodies.", MCG_INPUT_TOOL);
+                        const char *message = allMembers
+                            ? "Intersect requires a solid volume shared by every selected body."
+                            : "Intersect requires a shared solid volume. Choose overlapping bodies.";
+                        return status(MCG_NO_MATERIAL_EFFECT, message, MCG_INPUT_TOOL);
                     }
                     if (resultCheck.code == MCG_OK && after.volume - referenceVolume > std::max(minimum, referenceVolume * 1e-7)) {
                         return status(MCG_INVALID_SHAPE, "The intersection exceeds the volume of an input body.");
@@ -3543,7 +3566,12 @@ MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t c
 }
 
 MCGStatus mcg_intersect(const MCGShape *target, const MCGShape *tool, MCGShape **out) {
-    return booleanResult<BRepAlgoAPI_Common>(target, &tool, 1, out);
+    return mcg_intersect_many(target, &tool, 1, out);
+}
+
+MCGStatus mcg_intersect_many(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out) {
+    if (count <= 1) { return booleanResult<BRepAlgoAPI_Common>(target, tools, count, out); }
+    return booleanResult<BOPAlgo_CellsBuilder>(target, tools, count, out);
 }
 
 namespace {

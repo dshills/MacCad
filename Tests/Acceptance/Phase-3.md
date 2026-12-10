@@ -887,6 +887,22 @@ The full suite passed 488 tests in 92.262 seconds with three opt-in skips. The t
 
 Both native test instances exited. Hosted scratch was empty and the recovery and system temporary inventories matched their baselines after removal of one empty native test lease.
 
+## Multi-tool Boolean
+
+### Native walkthrough
+
+On a 60 × 40 × 12 mm Target Plate, **Add Tool** selected Pocket Tool by name and **Pick Tools** selected Notch Tool in the viewport. Both tools appeared amber against the blue target. The Cut preview removed 2,784 mm³ and left a 26,016 mm³ target. Starting another viewport pick, removing the notch, and pressing Escape restored both rows and the previous preview. Turning **Keep Tools** on cleared the two-body removal count without changing the target volume.
+
+With **Keep Tools** off, one Apply consumed both tools and left Target Plate and the unrelated 1,440 mm³ Spare Block. Undo restored all four bodies at 36,000 mm³. Redo and cold reopening restored the valid Boolean and two solids totaling 27,456 mm³. **Edit Feature** showed both tool names in the original selection order.
+
+### Xcode and geometry checks
+
+The multi-tool regressions verify a Cut with both operands consumed or retained in one transaction. They also verify replay of the second cutter's exact floor through an upstream edit, Undo, Redo, repair of one suppressed tool, and reopening with the saved tool order and target identity. Union accepts a connected chain of overlapping solids and rejects a disconnected tool. Intersect keeps only the volume shared by every operand. An intermediate two-solid common can resolve to one final solid once all operands are included. The viewport regression verifies that Escape restores both selected tools and the two-tool preview before Apply.
+
+The standalone OCCT probe measured shared volumes of 175 and 210 mm³ before and after a tool edit and retained all six face keys. It also checked full containment and rejected empty and contact-only intersections.
+
+The final full Xcode suite passed 492 tests in 92.571 seconds, with three opt-in skips and zero failures. Both native walkthrough instances exited. Hosted scratch was empty, and the recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

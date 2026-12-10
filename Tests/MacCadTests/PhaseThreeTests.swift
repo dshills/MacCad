@@ -9315,6 +9315,231 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testMultiToolBooleanCutReplaysAndRepairsEachToolWithAtomicConsumption() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        func makeBody(_ name: String, _ lower: Point2, _ upper: Point2, depth: Double) async throws -> BodyVersion {
+            let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(lower, upper))),
+                                  inputs: [.datum(.xy)])
+            let form = Feature(.extrude(.init(distance: depth)), inputs: [.profile(outline.id)], name: name)
+            try await append(outline, to: history)
+            try await append(form, to: history)
+            return try XCTUnwrap(history.current.bodies.first { $0.version.featureId == form.id }).version
+        }
+        let stock = try await makeBody("Stock", .zero, Point2(10, 10), depth: 10)
+        let first = try await makeBody("Through Cutter", Point2(1, 1), Point2(3, 3), depth: 10)
+        let second = try await makeBody("Blind Cutter", Point2(6, 6), Point2(8, 9), depth: 6)
+        let replacement = try await makeBody("Shallow Cutter", Point2(6, 6), Point2(8, 9), depth: 4)
+        let inputs = [FeatureInput.target(stock), .tool(first), .tool(second)]
+        let cut = Feature(.boolean(.cut, keepTool: true), inputs: inputs)
+        try await append(cut, to: history)
+        let cutVersion = BodyVersion(stock.bodyId, cut.id)
+        let cutIndex = try XCTUnwrap(history.current.package.manifest.features.firstIndex { $0.id == cut.id })
+        let initial = try XCTUnwrap(history.current.versions[cutVersion])
+        let floor = try await planarFace(on: initial, normal: SIMD3(0, 0, -1), offset: -6, with: service)
+
+        func checkKeptTools(_ part: PartEvaluation, depth: Double) async throws {
+            XCTAssertEqual(part.states[cut.id], .valid)
+            XCTAssertEqual(part.package.manifest.features[cutIndex].inputs, inputs)
+            XCTAssertEqual(part.active[stock.bodyId], cutVersion)
+            XCTAssertEqual(part.active[first.bodyId], first)
+            XCTAssertEqual(part.active[second.bodyId], second)
+            XCTAssertEqual(part.active[replacement.bodyId], replacement)
+            XCTAssertNil(part.consumer(of: first))
+            XCTAssertNil(part.consumer(of: second))
+            let body = try XCTUnwrap(part.versions[cutVersion])
+            XCTAssertEqual(body.scene.properties.volume, 960 - 6 * depth, accuracy: 1e-7)
+            let plane = try await service.plane(ofFace: floor, on: body.scene.solid)
+            XCTAssertEqual(plane.origin.z, depth, accuracy: 1e-7)
+        }
+
+        try await checkKeptTools(history.current, depth: 6)
+        var revised = history.current.package
+        let producerIndex = try XCTUnwrap(revised.manifest.features.firstIndex { $0.id == second.featureId })
+        revised.manifest.features[producerIndex].parameters = .extrude(.init(distance: 8))
+        try history.commit(try await history.prepare(revised, editing: second.featureId))
+        try await checkKeptTools(history.current, depth: 8)
+        history.undo()
+        try await checkKeptTools(history.current, depth: 6)
+        history.redo()
+        try await checkKeptTools(history.current, depth: 8)
+
+        let file = try folder().appendingPathComponent("Two Boolean Cutters.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let archive = try await NativePackage.open(file)
+        try await checkKeptTools(try await history.prepareOpen(archive), depth: 8)
+        XCTAssertEqual(archive.manifest.features[cutIndex].inputs, inputs)
+        let invalidInputs: [[FeatureInput]] = [[.target(stock)], [.target(stock), .tool(first), .tool(first)],
+                                               [.target(stock), .tool(stock)], [.target(stock), .tool(first), .datum(.xy)]]
+        for invalid in invalidInputs {
+            var manifest = archive.manifest
+            manifest.features[cutIndex].inputs = invalid
+            XCTAssertThrowsError(try manifest.validate())
+        }
+
+        var suppressed = history.current.package
+        suppressed.manifest.features[producerIndex].enabled = false
+        let blocked = try await history.prepare(suppressed, deletingOrSuppressing: second.featureId)
+        XCTAssertEqual(blocked.downstreamProblems.map(\.id), [cut.id])
+        XCTAssertEqual(blocked.result.blockedInput(for: cut.id)?.fields, [.tool])
+        XCTAssertEqual(blocked.result.blockedInputIndex(for: cut.id), 1)
+        XCTAssertEqual(blocked.result.blockingReference(for: cut.id)?.featureID, second.featureId)
+        XCTAssertEqual(blocked.result.active[stock.bodyId], stock)
+        XCTAssertEqual(blocked.result.active[first.bodyId], first)
+        try history.commit(blocked)
+
+        var repair = history.current.package
+        repair.manifest.features[cutIndex].inputs[2] = .tool(replacement)
+        try history.commit(try await history.prepare(repair, editing: cut.id))
+        XCTAssertEqual(history.current.active[stock.bodyId], cutVersion)
+        XCTAssertEqual(history.current.package.manifest.features[cutIndex].inputs,
+                       [.target(stock), .tool(first), .tool(replacement)])
+        let repaired = try XCTUnwrap(history.current.versions[cutVersion])
+        XCTAssertEqual(repaired.scene.properties.volume, 936, accuracy: 1e-7)
+
+        let movedFirst = Feature(.transform(.init(translation: SIMD3(12, 0, 0))), inputs: [.target(first)])
+        let movedReplacement = Feature(.transform(.init(translation: SIMD3(0, 12, 0))), inputs: [.target(replacement)])
+        try await append(movedFirst, to: history)
+        try await append(movedReplacement, to: history)
+        var consume = history.current.package
+        consume.manifest.features[cutIndex].parameters = .boolean(.cut)
+        let consumed = try await history.prepare(consume, editing: cut.id)
+        XCTAssertEqual(consumed.downstreamProblems.map(\.id), [movedFirst.id, movedReplacement.id])
+        try history.commit(consumed)
+        func checkConsumedTools(_ part: PartEvaluation) {
+            XCTAssertEqual(part.consumer(of: first), cut.id)
+            XCTAssertEqual(part.consumer(of: replacement), cut.id)
+            XCTAssertNil(part.active[first.bodyId])
+            XCTAssertNil(part.active[replacement.bodyId])
+            XCTAssertEqual(part.bodies(before: movedFirst.id).map(\.version), [cutVersion])
+        }
+        checkConsumedTools(history.current)
+        history.undo()
+        XCTAssertEqual(history.current.consumer(of: first), movedFirst.id)
+        XCTAssertEqual(history.current.consumer(of: replacement), movedReplacement.id)
+        history.redo()
+        checkConsumedTools(history.current)
+    }
+
+    @MainActor
+    func testMultiToolBooleanViewportPickingRestoresBothToolsAndPreviewOnEscape() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        for (lower, upper, height) in [(Point2.zero, Point2(10, 10), 10.0),
+                                       (Point2(1, 1), Point2(3, 3), 10),
+                                       (Point2(6, 6), Point2(8, 9), 6)] {
+            let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(lower, upper))),
+                                  inputs: [.datum(.xy)])
+            let form = Feature(.extrude(.init(distance: height)), inputs: [.profile(outline.id)])
+            try await append(outline, to: history)
+            try await append(form, to: history)
+        }
+        let versions = history.current.bodies.map(\.version)
+        XCTAssertEqual(versions.count, 3)
+        let target = versions[0], first = versions[1], second = versions[2]
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        document.selectBody(target.bodyId)
+        document.beginCommand(.boolean)
+        document.changeCommand { $0.operation = .cut }
+        document.setCommandBody(nil, for: .tool)
+        XCTAssertEqual(document.command?.booleanTools, [])
+
+        func pick(_ version: BodyVersion) {
+            document.select(.init(kind: .body, version: version, key: ""), additive: false,
+                            generation: document.viewportGeneration)
+        }
+        document.toggleBooleanToolPicking()
+        XCTAssertTrue(document.isPickingBooleanTools)
+        pick(first)
+        pick(second)
+        XCTAssertEqual(document.command?.booleanTools, [first, second])
+        XCTAssertTrue(document.isPickingBooleanTools)
+        document.toggleBooleanToolPicking()
+        XCTAssertFalse(document.isPickingBooleanTools)
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Both cutters should preview together.")
+        XCTAssertEqual(try XCTUnwrap(document.previewBodies.first).scene.properties.volume, 924, accuracy: 1e-7)
+        XCTAssertEqual(document.removedBodyCount, 2)
+
+        document.toggleBooleanToolPicking()
+        XCTAssertTrue(document.isPickingBooleanTools)
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.version)), Set(versions))
+        pick(first)
+        XCTAssertEqual(document.command?.booleanTools, [second])
+        document.cancelCommand()
+        await waitForWorker(document)
+        XCTAssertFalse(document.isPickingBooleanTools)
+        XCTAssertEqual(document.command?.booleanTools, [first, second])
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Escape should restore the settled two-tool preview.")
+        XCTAssertEqual(try XCTUnwrap(document.previewBodies.first).scene.properties.volume, 924, accuracy: 1e-7)
+        document.applyPreview()
+        XCTAssertEqual(document.selectedRecord?.inputs, [.target(target), .tool(first), .tool(second)])
+        XCTAssertEqual(document.part.bodies.map(\.id), [target.bodyId])
+    }
+
+    func testMultiToolBooleanUnionCombinesAnOverlappingChainInOneTarget() async throws {
+        let service = geometry
+        let stock = try await service.box(width: 10, depth: 10, height: 10)
+        let seed = try await service.box(width: 6, depth: 10, height: 10)
+        let far = try await service.transform(seed, by: .init(translation: SIMD3(12, 0, 0)))
+        let bridge = try await service.transform(seed, by: .init(translation: SIMD3(8, 0, 0)))
+        let detached = try await service.transform(seed, by: .init(translation: SIMD3(28, 0, 0)))
+
+        let joined = try await service.cut(stock, with: [far, bridge], joining: true)
+        let properties = try await service.properties(of: joined)
+        XCTAssertEqual(properties.solidCount, 1)
+        XCTAssertEqual(properties.volume, 1_800, accuracy: 1e-7)
+        XCTAssertEqual(properties.maximum.x, 18, accuracy: 1e-7)
+        do {
+            _ = try await service.cut(stock, with: [bridge, detached], joining: true)
+            XCTFail("Every tool must contribute to one connected result.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .multipleResults)
+        }
+    }
+
+    func testMultiToolBooleanIntersectionKeepsOnlyTheSolidCommonToEveryTool() async throws {
+        let service = geometry
+        let points = [Point2(0, 0), Point2(10, 0), Point2(10, 10), Point2(7, 10),
+                      Point2(7, 3), Point2(3, 3), Point2(3, 10), Point2(0, 10)]
+        let profile = SketchDraft(entities: points.indices.map { index in
+            SketchEntity(.line(points[index], points[(index + 1) % points.count]))
+        })
+        let extruded = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 5)
+        let stock = try XCTUnwrap(extruded.first?.solid)
+        let crossing = try await service.box(width: 12, depth: 2, height: 3)
+        let bridge = try await service.transform(crossing, by: .init(translation: SIMD3(-1, 5, 1)))
+        let pad = try await service.box(width: 1, depth: 4, height: 4)
+        let left = try await service.transform(pad, by: .init(translation: SIMD3(1, 4, 0.5)))
+        let right = try await service.transform(pad, by: .init(translation: SIMD3(8, 4, 0.5)))
+
+        // The bridge crosses both arms of the U. A later tool can still leave one solid.
+        do {
+            _ = try await service.intersect(stock, with: bridge)
+            XCTFail("The first tool alone should have two separate results.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .multipleResults)
+        }
+        for tools in [[bridge, left], [left, bridge]] {
+            let intersection = try await service.intersect(stock, with: tools)
+            let properties = try await service.properties(of: intersection)
+            XCTAssertEqual(properties.solidCount, 1)
+            XCTAssertEqual(properties.volume, 6, accuracy: 1e-7)
+            XCTAssertEqual(properties.minimum.y, 5, accuracy: 1e-7)
+            XCTAssertEqual(properties.maximum.y, 7, accuracy: 1e-7)
+        }
+        do {
+            _ = try await service.intersect(stock, with: [left, right])
+            XCTFail("Separate overlaps with the target are insufficient for a common volume.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .noMaterialEffect)
+            XCTAssertEqual(failure.fields, [.tool])
+        }
+    }
+
+    @MainActor
     func testViewportBodyRolesSelectBooleanOperandsBeforeTheFeatureAndUndo() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

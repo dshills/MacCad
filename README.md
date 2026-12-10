@@ -141,9 +141,9 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 
 ## Combine or intersect solids
 
-1. Select the body you want to update and choose **Model → Boolean**. Choose a second active body as **Tool**.
-2. Choose **Union** to combine overlapping material, **Cut** to subtract the tool from the target, or **Intersect** to keep the shared solid volume. Turn on **Keep Tool Body** to reuse it in a later feature.
-3. Choose **Preview** to see the proposed result with the tool hidden. Choose **Show Inputs** to inspect both operands again. **Apply** keeps the target's identity. If you retain the tool, use its eye control in **Bodies** to inspect the result on its own.
+1. Select the body you want to update and choose **Model → Boolean**. Add one or more tool bodies by name with **Add Tool**, including hidden bodies. With **Pick Tools**, click visible bodies to include or remove them, then choose **Done Picking**. Escape restores the previous picks.
+2. Choose **Union** to combine the bodies, **Cut** to remove all the tool volumes from the target, or **Intersect** to keep the material shared by the target and every tool. Turn on **Keep Tools** to reuse the tools in later features.
+3. Choose **Preview** to see the result with the tools hidden. **Show Inputs** brings back the operands. **Apply** keeps the target's identity and consumes the tools unless you chose to keep them. To edit a saved operation, select its Boolean feature. You can replace a tool in its named menu or remove its row.
 
 ## Align two planar faces
 
@@ -244,7 +244,7 @@ If a section loses its endpoint, select it in the navigator and choose **Replace
 - New and changed bodies appear amber in shaded and Blueprint previews. If a command changes a hidden body, its result appears temporarily in Preview. The inspector reports how many bodies the command removes.
 - Click a visible sketch outline to select it. In **Extrude**, **Cut**, or **Revolve**, click an outline to choose that profile. In **Revolve**, the selected profile's amber construction lines can also be picked as the axis.
 - Choose **Edit Profile** beside the profile selector to revise a sketch while drafting an **Extrude**, **Cut**, or **Revolve**. **Cancel Sketch** restores the operation and its valid preview. **Finish Sketch** saves the sketch and returns to the same operation settings. Choose **Preview** to evaluate the revised geometry.
-- Click the cursor button beside **Target** or **Tool** to assign a visible body in the viewport. The target is blue and the Boolean tool is amber. The menus can also assign named hidden bodies. In Section view, clicking a cut surface in body-picking mode selects the body it came from.
+- Click the cursor button beside **Target** to pick the body to modify. In Boolean, **Pick Tools** selects the other bodies. The target is blue and the tools are amber. The menus can also assign named hidden bodies. In Section view, clicking a cut surface in body-picking mode selects the body it came from.
 - An invalid number or selection is marked in the inspector. If a new input or solid fails, MacCad keeps the last successful preview visible and labels it **Previous preview**. **Apply** becomes available again after the current inputs produce a valid solid. A rejected sketch constraint highlights its dimension and affected geometry while keeping the last solved shape.
 - If an edit, suppression, or deletion affects later features, use **Current** and **Proposed** to compare the geometry. The review lists the affected features and reasons. Choose **Back to Sketch**, **Back to Command**, or **Back to Parameters** to revise an open draft, **Keep Edit** to commit, or **Cancel Change** to discard it.
 - Press **Command-K** to find a CAD command by name or by terms such as “bevel” and “drill.” The feature trail in the viewport opens the contributing features in the inspector.
