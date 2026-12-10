@@ -1499,6 +1499,14 @@ The bolt-circle drawing accepted **1:1** on A3. Selecting **A4** kept the reques
 
 The two isolated cold builds overlapped for 95 seconds. The warmed focused runs overlapped for 19 seconds and passed all nine selected checks. The shared Xcode suite executed 602 tests in 112.577 seconds with 599 passes, three opt-in skips, and zero failures. All test instances exited, the disposable artifacts were removed, and managed scratch was empty.
 
+## Bulk assembly visibility and vertex-to-edge clearance
+
+In the native STEP assembly, filtering for **Carrier B** and choosing **Hide Matching Group Bodies** from **Stock Run** hid one of three bodies. Clearing the filter showed **2 of 3 bodies visible**. Hiding the whole group emptied the viewport, and one Undo restored the mixed state. **View → Show All Bodies** restored all three. With Carrier B hidden again, STEP’s **All Visible** scope counted two bodies. Saving and reopening the part preserved that visibility. Hosted tests verified two separate imports, retained solid and mesh identities, no-op actions, and separation from temporary isolation.
+
+In the native clearance fixture, **Measure Vertex to Edge** measured 4.123106 mm from the probe corner to the endpoint of the stock edge. The inspector reported ΔX = −2 mm, ΔY = −2 mm, and ΔZ = −3 mm. Reversing the picks reversed all three signs. Undo stayed disabled. Hosted tests covered finite endpoints and interior points on straight edges, a STEP-imported circular arc, and zero-distance contact.
+
+The isolated builds overlapped for 80 seconds. The warmed focused commands overlapped for two seconds and passed seven tests without build database locks. The shared suite executed 605 tests in 118.721 seconds with 602 passes, three opt-in skips, and zero failures. All test instances exited. The disposable builds, fixtures, and empty recovery lock were removed, and managed scratch was empty.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

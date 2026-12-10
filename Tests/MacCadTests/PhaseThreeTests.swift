@@ -11678,6 +11678,87 @@ final class PhaseThreeTests: XCTestCase {
         } verify: { failure in XCTAssertEqual(failure.kind, .reference) }
     }
 
+    @MainActor func testVertexEdgeDistanceUsesFiniteTrimsAndReturnsOrderedWorldWitnesses() async throws {
+        let service = geometry, origin = SIMD3<Double>(74_000, -51_000, 32_000)
+        func place(_ solid: Solid, at offset: SIMD3<Double> = .zero) async throws -> SolidScene {
+            try await service.scene(for: service.transform(solid, by: .init(translation: origin + offset)))
+        }
+        func vertex(in scene: SolidScene, at offset: SIMD3<Double>) throws -> UInt32 {
+            let index = try XCTUnwrap(scene.mesh.corners.firstIndex {
+                simd_distance(scene.mesh.worldPoint($0), origin + offset) < 1e-8
+            })
+            return UInt32(index + 1)
+        }
+
+        let rectangle = try SketchDraft.rectangle(.zero, Point2(10, 8))
+        let prisms = try await service.extrude(rectangle, frame: SketchFrame(.xy), distance: 4)
+        let stock = try await place(XCTUnwrap(prisms.first?.solid))
+        let start = SIMD3<Double>(0, 0, 4), end = SIMD3<Double>(10, 0, 4)
+        let line = try XCTUnwrap(stock.mesh.edges.first { edge in
+            guard edge.isStraight, let first = stock.mesh.edgePoints[edge.points].first,
+                  let last = stock.mesh.edgePoints[edge.points].last else { return false }
+            let a = stock.mesh.worldPoint(first) - origin, b = stock.mesh.worldPoint(last) - origin
+            return min(simd_distance(a, start) + simd_distance(b, end),
+                       simd_distance(a, end) + simd_distance(b, start)) < 1e-7
+        }?.key)
+        let lineKey = try XCTUnwrap(stock.mesh.edgeReferences[line])
+
+        let arc = SketchEntity(.arc(center: .zero, radius: 4, startAngle: 0, sweep: .pi))
+        let chord = SketchEntity(.line(Point2(-4, 0), Point2(4, 0)))
+        let halfDisks = try await service.extrude(SketchDraft(entities: [arc, chord]), frame: SketchFrame(.xy), distance: 4)
+        let imported = try await roundTripSTEP(try XCTUnwrap(halfDisks.first?.solid), geometry: service)
+        let halfDisk = try await place(imported)
+        let topArc = try XCTUnwrap(halfDisk.mesh.circularEdges.first {
+            abs($0.radius - 4) < 1e-7 && abs(halfDisk.mesh.worldPoint($0.center).z - origin.z - 4) < 1e-7
+        }?.key)
+
+        let box = try await service.box(width: 1, depth: 1, height: 1)
+        func checkGap(from probe: SIMD3<Double>, to target: SolidScene, key: String, ordinal: UInt32? = nil,
+                      expectedClosest: SIMD3<Double>, expectedDistance: Double,
+                      file: StaticString = #filePath, line: UInt = #line) async throws {
+            let body = try await place(box, at: probe)
+            let reading = try await service.vertexEdgeDistance(body.solid, vertexKey: "", vertexMeshOrdinal: vertex(in: body, at: probe),
+                                                               to: target.solid, edgeKey: key, edgeMeshOrdinal: ordinal)
+            XCTAssertEqual(reading.distance, expectedDistance, accuracy: 1e-7, file: file, line: line)
+            assertDistance(reading.vertexPoint, origin + probe, accuracy: 1e-7, file: file, line: line)
+            assertDistance(reading.edgePoint, origin + expectedClosest, accuracy: 1e-7, file: file, line: line)
+        }
+
+        try await checkGap(from: SIMD3(5, -3, 8), to: stock, key: lineKey, expectedClosest: SIMD3(5, 0, 4), expectedDistance: 5)
+        try await checkGap(from: SIMD3(13, -3, 8), to: stock, key: lineKey, expectedClosest: end, expectedDistance: sqrt(34))
+        let lineContact = SIMD3<Double>(5, 0, 4)
+        try await checkGap(from: lineContact, to: stock, key: lineKey, expectedClosest: lineContact, expectedDistance: 0)
+
+        let arcContact = SIMD3<Double>(0, 4, 4)
+        try await checkGap(from: SIMD3(0, 7, 8), to: halfDisk, key: "", ordinal: topArc,
+                           expectedClosest: arcContact, expectedDistance: 5)
+        try await checkGap(from: SIMD3(3, -4, 4), to: halfDisk, key: "", ordinal: topArc,
+                           expectedClosest: SIMD3(4, 0, 4), expectedDistance: sqrt(17))
+        try await checkGap(from: arcContact, to: halfDisk, key: "", ordinal: topArc, expectedClosest: arcContact, expectedDistance: 0)
+
+        let corner = try vertex(in: stock, at: end)
+        let cornerKey = try XCTUnwrap(stock.mesh.vertexReferences[corner])
+        let endpoint = try await service.vertexEdgeDistance(stock.solid, vertexKey: cornerKey, to: stock.solid, edgeKey: lineKey)
+        XCTAssertEqual(endpoint.distance, 0)
+        assertDistance(endpoint.vertexPoint, origin + end, accuracy: 1e-8)
+        assertDistance(endpoint.edgePoint, endpoint.vertexPoint, accuracy: 1e-8)
+
+        try await assertGeometryFailure("A stale vertex name should fail even with a valid snapshot ordinal.") {
+            _ = try await service.vertexEdgeDistance(stock.solid, vertexKey: "stale-vertex", vertexMeshOrdinal: corner,
+                                                     to: stock.solid, edgeKey: lineKey)
+        } verify: { failure in
+            XCTAssertEqual(failure.kind, .reference)
+            XCTAssertTrue(failure.message.contains("selected vertex"))
+        }
+        try await assertGeometryFailure("A stale edge name should fail even with a valid snapshot ordinal.") {
+            _ = try await service.vertexEdgeDistance(stock.solid, vertexKey: cornerKey,
+                                                     to: stock.solid, edgeKey: "stale-edge", edgeMeshOrdinal: line)
+        } verify: { failure in
+            XCTAssertEqual(failure.kind, .reference)
+            XCTAssertEqual(failure.fields, [.edges])
+        }
+    }
+
     @MainActor func testVertexFaceDistanceUsesOpeningsAndCurvedTrims() async throws {
         let service = geometry, origin = SIMD3<Double>(74_000, -51_000, 32_000)
         let annulus = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 6)),

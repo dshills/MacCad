@@ -58,11 +58,12 @@ enum MeasurementMode: String, CaseIterable {
 
 enum DistanceMeasurementSource: String, CaseIterable {
     case vertices = "Vertices", edges = "Edges", faces = "Faces"
-    case vertexFace = "Vertex and Face", edgeFace = "Edge and Face", circleCenters = "Circle Centers"
+    case vertexEdge = "Vertex and Edge", vertexFace = "Vertex and Face", edgeFace = "Edge and Face"
+    case circleCenters = "Circle Centers"
 
     var pickKind: SceneDocument.Pick.Kind {
         switch self {
-        case .vertices, .vertexFace: .vertex
+        case .vertices, .vertexEdge, .vertexFace: .vertex
         case .edges, .edgeFace, .circleCenters: .edge
         case .faces: .face
         }
@@ -73,6 +74,7 @@ enum DistanceMeasurementSource: String, CaseIterable {
         case .vertices: nil
         case .edges: "Minimum Edge Distance"
         case .faces: "Minimum Face Distance"
+        case .vertexEdge: "Minimum Vertex-to-Edge Distance"
         case .vertexFace: "Minimum Vertex-to-Face Distance"
         case .edgeFace: "Minimum Edge-to-Face Distance"
         case .circleCenters: "Center-to-Center Distance"
@@ -84,27 +86,35 @@ enum DistanceMeasurementSource: String, CaseIterable {
         case .vertices: "Select two vertices."
         case .edges: "Select two different edges."
         case .faces: "Select two different faces."
+        case .vertexEdge: "Select one vertex and one edge."
         case .vertexFace: "Select one vertex and one face."
         case .edgeFace: "Select one edge and one face."
         case .circleCenters: "Select two different circular edges."
         }
     }
 
-    var pairsWithFace: Bool { self == .vertexFace || self == .edgeFace }
+    var partner: SceneDocument.Pick.Kind? {
+        switch self {
+        case .vertexEdge: .edge
+        case .vertexFace, .edgeFace: .face
+        default: nil
+        }
+    }
 
     func supports(_ kind: SceneDocument.Pick.Kind) -> Bool {
-        kind == pickKind || (pairsWithFace && kind == .face)
+        kind == pickKind || kind == partner
     }
 
     func hint(after first: SceneDocument.Pick.Kind?) -> String {
-        if pairsWithFace {
+        if let partner {
             let subject = self == .edgeFace ? "an edge" : "a vertex"
-            if first == pickKind { return "Shift-click a face to measure the gap." }
-            if first == .face { return "Shift-click \(subject) to measure the gap." }
-            return "Select \(subject), then Shift-click a face."
+            let target = partner == .edge ? "an edge" : "a face"
+            if first == pickKind { return "Shift-click \(target) to measure the gap." }
+            if first == partner { return "Shift-click \(subject) to measure the gap." }
+            return "Select \(subject), then Shift-click \(target)."
         }
         let element = switch self {
-        case .vertices, .vertexFace: "vertex"
+        case .vertices, .vertexEdge, .vertexFace: "vertex"
         case .edges, .edgeFace: "edge"
         case .faces: "face"
         case .circleCenters: "circular edge"

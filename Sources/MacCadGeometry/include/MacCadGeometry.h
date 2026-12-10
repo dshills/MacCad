@@ -374,6 +374,10 @@ MCGStatus mcg_edge_face_distance(const MCGShape *edgeBody, const char *edgeKey, 
 MCGStatus mcg_vertex_face_distance(const MCGShape *vertexBody, const char *vertexKey, uint32_t vertexOrdinal,
                                    const MCGShape *faceBody, const char *faceKey, uint32_t faceOrdinal,
                                    MCGFaceDistance *out);
+// Measures a vertex against a finite edge trim. World witnesses are vertex then edge.
+MCGStatus mcg_vertex_edge_distance(const MCGShape *vertexBody, const char *vertexKey, uint32_t vertexOrdinal,
+                                   const MCGShape *edgeBody, const char *edgeKey, uint32_t edgeOrdinal,
+                                   MCGFaceDistance *out);
 // Measures the material from a point on a planar, cylindrical, or conical face along the inward normal.
 // The witnesses are the exact entry and first material exit, in world coordinates.
 MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t meshOrdinal,

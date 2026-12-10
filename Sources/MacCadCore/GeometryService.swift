@@ -1292,8 +1292,17 @@ public final class GeometryService: Sendable {
         return (result.distance, result.firstPoint, result.secondPoint)
     }
 
+    /// Measures the minimum distance from an exact vertex to a finite edge, returning world points in that order.
+    public func vertexEdgeDistance(_ vertexBody: Solid, vertexKey: String, vertexMeshOrdinal: UInt32? = nil,
+                                   to edgeBody: Solid, edgeKey: String, edgeMeshOrdinal: UInt32? = nil) async throws
+        -> (distance: Double, vertexPoint: SIMD3<Double>, edgePoint: SIMD3<Double>) {
+        let result = try await trimmedDistance(of: .vertexToEdge, vertexBody, key: vertexKey, meshOrdinal: vertexMeshOrdinal,
+                                               to: edgeBody, targetKey: edgeKey, targetMeshOrdinal: edgeMeshOrdinal)
+        return (result.distance, result.firstPoint, result.secondPoint)
+    }
+
     private enum TrimmedDistanceKind: Sendable {
-        case faces, edges(distinctOccurrences: Bool), edgeToFace, vertexToFace
+        case faces, edges(distinctOccurrences: Bool), edgeToFace, vertexToFace, vertexToEdge
     }
 
     private func trimmedDistance(of kind: TrimmedDistanceKind, _ first: Solid, key firstKey: String, meshOrdinal firstOrdinal: UInt32?,
@@ -1313,6 +1322,9 @@ public final class GeometryService: Sendable {
                                            second.pointer, secondName, secondOrdinal ?? 0, &result)
                 case .vertexToFace:
                     mcg_vertex_face_distance(first.pointer, firstName, firstOrdinal ?? 0,
+                                             second.pointer, secondName, secondOrdinal ?? 0, &result)
+                case .vertexToEdge:
+                    mcg_vertex_edge_distance(first.pointer, firstName, firstOrdinal ?? 0,
                                              second.pointer, secondName, secondOrdinal ?? 0, &result)
                 }
                 try Self.check(report)

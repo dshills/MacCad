@@ -69,6 +69,51 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(saved.part.package.manifest.features, baseline.features)
     }
 
+    @MainActor func testVertexToEdgeDistanceUsesCompatibleSelectionAndSignedWitnesses() async throws {
+        let service = geometry
+        let (history, _, stock) = try await makeStockHistory(size: Point2(12, 8), thickness: 6, geometry: service)
+        let profile = try await add(Feature.rectSketch(Point2(16, 2), Point2(25, 5)), to: history)
+        let probe = try await add(Feature.extrude(profile.id, distance: 3), to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        let baseline = document.part.package.manifest
+        let stockBody = try bodyFor(stock.id, in: document.part), probeBody = try bodyFor(probe.id, in: document.part)
+        let mesh = stockBody.scene.mesh
+        let edge = try XCTUnwrap(mesh.edges.first { edge in
+            edge.isStraight && !edge.points.isEmpty && mesh.edgePoints[edge.points].allSatisfy {
+                let p = mesh.worldPoint($0)
+                return abs(p.z - 6) < 1e-8 && abs(p.x - 12) < 1e-8
+            }
+        })
+        let key = try XCTUnwrap(mesh.edgeReferences[edge.key])
+        let edgePick = SceneDocument.Pick(kind: .edge, version: stockBody.version, key: key)
+        let point = SIMD3<Double>(16, 2, 3), target = probeBody.scene.mesh
+        let corner = try XCTUnwrap(target.corners.firstIndex { simd_distance(target.worldPoint($0), point) < 1e-8 })
+        let vertex = SceneDocument.Pick(kind: .vertex, version: probeBody.version, key: "", meshOrdinal: UInt32(corner + 1))
+        func reading() async throws -> MeasurementReading {
+            try await waitForObservation("vertex-to-edge reading") {
+                if case .reading(let result) = document.measurement { return result }
+                return nil
+            }
+        }
+        document.select(edgePick, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(CommandSearch.Command.matching("Measure Vertex to Edge", in: document).first, .measureVertexEdgeDistance)
+        document.measureVertexEdgeDistance()
+        XCTAssertEqual(document.picks, [edgePick])
+        XCTAssertEqual(document.measurementPickKind, .vertex)
+        document.select(vertex, additive: true, generation: document.viewportGeneration)
+        let edgeFirst = try await reading()
+        XCTAssertEqual(edgeFirst.magnitude, 5, accuracy: 1e-8)
+        assertDistance(try XCTUnwrap(edgeFirst.span).delta, SIMD3(4, 0, -3), accuracy: 1e-8)
+
+        document.select(vertex, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.measurementPickKind, .edge)
+        document.select(edgePick, additive: true, generation: document.viewportGeneration)
+        let vertexFirst = try await reading()
+        assertDistance(try XCTUnwrap(vertexFirst.span).delta, SIMD3(-4, 0, 3), accuracy: 1e-8)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
+    }
+
     @MainActor func testRotateSketchCurvesTransportsNamedAnchorsAndRebuildsTheSameSolid() async throws {
         let history = makeHistory()
         let stockX = try DocumentParameter(name: "stock_x", kind: .length, formula: .init("7 mm", unit: .mm))
