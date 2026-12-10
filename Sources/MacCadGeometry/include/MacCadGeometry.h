@@ -327,6 +327,9 @@ MCGStatus mcg_chamfer_distance_angle(const MCGShape *target, const char *const *
                                     const char *referenceFace, double distance, double angle,
                                     MCGShape **out, MCGBytes **missingKeys);
 MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGShape **out);
+// Applies world X/Y/Z rotations about pivot, then translation. Returns the actual affine placement.
+MCGStatus mcg_transform_with_pivot(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGPoint pivot,
+                                   MCGQuaternion *resolvedRotation, MCGPoint *resolvedTranslation, MCGShape **out);
 MCGStatus mcg_transform_quaternion(const MCGShape *target, MCGQuaternion rotation, MCGPoint translation, MCGShape **out);
 // Rotate by a signed angle in radians around the directed world axis through origin.
 MCGStatus mcg_rotate_about(const MCGShape *target, MCGPoint origin, MCGPoint normal, double angle, MCGShape **out);

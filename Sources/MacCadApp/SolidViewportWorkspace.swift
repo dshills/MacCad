@@ -97,7 +97,12 @@ struct SolidViewportWorkspace: View {
                                            marksCenters: document.measuresCircleCenters,
                                            tint: reading.mode == .wallThickness ? style.linear : nil)
                 }
-                if !document.editing, let centroid = document.viewportMassCentroid { massCenterGuide(at: centroid, section: activeSection) }
+                if !document.editing, let centroid = document.viewportMassCentroid {
+                    pointGuide(at: centroid, title: "Center of mass", section: activeSection)
+                }
+                if let pivot = document.viewportTransformPivot {
+                    pointGuide(at: pivot.point, title: pivot.title, section: activeSection)
+                }
                 if !document.editing, let pitchCircle = document.viewportPitchCircle {
                     PitchCircleOverlay(measurement: pitchCircle, unit: document.unit, camera: viewportCamera.value,
                                        split: split, section: activeSection, style: style)
@@ -565,15 +570,15 @@ struct SolidViewportWorkspace: View {
         context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY))
     }
 
-    private func massCenterGuide(at centroid: SIMD3<Double>, section: ViewportSection?) -> some View {
+    private func pointGuide(at location: SIMD3<Double>, title: String, section: ViewportSection?) -> some View {
         guideCanvas(section: section) { context, size, _, pane, _, project in
-            guard let point = project(centroid) else { return }
+            guard let point = project(location) else { return }
             strokeCrosshair(at: point, radius: 6, arm: 9, filled: true, haloWidth: 3.5, tint: style.count, in: &context)
             let font = Font.caption.weight(.semibold)
-            let labelSize = context.resolve(Text("Center of mass").font(font)).measure(in: size)
+            let labelSize = context.resolve(Text(title).font(font)).measure(in: size)
             let w = labelSize.width + 10, h = labelSize.height + 6
             let x = point.x + 12 + w < pane.maxX ? point.x + 12 : point.x - w - 12
-            drawPill("Center of mass", font: font, tint: style.count, opacity: 0.96,
+            drawPill(title, font: font, tint: style.count, opacity: 0.96,
                      in: CGRect(x: x, y: point.y - h / 2, width: w, height: h), pane: pane, context: &context)
         }
     }
@@ -773,7 +778,10 @@ struct BlueprintRigidPlacement: Sendable {
             if move.faceAlignment != nil {
                 guard let a = part.resolvedFaceMoves[step.feature.id] else { return nil }
                 delta = (a.translation, a.rotation)
+            } else if let placement = part.resolvedAxisMoves[step.feature.id] {
+                delta = (placement.translation, placement.rotation)
             } else {
+                guard move.pivot == nil else { return nil }
                 let r = simd_quatd(angle: move.rotation.z, axis: SIMD3(0, 0, 1))
                     * simd_quatd(angle: move.rotation.y, axis: SIMD3(0, 1, 0))
                     * simd_quatd(angle: move.rotation.x, axis: SIMD3(1, 0, 0))

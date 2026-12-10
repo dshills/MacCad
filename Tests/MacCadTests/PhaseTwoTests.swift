@@ -10,6 +10,73 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testMoveRotatePivotPreviewReopensWithNamedWorldCoordinatesAndRetainsHole() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(24, 16), origin: Point2(20, 10), thickness: 6, geometry: service)
+        let point = try DocumentParameter(name: "pivot_x", kind: .length, formula: .init("25 mm", unit: .mm))
+        try await setParameters([point], in: history)
+        let support = try await stock.planarFace(normal: SIMD3(0, 0, 1), offset: 6, geometry: service)
+        let frame = try await service.frame(of: support, on: stock.scene.solid)
+        let delta = SIMD3<Double>(32, 18, 6) - frame.origin
+        let hole = try HoleParameters(frame: frame, center: Point2(simd_dot(delta, frame.xDirection), simd_dot(delta, frame.yDirection)),
+                                      diameter: 4, depth: .throughAll)
+        let drilling = try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, support)], to: history)
+        let original = try firstBody(in: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        let baseline = document.part.package.manifest
+        document.beginCommand(.transform)
+        XCTAssertEqual(document.command?.transformPivot, .origin)
+        document.setTransformPivot(.centroid)
+        await document.previewCommand { $0.rotation = ["0", "0", "90"] }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let centroid = try XCTUnwrap(document.viewportTransformPivot)
+        assertDistance(centroid.point, SIMD3(32, 18, 3), accuracy: 1e-8)
+        let centered = try XCTUnwrap(document.preview?.result.bodies.first)
+        assertDistance(centered.scene.properties.minimum, SIMD3(24, 6, 0), accuracy: 1e-7)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.setTransformPivot(.custom)
+        let custom = try XCTUnwrap(document.command)
+        let pivotX = try XCTUnwrap(ModelNumericInput(.pivot(0), for: custom, sketchSpace: .datum))
+        let pivotY = try XCTUnwrap(ModelNumericInput(.pivot(1), for: custom, sketchSpace: .datum))
+        await document.previewCommand { draft in
+            pivotX.setText("pivot_x", in: &draft)
+            pivotY.setText("10", in: &draft)
+            draft.translation = ["3", "0", "0"]
+        }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        assertDistance(try XCTUnwrap(document.viewportTransformPivot).point, SIMD3(25, 10, 0), accuracy: 1e-8)
+        let valid = try XCTUnwrap(document.preview?.result.bodies.first)
+        assertDistance(valid.scene.properties.minimum, SIMD3(12, 5, 0), accuracy: 1e-7)
+        await document.previewCommand { pivotX.setText("100001", in: &$0) }
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.inputIssue?.fields.contains(.pivot(0)) == true, document.error ?? "")
+        XCTAssertEqual(document.viewportTransformPivot?.title, "Preview pivot")
+        XCTAssertEqual(document.preview?.result.bodies.first?.scene.mesh.id, valid.scene.mesh.id)
+        await document.applyCommand { pivotX.setText("pivot_x", in: &$0) }
+        let applied = try document.firstBody()
+        XCTAssertEqual(applied.id, original.id)
+        XCTAssertEqual(applied.scene.properties.volume, original.scene.properties.volume, accuracy: 1e-7)
+        document.undo()
+        XCTAssertEqual(document.part.bodies.first?.version, original.version)
+        document.redo()
+        let reopened = try await saveAndReopenDocument(document, named: "Pivoted Flange.maccad", geometry: service).document
+        let retained = try reopened.firstBody()
+        let source = BodyVersion(stock.id, drilling.id)
+        let path = try XCTUnwrap(BlueprintHolePath(from: source, to: retained, in: reopened.part))
+        let verified = try await path.retainsCavity(using: service)
+        XCTAssertTrue(verified)
+        let circle = try XCTUnwrap(retained.scene.mesh.circularEdges.first {
+            simd_distance(retained.scene.mesh.worldPoint($0.center), SIMD3(20, 17, 6)) < 1e-7
+        })
+        XCTAssertEqual(circle.radius, 2, accuracy: 1e-8)
+        reopened.editFeature(applied.version.featureId)
+        let draft = try XCTUnwrap(reopened.command)
+        XCTAssertEqual(draft.transformPivot, .custom)
+        let field = try XCTUnwrap(ModelNumericInput(.pivot(0), for: draft, sketchSpace: .datum))
+        XCTAssertEqual(field.text(in: draft), "pivot_x")
+    }
+
     @MainActor func testBulkBodyVisibilityUsesOneUndoAndPreservesAssemblyGeometry() async throws {
         let source = fixtures.appendingPathComponent("Exchange/colored-nested-occurrences.step")
         let document = try await openSTEPDocument(at: source)

@@ -4085,6 +4085,7 @@ final class SceneDocument: ObservableObject {
             var draft = editor(.transform); draft.storedTransform = t
             draft.rotation = (0..<3).map { ModelCommand.angleText(t.rotation[$0]) }
             draft.translation = (0..<3).map { Dimensions.format(t.translation[$0], unit: unit) }
+            draft.loadTransformPivot(t.pivot, unit: unit)
             if let a = t.faceAlignment {
                 draft.transformMode = a.referenceKind == .circularEdge ? .circularEdges : .faces
                 draft.alignmentMovingReference = feature.inputs.dropFirst().first; draft.alignmentFixedReference = feature.inputs.dropFirst(2).first
@@ -4697,6 +4698,22 @@ final class SceneDocument: ObservableObject {
             $0.transformMode = mode; $0.alignmentMovingReference = nil; $0.alignmentFixedReference = nil
             if let substitute { $0.target = substitute }
         }
+    }
+
+    func setTransformPivot(_ pivot: ModelCommand.TransformPivot) {
+        guard let command, command.kind == .transform, !command.alignsReferences, command.transformPivot != pivot else { return }
+        changeCommand { $0.transformPivot = pivot }
+    }
+
+    var viewportTransformPivot: (point: SIMD3<Double>, title: String)? {
+        guard let command, command.kind == .transform, !command.alignsReferences, command.target != nil else { return nil }
+        if let resolved = preview?.result.resolvedAxisMoves[command.id], showsUncommittedGeometry {
+            return (resolved.pivot, canApplyPreview ? "Rotation pivot" : "Preview pivot")
+        }
+        if command.transformPivot == .custom, let point = try? command.customTransformPivot(unit: unit) {
+            return (point, "Rotation pivot")
+        }
+        return nil
     }
 
     private func supportsAlignment(_ mode: ModelCommand.TransformMode, on mesh: DisplayMesh) -> Bool {

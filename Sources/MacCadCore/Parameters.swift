@@ -462,7 +462,10 @@ extension Feature.Parameters {
             return p.floorThickness == nil ? [(.amount, .length)] : [(.amount, .length), (.floorThickness, .length)]
         case .transform(let p):
             if p.faceAlignment != nil { return [(.alignmentGap, .length), (.alignmentTwist, .angle)] }
-            return (0..<3).map { (.rotation($0), .angle) } + (0..<3).map { (.translation($0), .length) }
+            var fields = (0..<3).map { (ModelInputError.Field.rotation($0), ParameterKind.angle) }
+            fields += (0..<3).map { (.translation($0), .length) }
+            if case .custom? = p.pivot { fields += (0..<3).map { (.pivot($0), .length) } }
+            return fields
         case .hole(let p):
             var fields: [(ModelInputError.Field, ParameterKind)] = if p.sketchCenters != nil { [] }
                 else if p.pitchCircle != nil { [(.pitchDiameter, .length), (.seedAngle, .angle)] }
@@ -646,6 +649,11 @@ extension Feature.Parameters {
                 p.rotation[axis] = value(.rotation(axis), p.rotation[axis])
                 p.translation[axis] = value(.translation(axis), p.translation[axis])
             }
+            if case .custom(var pivot)? = p.pivot {
+                for axis in 0..<3 { pivot[axis] = value(.pivot(axis), pivot[axis]) }
+                p.pivot = .custom(pivot)
+            }
+            try p.validatePivot()
             return .transform(p)
         case .hole(let p):
             let depth: HoleParameters.Depth = if case .blind(let old) = p.depth { .blind(value(.blindDepth, old)) } else { p.depth }

@@ -1018,7 +1018,26 @@ public final class GeometryService: Sendable {
             throw GeometryFailure(.invalidInput, "Resolve both \(circular ? "circular edges" : "faces") before moving the body.",
                                   fields: circular ? .edges : .faces, .support)
         }
+        if transform.pivot != nil { return try await transformByAxes(solid, by: transform).solid }
         return try await runSolid { mcg_transform(solid.pointer, MCGPoint(transform.rotation), MCGPoint(transform.translation), $0) }
+    }
+
+    func transformByAxes(_ solid: Solid, by transform: RigidTransform) async throws -> (solid: Solid, placement: ResolvedAxisMove) {
+        try transform.validatePivot()
+        let pivot: SIMD3<Double> = switch transform.pivot {
+        case nil: .zero
+        case .bodyCentroid: try await massProperties(of: solid).centroid
+        case .custom(let point): point
+        }
+        return try await run {
+            var rotation = MCGQuaternion(), translation = MCGPoint()
+            let moved = try self.makeSolid {
+                mcg_transform_with_pivot(solid.pointer, MCGPoint(transform.rotation), MCGPoint(transform.translation), MCGPoint(pivot),
+                                         &rotation, &translation, $0)
+            }
+            let exact = simd_quatd(real: rotation.w, imag: SIMD3(rotation.x, rotation.y, rotation.z))
+            return (moved, ResolvedAxisMove(pivot: pivot, rotation: exact, translation: translation.vector))
+        }
     }
 
     func transform(_ solid: Solid, by placement: ResolvedFaceMove) async throws -> Solid {

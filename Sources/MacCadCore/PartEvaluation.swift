@@ -48,6 +48,10 @@ public struct EvaluatedSketch: Sendable {
     public let supportFrame: SketchFrame, frame: SketchFrame, solution: SketchSolution
 }
 
+public struct ResolvedAxisMove: Sendable {
+    public let pivot: SIMD3<Double>, rotation: simd_quatd, translation: SIMD3<Double>
+}
+
 public struct ResolvedFaceMove: Sendable {
     public let rotation: simd_quatd, translation: SIMD3<Double>
 
@@ -84,6 +88,7 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
     public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
     public fileprivate(set) var resolvedFaceMoves: [CADID: ResolvedFaceMove] = [:]
+    public fileprivate(set) var resolvedAxisMoves: [CADID: ResolvedAxisMove] = [:]
     public fileprivate(set) var active: [CADID: BodyVersion] = [:]
     public fileprivate(set) var versions: [BodyVersion: EvaluatedBody] = [:]
     fileprivate(set) var geometryFailures: [CADID: GeometryFailure] = [:]
@@ -196,6 +201,7 @@ public struct PartEvaluation: Sendable {
         result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
         result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
         result.resolvedFaceMoves = resolvedFaceMoves.filter { featureIDs.contains($0.key) }
+        result.resolvedAxisMoves = resolvedAxisMoves.filter { featureIDs.contains($0.key) }
         result.geometryFailures = geometryFailures.filter { featureIDs.contains($0.key) }
         result.consumers = consumers.filter { featureIDs.contains($0.value) }
         return result
@@ -431,6 +437,7 @@ public struct PartEvaluation: Sendable {
         patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
         bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
         resolvedFaceMoves[feature.id] = previous.resolvedFaceMoves[feature.id]
+        resolvedAxisMoves[feature.id] = previous.resolvedAxisMoves[feature.id]
         states[feature.id] = .valid
         return true
     }
@@ -887,7 +894,9 @@ public struct PartEvaluator: Sendable {
                 try await publishUpdate(try await geometry.transform(target, by: placement), of: body.version, feature, index, &result)
                 result.resolvedFaceMoves[feature.id] = placement
             } else {
-                try await publishUpdate(try await geometry.transform(target, by: transform), of: body.version, feature, index, &result)
+                let moved = try await geometry.transformByAxes(target, by: transform)
+                try await publishUpdate(moved.solid, of: body.version, feature, index, &result)
+                result.resolvedAxisMoves[feature.id] = moved.placement
             }
         case .bodyPattern(let parameters):
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a source body to pattern.")

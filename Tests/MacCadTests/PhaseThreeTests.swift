@@ -15099,6 +15099,147 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.visibleGeometry.map(\.version), [body.version])
     }
 
+    func testMovePivotWireRejectsInvalidCombinationsAndKeepsLegacyOrigin() throws {
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let legacy = RigidTransform(rotation: SIMD3(0, .pi / 2, 0), translation: SIMD3(1, 2, 3))
+        let oldData = try encoder.encode(legacy)
+        let oldWire = try XCTUnwrap(JSONSerialization.jsonObject(with: oldData) as? [String: Any])
+        XCTAssertNil(oldWire["pivot"])
+        XCTAssertEqual(try decoder.decode(RigidTransform.self, from: oldData), legacy)
+        let alignedData = try encoder.encode(RigidTransform(faceAlignment: .init()))
+        let alignedWire = try XCTUnwrap(JSONSerialization.jsonObject(with: alignedData) as? [String: Any])
+        func decode(_ pivot: Any, with base: [String: Any] = oldWire) throws -> RigidTransform {
+            var object = base
+            object["pivot"] = pivot
+            return try decoder.decode(RigidTransform.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        let valid = try decode(["kind": "custom", "point": [1.0, 2.0, -3.0]])
+        XCTAssertEqual(valid.pivot, .custom(SIMD3(1, 2, -3)))
+        XCTAssertEqual(try decoder.decode(RigidTransform.self, from: encoder.encode(valid)), valid)
+        XCTAssertEqual(try decode(["kind": "bodyCentroid"]).pivot, .bodyCentroid)
+        for invalid: Any in [NSNull(), ["kind": "unknown"], ["kind": "custom"],
+                             ["kind": "custom", "point": [1, 2]], ["kind": "custom", "point": [1, 2, 3, 4]],
+                             ["kind": "custom", "point": [0, 0, 100_001]],
+                             ["kind": "bodyCentroid", "point": [0, 0, 0]]] {
+            XCTAssertThrowsError(try decode(invalid))
+        }
+        XCTAssertThrowsError(try decode(["kind": "bodyCentroid"], with: alignedWire))
+    }
+
+    @MainActor func testSolidCustomPivotReplaysNamedCoordinatesAndExactAxisOrder() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(12, 7), origin: Point2(11, -9), thickness: 4)
+        let angles = SIMD3<Double>(0.37, -0.58, 0.91), translation = SIMD3<Double>(5, -7, 3)
+        let firstPivot = SIMD3<Double>(-7, 8, 11), editedPivot = SIMD3<Double>(9, -4, 15)
+        let names = ["pivot_x", "pivot_y", "pivot_z"]
+        func parameters(_ pivot: SIMD3<Double>) throws -> [DocumentParameter] {
+            try (0..<3).map { .init(name: names[$0], kind: .length, formula: try .init("\(pivot[$0]) mm", unit: .mm)) }
+        }
+        try await setParameters(parameters(firstPivot), in: history)
+        let expressions = try (0..<3).map { FeatureExpression(field: .pivot($0), formula: try ParameterFormula(names[$0], unit: .mm)) }
+        let move = try await add(.transform(.init(rotation: angles, translation: translation, pivot: .custom(firstPivot))),
+                                 inputs: [.target(stock.version)], expressions: expressions, to: history)
+        let version = BodyVersion(stock.id, move.id)
+
+        // Independently compose the three signed world rotations in the documented order.
+        func rotate(_ p: SIMD3<Double>) -> SIMD3<Double> {
+            let afterX = SIMD3(p.x, cos(angles.x) * p.y - sin(angles.x) * p.z, sin(angles.x) * p.y + cos(angles.x) * p.z)
+            let afterY = SIMD3(cos(angles.y) * afterX.x + sin(angles.y) * afterX.z, afterX.y,
+                               -sin(angles.y) * afterX.x + cos(angles.y) * afterX.z)
+            return SIMD3(cos(angles.z) * afterY.x - sin(angles.z) * afterY.y,
+                         sin(angles.z) * afterY.x + cos(angles.z) * afterY.y, afterY.z)
+        }
+        func check(_ part: PartEvaluation, pivot: SIMD3<Double>) throws {
+            assertValid(part, move.id)
+            XCTAssertEqual(part.active, [stock.id: version])
+            let stored = try XCTUnwrap(part.package.manifest.features.first(where: { $0.id == move.id }))
+            guard case .transform(let transform) = stored.parameters else { return XCTFail("Expected a saved move.") }
+            XCTAssertEqual(transform.pivot, .custom(pivot))
+            XCTAssertEqual(stored.expressions, expressions)
+            let placed = try XCTUnwrap(part.versions[version])
+            let pose = try XCTUnwrap(part.resolvedAxisMoves[move.id])
+            XCTAssertEqual(pose.pivot, pivot)
+            assertDistance(pose.rotation.act(pivot) + pose.translation, pivot + translation, accuracy: 1e-8)
+            for axis in [SIMD3<Double>(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)] {
+                assertDistance(pose.rotation.act(axis), rotate(axis), accuracy: 1e-8)
+            }
+            let points = [11.0, 23.0].flatMap { x in
+                [-9.0, -2.0].flatMap { y in
+                    [0.0, 4.0].map { z in pivot + rotate(SIMD3(x, y, z) - pivot) + translation }
+                }
+            }
+            let low = points.reduce(SIMD3<Double>(repeating: .infinity)) { simd_min($0, $1) }
+            let high = points.reduce(SIMD3<Double>(repeating: -.infinity)) { simd_max($0, $1) }
+            assertDistance(placed.scene.properties.minimum, low, accuracy: 1e-8)
+            assertDistance(placed.scene.properties.maximum, high, accuracy: 1e-8)
+            XCTAssertEqual(placed.scene.properties.volume, 336, accuracy: 1e-7)
+        }
+        try check(history.current, pivot: firstPivot)
+        try await setParameters(parameters(editedPivot), in: history)
+        try check(history.current, pivot: editedPivot)
+        history.undo()
+        try check(history.current, pivot: firstPivot)
+        history.redo()
+        try check(try await roundTrip(history), pivot: editedPivot)
+
+        let boundary = try await service.extrude(try .rectangle(Point2(99_990, 99_990), Point2(100_000, 100_000)),
+                                                 frame: SketchFrame(.xy), distance: 10)
+        let rotated = try await service.transform(try XCTUnwrap(boundary.first?.solid),
+                                                  by: RigidTransform(rotation: SIMD3(0, 0, .pi / 2),
+                                                                     pivot: .custom(SIMD3(99_995, 99_995, 0))))
+        let bounds = try await service.properties(of: rotated)
+        XCTAssertEqual(bounds.minimum, SIMD3(99_990, 99_990, 0))
+        XCTAssertEqual(bounds.maximum, SIMD3(100_000, 100_000, 10))
+    }
+
+    @MainActor func testSolidCentroidPivotRecomputesAsymmetricStockAndKeepsItsCap() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        var draft = try SketchDraft.rectangle(.zero, Point2(10, 8))
+        try draft.rectangle(Point2(1, 1), Point2(4, 3))
+        let profile = try await add(Feature.sketch(draft), to: history)
+        let extrusion = try await add(Feature.extrude(profile.id, distance: 4), to: history)
+        let stock = try bodyFor(extrusion.id, in: history)
+        let key = try await stock.planarFace(normal: SIMD3(0, 0, 1), offset: 4, geometry: service)
+        let offset = SIMD3<Double>(3, -7, 2)
+        let move = try await add(.transform(.init(rotation: SIMD3(.pi / 2, 0, 0), translation: offset, pivot: .bodyCentroid)),
+                                 inputs: [.target(stock.version)], to: history)
+        let version = BodyVersion(stock.id, move.id)
+        let moved = try XCTUnwrap(history.current.versions[version])
+        let frame = try await service.frame(of: key, on: moved.scene.solid)
+        let attached = try await add(.sketch(.init(frame: frame, draft: try .rectangle(.zero, Point2(2, 1)))),
+                                     inputs: [.face(version, key)], to: history)
+        func check(_ part: PartEvaluation, height: Double) async throws {
+            assertValid(part, move.id, attached.id)
+            XCTAssertEqual(part.active, [stock.id: version])
+            let expected = SIMD3(385.0 / 74, 308.0 / 74, height / 2)
+            let pose = try XCTUnwrap(part.resolvedAxisMoves[move.id])
+            assertDistance(pose.pivot, expected, accuracy: 1e-8)
+            assertDistance(pose.rotation.act(expected) + pose.translation, expected + offset, accuracy: 1e-8)
+            let moved = try XCTUnwrap(part.versions[version])
+            let properties = try await service.massProperties(of: moved.scene.solid)
+            assertDistance(properties.centroid, expected + offset, accuracy: 1e-8)
+            XCTAssertEqual(properties.volume, 74 * height, accuracy: 1e-7)
+            let cap = try await service.frame(of: key, on: moved.scene.solid)
+            XCTAssertEqual(cap.origin.y, expected.y - height / 2 + offset.y, accuracy: 1e-8)
+            let support = try XCTUnwrap(part.sketches[attached.id]).supportFrame
+            XCTAssertEqual(support.origin.y, cap.origin.y, accuracy: 1e-8)
+            XCTAssertEqual(part.historyPrefix(before: attached.id)?.resolvedAxisMoves[move.id]?.pivot, pose.pivot)
+            XCTAssertNil(part.historyPrefix(before: move.id)?.resolvedAxisMoves[move.id])
+        }
+        try await check(history.current, height: 4)
+        try await editFeature(extrusion.id, in: history, checkDownstream: true) { $0.parameters = .extrude(.init(distance: 10)) }
+        try await check(history.current, height: 10)
+        let rotatedHandle = try XCTUnwrap(history.current.versions[version]?.scene.solid)
+        try await edit(history) { $0.manifest.displayLengthUnit = .inch }
+        XCTAssertTrue(history.current.versions[version]?.scene.solid === rotatedHandle)
+        try await check(history.current, height: 10)
+        history.undo()
+        history.undo()
+        try await check(history.current, height: 4)
+        history.redo()
+        try await check(try await roundTrip(history), height: 10)
+    }
+
     @MainActor func testFaceAlignmentRepositionsAnExactFaceThroughStationaryEditsAndReopen() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let movingOutline = Feature(.sketch(.init(frame: SketchFrame(.xy),

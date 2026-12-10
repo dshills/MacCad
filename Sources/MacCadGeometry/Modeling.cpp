@@ -7016,6 +7016,17 @@ gp_Trsf worldAxisRotation(size_t axis, double angle) {
     return rotation;
 }
 
+gp_Trsf worldAxesTransform(MCGPoint rotation, MCGPoint translation, MCGPoint pivot) {
+    auto transform = worldAxisRotation(2, rotation.z) * worldAxisRotation(1, rotation.y) * worldAxisRotation(0, rotation.x);
+    auto offset = toVec(translation);
+    if (pivot.x != 0 || pivot.y != 0 || pivot.z != 0) {
+        const auto center = toPnt(pivot);
+        offset += gp_Vec(center.Transformed(transform), center);
+    }
+    transform.SetTranslationPart(offset);
+    return transform;
+}
+
 void aliasRigidSubshapes(MCGShape &output, const MCGShape &input, const BRepBuilderAPI_Transform &operation) {
     const auto originals = maps(input.solid), transformed = maps(output.solid);
     const auto inputOwners = uniqueKeyOrdinals(input, originals), outputOwners = uniqueKeyOrdinals(output, transformed);
@@ -7077,9 +7088,30 @@ MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint tran
         return status(MCG_INVALID_INPUT, "Enter finite rotation and translation values.");
     }
     return guarded([&] {
-        auto transform = worldAxisRotation(2, rotation.z) * worldAxisRotation(1, rotation.y) * worldAxisRotation(0, rotation.x);
-        transform.SetTranslationPart(toVec(translation));
+        const auto transform = worldAxesTransform(rotation, translation, {});
         return publishTransformedSolid(*target, transform, "OCCT could not move the body.", out);
+    });
+}
+
+MCGStatus mcg_transform_with_pivot(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGPoint pivot,
+                                   MCGQuaternion *resolvedRotation, MCGPoint *resolvedTranslation, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    if (!target) { return status(MCG_MISSING_INPUT, "Select a body to move.", MCG_INPUT_TARGET); }
+    if (!resolvedRotation || !resolvedTranslation || !isFinite(rotation) || !isFinite(translation) || !isFinite(pivot)) {
+        return status(MCG_INVALID_INPUT, "Enter finite rotation, translation, and pivot values.");
+    }
+    return guarded([&] {
+        const auto transform = worldAxesTransform(rotation, translation, pivot);
+        const auto offset = toPoint(transform.TranslationPart());
+        if (!isFinite(offset)) { return status(MCG_INVALID_INPUT, "The pivot and translation produce an out-of-range move."); }
+        const auto quaternion = transform.GetRotation();
+        const auto published = publishTransformedSolid(*target, transform, "OCCT could not move the body.", out);
+        if (published.code == MCG_OK) {
+            *resolvedRotation = {quaternion.X(), quaternion.Y(), quaternion.Z(), quaternion.W()};
+            *resolvedTranslation = offset;
+        }
+        return published;
     });
 }
 

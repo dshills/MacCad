@@ -31,7 +31,7 @@ struct CommandSearch: View {
             case .fillet: ("round roundover radius edge variable radius taper blend", solid)
             case .chamfer: ("bevel edge two distances unequal asymmetric setback distance and angle slope", solid)
             case .boolean: ("join union cut subtract intersect intersection overlap common keep tool bodies", "Create or import two bodies")
-            case .transform: ("translate move rotate body", solid)
+            case .transform: ("translate move rotate body rotation pivot centroid center centre world point", solid)
             case .bodyPattern: ("rectangular circular polar array duplicate repeat solid join connected tile", solid)
             case .bodyMirror: ("reflect opposite handed duplicate solid plane symmetric join half merge", solid)
             case .bodySplit: ("slice partition divide separate solid plane halves", solid)

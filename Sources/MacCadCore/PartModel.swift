@@ -1744,6 +1744,36 @@ public struct DistanceAngleChamferParameters: Equatable, Sendable {
 }
 
 public struct RigidTransform: Codable, Equatable, Sendable {
+    public enum Pivot: Equatable, Sendable, Codable {
+        case bodyCentroid, custom(SIMD3<Double>)
+
+        private enum Kind: String, Codable { case bodyCentroid, custom }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["kind", "point"])
+            let kind: Kind = try object.get("kind")
+            switch kind {
+            case .bodyCentroid:
+                guard !object.contains("point") else { throw SketchError.invalid("A body centroid pivot cannot include custom coordinates.") }
+                self = .bodyCentroid
+            case .custom:
+                let point: [Double] = try object.get("point")
+                guard point.count == 3 else { throw SketchError.invalid("A custom pivot requires exactly three coordinates.") }
+                self = .custom(SIMD3(point[0], point[1], point[2]))
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var object = encoder.container(keyedBy: WireKey.self)
+            switch self {
+            case .bodyCentroid: try object.encode(Kind.bodyCentroid, forKey: "kind")
+            case .custom(let point):
+                try object.encode(Kind.custom, forKey: "kind")
+                try object.encode([point.x, point.y, point.z], forKey: "point")
+            }
+        }
+    }
+
     public struct FaceAlignment: Codable, Equatable, Sendable {
         public enum NormalRelation: String, CaseIterable, Codable, Sendable { case opposed, same }
         public enum ReferenceKind: String, Codable, Sendable { case planarFace, circularEdge }
@@ -1780,20 +1810,35 @@ public struct RigidTransform: Codable, Equatable, Sendable {
     public var rotation: SIMD3<Double>
     public var translation: SIMD3<Double>
     public let faceAlignment: FaceAlignment?
+    public var pivot: Pivot?
+    public static let pivotRange = ModelLimits.signedOffset
 
-    public init(rotation: SIMD3<Double> = .zero, translation: SIMD3<Double> = .zero) {
-        self.rotation = rotation; self.translation = translation; faceAlignment = nil
+    public init(rotation: SIMD3<Double> = .zero, translation: SIMD3<Double> = .zero, pivot: Pivot? = nil) {
+        self.rotation = rotation; self.translation = translation; self.pivot = pivot; faceAlignment = nil
     }
     public init(faceAlignment: FaceAlignment) {
-        rotation = .zero; translation = .zero; self.faceAlignment = faceAlignment
+        rotation = .zero; translation = .zero; pivot = nil; self.faceAlignment = faceAlignment
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["rotation", "translation", "faceAlignment"])
+        let object = try decoder.wireContainer(requiring: ["rotation", "translation", "faceAlignment", "pivot"])
         rotation = try object.get("rotation"); translation = try object.get("translation")
         faceAlignment = try object.getIfPresent("faceAlignment")
+        pivot = try object.getPresent("pivot")
         guard faceAlignment == nil || (rotation == .zero && translation == .zero) else {
             throw SketchError.invalid("An aligned move cannot mix reference placement with world-axis values.")
+        }
+        try validatePivot()
+    }
+
+    func validatePivot() throws {
+        guard faceAlignment == nil || pivot == nil else {
+            throw SketchError.invalid("An aligned move cannot include a world-axis pivot.")
+        }
+        if case .custom(let point)? = pivot {
+            for axis in 0..<3 {
+                try requireInRange(point[axis], Self.pivotRange, "Enter a pivot coordinate from −100,000 to 100,000 mm.", fields: .pivot(axis))
+            }
         }
     }
 }

@@ -30,7 +30,7 @@ private extension ModelInputError.Field {
     var isCommandDimension: Bool {
         switch self {
         case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .otherChamferDistance,
-             .chamferAngle, .floorThickness, .rotation, .translation, .alignmentGap, .alignmentTwist,
+             .chamferAngle, .floorThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep: true
         default: false
         }
@@ -738,6 +738,17 @@ struct ModelCommand: Equatable {
         }
     }
     enum TransformMode: String, CaseIterable { case axes = "By Axes", faces = "Align Faces", circularEdges = "Align Circular Edges" }
+    enum TransformPivot: String, CaseIterable {
+        case origin = "World Origin", centroid = "Body Centroid", custom = "World Point"
+
+        init(_ pivot: RigidTransform.Pivot?) {
+            switch pivot {
+            case .none: self = .origin
+            case .bodyCentroid: self = .centroid
+            case .custom: self = .custom
+            }
+        }
+    }
     enum AlignmentRole: CaseIterable, Hashable {
         case moving, fixed
         func title(for mode: TransformMode) -> String {
@@ -777,6 +788,7 @@ struct ModelCommand: Equatable {
         }
     }
     var transformMode = TransformMode.axes, alignmentMovingReference: FeatureInput?, alignmentFixedReference: FeatureInput?
+    var transformPivot = TransformPivot.origin
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
@@ -796,6 +808,7 @@ struct ModelCommand: Equatable {
             .patternCenterX: "0", .patternCenterY: "0", .sweep: "360",
             .rotation(0): "0", .rotation(1): "0", .rotation(2): "0",
             .translation(0): "0", .translation(1): "0", .translation(2): "0",
+            .pivot(0): "0", .pivot(1): "0", .pivot(2): "0",
             .alignmentGap: "0", .alignmentTwist: "0",
         ], originals: originals)
     }
@@ -830,6 +843,23 @@ struct ModelCommand: Equatable {
     var translation: [String] {
         get { (0..<3).map { fields[.translation($0)] } }
         set { for i in 0..<min(3, newValue.count) { fields[.translation(i)] = newValue[i] } }
+    }
+
+    mutating func loadTransformPivot(_ pivot: RigidTransform.Pivot?, unit: LengthUnit) {
+        transformPivot = TransformPivot(pivot)
+        if case .custom(let point)? = pivot {
+            for axis in 0..<3 { fields.setLoaded(point[axis], for: .pivot(axis), unit: unit) }
+        }
+    }
+
+    func customTransformPivot(unit: LengthUnit) throws -> SIMD3<Double> {
+        try SIMD3((0..<3).map { axis in
+            let coordinate = try dimensionValue(.pivot(axis), unit: unit)
+            guard RigidTransform.pivotRange.contains(coordinate) else {
+                throw ModelInputError("Enter a pivot coordinate from −100,000 to 100,000 mm.", fields: .pivot(axis))
+            }
+            return coordinate
+        })
     }
     var tool: BodyVersion? {
         get { booleanTools.first }
@@ -1059,7 +1089,12 @@ struct ModelCommand: Equatable {
             }
             let angles = try (0..<3).map { try dimensionValue(.rotation($0), unit: unit) }
             let offsets = try (0..<3).map { try dimensionValue(.translation($0), unit: unit) }
-            return .transform(.init(rotation: SIMD3(angles), translation: SIMD3(offsets)))
+            let pivot: RigidTransform.Pivot? = switch transformPivot {
+            case .origin: nil
+            case .centroid: .bodyCentroid
+            case .custom: .custom(try customTransformPivot(unit: unit))
+            }
+            return .transform(.init(rotation: SIMD3(angles), translation: SIMD3(offsets), pivot: pivot))
         case .bodyPattern:
             guard let pattern = try repetitionPattern(unit: unit) else { throw ModelInputError("Choose a rectangular or circular pattern.") }
             if let patternFace {
@@ -1462,6 +1497,9 @@ struct ModelNumericInput {
         case .sweep: self.init(field, .angle, sweep, keepSign: true)
         case .rotation: self.init(field, .angle, unrestricted)
         case .translation: self.init(field, .length, unrestricted)
+        case .pivot:
+            guard command.kind == .transform, !command.alignsReferences, command.transformPivot == .custom else { return nil }
+            self.init(field, .length, RigidTransform.pivotRange)
         case .alignmentGap:
             guard command.kind == .transform, command.alignsReferences else { return nil }
             self.init(field, .length, RigidTransform.FaceAlignment.gapRange)

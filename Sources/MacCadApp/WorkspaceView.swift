@@ -1417,7 +1417,11 @@ struct WorkspaceView: View {
                         .init("Twist", .angle(a.twist), input: .alignmentTwist)]
             }
             let axes = ["X", "Y", "Z"]
-            return axes.enumerated().map { .init("Move \($1)", .length(t.translation[$0]), input: .translation($0)) }
+            var values: [FeatureValue] = [.init("Rotation Pivot", .text(ModelCommand.TransformPivot(t.pivot).rawValue))]
+            if case .custom(let pivot)? = t.pivot {
+                values += axes.enumerated().map { .init("Pivot \($1)", .length(pivot[$0]), input: .pivot($0)) }
+            }
+            return values + axes.enumerated().map { .init("Move \($1)", .length(t.translation[$0]), input: .translation($0)) }
                 + axes.enumerated().map { .init("Rotate \($1)", .angle(t.rotation[$0]), input: .rotation($0)) }
         case .bodyPattern(let p):
             let plane = p.plane?.rawValue ?? feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
@@ -2838,6 +2842,21 @@ private struct ModelingInspectorView: View {
                 labeledDimension("Twist (°)", label: "Alignment twist", input: .alignmentTwist, maxWidth: 130)
                 Text(hint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
+                enumPicker("Rotation Pivot", selection: Binding(get: { command.transformPivot }, set: document.setTransformPivot))
+                if command.transformPivot == .custom {
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                        ForEach(0..<3) { index in
+                            let axis = ["X", "Y", "Z"][index]
+                            GridRow {
+                                Text("Pivot \(axis) (\(document.unit.rawValue))")
+                                commandDimension("Pivot \(axis)", input: .pivot(index)).frame(maxWidth: 130)
+                            }
+                        }
+                    }
+                } else if command.transformPivot == .centroid {
+                    Text("Uses the current body’s center of mass before the move.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
                     GridRow { Text("Axis"); Text("Rotation (°)"); Text("Move (\(document.unit.rawValue))") }.font(.caption).foregroundStyle(.secondary)
                     ForEach(0..<3) { index in

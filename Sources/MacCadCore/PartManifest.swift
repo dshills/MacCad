@@ -576,6 +576,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
             case .boolean:
                 guard validUpdate(feature.outputs, try feature.validatedBooleanInputs().target) else { throw invalidRoles() }
             case .transform(let transform):
+                try transform.validatePivot()
                 if let alignment = transform.faceAlignment {
                     let references = try feature.validatedAlignmentInputs(for: alignment.referenceKind)
                     guard transform.rotation == .zero, transform.translation == .zero,
