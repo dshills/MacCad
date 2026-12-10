@@ -515,6 +515,16 @@ struct SketchDimensionInput: Equatable {
         formula = result.usesParameters ? try ParameterFormula(text, unit: unit) : nil
     }
 
+    func scrubbed(to target: Double, kind: ParameterKind, parameters: [String: ParameterValue]) throws -> Self {
+        guard target.isFinite else { throw SketchError.invalid("Enter a finite dimension.") }
+        guard let formula else { return Self(value: target) }
+        let tolerance = 4 * max(1, abs(target), abs(value)).ulp
+        let destination = abs(target - value) <= tolerance ? value : target
+        let adjusted = try formula.adjusted(from: value, to: destination, as: kind)
+        let resolved = try evaluateSketchFormula(adjusted.localized(), kind: kind, unit: adjusted.lengthUnit, parameters: parameters)
+        return Self(value: resolved.value, formula: adjusted)
+    }
+
     func asRadius() throws -> Self { try divided(by: 2) }
 
     func divided(by divisor: Double) throws -> Self {

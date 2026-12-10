@@ -3895,6 +3895,18 @@ final class PhaseThreeTests: XCTestCase {
         let valid = try XCTUnwrap(document.viewportAngledPlane)
         XCTAssertEqual(valid.frame.origin.z, 10, accuracy: 1e-8)
         XCTAssertEqual(valid.frame.normal.z, cos(.pi / 4), accuracy: 1e-8)
+        let gesture = UUID()
+        document.scrubSketchSupport(.planeAngle, to: -.pi / 6, gesture: gesture)
+        let adjusted = try XCTUnwrap(document.viewportAngledPlane)
+        XCTAssertEqual(adjusted.frame.normal.z, cos(.pi / 6), accuracy: 1e-8)
+        XCTAssertTrue(document.angledPlane?.angle.formula?.text.hasPrefix("tilt + ") == true)
+        document.scrubSketchSupport(.planeAngle, to: 181 * .pi / 180, gesture: gesture)
+        XCTAssertNotNil(document.angledPlane?.angleIssue)
+        XCTAssertEqual(document.viewportAngledPlane, adjusted)
+        document.scrubSketchSupport(.planeAngle, to: -.pi / 4, gesture: gesture)
+        XCTAssertNil(document.angledPlane?.angleIssue)
+        XCTAssertEqual(document.angledPlane?.angle.formula?.text, "tilt")
+        XCTAssertEqual(document.viewportAngledPlane, valid)
         document.setAngledPlaneAngle("181 deg")
         XCTAssertNotNil(document.angledPlane?.angleIssue)
         XCTAssertEqual(document.viewportAngledPlane, valid)
@@ -6625,6 +6637,72 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(rebuilt.scene.properties.volume, original.scene.properties.volume, accuracy: 1e-8)
         document.undo()
         XCTAssertTrue(document.part.bodies.first?.scene.solid === original.scene.solid)
+    }
+
+    @MainActor func testLinkedSketchOffsetScrubPreservesFormulaAndReplaysItsExtrusion() async throws {
+        let history = makeHistory(), frame = SketchFrame(.xy)
+        func standOff(_ text: String) throws -> DocumentParameter {
+            try .init(name: "stand_off", kind: .length, formula: .init(text, unit: .mm))
+        }
+        try await setParameters([standOff("12 mm")], in: history)
+        let source = try ParameterFormula("stand_off / 2 - 1", unit: .cm)
+        let adjusted = try ParameterFormula("stand_off / 2 - 1 + 6 mm", unit: .cm)
+        let draft = try SketchDraft.rectangle(.zero, Point2(6, 4))
+        let profile = try await add(.sketch(.init(frame: frame, draft: draft, planeOffset: -4)), inputs: [.datum(.xy)],
+                                    expressions: [.init(field: .planeOffset, formula: source)], to: history)
+        _ = try await add(Feature.extrude(profile.id, distance: 4), to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        let original = try document.firstBody()
+        let committed = document.part.package.manifest
+        XCTAssertEqual(document.unit, .mm)
+        document.editFeature(profile.id)
+        let openedDraft = try XCTUnwrap(document.sketch?.draft)
+        let gesture = UUID()
+
+        func checkDraft(_ value: Double, _ formula: ParameterFormula, file: StaticString = #filePath, line: UInt = #line) throws {
+            let session = try XCTUnwrap(document.sketch, file: file, line: line)
+            XCTAssertEqual(session.planeOffset, .init(value: value, formula: formula), file: file, line: line)
+            XCTAssertEqual(session.placedFrame?.origin, SIMD3(0, 0, value), file: file, line: line)
+            XCTAssertEqual(session.draft, openedDraft, file: file, line: line)
+            XCTAssertEqual(document.part.package.manifest, committed, file: file, line: line)
+        }
+        func scrub(_ value: Double) async throws {
+            document.scrubSketchPlaneOffset(to: value, gesture: gesture)
+            try await waitUntil { !document.isSolvingSketchDraft }
+        }
+        try await scrub(-3)
+        try checkDraft(-3, ParameterFormula("stand_off / 2 - 1 + 1 mm", unit: .cm))
+        try await scrub(2)
+        try checkDraft(2, adjusted)
+        try await scrub(-4)
+        try checkDraft(-4, source)
+        try await scrub(2)
+        document.undo()
+        try checkDraft(-4, source)
+        XCTAssertFalse(document.canUndo)
+        document.redo()
+        try checkDraft(2, adjusted)
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.sketch, document.error ?? "")
+
+        func checkPart(_ document: SceneDocument, offset: Double) throws {
+            let record = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == profile.id })
+            XCTAssertEqual(record.expressions, [.init(field: .planeOffset, formula: adjusted)])
+            let solid = try document.firstBody()
+            XCTAssertEqual(solid.version, original.version)
+            XCTAssertEqual(solid.scene.properties.minimum.z, offset, accuracy: 1e-8)
+            XCTAssertEqual(solid.scene.properties.maximum.z, offset + 4, accuracy: 1e-8)
+        }
+        try checkPart(document, offset: 2)
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Scrubbed Sketch Offset.maccad")
+        try checkPart(reopened, offset: 2)
+        var edited = reopened.part.package.manifest
+        edited.setParameters(try [standOff("16 mm")])
+        reopened.beginParameterEditing()
+        await reopened.previewParametersAndWait(edited)
+        XCTAssertTrue(reopened.canApplyParameterPreview(edited), reopened.error ?? "")
+        reopened.applyParameterPreview(edited)
+        try checkPart(reopened, offset: 4)
     }
 
     @MainActor func testSketchPlaneOffsetUsesSignedDatumNormalsAndKeepsTheLegacyZeroFormat() async throws {
@@ -9392,6 +9470,78 @@ final class PhaseThreeTests: XCTestCase {
         repaired.manifest.setParameters([try parameter(6)])
         try history.commit(try await history.prepare(repaired, editing: section.id))
         try await check(history.current, station: 6, from: 12)
+    }
+
+    @MainActor func testLinkedPathStationScrubRetainsValidGuideAndReplaysItsSweep() async throws {
+        let history = makeHistory(), segment = SketchEntity(.line(.zero, Point2(20, 0)))
+        let path = try await add(sweepPath([segment]), to: history)
+        func station(_ text: String) throws -> DocumentParameter {
+            try .init(name: "route_station", kind: .length, formula: .init(text, unit: .mm))
+        }
+        try await setParameters([station("5 mm")], in: history)
+        let source = try ParameterFormula("route_station + (1 / 10)", unit: .cm)
+        let adjusted = try ParameterFormula("route_station + (1 / 10) + 4 mm", unit: .cm)
+        let circle = SketchEntity(.circle(center: .zero, radius: 2))
+        let frame = try SketchFrame.perpendicularToPath(segment.curve, at: .distanceFromStart, in: SketchFrame(.xy), pathDistance: 6)
+        let reference = FeatureInput.pathNormal(path.id, segment.id, .distanceFromStart)
+        let section = try await add(.sketch(.init(frame: frame, draft: SketchDraft(entities: [circle]), pathDistance: 6)),
+                                    inputs: [reference], expressions: [.init(field: .pathDistance, formula: source)], to: history)
+        let (tube, sweep) = try await addBody(.sweep(try .init(pathEntityIds: [segment.id])),
+                                             inputs: [.profile(section.id), .profile(path.id)], to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        let committed = document.part.package.manifest
+        document.selectFeature(section.id)
+        document.replaceSketchPathPlane()
+        let original = try XCTUnwrap(document.viewportPathPlane)
+        XCTAssertEqual(document.pathPlane?.distance, .init(value: 6, formula: source))
+        let gesture = UUID()
+        func scrub(_ value: Double) { document.scrubSketchSupport(.pathDistance, to: value, gesture: gesture) }
+
+        scrub(8)
+        XCTAssertEqual(document.pathPlane?.distance, .init(value: 8, formula: try .init("route_station + (1 / 10) + 2 mm", unit: .cm)))
+        scrub(6)
+        XCTAssertEqual(document.pathPlane?.distance, .init(value: 6, formula: source))
+        XCTAssertEqual(document.viewportPathPlane, original)
+        scrub(8)
+        let valid = try XCTUnwrap(document.viewportPathPlane)
+        let acceptedDistance = document.pathPlane?.distance
+        XCTAssertEqual(valid.frame.origin, SIMD3(8, 0, 0))
+        scrub(21)
+        XCTAssertNotNil(document.pathPlane?.currentDistanceIssue)
+        XCTAssertEqual(document.viewportPathPlane, valid)
+        XCTAssertEqual(document.pathPlane?.distance, acceptedDistance)
+        document.openPathPlaneSketch()
+        XCTAssertNil(document.sketch)
+        scrub(10)
+        XCTAssertNil(document.pathPlane?.currentDistanceIssue)
+        XCTAssertEqual(document.pathPlane?.distance, .init(value: 10, formula: adjusted))
+        XCTAssertEqual(document.part.package.manifest, committed)
+        document.openPathPlaneSketch()
+        XCTAssertEqual(document.sketch?.support, reference)
+        XCTAssertEqual(document.sketch?.pathDistance, .init(value: 10, formula: adjusted))
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.sketch, document.error ?? "")
+
+        func checkPart(_ document: SceneDocument, position: Double) throws {
+            let sectionRecord = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == section.id })
+            XCTAssertEqual(sectionRecord.inputs, [reference])
+            XCTAssertEqual(sectionRecord.expressions, [.init(field: .pathDistance, formula: adjusted)])
+            XCTAssertEqual(document.part.sketches[section.id]?.frame.origin, SIMD3(position, 0, 0))
+            XCTAssertEqual(document.part.states[sweep.id], .valid)
+            let result = try document.firstBody()
+            XCTAssertEqual(result.version, tube.version)
+            XCTAssertEqual(result.scene.properties.volume, 4 * .pi * (20 - position), accuracy: 1e-7)
+        }
+        try checkPart(document, position: 10)
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Scrubbed Path Station.maccad")
+        try checkPart(reopened, position: 10)
+        var edited = reopened.part.package.manifest
+        edited.setParameters(try [station("7 mm")])
+        reopened.beginParameterEditing()
+        await reopened.previewParametersAndWait(edited)
+        XCTAssertTrue(reopened.canApplyParameterPreview(edited), reopened.error ?? "")
+        reopened.applyParameterPreview(edited)
+        try checkPart(reopened, position: 12)
     }
 
     func testCircleStationAngleRequiresACustomPathSupportInTheManifest() throws {

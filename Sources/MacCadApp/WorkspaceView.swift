@@ -812,8 +812,9 @@ struct WorkspaceView: View {
             if isCircle { position.pickerStyle(.segmented) }
             else { position }
             if isCircle, draft.endpoint == .customAngle {
-                planeAngleField(label: "Path angle", angle: draft.angle, text: draft.angleText, issue: draft.angleIssue,
-                                bounds: SketchParameters.pathAngleRange, set: document.setPathPlaneAngle, submit: document.openPathPlaneSketch)
+                planeAngleField(label: "Path angle", field: .pathAngle, angle: draft.angle, text: draft.angleText,
+                                issue: draft.angleIssue, bounds: SketchParameters.pathAngleRange,
+                                set: { document.setPathPlaneAngle($0) }, submit: document.openPathPlaneSketch)
             }
             if draft.endpoint.usesPathDistance { pathStationDistanceField(draft) }
             if document.viewportPathPlane != nil { Button("Look at Section Plane", systemImage: "viewfinder") { document.lookAtPathPlane() } }
@@ -833,10 +834,9 @@ struct WorkspaceView: View {
         let minimum = SketchParameters.pathDistanceRange.lowerBound
         let maximum = min(SketchParameters.pathDistanceRange.upperBound, (draft.segmentLength ?? 0) - minimum)
         let scrub: ModelDimensionField.Scrub? = {
-            if let distance = draft.distance, distance.formula == nil,
-               draft.distanceIssue == nil, maximum >= minimum {
-                return .init(value: distance.value, step: unit.multiplier, bounds: minimum...maximum) { newValue, _ in
-                    document.setPathPlaneDistance(document.pathPlaneDistanceText(SketchDimensionInput(value: newValue)))
+            if let distance = draft.distance, draft.distanceIssue == nil, maximum >= minimum, !document.isWorking {
+                return .init(value: distance.value, step: unit.multiplier, bounds: minimum...maximum) { newValue, gesture in
+                    document.scrubSketchSupport(.pathDistance, to: newValue, gesture: gesture)
                 }
             }
             return nil
@@ -854,6 +854,10 @@ struct WorkspaceView: View {
                                     restoredValueOnEscape: settled)
                     .frame(height: 21)
                     .inputFeedback(draft.distanceIssue, tint: style.invalid)
+                if let scrub {
+                    DimensionScrubber(label: "Path distance", value: scrub.value, step: scrub.step, bounds: scrub.bounds,
+                                      color: style.linear, change: scrub.change)
+                }
             }
         }
     }
@@ -974,8 +978,9 @@ struct WorkspaceView: View {
                 Text("Choose a face with a persistent straight edge.").font(.caption).foregroundStyle(style.secondary)
             }
             Divider()
-            planeAngleField(label: "Plane angle", angle: draft.angle, text: draft.angleText, issue: draft.angleIssue,
-                            bounds: SketchParameters.planeAngleRange, set: document.setAngledPlaneAngle, submit: document.openAngledPlaneSketch)
+            planeAngleField(label: "Plane angle", field: .planeAngle, angle: draft.angle, text: draft.angleText,
+                            issue: draft.angleIssue, bounds: SketchParameters.planeAngleRange,
+                            set: { document.setAngledPlaneAngle($0) }, submit: document.openAngledPlaneSketch)
             if draft.hinge != nil { Text("Positive angles follow the right-hand rule along the arrow.").font(.caption).foregroundStyle(style.secondary) }
             if let message = draft.angleIssue ?? document.error { commandErrorBanner(message) }
             Spacer()
@@ -984,10 +989,12 @@ struct WorkspaceView: View {
         }.padding(14)
     }
 
-    private func planeAngleField(label: String, angle: SketchDimensionInput, text: String, issue: String?,
+    private func planeAngleField(label: String, field: ModelInputError.Field, angle: SketchDimensionInput, text: String, issue: String?,
                                  bounds: ClosedRange<Double>, set: @escaping (String) -> Void, submit: @escaping () -> Void) -> some View {
-        let scrub = angle.formula == nil && issue == nil
-            ? ModelDimensionField.Scrub(value: angle.value, step: .pi / 180, bounds: bounds) { value, _ in set(Dimensions.formatAngle(value)) } : nil
+        let scrub = issue == nil && !document.isWorking
+            ? ModelDimensionField.Scrub(value: angle.value, step: .pi / 180, bounds: bounds) { value, gesture in
+                document.scrubSketchSupport(field, to: value, gesture: gesture)
+            } : nil
         let settled = angle.formula?.localized() ?? Dimensions.formatAngle(angle.value)
         return LabeledContent("Angle (°)") {
             HStack(spacing: 5) {
@@ -995,6 +1002,10 @@ struct WorkspaceView: View {
                 ModelDimensionField(label: label, value: Binding(get: { text }, set: set), submit: submit, cancel: { set(settled) },
                                     scrub: scrub, textColor: style.count, restoredValueOnEscape: settled)
                     .frame(height: 21).inputFeedback(issue, tint: style.invalid)
+                if let scrub {
+                    DimensionScrubber(label: label, value: scrub.value, step: scrub.step, bounds: scrub.bounds,
+                                      color: style.count, change: scrub.change)
+                }
             }
         }
     }

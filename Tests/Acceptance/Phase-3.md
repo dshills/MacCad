@@ -1755,6 +1755,16 @@ The hosted regressions check expression authoring units, consecutive detents, re
 
 The full Xcode suite ran on an isolated snapshot based on `4cdc9be` during separate onboarding work. It finished in 190.86 seconds with 692 passes, three opt-in skips, and zero failures. The verification apps exited, managed scratch was empty, and recovery matched its baseline. The disposable model, isolated build, results, logs, and test temporary files were removed.
 
+## Scrubbing linked sketch placement
+
+The native split transition duct's outlet started at 64 mm. Dragging the plane offset to 67 mm kept `outlet_height + 3 mm` and moved the white draft outline above the original outlet in Solid view. Finishing the sketch rebuilt the hollow loft and the split as Valid. The saved document reopened with the 67 mm offset and the complete expression visible. A further drag to 69 mm was restored to 67 mm by one Sketch Undo.
+
+In the native hollow elbow, the first line was 24 mm long. **Edit Path Position** set the section to **From Start** with `tube_wall` at 1.5 mm. Dragging the distance moved the guide and left `tube_wall + 2 mm`. The saved section was 3.5 mm from the start, and the sweep rebuilt as Valid.
+
+Hosted checks cover signed offset edits and Undo/Redo, a preserved hinge guide at an invalid angle, and a station beyond its finite segment. They verify that returning to the start restores the exact source formula and that the retained expressions drive an extrusion and a sweep after save and reopen.
+
+The final hosted Xcode suite ran on an isolated snapshot based on `39cc9b3` during separate onboarding work. It finished in 128.20 seconds with 694 passes, three opt-in skips, and zero failures. The verification apps exited, managed scratch was empty, and recovery matched its baseline. The disposable documents, isolated build, results, logs, and test temporary files were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -216,6 +216,8 @@ On a line, arc, or spline, choose **From Start** or **From End** in **Position**
 
 For a circular route, draw one circle and choose **Sketch Normal to Path**. In **Position**, choose a quarter-turn preset or **Custom**. Enter a signed angle from −360° to 360° or a named angle expression. Positive angles run counterclockwise from the path sketch’s local +X axis. The section follows the circle as its center and radius change. Use **Edit Path Position** on the section sketch to change its bearing. In **Sweep**, the circle uses the entire loop automatically.
 
+Drag the station distance, custom angle, or its arrows to move the section guide. A linked value retains its expression with the drag's net adjustment. Drag back to the starting value to restore the original expression.
+
 ## Select edges for finishing
 
 - If Fillet or Chamfer needs more edges from a tangent contour, Preview marks the missing edges in the list. Choose **Add Tangent Edges** to add the exact continuation to your selection, then review the preview before applying.

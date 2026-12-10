@@ -2114,31 +2114,37 @@ struct SketchInspector: View {
             planeOffsetDraft = $0 == planeOffsetText ? nil : $0; planeOffsetIssue = nil
         })
         let scrub = ModelDimensionField.Scrub(value: session.planeOffset.value, step: 1, bounds: SketchParameters.planeOffsetRange) { value, gesture in
-            resetPlaneOffsetDraft(); document.setSketchPlaneOffset(.init(value: value), gesture: gesture)
+            resetPlaneOffsetDraft(); document.scrubSketchPlaneOffset(to: value, gesture: gesture)
         }
-        let canScrub = session.planeOffset.formula == nil && planeOffsetDraft == nil && !document.isWorking
+        let canScrub = planeOffsetDraft == nil && !document.isWorking
         let issue = planeOffsetIssue ?? (session.placedFrame == nil && planeOffsetDraft == nil ? "Adjust the offset to fit the current sketch plane." : nil)
         let direction = if case .datum(let plane) = session.support { plane.normalAxisLabel }
             else if case .pathNormal = session.support { "the selected segment" } else { "the sketch normal" }
+        let controls = HStack(spacing: 5) {
+            ModelDimensionField(label: "Plane offset", value: text, submit: applyPlaneOffset,
+                                cancel: resetPlaneOffsetDraft, scrub: canScrub ? scrub : nil,
+                                textColor: style.linear, focusRequest: planeOffsetFocus,
+                                restoredValueOnEscape: planeOffsetText)
+                .frame(height: 21).inputFeedback(issue, tint: style.invalid)
+            if let formula = session.planeOffset.formula, planeOffsetDraft == nil {
+                Label(document.unit.formatEditableLength(session.planeOffset.value), systemImage: "function")
+                    .font(.caption.monospacedDigit()).foregroundStyle(style.linear).help(formula.localized())
+            }
+            if canScrub {
+                DimensionScrubber(label: "Plane offset", value: scrub.value, step: scrub.step,
+                                  bounds: scrub.bounds, color: style.linear, change: scrub.change)
+            } else {
+                Button("Apply plane offset", systemImage: "checkmark.circle", action: applyPlaneOffset)
+                    .labelStyle(.iconOnly).disabled(planeOffsetDraft == nil || document.isWorking)
+            }
+        }
+        let title = "Plane offset (\(document.unit.rawValue))"
         return VStack(alignment: .leading, spacing: 4) {
-            LabeledContent("Plane offset (\(document.unit.rawValue))") {
-                HStack(spacing: 5) {
-                    ModelDimensionField(label: "Plane offset", value: text, submit: applyPlaneOffset,
-                                        cancel: resetPlaneOffsetDraft, scrub: canScrub ? scrub : nil,
-                                        textColor: style.linear, focusRequest: planeOffsetFocus,
-                                        restoredValueOnEscape: planeOffsetText)
-                        .frame(height: 21).inputFeedback(issue, tint: style.invalid)
-                    if let formula = session.planeOffset.formula, planeOffsetDraft == nil {
-                        Label(document.unit.formatEditableLength(session.planeOffset.value), systemImage: "function")
-                            .font(.caption.monospacedDigit()).foregroundStyle(style.linear).help(formula.localized())
-                    } else if canScrub {
-                        DimensionScrubber(label: "Plane offset", value: scrub.value, step: scrub.step,
-                                          bounds: scrub.bounds, color: style.linear, change: scrub.change)
-                    } else {
-                        Button("Apply plane offset", systemImage: "checkmark.circle", action: applyPlaneOffset)
-                            .labelStyle(.iconOnly).disabled(planeOffsetDraft == nil || document.isWorking)
-                    }
-                }.frame(maxWidth: 170)
+            if session.planeOffset.formula != nil {
+                Text(title)
+                controls
+            } else {
+                LabeledContent(title) { controls.frame(maxWidth: 170) }
             }
             if let issue { Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(style.invalid) }
             else { Text("Positive offset follows \(direction).").font(.caption).foregroundStyle(.secondary) }

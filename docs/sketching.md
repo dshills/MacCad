@@ -82,7 +82,7 @@ In **Select**, choose two joined curves or their shared endpoints and use **Cons
 ## Offset a sketch plane
 
 1. Start a sketch on a datum, planar face, or construction plane, or edit an existing sketch. In **Plane offset**, enter a signed length or a named parameter expression. Positive offsets follow the displayed normal.
-2. Press Return to place the draft at that offset. Switch to **Solid** to see the shifted outline against the committed geometry. Return to **Sketch** to continue editing.
+2. Press Return to place the draft at that offset, or drag the value or its arrows to adjust the placement. Dragging a linked offset adds an adjustment to its expression. Switch to **Solid** to see the shifted outline against the committed geometry. Return to **Sketch** to continue editing.
 3. Choose **Finish Sketch** to apply the offset and rebuild downstream features. A face-supported sketch follows edits to its support. A named offset also follows edits in **Parameters**.
 
 ## Sketch halfway between two faces
@@ -94,7 +94,7 @@ In **Select**, choose two joined curves or their shared endpoints and use **Cons
 ## Sketch at an angle
 
 1. Choose **Pick Sketch Plane → At Angle** or search for **Sketch at Angle** with Command-K. Pick a planar face and a straight boundary edge. The **Hinge edge** menu lists the edges that can support the plane.
-2. Enter a signed angle from −180° to 180° or use a named angle parameter. The arrow shows the positive hinge axis for the right-hand rule. At 0°, the sketch lies on the reference face. Choose **Open Sketch**, then **Finish Sketch** to save it.
+2. Enter a signed angle from −180° to 180° or use a named angle parameter. Drag the angle or its arrows to turn the guide. A drag adds an adjustment to a linked expression. The arrow shows the positive hinge axis for the right-hand rule. At 0°, the sketch lies on the reference face. Choose **Open Sketch**, then **Finish Sketch** to save it.
 3. Select **Edit Angled Plane** to change the angle or either reference. Use **Replace Reference** after a support is lost. **Finish Sketch** keeps the existing sketch dimensions on the new plane.
 
 ## Sketch through three vertices

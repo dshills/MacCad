@@ -271,11 +271,16 @@ final class SceneDocument: ObservableObject {
     private enum PreviewInput { case feature(Feature), parameters(PartManifest) }
     private struct PreviewRequest { let input: PreviewInput; let earliest: ContinuousClock.Instant; let allowsTransientResult: Bool }
     private enum SketchControlKey: Equatable { case point(SketchRef), dimension(SketchDimensionField), planeOffset }
+    private enum SketchOffsetEdit { case set(SketchDimensionInput), scrub(Double) }
     private struct SketchEdit {
         var key: SketchControlKey? = nil, gesture: UUID? = nil, drag: SketchSolver.Drag? = nil
         var dimensionFields: Set<SketchDimensionField> = []
-        var planeOffset: SketchDimensionInput? = nil, unlinkProjection: CADID? = nil, selectAddedProfile = false
+        var planeOffset: SketchOffsetEdit? = nil, unlinkProjection: CADID? = nil, selectAddedProfile = false
         var change: (inout SketchDraft, inout [SketchDimensionField: ParameterFormula]) throws -> [SketchConstraint] = { _, _ in [] }
+    }
+    private struct SketchSupportScrub {
+        let field: ModelInputError.Field, gesture: UUID
+        let initial: SketchDimensionInput, accepted: SketchDimensionInput
     }
     private struct ProfileRepair {
         let command: ModelCommand; let selectedFeature: CADID?; let selectedBody: CADID?; let picks: [Pick]
@@ -295,6 +300,7 @@ final class SceneDocument: ObservableObject {
     private var cameraTurn: Task<Void, Never>?, projectionTransition: Task<Void, Never>?, load: Task<Void, Never>?
     private var pendingPreview: PreviewRequest?, parameterPreviewManifest: PartManifest?
     private var linkedModelScrub: ModelNumericInput.LinkedScrub?
+    private var sketchSupportScrub: SketchSupportScrub?
     private var edgeInspectionTask: Task<Void, Never>?, export: Task<Void, Never>?
     private var previewMatchesInputs = false, automaticPreview = false, revision = 0
     private var pendingSketchEdits: [SketchEdit] = [], sketchHistory = SketchDraftHistory(), sketchRevision = 0
@@ -1720,6 +1726,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func enterPlaneDraft(clearingPicks: Bool = false, _ activate: () -> Void) {
+        sketchSupportScrub = nil
         finishMeasurement(); saveViewForEditing(); activate()
         if clearingPicks { picks = [] }
         error = nil; viewportGeneration = UUID()
@@ -1751,13 +1758,53 @@ final class SceneDocument: ObservableObject {
         viewportGeneration = UUID()
     }
 
-    private func parsePlaneAngle(_ text: String, validate: (Double) throws -> Void) -> (angle: SketchDimensionInput?, issue: String?) {
+    private func parsePlaneAngle(_ text: String, resolved: SketchDimensionInput? = nil,
+                                 validate: (Double) throws -> Void) -> (angle: SketchDimensionInput?, issue: String?) {
         do {
-            let angle = try SketchDimensionInput(text, kind: .angle, unit: unit, parameters: parameterValues)
+            let angle = try resolved ?? SketchDimensionInput(text, kind: .angle, unit: unit, parameters: parameterValues)
             try validate(angle.value)
             return (angle, nil)
         } catch {
             return (nil, error.localizedDescription)
+        }
+    }
+
+    func scrubSketchSupport(_ field: ModelInputError.Field, to target: Double, gesture: UUID?) {
+        guard !isWorking else { return }
+        let current: SketchDimensionInput? = switch field {
+        case .planeAngle: angledPlane?.angle
+        case .pathAngle: pathPlane?.endpoint == .customAngle ? pathPlane?.angle : nil
+        case .pathDistance: pathPlane?.endpoint.usesPathDistance == true ? pathPlane?.distance : nil
+        default: nil
+        }
+        guard let current else { return }
+        let initial = if let scrub = sketchSupportScrub, scrub.field == field, gesture == scrub.gesture, current == scrub.accepted {
+            scrub.initial
+        } else { current }
+        do {
+            let input = try initial.scrubbed(to: target, kind: field == .pathDistance ? .length : .angle, parameters: parameterValues)
+            let text = field == .pathDistance ? pathPlaneDistanceText(input) : input.formula?.localized() ?? Dimensions.formatAngle(input.value)
+            switch field {
+            case .planeAngle: setAngledPlaneAngle(text, resolved: input)
+            case .pathAngle: setPathPlaneAngle(text, resolved: input)
+            case .pathDistance: setPathPlaneDistance(text, resolved: input)
+            default: return
+            }
+            let accepted = switch field {
+            case .planeAngle: angledPlane?.angleIssue == nil
+            case .pathAngle: pathPlane?.angleIssue == nil
+            case .pathDistance: pathPlane?.distanceIssue == nil
+            default: false
+            }
+            if accepted { sketchSupportScrub = gesture.map { SketchSupportScrub(field: field, gesture: $0, initial: initial, accepted: input) } }
+        } catch {
+            let issue = error.localizedDescription
+            switch field {
+            case .planeAngle: angledPlane?.angleIssue = issue
+            case .pathAngle: pathPlane?.angleIssue = issue
+            case .pathDistance: pathPlane?.distanceIssue = issue
+            default: break
+            }
         }
     }
 
@@ -1814,6 +1861,7 @@ final class SceneDocument: ObservableObject {
         guard let draft = pathPlane else { return }
         let curve = sweepPathSegments(in: draft.path).first { $0.id == segment }?.curve
         guard segment == nil || curve != nil else { return }
+        sketchSupportScrub = nil
         pathPlane?.segment = segment
         if let curve, !SketchPathEndpoint.supportedPositions(for: curve).contains(draft.endpoint) { pathPlane?.endpoint = .start }
         refreshPathPlaneDistance(replaceGuide: true)
@@ -1824,15 +1872,17 @@ final class SceneDocument: ObservableObject {
         guard let draft = pathPlane,
               let curve = sweepPathSegments(in: draft.path).first(where: { $0.id == draft.segment })?.curve,
               SketchPathEndpoint.supportedPositions(for: curve).contains(endpoint) else { return }
+        sketchSupportScrub = nil
         pathPlane?.endpoint = endpoint
         refreshPathPlaneDistance(replaceGuide: true)
         viewportGeneration = UUID()
     }
 
-    func setPathPlaneAngle(_ text: String) {
-        guard let draft = pathPlane, draft.endpoint == .customAngle, text != draft.angleText else { return }
+    func setPathPlaneAngle(_ text: String, resolved: SketchDimensionInput? = nil) {
+        guard let draft = pathPlane, draft.endpoint == .customAngle, resolved != nil || text != draft.angleText else { return }
+        if resolved == nil { sketchSupportScrub = nil }
         pathPlane?.angleText = text
-        let result = parsePlaneAngle(text, validate: SketchParameters.validatePathAngle)
+        let result = parsePlaneAngle(text, resolved: resolved, validate: SketchParameters.validatePathAngle)
         if let angle = result.angle { pathPlane?.angle = angle }
         pathPlane?.angleIssue = result.issue
         viewportGeneration = UUID()
@@ -1843,14 +1893,15 @@ final class SceneDocument: ObservableObject {
                                                                     fractionDigits: 10, grouped: false)
     }
 
-    func setPathPlaneDistance(_ text: String) {
-        guard let draft = pathPlane, draft.endpoint.usesPathDistance, text != draft.distanceText else { return }
+    func setPathPlaneDistance(_ text: String, resolved: SketchDimensionInput? = nil) {
+        guard let draft = pathPlane, draft.endpoint.usesPathDistance, resolved != nil || text != draft.distanceText else { return }
+        if resolved == nil { sketchSupportScrub = nil }
         pathPlane?.distanceText = text
-        refreshPathPlaneDistance(replaceGuide: false)
+        refreshPathPlaneDistance(replaceGuide: false, resolved: resolved)
         viewportGeneration = UUID()
     }
 
-    private func refreshPathPlaneDistance(replaceGuide: Bool) {
+    private func refreshPathPlaneDistance(replaceGuide: Bool, resolved: SketchDimensionInput? = nil) {
         guard var draft = pathPlane, draft.endpoint.usesPathDistance else { return }
         if replaceGuide {
             draft.distanceFrame = nil
@@ -1866,7 +1917,9 @@ final class SceneDocument: ObservableObject {
             let length = try draft.segmentLength ?? SketchFrame.pathLength(curve)
             draft.segmentLength = length
             let input: SketchDimensionInput
-            if replaceGuide, draft.distance == nil, draft.distanceText.isEmpty {
+            if let resolved {
+                input = resolved
+            } else if replaceGuide, draft.distance == nil, draft.distanceText.isEmpty {
                 input = SketchDimensionInput(value: length / 2)
                 draft.distanceText = pathPlaneDistanceText(input)
             } else if let accepted = draft.distance, draft.distanceText == pathPlaneDistanceText(accepted) {
@@ -2230,10 +2283,11 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    func setAngledPlaneAngle(_ text: String) {
-        guard let draft = angledPlane, text != draft.angleText else { return }
+    func setAngledPlaneAngle(_ text: String, resolved: SketchDimensionInput? = nil) {
+        guard let draft = angledPlane, resolved != nil || text != draft.angleText else { return }
+        if resolved == nil { sketchSupportScrub = nil }
         angledPlane?.angleText = text
-        let result = parsePlaneAngle(text, validate: SketchParameters.validatePlaneAngle)
+        let result = parsePlaneAngle(text, resolved: resolved, validate: SketchParameters.validatePlaneAngle)
         if let angle = result.angle { angledPlane?.angle = angle }
         angledPlane?.angleIssue = result.issue
         viewportGeneration = UUID()
@@ -3112,7 +3166,11 @@ final class SceneDocument: ObservableObject {
     }
 
     func setSketchPlaneOffset(_ offset: SketchDimensionInput, gesture: UUID? = nil) {
-        enqueueSketchEdit(SketchEdit(key: .planeOffset, gesture: gesture, planeOffset: offset))
+        enqueueSketchEdit(SketchEdit(key: .planeOffset, gesture: gesture, planeOffset: .set(offset)))
+    }
+
+    func scrubSketchPlaneOffset(to value: Double, gesture: UUID?) {
+        enqueueSketchEdit(SketchEdit(key: .planeOffset, gesture: gesture, planeOffset: .scrub(value)))
     }
 
     private func placeSketch(at offset: SketchDimensionInput, gesture: UUID? = nil) throws {
@@ -3200,13 +3258,9 @@ final class SceneDocument: ObservableObject {
             @MainActor func adjustedValue(from original: Double) throws -> Double {
                 guard let current = formulas[field] else { return value }
                 let source = start?.dimensionFormulas[field] ?? current
-                let tolerance = 4 * max(1, abs(value), abs(original)).ulp
-                let target = abs(value - original) <= tolerance ? original : value
-                let kind = constraint.kind.dimensionKind
-                let adjusted = try source.adjusted(from: original, to: target, as: kind)
-                let evaluated = try SketchDimensionInput(adjusted.localized(), kind: kind, unit: adjusted.lengthUnit,
-                                                         parameters: self.parameterValues)
-                formulas[field] = adjusted
+                let initial = SketchDimensionInput(value: original, formula: source)
+                let evaluated = try initial.scrubbed(to: value, kind: constraint.kind.dimensionKind, parameters: self.parameterValues)
+                formulas[field] = evaluated.formula
                 return evaluated.value
             }
 
@@ -3245,7 +3299,18 @@ final class SceneDocument: ObservableObject {
     private func solveSketchEdit(_ edit: SketchEdit, revision: Int) async -> Bool {
         guard sketchRevision == revision, !Task.isCancelled, var session = sketch else { return false }
         if let offset = edit.planeOffset {
-            do { try placeSketch(at: offset, gesture: edit.gesture); return true }
+            do {
+                let input: SketchDimensionInput
+                switch offset {
+                case .set(let typed): input = typed
+                case .scrub(let value):
+                    let initial = sketchHistory.start(of: edit.gesture)?.planeOffset ?? session.planeOffset
+                    input = try initial.scrubbed(to: value, kind: .length, parameters: parameterValues)
+                }
+                try placeSketch(at: input, gesture: edit.gesture)
+                error = sketchEditFeedback.summary?.message
+                return true
+            }
             catch { report(error); return false }
         }
         let old = session.draft
@@ -6525,6 +6590,7 @@ final class SceneDocument: ObservableObject {
         }
         previousView = nil; reviewCamera = nil; profileRepair = nil
         linkedModelScrub = nil
+        sketchSupportScrub = nil
         if sketch != nil { sketchTools.reset() }
         editingMode = .none; sketchSubEditor = nil; modelPlacement = nil; featureInsertion = nil
         inspectingSolidDuringSketch = false; resumesPreviewAfterPlacement = false
