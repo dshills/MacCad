@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import MacCadCore
 import MacCadPersistence
 import MacCadSketch
@@ -152,6 +153,11 @@ struct ShopDrawingPanel: View {
 
     private var current: Preview? { preview.flatMap { $0.request == request ? $0 : nil } }
     private var currentFailure: String? { failure.flatMap { $0.0 == request ? $0.1 : nil } }
+    private var previewForSelectedBody: Preview? {
+        guard let request, let preview, preview.request.documentID == request.documentID,
+              preview.request.bodyID == request.bodyID else { return nil }
+        return preview
+    }
     private var editorSheet: ShopDrawingSheet? {
         guard let request, let preview, preview.request.hasSameGeometry(as: request) else { return nil }
         return preview.sheet
@@ -190,17 +196,18 @@ struct ShopDrawingPanel: View {
         VStack(spacing: 0) {
             controls
             Divider()
-            if let current {
-                ShopDrawingPDFView(document: current.document)
-                if !current.pdf.issues.isEmpty { issues(current.pdf.issues) }
-            } else if let currentFailure {
-                ContentUnavailableView("Drawing unavailable", systemImage: "doc.text.magnifyingglass",
-                                       description: Text(currentFailure))
-            } else if selectedBody == nil {
-                ContentUnavailableView("Choose a Body", systemImage: "cube")
-            } else {
-                ProgressView("Updating drawing…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack {
+                if let previewForSelectedBody {
+                    ShopDrawingPreview(document: previewForSelectedBody.document)
+                        .id(previewForSelectedBody.request.bodyID)
+                        .opacity(current == nil ? 0 : 1)
+                        .allowsHitTesting(current != nil)
+                        .accessibilityHidden(current == nil)
+                }
+                if current == nil { previewPlaceholder }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let current, !current.pdf.issues.isEmpty { issues(current.pdf.issues) }
             if let feedback, feedback.request == request {
                 Divider()
                 Text(feedback.message).font(.caption).frame(maxWidth: .infinity, alignment: .leading).padding(9)
@@ -244,6 +251,17 @@ struct ShopDrawingPanel: View {
         }
         .sheet(isPresented: $showsTitleBlockEditor) {
             ShopDrawingTitleBlockEditor(titleBlock: titleBlock) { titleBlock = $0 }
+        }
+    }
+
+    @ViewBuilder private var previewPlaceholder: some View {
+        if let currentFailure {
+            ContentUnavailableView("Drawing unavailable", systemImage: "doc.text.magnifyingglass",
+                                   description: Text(currentFailure))
+        } else if selectedBody == nil {
+            ContentUnavailableView("Choose a Body", systemImage: "cube")
+        } else {
+            ProgressView("Updating drawing…")
         }
     }
 
@@ -644,20 +662,126 @@ private struct ShopDrawingTitleBlockEditor: View {
     }
 }
 
+private struct ShopDrawingPreview: View {
+    let document: PDFDocument
+    @StateObject private var viewport = ShopDrawingPreviewViewport()
+
+    var body: some View {
+        let magnification = Double(viewport.reading.scale).formatted(.percent.precision(.fractionLength(0)))
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Text("Preview zoom").foregroundStyle(.secondary)
+                Button("Zoom Out", systemImage: "minus.magnifyingglass", action: viewport.zoomOut)
+                    .labelStyle(.iconOnly)
+                    .help("Zoom Out in the drawing preview")
+                    .disabled(!viewport.reading.canZoomOut)
+                Text(magnification)
+                    .monospacedDigit()
+                    .frame(minWidth: 44)
+                    .accessibilityLabel("Preview magnification")
+                    .accessibilityValue(magnification)
+                Button("Zoom In", systemImage: "plus.magnifyingglass", action: viewport.zoomIn)
+                    .labelStyle(.iconOnly)
+                    .help("Zoom In in the drawing preview")
+                    .disabled(!viewport.reading.canZoomIn)
+                Button("Fit Page", action: viewport.fitPage)
+                    .help("Fit the whole sheet in the drawing preview")
+                    .disabled(viewport.reading.fitsPage)
+            }
+            .controlSize(.small)
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            Divider()
+            ShopDrawingPDFView(document: document, viewport: viewport)
+        }
+    }
+}
+
 private struct ShopDrawingPDFView: NSViewRepresentable {
     let document: PDFDocument
+    let viewport: ShopDrawingPreviewViewport
 
-    func makeNSView(context: Context) -> PDFView {
-        let view = PDFView()
-        view.autoScales = true
-        view.displayMode = .singlePage
-        view.displaysPageBreaks = false
-        return view
+    func makeNSView(context: Context) -> PDFView { viewport.view }
+
+    func updateNSView(_ view: PDFView, context: Context) { viewport.show(document) }
+}
+
+@MainActor final class ShopDrawingPreviewViewport: ObservableObject {
+    struct Reading: Equatable {
+        var scale: CGFloat = 1
+        var fitsPage = true
+        var canZoomOut = false
+        var canZoomIn = false
     }
 
-    func updateNSView(_ view: PDFView, context: Context) {
-        guard view.document !== document else { return }
-        view.document = document
+    let view = PDFView()
+    @Published private(set) var reading = Reading()
+    private var observation: AnyCancellable?
+
+    init() {
+        view.displayMode = .singlePage
+        view.displaysPageBreaks = false
         view.autoScales = true
+        observation = NotificationCenter.default.publisher(for: .PDFViewScaleChanged, object: view)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateReading() }
+    }
+
+    func show(_ document: PDFDocument) {
+        guard view.document !== document else { return }
+        let fitsPage = view.autoScales
+        let scale = view.scaleFactor
+        let previousDestination = fitsPage ? nil : matchingDestination(in: document)
+        view.document = document
+        view.autoScales = fitsPage
+        if !fitsPage {
+            view.scaleFactor = scale
+            if let previousDestination { view.go(to: previousDestination) }
+        }
+        // Updating a representable can set the PDF document during a SwiftUI view update.
+        Task { [weak self] in self?.updateReading() }
+    }
+
+    func zoomIn() {
+        guard view.canZoomIn else { return }
+        view.autoScales = false
+        view.zoomIn(nil)
+        updateReading()
+    }
+
+    func zoomOut() {
+        guard view.canZoomOut else { return }
+        view.autoScales = false
+        view.zoomOut(nil)
+        updateReading()
+    }
+
+    func fitPage() {
+        view.autoScales = true
+        updateReading()
+    }
+
+    private func matchingDestination(in document: PDFDocument) -> PDFDestination? {
+        guard let destination = view.currentDestination, let oldPage = destination.page,
+              let newPage = document.page(at: 0) else { return nil }
+        let oldBounds = oldPage.bounds(for: view.displayBox)
+        let newBounds = newPage.bounds(for: view.displayBox)
+        let point = destination.point
+        guard oldBounds.width > 0, oldBounds.height > 0, point.x.isFinite, point.y.isFinite,
+              point.x != kPDFDestinationUnspecifiedValue, point.y != kPDFDestinationUnspecifiedValue else { return nil }
+        let x = (point.x - oldBounds.minX) / oldBounds.width
+        let y = (point.y - oldBounds.minY) / oldBounds.height
+        let newPoint = CGPoint(x: newBounds.minX + x * newBounds.width, y: newBounds.minY + y * newBounds.height)
+        let result = PDFDestination(page: newPage, at: newPoint)
+        result.zoom = kPDFDestinationUnspecifiedValue
+        return result
+    }
+
+    private func updateReading() {
+        let value = Reading(scale: view.scaleFactor, fitsPage: view.autoScales,
+                            canZoomOut: view.canZoomOut, canZoomIn: view.canZoomIn)
+        if value != reading { reading = value }
     }
 }

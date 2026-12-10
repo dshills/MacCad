@@ -339,6 +339,8 @@ A `spline` stores `start`, `control1`, `control2`, and `end` as two-component lo
 
 **DRAW-11.** Offer a saved Isometric View setting, off by default. Show a fitted vector view of the same body with equal projection of the three world axes. Label it Isometric (NTS). Keep the physical scale and annotations of the dimensioned views. If the reference view and the complete notes cannot fit, explain the conflict and withhold export until the layout fits.
 
+**DRAW-12.** Fit the sheet in the preview when opening a drawing or switching its body. Provide Zoom In, Zoom Out, and Fit Page with the current preview magnification. Retain manual magnification while regenerating the same body's sheet, and let the user scroll the enlarged preview. Preview navigation shall leave the print scale, exported PDF, saved settings, and document history intact.
+
 ## 9. Implementation constraints
 
 The product behavior contract is in Sections 1–8 and 10. The implementation constraints here are project engineering decisions, inspected separately in the build dependency manifest, app target settings, and geometry worker tests. The release gates require both reviews.

@@ -1,3 +1,4 @@
+import AppKit
 import CryptoKit
 import Foundation
 @testable import MacCadCore
@@ -4435,6 +4436,47 @@ final class CutWorkflowTests: XCTestCase {
         let reduced = try ShopDrawingPDF.render(resized, dimensions: [dimension], paperSize: .a4, printScale: .halfSize)
         XCTAssertTrue(reduced.issues.isEmpty, reduced.issues.joined(separator: " "))
         try verify(reduced, scaleLabel: "Scale 1:2", ratio: 0.5)
+    }
+
+    @MainActor func testShopDrawingPreviewZoomSurvivesSheetReplacement() async throws {
+        let service = geometry
+        let (history, _, _) = try await makeStockHistory(size: Point2(60, 40), thickness: 8, geometry: service)
+        let sheet = try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Zoom Plate",
+                                                        sectionFraction: 0.5, in: history.current, geometry: service)
+        let a3 = try ShopDrawingPDF.render(sheet, paperSize: .a3, printScale: .actualSize)
+        let a4 = try ShopDrawingPDF.render(sheet, paperSize: .a4, printScale: .halfSize)
+        let first = try XCTUnwrap(PDFDocument(data: a3.data))
+        let updated = try XCTUnwrap(PDFDocument(data: a4.data))
+        let viewport = ShopDrawingPreviewViewport()
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 500), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = viewport.view
+
+        viewport.show(first)
+        viewport.view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(viewport.view.autoScales)
+        let fitted = viewport.view.scaleFactor
+        viewport.zoomIn()
+        let enlarged = viewport.reading.scale
+        XCTAssertGreaterThan(enlarged, fitted)
+        XCTAssertFalse(viewport.reading.fitsPage)
+
+        viewport.show(updated)
+        viewport.view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(viewport.view.document === updated)
+        XCTAssertEqual(viewport.view.scaleFactor, enlarged, accuracy: 0.001)
+        XCTAssertFalse(viewport.view.autoScales)
+        let page = try XCTUnwrap(updated.page(at: 0))
+        XCTAssertTrue(try XCTUnwrap(page.string).contains("Scale 1:2 at full size"))
+        try assertDrawingHasHorizontalVectorSpan(60 * 0.5 * 72 / 25.4, on: page)
+
+        viewport.zoomOut()
+        XCTAssertLessThan(viewport.reading.scale, enlarged)
+        viewport.fitPage()
+        XCTAssertTrue(viewport.reading.fitsPage)
+        XCTAssertEqual(viewport.view.scaleFactor, viewport.view.scaleFactorForSizeToFit, accuracy: 0.001)
     }
 
     @MainActor func testShopDrawingPrintScaleKeepsPhysicalSpanAndBlocksOversizeExport() async throws {
