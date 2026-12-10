@@ -282,6 +282,7 @@ struct FeatureReferences {
             case (.edge, .revolve): "Axis edge"
             case (.vertex, .sketch): VertexPlaneDraft.Slot(rawValue: index)?.label ?? role.rawValue
             case (.profile, .loft), (.profile, .hollowLoft): "Section \(index + 1)"
+            case (.profile, .loftOnBody): "Section \(index)"
             case (.profile, .sweep): index == 0 ? "Section sketch" : "Path sketch"
             case (.face, .extrude(let p)) where p.extent == .toFace: "End face"
             case (.face, .hole): index == 2 ? "End face" : "Entry face"
@@ -1451,8 +1452,14 @@ struct WorkspaceView: View {
             if let angle = s.pathAngle { values.append(.init("Path angle", .angle(angle), input: .pathAngle)) }
             if let distance = s.pathDistance { values.append(.init("Path distance", .length(distance), input: .pathDistance)) }
             return values
-        case .loft: return [.init("Sections", .count(feature.inputs.count))]
-        case .hollowLoft(let t): return [.init("Sections", .count(feature.inputs.count)), .init("Section wall thickness", .length(t), input: .amount)]
+        case .loft, .hollowLoft, .loftOnBody:
+            let sections = feature.inputs.count { if case .profile = $0 { return true }; return false }
+            let mode = feature.parameters.loftMode ?? .newBody
+            var values: [FeatureValue] = [.init("Result", .text(mode.title)), .init("Sections", .count(sections))]
+            if let thickness = feature.parameters.loftWallThickness {
+                values.append(.init("Section wall thickness", .length(thickness), input: .amount))
+            }
+            return values
         case .sweep(let p):
             var values: [FeatureValue] = [.init("Result", .text(p.mode.title)), .init("Path segments", .count(p.pathEntityIds.count))]
             if case .profile(let id)? = feature.inputs.first {
@@ -1968,7 +1975,7 @@ private struct ModelingInspectorView: View {
                         if command.kind == .loft { loftFields }
                         else if command.kind == .sweep { sweepFields }
                         else if command.kind.usesProfile { profileFields }
-                        if command.kind != .sweep && command.accepts(.target) {
+                        if command.kind != .sweep && command.kind != .loft && command.accepts(.target) {
                             bodyRoleField(.target).disabled(document.isPickingBooleanTools)
                         }
                         if command.acceptsSweepExtent {
@@ -2310,12 +2317,18 @@ private struct ModelingInspectorView: View {
     private var loftFields: some View {
         let positions = document.loftPlanePositions(in: command), issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 9) {
+            Picker("Result", selection: field(\.mode)) {
+                ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+            }.help("Create a new body, add lofted material, or cut a tapered opening")
+            if command.accepts(.target) { bodyRoleField(.target) }
             Text("Use parallel planes and align the rectangle sides. Choose one corner style for all rectangles. Circles work with either style.")
                 .font(.caption).foregroundStyle(.secondary)
             Toggle("Hollow Loft", isOn: Binding(get: { command.loftHollow }, set: document.setLoftHollow))
             if command.loftHollow {
                 labeledDimension("Wall Thickness (\(document.unit.rawValue))", label: "Section wall thickness", input: .amount, maxWidth: 130)
-                Text("Both ends stay open. The inset is measured in each sketch plane.").font(.caption).foregroundStyle(.secondary)
+                Text(command.mode == .newBody ? "Both ends stay open. The inset is measured in each sketch plane."
+                     : "The inset is measured in each sketch plane. The loft adds or removes material only within its walls.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             ForEach(command.loftProfiles.indices, id: \.self) { index in
                 VStack(alignment: .leading, spacing: 2) {

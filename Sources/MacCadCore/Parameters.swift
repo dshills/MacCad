@@ -454,6 +454,7 @@ extension Feature.Parameters {
         case .revolve(let p): return [(.amount, .angle)] + patternFields(p.pattern)
         case .draft: return [(.amount, .angle)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
+        case .loftOnBody(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
         case .fillet, .chamfer, .bodyMirror, .bodySplit, .hollowLoft: return [(.amount, .length)]
         case .variableFillet: return [(.amount, .length), (.filletEndRadius, .length)]
         case .twoDistanceChamfer: return [(.amount, .length), (.otherChamferDistance, .length)]
@@ -620,6 +621,8 @@ extension Feature.Parameters {
             let resolved = value(.amount, thickness)
             try Feature.validateLoftWallThickness(resolved)
             return .hollowLoft(wallThickness: resolved)
+        case .loftOnBody(let p):
+            return .loftOnBody(try .init(mode: p.mode, wallThickness: p.wallThickness.map { value(.amount, $0) }))
         case .sweep(let p):
             return .sweep(try SweepParameters(pathEntityIds: p.pathEntityIds,
                                               wallThickness: p.wallThickness.map { value(.amount, $0) }, mode: p.mode,

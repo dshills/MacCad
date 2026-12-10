@@ -88,6 +88,7 @@ public final class PartHistory {
         case .extrude(let p) where p.mode != .newBody: break
         case .revolve(let p) where p.mode != .newBody: break
         case .sweep(let p) where p.mode != .newBody: break
+        case .loftOnBody: break
         case .bodyPattern(let p) where p.result == .joinSource: break
         case .bodyMirror(let p) where p.result == .joinSource: break
         case .bodySplit(let p) where p.result != .keepPositive: break

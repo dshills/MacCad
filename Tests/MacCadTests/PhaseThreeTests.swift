@@ -5993,6 +5993,108 @@ final class PhaseThreeTests: XCTestCase {
         try checkMovedPart(try await roundTrip(history, named: "Named Offset.maccad"))
     }
 
+    @MainActor func testLoftJoinRebuildsNamedTransitionAndKeepsTargetAndCap() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
+        func height(_ value: Double) throws -> [DocumentParameter] {
+            [.init(name: "transition_height", kind: .length, formula: try .init("\(value) mm", unit: .mm))]
+        }
+        try await setParameters(height(14), in: history)
+        let lower = try await add(Feature.rectSketch(Point2(10, 8), Point2(22, 18), offset: 6), to: history)
+        var end = try Feature.rectSketch(Point2(12, 10), Point2(20, 16), offset: 14)
+        end.expressions = [.init(field: .planeOffset, formula: try .init("transition_height", unit: .mm))]
+        let upper = try await add(end, to: history)
+        let join = try await add(.loftOnBody(.init(mode: .join)),
+                                 inputs: [.target(stock.version), .profile(lower.id), .profile(upper.id)], to: history)
+        let joined = try firstBody(in: history)
+        let top = try await joined.planarFace(normal: SIMD3(0, 0, 1), offset: 14, geometry: geometry)
+        let capFrame = try await geometry.frame(of: top, on: joined.scene.solid)
+        let cap = try await add(.sketch(.init(frame: capFrame, draft: try SketchDraft.rectangle(.zero, Point2(2, 1)))),
+                                inputs: [.face(joined.version, top)], to: history)
+
+        func check(_ part: PartEvaluation, height: Double) async throws {
+            assertValid(part, join.id, cap.id)
+            XCTAssertEqual(part.active, [stock.id: joined.version])
+            XCTAssertEqual(part.package.manifest.features.first { $0.id == join.id }?.inputs, join.inputs)
+            let body = try XCTUnwrap(part.versions[joined.version])
+            let startFraction = 2 / (height - 6)
+            func area(_ fraction: Double) -> Double { (12 - 4 * fraction) * (10 - 4 * fraction) }
+            let added = (height - 8) * (area(startFraction) + 4 * area((startFraction + 1) / 2) + area(1)) / 6
+            XCTAssertEqual(body.scene.properties.volume, 40 * 30 * 8 + added, accuracy: 1e-7)
+            XCTAssertEqual(body.scene.properties.maximum.z, height, accuracy: 1e-8)
+            let plane = try await geometry.plane(ofFace: top, on: body.scene.solid)
+            XCTAssertEqual(plane.origin.z, height, accuracy: 1e-8)
+            XCTAssertEqual(try XCTUnwrap(part.sketches[cap.id]).frame.origin.z, height, accuracy: 1e-8)
+        }
+        try await check(history.current, height: 14)
+        try await setParameters(height(18), in: history, checkDownstream: true)
+        try await check(history.current, height: 18)
+        history.undo()
+        try await check(history.current, height: 14)
+        history.redo()
+        try await check(try await roundTrip(history, named: "Loft Join.maccad"), height: 18)
+    }
+
+    @MainActor func testHollowLoftCutUsesNamedWallAndKeepsTargetIdentity() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
+        func thickness(_ value: Double) throws -> [DocumentParameter] {
+            [.init(name: "transition_wall", kind: .length, formula: try .init("\(value) mm", unit: .mm))]
+        }
+        try await setParameters(thickness(2), in: history)
+        let lower = try await add(Feature.rectSketch(Point2(10, 8), Point2(24, 22), offset: 6), to: history)
+        let upper = try await add(Feature.rectSketch(Point2(12, 10), Point2(22, 20), offset: 12), to: history)
+        let formula = try ParameterFormula("transition_wall", unit: .mm)
+        let cut = try await add(.loftOnBody(.init(mode: .cut, wallThickness: 2)),
+                                inputs: [.target(stock.version), .profile(lower.id), .profile(upper.id)],
+                                expressions: [.init(field: .amount, formula: formula)], to: history)
+        let version = BodyVersion(stock.id, cut.id)
+
+        func check(_ part: PartEvaluation, wall: Double) throws {
+            assertValid(part, cut.id)
+            XCTAssertEqual(part.active, [stock.id: version])
+            let body = try XCTUnwrap(part.versions[version])
+            let parameters = part.package.manifest.features.first { $0.id == cut.id }?.parameters
+            XCTAssertEqual(parameters, .loftOnBody(try .init(mode: .cut, wallThickness: wall)))
+            XCTAssertEqual(part.package.manifest.features.first { $0.id == cut.id }?.expressions,
+                           [.init(field: .amount, formula: formula)])
+            // The square annulus has area 4w(s − w). The outer side s varies linearly,
+            // with mean 40/3 over the two millimeters intersecting the stock.
+            let removed = 2 * 4 * wall * (40.0 / 3 - wall)
+            XCTAssertEqual(body.scene.properties.volume, 40 * 30 * 8 - removed, accuracy: 1e-7)
+            assertDistance(body.scene.properties.maximum, SIMD3(40, 30, 8), accuracy: 1e-8)
+        }
+        try check(history.current, wall: 2)
+        try await setParameters(thickness(3), in: history, checkDownstream: true)
+        try check(history.current, wall: 3)
+        history.undo()
+        try check(history.current, wall: 2)
+        history.redo()
+        try check(try await roundTrip(history, named: "Loft Cut.maccad"), wall: 3)
+    }
+
+    @MainActor func testTargetedLoftRejectsBuriedAndDetachedJoinsAndCutsThatSplit() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
+        let cases: [(ExtrudeParameters.Mode, Double, Double, GeometryFailure.Kind)] = [
+            (.join, 2, 4, .noMaterialEffect), (.join, 10, 14, .noMaterialEffect), (.cut, -2, 10, .multipleResults)
+        ]
+        for (mode, low, high, expectedFailure) in cases {
+            let minimum = mode == .cut ? Point2(15, -2) : Point2(10, 8)
+            let maximum = mode == .cut ? Point2(25, 32) : Point2(24, 22)
+            let lower = try await add(Feature.rectSketch(minimum, maximum, offset: low), to: history)
+            let upper = try await add(Feature.rectSketch(minimum, maximum, offset: high), to: history)
+            let original = history.current.package.manifest
+            do {
+                _ = try await add(.loftOnBody(.init(mode: mode)),
+                                  inputs: [.target(stock.version), .profile(lower.id), .profile(upper.id)], to: history)
+                XCTFail("Expected the targeted loft to reject this result.")
+            } catch let failure as GeometryFailure {
+                XCTAssertEqual(failure.kind, expectedFailure, failure.message)
+                XCTAssertFalse(failure.message.localizedCaseInsensitiveContains("sweep"))
+            }
+            XCTAssertEqual(history.current.package.manifest, original)
+            XCTAssertEqual(history.current.active, [stock.id: stock.version])
+        }
+    }
+
     @MainActor func testRectangularLoftReplaysEditedProfileAndCapSketchThroughUndoAndReopen() async throws {
         let history = makeHistory(), frame = SketchFrame(.xy)
         let base = try Feature.rectSketch(.zero, Point2(20, 10), name: "Inlet")

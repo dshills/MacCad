@@ -10,6 +10,74 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testLoftResultPreviewJoinsCutsAndReopensOnTheSameTarget() async throws {
+        let service = geometry
+        let (history, blank, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8, geometry: service)
+        let cap = try await blank.planarFace(normal: SIMD3(0, 0, 1), offset: 8, geometry: service)
+        let frame = try await service.frame(of: cap, on: blank.scene.solid)
+        let point = SIMD3<Double>(8, 8, 8) - frame.origin
+        let drilling = try HoleParameters(frame: frame, center: Point2(simd_dot(point, frame.xDirection), simd_dot(point, frame.yDirection)),
+                                          diameter: 4, depth: .blind(3))
+        _ = try await add(.hole(drilling), inputs: [.target(blank.version), .face(blank.version, cap)], to: history)
+        let stock = try firstBody(in: history)
+        let lower = try await add(Feature.rectSketch(Point2(14, 9), Point2(26, 21), offset: 6), to: history)
+        let upper = try await add(Feature.rectSketch(Point2(17, 12), Point2(23, 18), offset: 18), to: history)
+        let detached = try await add(Feature.rectSketch(Point2(16, 11), Point2(24, 19), offset: 25), to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        let baseline = document.part.package.manifest
+        let added = 10.0 / 3 * (121 + 66 + 36)
+        let removed = 2.0 / 3 * (144 + 132 + 121)
+        document.selectBody(stock.id)
+        document.beginCommand(.loft)
+        XCTAssertEqual(document.command?.mode, .newBody)
+        await document.previewCommand {
+            $0.mode = .join
+            $0.loftProfiles = [lower.id, upper.id]
+        }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertEqual(try XCTUnwrap(document.previewAddedVolume), added, accuracy: 1e-7)
+        let preview = try XCTUnwrap(document.preview?.result.bodies.first)
+        XCTAssertEqual(preview.id, stock.id)
+        XCTAssertEqual(preview.scene.properties.maximum.z, 18, accuracy: 1e-7)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        await document.previewCommand { $0.loftProfiles = [upper.id, detached.id] }
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertNotNil(document.error)
+        XCTAssertEqual(document.preview?.result.bodies.first?.scene.mesh.id, preview.scene.mesh.id)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        await document.applyCommand { $0.loftProfiles = [lower.id, upper.id] }
+        let joined = try document.firstBody()
+        XCTAssertEqual(joined.id, stock.id)
+        let joinedHole = try XCTUnwrap(BlueprintHolePath(from: stock.version, to: joined, in: document.part))
+        let joinedCavityRetained = try await joinedHole.retainsCavity(using: service)
+        XCTAssertTrue(joinedCavityRetained)
+        let feature = try XCTUnwrap(document.part.package.manifest.features.last)
+        XCTAssertEqual(feature.parameters.loftMode, .join)
+        XCTAssertEqual(feature.inputs, [.target(stock.version), .profile(lower.id), .profile(upper.id)])
+
+        document.editFeature(feature.id)
+        XCTAssertEqual(document.command?.mode, .join)
+        XCTAssertEqual(document.command?.target, stock.version)
+        await document.previewCommand { $0.mode = .cut }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertEqual(try XCTUnwrap(document.previewRemovedVolume), removed, accuracy: 1e-7)
+        document.applyPreview()
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features.last?.parameters.loftMode, .join)
+        document.redo()
+        let replayed = try await saveAndReopenDocument(document, named: "Tapered Pocket.maccad", geometry: service).document
+        XCTAssertEqual(replayed.part.package.manifest.features.last?.parameters.loftMode, .cut)
+        let pocket = try replayed.firstBody()
+        XCTAssertEqual(pocket.version, joined.version)
+        XCTAssertEqual(pocket.scene.properties.volume, stock.scene.properties.volume - removed, accuracy: 1e-7)
+        XCTAssertEqual(pocket.scene.properties.maximum.z, 8, accuracy: 1e-7)
+        let cutHole = try XCTUnwrap(BlueprintHolePath(from: stock.version, to: pocket, in: replayed.part))
+        let cutCavityRetained = try await cutHole.retainsCavity(using: service)
+        XCTAssertTrue(cutCavityRetained)
+    }
+
     @MainActor func testMoveRotatePivotPreviewReopensWithNamedWorldCoordinatesAndRetainsHole() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(size: Point2(24, 16), origin: Point2(20, 10), thickness: 6, geometry: service)

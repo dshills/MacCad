@@ -1914,6 +1914,20 @@ public struct FeatureOutput: Codable, Equatable, Sendable {
     }
 }
 
+public struct LoftOnBodyParameters: Equatable, Sendable {
+    public let mode: ExtrudeParameters.Mode
+    public let wallThickness: Double?
+
+    public init(mode: ExtrudeParameters.Mode, wallThickness: Double? = nil) throws {
+        guard mode != .newBody else {
+            throw ModelInputError("Choose Join or Cut when Loft uses a target body.", fields: .target)
+        }
+        if let wallThickness { try Feature.validateLoftWallThickness(wallThickness) }
+        self.mode = mode
+        self.wallThickness = wallThickness
+    }
+}
+
 public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public static let loftSectionCount = 2...8
     public static let loftWallThicknessRange = ModelLimits.positiveLength
@@ -1921,7 +1935,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 
     public enum Parameters: Equatable, Sendable {
         case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters), hole(HoleParameters)
-        case loft, hollowLoft(wallThickness: Double), sweep(SweepParameters)
+        case loft, hollowLoft(wallThickness: Double), loftOnBody(LoftOnBodyParameters), sweep(SweepParameters)
         case boolean(BooleanOperation, keepTool: Bool = false)
         case fillet(Double), chamfer(Double), shell(ShellParameters), draft(DraftParameters)
         case variableFillet(VariableFilletParameters)
@@ -1932,7 +1946,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         public var title: String {
             switch self {
             case .sketch: "Sketch"; case .extrude(let p): p.mode == .cut ? "Cut" : "Extrude"
-            case .revolve: "Revolve"; case .loft, .hollowLoft: "Loft"; case .sweep: "Sweep"; case .hole: "Hole"
+            case .revolve: "Revolve"; case .loft, .hollowLoft, .loftOnBody: "Loft"; case .sweep: "Sweep"; case .hole: "Hole"
             case .boolean(let operation, _): "Boolean \(operation.title)"
             case .fillet, .variableFillet: "Fillet"
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "Chamfer"
@@ -1942,11 +1956,20 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             }
         }
 
-        public var isLoft: Bool {
-            switch self { case .loft, .hollowLoft: true; default: false }
+        public var isLoft: Bool { loftMode != nil }
+        public var loftMode: ExtrudeParameters.Mode? {
+            switch self {
+            case .loft, .hollowLoft: .newBody
+            case .loftOnBody(let parameters): parameters.mode
+            default: nil
+            }
         }
         public var loftWallThickness: Double? {
-            if case .hollowLoft(let thickness) = self { thickness } else { nil }
+            switch self {
+            case .hollowLoft(let thickness): thickness
+            case .loftOnBody(let parameters): parameters.wallThickness
+            default: nil
+            }
         }
     }
     public let id: CADID
@@ -2114,17 +2137,26 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         return (section, path, target)
     }
 
-    func validatedLoftProfiles() throws -> [CADID] {
-        guard Self.loftSectionCount.contains(inputs.count) else {
+    func validatedLoftInputs() throws -> (profiles: [CADID], target: BodyVersion?) {
+        let target: BodyVersion?
+        if case .loftOnBody = parameters {
+            guard case .target(let version)? = inputs.first else {
+                throw GeometryFailure(.invalidInput, "Choose a target body for Loft.", fields: .target)
+            }
+            target = version
+        } else { target = nil }
+        let sections = inputs.dropFirst(target == nil ? 0 : 1)
+        guard Self.loftSectionCount.contains(sections.count) else {
             throw GeometryFailure(.invalidInput, "Choose 2 to 8 sketch sections for the loft.", fields: .profile)
         }
         var seen: Set<CADID> = []
-        return try inputs.map { input in
+        let profiles = try sections.map { input in
             guard case .profile(let id) = input, seen.insert(id).inserted else {
                 throw GeometryFailure(.invalidInput, "Choose a different sketch for each loft section.", fields: .profile)
             }
             return id
         }
+        return (profiles, target)
     }
 
     func validatedDraftInputs() throws -> (target: BodyVersion, neutral: String, walls: [String]) {
@@ -2182,8 +2214,11 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "extrude": parameters = .extrude(try object.get("parameters"))
         case "revolve": parameters = .revolve(try object.get("parameters"))
         case "loft":
-            try body.requireKeys(["wallThickness"])
-            if let thickness: Double = try body.getPresent("wallThickness") {
+            try body.requireKeys(["mode", "wallThickness"])
+            let thickness: Double? = try body.getPresent("wallThickness")
+            if let mode: ExtrudeParameters.Mode = try body.getPresent("mode") {
+                parameters = .loftOnBody(try .init(mode: mode, wallThickness: thickness))
+            } else if let thickness {
                 try Self.validateLoftWallThickness(thickness)
                 parameters = .hollowLoft(wallThickness: thickness)
             } else { parameters = .loft }
@@ -2254,6 +2289,11 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .revolve(let p): try encodePayload("revolve", p)
         case .loft, .hollowLoft:
             try encodeNested("loft") { try $0.encodeIfPresent(parameters.loftWallThickness, forKey: "wallThickness") }
+        case .loftOnBody(let p):
+            try encodeNested("loft") {
+                try $0.encode(p.mode, forKey: "mode")
+                try $0.encodeIfPresent(p.wallThickness, forKey: "wallThickness")
+            }
         case .sweep(let p): try encodePayload("sweep", p)
         case .hole(let p): try encodePayload("hole", p)
         case .shell(let p): try encodePayload("shell", p)

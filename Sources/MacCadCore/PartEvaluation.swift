@@ -381,6 +381,7 @@ public struct PartEvaluation: Sendable {
         case .extrude(let p) where output.disposition == .create && p.mode != .newBody: p.mode.title
         case .revolve(let p) where output.disposition == .create && p.mode != .newBody: p.mode.title
         case .sweep(let p) where output.disposition == .create && p.mode != .newBody: p.mode.title
+        case .loftOnBody(let p) where output.disposition == .create: p.mode.title
         case .bodyPattern(let p) where output.disposition == .create && p.result == .joinSource: p.result.title
         case .bodyMirror(let p) where output.disposition == .create && p.result == .joinSource: p.result.title
         case .bodySplit(let p) where p.result == (output.disposition == .create ? .keepNegative : .keepPositive): p.result.title
@@ -706,8 +707,10 @@ public struct PartEvaluator: Sendable {
                                                    outputs: parameters.mode == .newBody ? feature.outputs : [])
             try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result,
                                    pattern: parameters.pattern.map { ($0, sketch.frame) })
-        case .loft, .hollowLoft:
-            let sections = try feature.validatedLoftProfiles().enumerated().map { position, id in
+        case .loft, .hollowLoft, .loftOnBody:
+            let inputs = try feature.validatedLoftInputs()
+            let target = try inputs.target.map { try result.targetBody($0) }
+            let sections = try inputs.profiles.enumerated().map { position, id in
                 guard let sketch = result.sketches[id] else {
                     throw GeometryFailure.unavailableInput("Loft section \(position + 1) is unavailable. Replace its sketch.",
                                                            producer: id, field: .profile)
@@ -715,8 +718,20 @@ public struct PartEvaluator: Sendable {
                 return (id: id, draft: sketch.solution.sketch, frame: sketch.frame)
             }
             let solid = try await geometry.loft(sections, id: feature.id, wallThickness: feature.parameters.loftWallThickness)
-            try publishBodies([(feature.loftOutputKey, try await geometry.scene(for: solid), nil)],
-                              for: feature, at: index, result: &result)
+            if case .loftOnBody(let parameters) = feature.parameters, let target {
+                let updated: Solid
+                do {
+                    updated = try await geometry.applySweep(solid, to: target.scene.solid, mode: parameters.mode)
+                } catch let failure as GeometryFailure where parameters.mode == .join && failure.kind == .noMaterialEffect {
+                    throw GeometryFailure(.noMaterialEffect,
+                                          "Loft Join must overlap the target and add measurable material. Adjust the sections or choose a different target.",
+                                          fields: .target)
+                }
+                try await publishUpdate(updated, of: target.version, feature, index, &result)
+            } else {
+                try publishBodies([(feature.loftOutputKey, try await geometry.scene(for: solid), nil)],
+                                  for: feature, at: index, result: &result)
+            }
         case .sweep(let parameters):
             let inputs = try feature.validatedSweepInputs(for: parameters.mode)
             let target = try inputs.target.map { try result.targetBody($0) }
@@ -1271,7 +1286,7 @@ private extension Feature {
     var command: ModelDiagnostics.Command {
         switch parameters {
         case .sketch: .sketch; case .extrude(let p): p.mode == .cut ? .cut : .extrude
-        case .revolve: .revolve; case .loft, .hollowLoft: .loft; case .sweep: .sweep; case .hole: .hole
+        case .revolve: .revolve; case .loft, .hollowLoft, .loftOnBody: .loft; case .sweep: .sweep; case .hole: .hole
         case .boolean: .boolean; case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: .chamfer
         case .shell: .shell; case .draft: .draft; case .transform: .transform
         case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit

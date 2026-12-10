@@ -866,6 +866,7 @@ struct BlueprintHolePath: Sendable {
         case .extrude(let e): e.mode != .newBody
         case .revolve(let r): r.mode != .newBody
         case .sweep(let s): s.mode != .newBody
+        case .loftOnBody: true
         case .boolean(.union, _): true
         default: false
         }
@@ -876,6 +877,7 @@ struct BlueprintHolePath: Sendable {
         case .extrude(let e): e.mode == .join
         case .revolve(let r): r.mode == .join
         case .sweep(let s): s.mode == .join
+        case .loftOnBody(let p): p.mode == .join
         case .boolean(.union, _): true
         default: false
         }
@@ -1362,7 +1364,7 @@ extension Feature.Parameters {
         case .bodySplit: "square.split.2x1"
         case .shell: "cube.transparent"
         case .draft: "angle"
-        case .loft, .hollowLoft: "square.stack.3d.up"
+        case .loft, .hollowLoft, .loftOnBody: "square.stack.3d.up"
         case .sweep: "point.topleft.down.to.point.bottomright.curvepath"
         case .fillet, .variableFillet: "link"
         case .importSTEP: "square.and.arrow.down"

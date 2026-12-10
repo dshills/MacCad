@@ -845,7 +845,7 @@ final class SceneDocument: ObservableObject {
         guard let command else { return nil }
         let cutsMaterial = switch command.kind {
         case .hole, .cut, .shell: true
-        case .extrude, .revolve, .sweep: command.mode == .cut
+        case .extrude, .revolve, .sweep, .loft: command.mode == .cut
         case .boolean: command.operation == .cut || command.operation == .intersect
         default: false
         }
@@ -854,7 +854,7 @@ final class SceneDocument: ObservableObject {
 
     var previewAddedVolume: Double? {
         guard let command, (command.supportsProfilePattern && command.mode == .join && command.patternKind != .none)
-            || (command.kind == .sweep && command.mode == .join)
+            || ((command.kind == .sweep || command.kind == .loft) && command.mode == .join)
             || (command.kind == .boolean && command.operation == .union) || command.joinsCopySource else { return nil }
         return previewTargetVolumeChange(for: command)
     }
@@ -3491,7 +3491,9 @@ final class SceneDocument: ObservableObject {
             command = draft; error = nil; viewportGeneration = UUID(); return
         }
         if kind == .loft {
-            var draft = ModelCommand(kind: .loft, amount: "").usingParameters(parameterValues)
+            let focused = focusedBodies
+            let target = focused.count > 1 ? nil : focused.first?.version ?? authoringPart.visibleBodies.first?.version
+            var draft = ModelCommand(kind: .loft, target: target, amount: "").usingParameters(parameterValues)
             draft.loftProfiles = profiles.suffix(2).map { Optional($0.id) }
             if let selectedFeature, profiles.contains(where: { $0.id == selectedFeature }),
                !draft.loftProfiles.contains(selectedFeature), let last = profiles.last { draft.loftProfiles = [selectedFeature, last.id] }
@@ -4117,9 +4119,10 @@ final class SceneDocument: ObservableObject {
             let mesh = draft.target.flatMap { part.versions[$0]?.scene.mesh }
             let faces = feature.inputs.compactMap { if case .face(_, let k) = $0 { mesh?.preferredFaceReference(k) ?? k } else { nil } }
             draft.draftNeutral = faces.first; draft.draftWalls = Array(faces.dropFirst()); return ready(draft)
-        case .loft, .hollowLoft:
+        case .loft, .hollowLoft, .loftOnBody:
             let wall = feature.parameters.loftWallThickness
             var draft = editor(.loft, amount: wall.map { Dimensions.format($0, unit: unit) } ?? "", value: wall)
+            draft.mode = feature.parameters.loftMode ?? .newBody
             draft.loftHollow = wall != nil
             draft.loftProfiles = feature.inputs.compactMap { if case .profile(let id) = $0 { id } else { nil } }.map(Optional.some)
             draft.loftSectionIndex = draft.loftProfiles.firstIndex { $0.flatMap { part.sketches[$0] } == nil } ?? 0

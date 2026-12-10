@@ -592,14 +592,18 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 try parameters.validate()
                 try validateProfile(feature, mode: parameters.mode, support: parameters.axis == .referenceEdge ? .axisEdge : nil)
                 try validatePatternCenter(parameters.pattern, for: feature)
-            case .loft, .hollowLoft:
+            case .loft, .hollowLoft, .loftOnBody:
                 if let thickness = feature.parameters.loftWallThickness { try Feature.validateLoftWallThickness(thickness) }
+                let inputs = try feature.validatedLoftInputs()
                 // A removed sketch remains a repairable reference in the history.
-                for id in try feature.validatedLoftProfiles() {
+                for id in inputs.profiles {
                     try requireSketch(id, "A loft section must reference a sketch.", field: .profile)
                 }
-                if let output = feature.outputs.first,
-                   feature.outputs != [FeatureOutput(output.bodyId, .create, feature.loftOutputKey)] { throw invalidRoles() }
+                let created = feature.outputs.filter { $0.disposition == .create }
+                if let output = created.first,
+                   created != [FeatureOutput(output.bodyId, .create, feature.loftOutputKey)] { throw invalidRoles() }
+                let updated = feature.outputs.filter { $0.disposition == .update }
+                guard inputs.target.map({ validUpdate(updated, $0) }) ?? updated.isEmpty else { throw invalidRoles() }
             case .sweep(let parameters):
                 let inputs = try feature.validatedSweepInputs(for: parameters.mode)
                 try requireSketch(inputs.section, "Sweep requires two sketch inputs.", field: .profile)

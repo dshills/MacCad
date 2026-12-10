@@ -910,7 +910,7 @@ struct ModelCommand: Equatable {
     var usesHoleSketchCenters: Bool { kind == .hole && hole?.usesSketchCenters == true }
     var supportsPattern: Bool { supportsProfilePattern || (kind == .hole && !usesHoleSketchCenters) || kind == .bodyPattern }
     var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
-    var needsTarget: Bool { kind != .loft && (!kind.usesProfile || kind == .cut || mode != .newBody) }
+    var needsTarget: Bool { !kind.usesProfile || kind == .cut || mode != .newBody }
 
     func accepts(_ role: BodyRole) -> Bool { role == .target ? needsTarget && kind != .hole : kind == .boolean }
     func body(in role: BodyRole) -> BodyVersion? { role == .target ? target : tool }
@@ -974,7 +974,10 @@ struct ModelCommand: Equatable {
             guard let target else { throw ModelInputError("Select a \(bodyRoleTitle(.target).lowercased()) body.", fields: .target) }
             targetInput = .target(target)
         } else { targetInput = nil }
-        if kind != .sweep, let targetInput { inputs.append(targetInput) }
+        if let targetInput {
+            if kind == .loft { inputs.insert(targetInput, at: 0) }
+            else if kind != .sweep { inputs.append(targetInput) }
+        }
         let parameters = try buildParameters(inputs: &inputs, targetInput: targetInput, selectedCurves: selectedCurves, unit: unit)
         let expressions = try buildExpressions(for: parameters, unit: unit)
         return Feature(parameters, inputs: inputs, name: name, id: id, enabled: enabled, expressions: expressions)
@@ -1119,7 +1122,10 @@ struct ModelCommand: Equatable {
             inputs.append(support); inputs += draftWalls.map { .face(target, $0) }
             return .draft(try .init(angle: dimensionValue(.amount, unit: unit)))
         case .loft:
-            return loftHollow ? .hollowLoft(wallThickness: try length(unit)) : .loft
+            let wall = loftHollow ? try length(unit) : nil
+            if mode != .newBody { return .loftOnBody(try .init(mode: mode, wallThickness: wall)) }
+            if let wall { return .hollowLoft(wallThickness: wall) }
+            return .loft
         case .sweep:
             guard let path = sweep.pathSketch, path != profile else { throw ModelInputError("Choose a separate sketch for the sweep path.", fields: .path) }
             if let issue = sweep.routeIssue { throw issue }
