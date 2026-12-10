@@ -5147,6 +5147,111 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(try ShopDrawingPDF.render(repaired).issues.isEmpty)
     }
 
+    @MainActor func testShopDrawingWorldCoordinateFormulaRegeneratesPDFAndSurvivesRenameAndReopen() async throws {
+        let service = geometry
+        let (history, stock, extrusion) = try await makeStockHistory(thickness: 16, geometry: service)
+        let authoringLocale = Locale(identifier: "en_US_POSIX")
+        let formula = try ParameterFormula("plate_height / 2 - 0.125 + section_bias", unit: .inch, locale: authoringLocale)
+        let titleBlock = try ShopDrawingSettings.TitleBlock(partNumber: "PL-01", drawingRevision: "B", material: "Steel")
+        let layout = try ShopDrawingSettings(bodyID: stock.id, sectionPosition: .coordinateFormula(formula),
+                                             sectionReversed: true, titleBlock: titleBlock)
+
+        func parameter(_ name: String, millimeters: Int) throws -> DocumentParameter {
+            try DocumentParameter(name: name, kind: .length, formula: ParameterFormula("\(millimeters) mm", unit: .mm))
+        }
+
+        func prepare(_ part: PartEvaluation) async throws -> ShopDrawingSheet {
+            let stored = try XCTUnwrap(part.package.manifest.shopDrawings.first)
+            return try await ShopDrawingSheet.prepare(for: firstBody(in: part), named: "Section Formula Plate",
+                                                      sectionPosition: stored.sectionPosition, sectionAxis: stored.sectionAxis,
+                                                      sectionReversed: stored.sectionReversed, in: part, geometry: service)
+        }
+
+        func verify(_ part: PartEvaluation, coordinate: Double, height: Double, unit: LengthUnit) async throws {
+            assertValid(part, extrusion.id)
+            let body = try firstBody(in: part)
+            XCTAssertEqual(body.id, stock.id)
+            XCTAssertEqual(body.scene.properties.maximum.z, height, accuracy: 1e-7)
+            let drawing = try await prepare(part)
+            XCTAssertTrue(drawing.sectionReversed)
+            XCTAssertEqual(drawing.unit, unit)
+            XCTAssertEqual(drawing.sectionCoordinate, coordinate, accuracy: 1e-9)
+            let mesh = try XCTUnwrap(drawing.sectionMesh)
+            XCTAssertFalse(mesh.vertices.isEmpty)
+            for vertex in mesh.vertices {
+                XCTAssertEqual(mesh.worldPoint(vertex.position).z, coordinate, accuracy: 1e-7)
+            }
+
+            let rendered = try ShopDrawingPDF.render(drawing, titleBlock: titleBlock)
+            XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))
+            let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+            XCTAssertEqual(pdf.pageCount, 1)
+            let text = try XCTUnwrap(pdf.page(at: 0)?.string)
+            XCTAssertTrue(text.contains("Section plane · Z \(drawing.length(coordinate))"), text)
+            XCTAssertTrue(text.contains("PL-01"))
+        }
+
+        var package = history.current.package
+        package.manifest.setParameters([try parameter("plate_height", millimeters: 16),
+                                        try parameter("section_bias", millimeters: 1)])
+        let index = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == extrusion.id })
+        let heightFormula = try ParameterFormula("plate_height", unit: .mm)
+        package.manifest.features[index].expressions = [.init(field: .amount, formula: heightFormula)]
+        try history.commit(try await history.prepare(package, editing: extrusion.id))
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+        let usage = try history.current.package.manifest.parameterUsage()
+        XCTAssertEqual(usage["section_bias"]?.drawings.map(\.id), [stock.id])
+        XCTAssertEqual(usage["section_bias"]?.features, [])
+        try await verify(history.current, coordinate: 5.825, height: 16, unit: .mm)
+
+        package = history.current.package
+        package.manifest.displayLengthUnit = .cm
+        package.manifest.setParameters([try parameter("plate_height", millimeters: 24),
+                                        try parameter("section_bias", millimeters: 1)])
+        try history.commit(try await history.prepare(package))
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [layout])
+        try await verify(history.current, coordinate: 9.825, height: 24, unit: .cm)
+        history.undo()
+        try await verify(history.current, coordinate: 5.825, height: 16, unit: .mm)
+        history.redo()
+
+        package = history.current.package
+        try package.manifest.renameParameter("plate_height", to: "stock_height")
+        try history.commit(try await history.prepare(package))
+        let renamed = try ParameterFormula("stock_height / 2 - 0.125 + section_bias", unit: .inch, locale: authoringLocale)
+        let renamedLayout = try ShopDrawingSettings(bodyID: stock.id, sectionPosition: .coordinateFormula(renamed),
+                                                    sectionReversed: true, titleBlock: titleBlock)
+        let reopened = try await roundTrip(history, named: "Named Section.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [renamedLayout])
+        XCTAssertEqual(reopened.package.manifest.features[index].expressions.first?.formula.text, "stock_height")
+        try await verify(reopened, coordinate: 9.825, height: 24, unit: .cm)
+
+        package = history.current.package
+        package.manifest.setParameters([try parameter("stock_height", millimeters: 24),
+                                        try parameter("section_bias", millimeters: 50)])
+        try history.commit(try await history.prepare(package))
+        assertValid(history.current, extrusion.id)
+        do {
+            _ = try await prepare(history.current)
+            XCTFail("A formula outside the body must not produce an exportable drawing.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("world Z coordinate"), error.localizedDescription)
+        }
+
+        package = history.current.package
+        package.manifest.setParameters([try parameter("stock_height", millimeters: 24)])
+        try history.commit(try await history.prepare(package))
+        let missing = try await roundTrip(history, named: "Section With Missing Parameter.maccad")
+        assertValid(missing, extrusion.id)
+        XCTAssertEqual(missing.package.manifest.shopDrawings, [renamedLayout])
+        do {
+            _ = try await prepare(missing)
+            XCTFail("A missing drawing parameter must not produce a section from the previous revision.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("section_bias"), error.localizedDescription)
+        }
+    }
+
     private static func topFace(of body: EvaluatedBody, at height: Double, geometry: GeometryService) async throws
         -> (key: String, frame: SketchFrame) {
         try await planarFace(of: body, geometry: geometry) { $0.normal.z > 0.9 && abs($0.origin.z - height) < 1e-5 }

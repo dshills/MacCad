@@ -217,6 +217,16 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         case fraction(Double)
         /// Signed world coordinate along the section axis, in millimeters.
         case coordinate(Double)
+        /// Signed world coordinate derived from a length expression.
+        case coordinateFormula(ParameterFormula)
+
+        public func coordinateValue(using parameters: [String: ParameterValue]) throws -> Double? {
+            switch self {
+            case .fraction: return nil
+            case .coordinate(let coordinate): return coordinate
+            case .coordinateFormula(let formula): return try formula.evaluate(as: .length, resolve: parameters.resolve)
+            }
+        }
     }
 
     public enum PaperSize: String, Codable, CaseIterable, Sendable {
@@ -295,7 +305,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public static let maximumDimensionCount = 8
 
     public let bodyID: CADID
-    public let sectionPosition: SectionPosition
+    public fileprivate(set) var sectionPosition: SectionPosition
     public let sectionAxis: SectionAxis
     public let sectionReversed: Bool
     public let centerMarks: Bool
@@ -309,7 +319,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case bodyID = "bodyId"
-        case sectionFraction, sectionCoordinate, sectionAxis, sectionReversed, centerMarks, boltCircles, paperSize, printScale, dimensions
+        case sectionFraction, sectionCoordinate, sectionFormula, sectionAxis, sectionReversed
+        case centerMarks, boltCircles, paperSize, printScale, dimensions
         case hiddenEdges, isometricView, titleBlock
     }
 
@@ -335,6 +346,9 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
             guard Self.sectionCoordinateRange.contains(coordinate) else {
                 throw SketchError.invalid("Set the world section coordinate between −100,000 and 100,000 mm.")
             }
+        case .coordinateFormula(let formula):
+            // Check syntax without requiring a drawing's referenced parameters to be present.
+            _ = try formula.references()
         }
         guard dimensions.count <= Self.maximumDimensionCount else {
             throw SketchError.invalid("A drawing can store up to \(Self.maximumDimensionCount) hole dimensions.")
@@ -357,15 +371,17 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate",
+        let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate", "sectionFormula",
                                                           "sectionAxis", "sectionReversed", "centerMarks", "boltCircles",
                                                           "hiddenEdges", "isometricView", "paperSize", "printScale", "dimensions", "titleBlock"])
         let fraction: Double? = try object.getPresent("sectionFraction")
         let coordinate: Double? = try object.getPresent("sectionCoordinate")
+        let formula: ParameterFormula? = try object.getPresent("sectionFormula")
         let sectionPosition: SectionPosition
-        switch (fraction, coordinate) {
-        case (.some(let value), nil): sectionPosition = .fraction(value)
-        case (nil, .some(let value)): sectionPosition = .coordinate(value)
+        switch (fraction, coordinate, formula) {
+        case (.some(let value), nil, nil): sectionPosition = .fraction(value)
+        case (nil, .some(let value), nil): sectionPosition = .coordinate(value)
+        case (nil, nil, .some(let value)): sectionPosition = .coordinateFormula(value)
         default: throw SketchError.invalid("The drawing layout must store exactly one section position.")
         }
         try self.init(bodyID: object.get("bodyId"), sectionPosition: sectionPosition,
@@ -387,6 +403,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         switch sectionPosition {
         case .fraction(let value): try object.encode(value, forKey: .sectionFraction)
         case .coordinate(let value): try object.encode(value, forKey: .sectionCoordinate)
+        case .coordinateFormula(let formula): try object.encode(formula, forKey: .sectionFormula)
         }
         if sectionAxis != .z { try object.encode(sectionAxis, forKey: .sectionAxis) }
         if sectionReversed { try object.encode(sectionReversed, forKey: .sectionReversed) }
@@ -482,6 +499,45 @@ public struct PartManifest: Codable, Equatable, Sendable {
 
     public mutating func setParameters(_ values: [DocumentParameter]) { parameters = values.isEmpty ? nil : values }
     public func parameterValues() throws -> [String: ParameterValue] { try DocumentParameter.values(of: parameters ?? []) }
+
+    public mutating func renameParameter(_ oldName: String, to newName: String) throws {
+        let definitions = parameters ?? []
+        guard definitions.contains(where: { $0.name == oldName }) else { throw SketchError.invalid("Unknown parameter “\(oldName)”.") }
+        guard oldName != newName else { return }
+        try DocumentParameter.validateName(newName)
+        guard !definitions.contains(where: { $0.name == newName }) else {
+            throw SketchError.invalid("A parameter named “\(newName)” already exists.")
+        }
+        let drawingFormulas = shopDrawings.compactMap { drawing -> ParameterFormula? in
+            if case .coordinateFormula(let formula) = drawing.sectionPosition { return formula }
+            return nil
+        }
+        let formulas = definitions.map(\.formula) + features.flatMap { $0.expressions.map(\.formula) } + drawingFormulas
+        guard try !formulas.contains(where: { try ($0.text.contains(newName) && $0.references().contains(newName)) }) else {
+            throw SketchError.invalid("The name “\(newName)” is already used in a formula. Choose a different name.")
+        }
+        let renamedDefinitions = try definitions.map {
+            try DocumentParameter(name: $0.name == oldName ? newName : $0.name, kind: $0.kind,
+                                  formula: $0.formula.renamingReference(oldName, to: newName))
+        }
+        let renamedFeatures = try features.map { record in
+            var feature = record
+            feature.expressions = try record.expressions.map {
+                try FeatureExpression(field: $0.field, formula: $0.formula.renamingReference(oldName, to: newName))
+            }
+            return feature
+        }
+        let renamedDrawings = try drawingLayouts?.map { layout in
+            var layout = layout
+            if case .coordinateFormula(let formula) = layout.sectionPosition {
+                layout.sectionPosition = .coordinateFormula(try formula.renamingReference(oldName, to: newName))
+            }
+            return layout
+        }
+        setParameters(renamedDefinitions)
+        features = renamedFeatures
+        drawingLayouts = renamedDrawings
+    }
 
     public mutating func setShopDrawing(_ settings: ShopDrawingSettings) throws {
         guard bodies.contains(where: { $0.id == settings.bodyID }) else {

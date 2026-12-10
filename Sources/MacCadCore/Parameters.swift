@@ -165,38 +165,18 @@ public struct ParameterUsage: Equatable, Sendable {
         public let isLinked: Bool
     }
 
+    public struct DrawingUse: Equatable, Identifiable, Sendable {
+        public let id: CADID
+        public let name: String
+    }
+
     public fileprivate(set) var parameters: [String] = []
     public fileprivate(set) var features: [FeatureUse] = []
+    public fileprivate(set) var drawings: [DrawingUse] = []
     public init() {}
 }
 
 extension PartManifest {
-    public mutating func renameParameter(_ oldName: String, to newName: String) throws {
-        let definitions = parameters ?? []
-        guard definitions.contains(where: { $0.name == oldName }) else { throw SketchError.invalid("Unknown parameter “\(oldName)”.") }
-        guard oldName != newName else { return }
-        try DocumentParameter.validateName(newName)
-        guard !definitions.contains(where: { $0.name == newName }) else {
-            throw SketchError.invalid("A parameter named “\(newName)” already exists.")
-        }
-        let formulas = definitions.map(\.formula) + features.flatMap { $0.expressions.map(\.formula) }
-        guard try !formulas.contains(where: { try ($0.text.contains(newName) && $0.references().contains(newName)) }) else {
-            throw SketchError.invalid("The name “\(newName)” is already used in a formula. Choose a different name.")
-        }
-        let renamedDefinitions = try definitions.map {
-            try DocumentParameter(name: $0.name == oldName ? newName : $0.name, kind: $0.kind,
-                                  formula: $0.formula.renamingReference(oldName, to: newName))
-        }
-        let renamedFeatures = try features.map { record in
-            var feature = record
-            feature.expressions = try record.expressions.map {
-                try FeatureExpression(field: $0.field, formula: $0.formula.renamingReference(oldName, to: newName))
-            }
-            return feature
-        }
-        setParameters(renamedDefinitions); features = renamedFeatures
-    }
-
     public func parameterUsage() throws -> [String: ParameterUsage] {
         let definitions = parameters ?? []
         guard !definitions.isEmpty else { return [:] }
@@ -226,6 +206,14 @@ extension PartManifest {
             if !all.isEmpty { usedByFeature[feature.id] = all }
             for name in all {
                 result[name, default: .init()].features.append(.init(id: feature.id, name: feature.name, isLinked: linked.contains(name)))
+            }
+        }
+        for drawing in shopDrawings {
+            guard case .coordinateFormula(let formula) = drawing.sectionPosition else { continue }
+            let name = bodies.first { $0.id == drawing.bodyID }?.name ?? "Unavailable Body"
+            let use = ParameterUsage.DrawingUse(id: drawing.bodyID, name: name)
+            for parameter in try includingSources(formula.references()) where upstream[parameter] != nil {
+                result[parameter, default: .init()].drawings.append(use)
             }
         }
         return result

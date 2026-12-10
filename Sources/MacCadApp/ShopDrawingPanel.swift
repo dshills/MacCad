@@ -50,7 +50,7 @@ struct ShopDrawingPanel: View {
         var mode: PositionMode {
             switch position {
             case .fraction: .percentage
-            case .coordinate: .coordinate
+            case .coordinate, .coordinateFormula: .coordinate
             }
         }
     }
@@ -170,8 +170,15 @@ struct ShopDrawingPanel: View {
         selectedBody.flatMap { document.part.active[$0] }.flatMap { document.part.versions[$0]?.scene.properties }
     }
     private var coordinateText: String {
-        guard case .coordinate(let coordinate) = section.position else { return "" }
-        return Dimensions.format(coordinate, unit: document.unit)
+        switch section.position {
+        case .fraction: ""
+        case .coordinate(let coordinate): Dimensions.format(coordinate, unit: document.unit)
+        case .coordinateFormula(let formula): formula.localized()
+        }
+    }
+    private var coordinateInputUnit: LengthUnit {
+        if case .coordinateFormula(let formula) = section.position { return formula.lengthUnit }
+        return document.unit
     }
     private var coordinatePending: Bool {
         guard section.mode == .coordinate, let coordinateInput else { return false }
@@ -376,7 +383,7 @@ struct ShopDrawingPanel: View {
                 }
                 .labelsHidden()
                 .fixedSize()
-                .help("Set the position relative to the body or hold an exact world coordinate")
+                .help("Position the cut relative to the body or use an exact world coordinate")
                 switch section.position {
                 case .fraction(let fraction):
                     Slider(value: Binding(get: { fraction }, set: { section.position = .fraction($0) }),
@@ -390,8 +397,8 @@ struct ShopDrawingPanel: View {
                         Text("\(section.axis.rawValue.uppercased()) \(current.sheet.length(current.sheet.sectionCoordinate))")
                             .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                     }
-                case .coordinate:
-                    let label = "\(section.axis.rawValue.uppercased()) (\(document.unit.rawValue))"
+                case .coordinate, .coordinateFormula:
+                    let label = "\(section.axis.rawValue.uppercased()) (\(coordinateInputUnit.rawValue))"
                     Text(label).foregroundStyle(.secondary)
                     TextField("World coordinate \(label)", text: Binding(get: { coordinateInput ?? coordinateText }, set: {
                         coordinateInput = $0
@@ -400,14 +407,19 @@ struct ShopDrawingPanel: View {
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .monospacedDigit()
-                    .frame(width: 105)
+                    .frame(minWidth: 130, idealWidth: 190, maxWidth: 235)
                     .focused($editingCoordinate)
-                    .help("Enter a signed position on the world axis. Press Return or Set.")
+                    .help("Enter a signed position or a named length expression, such as thickness / 2. Press Return or Set.")
                     .onSubmit(commitCoordinate)
                     .onExitCommand { resetCoordinateInput() }
                     Button("Set", action: commitCoordinate)
                         .accessibilityLabel("Set section position")
                         .disabled(!coordinatePending)
+                    if !coordinatePending, case .coordinateFormula = section.position, let current {
+                        Text("= \(current.sheet.length(current.sheet.sectionCoordinate))")
+                            .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                            .accessibilityLabel("Evaluated section coordinate \(current.sheet.length(current.sheet.sectionCoordinate))")
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -439,10 +451,11 @@ struct ShopDrawingPanel: View {
                                                                                 bounds: bounds, unit: document.unit) {
                 section.position = .coordinate(coordinate)
             }
-        case .coordinate(let coordinate):
+        case .coordinate, .coordinateFormula:
             let extent = section.axis.worldBounds(of: bounds)
             let width = extent.upperBound - extent.lowerBound
-            let fraction = width > 0 ? (coordinate - extent.lowerBound) / width : 0.5
+            let coordinate = try? section.position.coordinateValue(using: document.part.package.manifest.parameterValues())
+            let fraction = width > 0 ? coordinate.map { ($0 - extent.lowerBound) / width } ?? 0.5 : 0.5
             let limits = ShopDrawingSettings.sectionRange
             let selected = min(limits.upperBound, max(limits.lowerBound, fraction))
             section.position = .fraction(selected)
@@ -455,9 +468,16 @@ struct ShopDrawingPanel: View {
     private func commitCoordinate() {
         guard export == nil, coordinatePending, let coordinateInput, let bounds = selectedBounds else { return }
         do {
-            let position = ShopDrawingSettings.SectionPosition.coordinate(try Dimensions.length(coordinateInput, unit: document.unit))
+            let unit = coordinateInputUnit
+            let values = try document.part.package.manifest.parameterValues()
+            let evaluated = try Dimensions.evaluateFormula(coordinateInput, kind: .length, unit: unit) { name in
+                guard let value = values[name] else { throw ShopDrawingError.message("Unknown parameter “\(name)”.") }
+                return value
+            }
+            let position = ShopDrawingSettings.SectionPosition.coordinate(evaluated.value)
             _ = try ShopDrawingSheet.resolveSectionCoordinate(position, axis: section.axis, bounds: bounds, unit: document.unit)
-            section.position = position
+            section.position = evaluated.usesParameters
+                ? .coordinateFormula(try ParameterFormula(coordinateInput, unit: unit)) : position
             resetCoordinateInput()
         } catch {
             coordinateError = error.localizedDescription

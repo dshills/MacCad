@@ -108,7 +108,11 @@ struct ShopDrawingSheet: Sendable {
         let size = properties.maximum - properties.minimum
         let origin = properties.minimum + size / 2
         let unit = part.package.manifest.displayLengthUnit
-        let coordinate = try resolveSectionCoordinate(sectionPosition, axis: sectionAxis, bounds: properties, unit: unit)
+        let parameters: [String: ParameterValue] = if case .coordinateFormula = sectionPosition {
+            try part.package.manifest.parameterValues()
+        } else { [:] }
+        let coordinate = try resolveSectionCoordinate(sectionPosition, axis: sectionAxis, bounds: properties, unit: unit,
+                                                      parameters: parameters)
         var sectionOrigin = origin
         sectionOrigin[sectionAxis.index] = coordinate
         let sectionView = View.section(axis: sectionAxis, reversed: sectionReversed)
@@ -171,7 +175,8 @@ struct ShopDrawingSheet: Sendable {
     }
 
     static func resolveSectionCoordinate(_ position: SectionPosition, axis: SectionAxis,
-                                         bounds: SolidProperties, unit: LengthUnit) throws -> Double {
+                                         bounds: SolidProperties, unit: LengthUnit,
+                                         parameters: [String: ParameterValue] = [:]) throws -> Double {
         let extent = axis.worldBounds(of: bounds)
         switch position {
         case .fraction(let fraction):
@@ -179,8 +184,11 @@ struct ShopDrawingSheet: Sendable {
                 throw ShopDrawingError.message("Set the section position between 1% and 99% of the body.")
             }
             return extent.lowerBound + (extent.upperBound - extent.lowerBound) * fraction
-        case .coordinate(let coordinate):
-            guard ShopDrawingSettings.sectionCoordinateRange.contains(coordinate),
+        case .coordinate, .coordinateFormula:
+            let resolved: Double?
+            do { resolved = try position.coordinateValue(using: parameters) }
+            catch { throw ShopDrawingError.message("Check the world section coordinate. \(error.localizedDescription)") }
+            guard let coordinate = resolved, ShopDrawingSettings.sectionCoordinateRange.contains(coordinate),
                   coordinate > extent.lowerBound, coordinate < extent.upperBound else {
                 let axisLabel = axis.rawValue.uppercased()
                 let minimum = unit.formatLength(extent.lowerBound, grouped: false)

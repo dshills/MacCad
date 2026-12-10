@@ -1631,6 +1631,16 @@ The hosted checks traced exact wall references through Shell and rigid motion, v
 
 Two runs using the standard MacCad bundle identifier stopped after AppKit terminated the test host in different existing tests. The trigger for those quits was unconfirmed. The complete Xcode suite used an isolated build with a temporary bundle identifier and finished in 184.98 seconds with 655 passes, three opt-in skips, and zero failures. All test instances exited, managed scratch was empty, and recovery matched its baseline. The disposable documents, temporary builds, result bundles, logs, and test-owned system artifacts were removed.
 
+## Parameter-linked shop drawing sections
+
+In the native app, the Rounded Aluminum Enclosure's XY section used `enclosure_height - 24 mm` as its World Coordinate. Saving the layout added Drawing section to the parameter's usage list. Committing an enclosure height change from 26 mm to 30 mm regenerated the open drawing at Z = 6 mm from its previous Z = 2 mm, while the formula remained in the field.
+
+Both exported pages rendered as single A3 landscape sheets with matching orthographic views, cut-line arrows, and legible coordinate notes. The 2 mm section hatched the full enclosed floor. The 6 mm section hatched the walls around the open cavity. Committing a 20 mm enclosure height left the model Valid and disabled export because the computed section fell below the part. Undo restored the 6 mm section and export. Saving, quitting, and reopening restored the formula and its evaluated position.
+
+Five focused hosted tests passed in 0.108 seconds. The new tests checked the section mesh and PDF against exact coordinates, the original authoring unit, formula rename, Undo and Redo, and save and reopen. They also checked unavailable formulas, including an otherwise valid model with a missing drawing-only parameter, and backward compatibility with literal world coordinates and percentages.
+
+The full Xcode suite completed in 160.74 seconds with 657 passes, three opt-in skips, and zero failures. All test processes exited, managed scratch was empty, and recovery matched its baseline. The disposable model, PDFs, rendered pages, isolated build, result bundles, and logs were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

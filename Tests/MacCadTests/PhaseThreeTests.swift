@@ -139,6 +139,31 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertThrowsError(try ShopDrawingDimension(view: .top, kind: .fromLeft, first: grid, second: sketch))
     }
 
+    func testShopDrawingSectionFormulaWireKeepsItsAuthoringUnitAndPositionExclusivity() throws {
+        let body = CADID()
+        let formula = try ParameterFormula("stock_height / 2 - 0.125", unit: .inch,
+                                           locale: Locale(identifier: "en_US_POSIX"))
+        let layout = try ShopDrawingSettings(bodyID: body, sectionPosition: .coordinateFormula(formula),
+                                             sectionAxis: .y, sectionReversed: true)
+        let encoded = try JSONEncoder().encode(layout)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(Set(wire.keys), ["bodyId", "sectionFormula", "sectionAxis", "sectionReversed"])
+        let section = try XCTUnwrap(wire["sectionFormula"] as? [String: Any])
+        XCTAssertEqual(section["text"] as? String, formula.text)
+        XCTAssertEqual(section["lengthUnit"] as? String, "in")
+        XCTAssertEqual(try JSONDecoder().decode(ShopDrawingSettings.self, from: encoded), layout)
+
+        func decode(overriding fields: [String: Any]) throws -> ShopDrawingSettings {
+            let merged = wire.merging(fields) { _, replacement in replacement }
+            return try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: merged))
+        }
+        XCTAssertThrowsError(try decode(overriding: ["sectionFraction": 0.5]))
+        XCTAssertThrowsError(try decode(overriding: ["sectionCoordinate": 3.175]))
+        XCTAssertThrowsError(try decode(overriding: ["sectionFormula": NSNull(), "sectionCoordinate": 3.175]))
+        XCTAssertThrowsError(try decode(overriding: ["sectionFormula": ["text": formula.text]]))
+        XCTAssertThrowsError(try decode(overriding: ["sectionFormula": ["text": formula.text, "lengthUnit": "degrees"]]))
+    }
+
     @MainActor func testShopDrawingSettingsUndoAndReopenByBodyIdentity() async throws {
         let (history, stock, extrusion) = try await makeStockHistory(thickness: 14)
         let directory = try temporaryFolder()

@@ -90,7 +90,7 @@ struct DocumentParametersView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if items.isEmpty {
-                        Text("Use parameter names in sketch dimensions and modeling inputs, such as stock_width / 2.")
+                        Text("Use parameter names in sketch dimensions, modeling inputs, and shop drawing section coordinates.")
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     ForEach($items) { $item in
@@ -137,7 +137,8 @@ struct DocumentParametersView: View {
     }
 
     private func parameterRow(_ item: Binding<Draft>, value: ParameterValue?, usage: ParameterUsage?) -> some View {
-        let draft = item.wrappedValue, count = (usage?.parameters.count ?? 0) + (usage?.features.count ?? 0)
+        let draft = item.wrappedValue
+        let count = (usage?.parameters.count ?? 0) + (usage?.features.count ?? 0) + (usage?.drawings.count ?? 0)
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 nameButton(draft)
@@ -289,8 +290,8 @@ struct DocumentParametersView: View {
                 Button { inspectedUses = nil } label: { Image(systemName: "xmark.circle") }
                     .buttonStyle(.borderless).accessibilityLabel("Hide parameter uses")
             }
-            if usage.parameters.isEmpty && usage.features.isEmpty {
-                Text("No linked parameters or features.").foregroundStyle(.secondary)
+            if usage.parameters.isEmpty && usage.features.isEmpty && usage.drawings.isEmpty {
+                Text("No linked parameters, features, or drawings.").foregroundStyle(.secondary)
             } else {
                 if !canOpenFeature && !usage.features.isEmpty {
                     Text("Apply the pending changes to open a feature.").foregroundStyle(.secondary)
@@ -308,6 +309,13 @@ struct DocumentParametersView: View {
                                 .buttonStyle(.borderless).disabled(!canOpenFeature)
                             Spacer()
                             Text(feature.isLinked ? "Linked formula" : "Downstream feature").foregroundStyle(.secondary)
+                        }
+                    }
+                    ForEach(usage.drawings) { drawing in
+                        HStack {
+                            Label(drawing.name, systemImage: "doc.text")
+                            Spacer()
+                            Text("Drawing section").foregroundStyle(.secondary)
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
