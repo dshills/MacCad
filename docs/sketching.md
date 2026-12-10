@@ -129,7 +129,7 @@ In Sketch Select, select whole curves and choose **Scale Sketch Curves**. Enter 
 
 Choose **Project Edge** in the Sketch toolbar to link a straight edge, circle, arc, or supported single-span spline from an earlier solid. Circular edges must lie in a plane parallel to the sketch. Click the edge in Solid or select it by name, then use **Look at Projection** to inspect it face-on. Choose **Construction** for guides or **Profile** for geometry you plan to extrude or cut. **Add Linked Edge** preserves access to the projected endpoints, centers, control points, and line midpoints. Use **Projected Edges** to replace the source with the same curve kind or make the curve independent at its current coordinates.
 
-Choose **Project Face Boundary** on a sketch parallel to an earlier planar face. Select the face and choose **Add Linked Boundary** to bring its outline and openings into the sketch together. The default **Profile** mode can form a new solid. The linked edges follow edits to the source. Use the sketch ledger to switch any linked curve between Profile and Construction.
+Choose **Project Face Boundary** on a sketch parallel to an earlier planar face. Select the face and choose **Add Linked Boundary** to bring its outline and openings into the sketch together. The default **Profile** mode can form a new solid. The linked edges follow edits to the source. If an edge, such as the other end of an extrusion, would repeat an existing projected curve, the entire boundary is rejected and the sketch stays editable. Use the sketch ledger to switch any linked curve between Profile and Construction.
 
 ## Trim, extend, and finish corners
 

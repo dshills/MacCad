@@ -161,6 +161,16 @@ def check_thread(client, scratch):
                                   "parameters": {"nominalDiameter": 10, "pitch": 1.5, "length": 6}})
     assert math.isclose(result["bodies"][0]["volumeMM3"], math.pi * 25 * 6 - 83.9075640312, abs_tol=.02)
     client.call("save_document", document=document, path=str(scratch / "MCP Thread.maccad"))
+    pdf_path = scratch / "MCP Thread Drawing.pdf"
+    drawing = {"document": document, "body": body["id"], "action": "export", "path": str(pdf_path),
+               "settings": {"bodyId": body["id"], "sectionFraction": 0.5, "paperSize": "Tabloid",
+                            "hiddenEdges": True, "isometricView": True}}
+    exported = client.call("shop_drawing", **drawing)
+    assert exported == {"path": str(pdf_path), "revision": result["revision"]}
+    contents = pdf_path.read_bytes()
+    assert contents.startswith(b"%PDF-") and contents.rstrip().endswith(b"%%EOF")
+    client.call("shop_drawing", error=True, **drawing)
+    assert pdf_path.read_bytes() == contents
     return document
 
 

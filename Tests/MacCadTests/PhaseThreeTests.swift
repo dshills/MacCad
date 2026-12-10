@@ -17939,6 +17939,49 @@ final class PhaseThreeTests: XCTestCase {
                        Set([step.lastPathComponent, stl.lastPathComponent]))
     }
 
+    func testStagedExportPreservesExistingFileChangedDuringFinalValidation() async throws {
+        let folder = try temporaryFolder()
+        let destination = folder.appendingPathComponent("Existing.step")
+        let original = Data("existing export".utf8), replacement = Data("new export".utf8)
+        let external = Data("external replacement".utf8)
+        try original.write(to: destination)
+        do {
+            try await STEPDestination.write(to: destination, beforeReplacement: {
+                try external.write(to: destination, options: .atomic)
+            }, afterReplacement: {
+                XCTFail("The newer destination must survive final validation.")
+            }) { stage in
+                try replacement.write(to: stage)
+            }
+            XCTFail("Expected the externally changed destination to stop installation.")
+        } catch is STEPDestination.DestinationChanged {}
+        XCTAssertEqual(try Data(contentsOf: destination), external)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [destination.lastPathComponent])
+    }
+
+    func testStagedExportPreservesExistingFileCanceledDuringFinalValidation() async throws {
+        let folder = try temporaryFolder()
+        let destination = folder.appendingPathComponent("Existing.stl")
+        let original = Data("earlier export".utf8), replacement = Data("canceled export".utf8)
+        try original.write(to: destination)
+        let writing = Task {
+            try await STEPDestination.write(to: destination, beforeReplacement: {
+                withUnsafeCurrentTask { $0?.cancel() }
+            }, afterReplacement: {
+                XCTFail("An export canceled during final validation must not install.")
+            }) { stage in
+                try replacement.write(to: stage)
+            }
+        }
+        do {
+            try await writing.value
+            XCTFail("Expected cancellation before installation.")
+        } catch is CancellationError {}
+        XCTAssertTrue(writing.isCancelled)
+        XCTAssertEqual(try Data(contentsOf: destination), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [destination.lastPathComponent])
+    }
+
     func testShopDrawingPDFExportValidatesAtCoordinatedReplacement() async throws {
         let folder = try temporaryFolder()
         let destination = folder.appendingPathComponent("Drawing.pdf")

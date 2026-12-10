@@ -30,9 +30,16 @@ public enum STEPDestination {
             try stagedFile.withUnsafeFileSystemRepresentation { source in
                 try url.withUnsafeFileSystemRepresentation { target in
                     guard let source, let target else { throw CocoaError(.fileWriteInvalidFileName) }
-                    guard try FileVersion.atPath(target) == expected else { throw DestinationChanged() }
-                    try Task.checkCancellation()
-                    try beforeReplacement?()
+                    func validateInstallation() throws {
+                        guard try FileVersion.atPath(target) == expected else { throw DestinationChanged() }
+                        try Task.checkCancellation()
+                    }
+                    try validateInstallation()
+                    if let beforeReplacement {
+                        try beforeReplacement()
+                        // Validation can outlast the earlier destination and cancellation checks.
+                        try validateInstallation()
+                    }
                     // An absent destination must stay absent through installation,
                     // even for callers that do not participate in file coordination.
                     let code = expected == nil

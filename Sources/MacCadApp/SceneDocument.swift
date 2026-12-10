@@ -2472,12 +2472,21 @@ final class SceneDocument: ObservableObject {
                 throw SketchError.invalid(projection.faceBoundary ? "The boundary includes an edge already linked to this sketch."
                     : "This edge is already linked to the sketch.")
             }
+            let projectedIDs = sketch.projectedEntities
+            var projectedCurves = projection.faceBoundary
+                ? sketch.draft.entities.filter { projectedIDs.contains($0.id) }.map(\.curve) : []
             var draft = sketch.draft, links: [FeatureInput] = []
             for (index, key) in keys.enumerated() {
                 try Task.checkCancellation()
                 let entity = index == 0 ? projection.entity : CADID()
                 let edge = try await document.geometry.projectionGeometry(ofEdge: key, on: body.scene.solid)
                 let curve = try SketchProjection.curve(edge, in: frame, coordinateSpace: draft.coordinateSpace)
+                if projection.faceBoundary {
+                    guard !projectedCurves.contains(where: { $0.coincidesWithWholeCurve(curve) }) else {
+                        throw SketchError.invalid("A boundary edge coincides with another projected curve. Choose a different face.")
+                    }
+                    projectedCurves.append(curve)
+                }
                 if projection.replacing { try SketchProjection.update(curve, entity: entity, in: &draft) }
                 else { try SketchProjection.add(curve, id: entity, to: &draft, construction: projection.construction) }
                 links.append(.projectedEdge(pick.version, key, entity))

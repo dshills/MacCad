@@ -1863,6 +1863,20 @@ The focused measurement, history, and drawing runs used separate temporary Deriv
 
 The first integrated run found that the synthetic orbit event inherited Shift from the preceding native walkthrough. The orbit test now supplies an unmodified event from a private input source. It passed a focused run while the session still reported Shift. Shift was released before the full rerun. The full Xcode suite ran on a stable snapshot based on `996edd8` with this batch’s changes during separate onboarding work. It finished in 132.26 seconds with 704 passes, three opt-in skips, and zero failures. All test apps exited. Managed scratch was empty, recovery had no new entries, and the temporary builds, fixtures, results, and attributable Xcode scratch were removed. One system temporary directory of unknown origin was preserved.
 
+## Reject coincident projected face boundaries
+
+In the native app, projected the top face of a 110 × 75 mm fixture base with twelve through holes. The preview contained 16 curves. After adding the links, chose the bottom face using the Bottom view. MacCad identified a coincident projected edge and disabled **Add Linked Boundary**. Cancel returned to the existing sketch. One Sketch Undo cleared the whole sketch, and Redo restored it to fully constrained. Finishing the sketch and extruding 8 mm in reverse produced a valid second solid of 57,844.928 mm³. The part saved to the disposable package. Hosted tests also accepted a disjoint face after rejecting a duplicate and verified the exact total volume of the resulting solids.
+
+## Revalidate exports after the last installation check
+
+The original code reproduced two failures in isolated hosted tests. Canceling during final validation still replaced the previous file, and an external file published during validation was overwritten. With the fix, both validations stopped installation and preserved the last file. Six focused checks passed, including STEP and STL replacement, canceled STL, coordinated PDF validation, and successful replacement when cancellation arrives after installation. The baseline export run and the four projection checks overlapped in separate DerivedData folders.
+
+## Render MCP shop drawings in the background
+
+The local MCP harness ran against the native development build and exported a revision-matched sampled threaded PDF on Tabloid with hidden edges and an isometric inset. A repeat request without explicit overwrite permission preserved its existing bytes. The same run exercised native save and reopen, STEP exchange, and exact B-rep inspection. It finished in 2.80 seconds and closed its windows before exiting. A separate subprocess check atomically replaced the destination during three in-flight PDF exports. All three reported the changed destination, preserved the newer bytes, and removed their staging directories. That check completed in 2.50 seconds and closed its windows before exiting.
+
+The final full Xcode suite ran on an isolated snapshot based on `1b760f5` during separate onboarding work. It finished in 135.35 seconds with 707 passes, three opt-in skips, and zero failures. No test app or Xcode helper stayed active. Managed test scratch was empty, recovery had no new entries, and the temporary builds, results, artifacts, and attributable system scratch were removed. Two system temporary directories of unknown origin were preserved.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

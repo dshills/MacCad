@@ -453,28 +453,44 @@ struct MacCadMCP {
             return try ["settings": json(settings), "revision": doc.part.package.manifest.revision]
         case "export":
             guard !doc.editing else { throw MCPFailure("Finish the current operation before exporting a drawing.") }
+            guard let modelWindow = window.window else { throw MCPFailure("The document window is closed.") }
             let url = try args.path(extensions: ["pdf"])
             let overwrite = try args.optional("overwrite") ?? false
             let ticket = ShopDrawingExportTicket()
-            let observation = doc.$part.dropFirst().sink { _ in ticket.stop(.drawingChanged) }
-            defer { observation.cancel() }
-            let sheet = try await ShopDrawingSheet.prepare(for: body, named: doc.bodyDisplayNames.label(for: body.id),
-                                                           sectionPosition: settings.sectionPosition, sectionAxis: settings.sectionAxis,
-                                                           sectionReversed: settings.sectionReversed, includesHiddenEdges: settings.hiddenEdges,
-                                                           includesIsometricView: settings.isometricView, in: part, geometry: doc.geometry)
-            let pdf = try ShopDrawingPDF.render(sheet, dimensions: settings.dimensions, centerMarks: settings.centerMarks,
-                                                boltCircles: settings.boltCircles, holeDimensionGuides: settings.holeDimensionGuides,
-                                                hiddenEdges: settings.hiddenEdges,
-                                                isometricView: settings.isometricView, paperSize: settings.paperSize,
-                                                printScale: settings.printScale, titleBlock: settings.titleBlock)
-            guard pdf.issues.isEmpty else { throw MCPFailure(pdf.issues.joined(separator: " ")) }
-            let bytes = pdf.data
-            guard !doc.editing, application.mcpWindows.contains(where: { $0 === window }) else {
-                throw MCPFailure("The document changed while the drawing was being prepared.")
+            let partChange = doc.$part.dropFirst().sink { _ in ticket.stop(.drawingChanged) }
+            let windowClose = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: modelWindow)
+                .sink { _ in ticket.stop(.closed) }
+            defer { partChange.cancel(); windowClose.cancel() }
+            let validate: @Sendable () throws -> Void = {
+                try Task.checkCancellation()
+                switch ticket.reason {
+                case .drawingChanged: throw MCPFailure("The part changed. Export the refreshed drawing.")
+                case .closed: throw MCPFailure("The document closed before the drawing could be exported.")
+                case .canceled: throw CancellationError()
+                case nil: break
+                }
             }
-            try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: {
-                guard ticket.reason == nil else { throw MCPFailure("The part changed. Export the refreshed drawing.") }
-            }) { staged in try bytes.write(to: staged) }
+            let name = doc.bodyDisplayNames.label(for: body.id), geometry = doc.geometry
+            try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: validate) { staged in
+                try validate()
+                let sheet = try await ShopDrawingSheet.prepare(for: body, named: name, sectionPosition: settings.sectionPosition,
+                                                               sectionAxis: settings.sectionAxis, sectionReversed: settings.sectionReversed,
+                                                               includesHiddenEdges: settings.hiddenEdges, includesIsometricView: settings.isometricView,
+                                                               in: part, geometry: geometry)
+                let pdf = try await ShopDrawingPDF.renderPreview {
+                    try validate()
+                    return try ShopDrawingPDF.render(sheet, dimensions: settings.dimensions, centerMarks: settings.centerMarks,
+                                                     boltCircles: settings.boltCircles, holeDimensionGuides: settings.holeDimensionGuides,
+                                                     hiddenEdges: settings.hiddenEdges, isometricView: settings.isometricView,
+                                                     paperSize: settings.paperSize, printScale: settings.printScale,
+                                                     titleBlock: settings.titleBlock)
+                }
+                try validate()
+                guard pdf.issues.isEmpty else { throw MCPFailure(pdf.issues.joined(separator: " ")) }
+                let isEditing = await doc.editing
+                guard !isEditing else { throw MCPFailure("The document changed while the drawing was being prepared.") }
+                try pdf.data.write(to: staged)
+            }
             return ["path": url.path, "revision": part.package.manifest.revision]
         default: throw MCPFailure("Unknown shop drawing action.")
         }

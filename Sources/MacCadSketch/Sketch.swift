@@ -1637,7 +1637,7 @@ struct SketchReflection {
     }
 }
 
-extension Curve {
+public extension Curve {
     func coincidesWithWholeCurve(_ other: Curve) -> Bool {
         // Compare whole curves at floating-point precision. A nearby curve
         // must still be available for the normal sketch/profile validation.
