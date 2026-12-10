@@ -542,7 +542,8 @@ public final class GeometryService: Sendable {
         }
     }
 
-    func loft(_ sections: [(id: CADID, draft: SketchDraft, frame: SketchFrame)], id: CADID) async throws -> Solid {
+    func loft(_ sections: [(id: CADID, draft: SketchDraft, frame: SketchFrame)], id: CADID,
+              wallThickness: Double? = nil) async throws -> Solid {
         try await run {
             let strings = sections.map { strdup($0.id.description) }
             defer { strings.forEach { free($0) } }
@@ -558,9 +559,13 @@ public final class GeometryService: Sendable {
             return try curves.withUnsafeBufferPointer { profileBuffer in
                 try stations.withUnsafeBufferPointer { stationBuffer in
                     try id.description.withCString { seed in
-                        try self.makeSolid {
-                            mcg_loft(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
-                                     stationBuffer.count, seed, $0)
+                        try self.makeSolid { out in
+                            if let wallThickness {
+                                return mcg_loft_hollow(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
+                                                       stationBuffer.count, wallThickness, seed, out)
+                            }
+                            return mcg_loft(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
+                                            stationBuffer.count, seed, out)
                         }
                     }
                 }

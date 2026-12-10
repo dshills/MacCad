@@ -1514,10 +1514,11 @@ public struct FeatureOutput: Codable, Equatable, Sendable {
 
 public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public static let loftSectionCount = 2...8
+    public static let loftWallThicknessRange = 0.001...100_000.0
 
     public enum Parameters: Equatable, Sendable {
         case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters), hole(HoleParameters)
-        case loft, sweep(SweepParameters)
+        case loft, hollowLoft(wallThickness: Double), sweep(SweepParameters)
         case boolean(BooleanOperation, keepTool: Bool = false)
         case fillet(Double), chamfer(Double), shell(ShellParameters), draft(DraftParameters)
         case twoDistanceChamfer(TwoDistanceChamferParameters), distanceAngleChamfer(DistanceAngleChamferParameters)
@@ -1529,7 +1530,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .sketch: return "Sketch"
             case .extrude(let p): return p.mode == .cut ? "Cut" : "Extrude"
             case .revolve: return "Revolve"
-            case .loft: return "Loft"
+            case .loft, .hollowLoft: return "Loft"
             case .sweep: return "Sweep"
             case .hole: return "Hole"
             case .boolean(let operation, _): return "Boolean \(operation.title)"
@@ -1543,6 +1544,18 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .bodySplit: return "Split Body"
             case .importSTEP: return "Import STEP"
             }
+        }
+
+        public var isLoft: Bool {
+            switch self {
+            case .loft, .hollowLoft: true
+            default: false
+            }
+        }
+
+        public var loftWallThickness: Double? {
+            guard case .hollowLoft(let thickness) = self else { return nil }
+            return thickness
         }
     }
     public let id: CADID
@@ -1622,6 +1635,12 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     var loftOutputKey: String { "loft/\(id)" }
     var sweepOutputKey: String { "sweep/\(id)" }
 
+    static func validateLoftWallThickness(_ thickness: Double) throws {
+        guard loftWallThicknessRange.contains(thickness) else {
+            throw ModelInputError("Enter a loft wall thickness from 0.001 to 100,000 mm.", fields: .amount)
+        }
+    }
+
     func validatedSweepProfiles() throws -> (section: CADID, path: CADID) {
         guard inputs.count == 2, case .profile(let section) = inputs[0] else {
             throw GeometryFailure(.invalidInput, "Choose a section sketch and a path sketch for Sweep.", fields: .profile, .path)
@@ -1699,8 +1718,14 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "extrude": parameters = .extrude(try object.decode(ExtrudeParameters.self, forKey: "parameters"))
         case "revolve": parameters = .revolve(try object.decode(RevolveParameters.self, forKey: "parameters"))
         case "loft":
-            try body.requireKeys([])
-            parameters = .loft
+            try body.requireKeys(["wallThickness"])
+            if body.contains("wallThickness") {
+                let thickness = try body.decode(Double.self, forKey: "wallThickness")
+                try Self.validateLoftWallThickness(thickness)
+                parameters = .hollowLoft(wallThickness: thickness)
+            } else {
+                parameters = .loft
+            }
         case "sweep": parameters = .sweep(try object.decode(SweepParameters.self, forKey: "parameters"))
         case "hole": parameters = .hole(try object.decode(HoleParameters.self, forKey: "parameters"))
         case "shell": parameters = .shell(try object.decode(ShellParameters.self, forKey: "parameters"))
@@ -1761,9 +1786,10 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .revolve(let p):
             try object.encode("revolve", forKey: "type")
             try object.encode(p, forKey: "parameters")
-        case .loft:
+        case .loft, .hollowLoft:
             try object.encode("loft", forKey: "type")
-            _ = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
+            var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
+            try body.encodeIfPresent(parameters.loftWallThickness, forKey: "wallThickness")
         case .sweep(let p):
             try object.encode("sweep", forKey: "type")
             try object.encode(p, forKey: "parameters")

@@ -207,6 +207,8 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 2. Choose **Model → Loft**. Pick the sketches in spatial order from either end. Use **Add Section** to insert a station. The inspector shows signed distances from the first plane and marks a section that fails validation. Use **Sort by Plane** to correct the order or **Reverse Order** to swap the ends.
 3. Choose **Preview** and **Apply** to create one solid. To revise it, change the source sketches or select the Loft in the navigator and choose **Edit Feature**. You can also sketch on either end face.
 
+Turn on **Hollow Loft** for an open transition or duct. Enter a **Wall Thickness** or a named length parameter. The thickness is measured inward in each sketch plane. If it closes an opening, the inspector identifies that section and keeps the last valid preview while you adjust the thickness.
+
 ## Sweep a round solid or tube
 
 1. Draw an open path from lines, arcs, or splines. Select the path sketch and choose **Sketch Normal to Path**. Pick the first segment and its **Start** or **End**. **Look at Section Plane** faces the plane perpendicular to the endpoint tangent. Choose **Open Sketch**, draw one circle at the sketch origin, and finish the sketch. Keep the circle radius below the path's tightest bend radius and keep each circular arc shorter than 180°.

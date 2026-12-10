@@ -593,7 +593,7 @@ public struct PartEvaluator: Sendable {
                                            outputs: parameters.mode == .newBody ? feature.outputs : [])
             }
             try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result)
-        case .loft:
+        case .loft, .hollowLoft:
             let ids = try feature.validatedLoftProfiles()
             let sections = try ids.enumerated().map { position, id in
                 guard let sketch = result.sketches[id] else {
@@ -602,7 +602,7 @@ public struct PartEvaluator: Sendable {
                 }
                 return (id: id, draft: sketch.solution.sketch, frame: sketch.frame)
             }
-            let solid = try await geometry.loft(sections, id: feature.id)
+            let solid = try await geometry.loft(sections, id: feature.id, wallThickness: feature.parameters.loftWallThickness)
             let body = GeometryService.ExtrudedBody(profileKey: feature.loftOutputKey, solid: solid, sweepCaps: nil)
             try await publishSweep([body], mode: .newBody, target: nil, feature: feature, index: index, result: &result)
         case .sweep(let parameters):
@@ -1082,7 +1082,7 @@ private extension Feature {
         case .sketch: return .sketch
         case .extrude(let p): return p.mode == .cut ? .cut : .extrude
         case .revolve: return .revolve
-        case .loft: return .loft
+        case .loft, .hollowLoft: return .loft
         case .sweep: return .sweep
         case .hole: return .hole
         case .boolean: return .boolean

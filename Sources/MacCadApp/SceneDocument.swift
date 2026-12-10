@@ -3410,7 +3410,7 @@ final class SceneDocument: ObservableObject {
             return
         }
         if kind == .loft {
-            var draft = ModelCommand(kind: .loft, amount: "")
+            var draft = ModelCommand(kind: .loft, amount: "").usingParameters(parameterValues)
             draft.loftProfiles = profiles.suffix(2).map { Optional($0.id) }
             if let selectedFeature, profiles.contains(where: { $0.id == selectedFeature }),
                !draft.loftProfiles.contains(selectedFeature), let last = profiles.last {
@@ -4112,14 +4112,16 @@ final class SceneDocument: ObservableObject {
             draft.draftNeutral = faces.first
             draft.draftWalls = Array(faces.dropFirst())
             return ready(draft)
-        case .loft:
-            var draft = editor(.loft)
+        case .loft, .hollowLoft:
+            let wall = feature.parameters.loftWallThickness
+            var draft = editor(.loft, amount: wall.map { Dimensions.format($0, unit: unit) } ?? "", value: wall)
+            draft.loftHollow = wall != nil
             draft.loftProfiles = feature.inputs.compactMap { if case .profile(let id) = $0 { id } else { nil } }
                 .map(Optional.some)
             draft.loftSectionIndex = draft.loftProfiles.firstIndex { id in
                 id.flatMap { part.sketches[$0] } == nil
             } ?? 0
-            return draft
+            return ready(draft)
         case .sweep(let parameters):
             let wall = parameters.wallThickness
             var draft = editor(.sweep, amount: Dimensions.format(wall ?? 1, unit: unit), value: wall)
@@ -4308,6 +4310,17 @@ final class SceneDocument: ObservableObject {
         changeCommand {
             $0.loftProfiles[index] = profile
             $0.loftSectionIndex = index
+        }
+    }
+
+    func setLoftHollow(_ enabled: Bool) {
+        guard let command, command.kind == .loft, command.loftHollow != enabled else { return }
+        changeCommand {
+            $0.loftHollow = enabled
+            if enabled && $0.amount.isEmpty {
+                $0.storedAmount = 1
+                $0.amount = $0.exactDimensionText(1, for: .amount, unit: unit)
+            }
         }
     }
 
@@ -5105,7 +5118,8 @@ final class SceneDocument: ObservableObject {
                     } else if failure.fields.contains(.path), let index = failure.inputIndex,
                               case .sweep(let parameters) = feature.parameters, parameters.pathEntityIds.indices.contains(index) {
                         key = parameters.pathEntityIds[index].description
-                    } else if case .loft = feature.parameters, failure.fields.contains(.profile),
+                    } else if feature.parameters.isLoft,
+                              (failure.fields.contains(.profile) || failure.fields.contains(.amount)),
                               let index = failure.inputIndex, feature.inputs.indices.contains(index),
                               case .profile(let sketch) = feature.inputs[index] {
                         key = sketch.description

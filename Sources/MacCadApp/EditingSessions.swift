@@ -766,6 +766,7 @@ struct ModelCommand: Equatable {
     var sweep = SweepCommandDraft()
     var loftProfiles: [CADID?] = [nil, nil]
     var loftSectionIndex = 0
+    var loftHollow = false
     var editingProfile: CADID? {
         if kind == .sweep, sweep.picking == .path { return sweep.pathSketch }
         guard kind == .loft else { return profile }
@@ -915,6 +916,7 @@ struct ModelCommand: Equatable {
         case .revolve, .draft: "Angle (degrees)"
         case .bodyMirror, .bodySplit: "Plane offset"
         case .shell: "Wall thickness"
+        case .loft: "Section wall thickness"
         case .sweep: "Wall thickness"
         default: "Distance"
         }
@@ -1065,7 +1067,7 @@ struct ModelCommand: Equatable {
             inputs += draftWalls.map { .face(target, $0) }
             parameters = .draft(try .init(angle: dimensionValue(.amount, unit: unit)))
         case .loft:
-            parameters = .loft
+            parameters = loftHollow ? .hollowLoft(wallThickness: try length(unit)) : .loft
         case .sweep:
             guard let path = sweep.pathSketch, path != profile else {
                 throw ModelInputError("Choose a separate sketch for the sweep path.", fields: .path)
@@ -1489,6 +1491,7 @@ struct ModelNumericInput {
             case .bodyMirror: BodyMirrorParameters.offsetRange
             case .bodySplit: BodySplitParameters.offsetRange
             case .shell: ShellParameters.thicknessRange
+            case .loft: Feature.loftWallThicknessRange
             case .sweep: SweepParameters.wallThicknessRange
             default: length
             }

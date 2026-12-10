@@ -773,6 +773,20 @@ Hosted checks verify the analytic volume and midpoint section areas of a four-st
 
 The full Xcode suite passed 474 tests in 91.0 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and system temporary file inventories matched their baselines.
 
+## Hollow Loft
+
+### Native workflow
+
+**Hollow Loft** joined the inlet, shoulder, and outlet into an open rectangular duct. `duct_wall = 2 mm` produced one 6,904 mm³ solid with 40 × 24 × 42 mm outside bounds. A 6 mm wall marked Outlet and the thickness field, retained the 6,904 mm³ preview, and disabled Apply. Restoring the expression enabled Apply. Increasing `duct_wall` to 3 mm rebuilt the duct at 9,852 mm³ with the same bounds.
+
+A cold reopen showed the valid Loft and restored all three sections and the linked wall expression in Edit Feature. Measure reported 144 mm² at the outlet rim and 348 mm² at the inlet rim. The openings were visible from Top and Bottom. All native test instances exited.
+
+### Xcode and geometry checks
+
+Hosted checks verify exact material volume and intermediate section areas in an eccentric circular reducer, analytic inner and outer rims after STEP exchange, reversed station order, and distinct inside-wall references. The rectangular replay check follows a named thickness edit and rename through Undo, Redo, and reopening. Both opening faces, the original body and exterior references, and a downstream sketch on the outlet face survive the edit. A collapsed opening identifies the affected section and leaves the last valid preview intact.
+
+The full Xcode suite passed 476 tests in 90.8 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

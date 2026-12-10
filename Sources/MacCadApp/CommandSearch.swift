@@ -54,7 +54,7 @@ struct CommandSearch: View {
             case .modeling(.bodySplit): "slice partition divide separate solid plane halves"
             case .modeling(.shell): "hollow enclosure housing wall thickness floor cavity cap"
             case .modeling(.draft): "taper mold mould casting neutral face pull"
-            case .modeling(.loft): "transition reducer eccentric offset circles taper profiles sections"
+            case .modeling(.loft): "transition reducer eccentric offset circles taper profiles sections hollow duct"
             case .modeling(.sweep): "tube pipe routing tangent path hollow elbow torus circle spline"
             case .modeling(.extrude): "raise protrusion thickness face"
             case .modeling(.revolve): "turn spin lathe"

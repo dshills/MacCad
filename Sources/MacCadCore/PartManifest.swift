@@ -265,7 +265,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
             case .revolve(let parameters):
                 try parameters.validate()
                 try validateProfile(feature, mode: parameters.mode)
-            case .loft:
+            case .loft, .hollowLoft:
+                if let thickness = feature.parameters.loftWallThickness { try Feature.validateLoftWallThickness(thickness) }
                 let profiles = try feature.validatedLoftProfiles()
                 // A removed sketch remains a repairable reference in the history.
                 for id in profiles {

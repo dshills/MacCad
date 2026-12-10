@@ -1705,10 +1705,16 @@ std::optional<SketchPlaneGeometry> loftRectangleBasis(const LoftSection &section
     return SketchPlaneGeometry{section.origin, x, section.normal.Crossed(x), section.normal};
 }
 
-TopoDS_Face loftQuadrilateral(const std::array<gp_Pnt, 4> &points) {
+TopoDS_Face loftQuadrilateral(const std::array<gp_Pnt, 4> &points, const std::array<gp_Pnt, 4> *opening = nullptr) {
     BRepBuilderAPI_MakePolygon wire(points[0], points[1], points[2], points[3], true);
     if (!wire.IsDone()) { return {}; }
     BRepBuilderAPI_MakeFace face(wire.Wire(), true);
+    if (opening) {
+        const auto &inner = *opening;
+        BRepBuilderAPI_MakePolygon boundary(inner[0], inner[1], inner[2], inner[3], true);
+        if (!boundary.IsDone() || !face.IsDone()) { return {}; }
+        face.Add(TopoDS::Wire(boundary.Wire().Reversed()));
+    }
     return face.IsDone() ? face.Face() : TopoDS_Face{};
 }
 
@@ -1892,7 +1898,33 @@ std::string loftCapKey(const char *seed, const LoftSection &station) {
     return subshapeKey("history", "loft-cap", {seed, station.id});
 }
 
-MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, const char *seed, MCGShape **out) {
+constexpr double loftMinimumOpening = 0.001;
+
+bool loftOpeningFits(double remaining) {
+    // Account for roundoff when subtracting the inset from a large measured section.
+    return remaining >= loftMinimumOpening - 1e-9;
+}
+
+MCGStatus collapsedLoftOpening(size_t index) {
+    return status(MCG_INVALID_INPUT, "Use a thinner wall to keep this loft section open.", MCG_INPUT_AMOUNT, index + 1);
+}
+
+std::array<gp_Pnt, 4> insetLoftCorners(const std::array<gp_Pnt, 4> &corners, double thickness) {
+    std::array<gp_Pnt, 4> result;
+    for (size_t i = 0; i < corners.size(); ++i) {
+        const auto &corner = corners[i];
+        const gp_Vec next(corner, corners[(i + 1) % corners.size()]);
+        const gp_Vec previous(corner, corners[(i + corners.size() - 1) % corners.size()]);
+        result[i] = corner.Translated((next.Normalized() + previous.Normalized()) * thickness);
+    }
+    return result;
+}
+
+std::string loftInsideWallKey(const std::string &outside) {
+    return subshapeKey("history", "loft-inner-wall", {outside});
+}
+
+MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, double thickness, const char *seed, MCGShape **out) {
     const auto &first = stations.front();
     std::vector<LoftRectangle> rectangles;
     rectangles.reserve(stations.size());
@@ -1919,11 +1951,23 @@ MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, const ch
         }
     }
 
-    const auto startCap = loftQuadrilateral(rectangles.front().corners);
+    std::vector<std::array<gp_Pnt, 4>> openings;
+    const bool hollow = thickness > 0;
+    if (hollow) {
+        openings.reserve(rectangles.size());
+        for (size_t i = 0; i < rectangles.size(); ++i) {
+            const auto &section = rectangles[i];
+            if (!loftOpeningFits(std::min(section.width, section.depth) - 2 * thickness)) {
+                return collapsedLoftOpening(i);
+            }
+            openings.push_back(insetLoftCorners(section.corners, thickness));
+        }
+    }
+    const auto startCap = loftQuadrilateral(rectangles.front().corners, hollow ? &openings.front() : nullptr);
     if (startCap.IsNull()) {
         return status(MCG_INVALID_SHAPE, "OCCT could not build the cap at this loft section.", MCG_INPUT_PROFILE, 1);
     }
-    const auto endCap = loftQuadrilateral(rectangles.back().corners);
+    const auto endCap = loftQuadrilateral(rectangles.back().corners, hollow ? &openings.back() : nullptr);
     if (endCap.IsNull()) {
         return status(MCG_INVALID_SHAPE, "OCCT could not build the cap at this loft section.", MCG_INPUT_PROFILE, stations.size());
     }
@@ -1948,9 +1992,14 @@ MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, const ch
             faces.push_back({face, std::move(key)});
         }
         const double height = std::abs(stations[index].position - stations[index - 1].position);
-        // Simpson's rule integrates the product of the linearly varying width and depth exactly.
-        const double middleArea = (a.width + b.width) * (a.depth + b.depth) / 4;
-        volume += height * (a.width * a.depth + 4 * middleArea + b.width * b.depth) / 6;
+        if (hollow) {
+            // The wall area varies linearly because both sides of the bore inset by the same amount.
+            volume += height * thickness * (a.width + a.depth + b.width + b.depth - 4 * thickness);
+        } else {
+            // Simpson's rule integrates the product of the linearly varying width and depth exactly.
+            const double middleArea = (a.width + b.width) * (a.depth + b.depth) / 4;
+            volume += height * (a.width * a.depth + 4 * middleArea + b.width * b.depth) / 6;
+        }
     }
     // Reuse unique wall references. When different spans reuse the same sketch entity IDs,
     // identify the wall by its two section-and-edge pairs so reversing the loft keeps its name.
@@ -1965,14 +2014,31 @@ MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, const ch
         const size_t station = (index - 2) / roles.size(), side = (index - 2) % roles.size();
         key = subshapeKey("history", "loft-rectangular-span-wall", {seed, edgeSource(station, side), edgeSource(station + 1, side)});
     }
+    if (hollow) {
+        const size_t outsideCount = faces.size();
+        for (size_t index = 2; index < outsideCount; ++index) {
+            const size_t station = (index - 2) / roles.size(), side = (index - 2) % roles.size();
+            const size_t next = (side + 1) % roles.size();
+            const auto &a = openings[station], &b = openings[station + 1];
+            auto face = loftQuadrilateral({a[side], a[next], b[next], b[side]});
+            if (face.IsNull()) {
+                return status(MCG_INVALID_SHAPE, "OCCT could not build the inner wall to this loft section.",
+                              MCG_INPUT_PROFILE, station + 2);
+            }
+            face.Reverse();
+            faces.push_back({face, loftInsideWallKey(faces[index].key)});
+        }
+    }
     return finishAnalyticBody(faces, volume, "loft", seed, out);
 }
-}
 
-MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
-                   size_t sectionCount, const char *seed, MCGShape **out) {
+MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
+                       size_t sectionCount, std::optional<double> requestedThickness, const char *seed, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A solid output is required."); }
     *out = nullptr;
+    if (requestedThickness && !dimension(*requestedThickness)) {
+        return status(MCG_INVALID_INPUT, "Enter a loft wall thickness from 0.001 to 100,000 mm.", MCG_INPUT_AMOUNT);
+    }
     if (!curves || !sections || sectionCount < 2 || sectionCount > 8) {
         return status(MCG_MISSING_INPUT, "Choose 2–8 sketch sections for Loft.", MCG_INPUT_PROFILE);
     }
@@ -2022,7 +2088,8 @@ MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSecti
         if (consumed != curveCount) {
             return status(MCG_INVALID_INPUT, "Each loft profile must belong to a section.", MCG_INPUT_PROFILE);
         }
-        if (!round) { return loftRectangularBody(stations, seed, out); }
+        const double thickness = requestedThickness.value_or(0);
+        if (!round) { return loftRectangularBody(stations, thickness, seed, out); }
         const auto &first = stations.front(), &last = stations.back();
         const auto startKey = loftCapKey(seed, first);
         const auto endKey = loftCapKey(seed, last);
@@ -2039,6 +2106,7 @@ MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSecti
                 return status(MCG_UNSUPPORTED_TOPOLOGY, "Draw one complete circle for each round loft section.",
                               MCG_INPUT_PROFILE, i + 1);
             }
+            if (requestedThickness && !loftOpeningFits(circle.radius - thickness)) { return collapsedLoftOpening(i); }
             const auto actual = station.pointAt(circle.center);
             // Align near-parallel input frames to the first section's normal and
             // seam so matching rim angles share the same generator direction.
@@ -2054,19 +2122,47 @@ MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSecti
             const auto &start = circles[i - 1], &end = circles[i];
             const auto shift = gp_Vec(start.Location(), end.Location()) - gp_Vec(direction) * height;
             const bool straight = shift.Magnitude() <= Precision::Confusion();
-            const auto wall = straight ? loftRoundWall(start, a, b, height) : loftEccentricWall(start, end, a, b);
+            const auto makeWall = [&](double firstRadius, double lastRadius) {
+                return straight ? loftRoundWall(start, firstRadius, lastRadius, height)
+                                : loftEccentricWall(start, end, firstRadius, lastRadius);
+            };
+            const auto wall = makeWall(a, b);
             if (wall.IsNull()) {
                 return status(MCG_INVALID_SHAPE, "OCCT could not build a ruled wall between these loft sections.",
                               MCG_INPUT_PROFILE, i + 1);
             }
             const auto wallKey = subshapeKey("history", "loft-wall", {seed, previous.id, next.id});
             faces.push_back({wall, wallKey});
-            if (i == 1) { faces.push_back({roundSectionCap(start, a), startKey, 0}); }
-            if (i == stations.size() - 1) { faces.push_back({roundSectionCap(end, b), endKey, 1}); }
-            volume += (fullCircle / 2) * height * (a * a + a * b + b * b) / 3;
+            if (requestedThickness) {
+                auto inside = makeWall(a - thickness, b - thickness);
+                if (inside.IsNull()) {
+                    return status(MCG_INVALID_SHAPE, "OCCT could not build the inner wall to this loft section.",
+                                  MCG_INPUT_PROFILE, i + 1);
+                }
+                inside.Reverse();
+                faces.push_back({inside, loftInsideWallKey(wallKey)});
+                volume += (fullCircle / 2) * height * thickness * (a + b - thickness);
+            } else {
+                volume += (fullCircle / 2) * height * (a * a + a * b + b * b) / 3;
+            }
+            if (i == 1) { faces.push_back({roundSectionCap(start, a, requestedThickness ? a - thickness : 0), startKey, 0}); }
+            if (i == stations.size() - 1) {
+                faces.push_back({roundSectionCap(end, b, requestedThickness ? b - thickness : 0), endKey, 1});
+            }
         }
         return finishAnalyticBody(faces, volume, "loft", seed, out);
     });
+}
+}
+
+MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
+                   size_t sectionCount, const char *seed, MCGShape **out) {
+    return loftSections(curves, curveCount, sections, sectionCount, std::nullopt, seed, out);
+}
+
+MCGStatus mcg_loft_hollow(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
+                          size_t sectionCount, double wallThickness, const char *seed, MCGShape **out) {
+    return loftSections(curves, curveCount, sections, sectionCount, wallThickness, seed, out);
 }
 
 namespace {

@@ -228,7 +228,7 @@ struct FeatureReferences {
             case (.face, .sketch) where feature.isMidplaneSketch: index == 0 ? "First midplane face" : "Second midplane face"
             case (.face, .sketch) where feature.isAngledSketch: "Reference face"
             case (.edge, .sketch) where feature.isAngledSketch: "Hinge edge"
-            case (.profile, .loft): "Section \(index + 1)"
+            case (.profile, .loft), (.profile, .hollowLoft): "Section \(index + 1)"
             case (.profile, .sweep): index == 0 ? "Circle section" : "Path sketch"
             case (.face, .extrude(let parameters)) where parameters.extent == .toFace: "End face"
             case (.edge, _) where edgeInputs.count > 1: "\(edgeInputs.count) edge references"
@@ -1821,6 +1821,9 @@ struct WorkspaceView: View {
             return values
         case .loft:
             return [FeatureValue("Sections", .count(feature.inputs.count))]
+        case .hollowLoft(let thickness):
+            return [FeatureValue("Sections", .count(feature.inputs.count)),
+                    FeatureValue("Section wall thickness", .length(thickness), input: .amount)]
         case .sweep(let parameters):
             var values = [FeatureValue("Path segments", .count(parameters.pathEntityIds.count))]
             if let thickness = parameters.wallThickness {
@@ -2104,6 +2107,15 @@ struct WorkspaceView: View {
             Text("Use matching rectangles or circles on two to eight parallel sketch planes. Rectangles must share the same side directions.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Toggle("Hollow Loft", isOn: Binding(get: { command.loftHollow }, set: document.setLoftHollow))
+            if command.loftHollow {
+                LabeledContent("Wall Thickness (\(document.unit.rawValue))") {
+                    commandDimension("Section wall thickness", command, input: .amount).frame(maxWidth: 130)
+                }
+                Text("Thickness is measured in each sketch plane.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             ForEach(command.loftProfiles.indices, id: \.self) { index in
                 VStack(alignment: .trailing, spacing: 2) {
                     loftSectionRow(command, index: index)

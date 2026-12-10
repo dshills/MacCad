@@ -1019,7 +1019,7 @@ extension Feature.Parameters {
         case .bodySplit: "square.split.2x1"
         case .shell: "cube.transparent"
         case .draft: "angle"
-        case .loft: "square.stack.3d.up"
+        case .loft, .hollowLoft: "square.stack.3d.up"
         case .sweep: "point.topleft.down.to.point.bottomright.curvepath"
         case .fillet: "link"
         case .importSTEP: "square.and.arrow.down"

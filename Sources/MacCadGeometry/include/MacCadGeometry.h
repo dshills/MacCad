@@ -135,6 +135,8 @@ MCGStatus mcg_extrude_to_plane(const MCGCurve *curves, size_t count, MCGFrame fr
 typedef struct { MCGFrame frame; const char *id; size_t count; } MCGLoftSection;
 MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                    size_t sectionCount, const char *seed, MCGShape **out);
+MCGStatus mcg_loft_hollow(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
+                          size_t sectionCount, double wallThickness, const char *seed, MCGShape **out);
 MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame, const MCGCurve *path,
                     size_t pathCount, double wallThickness, const char *seed, MCGShape **out);
 MCGStatus mcg_revolve(const MCGCurve *curves, size_t count, MCGFrame frame, MCGPoint2 a, MCGPoint2 b,
