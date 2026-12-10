@@ -311,26 +311,10 @@ public extension SketchMirror {
                 let inputs = (0..<2).map { originals[.coordinate(constraint.id, $0)] }
                 guard inputs.contains(where: { $0 != nil }) else { continue }
                 do {
-                    let explicitInputs = try inputs.map { formula in
-                        try formula.map { try Dimensions.explicitLengthFormula($0.text, unit: $0.lengthUnit,
-                                                                               locale: locale, resolve: parameters.resolve) }
-                    }
-                    for axis in 0..<2 {
-                        let coefficients = Point2(reflectionX[axis], reflectionY[axis])
-                        let linked = (0..<2).filter { coefficients[$0] != 0 && explicitInputs[$0] != nil }
-                        guard !linked.isEmpty else { continue }
-                        let constant = (0..<2).filter { inputs[$0] == nil }.reduce(translation[axis]) {
-                            $0.addingProduct(coefficients[$1], point[$1])
-                        }
-                        let field = SketchDimensionField.coordinate(destination, axis)
-                        if linked.count == 1, let input = linked.first, coefficients[input] == 1, constant == 0 {
-                            copied[field] = inputs[input]
-                        } else {
-                            let terms = linked.compactMap { input in explicitInputs[input].map { (coefficients[input], "(\($0))") } }
-                            let reflected = try ParameterFormula(reflectedCoordinate(terms, constant: constant), unit: .mm, locale: locale)
-                            _ = try reflected.evaluate(as: .length, resolve: parameters.resolve)
-                            copied[field] = reflected
-                        }
+                    let formulas = try transformedCoordinateFormulas(inputs, point: point, x: reflectionX, y: reflectionY,
+                                                                     translation: translation, parameters: parameters)
+                    for (axis, formula) in formulas.enumerated() {
+                        if let formula { copied[.coordinate(destination, axis)] = formula }
                     }
                 } catch { throw formulaError(error, for: constraint) }
             case nil: continue
@@ -340,7 +324,52 @@ public extension SketchMirror {
     }
 }
 
-private func reflectedCoordinate(_ terms: [(coefficient: Double, formula: String)], constant: Double) -> String {
+public extension SketchTranslation {
+    func transportingRotationFormulas(_ originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,
+                                       parameters: [String: ParameterValue]) throws -> [SketchDimensionField: ParameterFormula] {
+        guard let rotation, !originals.isEmpty else { return originals }
+        var result = originals
+        for constraint in source.constraints where translatedFixedConstraints.contains(constraint.id) {
+            guard case .point(let point) = constraint.value else { continue }
+            let fields = (0..<2).map { SketchDimensionField.coordinate(constraint.id, $0) }
+            let inputs = fields.map { originals[$0] }
+            guard inputs.contains(where: { $0 != nil }) else { continue }
+            do {
+                let formulas = try transformedCoordinateFormulas(inputs, point: point, x: rotation.x, y: rotation.y,
+                                                                 translation: rotation.translation, parameters: parameters)
+                for (field, formula) in zip(fields, formulas) { result[field] = formula }
+            } catch {
+                throw ModelInputError("Cannot preserve the fixed-point formula while rotating. \(error.localizedDescription)",
+                                      fields: fields.map(ModelInputError.Field.sketchDimension))
+            }
+        }
+        return result
+    }
+}
+
+private func transformedCoordinateFormulas(_ inputs: [ParameterFormula?], point: Point2,
+                                           x: Point2, y: Point2, translation: Point2,
+                                           parameters: [String: ParameterValue]) throws -> [ParameterFormula?] {
+    let locale = ParameterFormula.wireLocale
+    let explicitInputs = try inputs.map { formula in
+        try formula.map { try Dimensions.explicitLengthFormula($0.text, unit: $0.lengthUnit, locale: locale, resolve: parameters.resolve) }
+    }
+    return try (0..<2).map { axis in
+        let coefficients = Point2(x[axis], y[axis])
+        let linked = (0..<2).filter { coefficients[$0] != 0 && explicitInputs[$0] != nil }
+        guard !linked.isEmpty else { return nil }
+        let constant = (0..<2).filter { inputs[$0] == nil }.reduce(translation[axis]) {
+            $0.addingProduct(coefficients[$1], point[$1])
+        }
+        if linked.count == 1, let input = linked.first, coefficients[input] == 1, constant == 0 { return inputs[input] }
+        let terms = linked.compactMap { input in explicitInputs[input].map { (coefficients[input], "(\($0))") } }
+        let formula = try ParameterFormula(combinedCoordinate(terms, constant: constant), unit: .mm, locale: locale)
+        _ = try formula.evaluate(as: .length, resolve: parameters.resolve)
+        return formula
+    }
+}
+
+private func combinedCoordinate(_ terms: [(coefficient: Double, formula: String)], constant: Double) -> String {
     var expression = constant == 0 ? "" : "\(constant) mm"
     for term in terms {
         if expression.isEmpty { if term.coefficient < 0 { expression = "-" } }

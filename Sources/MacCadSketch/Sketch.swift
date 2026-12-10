@@ -923,29 +923,133 @@ public struct SketchDraft: Equatable, Sendable {
 public struct SketchTranslation: Equatable, Sendable {
     public let draft: SketchDraft
     public let moved: Set<CADID>, derived: Set<CADID>, translatedFixedConstraints: Set<CADID>
+    public let rotation: SketchRotation?
+}
+
+public struct SketchRotation: Equatable, Sendable {
+    let pivot: Point2, angle: Double, cosine: Double, sine: Double
+
+    public var x: Point2 { Point2(cosine, sine) }
+    public var y: Point2 { Point2(-sine, cosine) }
+    public var translation: Point2 { point(.zero) }
+
+    init(angle: Double, pivot: Point2) {
+        self.pivot = pivot
+        let reduced = angle.remainder(dividingBy: 2 * .pi)
+        let quarterTurn = Double.pi / 2
+        let nearest = Int((reduced / quarterTurn).rounded())
+        let exact = Double(nearest) * quarterTurn
+        if abs(reduced - exact) <= 8 * Double.ulpOfOne * max(1, abs(exact)) {
+            self.angle = exact
+            (cosine, sine) = switch nearest {
+            case 0: (1, 0)
+            case 1: (0, 1)
+            case -1: (0, -1)
+            default: (-1, 0)
+            }
+        } else {
+            self.angle = reduced
+            cosine = cos(reduced); sine = sin(reduced)
+        }
+    }
+
+    func point(_ point: Point2) -> Point2 {
+        let delta = point - pivot
+        return pivot + Point2(cosine * delta.x - sine * delta.y, sine * delta.x + cosine * delta.y)
+    }
+
+    func constraintKind(_ kind: SketchConstraint.Kind) throws -> SketchConstraint.Kind {
+        let swapped: SketchConstraint.Kind
+        switch kind {
+        case .horizontal: swapped = .vertical
+        case .vertical: swapped = .horizontal
+        case .horizontalAlignment: swapped = .verticalAlignment
+        case .verticalAlignment: swapped = .horizontalAlignment
+        default: return kind
+        }
+        if sine == 0 { return kind }
+        if cosine == 0 { return swapped }
+        throw SketchError.invalid("The \(kind.title) constraint limits rotation to multiples of 90°. Edit the constraint to rotate by a different angle.")
+    }
+}
+
+private enum SketchRigidEdit {
+    case translation(Point2), rotation(SketchRotation)
+
+    var verb: String {
+        switch self { case .translation: "move"; case .rotation: "rotate" }
+    }
+    var pastTense: String {
+        switch self { case .translation: "moved"; case .rotation: "rotated" }
+    }
+    var gerund: String {
+        switch self { case .translation: "moving"; case .rotation: "rotating" }
+    }
+    var rotation: SketchRotation? {
+        if case .rotation(let rotation) = self { return rotation }
+        return nil
+    }
+    var preservesOrigin: Bool {
+        switch self { case .translation: false; case .rotation(let rotation): rotation.pivot == .zero }
+    }
+    var unchangedMessage: String {
+        switch self {
+        case .translation: "The entered distance is too small to move the selected curves."
+        case .rotation: "The entered rotation does not change the selected curves."
+        }
+    }
+
+    func point(_ point: Point2) -> Point2 {
+        switch self { case .translation(let offset): point + offset; case .rotation(let rotation): rotation.point(point) }
+    }
+    func curve(_ curve: Curve) -> Curve {
+        switch self {
+        case .translation(let offset): curve.translated(by: offset)
+        case .rotation(let rotation):
+            curve.transformed(point: rotation.point, arcAngle: { Curve.positiveAngle($0 + rotation.angle) })
+        }
+    }
+    func constraintKind(_ kind: SketchConstraint.Kind) throws -> SketchConstraint.Kind {
+        switch self { case .translation: kind; case .rotation(let rotation): try rotation.constraintKind(kind) }
+    }
 }
 
 public extension SketchDraft {
     func translating(_ selected: Set<CADID>, by offset: Point2,
                      excludingProjected projected: Set<CADID> = []) throws -> SketchTranslation {
-        guard !selected.isEmpty else { throw SketchError.invalid("Select whole sketch curves to move.") }
-        guard selected.isSubset(of: Set(entities.map(\.id))) else {
-            throw SketchError.invalid("One or more selected curves are unavailable.")
-        }
         guard offset.x.isFinite, offset.y.isFinite, offset != .zero else {
             throw SketchError.invalid("Enter a finite, nonzero distance along X or Y.")
         }
+        return try applyingRigidEdit(.translation(offset), to: selected, excludingProjected: projected)
+    }
+
+    /// Rotates selected whole curves around a pivot in local sketch coordinates. The angle is in radians.
+    func rotating(_ selected: Set<CADID>, by angle: Double, around pivot: Point2,
+                  excludingProjected projected: Set<CADID> = []) throws -> SketchTranslation {
+        guard angle.isFinite else { throw SketchError.invalid("Enter a finite rotation angle.") }
+        guard coordinateSpace.contains(pivot) else { throw SketchError.invalid("The pivot exceeds the sketch coordinate limits.") }
+        let rotation = SketchRotation(angle: angle, pivot: pivot)
+        guard rotation.angle != 0 else { throw SketchError.invalid("Enter a rotation other than zero or a whole turn.") }
+        return try applyingRigidEdit(.rotation(rotation), to: selected, excludingProjected: projected)
+    }
+
+    private func applyingRigidEdit(_ edit: SketchRigidEdit, to selected: Set<CADID>,
+                                   excludingProjected projected: Set<CADID>) throws -> SketchTranslation {
+        guard !selected.isEmpty else { throw SketchError.invalid("Select whole sketch curves to \(edit.verb).") }
+        guard selected.isSubset(of: Set(entities.map(\.id))) else {
+            throw SketchError.invalid("One or more selected curves are unavailable.")
+        }
         guard selected.isDisjoint(with: projected) else {
-            throw SketchError.invalid("Make the projected edge independent before moving it.")
+            throw SketchError.invalid("Make the projected edge independent before \(edit.gerund) it.")
         }
 
         try validateOutlineOffsets()
         try validateLinkedSketchCopies()
         guard selected.isDisjoint(with: linkedPatternEntities) else {
-            throw SketchError.invalid("Move the pattern source curves or make the pattern independent before moving its copies.")
+            throw SketchError.invalid("\(edit.verb.capitalized) the pattern source curves or make the pattern independent before \(edit.gerund) its copies.")
         }
         guard selected.isDisjoint(with: linkedMirrorEntities) else {
-            throw SketchError.invalid("Move the mirror source or axis, or make the copies independent before moving them.")
+            throw SketchError.invalid("\(edit.verb.capitalized) the mirror source or axis, or make the copies independent before \(edit.gerund) them.")
         }
         var moved = selected.subtracting(linkedOutlineEntities), derived = Set<CADID>()
         for link in outlineOffsets {
@@ -964,19 +1068,24 @@ public extension SketchDraft {
         for (index, constraint) in constraints.enumerated() {
             let references = constraint.refs.compactMap(\.entityId)
             guard !moved.isDisjoint(with: references) else { continue }
-            if constraint.kind == .lockCurve { throw SketchError.invalid("Make the projected edge independent before moving it.") }
-            if constraint.refs.contains(.origin) {
-                throw SketchError.invalid("The \(constraint.kind.title) constraint uses the sketch origin. Edit the constraint before moving these curves.")
+            if constraint.kind == .lockCurve {
+                throw SketchError.invalid("Make the projected edge independent before \(edit.gerund) it.")
+            }
+            if constraint.refs.contains(.origin), !edit.preservesOrigin {
+                throw SketchError.invalid("The \(constraint.kind.title) constraint uses the sketch origin. Edit the constraint before \(edit.gerund) these curves.")
             }
             guard references.allSatisfy(moved.contains) else {
                 throw SketchError.invalid("The \(constraint.kind.title) constraint reaches outside the selection. Select all the curves it connects.")
             }
+            result.constraints[index].kind = try edit.constraintKind(constraint.kind)
             if case .point(let fixed)? = constraint.value, constraint.kind == .fixPoint {
-                let point = fixed + offset
+                let point = edit.point(fixed)
                 guard coordinateSpace.contains(point) else {
-                    throw SketchError.invalid("A moved fixed point would exceed the sketch coordinate limits.")
+                    throw SketchError.invalid("A \(edit.pastTense) fixed point would exceed the sketch coordinate limits.")
                 }
-                if point != fixed { result.constraints[index].value = .point(point); fixedConstraints.insert(constraint.id) }
+                if point != fixed { result.constraints[index].value = .point(point) }
+                // An anchor at the pivot stays still, but its parameter axes still turn.
+                if point != fixed || edit.rotation != nil { fixedConstraints.insert(constraint.id) }
             }
         }
 
@@ -984,18 +1093,16 @@ public extension SketchDraft {
         let stationary = entities.filter { !carried.contains($0.id) }
         for (index, entity) in entities.enumerated() where moved.contains(entity.id) {
             try Task.checkCancellation()
-            let curve = entity.curve.translated(by: offset)
+            let curve = edit.curve(entity.curve)
             guard curve.isValid(in: coordinateSpace) else {
-                throw SketchError.invalid("A moved curve would exceed the sketch coordinate or size limits.")
+                throw SketchError.invalid("A \(edit.pastTense) curve would exceed the sketch coordinate or size limits.")
             }
             guard !stationary.contains(where: { curve.coincidesWithWholeCurve($0.curve) }) else {
-                throw SketchError.invalid("A moved curve would coincide with a stationary curve.")
+                throw SketchError.invalid("A \(edit.pastTense) curve would coincide with a stationary curve.")
             }
             result.entities[index].curve = curve
         }
-        guard result.entities != entities else {
-            throw SketchError.invalid("The entered distance is too small to move the selected curves.")
-        }
+        guard result.entities != entities else { throw SketchError.invalid(edit.unchangedMessage) }
         if !derived.isEmpty {
             let outline = result.linkedSketchCopySourceDraft
             let replayed = try outline.replayingOutlineOffsets(on: outline.outlineSourceDraft)
@@ -1010,7 +1117,8 @@ public extension SketchDraft {
             result = try result.replayingLinkedSketchCopies(on: result.linkedSketchCopySourceDraft)
             derived.formUnion(affectedCopies); moved.formUnion(affectedCopies)
         }
-        return SketchTranslation(draft: result, moved: moved, derived: derived, translatedFixedConstraints: fixedConstraints)
+        return SketchTranslation(draft: result, moved: moved, derived: derived, translatedFixedConstraints: fixedConstraints,
+                                 rotation: edit.rotation)
     }
 }
 

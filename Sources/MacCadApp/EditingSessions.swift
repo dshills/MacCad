@@ -170,15 +170,28 @@ struct SketchMirrorDraft {
 }
 
 struct SketchMoveDraft {
+    enum Mode: Sendable {
+        case translate, rotate
+
+        var title: String { self == .translate ? "Move Sketch Curves" : "Rotate Sketch Curves" }
+        var action: String { self == .translate ? "move" : "rotation" }
+    }
+
     let id = UUID()
     let selection: Set<CADID>
+    var mode = Mode.translate
     var x = "0", y = "0"
+    var angle = "90", pickingPivot = false
     var preview: SketchGeometryPreview?, previewIsCurrent = false
     var volumeChanges: [SketchMoveVolumeChange] = []
 
     func displacement(unit: LengthUnit, parameters: [String: ParameterValue]) throws -> Point2 {
         try Point2(evaluateSketchFormula(x, kind: .length, unit: unit, parameters: parameters).value,
                    evaluateSketchFormula(y, kind: .length, unit: unit, parameters: parameters).value)
+    }
+
+    func rotation(unit: LengthUnit, parameters: [String: ParameterValue]) throws -> Double {
+        try evaluateSketchFormula(angle, kind: .angle, unit: unit, parameters: parameters).value
     }
 }
 

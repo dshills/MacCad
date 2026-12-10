@@ -429,15 +429,28 @@ struct SketchMoveInspector: View {
     let style: WorkspaceStyle
     @FocusState private var coordinateFocus: Int?
 
+    private var rotates: Bool { move.mode == .rotate }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Move Sketch Curves").font(.headline)
-            LabeledContent("Curves to move", value: move.selection.count.formatted())
+            Text(move.mode.title).font(.headline)
+            LabeledContent(rotates ? "Curves to rotate" : "Curves to move", value: move.selection.count.formatted())
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                coordinate("Horizontal", axis: 0, value: move.x)
-                coordinate("Vertical", axis: 1, value: move.y)
-            }.disabled(document.isWorking)
-            Text("Positive distances move right and up.")
+                if rotates {
+                    input("Angle", unit: "°", accessibility: "Rotation angle", index: 2,
+                          value: move.angle, update: document.setSketchRotationAngle)
+                }
+                coordinate(rotates ? "Pivot X" : "Horizontal", axis: 0, value: move.x)
+                coordinate(rotates ? "Pivot Y" : "Vertical", axis: 1, value: move.y)
+            }.disabled(document.isWorking || move.pickingPivot)
+            if rotates {
+                PickToggleButton(active: move.pickingPivot, title: "Pick Pivot", activeTitle: "Cancel Pivot Pick", icon: "scope") {
+                    coordinateFocus = nil
+                    document.toggleSketchRotationPivotPicking()
+                }.disabled(document.isWorking)
+            }
+            Text(move.pickingPivot ? "Click a point on the sketch to set the pivot."
+                 : rotates ? "Positive angles turn counterclockwise." : "Positive distances move right and up.")
                 .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
             if let preview = move.preview {
                 HStack(spacing: 14) {
@@ -457,11 +470,12 @@ struct SketchMoveInspector: View {
                     ScrollView { volumeChanges }.frame(height: 106)
                 }.frame(maxHeight: 106, alignment: .topLeading)
             }
-            SketchOperationStatus(working: document.isWorking, workingTitle: "Checking Move…", error: document.error, style: style)
+            SketchOperationStatus(working: document.isWorking, workingTitle: rotates ? "Checking Rotation…" : "Checking Move…",
+                                  error: document.error, style: style)
             InspectorFooter(cancelShortcut: false, cancel: document.cancelSketchMove,
-                            primaryTitle: document.canApplySketchMove ? "Apply Move" : "Preview",
+                            primaryTitle: document.canApplySketchMove ? (rotates ? "Apply Rotation" : "Apply Move") : "Preview",
                             primaryShortcut: coordinateFocus == nil,
-                            primaryDisabled: !document.canApplySketchMove && document.isWorking,
+                            primaryDisabled: move.pickingPivot || (!document.canApplySketchMove && document.isWorking),
                             primary: document.canApplySketchMove ? document.applySketchMove : document.previewSketchMove)
         }.padding(14)
     }
@@ -494,11 +508,17 @@ struct SketchMoveInspector: View {
     }
 
     private func coordinate(_ title: String, axis: Int, value: String) -> some View {
-        let label = "\(title) (\(document.unit.rawValue))"
+        input(title, unit: document.unit.rawValue, accessibility: rotates ? title : "\(title) move",
+              index: axis, value: value) { document.setSketchMoveCoordinate($0, axis: axis) }
+    }
+
+    private func input(_ title: String, unit: String, accessibility: String, index: Int,
+                       value: String, update: @escaping (String) -> Void) -> some View {
+        let label = "\(title) (\(unit))"
         return GridRow {
             Text(label)
-            TextField(label, text: Binding(get: { value }, set: { document.setSketchMoveCoordinate($0, axis: axis) }))
-                .labelsHidden().accessibilityLabel("\(title) move").focused($coordinateFocus, equals: axis)
+            TextField(label, text: Binding(get: { value }, set: update))
+                .labelsHidden().accessibilityLabel(accessibility).focused($coordinateFocus, equals: index)
                 .onSubmit { Task { @MainActor in await Task.yield(); if !document.canApplySketchMove { document.previewSketchMove() } } }
         }
     }
@@ -885,6 +905,7 @@ struct SketchCanvas: View {
         .onChange(of: document.hasSketchPreviewCommand) { _, previewing in if previewing { cancelMarqueeDrag() } }
         .onChange(of: document.sketchPaste != nil || document.sketchMove != nil) { _, _ in interaction.clearTransientPointers() }
         .onChange(of: document.sketchPattern?.pickingCenter) { _, _ in interaction.patternCenterPointer = nil; interaction.hover = nil }
+        .onChange(of: document.sketchMove?.pickingPivot) { _, _ in interaction.patternCenterPointer = nil; interaction.hover = nil }
         .onChange(of: trackingDrag) { _, dragging in if !dragging { interaction.canvasDrag = nil; tools.cancelMarquee() } }
         .onChange(of: active) { _, active in
             guard !active else { return }
@@ -937,6 +958,9 @@ struct SketchCanvas: View {
                 actionToolButton("Move", icon: "arrow.up.and.down.and.arrow.left.and.right", alwaysShowLabel: true,
                                  showsLabels: showsLabels, enabled: document.canBeginSketchMove,
                                  help: "Move selected sketch curves by exact distances", accessibility: "Move Sketch Curves", action: document.beginSketchMove)
+                actionToolButton("Rotate", icon: "rotate.right", showsLabels: showsLabels, enabled: document.canBeginSketchMove,
+                                 help: "Rotate selected sketch curves around a pivot", accessibility: "Rotate Sketch Curves",
+                                 action: document.beginSketchRotation)
                 actionToolButton("Mirror", icon: "arrow.left.and.right", showsLabels: showsLabels, enabled: document.canBeginSketchMirror,
                                  help: "Mirror selected sketch curves across a line", accessibility: "Mirror Sketch", action: document.beginSketchMirror)
                 actionToolButton("Pattern", icon: "square.grid.2x2", showsLabels: showsLabels, enabled: document.canBeginSketchPattern,
@@ -981,6 +1005,7 @@ struct SketchCanvas: View {
         let relatedEntities = Set(related.compactMap(\.entityId)), projected = session.projectedEntities, linked = session.linkedEntities
         let mirror = document.sketchMirror, outline = document.sketchOutline, corner = document.sketchFillet
         let paste = document.sketchPaste, pasted = paste?.preview, move = document.sketchMove, movePreview = move?.preview
+        let pivot = document.sketchRotationPivot
         let cornerLines = corner?.lines ?? [], cornerReview = corner?.review, patternPreview = document.sketchPattern?.preview
         let circular = circularPatternPreview
         let geometryPreview = mirror?.preview ?? outline?.preview ?? pasted ?? patternPreview
@@ -992,6 +1017,7 @@ struct SketchCanvas: View {
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let circular, let draft = patternPreview?.session.draft { drawCircularPatternGuide(circular, in: draft, plane: plane, context: context) }
+            if let pivot, move?.pickingPivot == false { drawPatternCenter(plane.screen(pivot), color: style.count, in: context) }
             if let center = interaction.patternCenterPointer { drawPatternCenter(plane.screen(center), color: style.count, in: context) }
             if let marquee, let marqueeInk {
                 let box = Path(screenRect(Paper.Bounds(minimum: marquee.start, maximum: marquee.end), in: plane))
@@ -1108,14 +1134,13 @@ struct SketchCanvas: View {
             guard tools.marquee == nil else { return }
             switch phase {
             case .active(let location):
-                if let pattern = document.sketchPattern {
-                    if pattern.pickingCenter {
+                if document.sketchPattern != nil || document.sketchMove != nil {
+                    if document.sketchPattern?.pickingCenter == true || document.sketchMove?.pickingPivot == true {
                         let next = drawingSnap(at: location, plane: plane)?.point ?? plane.world(location)
                         if interaction.patternCenterPointer != next { interaction.patternCenterPointer = next }
                     }
                     return
                 }
-                if document.sketchMove != nil { return }
                 if let paste = document.sketchPaste {
                     if paste.placement == nil, interaction.pastePointer != location { interaction.pastePointer = location }
                     return
@@ -1315,7 +1340,10 @@ struct SketchCanvas: View {
             if pattern.pickingCenter { document.setSketchPatternCenter(drawingSnap(at: location, plane: plane)?.point ?? plane.world(location)) }
             return
         }
-        if document.sketchMove != nil { return }
+        if let move = document.sketchMove {
+            if move.pickingPivot { document.setSketchRotationPivot(drawingSnap(at: location, plane: plane)?.point ?? plane.world(location)) }
+            return
+        }
         if document.sketchPaste != nil { document.placeSketchPaste(at: plane.world(location)); return }
         if document.sketchMirror != nil {
             if let axis = copyReference(at: location, plane: plane, candidates: document.sketchMirrorAxes)?.entityId { document.chooseSketchMirrorAxis(axis) }

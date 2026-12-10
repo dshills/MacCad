@@ -10,6 +10,80 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testRotateSketchCurvesTransportsNamedAnchorsAndRebuildsTheSameSolid() async throws {
+        let history = makeHistory()
+        let stockX = try DocumentParameter(name: "stock_x", kind: .length, formula: .init("7 mm", unit: .mm))
+        let stockY = try DocumentParameter(name: "stock_y", kind: .length, formula: .init("4 mm", unit: .mm))
+        let turn = try DocumentParameter(name: "quarter_turn", kind: .angle, formula: .init("90 deg", unit: .mm))
+        try await setParameters([stockX, stockY, turn], in: history)
+        var draft = SketchDraft()
+        let lines = try draft.rectangle(Point2(7, -6), Point2(19, 2), dimensioned: true)
+        let anchor = try XCTUnwrap(draft.constraints.first { $0.kind == .fixPoint })
+        let x = SketchDimensionField.coordinate(anchor.id, 0), y = SketchDimensionField.coordinate(anchor.id, 1)
+        let profile = try Feature(.sketch(.init(frame: .init(.xy), draft: draft)), inputs: [.datum(.xy)],
+                                  expressions: [.init(field: .sketchDimension(x), formula: .init("stock_x", unit: .mm)),
+                                                .init(field: .sketchDimension(y), formula: .init("stock_y - 1", unit: .cm))])
+        try await append([profile, Feature.extrude(profile.id, distance: 6)], to: history)
+        let original = try firstBody(in: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        let baseline = document.part.package.manifest
+        document.editFeature(profile.id)
+        let before = try XCTUnwrap(document.sketch)
+        document.selectAllSketchCurves()
+        XCTAssertEqual(CommandSearch.Command.matching("Rotate Sketch Curves", in: document).first, .sketchRotate)
+        document.beginSketchRotation()
+        document.toggleSketchRotationPivotPicking()
+        document.setSketchRotationPivot(Point2(2, 3))
+        XCTAssertEqual(document.sketchRotationPivot, Point2(2, 3))
+        document.setSketchRotationAngle("quarter_turn")
+        document.previewSketchMove()
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplySketchMove, document.error ?? "")
+        let preview = try XCTUnwrap(document.sketchMove?.preview)
+        XCTAssertEqual(preview.source, Set(lines))
+        XCTAssertEqual(preview.session.draft.entities.map(\.id), before.draft.entities.map(\.id))
+        XCTAssertEqual(try preview.session.dimensionFormulas[x]?.references(), ["stock_y"])
+        XCTAssertEqual(try preview.session.dimensionFormulas[y]?.references(), ["stock_x"])
+        XCTAssertEqual(preview.session.draft.constraints.first { $0.id == anchor.id }?.value, .point(Point2(11, 8)))
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.setSketchRotationAngle("45")
+        document.previewSketchMove()
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.canApplySketchMove)
+        XCTAssertTrue(document.error?.contains("90°") == true, document.error ?? "")
+        XCTAssertEqual(document.sketchMove?.preview?.session.draft, preview.session.draft)
+        document.setSketchRotationAngle("quarter_turn")
+        document.previewSketchMove()
+        await document.waitUntilIdle()
+        document.applySketchMove()
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, before.draft)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, preview.session.draft)
+        await document.finishSketchAndWait()
+
+        func checkSolid(_ document: SceneDocument, y: Double) throws {
+            let solid = try document.firstBody()
+            XCTAssertEqual(solid.version, original.version)
+            XCTAssertEqual(solid.scene.properties.volume, 576, accuracy: 1e-7)
+            assertDistance(solid.scene.properties.minimum, SIMD3(3, y, 0), accuracy: 1e-7)
+            assertDistance(solid.scene.properties.maximum, SIMD3(11, y + 12, 6), accuracy: 1e-7)
+        }
+        try checkSolid(document, y: 8)
+        let reopened = try await saveAndReopenDocument(document, named: "Rotated Stock.maccad").document
+        try checkSolid(reopened, y: 8)
+        var changed = reopened.part.package.manifest
+        let shiftedX = try DocumentParameter(name: "stock_x", kind: .length, formula: .init("9 mm", unit: .mm))
+        changed.setParameters([shiftedX, stockY, turn])
+        reopened.beginParameterEditing()
+        reopened.previewParameterChanges(changed)
+        await reopened.waitUntilIdle()
+        XCTAssertTrue(reopened.canApplyParameterPreview(changed), reopened.error ?? "")
+        reopened.applyParameterPreview(changed)
+        try checkSolid(reopened, y: 10)
+    }
+
     @MainActor func testVertexToFaceDistancePreservesPreselectionAndPickOrder() async throws {
         let service = geometry
         let (history, _, stock) = try await makeStockHistory(size: Point2(12, 8), thickness: 6, geometry: service)

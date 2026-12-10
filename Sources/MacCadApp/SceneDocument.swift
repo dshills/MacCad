@@ -2564,10 +2564,17 @@ final class SceneDocument: ObservableObject {
     var canBeginSketchMove: Bool {
         canBeginSketchPreviewCommand && sketchTools.tool == .select && sketchTools.marquee == nil && !selectedSketchCurveIDs.isEmpty
     }
-    func beginSketchMove() { guard canBeginSketchMove else { return }; sketchMove = SketchMoveDraft(selection: selectedSketchCurveIDs); error = nil }
+    func beginSketchMove() { beginSketchTransform(.translate) }
+    func beginSketchRotation() { beginSketchTransform(.rotate) }
+
+    private func beginSketchTransform(_ mode: SketchMoveDraft.Mode) {
+        guard canBeginSketchMove else { return }
+        sketchMove = SketchMoveDraft(selection: selectedSketchCurveIDs, mode: mode)
+        error = nil
+    }
 
     func setSketchMoveCoordinate(_ value: String, axis: Int) {
-        guard !isWorking, var move = sketchMove else { return }
+        guard !isWorking, var move = sketchMove, !move.pickingPivot else { return }
         switch axis {
         case 0 where move.x != value: move.x = value
         case 1 where move.y != value: move.y = value
@@ -2576,29 +2583,64 @@ final class SceneDocument: ObservableObject {
         move.previewIsCurrent = false; sketchMove = move; error = nil
     }
 
+    func setSketchRotationAngle(_ value: String) {
+        guard !isWorking, var move = sketchMove, move.mode == .rotate, !move.pickingPivot, move.angle != value else { return }
+        move.angle = value; move.previewIsCurrent = false; sketchMove = move; error = nil
+    }
+
+    func toggleSketchRotationPivotPicking() {
+        guard !isWorking, var move = sketchMove, move.mode == .rotate else { return }
+        move.pickingPivot.toggle(); sketchMove = move; error = nil
+    }
+
+    var sketchRotationPivot: Point2? {
+        guard let move = sketchMove, move.mode == .rotate,
+              let point = try? move.displacement(unit: unit, parameters: parameterValues),
+              sketch?.draft.coordinateSpace.contains(point) == true else { return nil }
+        return point
+    }
+
+    func setSketchRotationPivot(_ point: Point2) {
+        guard !isWorking, var move = sketchMove, move.mode == .rotate, move.pickingPivot,
+              sketch?.draft.coordinateSpace.contains(point) == true else { return }
+        let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...11)).grouping(.never)
+        move.x = (point.x / unit.multiplier).formatted(number)
+        move.y = (point.y / unit.multiplier).formatted(number)
+        move.pickingPivot = false; move.previewIsCurrent = false; sketchMove = move; error = nil
+    }
+
     func previewSketchMove() {
-        guard !isWorking, let move = sketchMove, let source = sketch else { return }
+        guard !isWorking, let move = sketchMove, !move.pickingPivot, let source = sketch else { return }
         sketchMove?.previewIsCurrent = false
         run(previewing: true) { document in
-            let displacement = try move.displacement(unit: document.unit, parameters: document.parameterValues)
-            let draft = source.draft, projected = source.projectedEntities, selection = move.selection
-            let translation = try await document.runDetached {
-                try draft.translating(selection, by: displacement, excludingProjected: projected)
+            let point = try move.displacement(unit: document.unit, parameters: document.parameterValues)
+            let radians = move.mode == .rotate ? try move.rotation(unit: document.unit, parameters: document.parameterValues) : 0
+            let draft = source.draft, projected = source.projectedEntities, selection = move.selection, mode = move.mode
+            let transform = try await document.runDetached {
+                switch mode {
+                case .translate: try draft.translating(selection, by: point, excludingProjected: projected)
+                case .rotate: try draft.rotating(selection, by: radians, around: point, excludingProjected: projected)
+                }
             }
             try Task.checkCancellation()
-            var proposed = source; proposed.draft = translation.draft
-            for constraint in source.draft.constraints where translation.translatedFixedConstraints.contains(constraint.id) {
-                guard case .point(let point) = constraint.value else { continue }
-                for axis in 0..<2 {
-                    let field = SketchDimensionField.coordinate(constraint.id, axis)
-                    if let formula = proposed.dimensionFormulas[field] {
-                        proposed.dimensionFormulas[field] = try formula.adjusted(from: point[axis], to: point[axis] + displacement[axis], as: .length)
+            var proposed = source; proposed.draft = transform.draft
+            if move.mode == .rotate {
+                proposed.dimensionFormulas = try transform.transportingRotationFormulas(
+                    source.dimensionFormulas, from: draft, parameters: document.parameterValues)
+            } else {
+                for constraint in draft.constraints where transform.translatedFixedConstraints.contains(constraint.id) {
+                    guard case .point(let oldPoint) = constraint.value else { continue }
+                    for axis in 0..<2 {
+                        let field = SketchDimensionField.coordinate(constraint.id, axis)
+                        if let formula = proposed.dimensionFormulas[field] {
+                            proposed.dimensionFormulas[field] = try formula.adjusted(from: oldPoint[axis], to: oldPoint[axis] + point[axis], as: .length)
+                        }
                     }
                 }
             }
             let baseline = document.part
-            var (preview, candidate) = try await document.evaluateSketchGeometry(proposed, source: translation.moved, created: [], action: "move")
-            preview.selectionAfterApply = move.selection.subtracting(translation.derived)
+            var (preview, candidate) = try await document.evaluateSketchGeometry(proposed, source: transform.moved, created: [], action: move.mode.action)
+            preview.selectionAfterApply = move.selection.subtracting(transform.derived)
             guard var current = document.sketchMove, current.id == move.id else { return }
             current.preview = preview; current.previewIsCurrent = true
             current.volumeChanges = document.sketchMoveVolumeChanges(from: baseline, to: candidate.result)
@@ -2619,7 +2661,9 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    var canApplySketchMove: Bool { sketchMove?.previewIsCurrent == true && canApplySketchGeometry(sketchMove?.preview) }
+    var canApplySketchMove: Bool {
+        sketchMove?.previewIsCurrent == true && sketchMove?.pickingPivot == false && canApplySketchGeometry(sketchMove?.preview)
+    }
     func applySketchMove() { if canApplySketchMove { applySketchGeometry(sketchMove?.preview) } }
     func cancelSketchMove() { if sketchMove != nil { cancelSketchPreviewSubEditor() } }
 
@@ -5201,6 +5245,7 @@ final class SceneDocument: ObservableObject {
         if !commandSearch {
             switch sketchSubEditor {
             case .pattern(let p) where p.pickingCenter: toggleSketchPatternCenterPicking(); return
+            case .move(let move) where move.pickingPivot: toggleSketchRotationPivotPicking(); return
             case .projection: cancelSketchProjection(); return
             case .mirror, .move, .pattern, .paste, .outline, .fillet: cancelSketchPreviewSubEditor(); return
             case nil: break

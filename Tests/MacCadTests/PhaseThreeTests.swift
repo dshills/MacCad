@@ -9863,6 +9863,131 @@ final class PhaseThreeTests: XCTestCase {
         try checkSolid(try await history.prepareOpen(NativePackage.open(file)))
     }
 
+    func testSketchRotationTransportsExactCurvesAndRelativeConstraints() throws {
+        let pivot = Point2(5, 2), angle = -Double.pi / 3
+        let line = SketchEntity(.line(pivot, Point2(9, 2)))
+        let guide = SketchEntity(.line(Point2(2, -4), Point2(2, -1)), construction: true)
+        let circle = SketchEntity(.circle(center: Point2(17, 12), radius: 2))
+        let arc = SketchEntity(.arc(center: Point2(-7, 9), radius: 3, startAngle: 0.25, sweep: -1.2))
+        let spline = SketchEntity(.spline(start: Point2(8, -8), control1: Point2(10, -7),
+                                         control2: Point2(10, -4), end: Point2(13, -5)))
+        let anchor = SketchConstraint(.fixPoint, [.init(line.id, .start)], .point(pivot))
+        let fixedCircle = SketchConstraint(.fixPoint, [.init(circle.id, .center)], .point(Point2(17, 12)))
+        let angleConstraint = SketchConstraint(.angle, [.init(line.id, .entity), .init(guide.id, .entity)], .scalar(.pi / 2))
+        let radius = SketchConstraint(.radius, [.init(arc.id, .entity)], .scalar(3))
+        let draft = SketchDraft(entities: [line, guide, circle, arc, spline], constraints: [anchor, fixedCircle, angleConstraint, radius])
+        let selected = Set(draft.entities.map(\.id))
+        let result = try draft.rotating(selected, by: angle, around: pivot)
+        let rotation = try XCTUnwrap(result.rotation)
+        let solver = SketchSolver()
+        let baseline = try solver.solve(draft), solved = try solver.solve(result.draft)
+        XCTAssertTrue(baseline.status.accepted)
+        XCTAssertTrue(solved.status.accepted)
+        XCTAssertEqual(solved.degreesOfFreedom, baseline.degreesOfFreedom)
+        XCTAssertEqual(result.moved, selected)
+        XCTAssertTrue(result.derived.isEmpty)
+        XCTAssertEqual(result.translatedFixedConstraints, [anchor.id, fixedCircle.id])
+        XCTAssertEqual(result.draft.entities.map(\.id), draft.entities.map(\.id))
+        XCTAssertEqual(result.draft.entities.map(\.construction), draft.entities.map(\.construction))
+        XCTAssertEqual(result.draft.constraints.map(\.id), draft.constraints.map(\.id))
+        XCTAssertEqual(result.draft.constraints[0], anchor)
+        XCTAssertEqual(result.draft.constraints[2], angleConstraint)
+        XCTAssertEqual(result.draft.constraints[3], radius)
+
+        func expected(_ point: Point2) -> Point2 {
+            let delta = point - pivot
+            return pivot + Point2(cos(angle) * delta.x - sin(angle) * delta.y,
+                                  sin(angle) * delta.x + cos(angle) * delta.y)
+        }
+        for (source, target) in zip(draft.entities, result.draft.entities) {
+            XCTAssertEqual(source.curve.kind, target.curve.kind)
+            XCTAssertEqual(source.curve.radius, target.curve.radius)
+            for role in [SketchRef.Role.start, .end, .center, .control1, .control2] {
+                guard let original = source.curve.point(role) else { continue }
+                let transformed = try XCTUnwrap(target.curve.point(role))
+                assertDistance(transformed, expected(original), accuracy: 1e-9)
+                assertDistance(transformed, rotation.x * original.x + rotation.y * original.y + rotation.translation, accuracy: 1e-9)
+            }
+        }
+        guard case .arc(_, _, _, let sweep) = result.draft.entities[3].curve else { return XCTFail("Expected a rotated circular arc.") }
+        XCTAssertEqual(sweep, -1.2)
+        XCTAssertEqual(result.draft.constraints[1].value, .point(expected(Point2(17, 12))))
+    }
+
+    func testSketchRotationSwapsAxesAndReplaysLinkedGeometry() throws {
+        let origin = Point2(3, 4)
+        var draft = SketchDraft()
+        let ids = try draft.rectangle(origin, Point2(13, 10), dimensioned: true)
+        let seed = try XCTUnwrap(ids.first)
+        draft = try draft.linkedOffsetOutline(from: seed, distance: 1, outward: false).draft
+        let outline = try XCTUnwrap(draft.outlineOffsets.first)
+        let pattern = try SketchRectangularPattern(sourceIDs: [seed], columns: 2, rows: 1, columnSpacing: 25, rowSpacing: 0)
+        draft = try draft.settingRectangularPattern(pattern)
+        let patternCopy = try XCTUnwrap(pattern.outputID(sourceID: seed, row: 0, column: 1))
+
+        let rotated = try draft.rotating(Set(ids), by: -.pi / 2, around: origin)
+        let rotation = try XCTUnwrap(rotated.rotation)
+        XCTAssertEqual(rotation.x, Point2(0, -1))
+        XCTAssertEqual(rotation.y, Point2(1, 0))
+        XCTAssertEqual(rotation.translation, Point2(-1, 7))
+        XCTAssertEqual(rotated.moved, Set(ids + outline.outputIDs + [patternCopy]))
+        XCTAssertEqual(rotated.derived, Set(outline.outputIDs + [patternCopy]))
+        XCTAssertEqual(rotated.draft.entities.map(\.id), draft.entities.map(\.id))
+        XCTAssertEqual(rotated.draft.outlineOffsets, [outline])
+        XCTAssertEqual(rotated.draft.rectangularPatterns, [pattern])
+        for (source, target) in zip(draft.constraints, rotated.draft.constraints) {
+            XCTAssertEqual(source.id, target.id)
+            XCTAssertEqual(source.refs, target.refs)
+            XCTAssertEqual(source.value, target.value)
+            switch source.kind {
+            case .horizontal: XCTAssertEqual(target.kind, .vertical)
+            case .vertical: XCTAssertEqual(target.kind, .horizontal)
+            default: XCTAssertEqual(target.kind, source.kind)
+            }
+        }
+        let solved = try SketchSolver().solve(rotated.draft)
+        XCTAssertTrue(solved.status.accepted)
+        XCTAssertEqual(solved.degreesOfFreedom, 0)
+        func curve(_ id: CADID, in draft: SketchDraft) throws -> Curve {
+            try XCTUnwrap(draft.entities.first { $0.id == id }?.curve)
+        }
+        for id in ids + outline.outputIDs {
+            for role in [SketchRef.Role.start, .end] {
+                let a = try XCTUnwrap(try curve(id, in: draft).point(role))
+                let b = try XCTUnwrap(try curve(id, in: solved.sketch).point(role))
+                assertDistance(b, Point2(a.y - 1, 7 - a.x), accuracy: 1e-8)
+            }
+        }
+        let rotatedSeed = try curve(seed, in: solved.sketch)
+        XCTAssertEqual(try curve(patternCopy, in: solved.sketch), rotatedSeed.translated(by: Point2(25, 0)))
+    }
+
+    func testSketchRotationRejectsUntransportableConstraintsAndDirectProjectionEdits() throws {
+        let first = SketchEntity(.line(.zero, Point2(10, 0)), construction: true)
+        let second = SketchEntity(.line(Point2(3, 0), Point2(3, 4)), construction: true)
+        let horizontal = SketchConstraint(.horizontal, [.init(first.id, .entity)])
+        let alignment = SketchConstraint(.horizontalAlignment, [.init(first.id, .start), .init(second.id, .start)])
+        let origin = SketchConstraint(.coincident, [.init(first.id, .start), .origin])
+        let draft = SketchDraft(entities: [first, second], constraints: [horizontal, alignment, origin])
+        let selected = Set(draft.entities.map(\.id))
+        func reject(_ angle: Double, pivot: Point2 = .zero, ids: Set<CADID>? = nil,
+                    projected: Set<CADID> = [], contains message: String) {
+            XCTAssertThrowsError(try draft.rotating(ids ?? selected, by: angle, around: pivot, excludingProjected: projected)) {
+                XCTAssertTrue($0.localizedDescription.contains(message), $0.localizedDescription)
+            }
+        }
+        reject(.pi / 6, contains: "90°")
+        reject(.pi / 2, pivot: Point2(1, 1), contains: "origin")
+        reject(.pi / 2, ids: [first.id], contains: "outside the selection")
+        reject(.pi / 2, projected: [first.id], contains: "projected edge independent")
+        reject(.pi / 2, pivot: Point2(100_001, 0), contains: "pivot exceeds")
+        reject(.infinity, contains: "finite rotation angle")
+        reject(2 * .pi, contains: "whole turn")
+        let rotated = try draft.rotating(selected, by: .pi / 2, around: .zero)
+        XCTAssertEqual(rotated.draft.constraints.map(\.kind), [.vertical, .verticalAlignment, .coincident])
+        XCTAssertTrue(try SketchSolver().solve(rotated.draft).status.accepted)
+    }
+
     @MainActor func testSketchMoveReportsDownstreamHoleVolumeChangeBeforeApply() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         var draft = SketchDraft()
