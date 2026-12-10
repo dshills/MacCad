@@ -795,7 +795,9 @@ struct BlueprintRigidPlacement: Sendable {
 struct BlueprintHolePath: Sendable {
     private struct CavityEvidence: Sendable {
         let stock: Solid; let drilled: Solid; let centers: [SIMD3<Double>]
-        let parameters: HoleParameters; let transitions: [GeometryService.HoleFaceTransition]
+        let parameters: HoleParameters
+        let endPlane: (origin: SIMD3<Double>, normal: SIMD3<Double>)?
+        let transitions: [GeometryService.HoleFaceTransition]
     }
 
     let body: EvaluatedBody; let placement: BlueprintRigidPlacement; let frame: SketchFrame
@@ -824,7 +826,8 @@ struct BlueprintHolePath: Sendable {
         let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: sketchCenters)
         let positions = BlueprintHolePositions(hole: hole, diagnostics: part.patternCutDiagnostics[source.featureId])
         let centers = positions.centers(in: guide).map(frame.world)
-        guard !centers.isEmpty else { return nil }
+        let endPlane = part.holeEndPlanes[source.featureId]
+        guard !centers.isEmpty, hole.depth != .toFace || endPlane != nil else { return nil }
         var transitions: [GeometryService.HoleFaceTransition] = []
         for step in steps {
             let operation: GeometryService.HoleFaceTransition.Operation
@@ -837,14 +840,14 @@ struct BlueprintHolePath: Sendable {
             transitions.append(.init(solid: step.body.scene.solid, operation: operation))
         }
         evidence = CavityEvidence(stock: stock.scene.solid, drilled: drilled.scene.solid, centers: centers,
-                                  parameters: hole, transitions: transitions)
+                                  parameters: hole, endPlane: endPlane, transitions: transitions)
     }
 
     func retainsCavity(using geometry: GeometryService) async throws -> Bool {
         guard let evidence else { return true }
         return try await geometry.holeFacesRemainUnchanged(stock: evidence.stock, drilled: evidence.drilled,
                                                            centers: evidence.centers, outward: outward,
-                                                           hole: evidence.parameters,
+                                                           hole: evidence.parameters, endPlane: evidence.endPlane,
                                                            transitions: evidence.transitions)
     }
 

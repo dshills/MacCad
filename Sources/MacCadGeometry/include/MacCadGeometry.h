@@ -180,10 +180,11 @@ typedef struct {
 } MCGHoleFaceStep;
 /* Requires the same trimmed cavity faces, or exact face history after a rigid move.
  * For joins, the authored tool checks whether new material enters the cavity.
- * A zero tool length bounds the inspection by the original stock. */
+ * An end plane trims that tool at every hole position. A zero tool length with
+ * no end plane bounds the inspection by the original stock. */
 MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drilled,
                                    const MCGPoint *centers, size_t centerCount, MCGPoint outward,
-                                   MCGHoleTool tool, double pointDepth, const MCGHoleFaceStep *steps,
+                                   MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane, const MCGHoleFaceStep *steps,
                                    size_t count, int32_t *unchanged);
 const char *mcg_stable_subshape_key(const MCGShape *shape, MCGSubshape type, const char *key);
 /* Returns an earlier unambiguous name for the same edge, when it differs. */

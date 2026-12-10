@@ -3715,14 +3715,41 @@ std::optional<bool> planarTrimFacesCavity(const TopoDS_Face &face, const TopoDS_
     return side < 0;
 }
 
+struct HoleTermination {
+    gp_Pln plane;
+    gp_Pnt mouth;
+    gp_Vec inward;
+    double length;
+};
+
+MCGStatus trimHoleTool(MCGShape &cutter, const HoleTermination &termination, size_t position);
+
 std::vector<TopoDS_Shape> holeInspectionTools(const TopoDS_Shape &stock, const std::vector<gp_Pnt> &mouths,
-                                              const gp_Vec &outward, MCGHoleTool tool, double pointDepth) {
+                                              const gp_Vec &outward, MCGHoleTool tool, double pointDepth,
+                                              const std::optional<gp_Pln> &endPlane) {
     // Probe just across each open end as well. A flush cap fills the opening
     // without adding volume inside the original cutter or altering its walls.
     constexpr double portDepth = 0.0001;
-    if (tool.length == 0) {
-        // Through holes use the original stock extent. For a face termination,
-        // this is a conservative superset of the cavity inside the stock.
+    const gp_Vec inward = -outward;
+    std::optional<gp_Pln> obliqueGuard;
+    if (endPlane) {
+        const gp_Vec normal(endPlane->Axis().Direction());
+        const double incidence = inward.Dot(normal);
+        if (std::abs(incidence) <= 1e-9) { return {}; }
+        const auto depthAt = [&](const gp_Pnt &mouth) {
+            return gp_Vec(mouth, endPlane->Location()).Dot(normal) / incidence;
+        };
+        const double gradient = inward.CrossMagnitude(normal) / std::abs(incidence);
+        tool.length = depthAt(mouths.front()) + portDepth;
+        if (gradient > 1e-12) {
+            double farthest = tool.length;
+            for (const auto &mouth : mouths) { farthest = std::max(farthest, depthAt(mouth) + portDepth); }
+            tool.length = farthest + (tool.diameter / 2) * gradient + 0.01;
+            // Use the same end plane for every copy, with only the flush-cap guard beyond it.
+            obliqueGuard = endPlane->Translated(inward * portDepth);
+        }
+    } else if (tool.length == 0) {
+        // Through holes use the original stock extent.
         Bnd_Box bounds;
         BRepBndLib::AddOptimal(stock, bounds, false, false);
         if (bounds.IsVoid() || bounds.IsOpen()) { return {}; }
@@ -3746,9 +3773,17 @@ std::vector<TopoDS_Shape> holeInspectionTools(const TopoDS_Shape &stock, const s
     const auto mouthGuard = BRepPrimAPI_MakeCylinder(placement, mouthRadius, portDepth).Shape();
     std::vector<TopoDS_Shape> tools;
     tools.reserve(2 * mouths.size());
-    for (const auto &mouth : mouths) {
+    for (size_t i = 0; i < mouths.size(); ++i) {
+        const auto &mouth = mouths[i];
         const auto shift = translationLocation(gp_Vec(mouths.front(), mouth));
-        tools.push_back(guardTool->solid.Moved(shift));
+        auto cavity = guardTool->solid.Moved(shift);
+        if (obliqueGuard) {
+            MCGShape cutter{std::move(cavity)};
+            const HoleTermination termination{*obliqueGuard, mouth, inward, tool.length};
+            if (trimHoleTool(cutter, termination, i + 1).code != MCG_OK) { return {}; }
+            cavity = std::move(cutter.solid);
+        }
+        tools.push_back(std::move(cavity));
         tools.push_back(mouthGuard.Moved(shift));
     }
     return tools;
@@ -3783,7 +3818,7 @@ bool addedMaterialStaysOutsideHoles(const TopoDS_Shape &before, const TopoDS_Sha
 
 MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drilled,
                                    const MCGPoint *centers, size_t centerCount, MCGPoint outward,
-                                   MCGHoleTool tool, double pointDepth, const MCGHoleFaceStep *steps,
+                                   MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane, const MCGHoleFaceStep *steps,
                                    size_t count, int32_t *unchanged) {
     if (!stock || !drilled || !centers || !centerCount || centerCount > 100 || !unchanged || (count && !steps)) {
         return status(MCG_INVALID_INPUT, "Stock, the drilled body, and its subsequent versions are required.");
@@ -3796,6 +3831,14 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
             return status(MCG_INVALID_INPUT, "The hole inspection frame is invalid.");
         }
         holeOutward.Normalize();
+        std::optional<gp_Pln> termination;
+        if (endPlane) {
+            gp_Pnt origin; gp_Dir normal;
+            if (!parseOriginNormal(endPlane->origin, endPlane->normal, origin, normal)) {
+                return status(MCG_INVALID_INPUT, "The hole inspection end plane is invalid.", MCG_INPUT_HOLE_END_FACE);
+            }
+            termination.emplace(origin, normal);
+        }
         std::vector<gp_Pnt> mouths; mouths.reserve(centerCount);
         for (size_t i = 0; i < centerCount; ++i) {
             if (!isFinite(centers[i])) { return status(MCG_INVALID_INPUT, "The hole centers must be finite."); }
@@ -3876,7 +3919,7 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
         for (const auto ordinal : protectedFaces) { witnesses.push_back(currentFaces(ordinal)); }
         std::vector<TopoDS_Shape> tools;
         if (count && std::any_of(steps, steps + count, [](const auto &step) { return step.kind == MCG_HOLE_FACE_JOIN; })) {
-            tools = holeInspectionTools(stock->solid, mouths, holeOutward, tool, pointDepth);
+            tools = holeInspectionTools(stock->solid, mouths, holeOutward, tool, pointDepth, termination);
             if (tools.empty()) { return status(); }
         }
         const auto *current = drilled;
@@ -5887,13 +5930,6 @@ MCGStatus readPatternOmissions(uint32_t positions, const uint32_t *omissions, si
     }
     return status();
 }
-
-struct HoleTermination {
-    gp_Pln plane;
-    gp_Pnt mouth;
-    gp_Vec inward;
-    double length;
-};
 
 MCGStatus trimHoleTool(MCGShape &cutter, const HoleTermination &termination, size_t position) {
     const auto failure = status(MCG_INVALID_SHAPE, "The end face could not trim the entire hole.",

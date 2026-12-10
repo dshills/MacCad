@@ -4026,6 +4026,75 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertFalse(missingText.contains("42 mm"))
     }
 
+    @MainActor func testToFaceDrawingKeepsHoleDimensionsAfterJoiningBelowTheEndPlane() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)
+        let xy = SketchFrame(.xy)
+        let pocketProfile = try await add(.sketch(.init(frame: xy, draft: try .rectangle(Point2(10, 12), Point2(25, 28)))),
+                                          inputs: [.datum(.xy)], name: "Back Pocket Profile", to: history)
+        let pocket = try await add(.extrude(.init(distance: 6, mode: .cut)),
+                                   inputs: [.profile(pocketProfile.id), .target(stock.version)], name: "Back Pocket", to: history)
+        let shelved = try bodyFor(pocket.id, in: history)
+        let entry = try await Self.topFace(of: shelved, at: 10, geometry: service)
+
+        let endProfile = try await add(.sketch(.init(frame: xy, draft: try .rectangle(Point2(68, 10), Point2(74, 24)))),
+                                       inputs: [.datum(.xy)], name: "End Plane Block Profile", to: history)
+        let endBlock = try await add(.extrude(.init(distance: 2)), inputs: [.profile(endProfile.id)], name: "End Plane Block", to: history)
+        let block = try bodyFor(endBlock.id, in: history), angle = atan(0.08)
+        let tilt = RigidTransform(rotation: SIMD3(0, angle, 0), translation: SIMD3(0, 0, 9 - 2 / cos(angle)))
+        let stop = try await add(.transform(tilt), inputs: [.target(block.version)], name: "Tilt End Plane", to: history)
+        let tilted = try bodyFor(stop.id, in: history)
+        let normal = SIMD3(sin(angle), 0, cos(angle))
+        let end = try await Self.planarFace(of: tilted, geometry: service) { simd_distance($0.normal, normal) < 1e-8 }
+        let pattern = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 30, rowSpacing: 0)
+        let holeParameters = try HoleParameters(frame: xy.offsetAlongNormal(by: 10), center: Point2(15, 20), diameter: 4,
+                                                depth: .toFace, entrance: .counterbore(diameter: 6, depth: 1),
+                                                pattern: .rectangular(pattern))
+        let hole = try await add(.hole(holeParameters), inputs: [.target(shelved.version), .face(shelved.version, entry.key),
+                                                                 .face(tilted.version, end.key)], name: "Bores to Sloped Face", to: history)
+        let bored = try bodyFor(hole.id, in: history)
+
+        let ribProfile = try await add(.sketch(.init(frame: xy, draft: try .rectangle(Point2(8, 18), Point2(20, 22)),
+                                                    planeOffset: 1)), inputs: [.datum(.xy)], name: "Underside Rib Profile", to: history)
+        let rib = try await add(.extrude(.init(distance: 2, mode: .join)), inputs: [.profile(ribProfile.id), .target(bored.version)],
+                                name: "Underside Rib", to: history)
+        let ribbed = try bodyFor(rib.id, in: history)
+        XCTAssertEqual(ribbed.id, stock.id)
+        XCTAssertEqual(ribbed.scene.properties.volume - bored.scene.properties.volume, 80, accuracy: 1e-6)
+
+        let seed = ShopDrawingHoleCenter(featureID: hole.id, position: .rectangular(row: 1, column: 1))
+        let dimension = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: seed)
+        let layout = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.5, sectionAxis: .y, dimensions: [dimension])
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        func check(_ part: PartEvaluation, planeHeight: Double) async throws {
+            let plane = try XCTUnwrap(part.holeEndPlanes[hole.id])
+            let center = SIMD3<Double>(15, 20, 10)
+            let depth = simd_dot(plane.origin - center, plane.normal) / -plane.normal.z
+            XCTAssertEqual(center.z - depth, planeHeight, accuracy: 1e-7)
+            let body = try bodyFor(rib.id, in: part)
+            let drawing = try await ShopDrawingSheet.prepare(for: body, named: "Reinforced Plate", sectionFraction: 0.5,
+                                                             sectionAxis: .y, in: part, geometry: service)
+            let callout = try XCTUnwrap(drawing.holes.first)
+            XCTAssertNil(callout.issue)
+            XCTAssertTrue(callout.lines.contains("2× Ø4 mm · To Face"))
+            XCTAssertEqual(try XCTUnwrap(drawing.resolve(dimension).value), 15, accuracy: 1e-7)
+            XCTAssertTrue(try ShopDrawingPDF.render(drawing, dimensions: [dimension]).issues.isEmpty)
+        }
+
+        try await check(history.current, planeHeight: 7.8)
+        try await editFeature(stop.id, in: history, checkDownstream: true) {
+            $0.parameters = .transform(.init(rotation: tilt.rotation, translation: tilt.translation + SIMD3(0, 0, 0.5)))
+        }
+        try await check(history.current, planeHeight: 8.3)
+        history.undo()
+        try await check(history.current, planeHeight: 7.8)
+        history.redo()
+        try await check(history.current, planeHeight: 8.3)
+        let reopened = try await roundTrip(history, named: "To Face Reinforced Plate.maccad")
+        try await check(reopened, planeHeight: 8.3)
+    }
+
     @MainActor func testShopDrawingKeepsOnlyVisibleHoleRimsAfterAJoin() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)

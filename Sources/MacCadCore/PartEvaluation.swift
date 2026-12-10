@@ -80,6 +80,7 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var sketches: [CADID: EvaluatedSketch] = [:]
     public fileprivate(set) var holeLayoutFrames: [CADID: SketchFrame] = [:]
     public fileprivate(set) var holeOutwardNormals: [CADID: SIMD3<Double>] = [:]
+    public fileprivate(set) var holeEndPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
     public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
     public fileprivate(set) var resolvedFaceMoves: [CADID: ResolvedFaceMove] = [:]
@@ -181,6 +182,7 @@ public struct PartEvaluation: Sendable {
         result.versions = versions.filter { featureIDs.contains($0.key.featureId) }
         result.holeLayoutFrames = holeLayoutFrames.filter { featureIDs.contains($0.key) }
         result.holeOutwardNormals = holeOutwardNormals.filter { featureIDs.contains($0.key) }
+        result.holeEndPlanes = holeEndPlanes.filter { featureIDs.contains($0.key) }
         result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
         result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
         result.resolvedFaceMoves = resolvedFaceMoves.filter { featureIDs.contains($0.key) }
@@ -411,6 +413,7 @@ public struct PartEvaluation: Sendable {
         }
         holeLayoutFrames[feature.id] = previous.holeLayoutFrames[feature.id]
         holeOutwardNormals[feature.id] = previous.holeOutwardNormals[feature.id]
+        holeEndPlanes[feature.id] = previous.holeEndPlanes[feature.id]
         patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
         bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
         resolvedFaceMoves[feature.id] = previous.resolvedFaceMoves[feature.id]
@@ -797,6 +800,7 @@ public struct PartEvaluator: Sendable {
                 solid = try await geometry.cutHole(target, parameters: parameters, frame: cutterFrame,
                                                    layout: frames.layout, to: plane, id: feature.id,
                                                    sketchLocations: sketchLocations)
+                result.holeEndPlanes[feature.id] = plane
             } else {
                 let length: Double
                 if case .blind(let depth) = parameters.depth {

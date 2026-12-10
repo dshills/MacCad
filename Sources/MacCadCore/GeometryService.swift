@@ -1219,6 +1219,7 @@ public final class GeometryService: Sendable {
     /// Proves cavity faces and occupancy through consecutive modeling changes to the drilled body.
     public func holeFacesRemainUnchanged(stock: Solid, drilled: Solid,
                                          centers: [SIMD3<Double>], outward: SIMD3<Double>, hole: HoleParameters,
+                                         endPlane: (origin: SIMD3<Double>, normal: SIMD3<Double>)? = nil,
                                          transitions: [HoleFaceTransition]) async throws -> Bool {
         try await run {
             try withExtendedLifetime(transitions) {
@@ -1226,12 +1227,17 @@ public final class GeometryService: Sendable {
                 let steps = transitions.map(\.native)
                 let depth = if case .blind(let value) = hole.depth { value } else { 0.0 }
                 let tool = Self.holeToolDefinition(hole, length: depth)
+                let plane = endPlane.map { MCGPlane(origin: MCGPoint($0.origin), normal: MCGPoint($0.normal)) }
                 var unchanged: Int32 = 0
                 try mouths.withUnsafeBufferPointer { positions in
                     try steps.withUnsafeBufferPointer { steps in
-                        try Self.check(mcg_hole_faces_unchanged(stock.pointer, drilled.pointer,
-                                                               positions.baseAddress, positions.count, MCGPoint(outward),
-                                                               tool, hole.drillPointDepth ?? 0, steps.baseAddress, steps.count, &unchanged))
+                        func check(_ end: UnsafePointer<MCGPlane>?) throws {
+                            try Self.check(mcg_hole_faces_unchanged(stock.pointer, drilled.pointer, positions.baseAddress,
+                                                                   positions.count, MCGPoint(outward), tool, hole.drillPointDepth ?? 0,
+                                                                   end, steps.baseAddress, steps.count, &unchanged))
+                        }
+                        if let plane { try withUnsafePointer(to: plane) { try check($0) } }
+                        else { try check(nil) }
                     }
                 }
                 return unchanged != 0
