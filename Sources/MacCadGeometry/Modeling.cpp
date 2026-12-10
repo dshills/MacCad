@@ -6398,6 +6398,19 @@ MCGStatus buildEdgeFinish(const MCGShape *target, Algorithm &finish, const char 
             }
         }
         result->filletFaceKeys.assign(blends.begin(), blends.end());
+    } else if constexpr (std::is_same_v<Algorithm, BRepFilletAPI_MakeChamfer>) {
+        ShapeMap faces;
+        TopExp::MapShapes(result->solid, TopAbs_FACE, faces);
+        std::set<uint32_t> bevels;
+        for (int contour = 1; contour <= finish.NbContours(); ++contour) {
+            for (int member = 1; member <= finish.NbEdges(contour); ++member) {
+                for (const auto &generated : finish.Generated(finish.Edge(contour, member))) {
+                    const auto ordinal = faces.FindIndex(generated);
+                    if (ordinal > 0) { bevels.insert(static_cast<uint32_t>(ordinal)); }
+                }
+            }
+        }
+        result->chamferFaceKeys.assign(bevels.begin(), bevels.end());
     }
     *out = result.release();
     return status();
@@ -6832,14 +6845,18 @@ MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transfo
     result->bodyKey = target.bodyKey;
     mapHistory(*result, operation, {&target});
     if (!transform.IsNegative()) { aliasRigidSubshapes(*result, target, operation); }
-    if (!target.filletFaceKeys.empty()) {
+    if (!target.filletFaceKeys.empty() || !target.chamferFaceKeys.empty()) {
         ShapeMap originalFaces, transformedFaces;
         TopExp::MapShapes(target.solid, TopAbs_FACE, originalFaces);
         TopExp::MapShapes(result->solid, TopAbs_FACE, transformedFaces);
-        for (const auto face : target.filletFaceKeys) {
-            const auto mapped = transformedFaces.FindIndex(operation.ModifiedShape(originalFaces(static_cast<int>(face))));
-            if (mapped) { result->filletFaceKeys.push_back(static_cast<uint32_t>(mapped)); }
-        }
+        const auto mapFaces = [&](const std::vector<uint32_t> &source, std::vector<uint32_t> &destination) {
+            for (const auto face : source) {
+                const auto mapped = transformedFaces.FindIndex(operation.ModifiedShape(originalFaces(static_cast<int>(face))));
+                if (mapped) { destination.push_back(static_cast<uint32_t>(mapped)); }
+            }
+        };
+        mapFaces(target.filletFaceKeys, result->filletFaceKeys);
+        mapFaces(target.chamferFaceKeys, result->chamferFaceKeys);
     }
     *out = result.release();
     return status();

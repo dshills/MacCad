@@ -1141,6 +1141,22 @@ An independent OCCT check reopened the saved Cut and resolved all five untouched
 
 The full Xcode suite executed 536 tests in 98.071 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines after cleanup.
 
+## Blueprint finishing callouts
+
+### Native walkthrough
+
+On a 60 × 40 × 8 mm plate, selecting the saved front chamfer showed an amber **Chamfer 2 mm × 30°** leader on the bevel. Edit Feature and Preview showed the same callout. Entering 300° marked the angle field, disabled Apply, and kept the 30° callout on the previous preview. A valid 40° edit rebuilt the plate to 19,099.308 mm³ and updated the callout.
+
+Previewing Two Distances showed **Chamfer 2 × 2 mm** in cyan. Switching to Symmetric showed **Chamfer 2 mm**. A constant-radius Fillet on the right top edge showed **R 1 mm** in the uncommitted preview. Apply left one solid at 19,091.096 mm³. Hiding the body removed its callout. The body was shown again before saving.
+
+After cold reopen, both features were Valid. The **Chamfer 2 mm × 40°** leader followed the same bevel despite the downstream fillet, and selecting Fillet restored its **R 1 mm** callout.
+
+### Hosted Xcode checks
+
+The regression verifies the labels, exact bevel planes and areas, and leader anchor picks across all three chamfer methods. It checks a back-facing bevel, divider clipping, and occlusion, then follows the callout through a rigid move and a subsequent cut.
+
+The full Xcode suite executed 537 tests in 97.686 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

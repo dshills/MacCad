@@ -354,12 +354,13 @@ struct SolidViewportWorkspace: View {
     private enum BlueprintFeature: Sendable {
         case hole(HoleParameters, SketchFrame, EvaluatedBody, CutPatternDiagnostics?, sketchCenters: [Point2]?)
         case fillet(Double, Double?, BlueprintFacePath)
+        case chamfer(BlueprintChamferAnnotation, BlueprintFacePath)
         case draft(Double, BlueprintFacePath, walls: Set<String>)
 
         var mesh: DisplayMesh {
             switch self {
             case .hole(_, _, let body, _, _): body.scene.mesh
-            case .fillet(_, _, let path), .draft(_, let path, _): path.body.scene.mesh
+            case .fillet(_, _, let path), .chamfer(_, let path), .draft(_, let path, _): path.body.scene.mesh
             }
         }
 
@@ -369,6 +370,8 @@ struct SolidViewportWorkspace: View {
                 .hole(BlueprintHoleAnchors(parameters: parameters, frame: frame, mesh: body.scene.mesh, sketchCenters: centers))
             case .fillet(_, _, let path):
                 try await .face(path.filletAnchors(using: geometry))
+            case .chamfer(_, let path):
+                try await .face(path.chamferAnchors(using: geometry))
             case .draft(_, let path, let walls):
                 try await .face(path.draftAnchors(walls: walls, using: geometry))
             }
@@ -379,7 +382,7 @@ struct SolidViewportWorkspace: View {
         guard document.measurementMode == nil else { return nil }
         let part: PartEvaluation
         let id: CADID
-        if let command = document.command, command.kind == .draft || command.kind == .hole || command.variableFillet,
+        if let command = document.command, [.draft, .hole, .fillet, .chamfer].contains(command.kind),
            let preview = document.preview,
            document.confirmation == nil, document.showsUncommittedGeometry {
             // Keep the callout synchronized with the displayed mesh when a draft leaves an earlier preview visible.
@@ -415,6 +418,10 @@ struct SolidViewportWorkspace: View {
         case .variableFillet(let parameters):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
             return (id, .fillet(parameters.startRadius, parameters.endRadius, path))
+        case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer:
+            guard let annotation = BlueprintChamferAnnotation(feature.parameters),
+                  let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
+            return (id, .chamfer(annotation, path))
         case .draft(let parameters):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
             let walls = Set(feature.inputs.dropFirst(2).compactMap { input in
@@ -447,6 +454,13 @@ struct SolidViewportWorkspace: View {
                 } ?? String(localized: "R \(value) \(unit.rawValue)")
                 BlueprintCallout(camera: camera, split: split, style: style, tint: style.linear,
                                  lines: [annotation]) { projection in
+                    anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
+                }
+            }
+        case .chamfer(let annotation, let path):
+            if case .face(let anchors) = anchors {
+                BlueprintCallout(camera: camera, split: split, style: style, tint: annotation.usesAngle ? style.count : style.linear,
+                                 lines: [annotation.label(unit: unit)]) { projection in
                     anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
                 }
             }
@@ -812,12 +826,21 @@ struct BlueprintFacePath: Sendable {
     }
 
     func filletAnchors(using geometry: GeometryService) async throws -> BlueprintFaceAnchors {
+        try await finishAnchors(\.filletFaceKeys, using: geometry)
+    }
+
+    func chamferAnchors(using geometry: GeometryService) async throws -> BlueprintFaceAnchors {
+        try await finishAnchors(\.chamferFaceKeys, using: geometry)
+    }
+
+    private func finishAnchors(_ faceKeys: KeyPath<DisplayMesh, Set<UInt32>>,
+                               using geometry: GeometryService) async throws -> BlueprintFaceAnchors {
         if onlyRigidMoves {
             let mesh = body.scene.mesh
-            return BlueprintFaceAnchors(mesh: mesh, faces: mesh.filletFaceKeys)
+            return BlueprintFaceAnchors(mesh: mesh, faces: mesh[keyPath: faceKeys])
         }
         let original = source.scene.mesh
-        let keys = Set(original.filletFaceKeys.compactMap { original.faceReferences[$0] })
+        let keys = Set(original[keyPath: faceKeys].compactMap { original.faceReferences[$0] })
         let surviving = try await geometry.survivingFaceKeys(keys, through: downstream)
         return anchors(for: surviving)
     }
@@ -1038,6 +1061,38 @@ private struct BlueprintCallout: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+enum BlueprintChamferAnnotation: Sendable {
+    case symmetric(Double)
+    case twoDistances(Double, Double)
+    case distanceAngle(Double, Double)
+
+    init?(_ parameters: Feature.Parameters) {
+        switch parameters {
+        case .chamfer(let distance): self = .symmetric(distance)
+        case .twoDistanceChamfer(let parameters): self = .twoDistances(parameters.distance, parameters.otherDistance)
+        case .distanceAngleChamfer(let parameters): self = .distanceAngle(parameters.distance, parameters.angle)
+        default: return nil
+        }
+    }
+
+    var usesAngle: Bool {
+        if case .distanceAngle = self { return true }
+        return false
+    }
+
+    func label(unit: LengthUnit) -> String {
+        func length(_ value: Double) -> String { Dimensions.format(value, unit: unit) }
+        switch self {
+        case .symmetric(let distance):
+            return String(localized: "Chamfer \(length(distance)) \(unit.rawValue)")
+        case .twoDistances(let first, let second):
+            return String(localized: "Chamfer \(length(first)) × \(length(second)) \(unit.rawValue)")
+        case .distanceAngle(let distance, let angle):
+            return String(localized: "Chamfer \(length(distance)) \(unit.rawValue) × \(Dimensions.formatAngle(angle))°")
+        }
     }
 }
 

@@ -4727,6 +4727,101 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testBlueprintChamferCalloutsIdentifyAndFollowTheBevelFaces() async throws {
+        let geometry = self.geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let frame = SketchFrame(.xy)
+        let outline = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(60, 40)))),
+                              inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(outline.id)])
+        for feature in [outline, extrusion] { try await append(feature, to: history) }
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let mesh = stock.scene.mesh
+        XCTAssertTrue(mesh.chamferFaceKeys.isEmpty)
+        let top = try XCTUnwrap(history.current.package.manifest.features.last?.outputs.first?.sweepCaps?.end)
+        let frontEdge = try XCTUnwrap(mesh.edges.first { edge in
+            edge.isStraight && !edge.points.isEmpty && mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy {
+                abs($0.y) < 1e-8 && abs($0.z - 8) < 1e-8
+            }
+        })
+        let edge = try XCTUnwrap(mesh.edgeReferences[frontEdge.key])
+        let inputs: [FeatureInput] = [.target(stock.version), .face(stock.version, top), .edge(stock.version, edge)]
+        let symmetric = Feature(.chamfer(2), inputs: [.target(stock.version), .edge(stock.version, edge)])
+        let unequal = Feature(.twoDistanceChamfer(try .init(distance: 3, otherDistance: 1)), inputs: inputs)
+        let angled = Feature(.distanceAngleChamfer(try .init(distance: 2, angle: .pi / 6)), inputs: inputs)
+        let size = CGSize(width: 800, height: 500)
+
+        func projection(_ body: EvaluatedBody, facing normal: SIMD3<Double>, split: Double = 0.12) throws -> BlueprintProjection {
+            var camera = Camera()
+            camera.angles = Camera.angles(facing: normal)
+            camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+            return try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: 2))
+        }
+
+        let cases: [(feature: Feature, top: Double, side: Double, label: String)] = [
+            (symmetric, 2, 2, "Chamfer 2 mm"),
+            (unequal, 3, 1, "Chamfer 3 × 1 mm"),
+            (angled, 2, 2 * tan(.pi / 6), "Chamfer 2 mm × 30°")
+        ]
+        for item in cases {
+            var package = history.current.package
+            package.manifest.features.append(item.feature)
+            let candidate = try await history.prepare(package, editing: item.feature.id)
+            let version = BodyVersion(stock.id, item.feature.id)
+            let body = try XCTUnwrap(candidate.result.versions[version])
+            let face = try XCTUnwrap(body.scene.mesh.chamferFaceKeys.first)
+            XCTAssertEqual(body.scene.mesh.chamferFaceKeys, [face])
+            let key = try XCTUnwrap(body.scene.mesh.faceReferences[face])
+            let plane = try await geometry.plane(ofFace: key, on: body.scene.solid)
+            let normal = simd_normalize(SIMD3(0, -item.side, item.top))
+            XCTAssertEqual(simd_distance(plane.normal, normal), 0, accuracy: 1e-8)
+            let (area, _) = try await geometry.measure(body.scene.solid, key: key, kind: .area)
+            XCTAssertEqual(area, 60 * hypot(item.top, item.side), accuracy: 1e-7)
+            let annotation = try XCTUnwrap(BlueprintChamferAnnotation(item.feature.parameters))
+            XCTAssertEqual(annotation.label(unit: .mm), item.label)
+            XCTAssertEqual(annotation.usesAngle, item.feature.id == angled.id)
+
+            let path = try XCTUnwrap(BlueprintFacePath(from: version, to: body, in: candidate.result))
+            let anchors = try await path.chamferAnchors(using: geometry)
+            let view = try projection(body, facing: normal)
+            let point = try XCTUnwrap(anchors.visiblePoint(in: view, on: version, bodies: [body]))
+            XCTAssertEqual(view.pick(at: point, kind: .face, in: [body])?.meshOrdinal, face)
+            XCTAssertNil(anchors.visiblePoint(in: try projection(body, facing: -normal), on: version, bodies: [body]))
+            XCTAssertNil(anchors.visiblePoint(in: try projection(body, facing: normal, split: 0.99),
+                                              on: version, bodies: [body]))
+            let cover = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: stock.scene)
+            XCTAssertNil(anchors.visiblePoint(in: view, on: version, bodies: [body, cover]))
+
+            if item.feature.id == angled.id { try history.commit(candidate) }
+        }
+
+        let bevelVersion = BodyVersion(stock.id, angled.id)
+        let shift = Feature(.transform(.init(translation: SIMD3(10, 12, 3))), inputs: [.target(bevelVersion)])
+        try await append(shift, to: history)
+        let shifted = try XCTUnwrap(history.current.bodies.first)
+        let normal = SIMD3<Double>(0, -0.5, sqrt(3) / 2)
+        XCTAssertEqual(shifted.scene.mesh.chamferFaceKeys.count, 1)
+        let movedPath = try XCTUnwrap(BlueprintFacePath(from: bevelVersion, to: shifted, in: history.current))
+        let movedAnchors = try await movedPath.chamferAnchors(using: geometry)
+        XCTAssertNotNil(movedAnchors.visiblePoint(in: try projection(shifted, facing: normal),
+                                                  on: shifted.version, bodies: [shifted]))
+
+        let hole = SketchDraft(entities: [.init(.circle(center: Point2(40, 37), radius: 2))])
+        let layout = Feature(.sketch(.init(frame: frame, draft: hole, planeOffset: 3)), inputs: [.datum(.xy)])
+        let cut = Feature(.extrude(.init(distance: 8, mode: .cut)),
+                          inputs: [.profile(layout.id), .target(shifted.version)])
+        for feature in [layout, cut] { try await append(feature, to: history) }
+        let finished = try XCTUnwrap(history.current.bodies.first)
+        let cutPath = try XCTUnwrap(BlueprintFacePath(from: bevelVersion, to: finished, in: history.current))
+        let surviving = try await cutPath.chamferAnchors(using: geometry)
+        let finishedView = try projection(finished, facing: normal)
+        let survivingPoint = try XCTUnwrap(surviving.visiblePoint(in: finishedView, on: finished.version, bodies: [finished]))
+        let hit = try XCTUnwrap(finishedView.pick(at: survivingPoint, kind: .face, in: [finished]))
+        let survivingBevel = try await geometry.plane(ofFace: hit.key, on: finished.scene.solid, meshOrdinal: hit.meshOrdinal)
+        XCTAssertEqual(simd_distance(survivingBevel.normal, normal), 0, accuracy: 1e-8)
+    }
+
+    @MainActor
     func testVariableFilletKeepsItsOrientedRadiiThroughPreviewAndReplay() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

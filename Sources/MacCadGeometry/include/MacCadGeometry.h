@@ -101,6 +101,8 @@ typedef struct {
     size_t planarFaceCount;
     const uint32_t *filletFaceKeys;
     size_t filletFaceCount;
+    const uint32_t *chamferFaceKeys;
+    size_t chamferFaceCount;
     const MCGPoint *edgePoints;
     size_t edgePointCount;
     const MCGEdge *edges;

@@ -207,11 +207,15 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 2. Enter **Start Radius** and **End Radius**. Both accept named length parameters. The radius changes with distance along the chain. Check the **Start** and **End** labels on the input solid, then use **Swap Ends** to reverse the taper.
 3. **Preview** and **Apply**. Use **Show Inputs** to see the original geometry or **Edit Feature** to revise the saved radii. If an edit changes the endpoints, inspect the current ends before accepting a replacement.
 
+Open **Blueprint** to see the radius callout on the blend during Preview or when the saved Fillet is selected. This works for both constant-radius and variable-radius fillets.
+
 ## Chamfer with two distances or an angle
 
 1. Open **Chamfer** and select one or more edges on the same planar face. Choose **Two Distances** or **Distance and Angle** and pick from the eligible reference faces.
 2. Enter the setback on the reference face. Then enter either the setback on the other side of each edge or the bevel angle measured from the reference face. The values accept named parameters.
 3. Choose **Preview** to check the bevel, then **Apply**. The feature retains the edges and reference face for later editing and replay.
+
+In **Blueprint**, the callout shows the chamfer dimensions on a visible bevel face during Preview or when the saved feature is selected. When there are two setbacks, the first is on the reference face. The angle in **Distance and Angle** mode is measured from that same face.
 
 ## Draft solid walls
 

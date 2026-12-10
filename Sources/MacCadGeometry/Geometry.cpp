@@ -141,6 +141,7 @@ struct MCGMesh {
     std::vector<uint32_t> faceKeys;
     std::vector<uint32_t> planarFaceKeys;
     std::vector<uint32_t> filletFaceKeys;
+    std::vector<uint32_t> chamferFaceKeys;
     std::vector<MCGPoint> edgePoints;
     std::vector<MCGEdge> edges;
     std::vector<MCGPoint> corners;
@@ -1288,6 +1289,7 @@ static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Param
         });
         if (tessellation.code != MCG_OK) { return tessellation; }
         mesh->filletFaceKeys = shape.filletFaceKeys;
+        mesh->chamferFaceKeys = shape.chamferFaceKeys;
         for (int index = 1; index <= edges.Extent(); ++index) {
             const auto &edge = TopoDS::Edge(edges(index));
             const auto role = roles[index - 1];
@@ -1361,6 +1363,7 @@ MCGMeshView mcg_mesh_view(const MCGMesh *mesh) {
         mesh->vertices.data(), mesh->vertices.size(), mesh->indices.data(), mesh->indices.size(),
         mesh->faceKeys.data(), mesh->planarFaceKeys.data(), mesh->planarFaceKeys.size(),
         mesh->filletFaceKeys.data(), mesh->filletFaceKeys.size(),
+        mesh->chamferFaceKeys.data(), mesh->chamferFaceKeys.size(),
         mesh->edgePoints.data(), mesh->edgePoints.size(),
         mesh->edges.data(), mesh->edges.size(), mesh->corners.data(), mesh->corners.size(),
         mesh->circularEdges.data(), mesh->circularEdges.size(),
