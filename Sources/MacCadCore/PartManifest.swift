@@ -332,10 +332,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 let boolean = try feature.validatedBooleanInputs()
                 guard validUpdate(feature.outputs, boolean.target) else { throw invalidRoles() }
             case .transform(let transform):
-                if transform.faceAlignment != nil {
-                    let faces = try feature.validatedFaceAlignmentInputs()
+                if let alignment = transform.faceAlignment {
+                    let references = try feature.validatedAlignmentInputs(for: alignment.referenceKind)
                     guard transform.rotation == .zero, transform.translation == .zero,
-                          validUpdate(feature.outputs, faces.moving) else { throw invalidRoles() }
+                          validUpdate(feature.outputs, references.moving) else { throw invalidRoles() }
                 } else {
                     let r = transform.rotation
                     let t = transform.translation

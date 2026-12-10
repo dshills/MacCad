@@ -1908,13 +1908,16 @@ struct WorkspaceView: View {
                 + [FeatureValue("Bevel Angle", .angle(chamfer.angle), input: .chamferAngle)]
         case .transform(let transform):
             if let alignment = transform.faceAlignment {
-                let moving = feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
-                let fixed = feature.inputs.dropFirst(2).first.map(document.modelPlaneLabel) ?? "Unavailable face"
-                return [FeatureValue("Mode", .text("Align Faces")),
-                        FeatureValue("Moving Face", .text(moving)),
-                        FeatureValue("Fixed Face", .text(fixed)),
-                        FeatureValue("Face Normals", .text(alignmentNormalLabel(alignment.normalRelation))),
-                        FeatureValue("Gap", .length(alignment.gap), input: .alignmentGap),
+                let circular = alignment.referenceKind == .circularEdge
+                let mode: ModelCommand.TransformMode = circular ? .circularEdges : .faces
+                let unavailable = circular ? "Unavailable edge" : "Unavailable face"
+                let moving = feature.inputs.dropFirst().first.map(document.alignmentReferenceLabel) ?? unavailable
+                let fixed = feature.inputs.dropFirst(2).first.map(document.alignmentReferenceLabel) ?? unavailable
+                return [FeatureValue("Mode", .text(mode.rawValue)),
+                        FeatureValue(ModelCommand.AlignmentRole.moving.title(for: mode), .text(moving)),
+                        FeatureValue(ModelCommand.AlignmentRole.fixed.title(for: mode), .text(fixed)),
+                        FeatureValue(circular ? "Axis Directions" : "Face Normals", .text(alignmentDirectionLabel(alignment.normalRelation))),
+                        FeatureValue(circular ? "Axial Offset" : "Gap", .length(alignment.gap), input: .alignmentGap),
                         FeatureValue("Twist", .angle(alignment.twist), input: .alignmentTwist)]
             }
             let axes = ["X", "Y", "Z"]
@@ -3282,27 +3285,33 @@ struct WorkspaceView: View {
     }
 
     private func transformFields(_ command: ModelCommand) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Picker("Mode", selection: Binding(get: { command.alignsFaces }, set: { document.setAlignsFaces($0) })) {
-                Text("By Axes").tag(false)
-                Text("Align Faces").tag(true)
-            }
-            if command.alignsFaces {
-                ForEach(ModelCommand.AlignmentFaceRole.allCases, id: \.self) { role in
-                    alignmentFaceField(role, command: command)
+        let circular = command.transformMode == .circularEdges
+        let offsetTitle = circular ? "Axial Offset" : "Gap"
+        let hint = circular
+            ? "Positive offset follows the fixed edge’s axis arrow. Twist turns around that axis."
+            : "The face centers line up. Positive gap moves outward from the fixed face. Twist turns around that normal."
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Mode", selection: Binding(get: { command.transformMode }, set: document.setTransformMode)) {
+                ForEach(ModelCommand.TransformMode.allCases, id: \.self) { mode in
+                    Text(mode.rawValue).tag(mode)
                 }
-                Picker("Face Normals", selection: field(command, \.alignmentNormalRelation)) {
+            }
+            if command.alignsReferences {
+                ForEach(ModelCommand.AlignmentRole.allCases, id: \.self) { role in
+                    alignmentReferenceField(role, command: command)
+                }
+                Picker(circular ? "Axis Directions" : "Face Normals", selection: field(command, \.alignmentNormalRelation)) {
                     ForEach(RigidTransform.FaceAlignment.NormalRelation.allCases, id: \.self) { relation in
-                        Text(alignmentNormalLabel(relation)).tag(relation)
+                        Text(alignmentDirectionLabel(relation)).tag(relation)
                     }
                 }
-                LabeledContent("Gap (\(document.unit.rawValue))") {
-                    commandDimension("Alignment gap", command, input: .alignmentGap).frame(maxWidth: 130)
+                LabeledContent("\(offsetTitle) (\(document.unit.rawValue))") {
+                    commandDimension(circular ? "Axial offset" : "Alignment gap", command, input: .alignmentGap).frame(maxWidth: 130)
                 }
                 LabeledContent("Twist (°)") {
                     commandDimension("Alignment twist", command, input: .alignmentTwist).frame(maxWidth: 130)
                 }
-                Text("The face centers line up. Positive gap moves outward from the fixed face. Twist turns around that normal.")
+                Text(hint)
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
@@ -3324,29 +3333,59 @@ struct WorkspaceView: View {
         }
     }
 
-    private func alignmentNormalLabel(_ relation: RigidTransform.FaceAlignment.NormalRelation) -> String {
+    private func alignmentDirectionLabel(_ relation: RigidTransform.FaceAlignment.NormalRelation) -> String {
         relation == .opposed ? "Opposed" : "Same Direction"
     }
 
-    private func alignmentFaceField(_ role: ModelCommand.AlignmentFaceRole, command: ModelCommand) -> some View {
-        let active = document.isPickingAlignmentFace(role)
+    private func alignmentReferenceField(_ role: ModelCommand.AlignmentRole, command: ModelCommand) -> some View {
+        let circular = command.transformMode == .circularEdges
+        let title = role.title(for: command.transformMode)
+        let active = document.isPickingAlignmentReference(role)
         let bodies = document.alignmentBodies(for: role, command: command)
-        let face = command.alignmentFace(for: role).map(document.modelPlaneLabel) ?? "Select a planar face"
+        let reference = command.alignmentReference(for: role).map(document.alignmentReferenceLabel)
+            ?? (circular ? "Select a circular edge" : "Select a planar face")
         return VStack(alignment: .leading, spacing: 5) {
-            LabeledContent(role.title, value: face)
+            LabeledContent(title, value: reference)
             HStack(spacing: 8) {
-                Button(active ? "Cancel Pick" : "Pick \(role.title)",
+                Button(active ? "Cancel Pick" : "Pick \(title)",
                        systemImage: active ? "xmark" : "cursorarrow") {
-                    document.toggleAlignmentFacePicking(role)
+                    document.toggleAlignmentReferencePicking(role)
                 }
-                .accessibilityLabel(active ? "Cancel \(role.title) Pick" : "Pick \(role.title)")
-                .disabled(!active && !document.canPickAlignmentFaceInViewport(role))
-                namedPlanarFaceMenu(bodies, title: "Choose \(role.title)") { version, key in
-                    document.setAlignmentFace(key, on: version, role: role)
+                .accessibilityLabel(active ? "Cancel \(title) Pick" : "Pick \(title)")
+                .disabled(!active && !document.canPickAlignmentReferenceInViewport(role))
+                if circular {
+                    namedAlignmentEdgeMenu(bodies, title: "Choose \(title)") { version, key in
+                        document.setAlignmentReference(key, on: version, role: role)
+                    }
+                } else {
+                    namedPlanarFaceMenu(bodies, title: "Choose \(title)") { version, key in
+                        document.setAlignmentReference(key, on: version, role: role)
+                    }
                 }
             }
         }
-        .modelInput(role.inputField, issue: document.inputIssue, tint: style.invalid)
+        .modelInput(role.inputField(for: command.transformMode), issue: document.inputIssue, tint: style.invalid)
+    }
+
+    private func namedAlignmentEdgeMenu(_ bodies: [EvaluatedBody], title: String,
+                                        select: @escaping (BodyVersion, String) -> Void) -> some View {
+        Menu(title) {
+            ForEach(bodies) { body in
+                let mesh = body.scene.mesh
+                let edges = mesh.circularEdges.filter { mesh.edgeReferences[$0.key] != nil }.sorted { $0.key < $1.key }
+                if !edges.isEmpty {
+                    Menu(document.bodyDisplayNames.label(for: body.id, includingVisibility: true)) {
+                        ForEach(edges, id: \.key) { edge in
+                            if let key = mesh.edgeReferences[edge.key] {
+                                Button("Edge \(edge.key) · Ø \(dimension(2 * edge.radius))") { select(body.version, key) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .disabled(bodies.isEmpty || !document.canPickModelPlaneFace)
+        .help("Choose a saved circular edge by body, including hidden bodies.")
     }
 
     private func solidPlaneFields(_ command: ModelCommand) -> some View {

@@ -1071,6 +1071,18 @@ Changing `groove_pitch` to 16 mm moved the two copied grooves without changing t
 
 Hosted tests verify exact volumes for rectangular and circular Join and Cut. They check rim directions for a signed circular sweep, distinct groove references through a named pitch edit, target identity, Undo and Redo, native reopen, and compatibility with older Revolve features. The full Xcode suite executed 526 tests in 95.559 seconds with three opt-in skips and no failures. All three native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Align Circular Edges
+
+### Native walkthrough
+
+Command Search opened **Align Circular Edges** on the Dowel and Bore fixture. The viewport picked circular rims on the moving dowel and fixed bore. The named menu then selected the 8 mm dowel rim, and the inspector identified the 10 mm bore rim. Both axis arrows were visible. With `axial_offset = 3 mm` and `rim_twist = 30°`, Same Direction previewed the dowel in the bore with its clocking mark visible. Opposed also previewed one 901.7 mm³ moving solid.
+
+The saved Same Direction placement reopened with both bodies visible and the alignment Valid. Edit Feature restored the same two rim references and both named dimension inputs.
+
+### Xcode and geometry checks
+
+Hosted verification checks the exact transformed rim center and axis, the clocking mark, the moving body's volume and identity, the unchanged fixed body, and replay after moving the fixed body. It exercises both directions, signed parameter edits, Undo and Redo, save/reopen, and a missing fixed rim that blocks a dependent sketch. An initial assertion expected the downstream sketch normal to flip with the B-rep face. The corrected check verifies the exact attached plane and the actual face orientation separately. The final Xcode suite executed 527 tests in 96.327 seconds with three opt-in skips and no failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

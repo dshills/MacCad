@@ -698,7 +698,8 @@ extension Feature.Parameters {
             if let alignment = p.faceAlignment {
                 let resolved = try RigidTransform.FaceAlignment(gap: value(.alignmentGap, alignment.gap),
                                                                  twist: value(.alignmentTwist, alignment.twist),
-                                                                 normalRelation: alignment.normalRelation)
+                                                                 normalRelation: alignment.normalRelation,
+                                                                 referenceKind: alignment.referenceKind)
                 return .transform(.init(faceAlignment: resolved))
             }
             for axis in 0..<3 {

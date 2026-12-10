@@ -87,6 +87,10 @@ struct SolidViewportWorkspace: View {
                 if let guide = document.viewportBodyPatternGuide {
                     bodyPatternGuide(guide, section: activeSection)
                 }
+                let alignmentAxes = document.circularAlignmentGuides
+                if !alignmentAxes.isEmpty {
+                    circularAlignmentGuide(alignmentAxes, section: activeSection)
+                }
                 if document.showsVariableFilletGuide, let ends = document.orientedVariableFilletEndpoints {
                     variableFilletGuide(start: ends.start.point, end: ends.end.point, section: activeSection)
                 }
@@ -201,7 +205,7 @@ struct SolidViewportWorkspace: View {
                 } else if document.isPickingDraftWalls {
                     pickPrompt("Click a wall to toggle it. Choose Done Picking Walls to finish.", icon: "cursorarrow", tint: style.linear)
                 } else if document.isPickingModelPlaneFace, let command = document.command {
-                    let prompt = if let alignment = document.alignmentFacePickPrompt { alignment }
+                    let prompt = if let alignment = document.alignmentReferencePickPrompt { alignment }
                         else if command.kind == .shell { "Click the start or end cap to open." }
                         else if command.kind == .draft { "Click the planar face that stays fixed." }
                         else if command.kind == .chamfer { "Click a planar face shared by the selected edges." }
@@ -563,6 +567,41 @@ struct SolidViewportWorkspace: View {
                 marker.addLine(to: CGPoint(x: point.x, y: point.y + 10))
                 context.stroke(marker, with: .color(style.paper), lineWidth: 4)
                 context.stroke(marker, with: .color(style.count), lineWidth: 1.5)
+            }
+        }
+    }
+
+    private func circularAlignmentGuide(_ guides: [SceneDocument.CircularAlignmentGuide], section: ViewportSection?) -> some View {
+        let camera = document.camera
+        return ViewportGuideCanvas(camera: camera, split: split, section: section) { canvas, size, matrix, pane, section in
+            var context = canvas
+            context.clip(to: Path(pane))
+            for guide in guides {
+                let tint = guide.role == .moving ? style.linear : style.count
+                let extent = guide.normal * (2 * guide.radius)
+                let span = MeasurementReading.Span(first: guide.center - extent, second: guide.center + extent)
+                guard let axis = span.projected(camera: camera, matrix: matrix, size: size, section: section) else { continue }
+                var line = Path()
+                line.move(to: axis.start)
+                line.addLine(to: axis.end)
+                context.stroke(line, with: .color(style.paper.opacity(0.9)), lineWidth: 3)
+                context.stroke(line, with: .color(tint), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                if section?.retains(guide.center, relativeTo: .zero) != false,
+                   let center = camera.screenPoint(guide.center, matrix: matrix, size: size), pane.contains(center) {
+                    let point = Path(ellipseIn: CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6))
+                    context.fill(point, with: .color(style.paper))
+                    context.stroke(point, with: .color(tint), lineWidth: 1.5)
+                }
+                let dx = axis.end.x - axis.start.x, dy = axis.end.y - axis.start.y
+                let length = hypot(dx, dy)
+                if length > 8, axis.visibleVertices.contains(axis.end) {
+                    let x = dx / length, y = dy / length
+                    var arrow = Path()
+                    arrow.move(to: CGPoint(x: axis.end.x - 7 * x + 3 * y, y: axis.end.y - 7 * y - 3 * x))
+                    arrow.addLine(to: axis.end)
+                    arrow.addLine(to: CGPoint(x: axis.end.x - 7 * x - 3 * y, y: axis.end.y - 7 * y + 3 * x))
+                    context.stroke(arrow, with: .color(tint), lineWidth: 1.5)
+                }
             }
         }
     }

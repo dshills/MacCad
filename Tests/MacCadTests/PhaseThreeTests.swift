@@ -14684,6 +14684,148 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testCircularEdgeAlignmentReplaysOffsetAndTwistWithStableRims() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let xy = SketchFrame(.xy)
+        func sketch(_ draft: SketchDraft) -> Feature {
+            Feature(.sketch(.init(frame: xy, draft: draft)), inputs: [.datum(.xy)])
+        }
+        var shaft = SketchDraft()
+        try shaft.positionedCircle(center: .zero, radius: 4)
+        let shaftSketch = sketch(shaft)
+        let shaftStock = Feature(.extrude(.init(distance: 18)), inputs: [.profile(shaftSketch.id)])
+        let blockSketch = sketch(try rectangle(Point2(-15, -13), Point2(15, 13)))
+        let blockStock = Feature(.extrude(.init(distance: 10)), inputs: [.profile(blockSketch.id)])
+        for feature in [shaftSketch, shaftStock, blockSketch, blockStock] { try await append(feature, to: history) }
+        let shaftBody = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == shaftStock.id })
+        let blockBody = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == blockStock.id })
+
+        var witness = SketchDraft()
+        try witness.positionedCircle(center: Point2(2, 0), radius: 0.7)
+        let witnessSketch = sketch(witness)
+        let witnessCut = Feature(.extrude(.init(distance: 2, mode: .cut)),
+                                 inputs: [.profile(witnessSketch.id), .target(shaftBody.version)])
+        let parked = Feature(.transform(.init(rotation: SIMD3(0, .pi / 2, 0), translation: SIMD3(-41, -9, 7))),
+                             inputs: [.target(BodyVersion(shaftBody.id, witnessCut.id))])
+        var bore = SketchDraft()
+        try bore.positionedCircle(center: Point2(2, 3), radius: 5)
+        let boreSketch = sketch(bore)
+        let boreCut = Feature(.extrude(.init(distance: 10, mode: .cut, extent: .throughAll)),
+                              inputs: [.profile(boreSketch.id), .target(blockBody.version)])
+        let fixedPose = Feature(.transform(.init(translation: SIMD3(4, 1, 2))),
+                                inputs: [.target(BodyVersion(blockBody.id, boreCut.id))])
+        for feature in [witnessSketch, witnessCut, parked, boreSketch, boreCut, fixedPose] { try await append(feature, to: history) }
+
+        let moving = try XCTUnwrap(history.current.versions[BodyVersion(shaftBody.id, parked.id)])
+        let fixed = try XCTUnwrap(history.current.versions[BodyVersion(blockBody.id, fixedPose.id)])
+        func rim(_ body: EvaluatedBody, at center: SIMD3<Double>, radius: Double) throws -> String {
+            let mesh = body.scene.mesh
+            let edge = try XCTUnwrap(mesh.circularEdges.first {
+                abs($0.radius - radius) < 1e-8 && simd_distance(mesh.worldPoint($0.center), center) < 1e-8
+            })
+            return try XCTUnwrap(mesh.edgeReferences[edge.key])
+        }
+        let movingCenter = SIMD3<Double>(-23, -9, 7)
+        let fixedCenter = SIMD3<Double>(6, 4, 12)
+        let clockingCenter = SIMD3<Double>(-41, -9, 5)
+        let movingRim = try rim(moving, at: movingCenter, radius: 4)
+        let fixedRim = try rim(fixed, at: fixedCenter, radius: 5)
+        let clockingRim = try rim(moving, at: clockingCenter, radius: 0.7)
+        let movingNormal = try await service.circularEdgePlane(moving.scene.solid, key: movingRim).normal
+        let fixedNormal = try await service.circularEdgePlane(fixed.scene.solid, key: fixedRim).normal
+        XCTAssertEqual(simd_distance(movingNormal, SIMD3(1, 0, 0)), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(fixedNormal, SIMD3(0, 0, -1)), 0, accuracy: 1e-8)
+        let references: [FeatureInput] = [.target(moving.version), .edge(moving.version, movingRim), .edge(fixed.version, fixedRim)]
+        let expressions: [FeatureExpression] = [
+            .init(field: .alignmentGap, formula: try .init("rim_offset", unit: .mm)),
+            .init(field: .alignmentTwist, formula: try .init("rim_twist", unit: .mm)),
+        ]
+        func parameters(offset: Int, degrees: Int) throws -> [DocumentParameter] {
+            [try .init(name: "rim_offset", kind: .length, formula: .init("\(offset) mm", unit: .mm)),
+             try .init(name: "rim_twist", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))]
+        }
+        let alignment = Feature(.transform(.init(faceAlignment: try .init(normalRelation: .same, referenceKind: .circularEdge))),
+                                inputs: references, expressions: expressions)
+        var package = history.current.package
+        package.manifest.setParameters(try parameters(offset: 3, degrees: 30))
+        package.manifest.features.append(alignment)
+        try history.commit(try await history.prepare(package, editing: alignment.id))
+        let placedVersion = BodyVersion(shaftBody.id, alignment.id)
+        let placed = try XCTUnwrap(history.current.versions[placedVersion])
+        let farCap = try await planarFace(on: moving, normal: -movingNormal, offset: 41, with: service)
+        let attachment = try await service.frame(of: farCap, on: placed.scene.solid)
+        let support = Feature(.sketch(.init(frame: attachment, draft: try rectangle(Point2(-1, -1), Point2(1, 1)))),
+                              inputs: [.face(placedVersion, farCap)])
+        try await append(support, to: history)
+
+        func check(_ part: PartEvaluation, fixedShift: SIMD3<Double>, offset: Double, twist: Double,
+                   same: Bool) async throws {
+            XCTAssertEqual(part.active, [shaftBody.id: placedVersion, blockBody.id: fixed.version])
+            XCTAssertEqual(part.states[alignment.id], .valid)
+            XCTAssertEqual(part.states[support.id], .valid)
+            let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == alignment.id })
+            XCTAssertEqual(saved.inputs, references)
+            XCTAssertEqual(saved.expressions, expressions)
+            guard case .transform(let transform) = saved.parameters, let values = transform.faceAlignment else {
+                return XCTFail("Expected persisted circular edge placement.")
+            }
+            XCTAssertEqual(values.referenceKind, .circularEdge)
+            XCTAssertEqual(values.gap, offset, accuracy: 1e-10)
+            XCTAssertEqual(values.twist, twist, accuracy: 1e-10)
+
+            let result = try XCTUnwrap(part.versions[placedVersion])
+            let fixedResult = try XCTUnwrap(part.versions[fixed.version])
+            let nose = try await service.circularEdgePlane(result.scene.solid, key: movingRim)
+            let bore = try await service.circularEdgePlane(fixedResult.scene.solid, key: fixedRim)
+            let clocking = try await service.circularEdgePlane(result.scene.solid, key: clockingRim)
+            let expectedCenter = fixedCenter + fixedShift + offset * fixedNormal
+            let expectedNormal = same ? fixedNormal : -fixedNormal
+            XCTAssertEqual(simd_distance(bore.center, fixedCenter + fixedShift), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(nose.center, expectedCenter), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(nose.normal, expectedNormal), 0, accuracy: 1e-8)
+            let afterQuarterTurn = SIMD3<Double>(same ? -2 : 2, 0, same ? 18 : -18)
+            let expectedClocking = expectedCenter + SIMD3(
+                afterQuarterTurn.x * cos(twist), -afterQuarterTurn.x * sin(twist), afterQuarterTurn.z
+            )
+            XCTAssertEqual(simd_distance(clocking.center, expectedClocking), 0, accuracy: 1e-8)
+            XCTAssertEqual(result.scene.properties.volume, moving.scene.properties.volume, accuracy: 1e-7)
+            XCTAssertEqual(fixedResult.scene.properties.volume, fixed.scene.properties.volume, accuracy: 1e-7)
+            let cap = try await service.plane(ofFace: farCap, on: result.scene.solid)
+            XCTAssertEqual(simd_distance(cap.normal, -expectedNormal), 0, accuracy: 1e-8)
+            let frame = try XCTUnwrap(part.sketches[support.id]?.supportFrame)
+            let expectedBackCenter = expectedCenter - 18 * expectedNormal
+            XCTAssertEqual(simd_dot(frame.origin - expectedBackCenter, expectedNormal), 0, accuracy: 1e-8)
+            XCTAssertEqual(abs(simd_dot(frame.normal, expectedNormal)), 1, accuracy: 1e-8)
+        }
+        try await check(history.current, fixedShift: .zero, offset: 3, twist: .pi / 6, same: true)
+
+        var revised = history.current.package
+        let newShift = SIMD3<Double>(7, -2, 4)
+        let fixedIndex = try XCTUnwrap(revised.manifest.features.firstIndex { $0.id == fixedPose.id })
+        revised.manifest.features[fixedIndex].parameters = .transform(.init(translation: SIMD3(4, 1, 2) + newShift))
+        let alignmentIndex = try XCTUnwrap(revised.manifest.features.firstIndex { $0.id == alignment.id })
+        revised.manifest.features[alignmentIndex].parameters = .transform(.init(faceAlignment: try .init(referenceKind: .circularEdge)))
+        revised.manifest.setParameters(try parameters(offset: -2, degrees: -45))
+        try history.commit(try await history.prepare(revised, editing: fixedPose.id))
+        try await check(history.current, fixedShift: newShift, offset: -2, twist: -.pi / 4, same: false)
+        history.undo()
+        try await check(history.current, fixedShift: .zero, offset: 3, twist: .pi / 6, same: true)
+        history.redo()
+        let file = try folder().appendingPathComponent("Circular Edge Alignment.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        try await check(reopened, fixedShift: newShift, offset: -2, twist: -.pi / 4, same: false)
+
+        var missing = history.current.package
+        missing.manifest.features[alignmentIndex].inputs[2] = .edge(fixed.version, "unavailable-rim")
+        let blocked = try await history.prepare(missing)
+        XCTAssertEqual(blocked.result.blockedInput(for: alignment.id)?.fields, [.support])
+        XCTAssertEqual(blocked.result.blockingReference(for: alignment.id)?.featureID, fixedPose.id)
+        XCTAssertEqual(blocked.result.states[support.id]?.title, "Blocked")
+    }
+
+    @MainActor
     func testMoveScrubKeepsExactOffsetsThroughPreviewApplyAndReopen() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

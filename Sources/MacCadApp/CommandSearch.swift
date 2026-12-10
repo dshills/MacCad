@@ -6,7 +6,8 @@ struct CommandSearch: View {
         case modeling(ModelCommand.Kind)
         case sketchTool(SketchTools.Tool)
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, clearance, fit, fitSelection
-        case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert, alignFaces
+        case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
+        case alignFaces, alignCircularEdges
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch
         case sketchPattern, sketchCircularPattern
@@ -46,6 +47,7 @@ struct CommandSearch: View {
             case .featureMove: "Move Feature in History"
             case .featureInsert: "Insert Before…"
             case .alignFaces: "Align Faces"
+            case .alignCircularEdges: "Align Circular Edges"
             case .thinExtrude: "Thin Extrude"
             }
         }
@@ -105,6 +107,7 @@ struct CommandSearch: View {
             case .featureMove: "reorder timeline earlier later dependency"
             case .featureInsert: "add feature earlier in history timeline rollback marker"
             case .alignFaces: "position move rotate mating planar faces contact gap centroids"
+            case .alignCircularEdges: "position move rotate coaxial axis shaft bore hole rim concentric center offset twist"
             case .thinExtrude: "thin wall rib open path sketch profile thickness extrusion"
             }
         }
@@ -163,7 +166,9 @@ struct CommandSearch: View {
                 guard document.selectedRecord != nil else { return "Select a feature" }
                 return document.canInsertBeforeSelectedFeature ? nil : "Choose where to insert a feature in history"
             case .alignFaces:
-                return document.canBeginFaceAlignment ? nil : "Create two active bodies with planar faces"
+                return document.canBeginAlignment(.faces) ? nil : "Create two active bodies with planar faces"
+            case .alignCircularEdges:
+                return document.canBeginAlignment(.circularEdges) ? nil : "Create two active bodies with circular edges"
             case .thinExtrude:
                 return document.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path"
             case .fitSelection:
@@ -190,7 +195,8 @@ struct CommandSearch: View {
                 let historyAndInspection: [Self] = document.featureInsertion == nil
                     ? [.edit, .featureMove, .featureInsert, .measure, .measureAngle, .measureFaceDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance] : []
-                entries = sketching + modeling + historyAndInspection + [.thinExtrude, .alignFaces, .fit, .fitSelection, .tangentEdges]
+                entries = sketching + modeling + historyAndInspection
+                    + [.thinExtrude, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
             } else {
                 return []
             }
@@ -253,7 +259,8 @@ struct CommandSearch: View {
             case .sketchChamfer: document.beginSketchChamfer()
             case .featureMove: document.beginFeatureMove()
             case .featureInsert: document.beginFeatureInsertion()
-            case .alignFaces: document.beginFaceAlignment()
+            case .alignFaces: document.beginAlignment(.faces)
+            case .alignCircularEdges: document.beginAlignment(.circularEdges)
             case .thinExtrude: document.beginThinExtrude()
             }
         }

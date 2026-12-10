@@ -1093,8 +1093,11 @@ public final class GeometryService: Sendable {
     }
 
     public func transform(_ solid: Solid, by transform: RigidTransform) async throws -> Solid {
-        guard transform.faceAlignment == nil else {
-            throw GeometryFailure(.invalidInput, "Resolve both faces before moving the body.", fields: .faces, .support)
+        if let alignment = transform.faceAlignment {
+            let circular = alignment.referenceKind == .circularEdge
+            let label = circular ? "circular edges" : "faces"
+            throw GeometryFailure(.invalidInput, "Resolve both \(label) before moving the body.",
+                                  fields: circular ? .edges : .faces, .support)
         }
         return try await run {
             try self.makeSolid { mcg_transform(solid.pointer, MCGPoint(transform.rotation), MCGPoint(transform.translation), $0) }

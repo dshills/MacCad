@@ -117,6 +117,13 @@ final class SceneDocument: ObservableObject {
         var reading = Reading.working
     }
 
+    struct CircularAlignmentGuide {
+        let role: ModelCommand.AlignmentRole
+        let center: SIMD3<Double>
+        let normal: SIMD3<Double>
+        let radius: Double
+    }
+
     @Published private(set) var entry: Entry?
     @Published private(set) var isWorking = false
     @Published private(set) var isPreviewing = false
@@ -186,7 +193,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var isPickingModelPlaneFace = false
     @Published private var profileContourPickSnapshot: [CADID]?
     var isPickingProfileContour: Bool { profileContourPickSnapshot != nil }
-    private(set) var alignmentFacePick: ModelCommand.AlignmentFaceRole?
+    private(set) var alignmentReferencePick: ModelCommand.AlignmentRole?
     @Published private var draftWallPickSnapshot: [String]?
     var isPickingDraftWalls: Bool { draftWallPickSnapshot != nil }
     private var resumesPreviewAfterPlacement = false
@@ -666,8 +673,14 @@ final class SceneDocument: ObservableObject {
             }
             return highlight
         }
-        if command.kind == .transform && command.alignsFaces {
-            return [command.alignmentMovingFace, command.alignmentFixedFace].compactMap(displayedSupport)
+        if command.kind == .transform && command.alignsReferences {
+            return ModelCommand.AlignmentRole.allCases.compactMap { role in
+                let reference = command.alignmentReference(for: role)
+                if command.transformMode == .faces { return displayedSupport(reference) }
+                guard let selection = command.alignmentSelection(reference),
+                      let mesh = part.versions[selection.body]?.scene.mesh else { return nil }
+                return .init(kind: .edge, version: selection.body, key: mesh.preferredEdgeReference(selection.key))
+            }
         }
         if let hole = command.hole, command.isToFace {
             return [hole.support, command.endFace].compactMap(displayedSupport)
@@ -833,7 +846,7 @@ final class SceneDocument: ObservableObject {
             // The edited result can occlude its own profile or axis.
             let available = authoringPart.bodies(before: command.id)
             let visible = Set(authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
-            if command.kind == .transform && command.alignsFaces && bodyPickRole == nil {
+            if command.kind == .transform && command.alignsReferences && bodyPickRole == nil {
                 let picked = viewportSubshapePicks.map(\.version)
                 return available.filter { visible.contains($0.id) || picked.contains($0.version) }
             }
@@ -3901,17 +3914,14 @@ final class SceneDocument: ObservableObject {
         } ?? []
     }
 
-    var canBeginFaceAlignment: Bool {
-        canBegin(.transform) && authoringPart.bodies.filter {
-            let mesh = $0.scene.mesh
-            return mesh.planarFaceKeys.contains { mesh.faceReferences[$0] != nil }
-        }.count >= 2
+    func canBeginAlignment(_ mode: ModelCommand.TransformMode) -> Bool {
+        canBegin(.transform) && authoringPart.bodies.filter { supportsAlignment(mode, on: $0.scene.mesh) }.count >= 2
     }
 
-    func beginFaceAlignment() {
-        guard canBeginFaceAlignment else { return }
+    func beginAlignment(_ mode: ModelCommand.TransformMode) {
+        guard canBeginAlignment(mode) else { return }
         beginCommand(.transform)
-        setAlignsFaces(true)
+        setTransformMode(mode)
     }
 
     func beginThinExtrude() {
@@ -4234,11 +4244,12 @@ final class SceneDocument: ObservableObject {
         }
         if let draft = modelDraft(for: feature), draft.picksModelFace {
             command = draft
-            if draft.kind == .transform && draft.alignsFaces {
+            if draft.kind == .transform && draft.alignsReferences {
                 let issue = part.blockedInput(for: feature.id)
                 inputIssue = issue
-                let moving = issue?.fields.contains(.faces) == true || issue?.fields.contains(.target) == true
-                toggleAlignmentFacePicking(moving ? .moving : .fixed)
+                let movingField = ModelCommand.AlignmentRole.moving.inputField(for: draft.transformMode)
+                let moving = issue?.fields.contains(movingField) == true || issue?.fields.contains(.target) == true
+                toggleAlignmentReferencePicking(moving ? .moving : .fixed)
             } else if canPickModelPlaneFace { toggleModelPlaneFacePicking() }
             return
         }
@@ -4554,6 +4565,14 @@ final class SceneDocument: ObservableObject {
             editVertexPlane()
             return
         }
+        if case .blocked = part.states[feature.id], case .transform(let transform) = feature.parameters,
+           transform.faceAlignment?.referenceKind == .circularEdge, let draft = modelDraft(for: feature) {
+            command = draft
+            inputIssue = blockedInput
+            let role: ModelCommand.AlignmentRole = blockedInput?.fields.contains(.support) == true ? .fixed : .moving
+            if canPickAlignmentReferenceInViewport(role) { toggleAlignmentReferencePicking(role) }
+            return
+        }
         let repairsFace: Bool = switch feature.parameters {
         case .bodyPattern, .bodyMirror, .bodySplit, .shell, .draft, .twoDistanceChamfer, .distanceAngleChamfer:
             blockedInput?.fields.contains(.support) == true
@@ -4712,9 +4731,9 @@ final class SceneDocument: ObservableObject {
             draft.rotation = (0..<3).map { ModelCommand.angleText(transform.rotation[$0]) }
             draft.translation = (0..<3).map { Dimensions.format(transform.translation[$0], unit: unit) }
             if let alignment = transform.faceAlignment {
-                draft.alignsFaces = true
-                draft.alignmentMovingFace = feature.inputs.dropFirst().first
-                draft.alignmentFixedFace = feature.inputs.dropFirst(2).first
+                draft.transformMode = alignment.referenceKind == .circularEdge ? .circularEdges : .faces
+                draft.alignmentMovingReference = feature.inputs.dropFirst().first
+                draft.alignmentFixedReference = feature.inputs.dropFirst(2).first
                 draft.alignmentGap = Dimensions.format(alignment.gap, unit: unit)
                 draft.alignmentTwist = ModelCommand.angleText(alignment.twist)
                 draft.alignmentNormalRelation = alignment.normalRelation
@@ -4865,9 +4884,9 @@ final class SceneDocument: ObservableObject {
                              previous.edgeSlots != value.edgeSlots || previous.profile != value.profile || previous.axis != value.axis
                              || previous.profileCurveIDs != value.profileCurveIDs || previous.usesThinWall != value.usesThinWall
                              || previous.modelFaceSupport != value.modelFaceSupport
-                             || previous.alignmentMovingFace != value.alignmentMovingFace
-                             || previous.alignmentFixedFace != value.alignmentFixedFace
-                             || previous.alignsFaces != value.alignsFaces
+                             || previous.alignmentMovingReference != value.alignmentMovingReference
+                             || previous.alignmentFixedReference != value.alignmentFixedReference
+                             || previous.transformMode != value.transformMode
                              || previous.chamferReferenceFace != value.chamferReferenceFace
                              || previous.chamferMethod != value.chamferMethod
                              || previous.filletStartVertex != value.filletStartVertex || previous.filletEndVertex != value.filletEndVertex
@@ -5500,8 +5519,8 @@ final class SceneDocument: ObservableObject {
     }
 
     func toggleModelPlaneFacePicking() {
-        if let command, command.kind == .transform, command.alignsFaces {
-            toggleAlignmentFacePicking(alignmentFacePick ?? .moving)
+        if let command, command.kind == .transform, command.alignsReferences {
+            toggleAlignmentReferencePicking(alignmentReferencePick ?? .moving)
             return
         }
         if isPickingModelPlaneFace {
@@ -5523,57 +5542,117 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    func setAlignsFaces(_ enabled: Bool) {
-        guard let command, command.kind == .transform, command.alignsFaces != enabled else { return }
-        changeCommand { $0.alignsFaces = enabled }
-    }
-
-    func alignmentBodies(for role: ModelCommand.AlignmentFaceRole, command: ModelCommand) -> [EvaluatedBody] {
-        authoringPart.bodies(before: command.id).filter { body in
-            let belongs = role == .moving ? body.version == command.target : body.id != command.target?.bodyId
-            let mesh = body.scene.mesh
-            return belongs && mesh.planarFaceKeys.contains { mesh.faceReferences[$0] != nil }
+    func setTransformMode(_ mode: ModelCommand.TransformMode) {
+        guard let command, command.kind == .transform, command.transformMode != mode else { return }
+        if alignmentReferencePick != nil { _ = stopModelPlacement() }
+        let available = authoringPart.bodies(before: command.id)
+        let current = available.first { $0.version == command.target }
+        let substitute = mode == .axes || current.map({ supportsAlignment(mode, on: $0.scene.mesh) }) == true
+            ? nil : available.first { supportsAlignment(mode, on: $0.scene.mesh) }?.version
+        changeCommand {
+            $0.transformMode = mode
+            $0.alignmentMovingReference = nil
+            $0.alignmentFixedReference = nil
+            if let substitute { $0.target = substitute }
         }
     }
 
-    func canPickAlignmentFaceInViewport(_ role: ModelCommand.AlignmentFaceRole) -> Bool {
-        guard canPickModelPlaneFace, let command, command.kind == .transform, command.alignsFaces else { return false }
+    private func supportsAlignment(_ mode: ModelCommand.TransformMode, on mesh: DisplayMesh) -> Bool {
+        switch mode {
+        case .axes: return true
+        case .faces: return mesh.planarFaceKeys.contains { mesh.faceReferences[$0] != nil }
+        case .circularEdges: return mesh.circularEdges.contains { mesh.edgeReferences[$0.key] != nil }
+        }
+    }
+
+    private func circularAlignmentEdge(_ key: String, in mesh: DisplayMesh) -> DisplayMesh.CircularEdge? {
+        let reference = mesh.preferredEdgeReference(key)
+        return mesh.circularEdges.first { mesh.edgeReferences[$0.key] == reference }
+    }
+
+    func alignmentReferenceLabel(_ input: FeatureInput) -> String {
+        guard case .edge(let version, let key) = input else { return modelPlaneLabel(input) }
+        let name = bodyDisplayNames.label(for: version.bodyId)
+        guard let mesh = part.versions[version]?.scene.mesh, let edge = circularAlignmentEdge(key, in: mesh) else {
+            return "\(name) · Unavailable rim"
+        }
+        return "\(name) · Edge \(edge.key) · Ø \(Dimensions.format(2 * edge.radius, unit: unit)) \(unit.rawValue)"
+    }
+
+    func alignmentBodies(for role: ModelCommand.AlignmentRole, command: ModelCommand) -> [EvaluatedBody] {
+        authoringPart.bodies(before: command.id).filter { body in
+            let belongs = role == .moving ? body.version == command.target : body.id != command.target?.bodyId
+            return belongs && supportsAlignment(command.transformMode, on: body.scene.mesh)
+        }
+    }
+
+    var circularAlignmentPickKeys: Set<String>? {
+        guard isPickingModelPlaneFace, let role = alignmentReferencePick,
+              let command, command.transformMode == .circularEdges else { return nil }
+        return Set(alignmentBodies(for: role, command: command).flatMap { body in
+            let mesh = body.scene.mesh
+            return mesh.circularEdges.compactMap { mesh.edgeReferences[$0.key] }
+        })
+    }
+
+    var circularAlignmentGuides: [CircularAlignmentGuide] {
+        guard showsModelInputs, let command, command.transformMode == .circularEdges else { return [] }
+        let displayed = visibleGeometry
+        return ModelCommand.AlignmentRole.allCases.compactMap { role in
+            guard let selection = command.alignmentSelection(command.alignmentReference(for: role)),
+                  let mesh = displayed.first(where: { $0.version == selection.body })?.scene.mesh,
+                  let edge = circularAlignmentEdge(selection.key, in: mesh) else { return nil }
+            return CircularAlignmentGuide(role: role, center: mesh.worldPoint(edge.center), normal: edge.normal,
+                                          radius: edge.radius)
+        }
+    }
+
+    func canPickAlignmentReferenceInViewport(_ role: ModelCommand.AlignmentRole) -> Bool {
+        guard canPickModelPlaneFace, let command, command.kind == .transform, command.alignsReferences else { return false }
         let visible = Set(authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
         return alignmentBodies(for: role, command: command).contains { visible.contains($0.id) }
     }
 
-    func isPickingAlignmentFace(_ role: ModelCommand.AlignmentFaceRole) -> Bool {
-        isPickingModelPlaneFace && alignmentFacePick == role
+    func isPickingAlignmentReference(_ role: ModelCommand.AlignmentRole) -> Bool {
+        isPickingModelPlaneFace && alignmentReferencePick == role
     }
 
-    var alignmentFacePickPrompt: String? {
-        guard isPickingModelPlaneFace, let role = alignmentFacePick else { return nil }
-        return role == .moving ? "Click a planar face on the body to move." : "Click a planar face on another body."
+    var alignmentReferencePickPrompt: String? {
+        guard isPickingModelPlaneFace, let role = alignmentReferencePick, let command else { return nil }
+        let reference = command.transformMode == .circularEdges ? "circular rim" : "planar face"
+        return role == .moving ? "Click a \(reference) on the body to move." : "Click a \(reference) on another body."
     }
 
-    func toggleAlignmentFacePicking(_ role: ModelCommand.AlignmentFaceRole) {
-        if isPickingAlignmentFace(role) {
+    func toggleAlignmentReferencePicking(_ role: ModelCommand.AlignmentRole) {
+        if isPickingAlignmentReference(role) {
             if stopModelPlacement() { previewCommand() }
-        } else if canPickAlignmentFaceInViewport(role) {
+        } else if canPickAlignmentReferenceInViewport(role) {
             let resumePreview = resumesPreviewAfterPlacement || preview != nil || isPreviewing
             showCommandInputs()
             bodyPickRole = nil
-            alignmentFacePick = role
+            alignmentReferencePick = role
             isPickingModelPlaneFace = true
             resumesPreviewAfterPlacement = resumePreview
         }
     }
 
-    func setAlignmentFace(_ key: String, on version: BodyVersion, role: ModelCommand.AlignmentFaceRole) {
-        guard canPickModelPlaneFace, let command, command.kind == .transform, command.alignsFaces,
-              let body = alignmentBodies(for: role, command: command).first(where: { $0.version == version }),
-              let reference = modelPlaneFaceKey(key, on: body) else { return }
+    func setAlignmentReference(_ key: String, on version: BodyVersion, role: ModelCommand.AlignmentRole) {
+        guard canPickModelPlaneFace, let command, command.kind == .transform, command.alignsReferences,
+              let body = alignmentBodies(for: role, command: command).first(where: { $0.version == version }) else { return }
+        let reference: FeatureInput
+        if command.transformMode == .circularEdges {
+            let mesh = body.scene.mesh
+            guard let edge = circularAlignmentEdge(key, in: mesh), let stableKey = mesh.edgeReferences[edge.key] else { return }
+            reference = .edge(version, stableKey)
+        } else {
+            guard let stableKey = modelPlaneFaceKey(key, on: body) else { return }
+            reference = .face(version, stableKey)
+        }
         let resumePreview = stopModelPlacement()
         changeCommand { draft in
-            let face = FeatureInput.face(version, reference)
             switch role {
-            case .moving: draft.alignmentMovingFace = face
-            case .fixed: draft.alignmentFixedFace = face
+            case .moving: draft.alignmentMovingReference = reference
+            case .fixed: draft.alignmentFixedReference = reference
             }
         }
         if resumePreview { previewCommand() }
@@ -5742,7 +5821,7 @@ final class SceneDocument: ObservableObject {
         isPickingPatternCenter = false
         isPickingModelPlaneFace = false
         profileContourPickSnapshot = nil
-        alignmentFacePick = nil
+        alignmentReferencePick = nil
         draftWallPickSnapshot = nil
         holePatternPick = nil
         holeOmissionSnapshot = nil
@@ -5820,7 +5899,7 @@ final class SceneDocument: ObservableObject {
         isPickingPatternCenter = false
         isPickingModelPlaneFace = false
         profileContourPickSnapshot = nil
-        alignmentFacePick = nil
+        alignmentReferencePick = nil
         draftWallPickSnapshot = nil
         holePatternPick = nil
         holeOmissionSnapshot = nil
@@ -5886,6 +5965,13 @@ final class SceneDocument: ObservableObject {
                 let label = bodyDisplayNames.label(for: tool.bodyId)
                 throw ModelInputError("Replace Tool \(index), \(label), or remove it from the Boolean.",
                                       fields: [.tool], subshapeKey: tool.bodyId.description)
+            case .edge(let version, let key) where command.kind == .transform && command.transformMode == .circularEdges:
+                let role: ModelCommand.AlignmentRole = index == 1 ? .moving : .fixed
+                guard let body = alignmentBodies(for: role, command: command).first(where: { $0.version == version }),
+                      circularAlignmentEdge(key, in: body.scene.mesh) != nil else {
+                    let title = role.title(for: command.transformMode).lowercased()
+                    throw ModelInputError("Replace the unavailable \(title).", fields: role.inputField(for: command.transformMode))
+                }
             case .edge(let target, let edge):
                 guard let mesh = part.versions[target]?.scene.mesh,
                       mesh.edgeReferences.values.contains(mesh.preferredEdgeReference(edge)) else {
@@ -6556,9 +6642,9 @@ final class SceneDocument: ObservableObject {
                     value.draftWallChoices = []
                 }
                 if value.kind == .transform {
-                    value.alignmentMovingFace = nil
-                    if case .face(let support, _)? = value.alignmentFixedFace, support.bodyId == version?.bodyId {
-                        value.alignmentFixedFace = nil
+                    value.alignmentMovingReference = nil
+                    if value.alignmentSelection(value.alignmentFixedReference)?.body.bodyId == version?.bodyId {
+                        value.alignmentFixedReference = nil
                     }
                 }
                 if value.kind == .chamfer { value.chamferReferenceFace = nil }
@@ -6761,13 +6847,14 @@ final class SceneDocument: ObservableObject {
             return
         }
         if isPickingModelPlaneFace {
-            if let role = alignmentFacePick {
-                guard let pick, pick.kind == .face, let command,
+            if let role = alignmentReferencePick {
+                guard let command, let pick,
+                      pick.kind == (command.transformMode == .circularEdges ? .edge : .face),
                       alignmentBodies(for: role, command: command).contains(where: { $0.version == pick.version }) else {
-                    error = alignmentFacePickPrompt
+                    error = alignmentReferencePickPrompt
                     return
                 }
-                setAlignmentFace(pick.key, on: pick.version, role: role)
+                setAlignmentReference(pick.key, on: pick.version, role: role)
                 return
             }
             if command?.kind == .shell {
@@ -7352,7 +7439,7 @@ final class SceneDocument: ObservableObject {
         isPickingPatternCenter = false
         isPickingModelPlaneFace = false
         profileContourPickSnapshot = nil
-        alignmentFacePick = nil
+        alignmentReferencePick = nil
         draftWallPickSnapshot = nil
         resumesPreviewAfterPlacement = false
         command = nil

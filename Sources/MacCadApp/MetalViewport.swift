@@ -381,12 +381,14 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let choosingAngledPlane = document.angledPlane
         let choosingVertexPlane = document.vertexPlane != nil
         let choosingModelPlaneFace = document.isPickingModelPlaneFace
+        let circularAlignmentKeys = document.circularAlignmentPickKeys
         let choosingDraftWalls = document.isPickingDraftWalls
         let projectingSketchFace = document.sketchEdgeProjection?.faceBoundary == true
         let projectingSketchEdge = document.sketchEdgeProjection?.faceBoundary == false
         let selectionKind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil || document.isPickingBooleanTools { .body }
         else if choosingVertexPlane { .vertex }
         else if let choosingAngledPlane { choosingAngledPlane.picking == .face ? .face : .edge }
+        else if circularAlignmentKeys != nil { .edge }
         else if choosingSketchPlane || choosingMidplane || repairingFace || choosingModelPlaneFace
                     || choosingDraftWalls || projectingSketchFace || command?.hole != nil { .face }
         else if projectingSketchEdge || command?.kind.usesEdges == true { .edge }
@@ -394,7 +396,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let target = if choosingAngledPlane?.picking == .edge { choosingAngledPlane?.body }
             else if choosingModelPlaneFace {
                 command?.kind == .shell || command?.kind == .draft || command?.kind == .chamfer
-                    || document.isPickingAlignmentFace(.moving)
+                    || document.isPickingAlignmentReference(.moving)
                     ? command?.target : nil
             }
             else { document.faceRepair?.body?.version ?? (selectionKind == .edge || selectionKind == .face ? command?.target : nil) }
@@ -444,19 +446,20 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                              kind: selectionKind, target: target, split: blueprintSplit, section: section,
                                              sectionSurfaces: choosingContours ? [] : sectionGeometry?.surfaces ?? [],
                                              planarFacesOnly: choosingSketchPlane || choosingMidplane || choosingAngledPlane != nil
-                                                || repairingFace || choosingModelPlaneFace || projectingSketchFace || command?.hole != nil,
-                                             persistentEdgesOnly: projectingSketchEdge || command?.kind.usesEdges == true,
+                                                || repairingFace || (choosingModelPlaneFace && circularAlignmentKeys == nil)
+                                                || projectingSketchFace || command?.hole != nil,
+                                             persistentEdgesOnly: projectingSketchEdge || command?.kind.usesEdges == true || circularAlignmentKeys != nil,
                                              projectableEdgesOnly: projectingSketchEdge,
-                                             circularEdgesOnly: document.measuresCircularEdgesOnly,
+                                             circularEdgesOnly: document.measuresCircularEdgesOnly || circularAlignmentKeys != nil,
                                              persistentVerticesOnly: choosingVertexPlane,
                                              persistentFacesOnly: choosingMidplane || choosingAngledPlane != nil
                                                 || choosingDraftWalls || projectingSketchFace
                                                 || (choosingModelPlaneFace
                                                     && (command?.kind == .draft || command?.kind == .shell || command?.isToFace == true)),
                                              allowedFaceKeys: allowedFaces,
-                                             allowedEdgeKeys: choosingAngledPlane == nil
-                                                ? document.variableFilletEdgeKeys : document.angledPlaneEdgeKeys,
-                                             excludingBody: document.isPickingAlignmentFace(.fixed) ? command?.target : nil,
+                                             allowedEdgeKeys: circularAlignmentKeys ?? (choosingAngledPlane == nil
+                                                ? document.variableFilletEdgeKeys : document.angledPlaneEdgeKeys),
+                                             excludingBody: document.isPickingAlignmentReference(.fixed) ? command?.target : nil,
                                              showsTangentEdges: document.viewportShowsTangentEdges,
                                              drawableSize: drawableSize)
         if choosingSketchPlane {

@@ -353,6 +353,10 @@ public struct PartEvaluation: Sendable {
                     guard active[version.bodyId] == version else { return false }
                 default: break
                 }
+            case .edge(let version, _):
+                if case .transform(let transform) = feature.parameters,
+                   transform.faceAlignment?.referenceKind == .circularEdge,
+                   active[version.bodyId] != version { return false }
             default:
                 break
             }
@@ -398,13 +402,22 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private func faceForAlignment(_ key: String, on solid: Solid, producer: CADID, role: ModelInputError.Field)
+    private func referenceForAlignment(_ key: String, on solid: Solid, producer: CADID,
+                                       kind: RigidTransform.FaceAlignment.ReferenceKind, role: ModelInputError.Field)
         async throws -> (centroid: SIMD3<Double>, normal: SIMD3<Double>) {
         do {
-            return try await geometry.planarFaceCentroid(of: key, on: solid)
-        } catch let failure as GeometryFailure where failure.kind == .reference {
-            let face = role == .faces ? "moving face" : "fixed face"
-            throw GeometryFailure(.reference, "Replace the \(face). \(failure.message)", fields: role,
+            switch kind {
+            case .planarFace:
+                return try await geometry.planarFaceCentroid(of: key, on: solid)
+            case .circularEdge:
+                let circle = try await geometry.circularEdgePlane(solid, key: key)
+                return (circle.center, circle.normal)
+            }
+        } catch let failure as GeometryFailure where failure.kind == .reference
+            || (kind == .circularEdge && (failure.kind == .invalidInput || failure.kind == .unsupportedTopology)) {
+            let position = role == .support ? "fixed" : "moving"
+            let label = kind == .planarFace ? "face" : "circular edge"
+            throw GeometryFailure(.reference, "Replace the \(position) \(label). \(failure.message)", fields: role,
                                   blockingReference: .init(featureID: producer, field: role, reason: .missingReference))
         }
     }
@@ -818,11 +831,15 @@ public struct PartEvaluator: Sendable {
             }
             let target = try result.target(version)
             if let alignment = transform.faceAlignment {
-                let faces = try feature.validatedFaceAlignmentInputs()
-                let fixed = try result.targetBody(faces.fixed, role: .support)
-                let movingFace = try await faceForAlignment(faces.movingKey, on: target, producer: faces.moving.featureId, role: .faces)
-                let fixedFace = try await faceForAlignment(faces.fixedKey, on: fixed.scene.solid, producer: faces.fixed.featureId, role: .support)
-                let placement = ResolvedFaceMove(moving: movingFace, fixed: fixedFace, alignment: alignment)
+                let kind = alignment.referenceKind
+                let references = try feature.validatedAlignmentInputs(for: kind)
+                let fixed = try result.targetBody(references.fixed, role: .support)
+                let movingReference = try await referenceForAlignment(references.movingKey, on: target,
+                                                                      producer: references.moving.featureId, kind: kind,
+                                                                      role: kind == .planarFace ? .faces : .edges)
+                let fixedReference = try await referenceForAlignment(references.fixedKey, on: fixed.scene.solid,
+                                                                     producer: references.fixed.featureId, kind: kind, role: .support)
+                let placement = ResolvedFaceMove(moving: movingReference, fixed: fixedReference, alignment: alignment)
                 let solid = try await geometry.transform(target, by: placement)
                 try await publishUpdate(solid, of: version, feature, index, &result)
                 result.resolvedFaceMoves[feature.id] = placement
