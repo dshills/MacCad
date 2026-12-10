@@ -474,6 +474,7 @@ extension Feature.Parameters {
                 ? [(.centerX, .length), (.centerY, .length)] : [(.pitchDiameter, .length), (.seedAngle, .angle)]
             fields.append((.diameter, .length))
             if case .blind = p.depth { fields.append((.blindDepth, .length)) }
+            if p.drillPointAngle != nil { fields.append((.drillPointAngle, .angle)) }
             switch p.entrance {
             case .standard: break
             case .counterbore: fields += [(.entranceDiameter, .length), (.entranceDepth, .length)]
@@ -660,7 +661,7 @@ extension Feature.Parameters {
                 center: Point2(value(.centerX, p.center.x), value(.centerY, p.center.y)),
                 diameter: value(.diameter, p.diameter), depth: depth, entrance: entrance,
                 pattern: p.pattern.map(resolvedPattern), pitchCircle: pitchCircle, placementOrigin: p.placementOrigin,
-                omittedPositions: p.omittedPositions)
+                omittedPositions: p.omittedPositions, drillPointAngle: p.drillPointAngle.map { value(.drillPointAngle, $0) })
                 .preservingLegacyPlacement(from: p))
         case .loft, .boolean, .importSTEP: return self
         }

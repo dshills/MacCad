@@ -940,6 +940,7 @@ public struct SweepParameters: Codable, Equatable, Sendable {
 
 public struct HoleParameters: Codable, Equatable, Sendable {
     private static let entranceDepthRange = 0.001...100_000.0
+    public static let drillPointAngleRange = 1e-6...(Double.pi - 1e-6)
 
     public enum PlacementOrigin: String, CaseIterable, Codable, Sendable {
         case authoredFrame, faceCentroid
@@ -998,23 +999,26 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     public let placementOrigin: PlacementOrigin
     /// Suppressed copies, including addresses temporarily outside the current pattern counts.
     public let omittedPositions: Set<HolePatternPosition>
+    /// Included angle in radians for a conical drill point below the cylindrical blind depth.
+    public let drillPointAngle: Double?
     // Original Hole records used the support plane without its boundary.
     public private(set) var requiresCenterOnFace = true
 
     public init(frame: SketchFrame, pitchCircle: PitchCircle, diameter: Double, depth: Depth,
                 entrance: Entrance = .standard, circularPattern: CircularCutPattern,
                 placementOrigin: PlacementOrigin = .authoredFrame,
-                omittedPositions: Set<HolePatternPosition> = []) throws {
+                omittedPositions: Set<HolePatternPosition> = [], drillPointAngle: Double? = nil) throws {
         try self.init(frame: frame, center: circularPattern.center, diameter: diameter, depth: depth,
                       entrance: entrance, pattern: .circular(circularPattern), pitchCircle: pitchCircle,
-                      placementOrigin: placementOrigin, omittedPositions: omittedPositions)
+                      placementOrigin: placementOrigin, omittedPositions: omittedPositions,
+                      drillPointAngle: drillPointAngle)
     }
 
     /// With a pitch circle, the seed center is derived from the circular pattern's orbit center.
     public init(frame: SketchFrame, center: Point2, diameter: Double, depth: Depth,
                 entrance: Entrance = .standard, pattern: CutPattern? = nil, pitchCircle: PitchCircle? = nil,
                 placementOrigin: PlacementOrigin = .authoredFrame,
-                omittedPositions: Set<HolePatternPosition> = []) throws {
+                omittedPositions: Set<HolePatternPosition> = [], drillPointAngle: Double? = nil) throws {
         let limit = SketchCoordinateSpace.planarFace.coordinateLimit
         let seedCenter: Point2
         if let pitchCircle {
@@ -1050,6 +1054,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         self.pitchCircle = pitchCircle
         self.placementOrigin = placementOrigin
         self.omittedPositions = omittedPositions
+        self.drillPointAngle = drillPointAngle
         if case .countersink(_, let angle) = entrance, !(angle > 0 && angle < .pi) {
             throw ModelInputError("Enter a countersink included angle greater than 0° and less than 180°.", fields: .entranceAngle)
         }
@@ -1078,6 +1083,38 @@ public struct HoleParameters: Codable, Equatable, Sendable {
                 }
             }
         }
+        if let drillPointAngle {
+            guard case .blind(let blindDepth) = depth else {
+                throw ModelInputError("A drill point requires a blind hole.", fields: .drillPointAngle)
+            }
+            guard Self.drillPointAngleRange.contains(drillPointAngle) else {
+                throw ModelInputError("Enter a drill point included angle greater than 0° and less than 180°.",
+                                      fields: .drillPointAngle)
+            }
+            let pointDepth = Self.drillPointDepth(diameter: diameter, angle: drillPointAngle)
+            guard pointDepth >= 0.001 else {
+                throw ModelInputError("Adjust the drill point angle so the point is at least 0.001 mm deep.",
+                                      fields: .drillPointAngle)
+            }
+            guard blindDepth + pointDepth <= 100_000 else {
+                throw ModelInputError("Adjust the cylindrical depth or drill point angle so the total depth is at most 100,000 mm.",
+                                      fields: .blindDepth, .drillPointAngle)
+            }
+        }
+    }
+
+    /// Axial depth of the drill point for a shaft diameter and included angle in radians.
+    public static func drillPointDepth(diameter: Double, angle: Double) -> Double {
+        diameter / 2 / tan(angle / 2)
+    }
+
+    public var drillPointDepth: Double? {
+        drillPointAngle.map { Self.drillPointDepth(diameter: diameter, angle: $0) }
+    }
+
+    public var totalBlindDepth: Double? {
+        guard case .blind(let depth) = depth else { return nil }
+        return depth + (drillPointDepth ?? 0)
     }
 
     public static func acceptsEntranceDiameter(_ entrance: Double, forShaft shaft: Double) -> Bool {
@@ -1129,7 +1166,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         let depth: Depth
         switch depthKind {
         case .blind:
-            keys.insert("depth")
+            keys.formUnion(["depth", "drillPointAngle"])
             depth = .blind(try object.decode(Double.self, forKey: "depth"))
         case .throughAll:
             depth = .throughAll
@@ -1164,7 +1201,9 @@ public struct HoleParameters: Codable, Equatable, Sendable {
                       diameter: object.decode(Double.self, forKey: "diameter"), depth: depth, entrance: entrance,
                       pattern: object.decodeIfPresent(CutPattern.self, forKey: "pattern"),
                       pitchCircle: object.decodeIfPresent(PitchCircle.self, forKey: "pitchCircle"),
-                      placementOrigin: placementOrigin, omittedPositions: omittedPositions)
+                      placementOrigin: placementOrigin, omittedPositions: omittedPositions,
+                      drillPointAngle: object.contains("drillPointAngle")
+                          ? object.decode(Double.self, forKey: "drillPointAngle") : nil)
         let centerOnFace = try object.decodeIfPresent(Bool.self, forKey: "centerOnFace") ?? false
         requiresCenterOnFace = placementOrigin == .faceCentroid || pitchCircle != nil || centerOnFace
     }
@@ -1180,6 +1219,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         case .blind(let value):
             try object.encode(DepthKind.blind, forKey: "depthKind")
             try object.encode(value, forKey: "depth")
+            try object.encodeIfPresent(drillPointAngle, forKey: "drillPointAngle")
         case .throughAll:
             try object.encode(DepthKind.throughAll, forKey: "depthKind")
         }

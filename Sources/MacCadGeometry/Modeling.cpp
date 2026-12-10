@@ -2712,7 +2712,8 @@ MCGStatus mcg_revolve(const MCGCurve *curves, size_t count, MCGFrame frame, MCGP
     });
 }
 
-MCGStatus mcg_make_hole_tool(MCGFrame frame, MCGHoleTool hole, const char *seed, MCGShape **out) {
+static MCGStatus makeHoleTool(MCGFrame frame, MCGHoleTool hole, std::optional<double> pointDepth,
+                              const char *seed, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A hole tool output is required."); }
     *out = nullptr;
     const bool standard = hole.entrance == MCG_HOLE_STANDARD;
@@ -2723,6 +2724,11 @@ MCGStatus mcg_make_hole_tool(MCGFrame frame, MCGHoleTool hole, const char *seed,
             || !(hole.entranceDiameter <= 100000 && hole.entranceDiameter - hole.diameter >= 0.0019)
             || !(hole.entranceDepth >= 0.001 && hole.length - hole.entranceDepth >= 0.0009)))) {
         return status(MCG_INVALID_INPUT, "Invalid hole tool dimensions.");
+    }
+    const double end = hole.length + pointDepth.value_or(0);
+    if (pointDepth && !(*pointDepth >= 0.001 && end <= 100000)) {
+        return status(MCG_INVALID_INPUT, "The drill point must be at least 0.001 mm deep and keep total depth within 100,000 mm.",
+                      MCG_INPUT_DRILL_POINT_ANGLE);
     }
     return guarded([&] {
         const gp_Vec x(frame.x.x, frame.x.y, frame.x.z), y(frame.y.x, frame.y.y, frame.y.z);
@@ -2753,8 +2759,8 @@ MCGStatus mcg_make_hole_tool(MCGFrame frame, MCGHoleTool hole, const char *seed,
             profile.push_back({{radius, hole.entranceDepth}, "shaft"});
             break;
         }
-        profile.push_back({{radius, hole.length}, "bottom"});
-        profile.push_back({{0, hole.length}, "axis"});
+        profile.push_back({{radius, hole.length}, pointDepth ? "drill-point" : "bottom"});
+        profile.push_back({{0, end}, "axis"});
 
         std::vector<ProfileCurve> curves;
         curves.reserve(profile.size());
@@ -2785,6 +2791,15 @@ MCGStatus mcg_make_hole_tool(MCGFrame frame, MCGHoleTool hole, const char *seed,
             return status(MCG_INVALID_INPUT, error.what());
         }
     });
+}
+
+MCGStatus mcg_make_hole_tool(MCGFrame frame, MCGHoleTool hole, const char *seed, MCGShape **out) {
+    return makeHoleTool(frame, hole, std::nullopt, seed, out);
+}
+
+MCGStatus mcg_make_pointed_hole_tool(MCGFrame frame, MCGHoleTool hole, double pointDepth,
+                                    const char *seed, MCGShape **out) {
+    return makeHoleTool(frame, hole, pointDepth, seed, out);
 }
 
 size_t mcg_solid_count(const MCGSolids *solids) { return solids ? solids->shapes.size() : 0; }

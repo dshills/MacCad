@@ -1745,7 +1745,13 @@ struct WorkspaceView: View {
                            FeatureValue("Center Y", .length(hole.center.y), input: .centerY)]
             }
             switch hole.depth {
-            case .blind(let depth): values.append(FeatureValue("Blind depth", .length(depth), input: .blindDepth))
+            case .blind(let depth):
+                let label = hole.drillPointAngle == nil ? "Blind depth" : "Cylindrical depth"
+                values.append(FeatureValue(label, .length(depth), input: .blindDepth))
+                if let angle = hole.drillPointAngle, let total = hole.totalBlindDepth {
+                    values += [FeatureValue("Drill point angle", .angle(angle), input: .drillPointAngle),
+                               FeatureValue("Total depth to tip", .length(total))]
+                }
             case .throughAll: values.append(FeatureValue("Depth", .text("Through All")))
             }
             switch hole.entrance {
@@ -2595,8 +2601,26 @@ struct WorkspaceView: View {
                 ForEach(HoleCommandDraft.Depth.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             if hole.depthKind == .blind {
-                LabeledContent("Blind depth (\(unit.rawValue))") {
-                    commandDimension("Blind depth", command, input: .blindDepth).frame(maxWidth: 112)
+                Picker("Bottom", selection: holeField(hole, \.usesDrillPoint)) {
+                    Text("Flat").tag(false)
+                    Text("Drill Point").tag(true)
+                }
+                .pickerStyle(.segmented)
+                let depthLabel = hole.hasActiveDrillPoint ? "Cylindrical depth" : "Blind depth"
+                LabeledContent("\(depthLabel) (\(unit.rawValue))") {
+                    commandDimension(depthLabel, command, input: .blindDepth).frame(maxWidth: 112)
+                }
+                .help(hole.hasActiveDrillPoint ? "Distance from the support face to the start of the point."
+                      : "Distance from the support face to the flat bottom.")
+                if hole.hasActiveDrillPoint {
+                    LabeledContent("Drill point angle (°)") {
+                        commandDimension("Drill point angle", command, input: .drillPointAngle).frame(maxWidth: 112)
+                    }
+                    .help("Included angle at the tip of the drill.")
+                    if let total = hole.depthToDrillPoint(unit: unit) {
+                        LabeledContent("Total depth to tip", value: dimension(total))
+                            .font(.caption).monospacedDigit()
+                    }
                 }
             }
             Picker("Entrance", selection: holeField(hole, \.entrance)) {

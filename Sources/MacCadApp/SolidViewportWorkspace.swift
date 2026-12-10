@@ -997,7 +997,7 @@ private struct BlueprintHoleAnnotation {
     var lines: [String] {
         func length(_ value: Double) -> String { "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
         let depth = switch hole.depth {
-        case .blind(let amount): "\(length(amount)) deep"
+        case .blind(let amount): hole.drillPointAngle == nil ? "\(length(amount)) deep" : "\(length(amount)) cylindrical"
         case .throughAll: "Through All"
         }
         let count: Int? = switch hole.pattern {
@@ -1010,6 +1010,9 @@ private struct BlueprintHoleAnnotation {
         case .standard: break
         case .counterbore(let diameter, let depth): result.append("Counterbore Ø\(length(diameter)) · \(length(depth)) deep")
         case .countersink(let diameter, let angle): result.append("Countersink Ø\(length(diameter)) · \(ModelCommand.angleText(angle))°")
+        }
+        if let angle = hole.drillPointAngle, let total = hole.totalBlindDepth {
+            result.append("Drill point \(ModelCommand.angleText(angle))° · \(length(total)) to tip")
         }
         if case .circular(let pattern) = hole.pattern {
             let diameter = hole.pitchCircle?.diameter ?? 2 * simd_distance(pattern.center, hole.center)

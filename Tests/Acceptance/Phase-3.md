@@ -841,6 +841,20 @@ The rectangular regression omits two cells in a six-hole grid and follows those 
 
 The full Xcode suite passed 482 tests in 92.8 seconds with three opt-in skips and zero failures. All native test instances exited, hosted scratch was empty, and the recovery and system temporary inventories matched their baselines.
 
+## Blind holes with drill points
+
+### Native workflow
+
+Changing the Ø8 mm blind bore from **Flat** to **Drill Point** kept the cylindrical depth at 8 mm. The linked `point_angle = 118 deg` gave a depth of 10.403442 mm to the tip and a preview volume of 37,957.606 mm³. The centered XZ section showed the conical tip above the remaining floor and measured 886.38623 mm² of material. An invalid 180° edit disabled Apply and kept the previous preview. Through All hid the bottom controls and opened the bore through the floor. Returning to Blind restored the named angle and the pointed preview.
+
+After applying and saving, a cold reopen restored the same volume, depth, and angle expression. Selecting the feature in Blueprint showed the 118° point angle and total depth on the bore callout.
+
+### Xcode and geometry checks
+
+The OCCT probe checked standard, counterbored, and countersunk entrances on a Ø4 mm blind hole with 5 mm of cylindrical depth and a 1 mm conical point. Sectioning halfway through the point left a π mm² opening, and each tip removed an additional 4π/3 mm³. The mouth and shaft references survived switching from Flat to Drill Point. A circular pattern produced three conical tips with one omitted position.
+
+The hosted regression verified analytic cross sections and material volume for a counterbored grid with one omission, and preserved the mouth reference through a named angle change and a stock thickness edit. The full Xcode suite passed 483 tests in 92.2 seconds with three opt-in skips and zero failures. All native test instances exited, hosted scratch was empty, and the recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

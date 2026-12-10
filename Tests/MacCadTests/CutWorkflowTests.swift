@@ -3172,6 +3172,104 @@ final class CutWorkflowTests: XCTestCase {
     }
 
     @MainActor
+    func testBlindDrillPointsKeepTheBoreShoulderAndReplayThroughOmittedPatternPositions() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (stock, extrusion) = try await makeStock(in: history, thickness: 16)
+        let top = try await Self.topFace(of: stock, at: 16, geometry: service)
+        let grid = try RectangularCutPattern(columns: 3, rows: 1, columnSpacing: 15, rowSpacing: 0)
+        let omitted = HolePatternPosition.rectangular(row: 1, column: 2)
+        let center = Point2(10, 20)
+        let flat = try HoleParameters(frame: top.frame, center: center, diameter: 8, depth: .blind(8),
+                                      entrance: .counterbore(diameter: 10, depth: 2), pattern: .rectangular(grid),
+                                      omittedPositions: [omitted])
+        let hole = Feature(.hole(flat), inputs: [.target(stock.version), .face(stock.version, top.key)])
+        func angleParameter(_ degrees: Int) throws -> DocumentParameter {
+            try .init(name: "point_angle", kind: .angle, formula: ParameterFormula("\(degrees) deg", unit: .mm))
+        }
+        var initial = history.current.package
+        initial.manifest.setParameters([try angleParameter(118)])
+        initial.manifest.features.append(hole)
+        try history.commit(try await history.prepare(initial, editing: hole.id))
+        let baseline = try XCTUnwrap(history.current.bodies.first)
+        let mouth = try holeRim(in: baseline, center: center, height: 16, radius: 5)
+
+        func volume(height: Double, tip: Double) -> Double {
+            // The point adds one cone below the full-depth cylinder and its counterbore.
+            2_400 * height - 2 * Double.pi * (16 * 8 + (25 - 16) * 2 + 16 * tip / 3)
+        }
+
+        func assertPointed(_ body: EvaluatedBody, height: Double, degrees: Double) async throws {
+            let tip = 4 / tan(degrees * .pi / 360)
+            let shoulder = height - 8
+            XCTAssertEqual(body.scene.properties.volume, volume(height: height, tip: tip), accuracy: 1e-7)
+            for (z, area) in [(shoulder + 0.5, 2_400 - 32 * Double.pi),
+                              (shoulder - tip / 2, 2_400 - 8 * Double.pi),
+                              (shoulder - tip - 0.25, 2_400)] {
+                let section = try await service.section(of: body.scene.solid, origin: SIMD3(0, 0, z), normal: SIMD3(0, 0, 1))
+                XCTAssertEqual(try XCTUnwrap(section).area, area, accuracy: 1e-6)
+            }
+            XCTAssertFalse(body.scene.mesh.circularEdges.contains { circle in
+                let world = body.scene.mesh.worldPoint(circle.center)
+                return abs(world.x - 25) < 1e-6 && abs(world.y - 20) < 1e-6
+            })
+        }
+
+        XCTAssertEqual(baseline.scene.properties.volume, volume(height: 16, tip: 0), accuracy: 1e-7)
+        let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        await document.openCopy(history.current.package).value
+        document.selectFeature(hole.id)
+        document.editSelected()
+        document.changeCommand {
+            $0.hole?.usesDrillPoint = true
+            $0.hole?.drillPointAngle = "point_angle"
+        }
+        document.previewCommand()
+        for _ in 0..<500 where document.isWorking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let preview = try XCTUnwrap(document.previewBodies.first)
+        XCTAssertEqual(try holeRim(in: preview, center: center, height: 16, radius: 5), mouth)
+        try await assertPointed(preview, height: 16, degrees: 118)
+        XCTAssertEqual(document.preview?.result.patternCutDiagnostics[hole.id]?.omittedPositions, [2])
+
+        document.changeCommand { $0.hole?.drillPointAngle = "180 deg" }
+        for _ in 0..<500 where document.isWorking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.drillPointAngle])
+        XCTAssertEqual(document.previewBodies.first?.scene.properties.volume, preview.scene.properties.volume)
+        document.changeCommand { $0.hole?.drillPointAngle = "point_angle" }
+        for _ in 0..<500 where document.isWorking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let authored = try XCTUnwrap(document.part.package.manifest.features.last)
+        XCTAssertEqual(authored.expressions.map(\.field), [.drillPointAngle])
+        guard case .hole(let pointed) = authored.parameters else { return XCTFail("The edited hole was not committed.") }
+        let tip = 4 / tan(118 * Double.pi / 360)
+        XCTAssertEqual(try XCTUnwrap(pointed.drillPointDepth), tip, accuracy: 1e-10)
+        XCTAssertEqual(try XCTUnwrap(pointed.totalBlindDepth), 8 + tip, accuracy: 1e-10)
+
+        history.open(document.part)
+        var edited = history.current.package
+        edited.manifest.setParameters([try angleParameter(135)])
+        let stockIndex = try XCTUnwrap(edited.manifest.features.firstIndex { $0.id == extrusion.id })
+        edited.manifest.features[stockIndex].parameters = .extrude(.init(distance: 18))
+        try history.commit(try await history.prepare(edited, editing: extrusion.id))
+        let updated = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(updated.version, baseline.version)
+        XCTAssertEqual(try holeRim(in: updated, center: center, height: 18, radius: 5), mouth)
+        try await assertPointed(updated, height: 18, degrees: 135)
+        let file = directory.appendingPathComponent("Pointed Pattern.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        try await assertPointed(try XCTUnwrap(reopened.bodies.first), height: 18, degrees: 135)
+        XCTAssertEqual(reopened.package.manifest.features.last?.expressions, authored.expressions)
+        document.cancelOperations()
+    }
+
+    @MainActor
     func testHolePatternCopyOnExistingBoreReportsAMissAndKeepsTheChamfer() async throws {
         let service = geometry
         let radius = 2.0

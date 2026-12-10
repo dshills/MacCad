@@ -47,6 +47,7 @@ public struct GeometryFailure: LocalizedError, Sendable {
         case MCG_INPUT_FLOOR_THICKNESS: [.floorThickness]
         case MCG_INPUT_CHAMFER_ANGLE: [.chamferAngle]
         case MCG_INPUT_FILLET_END_RADIUS: [.filletEndRadius]
+        case MCG_INPUT_DRILL_POINT_ANGLE: [.drillPointAngle]
         default: []
         }
         inputIndex = status.inputNumber > 0 ? status.inputNumber - 1 : nil
@@ -755,9 +756,13 @@ public final class GeometryService: Sendable {
         let tool = MCGHoleTool(center: MCGPoint2(x: 0, y: 0),
                                diameter: parameters.diameter, length: length, entranceDiameter: seat?.diameter ?? 0,
                                entranceDepth: seat?.depth ?? 0, entrance: entrance)
+        let pointDepth = parameters.drillPointDepth
         return try await run {
             try id.description.withCString { seed in
-                try self.makeSolid { mcg_make_hole_tool(frame.native, tool, seed, $0) }
+                try self.makeSolid { output in
+                    if let pointDepth { return mcg_make_pointed_hole_tool(frame.native, tool, pointDepth, seed, output) }
+                    return mcg_make_hole_tool(frame.native, tool, seed, output)
+                }
             }
         }
     }

@@ -32,7 +32,7 @@ typedef enum {
 typedef enum {
     MCG_INPUT_NONE, MCG_INPUT_PROFILE, MCG_INPUT_AXIS, MCG_INPUT_TARGET,
     MCG_INPUT_TOOL, MCG_INPUT_EDGES, MCG_INPUT_SUPPORT, MCG_INPUT_AMOUNT, MCG_INPUT_PATH, MCG_INPUT_FACES,
-    MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE, MCG_INPUT_FILLET_END_RADIUS
+    MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE, MCG_INPUT_FILLET_END_RADIUS, MCG_INPUT_DRILL_POINT_ANGLE
 } MCGInputRole;
 
 typedef struct {
@@ -148,6 +148,9 @@ typedef struct {
     MCGHoleEntrance entrance;
 } MCGHoleTool;
 MCGStatus mcg_make_hole_tool(MCGFrame frame, MCGHoleTool hole, const char *seed, MCGShape **out);
+/* Point depth extends past the full-diameter cylinder length. */
+MCGStatus mcg_make_pointed_hole_tool(MCGFrame frame, MCGHoleTool hole, double pointDepth,
+                                    const char *seed, MCGShape **out);
 typedef struct { const char *start, *end; } MCGSweepCapKeys;
 size_t mcg_solid_count(const MCGSolids *solids);
 const char *mcg_profile_key(const MCGSolids *solids, size_t index);

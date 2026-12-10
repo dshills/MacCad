@@ -1542,6 +1542,9 @@ struct ModelNumericInput {
             self.init(field, .hole(\.seedAngle), .angle, HoleParameters.PitchCircle.seedAngleRange)
         case .diameter: self.init(field, .hole(\.diameter), .length, diameter)
         case .blindDepth: self.init(field, .hole(\.depth), .length, length)
+        case .drillPointAngle:
+            guard command.hole?.hasActiveDrillPoint == true else { return nil }
+            self.init(field, .hole(\.drillPointAngle), .angle, HoleParameters.drillPointAngleRange)
         case .entranceDiameter: self.init(field, .hole(\.entranceDiameter), .length, diameter)
         case .entranceDepth: self.init(field, .hole(\.entranceDepth), .length, length)
         case .entranceAngle: self.init(field, .hole(\.entranceAngle), .angle, 1e-6...(.pi - 1e-6))
@@ -1660,6 +1663,9 @@ struct HoleCommandDraft: Equatable {
     var diameter: String
     var depthKind = Depth.blind
     var depth: String
+    var usesDrillPoint = false
+    var drillPointAngle = "118"
+    var hasActiveDrillPoint: Bool { depthKind == .blind && usesDrillPoint }
     var entrance = Entrance.standard
     var entranceDiameter: String
     var entranceDepth: String
@@ -1694,6 +1700,10 @@ struct HoleCommandDraft: Equatable {
         switch parameters.depth {
         case .blind(let depth): self.depth = Dimensions.format(depth, unit: unit)
         case .throughAll: depthKind = .throughAll
+        }
+        if let angle = parameters.drillPointAngle {
+            usesDrillPoint = true
+            drillPointAngle = ModelCommand.angleText(angle)
         }
         switch parameters.entrance {
         case .standard:
@@ -1757,6 +1767,7 @@ struct HoleCommandDraft: Equatable {
         case .blindDepth:
             text = depth
             original = if case .blind(let value)? = stored?.depth { value } else { nil }
+        case .drillPointAngle: (text, original) = (drillPointAngle, stored?.drillPointAngle)
         case .entranceDiameter:
             text = entranceDiameter
             switch stored?.entrance {
@@ -1771,14 +1782,27 @@ struct HoleCommandDraft: Equatable {
             original = if case .countersink(_, let value)? = stored?.entrance { value } else { nil }
         default: throw ModelInputError("This dimension is unavailable.", fields: field)
         }
-        return try dimensionEdits.value(text, original: original, field: field, ofAngle: field == .entranceAngle || field == .seedAngle, unit: unit,
+        return try dimensionEdits.value(text, original: original, field: field, ofAngle: isAngle(field), unit: unit,
                                         parameters: parameterContext)
     }
 
     mutating func dimensionWasTyped(_ field: ModelInputError.Field) { dimensionEdits.type(field) }
 
     mutating func exactDimensionText(_ value: Double, for field: ModelInputError.Field, unit: LengthUnit) -> String {
-        dimensionEdits.setExact(value, for: field, ofAngle: field == .entranceAngle || field == .seedAngle, unit: unit)
+        dimensionEdits.setExact(value, for: field, ofAngle: isAngle(field), unit: unit)
+    }
+
+    private func isAngle(_ field: ModelInputError.Field) -> Bool {
+        field == .entranceAngle || field == .seedAngle || field == .drillPointAngle
+    }
+
+    func depthToDrillPoint(unit: LengthUnit) -> Double? {
+        guard hasActiveDrillPoint, let length = try? dimensionValue(.blindDepth, unit: unit), length > 0,
+              let diameter = try? dimensionValue(.diameter, unit: unit), diameter > 0,
+              let angle = try? dimensionValue(.drillPointAngle, unit: unit),
+              HoleParameters.drillPointAngleRange.contains(angle) else { return nil }
+        let total = length + HoleParameters.drillPointDepth(diameter: diameter, angle: angle)
+        return total.isFinite ? total : nil
     }
 
     func parameters(unit: LengthUnit, pattern: CutPattern?) throws -> HoleParameters {
@@ -1795,14 +1819,16 @@ struct HoleCommandDraft: Equatable {
                                     angle: try dimensionValue(.entranceAngle, unit: unit))
         }
         let diameter = try dimensionValue(.diameter, unit: unit)
+        let pointAngle = hasActiveDrillPoint ? try dimensionValue(.drillPointAngle, unit: unit) : nil
         if seedPlacement == .pitchCircle, case .circular(let circular)? = pattern {
             return try HoleParameters(frame: frame, pitchCircle: pitchCircle(unit: unit), diameter: diameter,
                                       depth: depth, entrance: entrance, circularPattern: circular,
-                                      placementOrigin: placementOrigin, omittedPositions: omittedPositions)
+                                      placementOrigin: placementOrigin, omittedPositions: omittedPositions,
+                                      drillPointAngle: pointAngle)
         }
         return try HoleParameters(frame: frame, center: cartesianCenter(unit: unit), diameter: diameter,
                                   depth: depth, entrance: entrance, pattern: pattern, placementOrigin: placementOrigin,
-                                  omittedPositions: omittedPositions)
+                                  omittedPositions: omittedPositions, drillPointAngle: pointAngle)
             .preservingLegacyPlacement(from: preservesLegacyPlacement && stored?.placementOrigin == placementOrigin ? stored : nil)
     }
 }
