@@ -149,6 +149,11 @@ struct Camera: Equatable {
         radius * 1.14 * (scale ?? self.scale) / min(1, aspect)
     }
 
+    func orthographicPointsPerMillimeter(in size: CGSize, aspect: Float) -> Double {
+        let height = Double(halfHeight(aspect))
+        return max(Double(size.width) / Double(aspect), Double(size.height)) / (2 * height)
+    }
+
     private func lensSlope(_ projection: Projection?) -> Float {
         (projection?.perspectiveAmount ?? perspectiveAmount) * tan(Float.pi / 10)
     }

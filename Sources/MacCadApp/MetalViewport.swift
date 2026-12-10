@@ -50,7 +50,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var displayedMeasurementSubshapes = false, increasedContrast = false, light = false, renderingFailed = false
     private var displayedHole: ModelCommand?, displayedHoleGuide: HolePlacementGuide?
     private var displayedDatums: [ViewportDatum] = [], displayedPathPlane: ViewportPlaneGuide?
-    private var sketches: [ViewportSketch] = [], sketchPaths: [ViewportSketchPath] = []
+    private var sketches: [ViewportSketch] = []
+    private(set) var sketchPaths: [ViewportSketchPath] = []
+    private(set) var sketchPathUploadCount = 0
     private var sketchPatternLayout: SketchPatternLayout?, extrusionStartGuide: [ViewportSketch] = []
     private var sketchProjection: ViewportSketchProjection?, sketchCurvesCulled = false
     private var blueprintSplit: Double?, section: ViewportSection?, sectionGeometry: ViewportSectionGeometry?
@@ -195,35 +197,23 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         preferredFramesPerSecond = 60; enableSetNeedsDisplay = false; isPaused = false
     }
 
-    private func updateSketchPaths(for document: SceneDocument, exact: Bool = false) throws {
+    private func updateSketchPaths(for document: SceneDocument) throws {
         guard bounds.width > 0, bounds.height > 0, drawableSize.width > 0, drawableSize.height > 0 else { return }
-        let projection = ViewportSketchProjection(camera: document.camera, size: bounds.size,
-                                                   aspect: Float(drawableSize.width / drawableSize.height),
-                                                   comparesBlueprint: blueprintSplit != nil)
+        let camera = document.camera, size = bounds.size
+        let aspect = Float(drawableSize.width / drawableSize.height), comparesBlueprint = blueprintSplit != nil
+        let hasLayout = sketchPatternLayout != nil || !extrusionStartGuide.isEmpty
         if let previous = sketchProjection {
-            guard projection != previous else { return }
-            let hasLayout = sketchPatternLayout != nil || !extrusionStartGuide.isEmpty
-            if !hasLayout && !sketches.contains(where: { $0.curveEndpoints != nil }) { return }
-            if !exact, !hasLayout, !sketchCurvesCulled,
-               projection.camera.perspectiveAmount == 0, previous.camera.perspectiveAmount == 0,
-               projection.camera.scale == previous.camera.scale, projection.camera.radius == previous.camera.radius,
-               projection.size == previous.size, projection.aspect == previous.aspect,
-               projection.comparesBlueprint == previous.comparesBlueprint {
-                let prevEye = SIMD3<Double>(previous.camera.eyeDirection), nextEye = SIMD3<Double>(projection.camera.eyeDirection)
-                let needsRefine = sketches.contains { sketch in
-                    guard sketch.curveEndpoints != nil else { return false }
-                    let prevDot = abs(simd_dot(sketch.frame.normal, prevEye))
-                    return prevDot < 0.7 && abs(simd_dot(sketch.frame.normal, nextEye)) > prevDot + 0.15
-                }
-                if !needsRefine { return }
+            let sameViewport = size == previous.size && aspect == previous.aspect && comparesBlueprint == previous.comparesBlueprint
+            if sameViewport && camera == previous.camera { return }
+            if !hasLayout {
+                if sameViewport, !sketchCurvesCulled, camera.perspectiveAmount == 0, previous.camera.perspectiveAmount == 0,
+                   camera.scale == previous.camera.scale, camera.radius == previous.camera.radius { return }
+                if sketches.allSatisfy({ $0.curve.kind == .line }) { return }
             }
         }
+        let projection = ViewportSketchProjection(camera: camera, size: size, aspect: aspect, comparesBlueprint: comparesBlueprint,
+                                                  reusingOrthographicPaths: !hasLayout)
         let paths = sketches.map { $0.tessellated(in: projection) }
-        sketchCurvesCulled = zip(sketches, paths).contains { sketch, path in
-            guard let (start, end) = sketch.curveEndpoints else { return false }
-            guard path.spans.count == 1, let first = path.spans[0].first, let last = path.spans[0].last else { return true }
-            return simd_distance_squared(first, start) > 1e-12 || simd_distance_squared(last, end) > 1e-12
-        }
         let layout = sketchPatternLayout?.outlines(in: projection) ?? extrusionStartGuide.map { $0.tessellated(in: projection) }
         var selectedPath = document.viewportSweepPath
         if let segment = document.viewportPathPlaneSegment { selectedPath.insert(segment) }
@@ -234,7 +224,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                     selectedContours: document.viewportSelectedProfileContours,
                                     pickableContours: document.viewportPickableProfileContours,
                                     layout: layout, light: light)
-        sketchPaths = paths; sketchProjection = projection
+        sketchPaths = paths
+        sketchCurvesCulled = paths.contains(where: \.hasCulledSpans)
+        sketchProjection = projection
+        sketchPathUploadCount += 1
     }
 
     func draw(in view: MTKView) {
@@ -301,7 +294,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             return
         }
         guard sectionAllowsPicking(atX: point.x) else { return }
-        do { try updateSketchPaths(for: document, exact: true) } catch { needsDisplay = true; return }
+        do { try updateSketchPaths(for: document) } catch { needsDisplay = true; return }
         performPick(at: cursor, event: event, document: document, generation: generation)
     }
 

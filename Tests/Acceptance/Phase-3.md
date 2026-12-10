@@ -1407,6 +1407,14 @@ The regressions verify reverse traversal, exact volumes and cap placement, stabl
 
 The final full Xcode suite executed 570 tests in 109.555 seconds with 567 passes, three opt-in skips, and zero failures. The native and hosted test processes exited. Hosted scratch was empty. The model, result bundles, empty temporary folders, and one empty recovery lock were removed. User and system temporary directories had no new test entries after cleanup.
 
+## Curved sketch redraw during orthographic orbit
+
+In native MacCad, a Ø64 mm outer circle and a Ø18 mm inner circle remained smooth after Look at Section Plane tilted the camera 6.2° from Front. The same profile remained selectable in the Solid viewport. Perspective shading and orthographic Blueprint drew the circles together in the comparison view.
+
+The hosted Metal viewport test drives a 6.2° AppKit drag from Front. Three analytic points remain within 0.5 points of the displayed path, with no new sketch buffer upload. Switching to Perspective refreshes the path. Panning a culled curve into view refreshes it even when the orthographic scale stays fixed.
+
+The full Xcode suite executed 571 tests in 108.754 seconds with 568 passes, three opt-in skips, and zero failures. The native windows and hosted test processes closed. The disposable model and result bundle were removed, and hosted scratch was empty.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

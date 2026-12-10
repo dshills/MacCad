@@ -4911,6 +4911,70 @@ final class PhaseTwoTests: XCTestCase {
         }
     }
 
+    @MainActor func testOrthographicOrbitKeepsCachedCircleOnItsAnalyticCurve() async throws {
+        let history = makeHistory()
+        let radius = 32.0
+        try await add(Feature.sketch(try .circle(center: .zero, radius: radius)), to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let viewport = try DrawableViewport(document: document)
+        let window = NSWindow(contentRect: CGRect(x: 120, y: 120, width: 900, height: 700),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        defer { window.close() }
+        window.orderFrontRegardless()
+
+        document.orient(.front, animated: false)
+        viewport.requestQualificationFrame()
+        let edgeOn = try XCTUnwrap(viewport.sketchPaths.first)
+        let uploads = viewport.sketchPathUploadCount
+        XCTAssertGreaterThan(uploads, 0)
+
+        let drag = try XCTUnwrap(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged,
+                                         mouseCursorPosition: CGPoint(x: 450, y: 350), mouseButton: .left))
+        drag.setIntegerValueField(.mouseEventDeltaY, value: 12)
+        viewport.mouseDragged(with: try XCTUnwrap(NSEvent(cgEvent: drag)))
+        XCTAssertEqual(document.camera.angles.y, 0.108, accuracy: 1e-6)
+        viewport.requestQualificationFrame()
+        let tilted = try XCTUnwrap(viewport.sketchPaths.first)
+        XCTAssertEqual(viewport.sketchPathUploadCount, uploads, "Orbit should reuse the uploaded sketch path.")
+        XCTAssertEqual(tilted.spans, edgeOn.spans)
+
+        let camera = document.camera
+        let size = viewport.bounds.size
+        let aspect = Float(viewport.drawableSize.width / viewport.drawableSize.height)
+        let matrix = camera.matrix(aspect: aspect, relativeTo: camera.center)
+        for angle in [Double.pi / 4, 0.37 * .pi, 1.31 * .pi] {
+            let world = SIMD3(radius * cos(angle), radius * sin(angle), 0)
+            let screen = try XCTUnwrap(camera.screenPoint(world, matrix: matrix, size: size))
+            let cursor = SIMD2(Float(screen.x), Float(size.height - screen.y))
+            let pick = ViewportPick.findSelection(point: cursor, size: size, camera: camera, bodies: [],
+                                                  sketches: [tilted], sketchesOnly: true, radius: 0.5)
+            XCTAssertEqual(pick, .sketch(tilted.reference), "The rendered path must follow the tilted circle.")
+        }
+
+        document.camera.projection = .perspective
+        viewport.requestQualificationFrame()
+        XCTAssertGreaterThan(viewport.sketchPathUploadCount, uploads, "A change of lens must refresh the sketch path.")
+
+        document.orient(.top, animated: false)
+        document.camera.pan(horizontal: -2 * Float(size.width), vertical: 0, viewport: size)
+        document.camera.projection = .orthographic
+        viewport.requestQualificationFrame()
+        let culled = try XCTUnwrap(viewport.sketchPaths.first)
+        let culledUploads = viewport.sketchPathUploadCount
+        XCTAssertTrue(culled.hasCulledSpans)
+        XCTAssertTrue(culled.spans.isEmpty)
+
+        document.camera.pan(horizontal: 2 * Float(size.width), vertical: 0, viewport: size)
+        viewport.requestQualificationFrame()
+        let visible = try XCTUnwrap(viewport.sketchPaths.first)
+        XCTAssertGreaterThan(viewport.sketchPathUploadCount, culledUploads, "A culled path must refresh after a pan.")
+        XCTAssertFalse(visible.hasCulledSpans)
+        XCTAssertFalse(visible.spans.isEmpty)
+    }
+
     @MainActor func testEditingNewBodyExposesTheAlternativeProfileBehindTheCommittedSolid() async throws {
         let history = makeHistory()
         func addProfile(_ start: Point2, _ end: Point2) async throws -> Feature {

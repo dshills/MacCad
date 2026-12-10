@@ -7,8 +7,13 @@ struct ViewportSketchPath {
     struct Reference: Hashable { let profile: CADID; let entity: CADID; let isAxis: Bool }
     let reference: Reference
     let spans: [[SIMD3<Double>]]
+    let hasCulledSpans: Bool
     init(reference: Reference, points: [SIMD3<Double>]) { self.init(reference: reference, spans: [points]) }
-    init(reference: Reference, spans: [[SIMD3<Double>]]) { self.reference = reference; self.spans = spans }
+    init(reference: Reference, spans: [[SIMD3<Double>]], hasCulledSpans: Bool = false) {
+        self.reference = reference
+        self.spans = spans
+        self.hasCulledSpans = hasCulledSpans
+    }
 }
 
 struct BodyPatternGuide {
@@ -61,6 +66,7 @@ struct SketchPatternLayout: Equatable {
 struct ViewportSketch: Equatable {
     private struct SpanBuilder {
         var spans: [[SIMD3<Double>]] = []
+        var hasCulledSpans = false
         mutating func append(from a: SIMD3<Double>, to b: SIMD3<Double>) {
             if let index = spans.indices.last, spans[index].last == a { spans[index].append(b) }
             else { spans.append([a, b]) }
@@ -74,21 +80,6 @@ struct ViewportSketch: Equatable {
         case .line, .spline: nil
         case .circle(let center, let radius): (center, radius, 0, 2 * .pi)
         case .arc(let center, let radius, let start, let sweep): (center, radius, start, sweep)
-        }
-    }
-
-    var curveEndpoints: (SIMD3<Double>, SIMD3<Double>)? {
-        switch curve {
-        case .line:
-            return nil
-        case .spline(let start, _, _, let end):
-            return (frame.world(start), frame.world(end))
-        case .circle(let center, let radius):
-            let point = frame.world(center + Point2(radius, 0))
-            return (point, point)
-        case .arc(let center, let radius, let start, let sweep):
-            return (frame.world(center + radius * Point2(cos(start), sin(start))),
-                    frame.world(center + radius * Point2(cos(start + sweep), sin(start + sweep))))
         }
     }
 
@@ -128,14 +119,17 @@ struct ViewportSketch: Equatable {
         var builder = SpanBuilder()
         if case .spline(let start, let control1, let control2, let end) = curve {
             func subdivide(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ d: SIMD3<Double>, depth: Int) {
-                guard let error = projection.chordError(from: a, to: d, control1: b, control2: c) else { return }
+                guard let error = projection.chordError(from: a, to: d, control1: b, control2: c) else {
+                    builder.hasCulledSpans = true
+                    return
+                }
                 if error <= 0.25 || depth >= 18 { builder.append(from: a, to: d); return }
                 let ab = (a + b) / 2, bc = (b + c) / 2, cd = (c + d) / 2
                 let abc = (ab + bc) / 2, bcd = (bc + cd) / 2, mid = (abc + bcd) / 2
                 subdivide(a, ab, abc, mid, depth: depth + 1); subdivide(mid, bcd, cd, d, depth: depth + 1)
             }
             subdivide(frame.world(start), frame.world(control1), frame.world(control2), frame.world(end), depth: 0)
-            return .init(reference: reference, spans: builder.spans)
+            return .init(reference: reference, spans: builder.spans, hasCulledSpans: builder.hasCulledSpans)
         }
         guard let arc else { return .init(reference: reference, points: extentPoints) }
         let center = frame.world(arc.center)
@@ -145,7 +139,10 @@ struct ViewportSketch: Equatable {
         func appendArc(_ start: Double, _ end: Double, from a: SIMD3<Double>, to b: SIMD3<Double>, depth: Int) {
             let middle = (start + end) / 2
             let control = world(middle, radius: arc.radius / cos((end - start) / 2))
-            guard let error = projection.chordError(from: a, to: b, control1: control) else { return }
+            guard let error = projection.chordError(from: a, to: b, control1: control) else {
+                builder.hasCulledSpans = true
+                return
+            }
             if error <= 0.25 || depth >= 18 || middle == start || middle == end { builder.append(from: a, to: b); return }
             let m = world(middle, radius: arc.radius)
             appendArc(start, middle, from: a, to: m, depth: depth + 1)
@@ -156,27 +153,26 @@ struct ViewportSketch: Equatable {
         for (a, b) in zip(angles, angles.dropFirst()) {
             appendArc(a, b, from: world(a, radius: arc.radius), to: world(b, radius: arc.radius), depth: 0)
         }
-        return .init(reference: reference, spans: builder.spans)
+        return .init(reference: reference, spans: builder.spans, hasCulledSpans: builder.hasCulledSpans)
     }
 }
 
-struct ViewportSketchProjection: Equatable {
+struct ViewportSketchProjection {
     let camera: Camera; let size: CGSize; let aspect: Float; let comparesBlueprint: Bool
     private let lenses: [simd_double4x4]
     private let halfSize: SIMD2<Double>
+    private let orthographicScale: Double?
 
-    init(camera: Camera, size: CGSize, aspect: Float, comparesBlueprint: Bool) {
+    init(camera: Camera, size: CGSize, aspect: Float, comparesBlueprint: Bool, reusingOrthographicPaths: Bool = false) {
         self.camera = camera; self.size = size; self.aspect = aspect; self.comparesBlueprint = comparesBlueprint
         halfSize = SIMD2(Double(size.width), Double(size.height)) / 2
+        orthographicScale = reusingOrthographicPaths && camera.perspectiveAmount == 0
+            ? camera.orthographicPointsPerMillimeter(in: size, aspect: aspect) : nil
         var matrices = [camera.matrix(aspect: aspect, relativeTo: camera.center)]
         if comparesBlueprint && camera.perspectiveAmount != 0 {
             matrices.append(camera.matrix(aspect: aspect, projection: .orthographic, relativeTo: camera.center))
         }
         lenses = matrices.map(ViewportClip.preciseTransform)
-    }
-
-    static func ==(lhs: Self, rhs: Self) -> Bool {
-        lhs.camera == rhs.camera && lhs.size == rhs.size && lhs.aspect == rhs.aspect && lhs.comparesBlueprint == rhs.comparesBlueprint
     }
 
     /// Returns nil when no lens can display the control polygon.
@@ -193,6 +189,16 @@ struct ViewportSketchProjection: Equatable {
                   !all({ $0.x < -margin.x * $0.w }), !all({ $0.x > margin.x * $0.w }),
                   !all({ $0.y < -margin.y * $0.w }), !all({ $0.y > margin.y * $0.w }) else { continue }
             guard all({ $0.w > 0 }) else { return .infinity }
+            if let orthographicScale {
+                // The projected control hull is never farther from its chord than this world-space bound.
+                let chord = b - a, lengthSquared = simd_length_squared(chord)
+                func distance(_ control: SIMD3<Double>) -> Double {
+                    let offset = control - a
+                    let t = lengthSquared > 0 ? min(1, max(0, simd_dot(offset, chord) / lengthSquared)) : 0
+                    return simd_length(offset - t * chord)
+                }
+                return orthographicScale * max(distance(control1), control2.map(distance) ?? 0)
+            }
             func screen(_ p: SIMD4<Double>) -> SIMD2<Double> { SIMD2(p.x, p.y) / p.w * halfSize }
             let origin = screen(p0), dir = screen(p1) - origin, len2 = simd_length_squared(dir)
             func err(_ c: SIMD4<Double>) -> Double {
