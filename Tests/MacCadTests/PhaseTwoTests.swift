@@ -10,6 +10,60 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testEdgeDistanceKeepsPreselectionAndDoesNotChangeThePart() async throws {
+        let service = geometry
+        let (history, _, firstExtrusion) = try await makeStockHistory(size: Point2(12, 8), thickness: 6.35, geometry: service)
+        let profile = try await add(Feature.rectSketch(Point2(16, 0), Point2(25, 8)), to: history)
+        let secondExtrusion = try await add(Feature.extrude(profile.id, distance: 6.35), to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        let baseline = document.part.package.manifest
+
+        func topFrontEdge(on body: EvaluatedBody) throws -> DisplayMesh.Edge {
+            let mesh = body.scene.mesh
+            return try XCTUnwrap(mesh.edges.first { edge in
+                edge.isStraight && !edge.points.isEmpty && mesh.edgePoints[edge.points].allSatisfy { local in
+                    let point = mesh.worldPoint(local)
+                    return abs(point.y) < 1e-7 && abs(point.z - 6.35) < 1e-7
+                }
+            })
+        }
+
+        let first = try bodyFor(firstExtrusion.id, in: document.part)
+        let second = try bodyFor(secondExtrusion.id, in: document.part)
+        let firstEdge = try topFrontEdge(on: first), secondEdge = try topFrontEdge(on: second)
+        let a = SceneDocument.Pick(kind: .edge, version: first.version,
+                                   key: try XCTUnwrap(first.scene.mesh.edgeReferences[firstEdge.key]))
+        let b = SceneDocument.Pick(kind: .edge, version: second.version, key: "", meshOrdinal: secondEdge.key)
+        document.select(a, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(CommandSearch.Command.matching("Measure Edge Distance", in: document).first, .measureEdgeDistance)
+        document.measureEdgeDistance()
+        XCTAssertEqual(document.distanceSource, .edges)
+        XCTAssertEqual(document.measurementPickKind, .edge)
+        XCTAssertEqual(document.picks, [a])
+
+        let face = SceneDocument.Pick(kind: .face, version: first.version, key: "", meshOrdinal: 1)
+        document.select(face, additive: true, generation: document.viewportGeneration)
+        XCTAssertEqual(document.picks, [a])
+        document.select(b, additive: true, generation: document.viewportGeneration)
+        for _ in 0..<200 {
+            if document.measurement != .ready && document.measurement != .working { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guard case .reading(let reading) = document.measurement else {
+            return XCTFail("Expected a distance reading, received \(document.measurement).")
+        }
+        XCTAssertEqual(reading.mode, .distance)
+        XCTAssertEqual(reading.magnitude, 4, accuracy: 1e-8)
+        let span = try XCTUnwrap(reading.span)
+        XCTAssertLessThan(simd_distance(span.first, SIMD3(12, 0, 6.35)), 1e-8)
+        XCTAssertLessThan(simd_distance(span.second, SIMD3(16, 0, 6.35)), 1e-8)
+        document.setDistanceSource(.faces)
+        XCTAssertTrue(document.picks.isEmpty)
+        XCTAssertEqual(document.measurement, .ready)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
+    }
+
     func testParameterScrubbingPreservesAuthoringUnitsAndDependencies() throws {
         let locale = Locale(identifier: "en_US_POSIX")
         func value(_ formula: ParameterFormula, as kind: ParameterKind, parameters: [String: ParameterValue] = [:]) throws -> Double {

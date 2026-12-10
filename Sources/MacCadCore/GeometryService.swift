@@ -1260,11 +1260,35 @@ public final class GeometryService: Sendable {
     public func faceDistance(_ first: Solid, key firstKey: String, meshOrdinal firstOrdinal: UInt32? = nil,
                              to second: Solid, targetKey secondKey: String, targetMeshOrdinal secondOrdinal: UInt32? = nil) async throws
         -> (distance: Double, firstPoint: SIMD3<Double>, secondPoint: SIMD3<Double>) {
+        try await trimmedDistance(of: MCG_FACE, first, key: firstKey, meshOrdinal: firstOrdinal,
+                                  to: second, targetKey: secondKey, targetMeshOrdinal: secondOrdinal)
+    }
+
+    /// Returns the shortest distance between two finite edge trims and its world points in selection order.
+    /// Distinct coincident body occurrences can reference the same geometric edge.
+    public func edgeDistance(_ first: Solid, key firstKey: String, meshOrdinal firstOrdinal: UInt32? = nil,
+                             to second: Solid, targetKey secondKey: String, targetMeshOrdinal secondOrdinal: UInt32? = nil,
+                             distinctOccurrences: Bool = false) async throws
+        -> (distance: Double, firstPoint: SIMD3<Double>, secondPoint: SIMD3<Double>) {
+        try await trimmedDistance(of: MCG_EDGE, first, key: firstKey, meshOrdinal: firstOrdinal,
+                                  to: second, targetKey: secondKey, targetMeshOrdinal: secondOrdinal,
+                                  distinctOccurrences: distinctOccurrences)
+    }
+
+    private func trimmedDistance(of kind: MCGSubshape, _ first: Solid, key firstKey: String, meshOrdinal firstOrdinal: UInt32?,
+                                 to second: Solid, targetKey secondKey: String, targetMeshOrdinal secondOrdinal: UInt32?,
+                                 distinctOccurrences: Bool = false) async throws
+        -> (distance: Double, firstPoint: SIMD3<Double>, secondPoint: SIMD3<Double>) {
         try await runWithCString(firstKey) { firstName in
             try secondKey.withCString { secondName in
                 var result = MCGFaceDistance()
-                try Self.check(mcg_face_distance(first.pointer, firstName, firstOrdinal ?? 0,
-                                                 second.pointer, secondName, secondOrdinal ?? 0, &result))
+                let report = if kind == MCG_EDGE {
+                    mcg_edge_distance(first.pointer, firstName, firstOrdinal ?? 0, second.pointer, secondName,
+                                      secondOrdinal ?? 0, distinctOccurrences ? 1 : 0, &result)
+                } else {
+                    mcg_face_distance(first.pointer, firstName, firstOrdinal ?? 0, second.pointer, secondName, secondOrdinal ?? 0, &result)
+                }
+                try Self.check(report)
                 return (result.distance, result.first.vector, result.second.vector)
             }
         }

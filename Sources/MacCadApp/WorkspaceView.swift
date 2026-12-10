@@ -1539,7 +1539,7 @@ struct WorkspaceView: View {
                         enumPicker("Pick", selection: Binding(get: { document.diameterSource }, set: { document.setDiameterSource($0) })).pickerStyle(.segmented)
                     }
                     if mode == .distance {
-                        enumPicker("Pick", selection: Binding(get: { document.distanceSource }, set: { document.setDistanceSource($0) })).pickerStyle(.segmented)
+                        enumPicker("Distance between", selection: Binding(get: { document.distanceSource }, set: { document.setDistanceSource($0) }))
                     }
                     if mode == .angle {
                         enumPicker("Pick", selection: Binding(get: { document.angleSource }, set: { document.setAngleSource($0) })).pickerStyle(.segmented)

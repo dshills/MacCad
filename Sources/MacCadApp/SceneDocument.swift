@@ -5724,6 +5724,7 @@ final class SceneDocument: ObservableObject {
 
     func measureMassProperties() { beginMeasurementMode(.massProperties) }
     func measureFaceDistance() { beginDistanceMeasurement(.faces) }
+    func measureEdgeDistance() { beginDistanceMeasurement(.edges) }
     func measureCenterDistance() { beginDistanceMeasurement(.circleCenters) }
     func measureWallThickness() { beginMeasurementMode(.wallThickness) }
     func measurePitchCircle() { beginMeasurementMode(.pitchCircle) }
@@ -5934,6 +5935,12 @@ final class SceneDocument: ObservableObject {
             case .faces:
                 let result = try await geometry.faceDistance(from, key: first.key, meshOrdinal: first.meshOrdinal,
                                                              to: to, targetKey: second.key, targetMeshOrdinal: second.meshOrdinal)
+                return MeasurementReading(mode: .distance, magnitude: result.distance,
+                                          span: .init(first: result.firstPoint, second: result.secondPoint))
+            case .edges:
+                let result = try await geometry.edgeDistance(from, key: first.key, meshOrdinal: first.meshOrdinal,
+                                                             to: to, targetKey: second.key, targetMeshOrdinal: second.meshOrdinal,
+                                                             distinctOccurrences: first.version.bodyId != second.version.bodyId)
                 return MeasurementReading(mode: .distance, magnitude: result.distance,
                                           span: .init(first: result.firstPoint, second: result.secondPoint))
             case .vertices:

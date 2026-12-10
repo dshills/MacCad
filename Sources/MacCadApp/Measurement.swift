@@ -57,24 +57,45 @@ enum MeasurementMode: String, CaseIterable {
 }
 
 enum DistanceMeasurementSource: String, CaseIterable {
-    case vertices = "Vertices", faces = "Faces", circleCenters = "Circle Centers"
+    case vertices = "Vertices", edges = "Edges", faces = "Faces", circleCenters = "Circle Centers"
 
-    var pickKind: SceneDocument.Pick.Kind { self == .vertices ? .vertex : (self == .faces ? .face : .edge) }
-    var resultTitle: String? { self == .vertices ? nil : (self == .faces ? "Minimum Face Distance" : "Center-to-Center Distance") }
+    var pickKind: SceneDocument.Pick.Kind {
+        switch self {
+        case .vertices: .vertex
+        case .edges, .circleCenters: .edge
+        case .faces: .face
+        }
+    }
+
+    var resultTitle: String? {
+        switch self {
+        case .vertices: nil
+        case .edges: "Minimum Edge Distance"
+        case .faces: "Minimum Face Distance"
+        case .circleCenters: "Center-to-Center Distance"
+        }
+    }
+
     var requiredSelection: String {
         switch self {
         case .vertices: "Select two vertices."
+        case .edges: "Select two different edges."
         case .faces: "Select two different faces."
         case .circleCenters: "Select two different circular edges."
         }
     }
 
     func hint(selectingSecond: Bool) -> String {
-        let element = self == .vertices ? "vertex" : (self == .faces ? "face" : "circular edge")
-        if selectingSecond { return "Shift-click a second \(element)." }
-        return self == .circleCenters
-            ? "Select a hole rim or circular arc, then Shift-click a second one."
-            : "Select a \(element), then Shift-click a second one."
+        let element = switch self {
+        case .vertices: "vertex"
+        case .edges: "edge"
+        case .faces: "face"
+        case .circleCenters: "circular edge"
+        }
+        if selectingSecond { return "Shift-click another \(element)." }
+        if self == .circleCenters { return "Select a hole rim or circular arc, then Shift-click another." }
+        let article = self == .edges ? "an" : "a"
+        return "Select \(article) \(element), then Shift-click another."
     }
 }
 

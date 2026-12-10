@@ -361,6 +361,11 @@ typedef struct {
 MCGStatus mcg_face_distance(const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
                             const MCGShape *second, const char *secondKey, uint32_t secondOrdinal,
                             MCGFaceDistance *out);
+// Measures the finite edge trims. The witnesses are world points in operand order.
+// Distinct occurrences can share the same edge when they have the same placement.
+MCGStatus mcg_edge_distance(const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
+                            const MCGShape *second, const char *secondKey, uint32_t secondOrdinal,
+                            int32_t distinctOccurrences, MCGFaceDistance *out);
 // Measures the material from a point on a planar, cylindrical, or conical face along the inward normal.
 // The witnesses are the exact entry and first material exit, in world coordinates.
 MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t meshOrdinal,

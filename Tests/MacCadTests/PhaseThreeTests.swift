@@ -11268,6 +11268,97 @@ final class PhaseThreeTests: XCTestCase {
         } verify: { failure in XCTAssertEqual(failure.kind, .reference) }
     }
 
+    @MainActor func testEdgeDistanceUsesFiniteTrimsAndPreservesWorldWitnessOrder() async throws {
+        let service = geometry
+        let origin = SIMD3<Double>(74_000, -51_000, 32_000)
+        func box(_ width: Double, _ depth: Double, _ height: Double, at location: SIMD3<Double>) async throws -> SolidScene {
+            let solid = try await service.box(width: width, depth: depth, height: height)
+            return try await service.scene(for: service.transform(solid, by: .init(translation: location)))
+        }
+        func straightEdge(_ scene: SolidScene, from start: SIMD3<Double>, to end: SIMD3<Double>) throws -> UInt32 {
+            try XCTUnwrap(scene.mesh.edges.first { edge in
+                guard edge.isStraight, let first = scene.mesh.edgePoints[edge.points].first,
+                      let last = scene.mesh.edgePoints[edge.points].last else { return false }
+                let a = scene.mesh.worldPoint(first), b = scene.mesh.worldPoint(last)
+                return min(simd_distance(a, start) + simd_distance(b, end),
+                           simd_distance(a, end) + simd_distance(b, start)) < 1e-7
+            }?.key, "No straight edge joins \(start) and \(end).")
+        }
+        func topRoundEdge(_ scene: SolidScene, radius: Double) throws -> UInt32 {
+            try XCTUnwrap(scene.mesh.circularEdges.first {
+                abs($0.radius - radius) < 1e-7 && abs(scene.mesh.worldPoint($0.center).z - 4) < 1e-7
+            }?.key)
+        }
+
+        let rectangle = try SketchDraft.rectangle(.zero, Point2(10, 8))
+        let prisms = try await service.extrude(rectangle, frame: SketchFrame(.xy), distance: 4)
+        let first = try await service.scene(for: service.transform(XCTUnwrap(prisms.first?.solid), by: .init(translation: origin)))
+        let second = try await box(6, 4, 7, at: origin + SIMD3(13, 2, 0))
+        let firstEnd = origin + SIMD3(10, 0, 4), secondStart = origin + SIMD3(13, 2, 7)
+        let firstOrdinal = try straightEdge(first, from: origin + SIMD3(0, 0, 4), to: firstEnd)
+        let firstKey = try XCTUnwrap(first.mesh.edgeReferences[firstOrdinal])
+        let secondOrdinal = try straightEdge(second, from: secondStart, to: origin + SIMD3(19, 2, 7))
+        let gap = try await service.edgeDistance(first.solid, key: firstKey,
+                                                 to: second.solid, targetKey: "", targetMeshOrdinal: secondOrdinal)
+        XCTAssertEqual(gap.distance, sqrt(22), accuracy: 1e-8)
+        assertDistance(gap.firstPoint, firstEnd, accuracy: 1e-8)
+        assertDistance(gap.secondPoint, secondStart, accuracy: 1e-8)
+        let reverse = try await service.edgeDistance(second.solid, key: "", meshOrdinal: secondOrdinal,
+                                                     to: first.solid, targetKey: firstKey)
+        XCTAssertEqual(reverse.distance, gap.distance, accuracy: 1e-8)
+        assertDistance(reverse.firstPoint, gap.secondPoint, accuracy: 1e-8)
+        assertDistance(reverse.secondPoint, gap.firstPoint, accuracy: 1e-8)
+
+        let adjacent = try straightEdge(first, from: firstEnd, to: origin + SIMD3(10, 8, 4))
+        let endpoint = try await service.edgeDistance(first.solid, key: firstKey,
+                                                      to: first.solid, targetKey: "", targetMeshOrdinal: adjacent)
+        XCTAssertEqual(endpoint.distance, 0)
+        assertDistance(endpoint.firstPoint, firstEnd, accuracy: 1e-8)
+        assertDistance(endpoint.secondPoint, firstEnd, accuracy: 1e-8)
+        let crossing = try await box(2, 6, 4, at: origin + SIMD3(5, -3, 0))
+        let crossed = try straightEdge(crossing, from: origin + SIMD3(5, -3, 4), to: origin + SIMD3(5, 3, 4))
+        let interior = try await service.edgeDistance(first.solid, key: firstKey,
+                                                      to: crossing.solid, targetKey: "", targetMeshOrdinal: crossed)
+        XCTAssertEqual(interior.distance, 0)
+        assertDistance(interior.firstPoint, origin + SIMD3(5, 0, 4), accuracy: 1e-8)
+        assertDistance(interior.secondPoint, interior.firstPoint, accuracy: 1e-8)
+
+        let arc = SketchEntity(.arc(center: .zero, radius: 4, startAngle: 0, sweep: .pi))
+        let chord = SketchEntity(.line(Point2(-4, 0), Point2(4, 0)))
+        let halfDisk = try await service.extrude(SketchDraft(entities: [arc, chord]), frame: SketchFrame(.xy), distance: 4)
+        let imported = try await roundTripSTEP(try XCTUnwrap(halfDisk.first?.solid), geometry: service)
+        let trimmed = try await service.scene(for: imported), trimOrdinal = try topRoundEdge(trimmed, radius: 4)
+        let below = try await box(1, 1, 4, at: SIMD3(0, -6, 0))
+        let belowOrdinal = try straightEdge(below, from: SIMD3(0, -6, 4), to: SIMD3(1, -6, 4))
+        let arcGap = try await service.edgeDistance(trimmed.solid, key: "", meshOrdinal: trimOrdinal,
+                                                    to: below.solid, targetKey: "", targetMeshOrdinal: belowOrdinal)
+        XCTAssertEqual(arcGap.distance, sqrt(45), accuracy: 1e-7)
+        assertDistance(arcGap.firstPoint, SIMD3(4, 0, 4), accuracy: 1e-7)
+        assertDistance(arcGap.secondPoint, SIMD3(1, -6, 4), accuracy: 1e-7)
+
+        let disks = try await service.extrude(.circleDraft(Point2(0, 10), radius: 2), frame: SketchFrame(.xy), distance: 4)
+        let periodic = try await service.scene(for: XCTUnwrap(disks.first?.solid))
+        let periodicOrdinal = try topRoundEdge(periodic, radius: 2)
+        let curveGap = try await service.edgeDistance(trimmed.solid, key: "", meshOrdinal: trimOrdinal,
+                                                      to: periodic.solid, targetKey: "", targetMeshOrdinal: periodicOrdinal)
+        XCTAssertEqual(curveGap.distance, 4, accuracy: 1e-7)
+        assertDistance(curveGap.firstPoint, SIMD3(0, 4, 4), accuracy: 1e-7)
+        assertDistance(curveGap.secondPoint, SIMD3(0, 8, 4), accuracy: 1e-7)
+
+        try await assertGeometryFailure("Selecting the same edge through another reference should fail.") {
+            _ = try await service.edgeDistance(first.solid, key: firstKey,
+                                               to: first.solid, targetKey: "", targetMeshOrdinal: firstOrdinal)
+        } verify: { failure in XCTAssertEqual(failure.kind, .invalidInput) }
+        let coincident = try await service.edgeDistance(first.solid, key: firstKey,
+                                                        to: first.solid, targetKey: "", targetMeshOrdinal: firstOrdinal,
+                                                        distinctOccurrences: true)
+        XCTAssertEqual(coincident.distance, 0)
+        assertDistance(coincident.firstPoint, coincident.secondPoint, accuracy: 1e-8)
+        try await assertGeometryFailure("A missing edge must fail.") {
+            _ = try await service.edgeDistance(first.solid, key: firstKey, to: second.solid, targetKey: "unavailable-edge")
+        } verify: { failure in XCTAssertEqual(failure.kind, .reference) }
+    }
+
     @MainActor func testFaceDistanceKeepsPreselectedFacesAndLeavesDocumentHistoryIntact() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let draft = try SketchDraft.rectangle(.zero, Point2(12, 8))
