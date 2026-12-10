@@ -4169,6 +4169,126 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(record.outputs.first { $0.bodyId == positive.id }?.disposition, .create)
     }
 
+    @MainActor func testSplitKeepSidesRestoresDormantBodiesAndTheirOwnDownstreamReferences() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let color = [0.2, 0.4, 0.8, 1.0]
+        let stock = try await service.box(width: 60, depth: 40, height: 8)
+        let (source, _) = try await addImportedBody(stock, name: "Stock", rgba: color, to: history, geometry: service)
+        let formula = try ParameterFormula("parting_line", unit: .mm)
+        func offset(_ value: Int) throws -> DocumentParameter {
+            .init(name: "parting_line", kind: .length, formula: try ParameterFormula("\(value) mm", unit: .mm))
+        }
+        try await setParameters([offset(25)], in: history)
+        let split = try await add(.bodySplit(.init(offset: 25, result: .keepNegative)), inputs: [.target(source), .datum(.yz)],
+                                  expressions: [.init(field: .amount, formula: formula)], to: history)
+        let negative = BodyVersion(source.bodyId, split.id)
+        let reservedOutputs = try XCTUnwrap(history.current.package.manifest.features.first { $0.id == split.id }).outputs
+        let positive = BodyVersion(try XCTUnwrap(reservedOutputs.first { $0.disposition == .create }).bodyId, split.id)
+        XCTAssertEqual(history.current.active, [negative.bodyId: negative])
+        XCTAssertTrue(history.current.package.manifest.bodies.contains { $0.id == positive.bodyId })
+        XCTAssertNil(history.current.versions[positive])
+        try await editFeature(split.id, in: history, checkDownstream: true) { $0.parameters = .bodySplit(try .init(offset: 25)) }
+
+        func capSketch(on version: BodyVersion, normal: SIMD3<Double>) async throws -> Feature {
+            let body = try XCTUnwrap(history.current.versions[version])
+            let key = try await body.planarFace(normal: normal, offset: 25 * normal.x, geometry: service)
+            let frame = try await service.frame(of: key, on: body.scene.solid)
+            return try await add(.sketch(.init(frame: frame, draft: try .rectangle(Point2(1, 1), Point2(2, 2)))),
+                                 inputs: [.face(version, key)], to: history)
+        }
+        let negativeSketch = try await capSketch(on: negative, normal: SIMD3(1, 0, 0))
+        let positiveSketch = try await capSketch(on: positive, normal: SIMD3(-1, 0, 0))
+        let negativeMove = try await add(.transform(.init(translation: SIMD3(0, 0, -12))), inputs: [.target(negative)], to: history)
+        let positiveMove = try await add(.transform(.init(translation: SIMD3(0, 0, 12))), inputs: [.target(positive)], to: history)
+        let unrelatedSketch = try await add(Feature.rectSketch(Point2(80, 0), Point2(90, 10)), to: history)
+        let unrelated = try await add(Feature.extrude(unrelatedSketch.id, distance: 4), to: history)
+        let unrelatedBody = try bodyFor(unrelated.id, in: history)
+        let dormantPositive = BodyRecord(id: positive.bodyId, name: "Positive offcut", visible: false)
+        try await edit(history, checkDownstream: true) { package in
+            let index = try XCTUnwrap(package.manifest.bodies.firstIndex { $0.id == positive.bodyId })
+            package.manifest.bodies[index] = dormantPositive
+        }
+
+        func check(_ result: PartEvaluation, keep mode: BodySplitParameters.Result, at x: Double) throws {
+            let saved = try XCTUnwrap(result.package.manifest.features.first { $0.id == split.id })
+            XCTAssertEqual(saved.parameters, .bodySplit(try .init(offset: x, result: mode)))
+            XCTAssertEqual(saved.outputs, reservedOutputs)
+            XCTAssertTrue(result.package.manifest.bodies.contains(dormantPositive))
+            XCTAssertEqual(result.active[unrelatedBody.id], unrelatedBody.version)
+            let branches = [(negative, negativeSketch, negativeMove, mode != .keepPositive, x * 40 * 8),
+                            (positive, positiveSketch, positiveMove, mode != .keepNegative, (60 - x) * 40 * 8)]
+            for (version, sketch, move, kept, volume) in branches {
+                XCTAssertEqual(result.package.manifest.features.first { $0.id == sketch.id }?.inputs, sketch.inputs)
+                XCTAssertEqual(result.package.manifest.features.first { $0.id == move.id }?.inputs, [.target(version)])
+                if kept {
+                    let body = try XCTUnwrap(result.versions[version])
+                    XCTAssertEqual(body.rgba, color)
+                    XCTAssertEqual(body.scene.properties.volume, volume, accuracy: 1e-7)
+                    XCTAssertEqual(result.states[sketch.id], .valid)
+                    let frame = try XCTUnwrap(result.sketches[sketch.id]?.frame)
+                    XCTAssertEqual(frame.origin.x, x, accuracy: 1e-7)
+                    XCTAssertEqual(frame.normal.x, version == negative ? 1 : -1, accuracy: 1e-7)
+                    XCTAssertEqual(result.active[version.bodyId], BodyVersion(version.bodyId, move.id))
+                } else {
+                    XCTAssertNil(result.versions[version])
+                    XCTAssertNil(result.active[version.bodyId])
+                    for id in [sketch.id, move.id] {
+                        guard case .blocked(let reason) = result.states[id] else { return XCTFail("Expected a discarded split side to be blocked.") }
+                        XCTAssertTrue(reason.contains(mode.title), reason)
+                        XCTAssertEqual(result.blockingReference(for: id)?.featureID, split.id)
+                    }
+                }
+            }
+        }
+
+        try check(history.current, keep: .both, at: 25)
+        let positiveOnly = try await prepareFeatureEdit(split.id, in: history) {
+            $0.parameters = .bodySplit(try .init(offset: 25, result: .keepPositive))
+        }
+        XCTAssertEqual(Set(positiveOnly.downstreamProblems.map(\.id)), Set([negativeSketch.id, negativeMove.id]))
+        try history.commit(positiveOnly)
+        try check(history.current, keep: .keepPositive, at: 25)
+        try await setParameters([offset(30)], in: history, checkDownstream: true)
+        try check(history.current, keep: .keepPositive, at: 30)
+
+        let negativeOnly = try await prepareFeatureEdit(split.id, in: history) {
+            $0.parameters = .bodySplit(try .init(offset: 30, result: .keepNegative))
+        }
+        XCTAssertEqual(Set(negativeOnly.downstreamProblems.map(\.id)), Set([positiveSketch.id, positiveMove.id]))
+        try history.commit(negativeOnly)
+        try check(history.current, keep: .keepNegative, at: 30)
+        history.undo()
+        try check(history.current, keep: .keepPositive, at: 30)
+        history.redo()
+        try check(history.current, keep: .keepNegative, at: 30)
+        let reopened = try await roundTrip(history, named: "Single Split Side.maccad")
+        try check(reopened, keep: .keepNegative, at: 30)
+        history.open(reopened)
+        try await editFeature(split.id, in: history, checkDownstream: true) { $0.parameters = .bodySplit(try .init(offset: 30)) }
+        try check(history.current, keep: .both, at: 30)
+    }
+
+    @MainActor func testSplitPositiveInsertionLeavesTheOriginalConsumerRepairable() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let consumer = try await add(.transform(.init(translation: SIMD3(0, 0, 5))), inputs: [.target(stock.version)], to: history)
+        let split = Feature(.bodySplit(try .init(offset: 25, result: .keepPositive)), inputs: [.target(stock.version), .datum(.yz)])
+        let candidate = try await history.prepareInsertion(split, before: consumer.id, continuingBody: true)
+        XCTAssertNil(candidate.insertionContinuation)
+        XCTAssertEqual(candidate.result.package.manifest.features.first { $0.id == consumer.id }?.inputs, [.target(stock.version)])
+        XCTAssertEqual(candidate.downstreamProblems.map(\.id), [consumer.id])
+        XCTAssertEqual(candidate.result.blockingReference(for: consumer.id)?.featureID, split.id)
+        XCTAssertNil(candidate.result.active[stock.id])
+        let retained = try firstBody(in: candidate.result)
+        XCTAssertNotEqual(retained.id, stock.id)
+        XCTAssertEqual(retained.version.featureId, split.id)
+        XCTAssertEqual(retained.scene.properties.volume, 11_200, accuracy: 1e-7)
+        XCTAssertEqual(candidate.result.bodies(before: consumer.id).map(\.version), [retained.version])
+        try history.commit(candidate)
+        let reopened = try await roundTrip(history, named: "Inserted Split Side.maccad")
+        XCTAssertEqual(reopened.active, [retained.id: retained.version])
+        XCTAssertEqual(reopened.blockingReference(for: consumer.id)?.featureID, split.id)
+    }
+
     @MainActor func testSplitFaceFollowsUpstreamRotationAndKeepsTheSupportBodyActive() async throws {
         let history = makeHistory(), profile = try Feature.rectSketch(.zero, Point2(40, 30))
         let supportProfile = try Feature.rectSketch(.zero, Point2(4, 4)), stock = Feature.extrude(profile.id, distance: 3)
@@ -4296,6 +4416,45 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.active, [source.id: source.version])
         document.redo()
         XCTAssertEqual(document.part.active, active)
+    }
+
+    @MainActor func testSplitSidePreviewReportsTheSettledHalfAndFocusesItAfterApply() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.selectBody(stock.id)
+        document.beginCommand(.bodySplit)
+        XCTAssertEqual(document.command?.splitResult, .both)
+        await document.previewCommand { $0.splitResult = .keepPositive; $0.amount = "25"; $0.dimensionWasTyped(.amount) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let positive = try XCTUnwrap(document.previewBodies.first)
+        XCTAssertEqual(document.previewBodies.count, 1)
+        XCTAssertEqual(document.splitPreviewSourceID, stock.id)
+        XCTAssertNotEqual(positive.id, stock.id)
+        XCTAssertEqual(positive.scene.properties.volume, 11_200, accuracy: 1e-7)
+        XCTAssertEqual(document.removedBodyCount, 1)
+
+        await document.changeAndWait { $0.splitResult = .keepNegative; $0.amount = "100"; $0.dimensionWasTyped(.amount) }
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === positive.scene.solid)
+        XCTAssertEqual(document.splitPreviewSourceID, stock.id)
+        await document.changeAndAssertPreview { $0.amount = "25"; $0.dimensionWasTyped(.amount) }
+        XCTAssertEqual(document.previewBodies.map(\.id), [stock.id])
+        XCTAssertEqual(document.removedBodyCount, 0)
+
+        await document.changeAndAssertPreview { $0.splitResult = .keepPositive }
+        let lastPreview = try XCTUnwrap(document.previewBodies.first)
+        document.applyPreview()
+        XCTAssertNil(document.command)
+        XCTAssertEqual(document.focusedBody?.version, lastPreview.version)
+        XCTAssertEqual(document.part.active, [lastPreview.id: lastPreview.version])
+        document.editSelected()
+        XCTAssertEqual(document.command?.splitResult, .keepPositive)
+        document.cancelEditing()
+        document.undo()
+        XCTAssertEqual(document.part.active, [stock.id: stock.version])
+        document.redo()
+        XCTAssertEqual(document.part.active, [lastPreview.id: lastPreview.version])
     }
 
     @MainActor func testSweepModesAndRejectedJoinPreserveRevision() async throws {

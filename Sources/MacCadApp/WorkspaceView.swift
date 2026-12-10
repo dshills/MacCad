@@ -490,14 +490,16 @@ struct WorkspaceView: View {
 
     private func insertionBar(anchor: CADID, continuingBody: Bool) -> some View {
         let name = document.part.package.manifest.features.first { $0.id == anchor }?.name ?? "Selected Feature"
+        let discardsSource = document.command?.kind == .bodySplit && document.command?.splitResult == .keepPositive
         return HStack(spacing: 12) {
             Label("Inserting Before \(name)", systemImage: "arrow.turn.down.right")
                 .font(.callout.weight(.semibold)).lineLimit(1)
                 .help("Inserting Before \(name)").accessibilityIdentifier("feature-insertion-anchor")
             Spacer(minLength: 0)
-            Toggle("Continue Body History", isOn: Binding(get: { continuingBody }, set: document.setInsertionContinuesBody))
-                .toggleStyle(.checkbox).fixedSize().disabled(!document.canStartFeature)
-                .help("Pass the new body version to its next modifying feature when possible.")
+            Toggle("Continue Body History", isOn: Binding(get: { continuingBody && !discardsSource }, set: document.setInsertionContinuesBody))
+                .toggleStyle(.checkbox).fixedSize().disabled(!document.canStartFeature || discardsSource)
+                .help(discardsSource ? "Keep Positive produces a different body, so the original body’s dependencies stay on the original history."
+                      : "Pass the new body version to its next modifying feature when possible.")
             if document.canStartFeature {
                 Button("Cancel Insertion", action: document.cancelEditing).keyboardShortcut(.cancelAction).fixedSize()
             }
@@ -1423,9 +1425,14 @@ struct WorkspaceView: View {
                 + patternValues(p.pattern, axes: p.plane?.planeAxisLabels ?? ("X", "Y"))
         case .bodyMirror, .bodySplit:
             guard let offset = feature.parameters.solidPlaneCommand?.offset else { return [] }
-            let result = if case .bodyMirror(let m) = feature.parameters { [FeatureValue("Result", .text(m.result.title))] } else { [FeatureValue]() }
-            return result + [.init("Plane", .text(feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable plane")),
-                             .init("Plane offset", .length(offset), input: .amount)]
+            let result = switch feature.parameters {
+            case .bodyMirror(let p): p.result.title
+            case .bodySplit(let p): p.result.title
+            default: ""
+            }
+            return [.init("Result", .text(result)),
+                    .init("Plane", .text(feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable plane")),
+                    .init("Plane offset", .length(offset), input: .amount)]
         case .shell(let p):
             let opening = if case .face(let v, let k)? = feature.inputs.dropFirst().first { document.shellOpeningLabel(k, on: v) } else { "Unavailable opening" }
             return [.init("Opening", .text(opening)),
@@ -2862,6 +2869,12 @@ private struct ModelingInspectorView: View {
                 if command.joinsMirrorSource {
                     Text("The reflected solid must share a face or overlap the source.").font(.caption).foregroundStyle(.secondary)
                 }
+            } else {
+                Picker("Sides to keep", selection: field(\.splitResult)) {
+                    ForEach(BodySplitParameters.Result.allCases, id: \.self) { result in
+                        Text(result.title).tag(result)
+                    }
+                }
             }
             datumPlanePicker(selection: command.solidPlaneDatum,
                              fallback: command.solidPlaneDatum == nil ? document.modelPlaneLabel(command.solidPlane) : nil)
@@ -2874,15 +2887,17 @@ private struct ModelingInspectorView: View {
                 }
             }.modelInput(.support, issue: document.inputIssue, tint: style.invalid)
             labeledDimension("Plane offset (\(document.unit.rawValue))", label: "Plane offset", input: .amount, maxWidth: 130)
-            Text("Positive offset follows \(command.solidPlaneDatum?.normalAxisLabel ?? "the selected face’s outward normal").")
-                .font(.caption).foregroundStyle(.secondary)
+            let normal = command.solidPlaneDatum?.normalAxisLabel ?? "the selected face’s outward normal"
             if command.kind == .bodySplit {
                 if command.solidPlaneDatum != nil {
                     Button("Center on Target", systemImage: "scope", action: document.centerSplitPlane)
                         .disabled(!document.canCenterSplitPlane)
                         .help("Move the datum to the midpoint of the target’s bounds along the plane normal.")
                 }
-                Text("The negative side keeps the target name. The positive side becomes a new body.").font(.caption).foregroundStyle(.secondary)
+                Text("The positive side follows \(normal). The negative side keeps the source body’s identity, and the positive side has its own.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Positive offset follows \(normal).").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -3122,11 +3137,13 @@ private struct ModelingInspectorView: View {
         let bodies = document.previewViewportBodies, includesDownstream = bodies.contains { $0.version.featureId != command.id }
         let splitBodies = command.kind == .bodySplit ? document.previewBodies : []
         let manifestBodies = document.displayPart.package.manifest.bodies, names = BodyDisplayNames(manifestBodies)
-        if let negative = splitBodies.first(where: { $0.id == command.target?.bodyId }), let positive = splitBodies.first(where: { $0.id != negative.id }) {
+        if let source = document.splitPreviewSourceID, !splitBodies.isEmpty {
             if includesDownstream { Text("Showing the result after downstream features.").font(.caption).foregroundStyle(style.secondary) }
             GeometrySummaryView(bodies: splitBodies, title: "Split Result", displayManifestBodies: manifestBodies, unit: document.unit)
-            LabeledContent("Negative side · \(names.label(for: negative.id))", value: document.unit.formatVolume(negative.scene.properties.volume))
-            LabeledContent("Positive side · \(names.label(for: positive.id))", value: document.unit.formatVolume(positive.scene.properties.volume))
+            ForEach(splitBodies) { body in
+                let side = body.id == source ? "Negative side" : "Positive side"
+                LabeledContent("\(side) · \(names.label(for: body.id))", value: document.unit.formatVolume(body.scene.properties.volume))
+            }
         } else if bodies.isEmpty {
             Text("No affected bodies are visible.").font(.caption).foregroundStyle(style.secondary)
         } else {

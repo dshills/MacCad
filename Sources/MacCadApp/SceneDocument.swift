@@ -719,9 +719,16 @@ final class SceneDocument: ObservableObject {
         return visible
     }
     var previewBodies: [EvaluatedBody] {
-        guard let result = preview?.result, let id = command?.id,
-              let feature = result.package.manifest.features.first(where: { $0.id == id }) else { return [] }
+        guard let result = preview?.result, let feature = previewFeature else { return [] }
         return outputBodies(of: feature, in: result)
+    }
+    var splitPreviewSourceID: CADID? {
+        guard let feature = previewFeature, case .bodySplit = feature.parameters else { return nil }
+        return feature.outputs.first { $0.disposition == .update }?.bodyId
+    }
+    private var previewFeature: Feature? {
+        guard let id = command?.id else { return nil }
+        return preview?.result.package.manifest.features.first { $0.id == id }
     }
     private func outputBodies(of feature: Feature, in evaluation: PartEvaluation) -> [EvaluatedBody] {
         feature.outputs.compactMap { evaluation.versions[BodyVersion($0.bodyId, feature.id)] }
@@ -4050,6 +4057,7 @@ final class SceneDocument: ObservableObject {
             var draft = editor(kind, amount: Dimensions.format(offset, unit: unit), value: offset)
             draft.solidPlane = plane
             if case .bodyMirror(let p) = feature.parameters { draft.mirrorResult = p.result }
+            if case .bodySplit(let p) = feature.parameters { draft.splitResult = p.result }
             return ready(draft)
         case .shell(let p):
             var draft = editor(.shell, amount: Dimensions.format(p.thickness, unit: unit), value: p.thickness)

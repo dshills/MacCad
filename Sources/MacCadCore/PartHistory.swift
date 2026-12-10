@@ -90,7 +90,8 @@ public final class PartHistory {
         case .sweep(let p) where p.mode != .newBody: break
         case .bodyPattern(let p) where p.result == .joinSource: break
         case .bodyMirror(let p) where p.result == .joinSource: break
-        case .hole, .shell, .draft, .boolean, .transform, .bodySplit, .fillet, .variableFillet, .chamfer,
+        case .bodySplit(let p) where p.result != .keepPositive: break
+        case .hole, .shell, .draft, .boolean, .transform, .fillet, .variableFillet, .chamfer,
              .twoDistanceChamfer, .distanceAngleChamfer: break
         default: return nil
         }

@@ -919,14 +919,35 @@ public struct BodyMirrorParameters: Codable, Equatable, Sendable {
 }
 
 public struct BodySplitParameters: Codable, Equatable, Sendable {
+    public enum Result: String, Codable, CaseIterable, Sendable {
+        case both, keepPositive, keepNegative
+
+        public var title: String {
+            switch self {
+            case .both: "Keep Both"
+            case .keepPositive: "Keep Positive"
+            case .keepNegative: "Keep Negative"
+            }
+        }
+    }
+
     public static let offsetRange = ModelLimits.signedOffset
     public let offset: Double
+    public let result: Result
 
-    public init(offset: Double) throws {
+    public init(offset: Double, result: Result = .both) throws {
         self.offset = try requireInRange(offset, Self.offsetRange, "Enter a split plane offset from −100,000 to 100,000 mm.", fields: .amount)
+        self.result = result
     }
     public init(from decoder: Decoder) throws {
-        try self.init(offset: decoder.wireContainer(requiring: ["offset"]).get("offset"))
+        let object = try decoder.wireContainer(requiring: ["offset", "result"])
+        try self.init(offset: object.get("offset"), result: object.getPresent("result") ?? .both)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        try object.encode(offset, forKey: "offset")
+        if result != .both { try object.encode(result, forKey: "result") }
     }
     static func positiveOutputKey(for source: CADID) -> String { "split/\(source)/positive" }
 }

@@ -343,7 +343,10 @@ public struct PartEvaluation: Sendable {
         guard active[version.bodyId] == version, let body = versions[version] else {
             let subject = label ?? "the \(role.rawValue) body version"
             if let consumed = consumers[version], let feature = feature(id: consumed) {
-                throw GeometryFailure(.reference, "\(feature.name) already consumed \(subject).",
+                let message = if case .bodySplit(let split) = feature.parameters, split.result == .keepPositive {
+                    "\(feature.name) discarded \(subject) with Keep Positive."
+                } else { "\(feature.name) already consumed \(subject)." }
+                throw GeometryFailure(.reference, message,
                                       fields: role.field, inputIndex: inputIndex,
                                       blockingReference: .init(featureID: consumed, field: role.field, reason: .consumedBody))
             }
@@ -357,13 +360,14 @@ public struct PartEvaluation: Sendable {
 
     fileprivate func unavailableBodyMessage(_ version: BodyVersion, fallback: String) -> String {
         guard states[version.featureId] == .valid, let producer = feature(id: version.featureId),
-              producer.outputs.contains(where: { $0.disposition == .create && $0.bodyId == version.bodyId }) else { return fallback }
+              let output = producer.outputs.first(where: { $0.bodyId == version.bodyId }) else { return fallback }
         let mode: String? = switch producer.parameters {
-        case .extrude(let p) where p.mode != .newBody: p.mode.title
-        case .revolve(let p) where p.mode != .newBody: p.mode.title
-        case .sweep(let p) where p.mode != .newBody: p.mode.title
-        case .bodyPattern(let p) where p.result == .joinSource: p.result.title
-        case .bodyMirror(let p) where p.result == .joinSource: p.result.title
+        case .extrude(let p) where output.disposition == .create && p.mode != .newBody: p.mode.title
+        case .revolve(let p) where output.disposition == .create && p.mode != .newBody: p.mode.title
+        case .sweep(let p) where output.disposition == .create && p.mode != .newBody: p.mode.title
+        case .bodyPattern(let p) where output.disposition == .create && p.result == .joinSource: p.result.title
+        case .bodyMirror(let p) where output.disposition == .create && p.result == .joinSource: p.result.title
+        case .bodySplit(let p) where p.result == (output.disposition == .create ? .keepNegative : .keepPositive): p.result.title
         default: nil
         }
         guard let mode else { return fallback }
@@ -911,9 +915,12 @@ public struct PartEvaluator: Sendable {
                                              missing: "Select a datum or a persistent planar face to split along.")
             let halves = try await geometry.split(source.scene.solid, origin: plane.origin + parameters.offset * plane.normal,
                                                   normal: plane.normal, id: feature.id)
-            let negative = try await geometry.scene(for: halves.negative), positive = try await geometry.scene(for: halves.positive)
-            try publishBodies([(BodySplitParameters.positiveOutputKey(for: source.id), positive, nil)], rgba: source.rgba,
-                              replacing: (source, negative), for: feature, at: index, result: &result)
+            let positiveKey = BodySplitParameters.positiveOutputKey(for: source.id)
+            let negative = parameters.result == .keepPositive ? nil : try await geometry.scene(for: halves.negative)
+            let positive = parameters.result == .keepNegative ? nil : try await geometry.scene(for: halves.positive)
+            try publishBodies(positive.map { [(positiveKey, $0, nil)] } ?? [], rgba: source.rgba,
+                              replacing: (source, negative), reserving: parameters.result == .keepNegative ? positiveKey : nil,
+                              for: feature, at: index, result: &result)
         case .fillet(let radius), .chamfer(let radius):
             let (version, keys) = try feature.validatedEdgeInputs(), solid = try result.target(version)
             let chamfer = if case .chamfer = feature.parameters { true } else { false }
@@ -1187,26 +1194,34 @@ public struct PartEvaluator: Sendable {
     }
 
     private func publishBodies(_ added: [(key: String, scene: SolidScene, sweepCaps: SweepCapKeys?)],
-                               rgba: [Double]? = nil, replacing source: (body: EvaluatedBody, with: SolidScene)? = nil,
+                               rgba: [Double]? = nil, replacing source: (body: EvaluatedBody, with: SolidScene?)? = nil,
+                               reserving dormantKey: String? = nil,
                                for feature: Feature, at index: Int, result: inout PartEvaluation) throws {
         try Task.checkCancellation()
         var outputs = feature.outputs.filter { $0.disposition == .create }
         var records: [BodyRecord] = [], produced: [EvaluatedBody] = []
         if let (source, replacement) = source {
             outputs.insert(FeatureOutput(source.id, .update, "target/\(source.id)"), at: 0)
-            produced.append(EvaluatedBody(version: BodyVersion(source.id, feature.id), scene: replacement, rgba: source.rgba))
+            if let replacement {
+                produced.append(EvaluatedBody(version: BodyVersion(source.id, feature.id), scene: replacement, rgba: source.rgba))
+            }
         }
-        for item in added {
-            let priorIndex = outputs.firstIndex { $0.provenanceKey == item.key }
+        func reserve(_ key: String, sweepCaps: SweepCapKeys?) -> CADID {
+            let priorIndex = outputs.firstIndex { $0.provenanceKey == key }
             let prior = priorIndex.map { outputs[$0] }
-            let output = FeatureOutput(prior?.bodyId ?? CADID(), .create, item.key, sweepCaps: prior?.sweepCaps ?? item.sweepCaps)
+            let output = FeatureOutput(prior?.bodyId ?? CADID(), .create, key, sweepCaps: prior?.sweepCaps ?? sweepCaps)
             if let priorIndex { outputs[priorIndex] = output }
             else {
                 outputs.append(output)
                 records.append(BodyRecord(id: output.bodyId, name: "Body \(result.package.manifest.bodies.count + records.count + 1)"))
             }
-            produced.append(EvaluatedBody(version: BodyVersion(output.bodyId, feature.id), scene: item.scene, rgba: rgba))
+            return output.bodyId
         }
+        for item in added {
+            let body = reserve(item.key, sweepCaps: item.sweepCaps)
+            produced.append(EvaluatedBody(version: BodyVersion(body, feature.id), scene: item.scene, rgba: rgba))
+        }
+        if let dormantKey { _ = reserve(dormantKey, sweepCaps: nil) }
         result.package.manifest.bodies += records
         result.package.manifest.features[index].outputs = outputs
         result.publish(produced, replacing: source?.body.version, by: feature.id)

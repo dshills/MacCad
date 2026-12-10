@@ -768,6 +768,7 @@ struct ModelCommand: Equatable {
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
     var solidPlane: FeatureInput = .datum(.yz), mirrorResult = BodyCopyResult.newBody
+    var splitResult = BodySplitParameters.Result.both
 
     init(id: CADID = CADID(), name: String? = nil, enabled: Bool = true, kind: Kind,
          profile: CADID? = nil, target: BodyVersion? = nil, amount: String,
@@ -1057,7 +1058,8 @@ struct ModelCommand: Equatable {
         case .bodyMirror, .bodySplit:
             inputs.append(solidPlane)
             let offset = try dimensionValue(.amount, unit: unit)
-            return kind == .bodyMirror ? .bodyMirror(try .init(offset: offset, result: mirrorResult)) : .bodySplit(try .init(offset: offset))
+            return kind == .bodyMirror ? .bodyMirror(try .init(offset: offset, result: mirrorResult))
+                : .bodySplit(try .init(offset: offset, result: splitResult))
         case .shell:
             guard let support = modelFaceSupport else { throw ModelInputError("Choose a planar opening face.", fields: .support) }
             inputs.append(support)
