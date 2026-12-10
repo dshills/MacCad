@@ -468,8 +468,12 @@ struct WorkspaceView: View {
                     status?.rawValue ?? "Degrees of freedom unavailable"
                 }
                 let solved = status == .fullyConstrained && !document.isSolvingSketchDraft && !checkingPreview
-                ledgerStatus(preview == nil ? title : "Preview · \(title)", icon: solved ? "checkmark.circle" : "scope",
-                             color: solved ? style.valid : style.count)
+                let previousMove = document.sketchMove?.previewIsCurrent == false && !checkingPreview && preview != nil
+                let displayedTitle = if previousMove { "Previous preview · \(title)" }
+                    else if preview != nil { "Preview · \(title)" }
+                    else { title }
+                ledgerStatus(displayedTitle, icon: solved && !previousMove ? "checkmark.circle" : "scope",
+                             color: solved && !previousMove ? style.valid : style.count)
             } else if document.isPreviewing {
                 ledgerStatus("Preview · Updating", icon: "arrow.clockwise", color: style.count)
             } else if document.preview != nil {
@@ -906,6 +910,7 @@ struct WorkspaceView: View {
             let outline = document.sketchOutline
             let fillet = document.sketchFillet
             let paste = document.sketchPaste
+            let move = document.sketchMove
             let showsSketchInspector = projection == nil && !document.hasSketchPreviewCommand
             ZStack(alignment: .topLeading) {
                 SketchInspector(document: document, tools: document.sketchTools, session: session,
@@ -924,6 +929,8 @@ struct WorkspaceView: View {
                     SketchFilletInspector(document: document, fillet: fillet, session: session, style: style)
                 } else if let paste {
                     SketchPasteInspector(document: document, paste: paste, style: style)
+                } else if let move {
+                    SketchMoveInspector(document: document, move: move, style: style)
                 }
             }
         } else if let command = document.command, !isInlineScrubbing {

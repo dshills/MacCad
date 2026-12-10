@@ -5258,6 +5258,234 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testSketchMoveRetainsFormulasLinkedOutlineAndExtrudedBodyThroughReopen() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let parameters = try [("stock_width", 60), ("stock_x", 7), ("stock_y", -6), ("wall_width", 3)].map { name, value in
+            try DocumentParameter(name: name, kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        var package = history.current.package
+        package.manifest.setParameters(parameters)
+        try history.commit(try await history.prepare(package))
+
+        var draft = SketchDraft()
+        let originalAnchor = Point2(7, -6)
+        let lines = try draft.rectangle(originalAnchor, Point2(67, 34), dimensioned: true)
+        let seed = try XCTUnwrap(lines.first)
+        let fixed = try XCTUnwrap(draft.constraints.first { $0.kind == .fixPoint })
+        let width = try XCTUnwrap(draft.constraints.first { $0.kind == .length && $0.refs.first?.entityId == seed })
+        let guide = SketchEntity(.line(Point2(-15, 0), Point2(-15, 10)), construction: true)
+        draft.entities.append(guide)
+        draft = try draft.linkedOffsetOutline(from: seed, distance: 3, outward: false).draft
+        let link = try XCTUnwrap(draft.outlineOffsets.first)
+        let widthFormula = try ParameterFormula("stock_width", unit: .mm)
+        let wallFormula = try ParameterFormula("wall_width", unit: .mm)
+        let xField = SketchDimensionField.coordinate(fixed.id, 0)
+        let yField = SketchDimensionField.coordinate(fixed.id, 1)
+        let profile = try Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)],
+                                  expressions: [.init(field: .sketchDimension(.scalar(width.id)), formula: widthFormula),
+                                                .init(field: .sketchDimension(xField), formula: .init("stock_x", unit: .mm)),
+                                                .init(field: .sketchDimension(yField), formula: .init("stock_y", unit: .mm)),
+                                                .init(field: .sketchDimension(.outlineOffset(link.id)), formula: wallFormula)])
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)])
+        try await append(profile, to: history)
+        try await append(extrusion, to: history)
+        let originalBody = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(originalBody.scene.properties.volume, 4512, accuracy: 1e-7)
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let baseline = document.part.package.manifest
+        document.selectFeature(profile.id)
+        document.editSelected()
+        let before = try XCTUnwrap(document.sketch)
+        for id in lines { document.sketchTools.select(.init(id, .entity), additive: true) }
+
+        XCTAssertTrue(document.canBeginSketchMove)
+        document.beginSketchMove()
+        document.setSketchMoveCoordinate("18 mm", axis: 0)
+        document.setSketchMoveCoordinate("-9 mm", axis: 1)
+        document.previewSketchMove()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplySketchMove, document.error ?? "")
+        let preview = try XCTUnwrap(document.sketchMove?.preview)
+        XCTAssertEqual(document.sketchMove?.volumeChanges.isEmpty, true)
+        XCTAssertEqual(preview.source, Set(lines + link.outputIDs))
+        XCTAssertTrue(preview.created.isEmpty)
+        XCTAssertEqual(document.sketch?.draft, before.draft)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        let shift = Point2(18, -9)
+        let movedAnchor = originalAnchor + shift
+        func checkDraft(_ moved: SketchDraft) throws {
+            XCTAssertEqual(moved.entities.map(\.id), before.draft.entities.map(\.id))
+            XCTAssertEqual(moved.constraints.map(\.id), before.draft.constraints.map(\.id))
+            XCTAssertEqual(moved.constraints.map(\.refs), before.draft.constraints.map(\.refs))
+            XCTAssertEqual(moved.outlineOffsets, before.draft.outlineOffsets)
+            XCTAssertEqual(moved.entities.first { $0.id == guide.id }, guide)
+            let fixedCorner = try XCTUnwrap(moved.constraints.first { $0.id == fixed.id })
+            XCTAssertEqual(fixedCorner.value, .point(movedAnchor))
+            for id in lines + link.outputIDs {
+                let source = try XCTUnwrap(before.draft.entities.first { $0.id == id })
+                let result = try XCTUnwrap(moved.entities.first { $0.id == id })
+                for role in [SketchRef.Role.start, .end] {
+                    let previousPoint = try XCTUnwrap(source.curve.point(role))
+                    let movedPoint = try XCTUnwrap(result.curve.point(role))
+                    XCTAssertEqual(simd_distance(movedPoint, previousPoint + shift), 0, accuracy: 1e-8)
+                }
+            }
+        }
+        try checkDraft(preview.session.draft)
+        XCTAssertEqual(preview.session.dimensionFormulas[.scalar(width.id)], widthFormula)
+        XCTAssertEqual(preview.session.dimensionFormulas[.outlineOffset(link.id)], wallFormula)
+        for (field, name, expected) in [(xField, "stock_x", movedAnchor.x), (yField, "stock_y", movedAnchor.y)] {
+            let formula = try XCTUnwrap(preview.session.dimensionFormulas[field])
+            XCTAssertEqual(try formula.references(), [name])
+            let coordinate = try formula.evaluate(as: .length) { try XCTUnwrap(document.parameterValues[$0]) }
+            XCTAssertEqual(coordinate, expected, accuracy: 1e-8)
+        }
+
+        document.setSketchMoveCoordinate("150000 mm", axis: 0)
+        XCTAssertFalse(document.canApplySketchMove)
+        document.previewSketchMove()
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplySketchMove)
+        XCTAssertEqual(document.sketchMove?.preview?.session.draft, preview.session.draft)
+        XCTAssertEqual(document.sketch?.draft, before.draft)
+        document.setSketchMoveCoordinate("18 mm", axis: 0)
+        document.previewSketchMove()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplySketchMove, document.error ?? "")
+        document.applySketchMove()
+        XCTAssertNil(document.sketchMove)
+        XCTAssertEqual(Set(document.sketchTools.selection.compactMap(\.entityId)), Set(lines))
+        XCTAssertTrue(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.undo()
+        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, before.draft)
+        XCTAssertEqual(document.sketch?.dimensionFormulas, before.dimensionFormulas)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, preview.session.draft)
+        XCTAssertEqual(document.sketch?.dimensionFormulas, preview.session.dimensionFormulas)
+        document.finishSketch()
+        await waitForWorker(document)
+        XCTAssertNil(document.sketch, document.error ?? "")
+
+        func checkSolid(_ part: PartEvaluation) throws {
+            let sketch = try XCTUnwrap(part.sketches[profile.id])
+            try checkDraft(sketch.solution.sketch)
+            let body = try XCTUnwrap(part.bodies.first)
+            XCTAssertEqual(body.version, originalBody.version)
+            XCTAssertEqual(body.scene.properties.volume, originalBody.scene.properties.volume, accuracy: 1e-7)
+            let worldShift = SIMD3(shift.x, shift.y, 0)
+            for (actual, original) in [(body.scene.properties.minimum, originalBody.scene.properties.minimum),
+                                       (body.scene.properties.maximum, originalBody.scene.properties.maximum)] {
+                XCTAssertEqual(simd_distance(actual, original + worldShift), 0, accuracy: 1e-7)
+            }
+        }
+        try checkSolid(document.part)
+        document.undo()
+        XCTAssertEqual(document.part.bodies.first?.scene.properties.minimum, originalBody.scene.properties.minimum)
+        document.redo()
+        try checkSolid(document.part)
+        let file = try folder().appendingPathComponent("Moved Outline.maccad")
+        try await NativePackage.save(document.part.package, to: file)
+        try checkSolid(try await history.prepareOpen(NativePackage.open(file)))
+    }
+
+    @MainActor
+    func testSketchMoveReportsDownstreamHoleVolumeChangeBeforeApply() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        var draft = SketchDraft()
+        let lines = try draft.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)])
+        try await append(profile, to: history)
+        try await append(extrusion, to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let end = try XCTUnwrap(history.current.shellOpenings(for: stock.version).end)
+        let frame = try await service.frame(of: end, on: stock.scene.solid)
+        let fromOrigin = SIMD3<Double>(30, 25, 8) - frame.origin
+        let center = Point2(simd_dot(fromOrigin, frame.xDirection), simd_dot(fromOrigin, frame.yDirection))
+        let hole = Feature(.hole(try .init(frame: frame, center: center, diameter: 8, depth: .blind(4))),
+                           inputs: [.target(stock.version), .face(stock.version, end)])
+        try await append(hole, to: history)
+        let original = try XCTUnwrap(history.current.bodies.first)
+        let originalVolume = 60 * 40 * 8 - 64 * Double.pi
+        let circularCap = 16 * acos(3.0 / 4) - 3 * sqrt(7.0)
+        let newVolume = originalVolume + 4 * circularCap
+        XCTAssertEqual(original.scene.properties.volume, originalVolume, accuracy: 1e-7)
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let baseline = document.part.package.manifest
+        document.selectFeature(profile.id)
+        document.editSelected()
+        let before = try XCTUnwrap(document.sketch?.draft)
+        for id in lines { document.sketchTools.select(.init(id, .entity), additive: true) }
+        document.beginSketchMove()
+        document.setSketchMoveCoordinate("18 mm", axis: 0)
+        document.setSketchMoveCoordinate("-12 mm", axis: 1)
+        document.previewSketchMove()
+        await waitForWorker(document)
+
+        XCTAssertTrue(document.canApplySketchMove, document.error ?? "")
+        let report = try XCTUnwrap(document.sketchMove?.volumeChanges)
+        let change = try XCTUnwrap(report.first)
+        XCTAssertEqual(report.count, 1)
+        XCTAssertEqual(change.id, original.id)
+        XCTAssertEqual(change.name, document.bodyDisplayNames.label(for: original.id))
+        XCTAssertEqual(change.current, originalVolume, accuracy: 1e-7)
+        XCTAssertEqual(change.proposed, newVolume, accuracy: 1e-7)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertEqual(document.part.bodies.first?.version, original.version)
+        XCTAssertFalse(document.canUndo)
+
+        document.applySketchMove()
+        document.finishSketch()
+        await waitForWorker(document)
+        let moved = try XCTUnwrap(document.part.bodies.first)
+        XCTAssertEqual(document.part.states[hole.id], .valid)
+        XCTAssertEqual(moved.version, original.version)
+        XCTAssertEqual(moved.scene.properties.volume, newVolume, accuracy: 1e-7)
+    }
+
+    @MainActor
+    func testSketchMoveExplainsOriginAndUnselectedConstraintWithoutEditingDraft() async throws {
+        let anchored = SketchEntity(.line(.zero, Point2(15, 0)), construction: true)
+        let connected = SketchEntity(.line(Point2(15, 0), Point2(25, 10)), construction: true)
+        let constraints = [
+            SketchConstraint(.coincident, [.init(anchored.id, .start), .origin]),
+            SketchConstraint(.coincident, [.init(anchored.id, .end), .init(connected.id, .start)])
+        ]
+        let draft = SketchDraft(entities: [anchored, connected], constraints: constraints)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        document.showSketch(.init(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft))
+        let baseline = document.part.package.manifest
+
+        func rejected(_ ids: [CADID], hint: String) async {
+            document.sketchTools.clearSelection()
+            for id in ids { document.sketchTools.select(.init(id, .entity), additive: true) }
+            document.beginSketchMove()
+            document.setSketchMoveCoordinate("5 mm", axis: 0)
+            document.previewSketchMove()
+            await waitForWorker(document)
+            XCTAssertFalse(document.canApplySketchMove)
+            XCTAssertTrue(document.error?.localizedCaseInsensitiveContains(hint) == true, document.error ?? "No move error")
+            XCTAssertEqual(document.sketch?.draft, draft)
+            XCTAssertEqual(document.part.package.manifest, baseline)
+            XCTAssertFalse(document.canUndo)
+            document.cancelCommand()
+            XCTAssertNil(document.sketchMove)
+            XCTAssertEqual(document.sketch?.draft, draft)
+        }
+        await rejected([connected.id], hint: "select")
+        await rejected([anchored.id, connected.id], hint: "origin")
+    }
+
+    @MainActor
     func testSketchOutlinePreviewsAClosedWallAndRejectsStaleOrCollapsedInput() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         var draft = SketchDraft()

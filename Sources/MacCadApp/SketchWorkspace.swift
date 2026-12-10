@@ -386,6 +386,124 @@ struct SketchPasteInspector: View {
     }
 }
 
+struct SketchMoveInspector: View {
+    @ObservedObject var document: SceneDocument
+    let move: SketchMoveDraft
+    let style: WorkspaceStyle
+    @FocusState private var coordinateFocus: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Move Sketch Curves").font(.headline)
+            LabeledContent("Curves to move", value: move.selection.count.formatted())
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                coordinate("Horizontal", axis: 0, value: move.x)
+                coordinate("Vertical", axis: 1, value: move.y)
+            }
+            .disabled(document.isWorking)
+            Text("Positive distances move right and up.")
+                .font(.caption).foregroundStyle(style.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let preview = move.preview {
+                HStack(spacing: 14) {
+                    legend("Current", color: style.secondary.opacity(0.65), dashed: false)
+                    legend(move.previewIsCurrent ? "Proposed" : "Previous preview", color: previewColor, dashed: true)
+                }
+                let linkedCount = preview.source.subtracting(move.selection).count
+                if linkedCount > 0 {
+                    Text("\(linkedCount.formatted()) linked \(linkedCount == 1 ? "curve" : "curves") also move.")
+                        .font(.caption).foregroundStyle(style.secondary)
+                }
+            }
+            if !move.volumeChanges.isEmpty {
+                Label("Solid volume changes", systemImage: "cube")
+                    .font(.caption.weight(.semibold)).foregroundStyle(style.count)
+                ViewThatFits(in: .vertical) {
+                    volumeChanges.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { volumeChanges }.frame(height: 106)
+                }
+                .frame(maxHeight: 106, alignment: .topLeading)
+            }
+            if document.isWorking {
+                ProgressView("Checking Move…").controlSize(.small)
+            } else if let error = document.error {
+                Label(error, systemImage: "exclamationmark.circle.fill")
+                    .foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Cancel", action: document.cancelSketchMove)
+                Spacer()
+                if document.canApplySketchMove {
+                    Button("Apply Move", action: document.applySketchMove)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(coordinateFocus == nil ? .defaultAction : nil)
+                } else {
+                    Button("Preview", action: document.previewSketchMove)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(coordinateFocus == nil ? .defaultAction : nil)
+                        .disabled(document.isWorking)
+                }
+            }
+        }
+        .padding(14)
+    }
+
+    private var previewColor: Color { style.linear.opacity(move.previewIsCurrent ? 1 : 0.65) }
+
+    private var volumeChanges: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(move.volumeChanges) { change in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(change.name).fontWeight(.medium).lineLimit(1)
+                    Text(volumeChangeLabel(change)).monospacedDigit()
+                }
+                .font(.caption).foregroundStyle(style.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func volumeChangeLabel(_ change: SketchMoveVolumeChange) -> String {
+        let unit = document.unit
+        let scale = pow(unit.multiplier, 3)
+        let current = Dimensions.formatMeasurement(change.current / scale, fractionDigits: 3)
+        let proposed = Dimensions.formatMeasurement(change.proposed / scale, fractionDigits: 3)
+        if current != proposed { return "\(current) → \(proposed) \(unit.rawValue)³" }
+        let millimetersBefore = Dimensions.formatMeasurement(change.current, fractionDigits: 6)
+        let millimetersAfter = Dimensions.formatMeasurement(change.proposed, fractionDigits: 6)
+        return "\(millimetersBefore) → \(millimetersAfter) mm³"
+    }
+
+    private func legend(_ title: String, color: Color, dashed: Bool) -> some View {
+        HStack(spacing: 5) {
+            Path { line in
+                line.move(to: CGPoint(x: 0, y: 3))
+                line.addLine(to: CGPoint(x: 19, y: 3))
+            }
+            .stroke(color, style: StrokeStyle(lineWidth: 1.5, dash: dashed ? [4, 3] : []))
+            .frame(width: 19, height: 6)
+            Text(title).font(.caption).foregroundStyle(style.secondary)
+        }
+    }
+
+    private func coordinate(_ title: String, axis: Int, value: String) -> some View {
+        let label = "\(title) (\(document.unit.rawValue))"
+        return GridRow {
+            Text(label)
+            TextField(label, text: Binding(get: { value }, set: { document.setSketchMoveCoordinate($0, axis: axis) }))
+                .labelsHidden()
+                .accessibilityLabel("\(title) move")
+                .focused($coordinateFocus, equals: axis)
+                .onSubmit {
+                    Task { @MainActor in
+                        await Task.yield()
+                        if !document.canApplySketchMove { document.previewSketchMove() }
+                    }
+                }
+        }
+    }
+}
+
 @MainActor
 final class SketchTools: ObservableObject {
     struct DimensionRequest: Identifiable {
@@ -716,7 +834,8 @@ struct SketchCanvas: View {
             .overlay(alignment: .bottom) {
                 ViewThatFits(in: .horizontal) {
                     toolPill(showsLabels: true).fixedSize(horizontal: true, vertical: false)
-                    toolPill(showsLabels: false)
+                    toolPill(showsLabels: false).fixedSize(horizontal: true, vertical: false)
+                    toolPill(showsLabels: false, wraps: true)
                 }
                 .padding(.horizontal, 10).padding(.bottom, 11)
             }
@@ -727,7 +846,7 @@ struct SketchCanvas: View {
                         .accessibilityLabel("Zoom sketch out")
                     Button { updateViewport(plane.magnified(by: 1.25, around: midpoint)) } label: { Image(systemName: "plus.magnifyingglass") }
                         .accessibilityLabel("Zoom sketch in")
-                    Button("Fit", action: fitAll).accessibilityLabel("Fit sketch").help("Fit all sketch geometry")
+                    Button("Fit", action: fitAll).accessibilityLabel("Fit sketch").help("Fit all displayed sketch geometry")
                 }
                 .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7)).padding(10)
             }
@@ -739,6 +858,17 @@ struct SketchCanvas: View {
                     let next: Paper.Framing = bounds.minimum == bounds.maximum
                         ? .manual(center: bounds.minimum, zoom: plane.zoom) : .fitted(bounds)
                     setFraming(next)
+                }
+            }
+            .onChange(of: movedCurveBounds) { _, bounds in
+                guard let bounds else { return }
+                let first = plane.screen(bounds.minimum)
+                let second = plane.screen(bounds.maximum)
+                let moved = CGRect(x: min(first.x, second.x), y: min(first.y, second.y),
+                                   width: abs(first.x - second.x), height: abs(first.y - second.y))
+                    .insetBy(dx: -5, dy: -5)
+                if !CGRect(origin: .zero, size: proxy.size).intersects(moved) {
+                    setFraming(.fitted(bounds))
                 }
             }
         }
@@ -767,7 +897,7 @@ struct SketchCanvas: View {
         .onChange(of: document.hasSketchPreviewCommand) { _, previewing in
             if previewing { cancelMarqueeDrag() }
         }
-        .onChange(of: document.sketchPaste != nil) { _, _ in
+        .onChange(of: document.sketchPaste != nil || document.sketchMove != nil) { _, _ in
             pastePointer = nil
             hover = nil
             guidePoint = nil
@@ -813,76 +943,100 @@ struct SketchCanvas: View {
         marquee.mode == .window ? style.linear : style.valid
     }
 
-    private func toolPill(showsLabels: Bool) -> some View {
-        HStack(spacing: 3) {
-            ForEach(SketchTools.Tool.allCases, id: \.self) { tool in
-                let selected = tools.tool == tool
-                Button { tools.choose(tool) } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: tool.icon)
-                        if showsLabels { Text(tool.rawValue) }
-                    }
-                    .font(.caption.weight(.medium))
-                    .frame(minWidth: 30, minHeight: 26)
-                    .padding(.horizontal, showsLabels ? 6 : 0)
-                    .foregroundStyle(selected ? style.linear : style.ink)
-                    .background(selected ? style.linear.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 5))
-                }
-                .buttonStyle(.plain)
-                .disabled(!document.canChooseSketchTool)
-                .help(tool == .select
-                      ? "Drag a point to move it. Drag empty space left to right to select enclosed curves, or right to left to include curves the box touches. Hold Command to toggle."
-                      : tool.rawValue)
-                .accessibilityLabel(tool.rawValue)
-                .accessibilityAddTraits(selected ? [.isSelected] : [])
-            }
-            Button(action: document.beginSketchMirror) {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.left.and.right")
-                    if showsLabels { Text("Mirror") }
-                }
-                .font(.caption.weight(.medium))
-                .frame(minWidth: 30, minHeight: 26)
-                .padding(.horizontal, showsLabels ? 6 : 0)
-            }
-            .buttonStyle(.plain)
-            .disabled(!document.canBeginSketchMirror)
-            .help("Mirror selected sketch curves across a line")
-            .accessibilityLabel("Mirror Sketch")
-            Button(action: document.beginSketchOutline) {
-                HStack(spacing: 5) {
-                    Image(systemName: "square.inset.filled")
-                    if showsLabels { Text("Offset") }
-                }
-                .font(.caption.weight(.medium))
-                .frame(minWidth: 30, minHeight: 26)
-                .padding(.horizontal, showsLabels ? 6 : 0)
-            }
-            .buttonStyle(.plain)
-            .disabled(!document.canBeginSketchOutline)
-            .help("Offset a closed sketch boundary")
-            .accessibilityLabel("Offset Outline")
-            Button(action: document.beginSketchFillet) {
-                HStack(spacing: 5) {
-                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
-                    if showsLabels { Text("Fillet") }
-                }
-                .font(.caption.weight(.medium))
-                .frame(minWidth: 30, minHeight: 26)
-                .padding(.horizontal, showsLabels ? 6 : 0)
-            }
-            .buttonStyle(.plain)
-            .disabled(!document.canBeginSketchFillet)
-            .help("Round the corner where two sketch lines meet")
-            .accessibilityLabel("Sketch Fillet")
-            Divider().frame(height: 18).padding(.horizontal, 3)
-            SketchConstraintMenu(document: document, tools: tools, session: session)
-                .controlSize(.small)
-                .padding(.leading, 3)
+    private func toolPill(showsLabels: Bool, wraps: Bool = false) -> some View {
+        let layout = wraps ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 3))
+        return layout {
+            HStack(spacing: 3) { drawingToolButtons(showsLabels: showsLabels) }
+            HStack(spacing: 3) { editingToolButtons(showsLabels: showsLabels) }
         }
         .padding(5)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(style.ink.opacity(0.08)))
+    }
+
+    @ViewBuilder
+    private func drawingToolButtons(showsLabels: Bool) -> some View {
+        ForEach(SketchTools.Tool.allCases, id: \.self) { tool in
+            let selected = tools.tool == tool
+            Button { tools.choose(tool) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: tool.icon)
+                    if showsLabels { Text(tool.rawValue) }
+                }
+                .font(.caption.weight(.medium))
+                .frame(minWidth: 30, minHeight: 26)
+                .padding(.horizontal, showsLabels ? 6 : 0)
+                .foregroundStyle(selected ? style.linear : style.ink)
+                .background(selected ? style.linear.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 5))
+            }
+            .buttonStyle(.plain)
+            .disabled(!document.canChooseSketchTool)
+            .help(tool == .select
+                  ? "Drag a point to move it. Drag empty space left to right to select enclosed curves, or right to left to include curves the box touches. Hold Command to toggle."
+                  : tool.rawValue)
+            .accessibilityLabel(tool.rawValue)
+            .accessibilityAddTraits(selected ? [.isSelected] : [])
+        }
+    }
+
+    @ViewBuilder
+    private func editingToolButtons(showsLabels: Bool) -> some View {
+        Button(action: document.beginSketchMove) {
+            HStack(spacing: 5) {
+                if showsLabels { Image(systemName: "arrow.up.and.down.and.arrow.left.and.right") }
+                Text("Move")
+            }
+            .font(.caption.weight(.medium))
+            .frame(minWidth: 34, minHeight: 26)
+            .padding(.horizontal, showsLabels ? 6 : 3)
+        }
+        .buttonStyle(.plain)
+        .disabled(!document.canBeginSketchMove)
+        .help("Move selected sketch curves by exact distances")
+        .accessibilityLabel("Move Sketch Curves")
+        Button(action: document.beginSketchMirror) {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.left.and.right")
+                if showsLabels { Text("Mirror") }
+            }
+            .font(.caption.weight(.medium))
+            .frame(minWidth: 30, minHeight: 26)
+            .padding(.horizontal, showsLabels ? 6 : 0)
+        }
+        .buttonStyle(.plain)
+        .disabled(!document.canBeginSketchMirror)
+        .help("Mirror selected sketch curves across a line")
+        .accessibilityLabel("Mirror Sketch")
+        Button(action: document.beginSketchOutline) {
+            HStack(spacing: 5) {
+                Image(systemName: "square.inset.filled")
+                if showsLabels { Text("Offset") }
+            }
+            .font(.caption.weight(.medium))
+            .frame(minWidth: 30, minHeight: 26)
+            .padding(.horizontal, showsLabels ? 6 : 0)
+        }
+        .buttonStyle(.plain)
+        .disabled(!document.canBeginSketchOutline)
+        .help("Offset a closed sketch boundary")
+        .accessibilityLabel("Offset Outline")
+        Button(action: document.beginSketchFillet) {
+            HStack(spacing: 5) {
+                Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                if showsLabels { Text("Fillet") }
+            }
+            .font(.caption.weight(.medium))
+            .frame(minWidth: 30, minHeight: 26)
+            .padding(.horizontal, showsLabels ? 6 : 0)
+        }
+        .buttonStyle(.plain)
+        .disabled(!document.canBeginSketchFillet)
+        .help("Round the corner where two sketch lines meet")
+        .accessibilityLabel("Sketch Fillet")
+        Divider().frame(height: 18).padding(.horizontal, 3)
+        SketchConstraintMenu(document: document, tools: tools, session: session)
+            .controlSize(.small)
+            .padding(.leading, 3)
     }
 
     private func drawing(_ plane: Paper, marks: [SketchDimensionMark], trim: SketchTrim?,
@@ -905,12 +1059,15 @@ struct SketchCanvas: View {
         let fillet = document.sketchFillet
         let paste = document.sketchPaste
         let pasted = paste?.preview
+        let move = document.sketchMove
+        let movePreview = move?.preview
         let filletLines = fillet?.lines ?? []
         let filletReview = fillet?.review
         let geometryPreview = mirror?.preview ?? outline?.preview ?? pasted
         let editingOffset = outline?.editingLink == nil ? nil : outline?.preview
         let previewDraft = filletReview?.preview.session.draft ?? editingOffset?.session.draft ?? pasted?.session.draft
-        let previewCurves = editingOffset?.created ?? pasted?.created ?? []
+            ?? movePreview?.session.draft
+        let previewCurves = editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? []
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let marquee, let marqueeInk {
@@ -983,6 +1140,9 @@ struct SketchCanvas: View {
                                    style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
                 }
             }
+            if let move, let preview = movePreview {
+                drawMovePreview(preview, current: move.previewIsCurrent, in: plane, context: context)
+            }
             if let paste, let anchor = paste.placement ?? pastePointer.map(plane.world) {
                 drawPastePlacement(paste, at: anchor, in: plane, context: context)
             }
@@ -1051,6 +1211,7 @@ struct SketchCanvas: View {
                 guard tools.marquee == nil else { return }
                 switch phase {
                 case .active(let location):
+                    if document.sketchMove != nil { return }
                     if let paste = document.sketchPaste {
                         if paste.placement == nil { pastePointer = location }
                         return
@@ -1097,6 +1258,17 @@ struct SketchCanvas: View {
                 }
             }
             .accessibilityLabel("Sketch drawing area")
+    }
+
+    private func drawMovePreview(_ preview: SketchGeometryPreview, current: Bool, in plane: Paper, context: GraphicsContext) {
+        for entity in session.draft.entities where preview.source.contains(entity.id) {
+            context.stroke(plane.path(for: entity.curve), with: .color(style.secondary.opacity(0.65)),
+                           style: StrokeStyle(lineWidth: 1.6, dash: entity.construction ? [5, 4] : []))
+        }
+        for entity in preview.session.draft.entities where preview.source.contains(entity.id) {
+            context.stroke(plane.path(for: entity.curve), with: .color(style.linear.opacity(current ? 1 : 0.65)),
+                           style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
+        }
     }
 
     private func drawPastePlacement(_ paste: SketchPasteDraft, at anchor: Point2, in plane: Paper, context: GraphicsContext) {
@@ -1183,9 +1355,20 @@ struct SketchCanvas: View {
         return [(.origin, .zero)] + points
     }
 
+    private var movedCurveBounds: Paper.Bounds? {
+        guard let preview = document.sketchMove?.preview else { return nil }
+        let moved = preview.source.map { SketchRef($0, .entity) }
+        return Paper.Bounds(draft: preview.session.draft, selection: moved)
+    }
+
     private func fitAll() {
         let bounds = Paper.Bounds(draft: session.draft)
             ?? session.supportOutline.map { Paper.Bounds(minimum: $0.minimum, maximum: $0.maximum) }
+        if let bounds, let proposal = movedCurveBounds {
+            setFraming(.fitted(.init(minimum: simd_min(bounds.minimum, proposal.minimum),
+                                     maximum: simd_max(bounds.maximum, proposal.maximum))))
+            return
+        }
         setFraming(bounds.map(Paper.Framing.fitted) ?? .initial)
     }
 
@@ -1251,6 +1434,7 @@ struct SketchCanvas: View {
     }
 
     private func click(_ location: CGPoint, plane: Paper) {
+        if document.sketchMove != nil { return }
         if document.sketchPaste != nil {
             document.placeSketchPaste(at: plane.world(location))
             return

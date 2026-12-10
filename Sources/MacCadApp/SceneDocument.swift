@@ -150,6 +150,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var inspectingSolidDuringSketch = false
     @Published private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft?
     @Published private(set) var sketchMirror: SketchMirrorDraft?
+    @Published private(set) var sketchMove: SketchMoveDraft?
     @Published private(set) var sketchPaste: SketchPasteDraft?
     @Published private(set) var sketchOutline: SketchOutlineDraft?
     @Published private(set) var sketchFillet: SketchFilletDraft?
@@ -2183,6 +2184,7 @@ final class SceneDocument: ObservableObject {
         canceledSketchGestures.removeAll()
         sketchEdgeProjection = nil
         sketchMirror = nil
+        sketchMove = nil
         sketchOutline = nil
         sketchFillet = nil
         sketchPaste = nil
@@ -2347,10 +2349,12 @@ final class SceneDocument: ObservableObject {
         sketch?.draft.entities.filter { $0.curve.kind == .line } ?? []
     }
 
-    var hasSketchPreviewCommand: Bool { sketchMirror != nil || sketchOutline != nil || sketchFillet != nil || sketchPaste != nil }
+    var hasSketchPreviewCommand: Bool {
+        sketchMirror != nil || sketchOutline != nil || sketchFillet != nil || sketchPaste != nil || sketchMove != nil
+    }
 
     var sketchGeometryPreview: SketchGeometryPreview? {
-        sketchMirror?.preview ?? sketchOutline?.preview ?? sketchFillet?.review?.preview ?? sketchPaste?.preview
+        sketchMirror?.preview ?? sketchOutline?.preview ?? sketchFillet?.review?.preview ?? sketchPaste?.preview ?? sketchMove?.preview
     }
 
     private var canBeginSketchPreviewCommand: Bool {
@@ -2414,6 +2418,101 @@ final class SceneDocument: ObservableObject {
         guard sketchMirror != nil else { return }
         if isWorking && isPreviewing { cancelLoad() }
         sketchMirror = nil
+        error = nil
+    }
+
+    var canBeginSketchMove: Bool {
+        canBeginSketchPreviewCommand && sketchTools.tool == .select && sketchTools.marquee == nil
+            && !selectedSketchCurveIDs.isEmpty
+    }
+
+    func beginSketchMove() {
+        guard canBeginSketchMove else { return }
+        sketchMove = SketchMoveDraft(selection: selectedSketchCurveIDs)
+        error = nil
+    }
+
+    func setSketchMoveCoordinate(_ value: String, axis: Int) {
+        guard !isWorking, var move = sketchMove else { return }
+        switch axis {
+        case 0 where move.x != value: move.x = value
+        case 1 where move.y != value: move.y = value
+        default: return
+        }
+        move.previewIsCurrent = false
+        sketchMove = move
+        error = nil
+    }
+
+    func previewSketchMove() {
+        guard !isWorking, let move = sketchMove, let source = sketch else { return }
+        sketchMove?.previewIsCurrent = false
+        run(previewing: true) { document in
+            let displacement = try move.displacement(unit: document.unit, parameters: document.parameterValues)
+            let draft = source.draft
+            let projected = source.projectedEntities
+            let selection = move.selection
+            let worker = Task.detached(priority: .userInitiated) {
+                try draft.translating(selection, by: displacement, excludingProjected: projected)
+            }
+            let translation = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: { worker.cancel() }
+            try Task.checkCancellation()
+            var proposed = source
+            proposed.draft = translation.draft
+            for constraint in source.draft.constraints where translation.translatedFixedConstraints.contains(constraint.id) {
+                guard case .point(let point) = constraint.value else { continue }
+                for axis in 0..<2 {
+                    let field = SketchDimensionField.coordinate(constraint.id, axis)
+                    if let formula = proposed.dimensionFormulas[field] {
+                        proposed.dimensionFormulas[field] = try formula.adjusted(
+                            from: point[axis], to: point[axis] + displacement[axis], as: .length)
+                    }
+                }
+            }
+            let baseline = document.part
+            let candidate = try await document.prepareCandidate(for: document.sketchFeature(proposed))
+            var preview = try document.validatedSketchGeometry(proposed, source: translation.moved, created: [],
+                                                               action: "move", candidate: candidate,
+                                                               revision: baseline.package.manifest.revision)
+            preview.selectionAfterApply = move.selection.subtracting(translation.derived)
+            guard var current = document.sketchMove, current.id == move.id else { return }
+            current.preview = preview
+            current.previewIsCurrent = true
+            current.volumeChanges = document.sketchMoveVolumeChanges(from: baseline, to: candidate.result)
+            document.sketchMove = current
+        }
+    }
+
+    private func sketchMoveVolumeChanges(from baseline: PartEvaluation, to proposed: PartEvaluation) -> [SketchMoveVolumeChange] {
+        let before = Dictionary(uniqueKeysWithValues: baseline.bodies.map { ($0.id, $0.scene.properties.volume) })
+        let after = Dictionary(uniqueKeysWithValues: proposed.bodies.map { ($0.id, $0.scene.properties.volume) })
+        let records = proposed.package.manifest.bodies + baseline.package.manifest.bodies.filter { after[$0.id] == nil }
+        var presented = Set<CADID>()
+        return records.compactMap { body in
+            guard presented.insert(body.id).inserted else { return nil }
+            let current = before[body.id] ?? 0
+            let changed = after[body.id] ?? 0
+            let tolerance = max(0.000001, max(current, changed) * 1e-9)
+            guard abs(current - changed) > tolerance else { return nil }
+            return SketchMoveVolumeChange(id: body.id, name: body.name, current: current, proposed: changed)
+        }
+    }
+
+    var canApplySketchMove: Bool {
+        sketchMove?.previewIsCurrent == true && canApplySketchGeometry(sketchMove?.preview)
+    }
+
+    func applySketchMove() {
+        guard canApplySketchMove else { return }
+        applySketchGeometry(sketchMove?.preview)
+    }
+
+    func cancelSketchMove() {
+        guard sketchMove != nil else { return }
+        if isWorking && isPreviewing { cancelLoad() }
+        sketchMove = nil
         error = nil
     }
 
@@ -2695,6 +2794,14 @@ final class SceneDocument: ObservableObject {
                                      action: String, allowingDownstreamProblems: Bool = false) async throws -> SketchGeometryPreview {
         let revision = part.package.manifest.revision
         let candidate = try await prepareCandidate(for: sketchFeature(session))
+        return try validatedSketchGeometry(session, source: source, created: created, action: action,
+                                           candidate: candidate, revision: revision,
+                                           allowingDownstreamProblems: allowingDownstreamProblems)
+    }
+
+    private func validatedSketchGeometry(_ session: SketchSession, source: Set<CADID>, created: Set<CADID>,
+                                         action: String, candidate: PartHistory.Candidate, revision: UInt64,
+                                         allowingDownstreamProblems: Bool = false) throws -> SketchGeometryPreview {
         if !allowingDownstreamProblems, let problem = candidate.downstreamProblems.first {
             let message = problem.state.message ?? "Review its inputs before applying the \(action)."
             throw SketchError.invalid("The \(action) affects \(problem.name). \(message)")
@@ -2721,12 +2828,14 @@ final class SceneDocument: ObservableObject {
         sketchEditFeedback = SketchEditFeedback()
         profileIssues = []
         sketchTools.clearSelection()
-        sketchTools.selection = preview.session.draft.entities.filter { preview.created.contains($0.id) }
+        let selection = preview.selectionAfterApply ?? preview.created
+        sketchTools.selection = preview.session.draft.entities.filter { selection.contains($0.id) }
             .map { SketchRef($0.id, .entity) }
         cancelSketchMirror()
         cancelSketchOutline()
         cancelSketchFillet()
         cancelSketchPaste()
+        cancelSketchMove()
     }
 
     func editSketch(_ change: @escaping (inout SketchDraft) throws -> Void) {
@@ -4657,6 +4766,10 @@ final class SceneDocument: ObservableObject {
             return
         }
         if !commandSearch {
+            if sketchMove != nil {
+                cancelSketchMove()
+                return
+            }
             if sketchPaste != nil {
                 cancelSketchPaste()
                 return
@@ -5541,6 +5654,7 @@ final class SceneDocument: ObservableObject {
         angledPlane = nil
         sketchEdgeProjection = nil
         sketchMirror = nil
+        sketchMove = nil
         sketchOutline = nil
         sketchFillet = nil
         sketchPaste = nil

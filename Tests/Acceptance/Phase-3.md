@@ -539,6 +539,20 @@ Hosted coverage checks duplicate rejection, constraint and formula remapping, Sk
 
 The full hosted suite passed 438 tests in 76.8 seconds with three opt-in skips and zero failures. The test host exited and hosted scratch was empty. Recovery and MacCad system temporary file inventories matched their baselines.
 
+## Move Sketch Curves
+
+### Native workflow
+
+Moving one edge of a constrained rectangle reported its Coincident constraint to the remaining curves. Selecting all four edges and entering X = 18 mm and Y = −12 mm produced a fully constrained preview. **Fit** framed both the original and proposed rectangles. Entering 150,000 mm kept the previous drawing visible, reported the coordinate limit, and disabled Apply. One Sketch Undo restored the original anchor at (0, 0) mm, and Redo restored (18, −12) mm.
+
+The translated stock met the original Hole center near its edge, opening a 1 mm circular cap at the side. Before **Apply Move**, MacCad showed the body volume changing from 18,969.967 to 18,984.473 mm³. The extrusion, fillet, and Hole all remained valid. The native package retained the curve and constraint IDs, body ID, and original downstream feature records. A cold reopen reproduced the proposed volume and the 60 × 40 × 8 mm stock dimensions. Every native test instance was quit.
+
+### Xcode and geometry checks
+
+Hosted coverage translates a parameter-driven rectangle and its linked inward offset. It checks shifted fixed-coordinate formulas, retained width and wall formulas, original curve and body identities, and unchanged OCCT volume after Finish Sketch and package replay. The tests exercise a rejected revision, retained previous preview, one Sketch Undo step, and explanations for constraints that reach the origin or unselected curves. A standalone sketch check translates signed arcs and cubic splines, replays chained outline offsets, and rejects projected curves and duplicate destinations.
+
+The downstream Hole regression computes the expected change from the area of a circular cap and checks the reported volumes before Apply. The full hosted suite passed 441 tests in 76.8 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -746,6 +746,93 @@ public struct SketchDraft: Equatable, Sendable {
     }
 }
 
+public struct SketchTranslation: Equatable, Sendable {
+    public let draft: SketchDraft
+    public let moved: Set<CADID>
+    public let derived: Set<CADID>
+    public let translatedFixedConstraints: Set<CADID>
+}
+
+public extension SketchDraft {
+    func translating(_ selected: Set<CADID>, by offset: Point2,
+                     excludingProjected projected: Set<CADID> = []) throws -> SketchTranslation {
+        guard !selected.isEmpty else { throw SketchError.invalid("Select whole sketch curves to move.") }
+        guard selected.isSubset(of: Set(entities.map(\.id))) else {
+            throw SketchError.invalid("One or more selected curves are unavailable.")
+        }
+        guard offset.x.isFinite, offset.y.isFinite, offset != .zero else {
+            throw SketchError.invalid("Enter a finite, nonzero distance along X or Y.")
+        }
+        guard selected.isDisjoint(with: projected) else {
+            throw SketchError.invalid("Make the projected edge independent before moving it.")
+        }
+
+        try validateOutlineOffsets()
+        var moved = selected.subtracting(linkedOutlineEntities)
+        var derived = Set<CADID>()
+        for link in outlineOffsets {
+            try Task.checkCancellation()
+            let movedSource = !moved.isDisjoint(with: link.sourceIDs)
+            guard movedSource || !selected.isDisjoint(with: link.outputIDs) else { continue }
+            guard link.sourceIDs.allSatisfy(moved.contains) else {
+                throw SketchError.invalid("Select every curve in the linked offset’s source boundary or make the offset independent.")
+            }
+            moved.formUnion(link.outputIDs)
+            derived.formUnion(link.outputIDs)
+        }
+
+        var result = self
+        var fixedConstraints = Set<CADID>()
+        for (index, constraint) in constraints.enumerated() {
+            let references = constraint.refs.compactMap(\.entityId)
+            guard !moved.isDisjoint(with: references) else { continue }
+            if constraint.kind == .lockCurve {
+                throw SketchError.invalid("Make the projected edge independent before moving it.")
+            }
+            if constraint.refs.contains(.origin) {
+                throw SketchError.invalid("The \(constraint.kind.title) constraint uses the sketch origin. Edit the constraint before moving these curves.")
+            }
+            guard references.allSatisfy(moved.contains) else {
+                throw SketchError.invalid("The \(constraint.kind.title) constraint reaches outside the selection. Select all the curves it connects.")
+            }
+            if case .point(let fixed)? = constraint.value, constraint.kind == .fixPoint {
+                let point = fixed + offset
+                guard coordinateSpace.contains(point) else {
+                    throw SketchError.invalid("A moved fixed point would exceed the sketch coordinate limits.")
+                }
+                if point != fixed {
+                    result.constraints[index].value = .point(point)
+                    fixedConstraints.insert(constraint.id)
+                }
+            }
+        }
+
+        let stationary = entities.filter { !moved.contains($0.id) }
+        for (index, entity) in entities.enumerated() where moved.contains(entity.id) {
+            try Task.checkCancellation()
+            let curve = entity.curve.translated(by: offset)
+            guard curve.isValid(in: coordinateSpace) else {
+                throw SketchError.invalid("A moved curve would exceed the sketch coordinate or size limits.")
+            }
+            guard !stationary.contains(where: { curve.coincidesWithWholeCurve($0.curve) }) else {
+                throw SketchError.invalid("A moved curve would coincide with a stationary curve.")
+            }
+            result.entities[index].curve = curve
+        }
+        guard result.entities != entities else {
+            throw SketchError.invalid("The entered distance is too small to move the selected curves.")
+        }
+        if !derived.isEmpty {
+            let replayed = try result.replayingOutlineOffsets(on: result.outlineSourceDraft)
+            for index in result.entities.indices where derived.contains(result.entities[index].id) {
+                result.entities[index] = replayed.entities[index]
+            }
+        }
+        return SketchTranslation(draft: result, moved: moved, derived: derived,
+                                 translatedFixedConstraints: fixedConstraints)
+    }
+}
+
 public struct SketchClipboardGeometry: Codable, Equatable, Sendable {
     public let entities: [SketchEntity]
     public let constraints: [SketchConstraint]
@@ -820,7 +907,7 @@ public extension SketchDraft {
             guard curve.isValid(in: coordinateSpace) else {
                 throw SketchError.invalid("A pasted curve would exceed the sketch coordinate or size limits.")
             }
-            guard !result.entities.contains(where: { curve.coincidesForCopy(with: $0.curve) }) else {
+            guard !result.entities.contains(where: { curve.coincidesWithWholeCurve($0.curve) }) else {
                 throw SketchError.invalid("A pasted curve would coincide with geometry already in the sketch.")
             }
             let id = freshID()
@@ -943,7 +1030,7 @@ public extension SketchDraft {
             guard curve.isValid(in: coordinateSpace) else {
                 throw SketchError.invalid("The mirrored curve would exceed the sketch coordinate or size limits.")
             }
-            guard !result.entities.contains(where: { curve.coincidesForCopy(with: $0.curve) }) else {
+            guard !result.entities.contains(where: { curve.coincidesWithWholeCurve($0.curve) }) else {
                 throw SketchError.invalid("A mirrored curve would coincide with geometry already in the sketch.")
             }
             let copy = SketchEntity(curve, construction: source.construction)
@@ -1060,7 +1147,7 @@ private struct SketchReflection {
 }
 
 private extension Curve {
-    func coincidesForCopy(with other: Curve) -> Bool {
+    func coincidesWithWholeCurve(_ other: Curve) -> Bool {
         // Compare whole curves at floating-point precision. A nearby curve
         // must still be available for the normal sketch/profile validation.
         func same(_ a: Double, _ b: Double) -> Bool {

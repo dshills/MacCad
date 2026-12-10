@@ -107,6 +107,7 @@ struct SketchGeometryPreview {
     let source: Set<CADID>
     let created: Set<CADID>
     let documentRevision: UInt64
+    var selectionAfterApply: Set<CADID>? = nil
 }
 
 struct FeatureMoveDraft {
@@ -126,6 +127,33 @@ struct SketchMirrorDraft {
     let selection: Set<CADID>
     var axis: CADID?
     var preview: SketchGeometryPreview?
+}
+
+struct SketchMoveDraft {
+    let id = UUID()
+    let selection: Set<CADID>
+    var x = "0"
+    var y = "0"
+    var preview: SketchGeometryPreview?
+    var previewIsCurrent = false
+    var volumeChanges: [SketchMoveVolumeChange] = []
+
+    func displacement(unit: LengthUnit, parameters: [String: ParameterValue]) throws -> Point2 {
+        func length(_ expression: String) throws -> Double {
+            try Dimensions.evaluateFormula(expression, kind: .length, unit: unit) { name in
+                guard let value = parameters[name] else { throw SketchError.invalid("Unknown parameter “\(name)”.") }
+                return value
+            }.value
+        }
+        return try Point2(length(x), length(y))
+    }
+}
+
+struct SketchMoveVolumeChange: Identifiable {
+    let id: CADID
+    let name: String
+    let current: Double
+    let proposed: Double
 }
 
 struct SketchClipboardPayload: Codable, Sendable {
