@@ -4493,6 +4493,7 @@ final class CutWorkflowTests: XCTestCase {
         let part = history.current
         let base = try await ShopDrawingSheet.prepare(for: drilled, named: "Blind Bore Plate", sectionFraction: 0.5,
                                                       in: part, geometry: service)
+        XCTAssertFalse(base.usesFacetedVisibility)
         XCTAssertNil(base.hiddenOutlines)
         let traced = try await base.addingHiddenEdges(of: drilled.scene.solid, geometry: service)
         let hidden = try XCTUnwrap(traced.hiddenOutlines)
@@ -4989,6 +4990,17 @@ final class CutWorkflowTests: XCTestCase {
         let suppressed = try await drawing(for: firstBody(in: history))
         XCTAssertTrue(suppressed.threads.isEmpty)
         XCTAssertTrue(try ShopDrawingPDF.render(suppressed).issues.isEmpty)
+
+        history.open(authored)
+        let layout = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 18, rowSpacing: 0)
+        let pattern = try await add(.bodyPattern(try .init(plane: .xy, pattern: .rectangular(layout))),
+                                    inputs: [.target(threaded.version)], to: history)
+        let copy = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == pattern.id })
+        let copySheet = try await drawing(for: copy)
+        XCTAssertTrue(copySheet.usesFacetedVisibility)
+        XCTAssertTrue(copySheet.threads.isEmpty)
+        XCTAssertEqual(copySheet.origin.x, 18, accuracy: 1e-7)
+        XCTAssertTrue(try ShopDrawingPDF.render(copySheet).issues.isEmpty)
     }
 
     @MainActor func testShopDrawingInternalThreadKeepsItsMetricDesignationInAnInchDrawing() async throws {

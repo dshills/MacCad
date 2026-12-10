@@ -958,11 +958,29 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(reopened.isPickingModelPlaneFace)
         reopened.cancelCommand()
         reopened.cancelEditing()
-        let exported = try await roundTripSTEP(longer.scene.solid, named: "Threaded Shaft.step", geometry: service)
-        let exportedProperties = try await service.properties(of: exported)
+        let step = try temporaryFolder().appendingPathComponent("Threaded Shaft.step")
+        try await service.writeSTEP(longer.scene.solid, to: step)
+        let importedDocument = try makeDocument(geometry: service)
+        await importedDocument.openSTEP(step).value
+        let imported = try importedDocument.firstBody()
+        let exportedProperties = imported.scene.properties
         XCTAssertEqual(exportedProperties.volume, longer.scene.properties.volume, accuracy: 0.05)
         XCTAssertEqual(exportedProperties.minimum.z, 0, accuracy: 1e-4)
         XCTAssertEqual(exportedProperties.maximum.z, 8, accuracy: 1e-4)
+        let importedSheet = try await ShopDrawingSheet.prepare(for: imported, named: "Imported Threaded Shaft",
+                                                               sectionFraction: 0.5, sectionAxis: .y,
+                                                               includesHiddenEdges: true, includesIsometricView: true,
+                                                               in: importedDocument.part, geometry: service)
+        XCTAssertTrue(importedSheet.usesFacetedVisibility)
+        XCTAssertTrue(importedSheet.threads.isEmpty)
+        XCTAssertNotNil(importedSheet.sectionMesh)
+        XCTAssertFalse(try XCTUnwrap(importedSheet.hiddenOutlines?[.front]).isEmpty)
+        XCTAssertFalse(try XCTUnwrap(importedSheet.isometricOutlines).isEmpty)
+        let output = try ShopDrawingPDF.render(importedSheet, hiddenEdges: true, isometricView: true)
+        XCTAssertTrue(output.issues.isEmpty, output.issues.joined(separator: "\n"))
+        let text = try XCTUnwrap(PDFDocument(data: output.data)?.page(at: 0)?.string)
+        XCTAssertTrue(text.contains("Views use sampled linework"))
+        XCTAssertFalse(text.contains("M10 × 1.5"))
     }
 
     @MainActor func testTwoSidedExtrusionKeepsIndependentNamedDepthsAndCapReferences() async throws {

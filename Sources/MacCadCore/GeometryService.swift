@@ -586,6 +586,7 @@ public final class GeometryService: Sendable {
         public let lines: [[SIMD2<Double>]]
         public let hiddenLines: [[SIMD2<Double>]]
         public let visibleCircularArcs: [DrawingCircularArc]
+        public let usesFacetedVisibility: Bool
     }
 
     /// Orthographic vector linework and verified analytic circular sharp-edge fragments.
@@ -613,7 +614,8 @@ public final class GeometryService: Sendable {
             let arcs = UnsafeBufferPointer(start: drawing.visibleCircularArcs, count: drawing.visibleCircularArcCount).map {
                 DrawingCircularArc(center: $0.center.vector, normal: $0.normal.vector, radius: $0.radius, point: $0.point.vector)
             }
-            return DrawingProjection(lines: visible, hiddenLines: hidden, visibleCircularArcs: arcs)
+            return DrawingProjection(lines: visible, hiddenLines: hidden, visibleCircularArcs: arcs,
+                                     usesFacetedVisibility: drawing.usesFacetedVisibility != 0)
         }
     }
 

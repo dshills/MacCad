@@ -464,11 +464,12 @@ typedef struct {
     size_t hiddenPointCount;
     const MCGDrawingSpan *hiddenSpans;
     size_t hiddenSpanCount;
+    int32_t usesFacetedVisibility;
 } MCGDrawingView;
 // Visible orthographic linework in millimeters relative to origin. Up is towardViewer crossed with right.
 // Circular sharp-edge fragments carry their world-space circle and one point inside the visible arc.
 // If requested, hidden sharp edges and outlines use separate projected spans.
-// Faceted visibility avoids exact hidden-line intersection on complex curves.
+// Faceted visibility is selected for complex spline surfaces or on request.
 // The view borrows the drawing handle.
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
                             MCGPoint towardViewer, int32_t includesHiddenEdges, int32_t usesFacetedVisibility, MCGDrawing **out);

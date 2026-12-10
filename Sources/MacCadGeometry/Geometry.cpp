@@ -160,6 +160,7 @@ struct MCGDrawing {
     std::vector<MCGPoint2> points, hiddenPoints;
     std::vector<MCGDrawingSpan> spans, hiddenSpans;
     std::vector<MCGDrawingCircularArc> visibleCircularArcs;
+    bool usesFacetedVisibility = false;
 };
 
 struct MCGImport {
@@ -1913,6 +1914,23 @@ namespace {
 constexpr size_t maxDrawingSpans = 30000;
 constexpr size_t maxDrawingPoints = 400000;
 
+bool hasComplexDrawingSurfaces(const ShapeMap &faces) {
+    // OCCT's exact hider intersects edge curves with each candidate surface.
+    // Long or dense spline patches make those intersections costly even on
+    // bodies with few faces. STEP preserves this geometry without its history.
+    constexpr int maxSplineSpans = 8;
+    constexpr size_t maxSplinePoles = 128;
+    for (const auto &item : faces) {
+        const BRepAdaptor_Surface surface(TopoDS::Face(item));
+        if (surface.GetType() != GeomAbs_BSplineSurface) { continue; }
+        if (surface.NbUKnots() - 1 > maxSplineSpans || surface.NbVKnots() - 1 > maxSplineSpans ||
+            static_cast<size_t>(surface.NbUPoles()) * surface.NbVPoles() > maxSplinePoles) {
+            return true;
+        }
+    }
+    return false;
+}
+
 MCGStatus drawingDetailLimit() {
     return status(MCG_UNSUPPORTED_TOPOLOGY, "This drawing view exceeds the vector detail limit.");
 }
@@ -1993,6 +2011,7 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
     const auto origin = frame.Location().XYZ();
     const auto right = frame.XDirection().XYZ(), up = frame.YDirection().XYZ();
     auto drawing = std::make_unique<MCGDrawing>();
+    drawing->usesFacetedVisibility = true;
     const auto sourceEdges = mapShapes(input, TopAbs_EDGE);
     const auto incidence = edgeFaceMap(input);
     std::vector<unsigned char> attempts(sourceEdges.Extent() + 1, 0);
@@ -2079,7 +2098,8 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
         // Exact hidden-line removal compares edges with faces. Bound that work
         // before constructing visibility data on the shared geometry worker.
         constexpr size_t maxFaceEdgePairs = 2000000;
-        const auto faceCount = static_cast<size_t>(shapeCount(shape->solid, TopAbs_FACE));
+        const auto faces = mapShapes(shape->solid, TopAbs_FACE);
+        const auto faceCount = static_cast<size_t>(faces.Extent());
         const auto edgeCount = static_cast<size_t>(shapeCount(shape->solid, TopAbs_EDGE));
         if (edgeCount == 0 || faceCount == 0 || faceCount > maxFaceEdgePairs / edgeCount) {
             return status(MCG_UNSUPPORTED_TOPOLOGY, "This body has too much geometry for an exact drawing view.");
@@ -2090,7 +2110,9 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
         const auto span = bounds.CornerMin().Distance(bounds.CornerMax());
         const auto deflection = std::max(Precision::Confusion(), span * 0.00005);
         const gp_Ax2 frame(toPnt(origin), normal, x);
-        if (usesFacetedVisibility) { return facetedDrawing(shape->solid, frame, span, includesHiddenEdges != 0, out); }
+        if (usesFacetedVisibility || hasComplexDrawingSurfaces(faces)) {
+            return facetedDrawing(shape->solid, frame, span, includesHiddenEdges != 0, out);
+        }
 
         occ::handle<HLRBRep_Algo> algorithm = new HLRBRep_Algo();
         algorithm->Projector(HLRAlgo_Projector(frame));
@@ -2177,7 +2199,8 @@ MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing) {
                                     drawing->spans.data(), drawing->spans.size(),
                                     drawing->visibleCircularArcs.data(), drawing->visibleCircularArcs.size(),
                                     drawing->hiddenPoints.data(), drawing->hiddenPoints.size(),
-                                    drawing->hiddenSpans.data(), drawing->hiddenSpans.size()} : MCGDrawingView{};
+                                    drawing->hiddenSpans.data(), drawing->hiddenSpans.size(),
+                                    drawing->usesFacetedVisibility ? 1 : 0} : MCGDrawingView{};
 }
 
 void mcg_release_drawing(MCGDrawing *drawing) { delete drawing; }

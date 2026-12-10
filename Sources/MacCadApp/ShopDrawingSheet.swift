@@ -122,14 +122,14 @@ struct ShopDrawingSheet: Sendable {
         let sectionView = View.section(axis: sectionAxis, reversed: sectionReversed)
         let threads = try await ShopDrawingThread.resolve(for: body, in: part, using: geometry)
         // OCCT's exact hidden-line pass can stall on modelled helical sidewalls.
-        let usesFacetedVisibility = threads.contains { part.states[$0.id] == .valid }
+        let hasModeledThread = threads.contains { part.states[$0.id] == .valid }
         var projections: [View: GeometryService.DrawingProjection] = [:]
         for view in View.orthographic {
             try Task.checkCancellation()
             let projection = try await geometry.drawingProjection(of: body.scene.solid, origin: origin,
                                                                    right: view.right, towardViewer: view.towardViewer,
                                                                    includesHiddenEdges: includesHiddenEdges,
-                                                                   usesFacetedVisibility: usesFacetedVisibility)
+                                                                   usesFacetedVisibility: hasModeledThread)
             guard !projection.lines.isEmpty else {
                 throw ShopDrawingError.message("The \(view.title.lowercased()) view has no drawable outline.")
             }
@@ -152,7 +152,8 @@ struct ShopDrawingSheet: Sendable {
         let sheet = Self(bodyName: name, unit: unit,
                          revision: part.package.manifest.revision, origin: origin, size: size,
                          sectionAxis: sectionAxis, sectionReversed: sectionReversed, sectionCoordinate: coordinate,
-                         outlines: projections.mapValues(\.lines), usesFacetedVisibility: usesFacetedVisibility,
+                         outlines: projections.mapValues(\.lines),
+                         usesFacetedVisibility: projections.values.contains(where: \.usesFacetedVisibility),
                          hiddenOutlines: includesHiddenEdges ? projections.mapValues(\.hiddenLines) : nil,
                          visibleEntries: visibleEntries, visibleThreadEntries: visibleThreadEntries,
                          sectionMesh: section?.mesh, holes: holes, threads: threads,
@@ -498,7 +499,7 @@ struct ShopDrawingPDF {
                  x: margin, y: layout.footerRule - 24, size: 12, color: secondary)
             text("Dimensions in \(sheet.unit.rawValue)", x: margin, y: layout.footerRule - 44, size: 11, color: secondary)
             if sheet.usesFacetedVisibility {
-                text("Threaded body views use sampled linework", x: noteX, y: layout.footerRule - 44, size: 10, color: secondary)
+                text("Views use sampled linework", x: noteX, y: layout.footerRule - 44, size: 10, color: secondary)
             }
             text(issues.isEmpty ? "MacCad" : "PREVIEW · Export unavailable",
                  x: noteX, y: layout.footerRule - 27, size: 12, bold: true, color: issues.isEmpty ? secondary : accent)

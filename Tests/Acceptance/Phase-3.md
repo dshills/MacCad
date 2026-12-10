@@ -1785,6 +1785,14 @@ Process samples during development located a stall in OCCT's exact hidden-line p
 
 The full Xcode suite ran on an isolated snapshot based on `9c91eab` during separate onboarding work. It finished in 151.09 seconds with 696 passes, three opt-in skips, and zero failures. The verification apps exited, managed test scratch was empty, and recovery matched its baseline. The disposable model, PDF, rendered preview, isolated build, results, and diagnostics were removed.
 
+## Drawings of complex spline surfaces
+
+In the native app, the stud from the metric thread pair was exported alone to STEP and opened as a new document. Its shop drawing became exportable within the first observation, 0.64 seconds after the open action. The XZ section through Y 0 mm, hidden edges, and isometric inset could all be enabled. The exported A3 landscape PDF rendered as one page with 10 × 10 × 9 mm overall dimensions, the hatched axial thread profile, dashed hidden edges, and the sampled-linework footer. The imported part supplied geometry without an authored Thread callout.
+
+The three focused hosted tests passed. The translated body-pattern copy used sampled projection without inheriting the authored note. A STEP round-trip of the 6 mm engagement fixture produced the section, hidden lines, and isometric linework. The analytic blind-hole fixture retained the exact 8 mm hidden-floor span.
+
+The full Xcode suite ran on an isolated snapshot based on `4ec47bb` during separate onboarding work. It finished in 133.03 seconds with 696 passes, three opt-in skips, and zero failures. All verification apps exited, test scratch was empty, and recovery returned to its baseline. The disposable model, STEP file, PDF, rendered preview, isolated build, results, and Xcode scratch were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
