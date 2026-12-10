@@ -1563,6 +1563,14 @@ The native bolt-circle drawing opened fitted. Three zoom steps brought the previ
 
 The isolated Xcode runs overlapped for 93 seconds and passed all six selected tests. The shared suite executed 637 tests in 161.716 seconds with 634 passes, three opt-in skips, and zero failures. The full command took 221 seconds including the build. All test app and Xcode processes exited. The disposable builds, documents, PDFs, inactive Interface Builder pipes, and empty recovery lock were removed. Managed scratch was empty and recovery entries matched the baseline.
 
+## Two-sided fixed depth and US shop drawing paper
+
+In the native plate example, **Direction → Two Sides** exposed independent **Forward Depth** and **Reverse Depth** fields. The input view showed both end outlines and the offset start. With `plate_thickness` supplying 8 mm forward, 3 mm reverse, and a 2 mm start offset, Preview showed one 60 × 40 × 11 mm solid at 26,400 mm³. A zero reverse depth disabled Apply and kept that preview visible. Undo restored the original 8 mm plate at 19,200 mm³, and Redo and reopening restored the 26,400 mm³ solid. The saved extrusion kept its body identity and named forward expression. Hosted checks covered the exact Z extents, both cap references after independent depth edits, and the removal volume of a patterned Cut.
+
+The bolt-circle drawing exported from the native app as one landscape Letter page at 1:2 and one landscape Tabloid page at 1:1. The PDF media boxes measured exactly 792 × 612 and 1224 × 792 points. The rendered pages showed the three orthographic views, hatched section, full countersink callout, isometric inset, and title block with readable labels. Reopening restored the saved Tabloid size and 1:1 ratio. Hosted checks also verified physical vector spans, saved Letter and Tabloid layouts for separate bodies, the A3 default, and fit feedback when Letter has insufficient room.
+
+The isolated builds overlapped for 80 seconds. Their warmed verification runs overlapped for 36 seconds and passed all eight selected tests. The shared Xcode suite executed 640 tests in 126.868 seconds with 637 passes, three opt-in skips, and zero failures. The full command took 190 seconds including the build. All test app and Xcode processes exited. The disposable builds, documents, PDFs, and inactive Interface Builder pipes were removed. Managed scratch was empty and recovery matched its baseline.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -14,7 +14,7 @@ Choose **Horizontal Spacing** or **Vertical Spacing** for the distance along one
 
 Use **Cancel Export** while MacCad is preparing the PDF. An earlier file stays intact until the new sheet is installed. MacCad reports the destination when the export finishes.
 
-Use **Paper** to choose A3 or A4 landscape, and **Scale** to choose **Automatic** fit or a fixed print ratio. MacCad shows a fit preview and disables export if the selected ratio exceeds the page. Print at actual size to preserve the PDF ratio.
+Use **Paper** to choose A3, A4, Letter (11 × 8.5 in), or Tabloid (17 × 11 in) in landscape. Use **Scale** to choose **Automatic** fit or a fixed print ratio. MacCad shows a fit preview and disables export if the selected ratio exceeds the page. Print at actual size to preserve the PDF ratio.
 
 Use the plus and minus controls beside **Preview zoom** to inspect callouts, then scroll to see more of the enlarged sheet. Choose **Fit Page** to see the whole sheet again. The same body's preview keeps its zoom as the sheet updates. **Scale** still sets the print ratio.
 

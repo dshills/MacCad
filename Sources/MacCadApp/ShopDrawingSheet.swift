@@ -227,8 +227,13 @@ struct ShopDrawingPDF {
             throw ShopDrawingError.message("The isometric linework has not been prepared.")
         }
         let pointsPerMillimeter = 72.0 / 25.4
-        let millimeters = paperSize == .a3 ? CGSize(width: 420, height: 297) : CGSize(width: 297, height: 210)
-        var page = CGRect(x: 0, y: 0, width: millimeters.width * pointsPerMillimeter, height: millimeters.height * pointsPerMillimeter)
+        let sheetSize: CGSize = switch paperSize {
+        case .a3: CGSize(width: 420 * pointsPerMillimeter, height: 297 * pointsPerMillimeter)
+        case .a4: CGSize(width: 297 * pointsPerMillimeter, height: 210 * pointsPerMillimeter)
+        case .letter: CGSize(width: 11 * 72, height: 8.5 * 72)
+        case .tabloid: CGSize(width: 17 * 72, height: 11 * 72)
+        }
+        var page = CGRect(origin: .zero, size: sheetSize)
         let bytes = NSMutableData()
         guard let consumer = CGDataConsumer(data: bytes as CFMutableData),
               let context = CGContext(consumer: consumer, mediaBox: &page,
@@ -311,11 +316,16 @@ struct ShopDrawingPDF {
             let footerRule: Double
 
             init(paperSize: ShopDrawingSettings.PaperSize, pageHeight: Double) {
-                let compact = paperSize == .a4
+                let compact = paperSize == .a4 || paperSize == .letter
                 margin = compact ? 24 : 34
                 notesWidth = compact ? 230 : 305
-                panelBottom = compact ? 72 : 114
-                panelHeight = compact ? (pageHeight - 86 - panelBottom - 14) / 2 : 282
+                let (topInset, bottom): (Double, Double) = switch paperSize {
+                case .a4, .letter: (86, 72)
+                case .a3: (149, 114)
+                case .tabloid: (114, 100)
+                }
+                panelBottom = bottom
+                panelHeight = min(282, (pageHeight - topInset - bottom - 14) / 2)
                 heading = pageHeight - (compact ? 30 : 50)
                 footerRule = compact ? 60 : 91
             }
@@ -424,7 +434,11 @@ struct ShopDrawingPDF {
                     let frame = CGRect(x: noteX, y: notesBottom, width: notesWidth, height: insetHeight)
                     if !drawIsometricView(outlines, in: frame) { issues.append("The isometric view has no drawable outline.") }
                 } else {
-                    let suggestion = paperSize == .a4 ? "Choose A3 or turn off Isometric View." : "Turn off Isometric View."
+                    let suggestion = switch paperSize {
+                    case .a4: "Choose A3 or turn off Isometric View."
+                    case .letter: "Choose Tabloid or turn off Isometric View."
+                    case .a3, .tabloid: "Turn off Isometric View."
+                    }
                     issues.append("There is not enough room for the isometric view on the \(paperSize.rawValue) sheet. \(suggestion)")
                 }
             }

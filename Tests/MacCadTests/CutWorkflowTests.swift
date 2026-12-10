@@ -4093,7 +4093,7 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertNil(record["paperSize"])
         XCTAssertEqual(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).paperSize, .a3)
         var unknown = record
-        unknown["paperSize"] = "Letter"
+        unknown["paperSize"] = "Legal"
         XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: unknown)))
 
         let compact = try ShopDrawingSettings(bodyID: stock.id, sectionAxis: .x, boltCircles: true,
@@ -4110,6 +4110,43 @@ final class CutWorkflowTests: XCTestCase {
         let reopened = try await roundTrip(history, named: "Drawing Paper Size.maccad")
         XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, compact)
         XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
+    }
+
+    @MainActor func testNorthAmericanShopDrawingPaperSizesPersistAndRetainPhysicalScale() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(44, 30), thickness: 8, geometry: service)
+        let (_, secondExtrusion) = try await makeStock(in: history, size: Point2(44, 30), origin: Point2(80, 0), thickness: 8)
+        let second = try bodyFor(secondExtrusion.id, in: history)
+        let letter = try ShopDrawingSettings(bodyID: stock.id, paperSize: .letter, printScale: .actualSize)
+        let tabloid = try ShopDrawingSettings(bodyID: second.id, paperSize: .tabloid, printScale: .doubleSize)
+        XCTAssertTrue(try history.saveShopDrawing(letter))
+        XCTAssertTrue(try history.saveShopDrawing(tabloid))
+        let reopened = try await roundTrip(history, named: "North American Drawing Paper Sizes.maccad")
+        for (setting, name, size, scale) in [(letter, "Letter", CGSize(width: 792, height: 612), "1:1"),
+                                             (tabloid, "Tabloid", CGSize(width: 1224, height: 792), "2:1")] {
+            let restored = try XCTUnwrap(reopened.package.manifest.shopDrawings.first { $0.bodyID == setting.bodyID })
+            XCTAssertEqual(restored, setting)
+            let record = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(restored)) as? [String: Any])
+            XCTAssertEqual(record["paperSize"] as? String, name)
+
+            let body = try XCTUnwrap(reopened.bodies.first { $0.id == setting.bodyID })
+            let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Drilling Plate", sectionFraction: 0.5,
+                                                           in: reopened, geometry: service)
+            let drawing = try ShopDrawingPDF.render(sheet, paperSize: restored.paperSize, printScale: restored.printScale)
+            XCTAssertTrue(drawing.issues.isEmpty, drawing.issues.joined(separator: " "))
+            let pdf = try XCTUnwrap(PDFDocument(data: drawing.data))
+            XCTAssertEqual(pdf.pageCount, 1)
+            let page = try XCTUnwrap(pdf.page(at: 0))
+            XCTAssertEqual(page.bounds(for: .mediaBox), CGRect(origin: .zero, size: size))
+            let pageText = try XCTUnwrap(page.string)
+            for label in ["\(name) landscape", "Scale \(scale) at full size", "Top", "Front", "Right", "Section A"] {
+                XCTAssertTrue(pageText.contains(label), label)
+            }
+            let ratio = try XCTUnwrap(restored.printScale.ratio)
+            try withExtendedLifetime(pdf) {
+                try assertDrawingHasHorizontalVectorSpan(44 * ratio * 72 / 25.4, on: page)
+            }
+        }
     }
 
     @MainActor func testShopDrawingTitleBlockPersistsPerBodyAndRejectsMalformedData() async throws {
@@ -4332,7 +4369,8 @@ final class CutWorkflowTests: XCTestCase {
                 XCTAssertEqual(pageText.contains("Isometric (NTS)"), enabled)
                 try withExtendedLifetime(pdf) {
                     try assertDrawingHasHorizontalVectorSpan(44 * 72 / 25.4, on: page)
-                    let notesX = page.bounds(for: .mediaBox).maxX - (paperSize == .a4 ? 254 : 339)
+                    let compact = paperSize == .a4 || paperSize == .letter
+                    let notesX = page.bounds(for: .mediaBox).maxX - (compact ? 254 : 339)
                     let diagonal = try drawingVectorSpans(on: page).contains { start, end in
                         min(start.x, end.x) > notesX && abs(start.x - end.x) > 2 && abs(start.y - end.y) > 2
                     }
@@ -4342,15 +4380,18 @@ final class CutWorkflowTests: XCTestCase {
         }
 
         let crowded = try (0..<6).map { _ in try ShopDrawingDimension(view: .top, kind: .fromBottom, first: center) }
-        let ordinary = try ShopDrawingPDF.render(traced, dimensions: crowded, paperSize: .a4)
-        XCTAssertTrue(ordinary.issues.isEmpty, ordinary.issues.joined(separator: " "))
-        let limited = try ShopDrawingPDF.render(traced, dimensions: crowded, isometricView: true, paperSize: .a4)
-        XCTAssertEqual(limited.issues.count, 1, limited.issues.joined(separator: " "))
-        XCTAssertTrue(limited.issues.first?.contains("Choose A3 or turn off Isometric View") == true)
-        let crowdedPDF = try XCTUnwrap(PDFDocument(data: limited.data))
-        let pageText = try XCTUnwrap(crowdedPDF.page(at: 0)?.string)
-        XCTAssertTrue(pageText.contains("D6"))
-        XCTAssertFalse(pageText.contains("Isometric (NTS)"))
+        let compactSizes: [(ShopDrawingSettings.PaperSize, String)] = [(.a4, "A3"), (.letter, "Tabloid")]
+        for (compact, larger) in compactSizes {
+            let ordinary = try ShopDrawingPDF.render(traced, dimensions: crowded, paperSize: compact)
+            XCTAssertTrue(ordinary.issues.isEmpty, ordinary.issues.joined(separator: " "))
+            let limited = try ShopDrawingPDF.render(traced, dimensions: crowded, isometricView: true, paperSize: compact)
+            XCTAssertEqual(limited.issues.count, 1, limited.issues.joined(separator: " "))
+            XCTAssertTrue(limited.issues.first?.contains("Choose \(larger) or turn off Isometric View") == true)
+            let crowdedPDF = try XCTUnwrap(PDFDocument(data: limited.data))
+            let pageText = try XCTUnwrap(crowdedPDF.page(at: 0)?.string)
+            XCTAssertTrue(pageText.contains("D6"))
+            XCTAssertFalse(pageText.contains("Isometric (NTS)"))
+        }
     }
 
     private func drawingHasHiddenDash(on page: PDFPage) throws -> Bool {

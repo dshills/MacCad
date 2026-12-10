@@ -222,6 +222,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public enum PaperSize: String, Codable, CaseIterable, Sendable {
         case a3 = "A3"
         case a4 = "A4"
+        case letter = "Letter"
+        case tabloid = "Tabloid"
     }
 
     public enum PrintScale: String, Codable, CaseIterable, Sendable {
