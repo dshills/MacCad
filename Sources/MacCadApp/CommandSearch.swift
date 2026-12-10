@@ -105,7 +105,7 @@ struct CommandSearch: View {
                 case .cut: return "Finish a closed sketch and create a body"
                 case .revolve: return "Finish a sketch with a construction axis"
                 case .boolean: return "Create or import two bodies"
-                case .shell: return "Create an unmodified extrusion with an end cap"
+                case .shell: return "Create or import a solid with a planar face"
                 case .loft: return "Finish two matching sections on separate parallel planes"
                 case .sweep: return "Finish a circle section and a path sketch"
                 case .chamfer, .fillet, .transform, .bodyPattern, .bodyMirror, .bodySplit, .draft: return "Create or import a solid"

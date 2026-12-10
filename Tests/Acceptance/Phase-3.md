@@ -705,6 +705,18 @@ Hosted checks grew the grid from six to nine bosses and changed the named pitch 
 
 At both signs of the minimum 0.000001 rad sweep, the seven nearly coincident bosses matched the expected joined volume within 0.0000001 mm³. Those two cases took 10.4 seconds combined and exercised the fallback for overlapping copies. The full hosted suite passed 465 tests in 88.4 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Shell on existing solids
+
+### Native workflow
+
+**Model → Shell** listed six openings on a STEP plate, including two 254 mm² faces. With a 0.5 mm wall and a 0.8 mm floor, the preview removed 263.52 mm³ and displayed a 244.48 mm³ solid with the original 25.4 × 10 × 2 mm bounds. Look at Opening showed the cavity rim. A 3 mm floor retained the preview and disabled Apply. Restoring the 0.8 mm floor enabled Apply. A cold reopen showed a Valid Shell, the same volume and bounds, and the saved face, wall, and floor in Edit Feature. Both native instances exited.
+
+### Xcode and geometry checks
+
+Hosted checks cover a rotated STEP blank and a moved cylinder. They verify the outside bounds, stable body and floor references, invalid thickness feedback, Undo, Redo, and save/reopen. A sketch on the cylinder's cavity floor followed an upstream Move edit. Standalone checks opened each eligible face of four rotated STEP solids, covering rectangular, rounded rectangular, circular, and obround sections. They also verified annular stock rejection and replay from a cap reference carried forward through a Boolean.
+
+The full hosted suite passed 467 tests in 89.6 seconds with three opt-in skips and zero failures. Hosted scratch was empty. Removing one empty test recovery lock restored the recovery baseline, and the system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -1334,6 +1334,138 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testShellDiscoversOpeningsAndHollowsARotatedImportedPrism() async throws {
+        let service = geometry
+        let directory = try folder()
+        let step = directory.appendingPathComponent("Rotated Enclosure Blank.step")
+        let blank = try await service.box(width: 50, depth: 30, height: 10)
+        let turn = simd_quatd(angle: 0.31, axis: SIMD3(0, 0, 1)) * simd_quatd(angle: 0.36, axis: SIMD3(0, 1, 0))
+        let translation = SIMD3<Double>(80, -40, 12)
+        let moved = try await service.transform(blank, by: .init(rotation: SIMD3(0, 0.36, 0.31), translation: translation))
+        try await service.writeSTEP(moved, to: step)
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        await document.openSTEP(step).value
+        let stock = try XCTUnwrap(document.part.bodies.first, document.error ?? "")
+        let normal = turn.act(SIMD3(0, 0, 1))
+        XCTAssertNil(document.part.shellOpenings(for: stock.version).end)
+        let cap = try await planarFace(on: stock, normal: normal, with: service)
+        let authored = document.part.package.manifest
+        document.select(.init(kind: .face, version: stock.version, key: cap), additive: false,
+                        generation: document.viewportGeneration)
+        XCTAssertTrue(document.canBegin(.shell))
+        document.beginCommand(.shell)
+        for _ in 0..<250 where document.isCheckingShellOpenings { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(document.isCheckingShellOpenings)
+        XCTAssertNil(document.shellOpeningIssue)
+        let choices = document.shellOpeningChoices(for: stock.version)
+        XCTAssertEqual(choices.count, 6)
+        XCTAssertTrue(choices.allSatisfy { $0.label.hasPrefix("Face ") && $0.area != nil })
+        XCTAssertEqual(document.command?.shellOpening, cap)
+        XCTAssertTrue(document.canLookAtShellOpening)
+        document.lookAtShellOpening(animated: false)
+        XCTAssertEqual(simd_distance(SIMD3<Double>(document.camera.eyeDirection), normal), 0, accuracy: 1e-6)
+
+        document.changeCommand {
+            $0.amount = "2"
+            $0.setIndependentShellFloor(true, unit: .mm)
+            $0.shellFloorThickness = "3"
+        }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let result = try XCTUnwrap(document.previewBodies.first)
+        XCTAssertEqual(result.id, stock.id)
+        XCTAssertEqual(result.scene.properties.volume, 6_628, accuracy: 1e-6)
+        XCTAssertEqual(simd_distance(result.scene.properties.minimum, stock.scene.properties.minimum), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(result.scene.properties.maximum, stock.scene.properties.maximum), 0, accuracy: 1e-8)
+        let floorHeight = simd_dot(translation + normal * 3, normal)
+        let floor = try await planarFace(on: result, normal: normal, offset: floorHeight, with: service)
+        let (floorArea, _) = try await service.measure(result.scene.solid, key: floor, kind: .area)
+        XCTAssertEqual(floorArea, 46 * 26, accuracy: 1e-7)
+        document.changeCommand { $0.shellFloorThickness = "11" }
+        await waitForWorker(document)
+        XCTAssertEqual(document.inputIssue?.fields, [.floorThickness])
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === result.scene.solid)
+        XCTAssertTrue(document.canLookAtShellOpening)
+        XCTAssertEqual(document.part.package.manifest, authored)
+        document.changeCommand { $0.shellFloorThickness = "3" }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let shell = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(shell.inputs, [.target(stock.version), .face(stock.version, cap)])
+        let resultVersion = BodyVersion(stock.id, shell.id)
+        XCTAssertEqual(document.part.active[stock.id], resultVersion)
+        document.undo()
+        XCTAssertEqual(document.part.active[stock.id], stock.version)
+        document.redo()
+        XCTAssertEqual(document.part.active[stock.id], resultVersion)
+
+        let native = directory.appendingPathComponent("Imported Enclosure.maccad")
+        try await NativePackage.save(document.part.package, to: native)
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let replayed = try await history.prepareOpen(NativePackage.open(native))
+        XCTAssertEqual(replayed.active[stock.id], resultVersion)
+        let rebuilt = try XCTUnwrap(replayed.versions[resultVersion])
+        XCTAssertEqual(rebuilt.scene.properties.volume, 6_628, accuracy: 1e-6)
+        let reopenedFloor = try await service.plane(ofFace: floor, on: rebuilt.scene.solid)
+        XCTAssertEqual(simd_dot(reopenedFloor.origin, normal), floorHeight, accuracy: 1e-7)
+        let rejected = try await service.shellFaceOpenings(of: rebuilt.scene.solid)
+        XCTAssertTrue(rejected.isEmpty, "An already open enclosure is not prism stock.")
+    }
+
+    @MainActor
+    func testShellOfAMovedCylinderKeepsItsFloorReferenceThroughReplay() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        var draft = SketchDraft()
+        try draft.positionedCircle(center: Point2(7, 3), radius: 18)
+        let sketch = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 12)), inputs: [.profile(sketch.id)])
+        try await append(sketch, to: history)
+        try await append(extrusion, to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let move = Feature(.transform(.init(translation: SIMD3(10, 15, 5))), inputs: [.target(stock.version)])
+        try await append(move, to: history)
+        let moved = try XCTUnwrap(history.current.versions[BodyVersion(stock.id, move.id)])
+        XCTAssertNil(history.current.shellOpenings(for: moved.version).start)
+        let openings = try await service.shellFaceOpenings(of: moved.scene.solid)
+        XCTAssertEqual(openings.count, 2)
+        let cap = try await planarFace(on: moved, normal: SIMD3(0, 0, 1), offset: 17, with: service)
+        let shell = try Feature(.shell(.init(thickness: 2, floorThickness: 3)),
+                                inputs: [.target(moved.version), .face(moved.version, cap)])
+        try await append(shell, to: history)
+        let result = try XCTUnwrap(history.current.bodies.first)
+        let volume = (18 * 18 * 12 - 16 * 16 * 9) * Double.pi
+        XCTAssertEqual(result.scene.properties.volume, volume, accuracy: 1e-6)
+        let floor = try await planarFace(on: result, normal: SIMD3(0, 0, 1), offset: 8, with: service)
+        let floorFrame = try await service.frame(of: floor, on: result.scene.solid)
+        let floorSketch = Feature(.sketch(.init(frame: floorFrame, draft: try rectangle(.zero, Point2(1, 1)))),
+                                  inputs: [.face(result.version, floor)])
+        try await append(floorSketch, to: history)
+
+        var changed = history.current.package
+        let index = try XCTUnwrap(changed.manifest.features.firstIndex { $0.id == move.id })
+        changed.manifest.features[index].parameters = .transform(.init(translation: SIMD3(10, 15, 12)))
+        let edit = try await history.prepare(changed, editing: move.id)
+        XCTAssertTrue(edit.downstreamProblems.isEmpty, edit.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(edit)
+        let updated = try XCTUnwrap(history.current.versions[result.version])
+        XCTAssertEqual(updated.scene.properties.volume, volume, accuracy: 1e-6)
+        XCTAssertEqual(history.current.active[stock.id], result.version)
+        XCTAssertEqual(history.current.sketches[floorSketch.id]?.frame.origin.z, 15)
+        history.undo()
+        XCTAssertEqual(history.current.sketches[floorSketch.id]?.frame.origin.z, 8)
+        history.redo()
+        XCTAssertEqual(history.current.sketches[floorSketch.id]?.frame.origin.z, 15)
+        let replayed = try await history.prepareOpen(history.current.package)
+        XCTAssertEqual(replayed.states[floorSketch.id], .valid)
+        XCTAssertEqual(replayed.sketches[floorSketch.id]?.frame.origin.z, 15)
+    }
+
+    @MainActor
     func testShellCommandKeepsThePriorPreviewWhenThicknessCollapsesTheCavity() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(60, 40)))),

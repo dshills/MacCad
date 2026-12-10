@@ -91,6 +91,13 @@ public struct SolidProperties: Sendable {
     }
 }
 
+/// A supported opening in the published solid's face map.
+public struct ShellFaceOpening: Equatable, Sendable {
+    public let ordinal: UInt32
+    public let normal: SIMD3<Double>
+    public let area: Double
+}
+
 public struct BodyMassProperties: Equatable, Sendable {
     /// Cubic millimeters of solid material.
     public let volume: Double
@@ -812,12 +819,31 @@ public final class GeometryService: Sendable {
         }
     }
 
-    func shell(_ solid: Solid, opening: String, frame: SketchFrame, thickness: Double,
+    public func shellFaceOpenings(of solid: Solid) async throws -> [ShellFaceOpening] {
+        try await run {
+            var count = 0
+            try Self.check(mcg_shell_face_options(solid.pointer, nil, 0, &count))
+            guard count > 0 else { return [] }
+            var openings = [MCGShellOpening](repeating: MCGShellOpening(), count: count)
+            try openings.withUnsafeMutableBufferPointer { buffer in
+                try Self.check(mcg_shell_face_options(solid.pointer, buffer.baseAddress, buffer.count, &count))
+            }
+            return openings.prefix(count).map {
+                ShellFaceOpening(ordinal: $0.ordinal, normal: $0.normal.vector, area: $0.area)
+            }
+        }
+    }
+
+    func shell(_ solid: Solid, opening: String, frame: SketchFrame?, thickness: Double,
                floorThickness: Double? = nil, id: CADID) async throws -> Solid {
         try await run {
             try opening.withCString { key in
                 try id.description.withCString { seed in
                     try self.makeSolid { output in
+                        guard let frame else {
+                            return mcg_shell_from_face(solid.pointer, key, thickness, floorThickness ?? thickness,
+                                                       floorThickness == nil ? 0 : 1, seed, output)
+                        }
                         if let floorThickness {
                             return mcg_shell_with_floor(solid.pointer, key, frame.native, thickness,
                                                         floorThickness, seed, output)

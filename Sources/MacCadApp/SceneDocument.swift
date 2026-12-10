@@ -215,8 +215,17 @@ final class SceneDocument: ObservableObject {
                     resolveChamferReferenceFaces()
                 }
             }
+            if oldValue?.kind == .shell || command?.kind == .shell {
+                if oldValue?.id != command?.id || oldValue?.target != command?.target {
+                    resolveShellOpenings()
+                }
+            }
         }
     }
+    @Published private(set) var isCheckingShellOpenings = false
+    @Published private(set) var shellOpeningIssue: String?
+    @Published private var resolvedShellOpenings: (BodyVersion, [ShellOpeningChoice])?
+    private var shellOpeningTask: Task<Void, Never>?
     @Published private var chamferReferenceFaceOrdinals: [UInt32] = []
     @Published private(set) var isCheckingChamferReferenceFaces = false
     @Published private(set) var chamferReferenceIssue: String?
@@ -355,6 +364,7 @@ final class SceneDocument: ObservableObject {
     var canPreviewCommand: Bool {
         command != nil && !isWorking && !isPlacingHolePoint && !hasActiveModelPlacement
             && bodyPickRole == nil && confirmation == nil
+            && (command?.kind != .shell || !isCheckingShellOpenings)
             && (command?.kind != .draft || (command?.draftNeutral != nil && command?.draftWalls.isEmpty == false))
     }
     private var hasActiveModelPlacement: Bool {
@@ -3414,8 +3424,12 @@ final class SceneDocument: ObservableObject {
             command?.solidPlane = .face(face.version, face.key)
         }
         if kind == .shell {
-            let selectedOpening = planarSupport.flatMap { face in
-                face.version == target ? shellOpeningKey(face.key, on: face.version) : nil
+            let selectedOpening = planarSupport.flatMap { face -> String? in
+                guard face.version == target, let body = authoringPart.versions[face.version] else { return nil }
+                if legacyShellOpeningChoices(for: face.version).isEmpty {
+                    return modelPlaneFaceKey(face.key, on: body)
+                }
+                return shellOpeningKey(face.key, on: face.version)
             }
             command?.shellOpening = selectedOpening ?? defaultShellOpening(for: target)
         }
@@ -3455,26 +3469,83 @@ final class SceneDocument: ObservableObject {
     }
 
     private func canShell(_ version: BodyVersion?) -> Bool {
-        defaultShellOpening(for: version) != nil
+        guard let version, let mesh = authoringPart.versions[version]?.scene.mesh else { return false }
+        return mesh.planarFaceKeys.contains { mesh.faceReferences[$0] != nil }
     }
 
     private func defaultShellOpening(for version: BodyVersion?) -> String? {
         guard let version else { return nil }
-        let openings = part.shellOpenings(for: version)
-        return openings.end ?? openings.start
+        let legacy = authoringPart.shellOpenings(for: version)
+        return legacy.end ?? legacy.start ?? shellOpeningChoices(for: version).first?.key
+    }
+
+    private func legacyShellOpeningChoices(for version: BodyVersion) -> [ShellOpeningChoice] {
+        let openings = authoringPart.shellOpenings(for: version)
+        return [(openings.start, "Start Cap"), (openings.end, "End Cap")].compactMap { reference, label in
+            guard let reference, let normal = authoringPart.shellOpeningNormal(reference, for: version) else { return nil }
+            return ShellOpeningChoice(key: reference, label: label, area: nil, normal: normal)
+        }
+    }
+
+    func shellOpeningChoices(for version: BodyVersion) -> [ShellOpeningChoice] {
+        if let (owner, choices) = resolvedShellOpenings, owner == version { return choices }
+        return legacyShellOpeningChoices(for: version)
+    }
+
+    private func resolveShellOpenings() {
+        shellOpeningTask?.cancel()
+        shellOpeningTask = nil
+        resolvedShellOpenings = nil
+        isCheckingShellOpenings = false
+        shellOpeningIssue = nil
+        guard let command, command.kind == .shell, let version = command.target,
+              let body = authoringPart.versions[version], legacyShellOpeningChoices(for: version).isEmpty else { return }
+        isCheckingShellOpenings = true
+        shellOpeningTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            do {
+                let openings = try await geometry.shellFaceOpenings(of: body.scene.solid)
+                try Task.checkCancellation()
+                let mesh = body.scene.mesh
+                let choices = openings.sorted {
+                    $0.area == $1.area ? $0.ordinal < $1.ordinal : $0.area > $1.area
+                }.compactMap { opening -> ShellOpeningChoice? in
+                    guard let key = mesh.faceReferences[opening.ordinal] else { return nil }
+                    return ShellOpeningChoice(key: key, label: "Face \(opening.ordinal)",
+                                              area: opening.area, normal: opening.normal)
+                }
+                resolvedShellOpenings = (version, choices)
+                isCheckingShellOpenings = false
+                if let first = choices.first {
+                    if self.command?.shellOpening == nil {
+                        changeCommand { $0.shellOpening = first.key }
+                    }
+                } else {
+                    shellOpeningIssue = "Choose a solid with a rectangular, rounded rectangular, circular, or obround opening and straight walls."
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                isCheckingShellOpenings = false
+                shellOpeningIssue = error.localizedDescription
+            }
+            shellOpeningTask = nil
+            viewportGeneration = UUID()
+        }
     }
 
     private func shellOpeningKey(_ reference: String, on version: BodyVersion) -> String? {
-        guard let mesh = part.versions[version]?.scene.mesh else { return nil }
+        guard let mesh = authoringPart.versions[version]?.scene.mesh else { return nil }
         let key = mesh.preferredFaceReference(reference)
-        let openings = part.shellOpenings(for: version)
-        return key == openings.start || key == openings.end ? key : nil
+        return shellOpeningChoices(for: version).contains { $0.key == key } ? key : nil
     }
 
     func shellOpeningLabel(_ reference: String, on version: BodyVersion) -> String {
-        let openings = part.shellOpenings(for: version)
-        guard let key = shellOpeningKey(reference, on: version) else { return "Unavailable opening" }
-        return key == openings.start ? "Start Cap" : "End Cap"
+        guard let body = authoringPart.versions[version], let key = modelPlaneFaceKey(reference, on: body) else {
+            return "Unavailable opening"
+        }
+        if let label = shellOpeningChoices(for: version).first(where: { $0.key == key })?.label { return label }
+        let mesh = body.scene.mesh
+        return mesh.faceReferences.first(where: { $0.value == key }).map { "Face \($0.key)" } ?? "Unavailable opening"
     }
 
     private var shellOpeningView: (normal: SIMD3<Double>, stock: SolidProperties)? {
@@ -3485,7 +3556,9 @@ final class SceneDocument: ObservableObject {
             version = shownVersion
             reference = shownReference
         }
-        guard let body = part.versions[version], let normal = part.shellOpeningNormal(reference, for: version) else { return nil }
+        guard let body = authoringPart.versions[version],
+              let key = shellOpeningKey(reference, on: version),
+              let normal = shellOpeningChoices(for: version).first(where: { $0.key == key })?.normal else { return nil }
         return (normal, body.scene.properties)
     }
 
@@ -4418,7 +4491,10 @@ final class SceneDocument: ObservableObject {
     var canPickModelPlaneFace: Bool {
         guard let command, command.picksModelFace, confirmation == nil, !fileFinalizing,
               !isWorking || isPreviewing else { return false }
-        if command.kind == .shell { return canShell(command.target) }
+        if command.kind == .shell {
+            guard let target = command.target else { return false }
+            return !shellOpeningChoices(for: target).isEmpty
+        }
         if command.kind == .chamfer { return !chamferReferenceFaces.isEmpty }
         if command.kind == .draft { return command.target != nil }
         if command.kind == .bodyPattern { return !midplaneBodies(before: command.id).isEmpty }
@@ -4850,7 +4926,7 @@ final class SceneDocument: ObservableObject {
                 }
             case .face(let version, let key) where command.kind == .shell:
                 guard version == command.target, shellOpeningKey(key, on: version) != nil else {
-                    throw ModelInputError("Choose the start or end cap of the target extrusion.", fields: .support)
+                    throw ModelInputError("Choose an eligible planar opening on the target body.", fields: .support)
                 }
             case .face(let version, let key) where command.kind == .draft:
                 if key == command.draftNeutral {
@@ -5378,7 +5454,7 @@ final class SceneDocument: ObservableObject {
     func setCommandBody(_ version: BodyVersion?, for role: ModelCommand.BodyRole) {
         guard let command, command.accepts(role), confirmation == nil, !isWorking || isPreviewing else { return }
         if command.kind == .shell, let version, !commandBodies(for: command).contains(where: { $0.version == version }) {
-            let issue = ModelInputError("Select an unmodified extrusion with an available end cap.", fields: .target)
+            let issue = ModelInputError("Select a body with a persistent planar face.", fields: .target)
             inputIssue = issue
             error = issue.message
             return
@@ -5613,7 +5689,7 @@ final class SceneDocument: ObservableObject {
             if command?.kind == .shell {
                 guard let pick, pick.kind == .face, pick.version == command?.target,
                       let key = shellOpeningKey(pick.key, on: pick.version) else {
-                    error = "Pick the start or end cap of the target extrusion."
+                    error = "Pick an eligible opening face on the target body."
                     return
                 }
                 setShellOpening(key)

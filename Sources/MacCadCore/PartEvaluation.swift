@@ -229,7 +229,7 @@ public struct PartEvaluation: Sendable {
         return !package.manifest.features.contains { states[$0.id] == .valid && $0.inputs.contains(.profile(id)) }
     }
 
-    /// Persistent opening faces of an eligible stock version, including a stock
+    /// Persistent opening faces of a fixed-depth New Body extrusion, including a stock
     /// version that was subsequently consumed by a feature.
     public func shellOpenings(for version: BodyVersion) -> (start: String?, end: String?) {
         guard let stock = shellStock(for: version), let caps = stock.output.sweepCaps,
@@ -666,19 +666,13 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure(.reference, "Select a body to shell.", fields: .target)
             }
             let target = try result.targetBody(version)
-            guard let stock = result.shellStock(for: version) else {
-                throw GeometryFailure(.unsupportedTopology, "Shell requires an unmodified, fixed-distance New Body extrusion.",
-                                      fields: .target)
-            }
             guard case .face(let owner, let opening)? = feature.inputs.dropFirst().first, owner == version else {
-                throw GeometryFailure(.reference, "Select a persistent start or end cap on the target body.", fields: .support)
+                throw GeometryFailure(.reference, "Select an opening face on the target body.", fields: .support)
             }
-            guard stock.output.sweepCaps != nil else {
-                throw GeometryFailure(.reference, "Select a persistent start or end cap on the target body.", fields: .support,
-                                      blockingReference: .init(featureID: version.featureId, field: .support, reason: .missingReference))
-            }
+            let caps = result.shellOpenings(for: version)
+            let frame = caps.start != nil || caps.end != nil ? result.shellStock(for: version)?.frame : nil
             let solid = try await resolvingReference(from: version.featureId, role: .support) {
-                try await geometry.shell(target.scene.solid, opening: opening, frame: stock.frame,
+                try await geometry.shell(target.scene.solid, opening: opening, frame: frame,
                                          thickness: parameters.thickness,
                                          floorThickness: parameters.floorThickness, id: feature.id)
             }

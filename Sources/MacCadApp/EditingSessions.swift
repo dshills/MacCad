@@ -96,6 +96,13 @@ struct SketchSession {
     }
 }
 
+struct ShellOpeningChoice {
+    let key: String
+    let label: String
+    let area: Double?
+    let normal: SIMD3<Double>
+}
+
 extension SketchConstraint {
     func anchorsProjectedCurve(in entities: Set<CADID>) -> Bool {
         (kind == .fixPoint || kind == .lockCurve) && refs.first?.entityId.map(entities.contains) == true
@@ -974,7 +981,7 @@ struct ModelCommand: Equatable {
             parameters = .bodySplit(try .init(offset: dimensionValue(.amount, unit: unit)))
         case .shell:
             guard let support = modelFaceSupport else {
-                throw ModelInputError("Choose the start or end cap to open.", fields: .support)
+                throw ModelInputError("Choose a planar opening face.", fields: .support)
             }
             inputs.append(support)
             let floor = hasIndependentShellFloor ? try dimensionValue(.floorThickness, unit: unit) : nil

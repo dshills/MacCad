@@ -141,8 +141,8 @@ Set **Placement Origin** to **Face Centroid** when the hole or bolt circle shoul
 
 ## Shell an enclosure
 
-1. Extrude a rectangle, rounded rectangle, circle, or obround as **New Body** with a fixed depth. A Dimensioned Slot sketch makes an obround blank. Use one outer loop without any internal openings. Select the extrusion or one of its end faces and choose **Model → Shell**.
-2. Choose **Start Cap** or **End Cap** in **Opening**, or use the adjacent cursor button to pick a cap in the viewport. Set **Wall Thickness**. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters. Keep the floor thickness below the blank depth and the wall thickness below any exterior corner or end radius. The cavity needs room between opposing walls.
+1. Select a rectangular, rounded rectangular, circular, or obround prism without internal openings and choose **Model → Shell**. You can use a fixed-depth extrusion, a moved body, or imported STEP stock.
+2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. Set **Wall Thickness**. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters. Keep the floor thickness below the blank depth and the wall thickness below any exterior corner or end radius. The cavity needs room between opposing walls.
 3. Choose **Preview**, then **Look at Opening** to face the cavity. Check the remaining volume before choosing **Apply**. The shell keeps the outside dimensions and the target's body identity. You can use the cavity floor as the support for a later feature such as Hole.
 
 ## Extrude or cut to a face

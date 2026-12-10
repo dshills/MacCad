@@ -383,8 +383,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             else { document.faceRepair?.body?.version ?? (selectionKind == .edge || selectionKind == .face ? command?.target : nil) }
         let allowedFaces: Set<String>?
         if choosingModelPlaneFace, command?.kind == .shell, let target {
-            let caps = document.part.shellOpenings(for: target)
-            allowedFaces = Set([caps.start, caps.end].compactMap { $0 })
+            allowedFaces = Set(document.shellOpeningChoices(for: target).map(\.key))
         } else if choosingModelPlaneFace, command?.kind == .chamfer {
             allowedFaces = Set(document.chamferReferenceFaces.map(\.key))
         } else if choosingDraftWalls, let command {
@@ -427,7 +426,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                              persistentEdgesOnly: projectingSketchEdge || command?.kind.usesEdges == true,
                                              projectableEdgesOnly: projectingSketchEdge,
                                              persistentFacesOnly: choosingMidplane || choosingAngledPlane != nil
-                                                || choosingDraftWalls || projectingSketchFace || (choosingModelPlaneFace && command?.kind == .draft),
+                                                || choosingDraftWalls || projectingSketchFace
+                                                || (choosingModelPlaneFace && (command?.kind == .draft || command?.kind == .shell)),
                                              allowedFaceKeys: allowedFaces,
                                              allowedEdgeKeys: choosingAngledPlane == nil ? nil : document.angledPlaneEdgeKeys,
                                              excludingBody: document.isPickingAlignmentFace(.fixed) ? command?.target : nil,

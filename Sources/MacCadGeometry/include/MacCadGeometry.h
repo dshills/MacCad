@@ -185,6 +185,15 @@ MCGStatus mcg_shell(const MCGShape *target, const char *openingKey, MCGFrame sou
                     double thickness, const char *seed, MCGShape **out);
 MCGStatus mcg_shell_with_floor(const MCGShape *target, const char *openingKey, MCGFrame sourceFrame,
                                double wallThickness, double floorThickness, const char *seed, MCGShape **out);
+typedef struct {
+    uint32_t ordinal; /* One-based mesh face ordinal with a persistent face key. */
+    MCGPoint normal; /* Outward unit normal in model coordinates. */
+    double area; /* Square millimeters. */
+} MCGShellOpening;
+// Pass NULL and zero capacity to query the number of eligible openings.
+MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openings, size_t capacity, size_t *count);
+MCGStatus mcg_shell_from_face(const MCGShape *target, const char *openingKey, double wallThickness,
+                              double floorThickness, int32_t independentFloor, const char *seed, MCGShape **out);
 // Pass NULL and zero capacity to query the number of selectable wall ordinals.
 MCGStatus mcg_draft_wall_faces(const MCGShape *target, const char *neutralKey,
                                uint32_t *ordinals, size_t capacity, size_t *count);

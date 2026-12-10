@@ -2862,7 +2862,8 @@ struct WorkspaceView: View {
     }
 
     private func shellFields(_ command: ModelCommand) -> some View {
-        let openings = command.target.map { document.authoringPart.shellOpenings(for: $0) }
+        let openings = command.target.map { document.shellOpeningChoices(for: $0) } ?? []
+        let canChooseOpening = document.canPickModelPlaneFace && !openings.isEmpty && !document.isCheckingShellOpenings
         let opening = Binding(get: { command.shellOpening }, set: { document.setShellOpening($0) })
         let unit = document.unit
         let independentFloor = Binding(get: { command.hasIndependentShellFloor }, set: { enabled in
@@ -2872,14 +2873,20 @@ struct WorkspaceView: View {
             HStack(spacing: 7) {
                 Picker("Opening", selection: opening) {
                     if command.shellOpening == nil {
-                        Text("Select an end cap").tag(nil as String?).disabled(true)
-                    } else if command.shellOpening != openings?.start, command.shellOpening != openings?.end {
+                        Text("Select opening face").tag(nil as String?).disabled(true)
+                    } else if !openings.contains(where: { $0.key == command.shellOpening }) {
                         Text("Unavailable opening").tag(command.shellOpening).disabled(true)
                     }
-                    if let start = openings?.start { Text("Start Cap").tag(Optional(start)) }
-                    if let end = openings?.end { Text("End Cap").tag(Optional(end)) }
+                    ForEach(openings, id: \.key) { choice in
+                        if let area = choice.area {
+                            let formatted = MeasurementReading(mode: .area, magnitude: area).formatted(in: unit)
+                            Text("\(choice.label) · \(formatted)").tag(Optional(choice.key))
+                        } else {
+                            Text(choice.label).tag(Optional(choice.key))
+                        }
+                    }
                 }
-                .disabled(!document.canPickModelPlaneFace)
+                .disabled(!canChooseOpening)
                 Button {
                     document.toggleModelPlaneFacePicking()
                 } label: {
@@ -2888,9 +2895,16 @@ struct WorkspaceView: View {
                 }
                 .help(document.isPickingModelPlaneFace ? "Cancel Face Pick" : "Pick Opening Face")
                 .accessibilityLabel(document.isPickingModelPlaneFace ? "Cancel Face Pick" : "Pick Opening Face")
-                .disabled(!document.canPickModelPlaneFace)
+                .disabled(!canChooseOpening && !document.isPickingModelPlaneFace)
             }
             .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
+            if document.isCheckingShellOpenings {
+                ProgressView("Checking opening faces…").controlSize(.small)
+            } else if let issue = document.shellOpeningIssue {
+                Label(issue, systemImage: "exclamationmark.circle")
+                    .font(.caption).foregroundStyle(style.invalid)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Button("Look at Opening", systemImage: "viewfinder") {
                 document.lookAtShellOpening(animated: !reduceMotion)
             }.disabled(!document.canLookAtShellOpening)
