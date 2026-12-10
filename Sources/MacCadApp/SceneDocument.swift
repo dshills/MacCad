@@ -147,7 +147,7 @@ final class SceneDocument: ObservableObject {
         case body(ModelCommand.BodyRole), booleanTools([BodyVersion]), holePattern(HolePatternPick)
         case holeOmissions(Set<HolePatternPosition>), patternCenter
         case modelPlaneFace(ModelCommand.AlignmentRole? = nil), revolveAxisEdge
-        case profileContours([CADID]), draftWalls([String])
+        case profileContours([CADID]), draftWalls([String]), finishFaceEdges(GeometryService.FaceBoundaryScope)
         var isBodyPick: Bool { if case .body = self { true } else { false } }
     }
 
@@ -423,6 +423,9 @@ final class SceneDocument: ObservableObject {
     var isPickingProfileContour: Bool { profileContourPickSnapshot != nil }
     private var draftWallPickSnapshot: [String]? { if case .draftWalls(let s) = modelPlacement { s } else { nil } }
     var isPickingDraftWalls: Bool { draftWallPickSnapshot != nil }
+    var finishFaceEdgeScope: GeometryService.FaceBoundaryScope? {
+        if case .finishFaceEdges(let scope) = modelPlacement { scope } else { nil }
+    }
     private var hasActiveModelPlacement: Bool { modelPlacement != nil && modelPlacement?.isBodyPick == false }
 
     init(geometry: GeometryService, recoveryRoot: URL = RecoveryStore.defaultRoot,
@@ -4206,6 +4209,7 @@ final class SceneDocument: ObservableObject {
             || (isPickingModelPlaneFace && !value.picksModelFace)
             || (isPickingProfileContour && (previous.profile != value.profile || value.profileCurveIDs == nil || !value.acceptsSelectedContours))
             || (isPickingHoleOmissions && (value.hole == nil || previous.patternKind != value.patternKind))
+            || (finishFaceEdgeScope != nil && (previous.target != value.target || value.variableFillet || value.replacingEdgeIndex != nil))
             || (holePatternPick.map { !$0.isAvailable(in: value) } ?? false)
         if shouldStopPlacement, stopModelPlacement() { automaticPreview = true }
         if preview == nil && (!profileIssues.isEmpty || previous.needsTarget != value.needsTarget ||
@@ -5285,6 +5289,8 @@ final class SceneDocument: ObservableObject {
             case .booleanTools(let snapshot):
                 changeCommand { $0.booleanTools = snapshot }
                 if stopModelPlacement() { previewCommand() }; return
+            case .finishFaceEdges:
+                stopFinishFaceEdgePicking(); return
             case .patternCenter, .modelPlaneFace, .revolveAxisEdge:
                 if isPickingModelPlaneFace, command?.kind == .bodyPattern || command?.kind == .draft, isWorking, !isPreviewing {
                     cancelLoad(keepingPreview: true)
@@ -5535,6 +5541,49 @@ final class SceneDocument: ObservableObject {
         return authoringPart.bodies(before: command.id).first { $0.version == version }
     }
 
+    var canPickFinishFaceEdges: Bool {
+        guard !fileFinalizing, confirmation == nil, !isWorking || isPreviewing,
+              let command, !command.variableFillet, let body = edgeTarget(for: command) else { return false }
+        return body.scene.mesh.hasPersistentPlanarFace && command.missingEdgeIndices(in: body).isEmpty
+    }
+
+    func beginFinishFaceEdgePicking(_ scope: GeometryService.FaceBoundaryScope) {
+        guard canPickFinishFaceEdges else { return }
+        beginModelPlacement(.finishFaceEdges(scope))
+    }
+
+    func stopFinishFaceEdgePicking() {
+        guard finishFaceEdgeScope != nil else { return }
+        if isWorking { cancelLoad(keepingPreview: true) }
+        if stopModelPlacement() { previewCommand() }
+    }
+
+    @discardableResult
+    func addFinishFaceEdges(_ key: String) -> Task<Void, Never>? {
+        guard !isWorking, let scope = finishFaceEdgeScope, let command, let body = edgeTarget(for: command),
+              let reference = modelPlaneFaceKey(key, on: body) else { return nil }
+        let mesh = body.scene.mesh
+        var boundary: [String]?
+        let lookup = run { document in
+            let ordinals = try await document.geometry.faceBoundaryEdges(ofFace: reference, on: body.scene.solid, scope: scope)
+            try Task.checkCancellation()
+            let keys = ordinals.compactMap { mesh.edgeReferences[$0] }
+            guard !keys.isEmpty, keys.count == ordinals.count, Set(keys).count == keys.count else {
+                throw ModelInputError("Every boundary edge needs a unique persistent reference. Choose another face or select individual edges.", fields: .edges)
+            }
+            boundary = keys
+        }
+        let request = revision
+        return Task { [weak self] in
+            await lookup.value
+            guard let self, self.revision == request, self.finishFaceEdgeScope == scope,
+                  let current = self.command, current.id == command.id, current.target == body.version, let boundary else { return }
+            let selected = Set(current.resolvedEdgeKeys(in: body).map(mesh.preferredEdgeReference))
+            let additions = boundary.filter { !selected.contains($0) }.map { ModelCommand.EdgeSlot(body: body.version, key: $0) }
+            self.commitPlacementChange { $0.edgeSlots.append(contentsOf: additions) }
+        }
+    }
+
     var missingTangentEdgeCount: Int { tangentEdgeAdditions.count }
 
     private var tangentEdgeAdditions: [ModelCommand.EdgeSlot] {
@@ -5693,6 +5742,10 @@ final class SceneDocument: ObservableObject {
         if isPickingDraftWalls {
             if let pick, pick.kind == .face, pick.version == command?.target,
                command?.draftWallChoices.contains(pick.key) == true { toggleDraftWall(pick.key) }
+            return
+        }
+        if finishFaceEdgeScope != nil {
+            if let pick, pick.kind == .face, pick.version == command?.target { addFinishFaceEdges(pick.key) }
             return
         }
         if isPickingModelPlaneFace { selectModelPlaneFacePick(pick); return }

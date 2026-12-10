@@ -4116,8 +4116,8 @@ MCGStatus mcg_face_hinge_edges(const MCGShape *shape, const char *faceKey,
     });
 }
 
-MCGStatus mcg_projection_boundary_edges(const MCGShape *shape, const char *faceKey,
-                                        uint32_t *ordinals, size_t capacity, size_t *count) {
+MCGStatus mcg_face_boundary_edges(const MCGShape *shape, const char *faceKey, int32_t outerOnly,
+                                  uint32_t *ordinals, size_t capacity, size_t *count) {
     if (!count || (!ordinals && capacity != 0)) {
         return status(MCG_INVALID_INPUT, "An edge count and a valid ordinal buffer are required.");
     }
@@ -4125,11 +4125,15 @@ MCGStatus mcg_projection_boundary_edges(const MCGShape *shape, const char *faceK
     return guarded([&] {
         TopoDS_Face face; gp_Pln plane;
         if (const auto support = resolvePlanarFace(shape, faceKey, face, plane, true); support.code != MCG_OK) { return support; }
+        const auto outer = outerOnly ? BRepTools::OuterWire(face) : TopoDS_Wire();
+        if (outerOnly && outer.IsNull()) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "The face has no outer boundary.", MCG_INPUT_SUPPORT);
+        }
         const auto solidEdges = mapShapes(shape->solid, TopAbs_EDGE);
         std::set<uint32_t> boundary;
         for (TopoDS_Iterator wires(face); wires.More(); wires.Next()) {
             const auto &wire = wires.Value();
-            if (!isOriented(wire)) { continue; }
+            if (!isOriented(wire) || (outerOnly && !wire.IsSame(outer))) { continue; }
             if (wire.ShapeType() != TopAbs_WIRE || !BRep_Tool::IsClosed(wire)) {
                 return status(MCG_UNSUPPORTED_TOPOLOGY, "The face boundary must contain closed wires.", MCG_INPUT_SUPPORT);
             }
@@ -4152,10 +4156,15 @@ MCGStatus mcg_projection_boundary_edges(const MCGShape *shape, const char *faceK
             }
             if (!hasEdges) { return status(MCG_UNSUPPORTED_TOPOLOGY, "The face has an empty boundary wire.", MCG_INPUT_SUPPORT); }
         }
-        if (boundary.empty()) { return status(MCG_UNSUPPORTED_TOPOLOGY, "The face has no closed boundary to project.", MCG_INPUT_SUPPORT); }
+        if (boundary.empty()) { return status(MCG_UNSUPPORTED_TOPOLOGY, "The face has no closed boundary.", MCG_INPUT_SUPPORT); }
         return writeBuffer(std::vector<uint32_t>(boundary.begin(), boundary.end()), ordinals, capacity, count,
                            "The face boundary edge buffer is too small.");
     });
+}
+
+MCGStatus mcg_projection_boundary_edges(const MCGShape *shape, const char *faceKey,
+                                        uint32_t *ordinals, size_t capacity, size_t *count) {
+    return mcg_face_boundary_edges(shape, faceKey, 0, ordinals, capacity, count);
 }
 
 MCGStatus mcg_face_hinge(const MCGShape *shape, const char *faceKey, const char *edgeKey,

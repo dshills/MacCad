@@ -1492,6 +1492,15 @@ public final class GeometryService: Sendable {
         try await runWithCString(key) { face in try Self.queryOrdinals { mcg_projection_boundary_edges(solid.pointer, face, $0, $1, $2) } }
     }
 
+    public enum FaceBoundaryScope: Hashable, Sendable { case outer, all }
+
+    /// Returns the one-based mesh ordinals of the planar face's persistent edges in the chosen boundary scope.
+    public func faceBoundaryEdges(ofFace key: String, on solid: Solid, scope: FaceBoundaryScope) async throws -> [UInt32] {
+        try await runWithCString(key) { face in
+            try Self.queryOrdinals { mcg_face_boundary_edges(solid.pointer, face, scope == .outer ? 1 : 0, $0, $1, $2) }
+        }
+    }
+
     public func faceHinge(face: String, edge: String, on solid: Solid) async throws -> SketchHinge {
         try await runWithCString(face) { faceName in
             try edge.withCString { edgeName in

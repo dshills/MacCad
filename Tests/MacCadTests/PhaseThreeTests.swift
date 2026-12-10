@@ -912,6 +912,50 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(saved.expressions, extrusion.expressions)
     }
 
+    @MainActor func testPlanarFaceBoundaryDistinguishesOuterPerimeterFromBore() async throws {
+        let history = makeHistory()
+        var draft = SketchDraft()
+        _ = try draft.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        _ = try draft.positionedCircle(center: Point2(30, 20), radius: 5)
+        let sketch = Feature.sketch(draft)
+        try await append([sketch, .extrude(sketch.id, distance: 8)], to: history)
+        let plate = try firstBody(in: history)
+        let mesh = plate.scene.mesh, solid = plate.scene.solid
+        let top = try await plate.planarFace(normal: SIMD3(0, 0, 1), offset: 8, geometry: geometry)
+
+        let outer = try await geometry.faceBoundaryEdges(ofFace: top, on: solid, scope: .outer)
+        let all = try await geometry.faceBoundaryEdges(ofFace: top, on: solid, scope: .all)
+        XCTAssertEqual(outer.count, 4)
+        XCTAssertEqual(all.count, 5)
+        XCTAssertEqual(outer, outer.sorted())
+        XCTAssertEqual(all, all.sorted())
+        XCTAssertTrue(Set(outer).isSubset(of: Set(all)))
+        let projected = try await geometry.projectionBoundaryEdges(ofFace: top, on: solid)
+        XCTAssertEqual(projected, all)
+
+        let rim = try XCTUnwrap(all.first(where: { !outer.contains($0) }))
+        XCTAssertEqual(mesh.circularEdges.first(where: { $0.key == rim })?.radius, 5)
+        let keys = try all.map { try XCTUnwrap(mesh.edgeReferences[$0]) }
+        XCTAssertEqual(Set(keys).count, all.count)
+        var lengths: [Double] = []
+        for key in keys {
+            let (length, _) = try await geometry.measure(solid, key: key, kind: .length)
+            lengths.append(length)
+        }
+        for (length, expected) in zip(lengths.sorted(), [10 * Double.pi, 40, 40, 60, 60]) {
+            XCTAssertEqual(length, expected, accuracy: 1e-7)
+        }
+
+        let bore = try XCTUnwrap(mesh.faceReferences.first { !mesh.planarFaceKeys.contains($0.key) }).value
+        do {
+            _ = try await geometry.faceBoundaryEdges(ofFace: bore, on: solid, scope: .outer)
+            XCTFail("Expected the cylindrical bore face to be rejected.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .reference)
+            XCTAssertEqual(failure.fields, [.support])
+        }
+    }
+
     @MainActor func testProjectFaceBoundaryMakesAnEditableLinkedPlateWithItsOpening() async throws {
         let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
         var sourceDraft = SketchDraft()

@@ -2198,12 +2198,33 @@ private struct ModelingInspectorView: View {
     @ViewBuilder private var edgeFields: some View {
         if let body = document.edgeTarget(for: command) {
             missingEdgeControls(in: body)
-            let prompt = command.replacingEdgeIndex != nil ? "Select a replacement in the viewport or list."
-                : command.variableFillet ? "Select a straight edge or arc. The fillet follows the open tangent chain."
-                : "Select edges in the viewport or list."
-            Text(prompt).font(.caption).foregroundStyle(.secondary)
-            if let inspection = document.edgeInspection { edgeInspectionDetails(inspection, body: body).id("inspectedEdge") }
-            edgeList(body: body).modelInput(.edges, issue: document.inputIssue, tint: style.invalid)
+            if let scope = document.finishFaceEdgeScope {
+                let title = scope == .outer ? "Outer Perimeter" : "All Boundary Loops"
+                HStack {
+                    Text(title).font(.subheadline.weight(.medium))
+                    Spacer()
+                    Button("Cancel Picking", action: document.stopFinishFaceEdgePicking)
+                }
+                PlanarFacePicker(title: "Add edges from face", selection: Binding(get: { nil }, set: {
+                    if let key = $0 { document.addFinishFaceEdges(key) }
+                }), mesh: body.scene.mesh)
+                .disabled(document.isWorking)
+            } else {
+                let prompt = command.replacingEdgeIndex != nil ? "Select a replacement in the viewport or list."
+                    : command.variableFillet ? "Select a straight edge or arc. The fillet follows the open tangent chain."
+                    : "Select edges in the viewport or list."
+                Text(prompt).font(.caption).foregroundStyle(.secondary)
+                if !command.variableFillet {
+                    Menu("Add Face Edges", systemImage: "square.on.square") {
+                        Button("Outer Perimeter") { document.beginFinishFaceEdgePicking(.outer) }
+                        Button("All Boundary Loops") { document.beginFinishFaceEdgePicking(.all) }
+                    }
+                    .disabled(!document.canPickFinishFaceEdges)
+                    .help("Add a planar face’s outer edges, or include its interior loops")
+                }
+                if let inspection = document.edgeInspection { edgeInspectionDetails(inspection, body: body).id("inspectedEdge") }
+                edgeList(body: body).modelInput(.edges, issue: document.inputIssue, tint: style.invalid)
+            }
         } else if !command.edgeSlots.isEmpty {
             Label("Choose an available target before replacing edges.", systemImage: "exclamationmark.link").font(.caption).foregroundStyle(style.count)
         }

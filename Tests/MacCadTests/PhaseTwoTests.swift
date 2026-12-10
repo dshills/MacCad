@@ -1834,6 +1834,58 @@ final class PhaseTwoTests: XCTestCase {
         }
     }
 
+    @MainActor func testFaceEdgeSelectionAddsDistinctPersistentEdgesToFilletAndChamfer() async throws {
+        let history = makeHistory()
+        var draft = SketchDraft()
+        _ = try draft.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        _ = try draft.positionedCircle(center: Point2(30, 20), radius: 5)
+        let profile = Feature.sketch(draft)
+        try await append([profile, .extrude(profile.id, distance: 8)], to: history)
+        let stock = try firstBody(in: history)
+        let top = try await stock.planarFace(normal: SIMD3(0, 0, 1), offset: 8, geometry: geometry)
+        let document = try await saveAndOpenDocument(history, named: "Perforated Plate.maccad")
+
+        document.beginCommand(.fillet)
+        document.beginFinishFaceEdgePicking(.outer)
+        let face = SceneDocument.Pick(kind: .face, version: stock.version, key: top)
+        document.select(face, additive: false, generation: document.viewportGeneration)
+        try await waitUntil { document.finishFaceEdgeScope == nil }
+        let perimeter = try XCTUnwrap(document.command?.edges)
+        XCTAssertEqual(perimeter.count, 4)
+        await document.previewAndAssert()
+        XCTAssertEqual(document.part.package.manifest.features.count, 2)
+        document.cancelEditing()
+
+        document.beginCommand(.chamfer)
+        document.selectCommandEdge(try XCTUnwrap(perimeter.first), toggling: true)
+        document.beginFinishFaceEdgePicking(.all)
+        document.cancelCommand()
+        XCTAssertEqual(document.command?.edges, Array(perimeter.prefix(1)))
+        XCTAssertNil(document.finishFaceEdgeScope)
+
+        document.beginFinishFaceEdgePicking(.all)
+        let lookup = try XCTUnwrap(document.addFinishFaceEdges(top))
+        await lookup.value
+        let all = try XCTUnwrap(document.command?.edges)
+        XCTAssertEqual(all.first, perimeter.first)
+        XCTAssertEqual(Set(all).count, 5)
+        XCTAssertTrue(Set(perimeter).isSubset(of: Set(all)))
+        document.changeCommand { $0.amount = "1" }
+        await document.previewAndAssert()
+        document.applyPreview()
+        let chamfer = try XCTUnwrap(document.part.package.manifest.features.last)
+        XCTAssertEqual(chamfer.inputs, [.target(stock.version)] + all.map { .edge(stock.version, $0) })
+        let finishedVersion = try XCTUnwrap(document.part.active[stock.id])
+        let finished = try XCTUnwrap(document.part.versions[finishedVersion])
+        let rimRemoved = (5 + 1.0 / 3) * Double.pi
+        let perimeterRemoved = 100 - 4.0 / 3
+        XCTAssertEqual(finished.scene.properties.volume, stock.scene.properties.volume - rimRemoved - perimeterRemoved, accuracy: 1e-6)
+        document.undo()
+        XCTAssertEqual(document.part.active[stock.id], stock.version)
+        document.redo()
+        XCTAssertEqual(document.part.active[stock.id], finished.version)
+    }
+
     @MainActor func testBlueprintDraftLeaderTracksTheVisibleTaperedWall() async throws {
         let history = makeHistory()
         var profile = try SketchDraft.rectangle(.zero, Point2(60, 40))

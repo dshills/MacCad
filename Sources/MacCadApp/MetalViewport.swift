@@ -304,6 +304,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let vertexPlane = document.vertexPlane != nil, modelPlane = document.isPickingModelPlaneFace
         let circularKeys = document.circularAlignmentPickKeys, revolveKeys = document.revolveAxisPickKeys
         let draftWalls = document.isPickingDraftWalls, repair = document.faceRepair != nil
+        let finishFace = document.finishFaceEdgeScope != nil
         let projectFace = document.sketchEdgeProjection?.faceBoundary == true
         let projectEdge = document.sketchEdgeProjection?.faceBoundary == false
 
@@ -311,7 +312,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             else if vertexPlane { .vertex }
             else if let angled { angled.picking == .face ? .face : .edge }
             else if circularKeys != nil || revolveKeys != nil { .edge }
-            else if sketchPlane || midplane || repair || modelPlane || draftWalls || projectFace || command?.hole != nil { .face }
+            else if sketchPlane || midplane || repair || modelPlane || draftWalls || finishFace || projectFace || command?.hole != nil { .face }
             else if projectEdge || command?.kind.usesEdges == true { .edge }
             else { document.measurementPickKind }
         let target: BodyVersion? = if angled?.picking == .edge { angled?.body }
@@ -355,12 +356,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             kind: kind, target: target, split: blueprintSplit, section: section,
             sectionSurfaces: choosingContours ? [] : sectionGeometry?.surfaces ?? [],
             planarFacesOnly: sketchPlane || midplane || angled != nil || repair
-                || (modelPlane && circularKeys == nil) || projectFace || command?.hole != nil,
+                || (modelPlane && circularKeys == nil) || finishFace || projectFace || command?.hole != nil,
             persistentEdgesOnly: projectEdge || command?.kind.usesEdges == true || circularKeys != nil || revolveKeys != nil,
             projectableEdgesOnly: projectEdge,
             circularEdgesOnly: document.measuresCircularEdgesOnly || circularKeys != nil,
             persistentVerticesOnly: vertexPlane,
-            persistentFacesOnly: midplane || angled != nil || draftWalls || projectFace
+            persistentFacesOnly: midplane || angled != nil || draftWalls || finishFace || projectFace
                 || (modelPlane && (command?.kind == .draft || command?.kind == .shell || command?.isToFace == true)),
             allowedFaceKeys: allowedFaces,
             allowedEdgeKeys: revolveKeys ?? circularKeys ?? (angled == nil ? document.variableFilletEdgeKeys : document.angledPlaneEdgeKeys),
