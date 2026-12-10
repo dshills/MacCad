@@ -103,6 +103,7 @@ struct ShellOpeningChoice {
     let label: String
     let area: Double?
     let normal: SIMD3<Double>
+    let depth: Double
 }
 
 extension SketchConstraint {

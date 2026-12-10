@@ -99,6 +99,7 @@ public struct ShellFaceOpening: Equatable, Sendable {
     public let ordinal: UInt32
     public let normal: SIMD3<Double>
     public let area: Double
+    public let depth: Double
 }
 
 public struct VariableFilletEndpoint: Equatable, Sendable {
@@ -1197,7 +1198,7 @@ public final class GeometryService: Sendable {
                 try Self.check(mcg_shell_face_options(solid.pointer, buffer.baseAddress, buffer.count, &count))
             }
             return openings.prefix(count).map {
-                ShellFaceOpening(ordinal: $0.ordinal, normal: $0.normal.vector, area: $0.area)
+                ShellFaceOpening(ordinal: $0.ordinal, normal: $0.normal.vector, area: $0.area, depth: $0.depth)
             }
         }
     }

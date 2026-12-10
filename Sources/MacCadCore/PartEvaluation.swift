@@ -258,8 +258,12 @@ public struct PartEvaluation: Sendable {
         return nil
     }
 
+    public func shellExtrusionDepth(for version: BodyVersion) -> Double? {
+        shellStock(for: version)?.depth
+    }
+
     fileprivate func shellStock(for version: BodyVersion)
-        -> (frame: SketchFrame, output: FeatureOutput, direction: ExtrudeParameters.Direction)? {
+        -> (frame: SketchFrame, output: FeatureOutput, direction: ExtrudeParameters.Direction, depth: Double)? {
         guard let producer = package.manifest.features.first(where: { $0.id == version.featureId }),
               case .extrude(let extrusion) = producer.parameters,
               extrusion.mode == .newBody, extrusion.extent == .distance,
@@ -270,7 +274,7 @@ public struct PartEvaluation: Sendable {
               let output = producer.outputs.first(where: { $0.bodyId == version.bodyId && $0.disposition == .create }) else {
             return nil
         }
-        return (frame, output, extrusion.direction)
+        return (frame, output, extrusion.direction, extrusion.distance)
     }
 
     fileprivate func target(_ version: BodyVersion) throws -> Solid {

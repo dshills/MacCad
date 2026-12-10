@@ -4995,11 +4995,37 @@ struct ShellOutline {
     }
 
     double area(double inset = 0) const {
-        double area = (right - left - 2 * inset) * (top - bottom - 2 * inset);
+        double area = (width() - 2 * inset) * (height() - 2 * inset);
         for (const double radius : radii) {
             if (radius > 0) { area -= (1 - fullCircle / 8) * std::pow(radius - inset, 2); }
         }
         return area;
+    }
+
+    double width() const { return right - left; }
+    double height() const { return top - bottom; }
+};
+
+double rectangularShellVolume(const ShellOutline &first, const ShellOutline &last, double depth) {
+    // Width and height are linear along the span, so Simpson's rule is exact.
+    const double middleArea = (first.width() + last.width()) * (first.height() + last.height()) / 4;
+    return depth * (first.area() + 4 * middleArea + last.area()) / 6;
+}
+
+struct TaperedShellOutline {
+    ShellOutline opening, opposite;
+
+    double area() const { return opening.area(); }
+
+    ShellOutline inset(double depth, double station, double thickness) const {
+        const auto bound = [=](double first, double last, double direction) {
+            const double slope = (last - first) / depth;
+            // A perpendicular wall offset projects onto a cap plane with
+            // this factor, which differs for each wall of an asymmetric taper.
+            return first + slope * station + direction * thickness * std::hypot(1.0, slope);
+        };
+        return {bound(opening.left, opposite.left, 1), bound(opening.right, opposite.right, -1),
+                bound(opening.bottom, opposite.bottom, 1), bound(opening.top, opposite.top, -1), opening.sides};
     }
 };
 
@@ -5164,9 +5190,13 @@ std::optional<ShellOutline> shellOutline(const ShellBoundary &boundary) {
     return outline;
 }
 
+std::string shellWallKey(const std::string &feature, const std::string &source) {
+    return subshapeKey("history", "shell-wall", {feature, source});
+}
+
 ProfileCurve shellWallProfileCurve(const MCGCurve &curve, const std::string &source, const std::string &feature) {
     auto edge = profileCurve(curve);
-    edge.key = subshapeKey("history", "shell-wall", {feature, source});
+    edge.key = shellWallKey(feature, source);
     return edge;
 }
 
@@ -5264,7 +5294,7 @@ bool shellCapMatches(const TopoDS_Shape &face, const gp_Pnt &location, const gp_
         && plane.Axis().Direction().IsEqual(normal, 1e-8) && plane.Distance(location) <= tolerance;
 }
 
-using ShellSection = std::variant<ShellOutline, RadialShellOutline>;
+using ShellSection = std::variant<ShellOutline, RadialShellOutline, TaperedShellOutline>;
 
 struct ShellOpeningPlan {
     gp_Ax3 basis;
@@ -5312,11 +5342,37 @@ bool sameShellWalls(const ShellBoundary &boundary, const std::optional<ShellBoun
     return boundary.prismatic && opposite && opposite->prismatic && boundary.walls == opposite->walls;
 }
 
-bool shellStockMatches(const TopoDS_Face &cap, double area, double depth, double volume) {
+bool shellCapAreaMatches(const TopoDS_Face &cap, double area) {
     GProp_GProps capArea;
     BRepGProp::SurfaceProperties(cap, capArea);
-    return std::abs(capArea.Mass() - area) <= std::max(1e-8, capArea.Mass() * 1e-8)
-        && std::abs(capArea.Mass() * depth - volume) <= std::max(1e-6, volume * 1e-8);
+    return std::abs(capArea.Mass() - area) <= std::max(1e-8, capArea.Mass() * 1e-8);
+}
+
+bool shellStockMatches(const TopoDS_Face &cap, double area, double expectedVolume, double volume) {
+    return shellCapAreaMatches(cap, area)
+        && std::abs(expectedVolume - volume) <= std::max(1e-6, volume * 1e-8);
+}
+
+std::optional<TaperedShellOutline> taperedShellOutline(const MCGShape &stock, const ShellTopology &topology,
+                                                       const ShellSection &section, const TopoDS_Face &opposite,
+                                                       const std::optional<ShellBoundary> &otherSide) {
+    const auto *opening = std::get_if<ShellOutline>(&section);
+    if (!opening || topology.faces.Extent() != 6 || !otherSide || !otherSide->rounds.empty()
+        || std::any_of(opening->radii.begin(), opening->radii.end(), [](double radius) { return radius > 0; })) {
+        return std::nullopt;
+    }
+    const auto other = shellOutline(*otherSide);
+    // Each corresponding cap edge must belong to the same exact planar wall.
+    // No approximated, segmented, or rotated transition walls are accepted.
+    if (!other || opening->sides != other->sides || otherSide->walls.size() != 4
+        || !shellCapAreaMatches(opposite, other->area())) { return std::nullopt; }
+    for (const auto &key : opening->sides) {
+        const auto *face = resolve(&stock, TopAbs_FACE, key.c_str());
+        if (!face || wireCount(*face) != 1 || BRepAdaptor_Surface(TopoDS::Face(*face)).GetType() != GeomAbs_Plane) {
+            return std::nullopt;
+        }
+    }
+    return TaperedShellOutline{*opening, *other};
 }
 
 MCGStatus authoredShellOpening(const MCGShape &stock, const ShellTopology &topology, const char *openingKey,
@@ -5376,7 +5432,7 @@ std::optional<ShellOpeningPlan> existingShellOpening(const MCGShape &stock, cons
     }
     const gp_Ax3 basis(shellCapOrigin(opening), outward, xDirection);
     const auto boundary = shellBoundary(stock, topology, cap, basis);
-    if (!boundary || !boundary->prismatic) { return std::nullopt; }
+    if (!boundary) { return std::nullopt; }
     const auto section = shellSection(*boundary);
     if (!section) { return std::nullopt; }
     const double area = std::visit([](const auto &outline) { return outline.area(); }, *section);
@@ -5387,17 +5443,66 @@ std::optional<ShellOpeningPlan> existingShellOpening(const MCGShape &stock, cons
         gp_Pln plane;
         if (!supportPlane(opposite, plane)) { continue; }
         const auto depth = shellPrismDepth(opening, plane);
-        if (!depth || !sameShellWalls(*boundary, shellBoundary(stock, topology, opposite, basis))) { continue; }
-        // The two caps use the same prismatic walls, and their area swept through the full depth
-        // must account for the entire stock volume.
-        if (shellStockMatches(cap, area, *depth, volume)) {
-            // The Boolean records its latest contribution under the current history tag even
-            // when the picker publishes an older, still-resolvable face lineage key.
-            const auto *historyKey = mcg_legacy_face_key(&stock, ordinal, key);
-            return ShellOpeningPlan{basis, outward, cap, historyKey ? historyKey : key, *depth, *section};
+        if (!depth) { continue; }
+        const auto oppositeBoundary = shellBoundary(stock, topology, opposite, basis);
+        auto result = *section;
+        double expectedVolume = area * *depth;
+        if (!sameShellWalls(*boundary, oppositeBoundary)) {
+            const auto tapered = taperedShellOutline(stock, topology, *section, opposite, oppositeBoundary);
+            if (!tapered) { continue; }
+            expectedVolume = rectangularShellVolume(tapered->opening, tapered->opposite, *depth);
+            result = *tapered;
         }
+        if (!shellStockMatches(cap, area, expectedVolume, volume)) { continue; }
+        // The Boolean records its latest contribution under the current history tag even
+        // when the picker publishes an older, still-resolvable face lineage key.
+        const auto *historyKey = mcg_legacy_face_key(&stock, ordinal, key);
+        return ShellOpeningPlan{basis, outward, cap, historyKey ? historyKey : key, *depth, std::move(result)};
     }
     return std::nullopt;
+}
+
+// Keep a margin above the opening for the Boolean. If the wall planes converge
+// outside the stock, stop before the extension can collapse either dimension.
+double shellCutterOverrun(const TaperedShellOutline &outline, const ShellOutline &mouth,
+                          double depth, double thickness) {
+    double overrun = std::min(1.0, thickness);
+    const double widthGrowth = outline.opposite.width() - outline.opening.width();
+    const double heightGrowth = outline.opposite.height() - outline.opening.height();
+    if (widthGrowth > 0) { overrun = std::min(overrun, depth * mouth.width() / (2 * widthGrowth)); }
+    if (heightGrowth > 0) { overrun = std::min(overrun, depth * mouth.height() / (2 * heightGrowth)); }
+    return overrun;
+}
+
+MCGStatus taperedShellCutter(const ShellOpeningPlan &opening, const ShellOutline &floor, const ShellOutline &overrun,
+                             double cavityDepth, double extra, const std::array<std::string, 4> &wallKeys,
+                             const std::string &feature, MCGShape **out) {
+    const auto corners = [&](const ShellOutline &section, double height) {
+        const auto &basis = opening.basis;
+        const auto origin = basis.Location().Translated(gp_Vec(opening.outward) * height);
+        std::array<gp_Pnt, 4> points;
+        for (size_t index = 0; index < points.size(); ++index) {
+            const auto local = section.corner(index).center;
+            points[index] = origin.Translated(gp_Vec(basis.XDirection()) * local.X() + gp_Vec(basis.YDirection()) * local.Y());
+        }
+        return points;
+    };
+    const auto a = corners(floor, -cavityDepth), b = corners(overrun, extra);
+    const auto floorFace = loftQuadrilateral(a), endFace = loftQuadrilateral(b);
+    const auto invalid = status(MCG_INVALID_SHAPE, "OCCT could not close the tapered cavity.", MCG_INPUT_AMOUNT);
+    if (floorFace.IsNull() || endFace.IsNull()) { return invalid; }
+    std::vector<AnalyticBoundaryFace> faces{{floorFace, subshapeKey("history", "shell-tool-floor", {feature}), 0},
+                                            {endFace, subshapeKey("history", "shell-tool-end", {feature}), 1}};
+    for (size_t side = 0; side < wallKeys.size(); ++side) {
+        const auto next = (side + 1) % wallKeys.size();
+        const auto wall = loftQuadrilateral({a[side], a[next], b[next], b[side]});
+        if (wall.IsNull()) { return invalid; }
+        faces.push_back({wall, wallKeys[side]});
+    }
+    auto result = finishAnalyticBody(faces, rectangularShellVolume(floor, overrun, cavityDepth + extra),
+                                     "shell-tool", feature.c_str(), out);
+    if (result.code != MCG_OK) { result.input = MCG_INPUT_AMOUNT; }
+    return result;
 }
 
 MCGStatus shellSolid(const MCGShape &target, const char *openingKey, const MCGFrame *sourceFrame,
@@ -5406,7 +5511,7 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, const MCGFr
     const auto collapsed = status(MCG_INVALID_INPUT,
         "Use a thinner wall to leave room for the cavity and its inside corners.", MCG_INPUT_AMOUNT);
     const auto collapsedFloor = floorInput == MCG_INPUT_AMOUNT ? collapsed : status(MCG_INVALID_INPUT,
-        "Use a thinner floor to leave room for the cavity inside the extrusion.", floorInput);
+        "Use a thinner floor to leave room for the cavity inside the solid.", floorInput);
     const auto wrongResult = status(MCG_INVALID_SHAPE,
         "OCCT could not leave the specified walls, floor, and opening.", MCG_INPUT_AMOUNT);
     MCGProperties before{};
@@ -5430,54 +5535,84 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, const MCGFr
         const auto existing = existingShellOpening(stock, topology, static_cast<uint32_t>(ordinal), before.volume);
         if (!existing) {
             return status(MCG_UNSUPPORTED_TOPOLOGY,
-                "Choose a planar cap of a rectangular, rounded rectangular, circular, or obround prism without holes.",
+                "Choose a planar end cap of a supported prism or tapered rectangular solid without holes.",
                 MCG_INPUT_SUPPORT);
         }
         opening = *existing;
     }
 
     const double precision = 10 * Precision::Confusion();
-    std::vector<ProfileCurve> profile;
-    double innerArea;
-    if (const auto *radial = std::get_if<RadialShellOutline>(&opening.section)) {
-        if (radial->radius - wallThickness <= precision) { return collapsed; }
-        innerArea = radial->area(wallThickness);
-        profile = shellCavityProfile(*radial, wallThickness, feature);
-    } else {
-        const auto &outline = std::get<ShellOutline>(opening.section);
-        const double clearance = std::min(outline.right - outline.left, outline.top - outline.bottom)
-            - 2 * wallThickness;
-        if (clearance <= precision || std::any_of(outline.radii.begin(), outline.radii.end(), [&](double radius) {
-            return radius > 0 && radius - wallThickness <= precision;
-        })) { return collapsed; }
-        innerArea = outline.area(wallThickness);
-        profile = shellCavityProfile(outline, wallThickness, feature);
-    }
     const auto &outward = opening.outward;
     const auto depth = opening.depth;
     const double cavityDepth = depth - floorThickness;
-    if (cavityDepth <= precision) { return collapsedFloor; }
-    const double expectedRemoval = innerArea * cavityDepth;
     const double minimumRemoval = std::max(1e-6, before.volume * 1e-9);
-    if (!std::isfinite(expectedRemoval)) { return collapsed; }
-    if (expectedRemoval <= minimumRemoval) { return innerArea * depth <= minimumRemoval ? collapsed : collapsedFloor; }
-    if (sourceFrame) {
-        const double area = std::visit([](const auto &outline) { return outline.area(); }, opening.section);
-        if (!shellStockMatches(opening.cap, area, depth, before.volume)) { return unsupportedAuthoredShell(); }
-    }
-
-    auto &basis = opening.basis;
-    const auto capOrigin = basis.Location();
+    const auto capOrigin = opening.basis.Location();
     const auto floor = capOrigin.Translated(-gp_Vec(outward) * cavityDepth);
-    basis.SetLocation(floor);
-    const gp_Pln floorPlane(basis);
-    const auto loops = connect(profile, floorPlane);
-    if (loops.size() != 1) { return collapsed; }
-    // Extend past the opening so the cutter's end cannot seal the cavity.
-    const auto sweep = gp_Vec(outward) * (cavityDepth + std::min(1.0, wallThickness));
-    const auto tool = sweepBody(loops, 0, floorPlane, [&](const TopoDS_Face &face) {
-        return BRepPrimAPI_MakePrism(face, sweep);
-    }, true);
+    std::unique_ptr<MCGShape> tool;
+    std::vector<std::pair<std::string, std::string>> wallTags; // Cutter tag followed by the public Shell reference.
+    double expectedRemoval;
+    if (const auto *tapered = std::get_if<TaperedShellOutline>(&opening.section)) {
+        const auto mouth = tapered->inset(depth, 0, wallThickness);
+        const auto hasSpan = [&](const ShellOutline &outline) {
+            return std::min(outline.width(), outline.height()) > precision;
+        };
+        if (!hasSpan(mouth)) { return collapsed; }
+        if (cavityDepth <= precision) { return collapsedFloor; }
+        const auto cavityFloor = tapered->inset(depth, cavityDepth, wallThickness);
+        if (!hasSpan(cavityFloor)) { return collapsed; }
+        expectedRemoval = rectangularShellVolume(mouth, cavityFloor, cavityDepth);
+        if (!std::isfinite(expectedRemoval)) { return collapsed; }
+        if (expectedRemoval <= minimumRemoval) { return collapsedFloor; }
+        const double extra = shellCutterOverrun(*tapered, mouth, depth, wallThickness);
+        const auto overrun = tapered->inset(depth, -extra, wallThickness);
+        if (extra <= precision || !hasSpan(overrun)) { return collapsed; }
+        std::array<std::string, 4> keys;
+        for (size_t side = 0; side < keys.size(); ++side) {
+            keys[side] = shellWallKey(feature, tapered->opening.sides[side]);
+            wallTags.emplace_back(keys[side], keys[side]);
+        }
+        MCGShape *cutter = nullptr;
+        const auto built = taperedShellCutter(opening, cavityFloor, overrun, cavityDepth, extra, keys, feature, &cutter);
+        if (built.code != MCG_OK) { return built; }
+        tool.reset(cutter);
+    } else {
+        std::vector<ProfileCurve> profile;
+        double innerArea;
+        if (const auto *radial = std::get_if<RadialShellOutline>(&opening.section)) {
+            if (radial->radius - wallThickness <= precision) { return collapsed; }
+            innerArea = radial->area(wallThickness);
+            profile = shellCavityProfile(*radial, wallThickness, feature);
+        } else {
+            const auto &outline = std::get<ShellOutline>(opening.section);
+            const double clearance = std::min(outline.width(), outline.height()) - 2 * wallThickness;
+            if (clearance <= precision || std::any_of(outline.radii.begin(), outline.radii.end(), [&](double radius) {
+                return radius > 0 && radius - wallThickness <= precision;
+            })) { return collapsed; }
+            innerArea = outline.area(wallThickness);
+            profile = shellCavityProfile(outline, wallThickness, feature);
+        }
+        if (cavityDepth <= precision) { return collapsedFloor; }
+        expectedRemoval = innerArea * cavityDepth;
+        if (!std::isfinite(expectedRemoval)) { return collapsed; }
+        if (expectedRemoval <= minimumRemoval) { return innerArea * depth <= minimumRemoval ? collapsed : collapsedFloor; }
+        if (sourceFrame) {
+            const double area = std::visit([](const auto &outline) { return outline.area(); }, opening.section);
+            if (!shellStockMatches(opening.cap, area, area * depth, before.volume)) { return unsupportedAuthoredShell(); }
+        }
+        auto floorBasis = opening.basis;
+        floorBasis.SetLocation(floor);
+        const gp_Pln floorPlane(floorBasis);
+        const auto loops = connect(profile, floorPlane);
+        if (loops.size() != 1) { return collapsed; }
+        // Extend past the opening so the cutter's end cannot seal the cavity.
+        const auto sweep = gp_Vec(outward) * (cavityDepth + std::min(1.0, wallThickness));
+        tool = sweepBody(loops, 0, floorPlane, [&](const TopoDS_Face &face) {
+            return BRepPrimAPI_MakePrism(face, sweep);
+        }, true);
+        for (const auto &curve : profile) {
+            wallTags.emplace_back(subshapeKey("profile", "lateral", {curve.key}), curve.key);
+        }
+    }
     const auto toolCaps = mcg_sweep_cap_keys(tool.get());
     if (!toolCaps.start) { return wrongResult; }
     const MCGShape *tools[]{tool.get()};
@@ -5493,10 +5628,10 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, const MCGFr
     if (shells.Extent() != 1 || !shellCapMatches(rim, capOrigin, outward, 2)
         || !shellCapMatches(floorFace, floor, outward, 1)) { return wrongResult; }
     publishSemanticFaceKey(*result, floorFace, subshapeKey("history", "shell-floor", {feature}));
-    for (const auto &curve : profile) {
-        const auto side = shellRelatedFace(*result, subshapeKey("profile", "lateral", {curve.key}));
+    for (const auto &[from, to] : wallTags) {
+        const auto side = shellRelatedFace(*result, from);
         if (side.IsNull()) { return wrongResult; }
-        publishSemanticFaceKey(*result, side, curve.key);
+        publishSemanticFaceKey(*result, side, to);
     }
 
     relocateBooleanGeometry(*result, toLocal.Inverted());
@@ -5577,7 +5712,7 @@ MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openin
             if (const auto plan = existingShellOpening(stock, topology, ordinal, before.volume)) {
                 const auto &normal = plan->outward;
                 const double area = std::visit([](const auto &outline) { return outline.area(); }, plan->section);
-                matches.push_back({ordinal, {normal.X(), normal.Y(), normal.Z()}, area});
+                matches.push_back({ordinal, {normal.X(), normal.Y(), normal.Z()}, area, plan->depth});
             }
         }
         *count = matches.size();

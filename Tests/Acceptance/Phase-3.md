@@ -1335,6 +1335,20 @@ The layout regression places competing labels around their exact anchors and ver
 
 The full Xcode suite executed 559 tests in 105.718 seconds with 556 passes, three opt-in skips, and zero failures. All test processes and app instances exited. Hosted scratch was empty, the temporary inventories matched their baselines, and the test recovery directory contained only its zero-byte lock, which was removed.
 
+## Tapered rectangular Shell
+
+### Native walkthrough
+
+Draft Faces tapered all four walls of a 60 × 40 × 20 mm blank by 10°. The blank measured 41,278.560 mm³. Shell offered both parallel end caps and showed a 20 mm stock depth. With 2 mm walls and a 3 mm floor, the larger opening left 11,581.229 mm³ and the smaller opening left 13,106.810 mm³. Both previews kept the original outside bounds and showed a 17 mm cavity depth.
+
+A 20 mm floor marked Floor Thickness, disabled Apply, and kept the previous volume, cavity depth, and visible geometry. Look at Opening faced the selected cap. Applying the smaller opening, then changing the original draft angle to 6°, rebuilt the same enclosure at 13,337.678 mm³. Undo and Redo restored both volumes. A cold reopen restored the valid Draft Faces and Shell features, the final volume, and the 2 mm wall and 3 mm floor settings.
+
+### Hosted Xcode and OCCT checks
+
+The Draft regression checks both openings, exact volume, normal thickness on a sloped wall, readouts, and invalid-preview retention. The eccentric Loft regression independently offsets four unequal slopes and verifies the floor and wall references, a floor-supported sketch and through hole, named upstream changes, Undo, Redo, and native reopening. A standalone OCCT probe also verified both openings after a three-axis rigid move and a STEP round-trip through the persistent import path.
+
+The full Xcode suite executed 561 tests in 107.515 seconds with 558 passes, three opt-in skips, and zero failures. All app and test processes exited. Hosted scratch was empty. The disposable package and result bundle, one empty recovery lock directory, and four empty Xcode temporary directories were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

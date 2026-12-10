@@ -196,9 +196,9 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 
 ## Shell an enclosure
 
-1. Select a rectangular, rounded rectangular, circular, or obround prism without internal openings and choose **Model → Shell**. You can use a fixed-depth extrusion, a moved body, or imported STEP stock.
-2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. Set **Wall Thickness**. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters. Keep the floor thickness below the blank depth and the wall thickness below any exterior corner or end radius. The cavity needs room between opposing walls.
-3. Choose **Preview**, then **Look at Opening** to face the cavity. Check the remaining volume before choosing **Apply**. The shell keeps the outside dimensions and the target's body identity. You can use the cavity floor as the support for a later feature such as Hole.
+1. Choose **Model → Shell** on a rectangular, rounded rectangular, circular, or obround prism without internal openings. Shell also accepts a tapered rectangular blank with parallel caps and four planar walls, such as a rectangular blank shaped by **Draft Faces** or a two-station rectangular **Loft**. Moved and imported STEP bodies can supply these shapes.
+2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. **Wall Thickness** is measured perpendicular to the exterior wall, even on a taper. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters.
+3. Choose **Preview**, then **Look at Opening** to face the cavity. Check **Stock Depth**, **Cavity Depth**, and the remaining material volume before **Apply**. The shell keeps the outside dimensions and target body identity. You can use the cavity floor as the support for a later feature such as Hole.
 
 ## Extrude or cut to a face
 

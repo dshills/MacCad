@@ -3652,9 +3652,16 @@ struct WorkspaceView: View {
             Button("Look at Opening", systemImage: "viewfinder") {
                 document.lookAtShellOpening(animated: !reduceMotion)
             }.disabled(!document.canLookAtShellOpening)
+            if let depths = document.shellDepths {
+                LabeledContent("Stock Depth", value: dimension(depths.stock))
+                if let cavity = depths.cavity {
+                    LabeledContent("Cavity Depth", value: dimension(cavity))
+                }
+            }
             LabeledContent("Wall Thickness (\(unit.rawValue))") {
                 commandDimension("Wall thickness", command, input: .amount).frame(maxWidth: 130)
             }
+            .help("Measure perpendicular to the outside wall, including on tapered faces.")
             Toggle("Independent Floor Thickness", isOn: independentFloor)
             if command.hasIndependentShellFloor {
                 LabeledContent("Floor Thickness (\(unit.rawValue))") {

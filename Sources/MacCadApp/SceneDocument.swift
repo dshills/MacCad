@@ -255,7 +255,7 @@ final class SceneDocument: ObservableObject {
     }
     @Published private(set) var isCheckingShellOpenings = false
     @Published private(set) var shellOpeningIssue: String?
-    @Published private var resolvedShellOpenings: (BodyVersion, [ShellOpeningChoice])?
+    @Published private var resolvedShellOpenings: [UUID: [ShellOpeningChoice]] = [:]
     private var shellOpeningTask: Task<Void, Never>?
     @Published private var chamferReferenceFaceOrdinals: [UInt32] = []
     @Published private(set) var isCheckingChamferReferenceFaces = false
@@ -4220,26 +4220,35 @@ final class SceneDocument: ObservableObject {
     }
 
     private func legacyShellOpeningChoices(for version: BodyVersion) -> [ShellOpeningChoice] {
+        guard let depth = authoringPart.shellExtrusionDepth(for: version) else { return [] }
         let openings = authoringPart.shellOpenings(for: version)
         return [(openings.start, "Start Cap"), (openings.end, "End Cap")].compactMap { reference, label in
             guard let reference, let normal = authoringPart.shellOpeningNormal(reference, for: version) else { return nil }
-            return ShellOpeningChoice(key: reference, label: label, area: nil, normal: normal)
+            return ShellOpeningChoice(key: reference, label: label, area: nil, normal: normal, depth: depth)
         }
     }
 
     func shellOpeningChoices(for version: BodyVersion) -> [ShellOpeningChoice] {
-        if let (owner, choices) = resolvedShellOpenings, owner == version { return choices }
+        if let meshID = authoringPart.versions[version]?.scene.mesh.id,
+           let choices = resolvedShellOpenings[meshID] { return choices }
         return legacyShellOpeningChoices(for: version)
     }
 
     private func resolveShellOpenings() {
         shellOpeningTask?.cancel()
         shellOpeningTask = nil
-        resolvedShellOpenings = nil
         isCheckingShellOpenings = false
         shellOpeningIssue = nil
-        guard let command, command.kind == .shell, let version = command.target,
+        guard let command, command.kind == .shell else {
+            resolvedShellOpenings.removeAll()
+            return
+        }
+        guard let version = command.target,
               let body = authoringPart.versions[version], legacyShellOpeningChoices(for: version).isEmpty else { return }
+        if let cached = resolvedShellOpenings[body.scene.mesh.id] {
+            settleShellOpenings(cached)
+            return
+        }
         isCheckingShellOpenings = true
         shellOpeningTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
@@ -4252,17 +4261,10 @@ final class SceneDocument: ObservableObject {
                 }.compactMap { opening -> ShellOpeningChoice? in
                     guard let key = mesh.faceReferences[opening.ordinal] else { return nil }
                     return ShellOpeningChoice(key: key, label: "Face \(opening.ordinal)",
-                                              area: opening.area, normal: opening.normal)
+                                              area: opening.area, normal: opening.normal, depth: opening.depth)
                 }
-                resolvedShellOpenings = (version, choices)
-                isCheckingShellOpenings = false
-                if let first = choices.first {
-                    if self.command?.shellOpening == nil {
-                        changeCommand { $0.shellOpening = first.key }
-                    }
-                } else {
-                    shellOpeningIssue = "Choose a solid with a rectangular, rounded rectangular, circular, or obround opening and straight walls."
-                }
+                resolvedShellOpenings[mesh.id] = choices
+                settleShellOpenings(choices)
             } catch {
                 guard !Task.isCancelled else { return }
                 isCheckingShellOpenings = false
@@ -4270,6 +4272,17 @@ final class SceneDocument: ObservableObject {
             }
             shellOpeningTask = nil
             viewportGeneration = UUID()
+        }
+    }
+
+    private func settleShellOpenings(_ choices: [ShellOpeningChoice]) {
+        isCheckingShellOpenings = false
+        if let first = choices.first {
+            if command?.shellOpening == nil {
+                changeCommand { $0.shellOpening = first.key }
+            }
+        } else {
+            shellOpeningIssue = "Choose a rectangular, rounded rectangular, circular, or obround prism, or a tapered rectangular blank."
         }
     }
 
@@ -4288,18 +4301,29 @@ final class SceneDocument: ObservableObject {
         return mesh.faceReferences.first(where: { $0.value == key }).map { "Face \($0.key)" } ?? "Unavailable opening"
     }
 
-    private var shellOpeningView: (normal: SIMD3<Double>, stock: SolidProperties)? {
-        guard let command, command.kind == .shell, confirmation == nil,
-              var version = command.target, var reference = command.shellOpening else { return nil }
+    private var shellOpeningView: (choice: ShellOpeningChoice, stock: SolidProperties, cavityDepth: Double?)? {
+        guard let command, command.kind == .shell, confirmation == nil else { return nil }
+        var version = command.target
+        var reference = command.shellOpening
         let shown = preview?.result.package.manifest.features.first { $0.id == command.id }
         if case .face(let shownVersion, let shownReference)? = shown?.inputs.last {
             version = shownVersion
             reference = shownReference
         }
-        guard let body = authoringPart.versions[version],
+        guard let version, let reference, let body = authoringPart.versions[version],
               let key = shellOpeningKey(reference, on: version),
-              let normal = shellOpeningChoices(for: version).first(where: { $0.key == key })?.normal else { return nil }
-        return (normal, body.scene.properties)
+              let choice = shellOpeningChoices(for: version).first(where: { $0.key == key }) else { return nil }
+        let cavityDepth: Double?
+        if case .shell(let parameters)? = shown?.parameters {
+            cavityDepth = choice.depth - (parameters.floorThickness ?? parameters.thickness)
+        } else {
+            cavityDepth = nil
+        }
+        return (choice, body.scene.properties, cavityDepth)
+    }
+
+    var shellDepths: (stock: Double, cavity: Double?)? {
+        shellOpeningView.map { ($0.choice.depth, $0.cavityDepth) }
     }
 
     var canLookAtShellOpening: Bool { shellOpeningView != nil }
@@ -4307,7 +4331,7 @@ final class SceneDocument: ObservableObject {
     func lookAtShellOpening(animated: Bool = true) {
         guard let opening = shellOpeningView else { return }
         camera.fit(minimum: opening.stock.minimum, maximum: opening.stock.maximum)
-        orient(to: Camera.angles(facing: opening.normal), animated: animated)
+        orient(to: Camera.angles(facing: opening.choice.normal), animated: animated)
     }
 
     func modelPlaneLabel(_ support: FeatureInput) -> String {
