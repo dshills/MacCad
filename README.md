@@ -137,6 +137,12 @@ Set **Placement Origin** to **Face Centroid** when the hole or bolt circle shoul
 2. Choose **Pick End Face** and click a planar face. Use **Choose Face** to select a face by body, including a hidden body. The sweep ends on the full plane of that face, including beyond its trimmed edges.
 3. Preview and apply the feature. Moving the end face through an upstream edit changes the sweep automatically. Rectangular and circular cut patterns can use an end face parallel to the sketch.
 
+## Extrude a thin wall from a sketch path
+
+1. Finish a sketch with one connected path of lines and tangent arcs, or a single circle. The path can be open or closed. Mark guides as construction.
+2. Open **Extrude** or **Cut** and choose **Thin Wall** in **Cross Section**. You can also search for **Thin Extrude** from Command Search. Set **Wall Thickness** to the total width centered on the path. It accepts a length or a named parameter. Line corners are mitered.
+3. Set the direction and extent, then choose **Preview** and **Apply**. Use **Edit Feature** to change the thickness or **Edit Path** to revise the sketch. A thickness that collapses the section keeps the previous preview visible.
+
 ## Chamfer with two distances or an angle
 
 1. Open **Chamfer** and select one or more edges on the same planar face. Choose **Two Distances** or **Distance and Angle** and pick from the eligible reference faces.

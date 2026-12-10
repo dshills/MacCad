@@ -27,7 +27,9 @@ public enum SketchCoordinateSpace: Equatable, Sendable {
 public struct CADID: Codable, Hashable, Sendable, Comparable, CustomStringConvertible {
     public let description: String
 
-    public init() { description = UUID().uuidString.lowercased() }
+    public init() { self.init(uuid: UUID()) }
+
+    init(uuid: UUID) { description = uuid.uuidString.lowercased() }
 
     public init(from decoder: Decoder) throws {
         let value = try decoder.singleValueContainer().decode(String.self)

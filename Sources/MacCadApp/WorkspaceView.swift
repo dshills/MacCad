@@ -1715,8 +1715,12 @@ struct WorkspaceView: View {
             }
             let direction = extrusion.extent == .throughAll && extrusion.direction == .symmetric
                 ? "Both Directions" : extrusion.direction.rawValue.capitalized
-            return depth + [FeatureValue("Direction", .text(direction)), FeatureValue("Result", .text(extrusion.mode.title))]
-                + patternValues(extrusion.pattern)
+            let crossSection = extrusion.thinWallThickness.map {
+                [FeatureValue("Cross Section", .text("Thin Wall")),
+                 FeatureValue("Wall Thickness", .length($0), input: .thinWallThickness)]
+            } ?? []
+            return crossSection + depth + [FeatureValue("Direction", .text(direction)),
+                                           FeatureValue("Result", .text(extrusion.mode.title))] + patternValues(extrusion.pattern)
         case .revolve(let revolve):
             return [FeatureValue("Angle", .angle(revolve.angle), input: .amount), FeatureValue("Result", .text(revolve.mode.title))]
         case .hole(let hole):
@@ -1902,17 +1906,22 @@ struct WorkspaceView: View {
                         } else if command.kind == .sweep {
                             sweepFields(command)
                         } else if command.kind.usesProfile {
-                            Picker("Profile", selection: Binding(get: { command.profile }, set: document.setCommandProfile)) {
+                            if command.acceptsSweepExtent { extrusionCrossSection(command) }
+                            Picker(command.usesThinWall ? "Path" : "Profile",
+                                   selection: Binding(get: { command.profile }, set: document.setCommandProfile)) {
                                 Text("Select a sketch").tag(nil as CADID?)
                                 profileOptions(command)
                             }
                             .modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
                             if document.canEditCommandProfile {
-                                Button("Edit Profile", systemImage: "square.and.pencil", action: document.editCommandProfile)
+                                Button(command.usesThinWall ? "Edit Path" : "Edit Profile",
+                                       systemImage: "square.and.pencil", action: document.editCommandProfile)
                                     .disabled(document.isWorking || document.fileFinalizing)
                             }
                             if document.showsModelInputs {
-                                let prompt = if command.kind != .revolve {
+                                let prompt = if command.usesThinWall {
+                                    "Pick one unbranched sketch path or one circle. Line corners are mitered, and arcs must join tangentially."
+                                } else if command.kind != .revolve {
                                     "Pick a visible sketch to change the profile."
                                 } else if command.profile != nil && document.axes(in: command.profile).isEmpty {
                                     "Edit the profile to add a construction line."
@@ -2231,6 +2240,21 @@ struct WorkspaceView: View {
                     let duplicate = (byName[feature.name]?.count ?? 0) > 1
                     Text(duplicate ? "\(feature.name) · Feature \(index + 1)" : feature.name).tag(Optional(feature.id))
                 }
+            }
+        }
+    }
+
+    private func extrusionCrossSection(_ command: ModelCommand) -> some View {
+        Group {
+            Picker("Cross Section", selection: Binding(get: { command.usesThinWall }, set: document.setUsesThinWall)) {
+                Text("Solid Profile").tag(false)
+                Text("Thin Wall").tag(true)
+            }
+            if command.usesThinWall {
+                LabeledContent("Wall Thickness (\(document.unit.rawValue))") {
+                    commandDimension("Thin wall thickness", command, input: .thinWallThickness).frame(maxWidth: 130)
+                }
+                .help("Thickness is centered on the sketch path")
             }
         }
     }

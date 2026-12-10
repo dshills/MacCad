@@ -629,6 +629,18 @@ Standalone OCCT checks also passed for both reference sides on right and oblique
 
 The full hosted suite passed 449 tests in 77.3 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Thin Wall Extrude
+
+### Native workflow
+
+Command Search opened **Thin Extrude** with the open Curved Rib Path selected and a 2 mm centered wall. At 10 mm extrusion depth, the analytic line and tangent bend previewed as one 714.159 mm³ solid. Entering 30 mm collapsed the inner arc, kept the previous preview visible, and disabled Apply. Restoring 2 mm enabled Apply. The saved feature reopened as Valid with 2 mm wall thickness, 10 mm depth, and the same volume. Both native test instances exited.
+
+### Xcode and geometry checks
+
+Hosted checks rebuilt the curved wall after an upstream path and named thickness edit, preserving the body and a downstream sketch attached to its cap through Undo, Redo, and package reopen. They also verified exact miter and annulus volumes, rejected a branched path and collapsed inner radius, and repeated a thin through-cut with the rectangular pattern. Standalone checks covered closed polygon and arc paths, a 64-segment path at 0.002 mm, and the existing sketch Offset workflow.
+
+The full hosted suite passed 452 tests in 77.4 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

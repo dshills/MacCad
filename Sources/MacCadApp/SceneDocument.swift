@@ -3239,6 +3239,12 @@ final class SceneDocument: ObservableObject {
         setAlignsFaces(true)
     }
 
+    func beginThinExtrude() {
+        guard canBegin(.extrude) else { return }
+        beginCommand(.extrude)
+        setUsesThinWall(true)
+    }
+
     func beginCommand(_ kind: ModelCommand.Kind) {
         guard canBegin(kind) else { return }
         finishMeasurement()
@@ -3804,6 +3810,11 @@ final class SceneDocument: ObservableObject {
             draft.mode = parameters.mode
             draft.direction = parameters.direction
             draft.extent = parameters.extent
+            if let thickness = parameters.thinWallThickness {
+                draft.usesThinWall = true
+                draft.thinWallThickness = Dimensions.format(thickness, unit: unit)
+                draft.storedThinWallThickness = thickness
+            }
             if parameters.extent == .toFace { draft.endFace = feature.inputs.last }
             draft.loadPattern(parameters.pattern, unit: unit)
             return ready(draft)
@@ -4200,6 +4211,12 @@ final class SceneDocument: ObservableObject {
             draft.extent = extent
             if extent == .toFace, draft.direction == .symmetric { draft.direction = .normal }
         }
+    }
+
+    func setUsesThinWall(_ enabled: Bool) {
+        guard let command, command.kind == .extrude || command.kind == .cut,
+              command.usesThinWall != enabled else { return }
+        changeCommand { $0.setUsesThinWall(enabled, unit: unit) }
     }
 
     func previewCommand() {

@@ -105,6 +105,116 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testThinWallExtrudeReplaysAnEditedArcPathAndNamedThickness() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let frame = SketchFrame(.xy)
+        let line = CADID()
+        let arc = CADID()
+        func path(_ length: Double) -> SketchDraft {
+            SketchDraft(entities: [
+                SketchEntity(.line(.zero, Point2(length, 0)), id: line),
+                SketchEntity(.arc(center: Point2(length, 10), radius: 10, startAngle: 3 * .pi / 2, sweep: .pi / 2),
+                             id: arc)
+            ])
+        }
+        func wall(_ value: String) throws -> DocumentParameter {
+            .init(name: "wall_thickness", kind: .length, formula: try ParameterFormula(value, unit: .mm))
+        }
+        let sketch = Feature(.sketch(.init(frame: frame, draft: path(20))), inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 8, direction: .symmetric, thinWallThickness: 2)),
+                                inputs: [.profile(sketch.id)],
+                                expressions: [.init(field: .thinWallThickness,
+                                                    formula: try ParameterFormula("wall_thickness", unit: .mm))])
+        var setup = history.current.package
+        setup.manifest.setParameters(try [wall("2 mm")])
+        setup.manifest.features = [sketch, extrusion]
+        try history.commit(try await history.prepare(setup, editing: extrusion.id))
+        let original = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(original.scene.properties.volume, (20 + 5 * .pi) * 16, accuracy: 1e-7)
+        XCTAssertEqual(original.scene.properties.minimum.z, -4, accuracy: 1e-7)
+        let cap = try await planarFace(on: original, normal: SIMD3(0, 0, 1), offset: 4, with: geometry)
+        let capFrame = try await geometry.frame(of: cap, on: original.scene.solid)
+        let attachment = Feature(.sketch(.init(frame: capFrame, draft: try rectangle(.zero, Point2(1, 1)))),
+                                 inputs: [.face(original.version, cap)])
+        try await append(attachment, to: history)
+
+        var edited = history.current.package
+        edited.manifest.features[0].parameters = .sketch(.init(frame: frame, draft: path(24)))
+        edited.manifest.setParameters(try [wall("3 mm")])
+        let draft = try await history.prepare(edited, editing: sketch.id)
+        XCTAssertTrue(draft.downstreamProblems.isEmpty, draft.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(draft)
+        let expectedVolume = (24 + 5 * Double.pi) * 24
+        let editedBody = try XCTUnwrap(history.current.versions[original.version])
+        XCTAssertEqual(editedBody.scene.properties.volume, expectedVolume, accuracy: 1e-7)
+        XCTAssertEqual(history.current.states[attachment.id], .valid)
+        history.undo()
+        XCTAssertEqual(history.current.versions[original.version]?.scene.properties.volume, original.scene.properties.volume)
+        history.redo()
+        XCTAssertEqual(history.current.versions[original.version]?.scene.properties.volume, editedBody.scene.properties.volume)
+
+        let native = try folder().appendingPathComponent("Curved Rib.maccad")
+        try await NativePackage.save(history.current.package, to: native)
+        let reopened = try await history.prepareOpen(NativePackage.open(native))
+        XCTAssertEqual(reopened.active[original.id], original.version)
+        XCTAssertEqual(reopened.states[attachment.id], .valid)
+        let reopenedBody = try XCTUnwrap(reopened.versions[original.version])
+        XCTAssertEqual(reopenedBody.scene.properties.volume, expectedVolume, accuracy: 1e-7)
+        let reopenedCap = try await geometry.plane(ofFace: cap, on: reopenedBody.scene.solid)
+        XCTAssertEqual(reopenedCap.origin.z, 4, accuracy: 1e-7)
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == extrusion.id }?.expressions, extrusion.expressions)
+    }
+
+    func testThinWallDerivesMiteredAndCircularProfilesAndRejectsBranches() async throws {
+        let lead = SketchEntity(.line(.zero, Point2(20, 0)))
+        let end = SketchEntity(.line(Point2(20, 10), Point2(20, 0)))
+        let branch = SketchEntity(.line(Point2(20, 0), Point2(32, 0)))
+        let construction = SketchEntity(branch.curve, construction: true)
+        let path = SketchDraft(entities: [lead, end, construction])
+        let section = try path.thinWallProfile(thickness: 2)
+        let wider = try path.thinWallProfile(thickness: 3)
+        XCTAssertEqual(Set(section.entities.map(\.id)), Set(wider.entities.map(\.id)))
+        let miter = try await geometry.extrude(section, frame: SketchFrame(.xy), distance: 7)
+        XCTAssertEqual(miter.count, 1)
+        let miterScene = try await geometry.scene(for: XCTUnwrap(miter.first).solid)
+        XCTAssertEqual(miterScene.properties.volume, 420, accuracy: 1e-7)
+
+        let circle = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 12))])
+        let annulus = try circle.thinWallProfile(thickness: 2)
+        XCTAssertEqual(annulus.entities.compactMap { $0.curve.radius }.sorted(), [11, 13])
+        let ring = try await geometry.extrude(annulus, frame: SketchFrame(.xy), distance: 5)
+        XCTAssertEqual(ring.count, 1)
+        let ringScene = try await geometry.scene(for: XCTUnwrap(ring.first).solid)
+        XCTAssertEqual(ringScene.properties.volume, 240 * .pi, accuracy: 1e-7)
+        XCTAssertThrowsError(try circle.thinWallProfile(thickness: 24))
+        XCTAssertThrowsError(try SketchDraft(entities: [lead, end, branch]).thinWallProfile(thickness: 2))
+    }
+
+    @MainActor
+    func testThinWallThroughCutRepeatsWithTheExistingRectangularPattern() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let frame = SketchFrame(.xy)
+        let stockLayout = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(60, 40)))),
+                                  inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 8)), inputs: [.profile(stockLayout.id)])
+        try await append(stockLayout, to: history)
+        try await append(stock, to: history)
+        let body = try XCTUnwrap(history.current.bodies.first)
+        let centerline = SketchDraft(entities: [SketchEntity(.line(Point2(12, 10), Point2(42, 10)))])
+        let path = Feature(.sketch(.init(frame: frame, draft: centerline, planeOffset: 8)), inputs: [.datum(.xy)])
+        try await append(path, to: history)
+        let grid = try RectangularCutPattern(columns: 1, rows: 2, columnSpacing: 0, rowSpacing: 12)
+        let cut = Feature(.extrude(.init(distance: 8, direction: .reverse, mode: .cut, extent: .throughAll,
+                                         pattern: .rectangular(grid), thinWallThickness: 3)),
+                          inputs: [.profile(path.id), .target(body.version)])
+        try await append(cut, to: history)
+        let result = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(result.id, body.id)
+        XCTAssertEqual(result.version.featureId, cut.id)
+        XCTAssertEqual(result.scene.properties.volume, 17_760, accuracy: 1e-7)
+    }
+
+    @MainActor
     func testBodyPatternKeepsSourceAndRestoresNamedCopyAfterCountChanges() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(4, 2)))),

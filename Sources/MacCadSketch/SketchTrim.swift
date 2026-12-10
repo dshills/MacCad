@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import simd
 
@@ -82,6 +83,17 @@ public struct SketchOutlineOffset: Equatable, Sendable {
     public let draft: SketchDraft
     public let sourceIDs: Set<CADID>
     public let copiedIDs: Set<CADID>
+}
+
+public enum ThinWallProfileError: LocalizedError, Equatable, Sendable {
+    case path(String)
+    case thickness(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .path(let message), .thickness(let message): message
+        }
+    }
 }
 
 /// A one-way analytic offset. Each source curve is paired with a persistent generated curve.
@@ -240,6 +252,38 @@ private struct SketchFilletArm {
 }
 
 public extension SketchDraft {
+    static let thinWallThicknessRange = 0.002...100_000.0
+
+    /// Builds a closed section with the full wall thickness centered on the solved path.
+    func thinWallProfile(thickness: Double) throws -> SketchDraft {
+        guard Self.thinWallThicknessRange.contains(thickness) else {
+            throw ThinWallProfileError.thickness("Enter a wall thickness from 0.002 to 100,000 mm.")
+        }
+        let source = entities.filter { !$0.construction }
+        let half = thickness / 2
+        let section: [SketchEntity]
+        if source.count == 1, let circle = source.first,
+           case .circle(let center, let radius) = circle.curve {
+            guard circle.curve.isValid(in: coordinateSpace), circle.curve.offsetFits(in: coordinateSpace) else {
+                throw ThinWallProfileError.path("The circle must fit inside the sketch bounds.")
+            }
+            let outer = Curve.circle(center: center, radius: radius + half)
+            let inner = Curve.circle(center: center, radius: radius - half)
+            guard inner.isValid(in: coordinateSpace) else {
+                throw ThinWallProfileError.thickness("The wall closes the inside of the circle. Use a smaller thickness.")
+            }
+            guard outer.isValid(in: coordinateSpace), outer.offsetFits(in: coordinateSpace) else {
+                throw ThinWallProfileError.thickness("The wall would exceed the supported sketch size. Use a smaller thickness.")
+            }
+            section = [ThinWallPath.entity(outer, source: circle.id, role: "outer"),
+                       ThinWallPath.entity(inner, source: circle.id, role: "inner")]
+        } else {
+            section = try ThinWallPath(entities: source, space: coordinateSpace)
+                .section(halfThickness: half, space: coordinateSpace)
+        }
+        return SketchDraft(entities: section, coordinateSpace: coordinateSpace)
+    }
+
     /// Copies one closed outline, using metric distance from its geometric interior or exterior.
     func offsetOutline(from seed: CADID, distance: Double, outward: Bool) throws -> SketchOutlineOffset {
         let offset = try analyticOutlineOffset(from: seed, distance: distance, outward: outward)
@@ -445,9 +489,44 @@ private struct OffsetOutline {
 
     func offset(distance: Double, outward: Bool, space: SketchCoordinateSpace) throws -> [Curve] {
         let area = Self.signedArea(curves)
-        let collapsed = SketchError.invalid("The offset collapses an edge or radius. Use a smaller distance.")
+        let collapsed = ShiftFailure.collapsed.outlineError
         guard area.isFinite, abs(area) > Self.tolerance * Self.tolerance else { throw collapsed }
         let left = ((area > 0) != outward ? 1 : -1) * distance
+        let copy: [Curve]
+        do { copy = try Self.shifted(curves, left: left, closed: true, space: space) }
+        catch let failure as ShiftFailure { throw failure.outlineError }
+        let copiedArea = Self.signedArea(copy)
+        guard copiedArea.isFinite, (copiedArea > 0) == (area > 0),
+              outward ? abs(copiedArea) > abs(area) : abs(copiedArea) < abs(area) else { throw collapsed }
+        return copy
+    }
+
+    enum ShiftFailure: Error {
+        case collapsed, unsupported, corner, tangent, gap, bounds
+
+        var outlineError: SketchError {
+            switch self {
+            case .collapsed: .invalid("The offset collapses an edge or radius. Use a smaller distance.")
+            case .unsupported: .invalid("The selected outline contains an unsupported curve.")
+            case .corner: .invalid("An offset corner could not be resolved.")
+            case .tangent, .gap: .invalid("Curves meeting an arc must be tangent to offset the outline.")
+            case .bounds: .invalid("The offset would exceed the sketch bounds or make an edge too short.")
+            }
+        }
+
+        var thinWallError: ThinWallProfileError {
+            switch self {
+            case .collapsed: .thickness("The wall collapses an edge or arc. Use a smaller thickness.")
+            case .unsupported: .path("Use whole lines and circular arcs, or one standalone circle.")
+            case .corner: .path("The path reverses at a corner. Remove the overlap or change the corner angle.")
+            case .tangent: .path("A line or arc meeting an arc must be tangent. Add a tangent constraint at the joint.")
+            case .gap: .thickness("An offset arc joint opens at this thickness. Use a smaller thickness or refine its tangency.")
+            case .bounds: .thickness("The wall exceeds the sketch bounds or makes an edge too short. Use a smaller thickness.")
+            }
+        }
+    }
+
+    static func shifted(_ curves: [Curve], left: Double, closed: Bool, space: SketchCoordinateSpace) throws -> [Curve] {
         let shifted = try curves.map { curve in
             switch curve {
             case .line(let start, let end):
@@ -455,52 +534,58 @@ private struct OffsetOutline {
                 return Curve.line(start + displacement, end + displacement)
             case .arc(let center, let radius, let start, let sweep):
                 let newRadius = radius - (sweep > 0 ? left : -left)
-                guard Curve.supportedRadiusRange.contains(newRadius), newRadius * abs(sweep) >= 0.001 else { throw collapsed }
+                guard Curve.supportedRadiusRange.contains(newRadius),
+                      newRadius * abs(sweep) >= SketchConstraint.linearDimensionRange.lowerBound else {
+                    throw ShiftFailure.collapsed
+                }
                 return Curve.arc(center: center, radius: newRadius, startAngle: start, sweep: sweep)
             case .circle, .spline:
-                throw SketchError.invalid("The selected outline contains an unsupported curve.")
+                throw ShiftFailure.unsupported
             }
         }
 
         let corners = try curves.indices.map { index in
+            if !closed, index == 0 { return try endpoint(of: shifted[index], role: .start) }
             let previous = (index + curves.count - 1) % curves.count
             return try Self.join(curves[previous], curves[index], shifted[previous], shifted[index])
         }
         let copy = try shifted.enumerated().map { index, curve in
             guard case .line(let first, let last) = curve else { return curve }
-            let start = corners[index], end = corners[(index + 1) % corners.count]
-            guard simd_dot(end - start, last - first) > 0 else { throw collapsed }
+            let start = corners[index]
+            let end = !closed && index == corners.count - 1 ? last : corners[(index + 1) % corners.count]
+            guard simd_dot(end - start, last - first) > 0 else { throw ShiftFailure.collapsed }
             return Curve.line(start, end)
         }
         guard copy.allSatisfy({ $0.isValid(in: space) && $0.offsetFits(in: space) }) else {
-            throw SketchError.invalid("The offset would exceed the sketch bounds or make an edge too short.")
+            throw ShiftFailure.bounds
         }
-        let copiedArea = Self.signedArea(copy)
-        guard copiedArea.isFinite, (copiedArea > 0) == (area > 0),
-              outward ? abs(copiedArea) > abs(area) : abs(copiedArea) < abs(area) else { throw collapsed }
         return copy
     }
 
+    private static func endpoint(of curve: Curve, role: SketchRef.Role) throws -> Point2 {
+        guard let point = curve.point(role) else { throw ShiftFailure.unsupported }
+        return point
+    }
+
     private static func join(_ first: Curve, _ second: Curve, _ shiftedFirst: Curve, _ shiftedSecond: Curve) throws -> Point2 {
-        let cornerError = SketchError.invalid("An offset corner could not be resolved.")
         guard let end = shiftedFirst.point(.end), let start = shiftedSecond.point(.start),
-              let u = first.outlineTangent(at: .end), let v = second.outlineTangent(at: .start) else { throw cornerError }
+              let u = first.outlineTangent(at: .end), let v = second.outlineTangent(at: .start) else { throw ShiftFailure.corner }
         if first.kind == .arc || second.kind == .arc {
-            guard simd_dot(u, v) > 0, abs(cross(u, v)) <= SketchSolver.angularTolerance,
-                  simd_distance(end, start) <= tolerance else {
-                throw SketchError.invalid("Curves meeting an arc must be tangent to offset the outline.")
+            guard simd_dot(u, v) > 0, abs(cross(u, v)) <= SketchSolver.angularTolerance else {
+                throw ShiftFailure.tangent
             }
+            guard simd_distance(end, start) <= tolerance else { throw ShiftFailure.gap }
             return first.kind == .arc ? end : start
         }
         let determinant = cross(u, v)
         if abs(determinant) > 1e-12 {
             return end + u * (cross(start - end, v) / determinant)
         }
-        guard simd_dot(u, v) > 0, simd_distance(end, start) <= tolerance else { throw cornerError }
+        guard simd_dot(u, v) > 0, simd_distance(end, start) <= tolerance else { throw ShiftFailure.corner }
         return (end + start) * 0.5
     }
 
-    private static func signedArea(_ curves: [Curve]) -> Double {
+    static func signedArea(_ curves: [Curve]) -> Double {
         guard let origin = curves.first?.point(.start) else { return 0 }
         let twiceArea = curves.reduce(0.0) { area, curve in
             guard let start = curve.point(.start), let end = curve.point(.end) else { return area }
@@ -513,13 +598,13 @@ private struct OffsetOutline {
         return twiceArea * 0.5
     }
 
-    static func requireSimple(_ curves: [Curve], message: String) throws {
+    static func requireSimple(_ curves: [Curve], closed: Bool = true, message: String) throws {
         for first in curves.indices {
             let next = (first + 1) % curves.count
             for second in (first + 1)..<curves.count {
                 var joints: [Point2] = []
                 if second == next, let point = curves[first].point(.end) { joints.append(point) }
-                if first == 0, second == curves.count - 1, let point = curves[first].point(.start) { joints.append(point) }
+                if closed, first == 0, second == curves.count - 1, let point = curves[first].point(.start) { joints.append(point) }
                 if try contacts(curves[first], curves[second], excluding: joints) {
                     throw SketchError.invalid(message)
                 }
@@ -654,6 +739,160 @@ private struct OffsetOutline {
 
     private static func cross(_ a: Point2, _ b: Point2) -> Double { a.x * b.y - a.y * b.x }
     private static func normal(_ v: Point2) -> Point2 { Point2(-v.y, v.x) }
+}
+
+private struct ThinWallPath {
+    private struct Endpoint: Hashable {
+        let entityIndex: Int
+        let role: SketchRef.Role
+
+        var opposite: Self { .init(entityIndex: entityIndex, role: role == .start ? .end : .start) }
+    }
+
+    private struct Span {
+        let source: CADID
+        let entry: SketchRef.Role
+        let curve: Curve
+
+        func offset(_ curve: Curve, left: Bool) -> SketchEntity {
+            // Left and right belong to the authored direction, regardless of the path walk.
+            let role = left == (entry == .start) ? "left" : "right"
+            return ThinWallPath.entity(curve, source: source, role: role)
+        }
+
+        func cap(_ curve: Curve, atEntry: Bool) -> SketchEntity {
+            let atStart = atEntry == (entry == .start)
+            return ThinWallPath.entity(curve, source: source, role: atStart ? "cap-start" : "cap-end")
+        }
+    }
+
+    private let spans: [Span]
+    private let closed: Bool
+    private static let tolerance = SketchSolver.linearTolerance
+
+    init(entities: [SketchEntity], space: SketchCoordinateSpace) throws {
+        let disconnected = ThinWallProfileError.path("Join the endpoints into one connected, unbranched path.")
+        let unsupported = ThinWallProfileError.path("Use whole lines and circular arcs, or one standalone circle.")
+        guard (1...64).contains(entities.count) else {
+            throw ThinWallProfileError.path("Use a single path of 1 to 64 curves for Thin Wall.")
+        }
+        guard Set(entities.map(\.id)).count == entities.count else { throw disconnected }
+
+        // Walk from a persistent entity and endpoint so storage or solver order cannot change the section.
+        let sources = entities.sorted { $0.id < $1.id }
+        let endpoints = try sources.enumerated().flatMap { index, entity -> [(end: Endpoint, point: Point2)] in
+            guard entity.curve.kind == .line || entity.curve.kind == .arc else { throw unsupported }
+            guard entity.curve.isValid(in: space), entity.curve.offsetFits(in: space),
+                  entity.curve.kind != .arc || entity.curve.trimLength >= SketchConstraint.linearDimensionRange.lowerBound,
+                  let start = entity.curve.point(.start), let end = entity.curve.point(.end) else {
+                throw ThinWallProfileError.path("Keep the path inside the sketch bounds and remove very short curves.")
+            }
+            guard simd_distance(start, end) > Self.tolerance else {
+                throw ThinWallProfileError.path("Separate the path endpoints or use a circle for a full turn.")
+            }
+            return [(.init(entityIndex: index, role: .start), start), (.init(entityIndex: index, role: .end), end)]
+        }
+
+        var free: [Endpoint] = []
+        var joints: [Endpoint: Endpoint] = [:]
+        for endpoint in endpoints {
+            let matches = endpoints.filter { $0.end != endpoint.end && simd_distance($0.point, endpoint.point) <= Self.tolerance }
+            guard matches.count <= 1 else {
+                throw ThinWallProfileError.path("Remove branches so each joined endpoint meets only one other endpoint.")
+            }
+            if let other = matches.first { joints[endpoint.end] = other.end }
+            else { free.append(endpoint.end) }
+        }
+        let closed = free.isEmpty
+        guard closed || free.count == 2, let first = free.first ?? endpoints.first?.end else { throw disconnected }
+
+        var spans: [Span] = []
+        var visited: Set<Int> = []
+        var next: Endpoint? = first
+        while let entry = next, visited.insert(entry.entityIndex).inserted {
+            let source = sources[entry.entityIndex]
+            let curve = entry.role == .start ? source.curve : source.curve.trimmed(from: 1, to: 0)
+            spans.append(.init(source: source.id, entry: entry.role, curve: curve))
+            next = joints[entry.opposite]
+        }
+        guard spans.count == sources.count, next == (closed ? first : nil) else { throw disconnected }
+        self.spans = spans
+        self.closed = closed
+    }
+
+    func section(halfThickness: Double, space: SketchCoordinateSpace) throws -> [SketchEntity] {
+        let original = spans.map(\.curve)
+        let crossed = "The path touches or crosses itself. Remove intersections and overlaps."
+        do { try OffsetOutline.requireSimple(original, closed: closed, message: crossed) }
+        catch { throw ThinWallProfileError.path(crossed) }
+
+        let left: [Curve]
+        let right: [Curve]
+        do {
+            left = try OffsetOutline.shifted(original, left: halfThickness, closed: closed, space: space)
+            right = try OffsetOutline.shifted(original, left: -halfThickness, closed: closed, space: space)
+        } catch let failure as OffsetOutline.ShiftFailure { throw failure.thinWallError }
+
+        let collision = "The wall touches or crosses the path or itself. Use a smaller thickness."
+        do {
+            try OffsetOutline.requireClear(left, from: original, message: collision)
+            try OffsetOutline.requireClear(right, from: original, message: collision)
+        } catch { throw ThinWallProfileError.thickness(collision) }
+
+        let leftSide = zip(spans, left).map { $0.offset($1, left: true) }
+        if closed {
+            try Self.validateLoops(path: original, left: left, right: right)
+            return leftSide + zip(spans, right).map { $0.offset($1, left: false) }
+        }
+
+        let tooShort = ThinWallProfileError.thickness("An end cap is too short. Increase the thickness.")
+        guard let first = spans.first, let last = spans.last,
+              let leftStart = left.first?.point(.start), let rightStart = right.first?.point(.start),
+              let leftEnd = left.last?.point(.end), let rightEnd = right.last?.point(.end) else { throw tooShort }
+        let startCap = Curve.line(rightStart, leftStart), endCap = Curve.line(leftEnd, rightEnd)
+        guard startCap.isValid(in: space), endCap.isValid(in: space) else { throw tooShort }
+        let rightSide = zip(spans, right).reversed().map { $0.offset($1.trimmed(from: 1, to: 0), left: false) }
+        let section = leftSide + [last.cap(endCap, atEntry: false)] + rightSide + [first.cap(startCap, atEntry: true)]
+        let boundary = section.map(\.curve)
+        do { try OffsetOutline.requireSimple(boundary, message: collision) }
+        catch { throw ThinWallProfileError.thickness(collision) }
+        guard abs(OffsetOutline.signedArea(boundary)) > Self.tolerance * Self.tolerance else {
+            throw ThinWallProfileError.thickness("The wall area collapses. Change the path or use a smaller thickness.")
+        }
+        return section
+    }
+
+    private static func validateLoops(path: [Curve], left: [Curve], right: [Curve]) throws {
+        let area = OffsetOutline.signedArea(path)
+        guard abs(area) > tolerance * tolerance else {
+            throw ThinWallProfileError.path("The closed path must enclose an area.")
+        }
+        let (inner, outer) = area > 0 ? (left, right) : (right, left)
+        let orientation = area > 0 ? 1.0 : -1.0
+        let innerArea = OffsetOutline.signedArea(inner) * orientation
+        let outerArea = OffsetOutline.signedArea(outer) * orientation
+        guard innerArea > tolerance * tolerance, innerArea < abs(area), outerArea > abs(area),
+              let inside = inner.first?.point(.start), let centerline = path.first?.point(.start),
+              OffsetOutline.contains(inside, inside: path), OffsetOutline.contains(centerline, inside: outer) else {
+            throw ThinWallProfileError.thickness("The wall closes the inside of the path. Use a smaller thickness.")
+        }
+
+        let collision = "The wall touches or crosses itself. Use a smaller thickness."
+        do {
+            try OffsetOutline.requireSimple(inner, message: collision)
+            try OffsetOutline.requireSimple(outer, message: collision)
+            try OffsetOutline.requireClear(inner, from: outer, message: collision)
+        } catch { throw ThinWallProfileError.thickness(collision) }
+    }
+
+    static func entity(_ curve: Curve, source: CADID, role: String) -> SketchEntity {
+        var bytes = Array(SHA256.hash(data: Data("org.maccad.thin-wall/\(source)/\(role)".utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0f) | 0x80
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        let uuid = UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                               bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+        return SketchEntity(curve, id: CADID(uuid: uuid))
+    }
 }
 
 private extension Curve {

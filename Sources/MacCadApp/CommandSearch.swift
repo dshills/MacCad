@@ -7,6 +7,7 @@ struct CommandSearch: View {
         case sketchTool(SketchTools.Tool)
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, clearance, fit, fitSelection
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchOutline, sketchFillet, featureMove, featureInsert, alignFaces
+        case thinExtrude
 
         var title: String {
             switch self {
@@ -34,6 +35,7 @@ struct CommandSearch: View {
             case .featureMove: "Move Feature in History"
             case .featureInsert: "Insert Before…"
             case .alignFaces: "Align Faces"
+            case .thinExtrude: "Thin Extrude"
             }
         }
 
@@ -83,6 +85,7 @@ struct CommandSearch: View {
             case .featureMove: "reorder timeline earlier later dependency"
             case .featureInsert: "add feature earlier in history timeline rollback marker"
             case .alignFaces: "position move rotate mating planar faces contact gap centroids"
+            case .thinExtrude: "thin wall rib open path sketch profile thickness extrusion"
             }
         }
 
@@ -133,6 +136,8 @@ struct CommandSearch: View {
                 return document.canInsertBeforeSelectedFeature ? nil : "Choose where to insert a feature in history"
             case .alignFaces:
                 return document.canBeginFaceAlignment ? nil : "Create two active bodies with planar faces"
+            case .thinExtrude:
+                return document.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path"
             case .fitSelection:
                 return document.canFitSelection ? nil : "Select a visible sketch, body, or subshape"
             case .clearance:
@@ -153,7 +158,7 @@ struct CommandSearch: View {
                 let sketching: [Self] = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch]
                 let historyAndInspection: [Self] = document.featureInsertion == nil
                     ? [.edit, .featureMove, .featureInsert, .measure, .measureAngle, .measureFaceDistance, .clearance] : []
-                entries = sketching + modeling + historyAndInspection + [.alignFaces, .fit, .fitSelection, .tangentEdges]
+                entries = sketching + modeling + historyAndInspection + [.thinExtrude, .alignFaces, .fit, .fitSelection, .tangentEdges]
             } else {
                 return []
             }
@@ -208,6 +213,7 @@ struct CommandSearch: View {
             case .featureMove: document.beginFeatureMove()
             case .featureInsert: document.beginFeatureInsertion()
             case .alignFaces: document.beginFaceAlignment()
+            case .thinExtrude: document.beginThinExtrude()
             }
         }
     }

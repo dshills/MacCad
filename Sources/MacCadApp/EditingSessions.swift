@@ -698,6 +698,9 @@ struct ModelCommand: Equatable {
     var target: BodyVersion?
     var amount: String
     var storedAmount: Double?
+    var usesThinWall = false
+    var thinWallThickness = ""
+    var storedThinWallThickness: Double?
     var direction = ExtrudeParameters.Direction.normal
     var edgeSlots: [EdgeSlot] = []
     var replacingEdgeIndex: Int?
@@ -845,7 +848,10 @@ struct ModelCommand: Equatable {
             }
             inputs = sections.map(FeatureInput.profile)
         } else if kind.usesProfile {
-            guard let profile else { throw ModelInputError("Select a closed sketch profile.", fields: .profile) }
+            guard let profile else {
+                let prompt = usesThinWall ? "Select a sketch path or circle." : "Select a closed sketch profile."
+                throw ModelInputError(prompt, fields: .profile)
+            }
             inputs.append(.profile(profile))
         }
         if needsTarget {
@@ -868,8 +874,13 @@ struct ModelCommand: Equatable {
                 inputs.append(endFace)
             }
             let distance = sweepExtent == .distance ? try length(unit) : (try? length(unit)) ?? storedAmount ?? 8
+            let thickness = usesThinWall ? try dimensionValue(.thinWallThickness, unit: unit) : nil
+            if let thickness, !SketchDraft.thinWallThicknessRange.contains(thickness) {
+                throw ModelInputError("Enter a wall thickness from 0.002 to 100,000 mm.", fields: .thinWallThickness)
+            }
             parameters = .extrude(.init(distance: distance, direction: direction, mode: mode,
-                                        extent: sweepExtent, pattern: try repetitionPattern(unit: unit)))
+                                        extent: sweepExtent, pattern: try repetitionPattern(unit: unit),
+                                        thinWallThickness: thickness))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)
@@ -1242,6 +1253,7 @@ struct ModelCommand: Equatable {
         let original: Double?
         switch field {
         case .amount: (text, original) = (amount, storedAmount)
+        case .thinWallThickness: (text, original) = (thinWallThickness, storedThinWallThickness)
         case .otherChamferDistance: (text, original) = (otherChamferDistance, storedOtherChamferDistance)
         case .chamferAngle: (text, original) = (chamferAngle, storedChamferAngle)
         case .floorThickness: (text, original) = (shellFloorThickness, nil)
@@ -1263,6 +1275,14 @@ struct ModelCommand: Equatable {
     }
 
     mutating func dimensionWasTyped(_ field: ModelInputError.Field) { dimensionEdits.type(field) }
+
+    mutating func setUsesThinWall(_ enabled: Bool, unit: LengthUnit) {
+        usesThinWall = enabled
+        guard enabled, storedThinWallThickness == nil, thinWallThickness.isEmpty else { return }
+        let thickness = 2.0
+        storedThinWallThickness = thickness
+        thinWallThickness = exactDimensionText(thickness, for: .thinWallThickness, unit: unit)
+    }
 
     mutating func setChamferMethod(_ method: ChamferMethod, unit: LengthUnit) {
         chamferMethod = method
@@ -1370,6 +1390,9 @@ struct ModelNumericInput {
             default: length
             }
             self.init(field, .command(\.amount), angle ? .angle : .length, range, keepSign: angle)
+        case .thinWallThickness:
+            guard command.acceptsSweepExtent, command.usesThinWall else { return nil }
+            self.init(field, .command(\.thinWallThickness), .length, SketchDraft.thinWallThicknessRange)
         case .otherChamferDistance:
             guard command.kind == .chamfer, command.chamferMethod == .twoDistances else { return nil }
             self.init(field, .command(\.otherChamferDistance), .length, length)

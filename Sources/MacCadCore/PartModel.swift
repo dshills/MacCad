@@ -1135,14 +1135,16 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public var mode: Mode
     public var extent: Extent
     public var pattern: CutPattern?
+    public var thinWallThickness: Double?
 
     public init(distance: Double, direction: Direction = .normal, mode: Mode = .newBody,
-                extent: Extent = .distance, pattern: CutPattern? = nil) {
+                extent: Extent = .distance, pattern: CutPattern? = nil, thinWallThickness: Double? = nil) {
         self.distance = distance
         self.direction = direction
         self.mode = mode
         self.extent = extent
         self.pattern = pattern
+        self.thinWallThickness = thinWallThickness
     }
 
     func validate() throws {
@@ -1153,16 +1155,26 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         guard extent != .toFace || direction != .symmetric else {
             throw SketchError.invalid("To Face requires the Normal or Reverse direction.")
         }
+        if let thinWallThickness { try Self.validateThinWallThickness(thinWallThickness) }
+    }
+
+    static func validateThinWallThickness(_ thickness: Double) throws {
+        guard SketchDraft.thinWallThicknessRange.contains(thickness) else {
+            throw ModelInputError("Enter a wall thickness from 0.002 to 100,000 mm.", fields: .thinWallThickness)
+        }
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["distance", "direction", "mode", "extent", "pattern"])
+        try object.requireKeys(["distance", "direction", "mode", "extent", "pattern", "thinWallThickness"])
+        let thinWallThickness = object.contains("thinWallThickness")
+            ? try object.decode(Double.self, forKey: "thinWallThickness") : nil
         self.init(distance: try object.decode(Double.self, forKey: "distance"),
                   direction: try object.decode(Direction.self, forKey: "direction"),
                   mode: try object.decode(Mode.self, forKey: "mode"),
                   extent: try object.decodeIfPresent(Extent.self, forKey: "extent") ?? .distance,
-                  pattern: try object.decodeIfPresent(CutPattern.self, forKey: "pattern"))
+                  pattern: try object.decodeIfPresent(CutPattern.self, forKey: "pattern"),
+                  thinWallThickness: thinWallThickness)
         try validate()
     }
 
@@ -1173,6 +1185,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         try object.encode(mode, forKey: "mode")
         if extent != .distance { try object.encode(extent, forKey: "extent") }
         try object.encodeIfPresent(pattern, forKey: "pattern")
+        try object.encodeIfPresent(thinWallThickness, forKey: "thinWallThickness")
     }
 
     func sweepRange(frame: SketchFrame, target: SolidProperties?) -> (start: Double, distance: Double) {

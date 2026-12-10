@@ -453,7 +453,9 @@ extension Feature.Parameters {
         }
         switch self {
         case .extrude(let p):
-            return (p.extent == .distance ? [(.amount, .length)] : []) + patternFields(p.pattern)
+            var fields: [(ModelInputError.Field, ParameterKind)] = p.extent == .distance ? [(.amount, .length)] : []
+            if p.thinWallThickness != nil { fields.append((.thinWallThickness, .length)) }
+            return fields + patternFields(p.pattern)
         case .bodyPattern(let p): return patternFields(p.pattern)
         case .revolve, .draft: return [(.amount, .angle)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
@@ -578,6 +580,11 @@ extension Feature.Parameters {
         case .extrude(var p):
             p.distance = try length(p.distance)
             p.pattern = try p.pattern.map(resolvedPattern)
+            if let thickness = p.thinWallThickness {
+                let resolved = value(.thinWallThickness, thickness)
+                try ExtrudeParameters.validateThinWallThickness(resolved)
+                p.thinWallThickness = resolved
+            }
             return .extrude(p)
         case .bodyPattern(let p):
             let pattern = try resolvedPattern(p.pattern)
