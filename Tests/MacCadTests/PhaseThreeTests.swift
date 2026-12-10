@@ -5145,6 +5145,119 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testSketchPasteKeepsInternalConstraintsAndSameDocumentFormulas() async throws {
+        let service = geometry
+        let frame = SketchFrame(.xy)
+        func setParameters(on document: SceneDocument, width: Int, origin: Int) async throws {
+            let parameters = try [("stock_width", width), ("stock_origin", origin)].map { name, value in
+                try DocumentParameter(name: name, kind: .length, formula: .init("\(value) mm", unit: .mm))
+            }
+            document.applyParameters(parameters, onReady: {}, onError: { XCTFail($0) })
+            await waitForWorker(document)
+        }
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        try await setParameters(on: document, width: 24, origin: 7)
+        let baseline = document.part.package.manifest
+        let originalAnchor = Point2(7, -6)
+        var original = SketchDraft()
+        let rectangleIDs = try original.rectangle(originalAnchor, Point2(31, 8), dimensioned: true)
+        let first = try XCTUnwrap(rectangleIDs.first)
+        let fixed = try XCTUnwrap(original.constraints.first { $0.kind == .fixPoint })
+        let width = try XCTUnwrap(original.constraints.first { $0.kind == .length && $0.refs.first?.entityId == first })
+        let guide = SketchEntity(.line(Point2(31, -6), Point2(37, -10)), construction: true)
+        let external = SketchConstraint(.coincident, [.init(first, .end), .init(guide.id, .start)])
+        original.entities.append(guide)
+        original.constraints.append(external)
+        let widthFormula = try ParameterFormula("stock_width", unit: .mm)
+        let originFormula = try ParameterFormula("stock_origin", unit: .mm)
+        let originalFormulas: [SketchDimensionField: ParameterFormula] = [
+            .scalar(width.id): widthFormula, .coordinate(fixed.id, 0): originFormula
+        ]
+        document.showSketch(.init(frame: frame, support: .datum(.xy), draft: original, dimensionFormulas: originalFormulas))
+        for id in rectangleIDs.reversed() { document.sketchTools.select(.init(id, .entity), additive: true) }
+
+        let payload = try document.copySketchCurves()
+        XCTAssertEqual(payload.geometry.entities.map(\.id), rectangleIDs)
+        XCTAssertEqual(payload.geometry.anchor, originalAnchor)
+        let internalIDs = Set(original.constraints.map(\.id)).subtracting([external.id])
+        XCTAssertEqual(Set(payload.geometry.constraints.map(\.id)), internalIDs)
+        XCTAssertEqual(payload.dimensionFormulas, originalFormulas)
+        XCTAssertFalse(document.canUndo)
+
+        document.beginSketchPaste(payload)
+        document.placeSketchPaste(at: originalAnchor)
+        await waitForWorker(document)
+        XCTAssertNil(document.sketchPaste?.preview)
+        XCTAssertNotNil(document.error)
+        XCTAssertEqual(document.sketch?.draft, original)
+        document.cancelSketchPaste()
+
+        let target = Point2(80, 36)
+        document.beginSketchPaste(payload)
+        document.placeSketchPaste(at: target)
+        await waitForWorker(document)
+        let preview = try XCTUnwrap(document.sketchPaste?.preview, document.error ?? "Expected a paste preview")
+        XCTAssertEqual(document.sketch?.draft, original)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        func checkCopy(in draft: SketchDraft, ownedBy ids: Set<CADID>, at anchor: Point2) throws -> (fixed: CADID, width: CADID) {
+            let lines = draft.entities.filter { ids.contains($0.id) }
+            XCTAssertEqual(lines.count, 4)
+            XCTAssertTrue(ids.isDisjoint(with: rectangleIDs))
+            let firstLine = try XCTUnwrap(lines.first)
+            let references = draft.constraints.filter { constraint in
+                constraint.refs.contains { $0.entityId.map(ids.contains) == true }
+            }
+            XCTAssertEqual(references.count, internalIDs.count)
+            XCTAssertTrue(internalIDs.isDisjoint(with: references.map(\.id)))
+            XCTAssertTrue(references.flatMap(\.refs).allSatisfy { $0.entityId.map(ids.contains) == true })
+            let start = try XCTUnwrap(firstLine.curve.point(.start))
+            let end = try XCTUnwrap(firstLine.curve.point(.end))
+            XCTAssertEqual(simd_distance(start, anchor), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(end, anchor + Point2(24, 0)), 0, accuracy: 1e-8)
+            let fixedCorner = try XCTUnwrap(references.first { $0.kind == .fixPoint })
+            let fixedWidth = try XCTUnwrap(references.first { $0.kind == .length && $0.refs.first?.entityId == firstLine.id })
+            XCTAssertEqual(fixedCorner.value, .point(anchor))
+            XCTAssertEqual(fixedWidth.value, .scalar(24))
+            return (fixedCorner.id, fixedWidth.id)
+        }
+
+        let copy = try checkCopy(in: preview.session.draft, ownedBy: preview.created, at: target)
+        document.applySketchPaste()
+        XCTAssertNil(document.sketchPaste)
+        let pasted = try XCTUnwrap(document.sketch?.draft)
+        let formulas = try XCTUnwrap(document.sketch?.dimensionFormulas)
+        XCTAssertEqual(formulas[.scalar(copy.width)], widthFormula)
+        let movedOrigin = try XCTUnwrap(formulas[.coordinate(copy.fixed, 0)])
+        XCTAssertEqual(try movedOrigin.references(), ["stock_origin"])
+        let newX = try movedOrigin.evaluate(as: .length) { name in try XCTUnwrap(document.parameterValues[name]) }
+        XCTAssertEqual(newX, target.x, accuracy: 1e-8)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertTrue(document.canUndo)
+        document.undo()
+        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.sketch?.draft, original)
+        XCTAssertEqual(document.sketch?.dimensionFormulas, originalFormulas)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, pasted)
+        XCTAssertEqual(document.sketch?.dimensionFormulas, formulas)
+
+        let other = SceneDocument(geometry: service, recoveryRoot: try folder())
+        try await setParameters(on: other, width: 40, origin: 30)
+        other.showSketch(.init(frame: frame, support: .datum(.xy)))
+        let foreignTarget = Point2(16, 30)
+        other.beginSketchPaste(payload)
+        other.placeSketchPaste(at: foreignTarget)
+        await waitForWorker(other)
+        let foreign = try XCTUnwrap(other.sketchPaste?.preview, other.error ?? "Expected a paste preview")
+        _ = try checkCopy(in: foreign.session.draft, ownedBy: foreign.created, at: foreignTarget)
+        XCTAssertTrue(foreign.created.isDisjoint(with: preview.created))
+        other.applySketchPaste()
+        XCTAssertEqual(other.sketch?.dimensionFormulas, [:])
+        XCTAssertEqual(other.sketch?.draft, foreign.session.draft)
+    }
+
+    @MainActor
     func testSketchOutlinePreviewsAClosedWallAndRejectsStaleOrCollapsedInput() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         var draft = SketchDraft()

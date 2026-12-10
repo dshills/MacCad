@@ -305,6 +305,87 @@ struct SketchFilletInspector: View {
     }
 }
 
+struct SketchPasteInspector: View {
+    @ObservedObject var document: SceneDocument
+    let paste: SketchPasteDraft
+    let style: WorkspaceStyle
+    @FocusState private var coordinateFocus: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Paste Sketch").font(.headline)
+            Text("Click the sketch to place the anchor, or enter exact coordinates.")
+                .font(.callout).foregroundStyle(style.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            LabeledContent("Curves to paste", value: paste.payload.geometry.entities.count.formatted())
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                coordinate("X", axis: 0, value: paste.x)
+                coordinate("Y", axis: 1, value: paste.y)
+            }
+            .disabled(document.isWorking)
+            if !clipboardChanges.isEmpty {
+                Label(clipboardChanges.joined(separator: " · "), systemImage: "info.circle")
+                    .font(.caption).foregroundStyle(style.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !paste.formulasKept {
+                Text("Formula-driven dimensions use their copied values in this document.")
+                    .font(.caption).foregroundStyle(style.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if document.isWorking {
+                ProgressView("Checking Placement…").controlSize(.small)
+            } else if let error = document.error {
+                Label(error, systemImage: "exclamationmark.circle.fill")
+                    .foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Cancel", action: document.cancelSketchPaste)
+                Spacer()
+                if document.canApplySketchPaste {
+                    Button("Apply Paste", action: document.applySketchPaste)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(coordinateFocus == nil ? .defaultAction : nil)
+                } else {
+                    Button("Preview", action: document.previewSketchPaste)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(coordinateFocus == nil ? .defaultAction : nil)
+                        .disabled(document.isWorking)
+                }
+            }
+        }
+        .padding(14)
+    }
+
+    private var clipboardChanges: [String] {
+        let payload = paste.payload
+        let changes = [(payload.omittedConstraints, "constraint", "omitted"),
+                       (payload.detachedOffsets, "offset", "detached"),
+                       (payload.detachedProjections, "projection", "detached")]
+        return changes.compactMap { count, noun, action in
+            guard count > 0 else { return nil }
+            return "\(count.formatted()) \(noun)\(count == 1 ? "" : "s") \(action)"
+        }
+    }
+
+    private func coordinate(_ title: String, axis: Int, value: String) -> some View {
+        let label = "\(title) (\(document.unit.rawValue))"
+        return GridRow {
+            Text(label)
+            TextField(label, text: Binding(get: { value }, set: { document.setSketchPasteCoordinate($0, axis: axis) }))
+                .labelsHidden()
+                .accessibilityLabel("Paste anchor \(title)")
+                .focused($coordinateFocus, equals: axis)
+                .onSubmit {
+                    Task { @MainActor in
+                        await Task.yield()
+                        if !document.canApplySketchPaste { document.previewSketchPaste() }
+                    }
+                }
+        }
+    }
+}
+
 @MainActor
 final class SketchTools: ObservableObject {
     struct DimensionRequest: Identifiable {
@@ -540,6 +621,7 @@ struct SketchCanvas: View {
     let session: SketchSession
     let active: Bool
     @State private var hover: SketchRef?
+    @State private var pastePointer: CGPoint?
     @State private var trimHover: TrimHover?
     @State private var extendHover: ExtendHover?
     @State private var guidePoint: Point2?
@@ -685,6 +767,12 @@ struct SketchCanvas: View {
         .onChange(of: document.hasSketchPreviewCommand) { _, previewing in
             if previewing { cancelMarqueeDrag() }
         }
+        .onChange(of: document.sketchPaste != nil) { _, _ in
+            pastePointer = nil
+            hover = nil
+            guidePoint = nil
+            snapHit = nil
+        }
         .onChange(of: trackingDrag) { _, dragging in
             if !dragging {
                 canvasDrag = nil
@@ -694,6 +782,7 @@ struct SketchCanvas: View {
         .onChange(of: active) { _, active in
             if !active {
                 hover = nil
+                pastePointer = nil
                 guidePoint = nil
                 snapHit = nil
                 trimHover = nil
@@ -814,10 +903,14 @@ struct SketchCanvas: View {
         let mirror = document.sketchMirror
         let outline = document.sketchOutline
         let fillet = document.sketchFillet
+        let paste = document.sketchPaste
+        let pasted = paste?.preview
         let filletLines = fillet?.lines ?? []
         let filletReview = fillet?.review
-        let geometryPreview = mirror?.preview ?? outline?.preview
+        let geometryPreview = mirror?.preview ?? outline?.preview ?? pasted
         let editingOffset = outline?.editingLink == nil ? nil : outline?.preview
+        let previewDraft = filletReview?.preview.session.draft ?? editingOffset?.session.draft ?? pasted?.session.draft
+        let previewCurves = editingOffset?.created ?? pasted?.created ?? []
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let marquee, let marqueeInk {
@@ -837,8 +930,7 @@ struct SketchCanvas: View {
                 }
                 context.stroke(path, with: .color(style.secondary.opacity(0.68)), lineWidth: 1)
             }
-            let previewDraft = filletReview?.preview.session.draft ?? editingOffset?.session.draft
-            for entity in previewDraft?.entities ?? session.draft.entities where editingOffset?.created.contains(entity.id) != true {
+            for entity in previewDraft?.entities ?? session.draft.entities where !previewCurves.contains(entity.id) {
                 let chosen = selectedEntities.contains(entity.id)
                     || tools.highlightedReference?.entityId == entity.id || relatedEntities.contains(entity.id)
                     || hover == SketchRef(entity.id, .entity)
@@ -890,6 +982,9 @@ struct SketchCanvas: View {
                     context.stroke(plane.path(for: entity.curve), with: .color(style.linear),
                                    style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
                 }
+            }
+            if let paste, let anchor = paste.placement ?? pastePointer.map(plane.world) {
+                drawPastePlacement(paste, at: anchor, in: plane, context: context)
             }
             func drawHandle(_ ref: SketchRef, _ point: Point2, emphasized: Bool) {
                 let location = plane.screen(point)
@@ -956,6 +1051,10 @@ struct SketchCanvas: View {
                 guard tools.marquee == nil else { return }
                 switch phase {
                 case .active(let location):
+                    if let paste = document.sketchPaste {
+                        if paste.placement == nil { pastePointer = location }
+                        return
+                    }
                     if document.sketchMirror != nil {
                         hover = copyReference(at: location, plane: plane, candidates: document.sketchMirrorAxes)
                         return
@@ -990,6 +1089,7 @@ struct SketchCanvas: View {
                     }
                 case .ended:
                     hover = nil
+                    pastePointer = nil
                     guidePoint = nil
                     snapHit = nil
                     trimHover = nil
@@ -997,6 +1097,27 @@ struct SketchCanvas: View {
                 }
             }
             .accessibilityLabel("Sketch drawing area")
+    }
+
+    private func drawPastePlacement(_ paste: SketchPasteDraft, at anchor: Point2, in plane: Paper, context: GraphicsContext) {
+        if paste.preview == nil {
+            let geometry = paste.payload.geometry
+            let offset = anchor - geometry.anchor
+            for entity in geometry.entities {
+                let curve = entity.curve.translated(by: offset)
+                context.stroke(plane.path(for: curve), with: .color(style.linear.opacity(0.75)),
+                               style: StrokeStyle(lineWidth: 1.6, dash: [5, 4]))
+            }
+        }
+        let screen = plane.screen(anchor)
+        let mark = Path { path in
+            path.addEllipse(in: CGRect(x: screen.x - 4, y: screen.y - 4, width: 8, height: 8))
+            path.move(to: CGPoint(x: screen.x - 8, y: screen.y))
+            path.addLine(to: CGPoint(x: screen.x + 8, y: screen.y))
+            path.move(to: CGPoint(x: screen.x, y: screen.y - 8))
+            path.addLine(to: CGPoint(x: screen.x, y: screen.y + 8))
+        }
+        context.stroke(mark, with: .color(paste.preview == nil ? style.linear : style.valid), lineWidth: 1.5)
     }
 
     private func guidePath(in plane: Paper) -> Path {
@@ -1130,6 +1251,10 @@ struct SketchCanvas: View {
     }
 
     private func click(_ location: CGPoint, plane: Paper) {
+        if document.sketchPaste != nil {
+            document.placeSketchPaste(at: plane.world(location))
+            return
+        }
         if document.sketchMirror != nil {
             if let axis = copyReference(at: location, plane: plane, candidates: document.sketchMirrorAxes)?.entityId {
                 document.chooseSketchMirrorAxis(axis)

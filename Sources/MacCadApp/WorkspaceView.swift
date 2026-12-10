@@ -905,6 +905,7 @@ struct WorkspaceView: View {
             let mirror = document.sketchMirror
             let outline = document.sketchOutline
             let fillet = document.sketchFillet
+            let paste = document.sketchPaste
             let showsSketchInspector = projection == nil && !document.hasSketchPreviewCommand
             ZStack(alignment: .topLeading) {
                 SketchInspector(document: document, tools: document.sketchTools, session: session,
@@ -921,6 +922,8 @@ struct WorkspaceView: View {
                     SketchOutlineInspector(document: document, outline: outline, session: session, style: style)
                 } else if let fillet {
                     SketchFilletInspector(document: document, fillet: fillet, session: session, style: style)
+                } else if let paste {
+                    SketchPasteInspector(document: document, paste: paste, style: style)
                 }
             }
         } else if let command = document.command, !isInlineScrubbing {

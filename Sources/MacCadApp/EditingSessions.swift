@@ -128,6 +128,77 @@ struct SketchMirrorDraft {
     var preview: SketchGeometryPreview?
 }
 
+struct SketchClipboardPayload: Codable, Sendable {
+    static let currentVersion = 1
+    let formatVersion: Int
+    let sourceDocument: CADID
+    let geometry: SketchClipboardGeometry
+    let dimensionFormulas: [SketchDimensionField: ParameterFormula]
+    let omittedConstraints: Int
+    let detachedOffsets: Int
+    let detachedProjections: Int
+
+    func formulas(for paste: SketchPaste) throws -> [SketchDimensionField: ParameterFormula] {
+        let constraints = Dictionary(uniqueKeysWithValues: geometry.constraints.map { ($0.id, $0) })
+        var result: [SketchDimensionField: ParameterFormula] = [:]
+        for (field, formula) in dimensionFormulas {
+            switch field {
+            case .scalar(let original):
+                if let id = paste.constraintIDs[original], constraints[original]?.kind.hasScalar == true {
+                    result[.scalar(id)] = formula
+                }
+            case .coordinate(let original, let axis):
+                if (0..<2).contains(axis), let id = paste.constraintIDs[original],
+                   case .point(let point)? = constraints[original]?.value {
+                    result[.coordinate(id, axis)] = try formula.adjusted(
+                        from: point[axis], to: point[axis] + paste.translation[axis], as: .length)
+                }
+            case .outlineOffset(let original):
+                if let id = paste.outlineIDs[original] { result[.outlineOffset(id)] = formula }
+            }
+        }
+        return result
+    }
+}
+
+struct SketchPasteDraft {
+    let id = UUID()
+    let payload: SketchClipboardPayload
+    let formulasKept: Bool
+    var x: String
+    var y: String
+    var placement: Point2?
+    var exactPlacement: Point2?
+    var preview: SketchGeometryPreview?
+
+    init(payload: SketchClipboardPayload, in document: CADID, unit: LengthUnit) {
+        self.payload = payload
+        formulasKept = payload.sourceDocument == document || payload.dimensionFormulas.isEmpty
+        let suggested = payload.geometry.anchor + Point2(10, 10)
+        x = Dimensions.format(suggested.x, unit: unit)
+        y = Dimensions.format(suggested.y, unit: unit)
+    }
+
+    mutating func place(at point: Point2, unit: LengthUnit) {
+        placement = point
+        exactPlacement = point
+        x = Dimensions.format(point.x, unit: unit)
+        y = Dimensions.format(point.y, unit: unit)
+        preview = nil
+    }
+
+    func target(unit: LengthUnit, parameters: [String: ParameterValue]) throws -> Point2 {
+        func coordinate(_ text: String, axis: Int) throws -> Double {
+            if let exactPlacement, Dimensions.format(exactPlacement[axis], unit: unit) == text { return exactPlacement[axis] }
+            return try Dimensions.evaluateFormula(text, kind: .length, unit: unit) { name in
+                guard let value = parameters[name] else { throw SketchError.invalid("Unknown parameter “\(name)”.") }
+                return value
+            }.value
+        }
+        return try Point2(coordinate(x, axis: 0), coordinate(y, axis: 1))
+    }
+}
+
 struct SketchOutlineDraft {
     enum Direction: String, CaseIterable {
         case inward = "Inward", outward = "Outward"

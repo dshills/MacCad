@@ -137,6 +137,17 @@ public enum Curve: Equatable, Sendable {
         }
     }
 
+    public func translated(by offset: Point2) -> Curve {
+        switch self {
+        case .line(let a, let b): .line(a + offset, b + offset)
+        case .circle(let center, let radius): .circle(center: center + offset, radius: radius)
+        case .arc(let center, let radius, let start, let sweep):
+            .arc(center: center + offset, radius: radius, startAngle: start, sweep: sweep)
+        case .spline(let a, let b, let c, let d):
+            .spline(start: a + offset, control1: b + offset, control2: c + offset, end: d + offset)
+        }
+    }
+
     public var lineMidpoint: Point2? {
         guard case .line(let start, let end) = self else { return nil }
         return (start + end) * 0.5
@@ -735,6 +746,169 @@ public struct SketchDraft: Equatable, Sendable {
     }
 }
 
+public struct SketchClipboardGeometry: Codable, Equatable, Sendable {
+    public let entities: [SketchEntity]
+    public let constraints: [SketchConstraint]
+    public let outlineOffsets: [SketchOutlineLink]
+    public let anchor: Point2
+
+    fileprivate func validate(in coordinateSpace: SketchCoordinateSpace) throws {
+        let ids = entities.map(\.id) + constraints.map(\.id) + outlineOffsets.map(\.id)
+        guard !entities.isEmpty, Set(ids).count == ids.count, anchor.x.isFinite, anchor.y.isFinite,
+              entities.allSatisfy({ $0.curve.isValid(in: coordinateSpace) }) else {
+            throw SketchError.invalid("The sketch clipboard contains invalid or duplicate geometry.")
+        }
+        let curves = Dictionary(uniqueKeysWithValues: entities.map { ($0.id, $0.curve) })
+        guard constraints.allSatisfy({ $0.isValidForClipboard(in: curves, coordinateSpace: coordinateSpace) }) else {
+            throw SketchError.invalid("The sketch clipboard contains an invalid constraint or reference.")
+        }
+        try SketchDraft(entities: entities, constraints: constraints, coordinateSpace: coordinateSpace,
+                        outlineOffsets: outlineOffsets).validateOutlineOffsets()
+    }
+}
+
+public struct SketchPaste: Equatable, Sendable {
+    public let draft: SketchDraft
+    public let entityIDs: [CADID: CADID]
+    public let constraintIDs: [CADID: CADID]
+    public let outlineIDs: [CADID: CADID]
+    public let translation: Point2
+}
+
+public extension SketchDraft {
+    func clipboardGeometry(for selected: Set<CADID>, excludingConstraints: Set<CADID> = []) throws -> SketchClipboardGeometry {
+        let copies = entities.filter { selected.contains($0.id) }
+        guard let first = copies.first else { throw SketchError.invalid("Select sketch curves to copy.") }
+        guard Set(copies.map(\.id)) == selected, let anchor = first.curve.point(.start) ?? first.curve.point(.center) else {
+            throw SketchError.invalid("One or more selected curves are unavailable.")
+        }
+        let copiedConstraints = constraints.filter { constraint in
+            constraint.kind != .lockCurve && !excludingConstraints.contains(constraint.id)
+                && constraint.refs.allSatisfy { $0.entityId.map(selected.contains) == true }
+        }
+        let copiedOutlines = outlineOffsets.filter { link in
+            link.sourceIDs.allSatisfy(selected.contains) && link.outputIDs.allSatisfy(selected.contains)
+        }
+        let geometry = SketchClipboardGeometry(entities: copies, constraints: copiedConstraints,
+                                               outlineOffsets: copiedOutlines, anchor: anchor)
+        try geometry.validate(in: coordinateSpace)
+        return geometry
+    }
+
+    func pasting(_ geometry: SketchClipboardGeometry, at anchor: Point2) throws -> SketchPaste {
+        // A face sketch can author coordinates beyond the datum range. Validate its payload in the widest
+        // supported space before applying the destination's actual coordinate limits.
+        try geometry.validate(in: .planarFace)
+        let offset = anchor - geometry.anchor
+        guard coordinateSpace.contains(anchor), offset.x.isFinite, offset.y.isFinite else {
+            throw SketchError.invalid("Choose a paste location within the sketch coordinate limits.")
+        }
+        var result = self
+        var entityIDs: [CADID: CADID] = [:], constraintIDs: [CADID: CADID] = [:], outlineIDs: [CADID: CADID] = [:]
+        var usedIDs = Set(entities.map(\.id) + constraints.map(\.id) + outlineOffsets.map(\.id))
+        usedIDs.formUnion(geometry.entities.map(\.id))
+        usedIDs.formUnion(geometry.constraints.map(\.id))
+        usedIDs.formUnion(geometry.outlineOffsets.map(\.id))
+        func freshID() -> CADID {
+            var id = CADID()
+            while !usedIDs.insert(id).inserted { id = CADID() }
+            return id
+        }
+        for entity in geometry.entities {
+            try Task.checkCancellation()
+            let curve = entity.curve.translated(by: offset)
+            guard curve.isValid(in: coordinateSpace) else {
+                throw SketchError.invalid("A pasted curve would exceed the sketch coordinate or size limits.")
+            }
+            guard !result.entities.contains(where: { curve.coincidesForCopy(with: $0.curve) }) else {
+                throw SketchError.invalid("A pasted curve would coincide with geometry already in the sketch.")
+            }
+            let id = freshID()
+            entityIDs[entity.id] = id
+            result.entities.append(SketchEntity(curve, construction: entity.construction, id: id))
+        }
+
+        func pastedEntityID(_ original: CADID?) throws -> CADID {
+            guard let original, let id = entityIDs[original] else {
+                throw SketchError.invalid("The sketch clipboard references a curve outside the copy.")
+            }
+            return id
+        }
+        for constraint in geometry.constraints {
+            let refs = try constraint.refs.map { SketchRef(try pastedEntityID($0.entityId), $0.role) }
+            var value = constraint.value
+            if case .point(let fixed) = value {
+                let point = fixed + offset
+                guard coordinateSpace.contains(point) else {
+                    throw SketchError.invalid("A pasted fixed point would exceed the sketch coordinate limits.")
+                }
+                value = .point(point)
+            }
+            let id = freshID()
+            constraintIDs[constraint.id] = id
+            result.constraints.append(SketchConstraint(constraint.kind, refs, value, id: id))
+        }
+        for link in geometry.outlineOffsets {
+            let id = freshID()
+            let copy = try SketchOutlineLink(id: id, seed: pastedEntityID(link.seed), distance: link.distance, outward: link.outward,
+                                             sourceIDs: link.sourceIDs.map { try pastedEntityID($0) },
+                                             outputIDs: link.outputIDs.map { try pastedEntityID($0) })
+            outlineIDs[link.id] = id
+            result.outlineOffsets.append(copy)
+        }
+        try result.validateOutlineOffsets()
+        return SketchPaste(draft: result, entityIDs: entityIDs, constraintIDs: constraintIDs,
+                           outlineIDs: outlineIDs, translation: offset)
+    }
+}
+
+private extension SketchConstraint {
+    func isValidForClipboard(in curves: [CADID: Curve], coordinateSpace: SketchCoordinateSpace) -> Bool {
+        guard kind != .lockCurve, refs.count == kind.referenceCount else { return false }
+        let referenced = refs.compactMap { $0.entityId.flatMap { curves[$0] } }
+        guard referenced.count == refs.count else { return false }
+        switch (kind, value) {
+        case (.fixPoint, .point(let point)) where coordinateSpace.contains(point): break
+        case (.angle, .scalar(let angle)) where angle > 0 && angle < 2 * .pi: break
+        case (.radius, .scalar(let radius)) where Curve.supportedRadiusRange.contains(radius): break
+        case (.length, .scalar(let length)), (.distance, .scalar(let length)):
+            guard Self.linearDimensionRange.contains(length) else { return false }
+        case (_, nil) where kind != .fixPoint && !kind.hasScalar: break
+        default: return false
+        }
+
+        func point(_ index: Int) -> Bool { referenced[index].point(refs[index].role) != nil }
+        func line(_ index: Int) -> Bool { refs[index].role == .entity && referenced[index].kind == .line }
+        func round(_ index: Int) -> Bool { refs[index].role == .entity && referenced[index].radius != nil }
+        switch kind {
+        case .horizontal, .vertical, .length, .parallel, .perpendicular, .equalLength, .angle:
+            return refs.indices.allSatisfy(line)
+        case .radius, .equalRadius:
+            return refs.indices.allSatisfy(round)
+        case .fixPoint, .coincident, .distance:
+            return refs.indices.allSatisfy(point)
+        case .horizontalAlignment, .verticalAlignment:
+            return refs[0] != refs[1] && refs.indices.allSatisfy(point)
+        case .midpoint:
+            return point(0) && line(1)
+        case .concentric:
+            return refs.indices.allSatisfy { index in
+                referenced[index].radius != nil && (refs[index].role == .entity || refs[index].role == .center)
+            }
+        case .tangent:
+            return refs[0] != refs[1] && (round(0) && (round(1) || line(1)) || line(0) && round(1))
+        case .tangentInside:
+            return refs[0] != refs[1] && round(0) && round(1)
+        case .tangentAtJoin:
+            let kinds = referenced.map(\.kind)
+            return refs.allSatisfy { $0.role.isEndpoint }
+                && (kinds == [.line, .arc] || kinds == [.arc, .line])
+        case .lockCurve:
+            return false
+        }
+    }
+}
+
 public struct SketchMirror: Equatable, Sendable {
     public let draft: SketchDraft
     /// Original entity IDs mapped to the independent mirrored entities.
@@ -769,7 +943,7 @@ public extension SketchDraft {
             guard curve.isValid(in: coordinateSpace) else {
                 throw SketchError.invalid("The mirrored curve would exceed the sketch coordinate or size limits.")
             }
-            guard !result.entities.contains(where: { curve.coincidesForMirror(with: $0.curve) }) else {
+            guard !result.entities.contains(where: { curve.coincidesForCopy(with: $0.curve) }) else {
                 throw SketchError.invalid("A mirrored curve would coincide with geometry already in the sketch.")
             }
             let copy = SketchEntity(curve, construction: source.construction)
@@ -886,7 +1060,7 @@ private struct SketchReflection {
 }
 
 private extension Curve {
-    func coincidesForMirror(with other: Curve) -> Bool {
+    func coincidesForCopy(with other: Curve) -> Bool {
         // Compare whole curves at floating-point precision. A nearby curve
         // must still be available for the normal sketch/profile validation.
         func same(_ a: Double, _ b: Double) -> Bool {

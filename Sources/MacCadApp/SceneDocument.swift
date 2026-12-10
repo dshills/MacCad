@@ -150,6 +150,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var inspectingSolidDuringSketch = false
     @Published private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft?
     @Published private(set) var sketchMirror: SketchMirrorDraft?
+    @Published private(set) var sketchPaste: SketchPasteDraft?
     @Published private(set) var sketchOutline: SketchOutlineDraft?
     @Published private(set) var sketchFillet: SketchFilletDraft?
     @Published private(set) var part: PartEvaluation
@@ -489,6 +490,33 @@ final class SceneDocument: ObservableObject {
     func deleteSketchCurves(_ ids: Set<CADID>) {
         guard canDeleteSketchCurves, sketchDeletion(for: ids) != nil else { return }
         editSketch { draft in draft.delete(ids) }
+    }
+
+    var canPasteSketchCurves: Bool { canDeleteSketchCurves && sketchTools.tool == .select }
+    var canCopySketchCurves: Bool { canPasteSketchCurves && !selectedSketchCurveIDs.isEmpty }
+
+    func copySketchCurves() throws -> SketchClipboardPayload {
+        guard canCopySketchCurves, let sketch else { throw SketchError.invalid("Select whole sketch curves to copy.") }
+        let selected = selectedSketchCurveIDs
+        let projectionAnchors = Set(sketch.draft.constraints.filter { $0.anchorsProjectedCurve(in: sketch.projectedEntities) }.map(\.id))
+        let geometry = try sketch.draft.clipboardGeometry(for: selected, excludingConstraints: projectionAnchors)
+        let constraints = Set(geometry.constraints.map(\.id))
+        let outlines = Set(geometry.outlineOffsets.map(\.id))
+        let omitted = sketch.visibleConstraints.filter { constraint in
+            !constraints.contains(constraint.id) && constraint.refs.contains { $0.entityId.map(selected.contains) == true }
+        }
+        let detached = sketch.draft.outlineOffsets.filter {
+            !outlines.contains($0.id) && !selected.isDisjoint(with: $0.outputIDs)
+        }
+        let formulas = sketch.dimensionFormulas.filter { field, _ in
+            if case .outlineOffset(let id) = field { return outlines.contains(id) }
+            return constraints.contains(field.constraint)
+        }
+        return SketchClipboardPayload(formatVersion: SketchClipboardPayload.currentVersion,
+                                      sourceDocument: part.package.manifest.documentId, geometry: geometry,
+                                      dimensionFormulas: formulas, omittedConstraints: omitted.count,
+                                      detachedOffsets: detached.count,
+                                      detachedProjections: selected.intersection(sketch.projectedEntities).count)
     }
 
     var canFindCommand: Bool { !commandSearch && (canStartFeature || canChooseSketchTool) }
@@ -2157,6 +2185,7 @@ final class SceneDocument: ObservableObject {
         sketchMirror = nil
         sketchOutline = nil
         sketchFillet = nil
+        sketchPaste = nil
         inspectingSolidDuringSketch = false
         sketch = session
         sketchEditFeedback = SketchEditFeedback()
@@ -2318,10 +2347,10 @@ final class SceneDocument: ObservableObject {
         sketch?.draft.entities.filter { $0.curve.kind == .line } ?? []
     }
 
-    var hasSketchPreviewCommand: Bool { sketchMirror != nil || sketchOutline != nil || sketchFillet != nil }
+    var hasSketchPreviewCommand: Bool { sketchMirror != nil || sketchOutline != nil || sketchFillet != nil || sketchPaste != nil }
 
     var sketchGeometryPreview: SketchGeometryPreview? {
-        sketchMirror?.preview ?? sketchOutline?.preview ?? sketchFillet?.review?.preview
+        sketchMirror?.preview ?? sketchOutline?.preview ?? sketchFillet?.review?.preview ?? sketchPaste?.preview
     }
 
     private var canBeginSketchPreviewCommand: Bool {
@@ -2385,6 +2414,78 @@ final class SceneDocument: ObservableObject {
         guard sketchMirror != nil else { return }
         if isWorking && isPreviewing { cancelLoad() }
         sketchMirror = nil
+        error = nil
+    }
+
+    func beginSketchPaste(_ payload: SketchClipboardPayload) {
+        guard canPasteSketchCurves else { return }
+        guard payload.formatVersion == SketchClipboardPayload.currentVersion, !payload.geometry.entities.isEmpty else {
+            report(SketchError.invalid("The clipboard does not contain a supported MacCad sketch."))
+            return
+        }
+        sketchTools.choose(.select)
+        sketchPaste = SketchPasteDraft(payload: payload, in: part.package.manifest.documentId, unit: unit)
+        error = nil
+    }
+
+    func setSketchPasteCoordinate(_ value: String, axis: Int) {
+        guard !isWorking, var paste = sketchPaste else { return }
+        switch axis {
+        case 0 where paste.x != value: paste.x = value
+        case 1 where paste.y != value: paste.y = value
+        default: return
+        }
+        paste.placement = nil
+        paste.preview = nil
+        sketchPaste = paste
+        error = nil
+    }
+
+    func placeSketchPaste(at point: Point2) {
+        guard !isWorking, sketchPaste != nil, let sketch else { return }
+        guard sketch.draft.coordinateSpace.contains(point) else {
+            report(SketchError.invalid("The paste anchor is outside the sketch coordinate range."))
+            return
+        }
+        sketchPaste?.place(at: point, unit: unit)
+        previewSketchPaste()
+    }
+
+    func previewSketchPaste() {
+        guard !isWorking, let paste = sketchPaste, let source = sketch else { return }
+        let point: Point2
+        do {
+            point = try paste.target(unit: unit, parameters: parameterValues)
+            guard source.draft.coordinateSpace.contains(point) else {
+                throw SketchError.invalid("The paste anchor is outside the sketch coordinate range.")
+            }
+        } catch {
+            report(error)
+            return
+        }
+        sketchPaste?.place(at: point, unit: unit)
+        run(previewing: true) { document in
+            let placed = try source.draft.pasting(paste.payload.geometry, at: point)
+            var proposed = source
+            proposed.draft = placed.draft
+            if paste.formulasKept {
+                proposed.dimensionFormulas.merge(try paste.payload.formulas(for: placed)) { _, new in new }
+            }
+            let preview = try await document.checkSketchGeometry(proposed, source: [], created: Set(placed.entityIDs.values),
+                                                                  action: "paste", allowingDownstreamProblems: true)
+            guard document.sketchPaste?.id == paste.id, document.sketchPaste?.placement == point else { return }
+            document.sketchPaste?.preview = preview
+        }
+    }
+
+    var canApplySketchPaste: Bool { canApplySketchGeometry(sketchPaste?.preview) }
+
+    func applySketchPaste() { applySketchGeometry(sketchPaste?.preview) }
+
+    func cancelSketchPaste() {
+        guard sketchPaste != nil else { return }
+        if isWorking && isPreviewing { cancelLoad() }
+        sketchPaste = nil
         error = nil
     }
 
@@ -2591,10 +2692,10 @@ final class SceneDocument: ObservableObject {
     }
 
     private func checkSketchGeometry(_ session: SketchSession, source: Set<CADID>, created: Set<CADID>,
-                                     action: String) async throws -> SketchGeometryPreview {
+                                     action: String, allowingDownstreamProblems: Bool = false) async throws -> SketchGeometryPreview {
         let revision = part.package.manifest.revision
         let candidate = try await prepareCandidate(for: sketchFeature(session))
-        if let problem = candidate.downstreamProblems.first {
+        if !allowingDownstreamProblems, let problem = candidate.downstreamProblems.first {
             let message = problem.state.message ?? "Review its inputs before applying the \(action)."
             throw SketchError.invalid("The \(action) affects \(problem.name). \(message)")
         }
@@ -2625,6 +2726,7 @@ final class SceneDocument: ObservableObject {
         cancelSketchMirror()
         cancelSketchOutline()
         cancelSketchFillet()
+        cancelSketchPaste()
     }
 
     func editSketch(_ change: @escaping (inout SketchDraft) throws -> Void) {
@@ -4555,6 +4657,10 @@ final class SceneDocument: ObservableObject {
             return
         }
         if !commandSearch {
+            if sketchPaste != nil {
+                cancelSketchPaste()
+                return
+            }
             if sketchEdgeProjection != nil {
                 cancelSketchProjection()
                 return
@@ -5437,6 +5543,7 @@ final class SceneDocument: ObservableObject {
         sketchMirror = nil
         sketchOutline = nil
         sketchFillet = nil
+        sketchPaste = nil
         inspectingSolidDuringSketch = false
         faceRepair = nil
         bodyPickRole = nil

@@ -525,6 +525,20 @@ Selecting one generated offset circle and one independent circle showed **Remove
 
 Hosted tests verified chained outline deletion, attached constraints and formulas, removal of a projected edge's input, point-only selection, and exact sketch Undo and Redo. The full suite passed 437 tests in 76.6 seconds with three opt-in skips and zero failures. All test app instances exited. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Sketch copy and paste
+
+### Native workflow
+
+Command-A and Command-C copied four curves from the source sketch. Command-V opened **Paste Sketch** in an empty destination sketch, and clicking the canvas placed the preview. Setting the anchor to X = 18 mm and Y = 11 mm showed a fully constrained rectangle before Apply. Command-C and Command-V also copied text between the focused coordinate fields. **Apply Paste** added four curves and 11 constraints. One Sketch Undo restored the empty sketch, and Redo restored the fully constrained rectangle.
+
+The copied rectangle extruded to one valid 60 × 40 × 8 mm OCCT solid with a volume of 19,200 mm³. The saved package kept distinct curve and constraint identities in both sketches. A cold reopen reproduced the same solid and dimensions. Both native test instances were quit.
+
+### Xcode and cleanup
+
+Hosted coverage checks duplicate rejection, constraint and formula remapping, Sketch Undo and Redo, and evaluated dimensions when pasting into a document with different values for the same parameter names. A standalone sketch check also exercised linked and partial outline groups.
+
+The full hosted suite passed 438 tests in 76.8 seconds with three opt-in skips and zero failures. The test host exited and hosted scratch was empty. Recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

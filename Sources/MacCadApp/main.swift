@@ -422,6 +422,61 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: sender)
         }
     }
+    private static let sketchPasteboardType = NSPasteboard.PasteboardType("org.maccad.sketch-curves")
+    private static let sketchClipboardLimit = 32 * 1024 * 1024
+
+    @objc private func copyInWorkspace(_ sender: NSMenuItem) {
+        if let editor = NSApp.keyWindow?.firstResponder as? NSText {
+            editor.copy(sender)
+            return
+        }
+        guard let current, current.window?.attachedSheet == nil, current.sceneDocument.showsSketchCanvas else {
+            NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: sender)
+            return
+        }
+        let document = current.sceneDocument
+        guard document.canCopySketchCurves else { return }
+        do {
+            let data = try JSONEncoder().encode(document.copySketchCurves())
+            guard data.count <= Self.sketchClipboardLimit else {
+                throw SketchError.invalid("Select fewer curves to copy to the clipboard.")
+            }
+            let item = NSPasteboardItem()
+            guard item.setData(data, forType: Self.sketchPasteboardType) else {
+                throw SketchError.invalid("The selected curves could not be copied.")
+            }
+            let clipboard = NSPasteboard.general
+            clipboard.clearContents()
+            guard clipboard.writeObjects([item]) else {
+                throw SketchError.invalid("The selected curves could not be written to the clipboard.")
+            }
+        } catch {
+            document.report(error)
+        }
+    }
+
+    @objc private func pasteInWorkspace(_ sender: NSMenuItem) {
+        if let editor = NSApp.keyWindow?.firstResponder as? NSText {
+            editor.paste(sender)
+            return
+        }
+        guard let current, current.window?.attachedSheet == nil, current.sceneDocument.showsSketchCanvas else {
+            NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: sender)
+            return
+        }
+        let document = current.sceneDocument
+        guard document.canPasteSketchCurves else { return }
+        guard let data = NSPasteboard.general.data(forType: Self.sketchPasteboardType), data.count <= Self.sketchClipboardLimit else {
+            document.report(SketchError.invalid("The clipboard does not contain a supported MacCad sketch."))
+            return
+        }
+        do {
+            document.beginSketchPaste(try JSONDecoder().decode(SketchClipboardPayload.self, from: data))
+        } catch {
+            document.report(SketchError.invalid("The clipboard does not contain a supported MacCad sketch."))
+        }
+    }
+
     @objc private func deleteInWorkspace(_ sender: NSMenuItem) {
         if let editor = NSApp.keyWindow?.firstResponder as? NSText {
             editor.deleteBackward(sender)
@@ -615,6 +670,21 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             menuItem.title = "Delete Selected Curves"
             return current?.window?.attachedSheet == nil && current?.sceneDocument.canDeleteSketchSelection == true
+        case #selector(copyInWorkspace), #selector(pasteInWorkspace):
+            let copying = menuItem.action == #selector(copyInWorkspace)
+            let textAction = copying ? #selector(NSText.copy(_:)) : #selector(NSText.paste(_:))
+            if let editor = NSApp.keyWindow?.firstResponder as? NSText {
+                menuItem.title = copying ? "Copy" : "Paste"
+                return copying ? editor.selectedRange.length > 0 : editor.isEditable
+            }
+            if let current, current.window?.attachedSheet == nil, current.sceneDocument.showsSketchCanvas {
+                menuItem.title = copying ? "Copy Sketch Curves" : "Paste Sketch Curves"
+                if copying { return current.sceneDocument.canCopySketchCurves }
+                return current.sceneDocument.canPasteSketchCurves
+                    && NSPasteboard.general.availableType(from: [Self.sketchPasteboardType]) != nil
+            }
+            menuItem.title = copying ? "Copy" : "Paste"
+            return NSApp.target(forAction: textAction, to: nil, from: menuItem) != nil
         case #selector(cancelCommand): return current != nil
         case #selector(exportCurrent), #selector(exportSTL):
             return current?.sceneDocument.canChooseExport == true && current?.window?.attachedSheet == nil
@@ -694,8 +764,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Redo", #selector(redo), key: "Z", to: edit).keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(.separator())
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        _ = add("Copy", #selector(copyInWorkspace(_:)), key: "c", to: edit)
+        _ = add("Paste", #selector(pasteInWorkspace(_:)), key: "v", to: edit)
         _ = add("Select All", #selector(selectAllInWorkspace(_:)), key: "a", to: edit)
         add("Delete Selected Curves", #selector(deleteInWorkspace(_:)), key: "\u{8}", to: edit).keyEquivalentModifierMask = []
         _ = add("Find in Navigator", #selector(findInNavigator), key: "f", to: edit)
