@@ -3379,7 +3379,7 @@ final class SceneDocument: ObservableObject {
         case .hole: return planarSupport != nil
         case .shell: return authoringPart.bodies.contains { canShell($0.version) }
         case .boolean: return authoringPart.bodies.count >= 2
-        case .chamfer, .fillet, .transform, .bodyPattern, .bodyMirror, .bodySplit, .draft: return !authoringPart.bodies.isEmpty
+        case .chamfer, .fillet, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit, .draft: return !authoringPart.bodies.isEmpty
         }
     }
 
@@ -3523,12 +3523,13 @@ final class SceneDocument: ObservableObject {
         let otherVisible = kind == .boolean ? authoringPart.visibleBodies.filter { $0.id != target?.bodyId } : []
         let tools = otherVisible.count == 1 ? otherVisible.map(\.version) : []
         let splitOffset = kind == .bodySplit ? centeredSplitOffset(target, on: .yz) : nil
-        let amount = kind == .revolve ? "360" : kind == .draft ? "1.5"
+        let amount = kind == .revolve ? "360" : kind == .draft ? "1.5" : kind == .bodyScale ? "2"
             : kind.usesSolidPlane ? Dimensions.format(splitOffset ?? 0, unit: unit)
             : Dimensions.format(kind.usesEdges || kind == .shell ? 1 : 8, unit: unit)
         var draft = ModelCommand(kind: kind, profile: profile?.id, target: target, amount: amount, storedAmount: splitOffset,
                                  axis: axes(in: profile?.id).first?.id, booleanTools: tools).usingParameters(parameterValues)
         draft.loadPattern(nil, unit: unit)
+        if kind == .bodyScale { draft.transformPivot = .centroid }
         if kind == .bodyMirror, let face = planarSupport { draft.solidPlane = .face(face.version, face.key) }
         if kind == .shell {
             let selectedOpening = planarSupport.flatMap { face -> String? in
@@ -4108,6 +4109,10 @@ final class SceneDocument: ObservableObject {
                 draft.alignmentGap = Dimensions.format(a.gap, unit: unit); draft.alignmentTwist = ModelCommand.angleText(a.twist)
                 draft.alignmentNormalRelation = a.normalRelation
             }
+            return ready(draft)
+        case .bodyScale(let parameters):
+            var draft = editor(.bodyScale, amount: ModelCommand.numberText(parameters.factor))
+            draft.loadTransformPivot(parameters.pivot, unit: unit)
             return ready(draft)
         case .bodyPattern(let p):
             var draft = editor(.bodyPattern)
@@ -4719,17 +4724,21 @@ final class SceneDocument: ObservableObject {
     }
 
     func setTransformPivot(_ pivot: ModelCommand.TransformPivot) {
-        guard let command, command.kind == .transform, !command.alignsReferences, command.transformPivot != pivot else { return }
+        guard let command, command.usesTransformPivot, command.transformPivot != pivot else { return }
         changeCommand { $0.transformPivot = pivot }
     }
 
     var viewportTransformPivot: (point: SIMD3<Double>, title: String)? {
-        guard let command, command.kind == .transform, !command.alignsReferences, command.target != nil else { return nil }
+        guard let command, command.usesTransformPivot, command.target != nil else { return nil }
+        let title = command.kind == .bodyScale ? "Scale pivot" : "Rotation pivot"
+        if let point = preview?.result.resolvedBodyScalePivots[command.id], showsUncommittedGeometry {
+            return (point, canApplyPreview ? title : "Preview pivot")
+        }
         if let resolved = preview?.result.resolvedAxisMoves[command.id], showsUncommittedGeometry {
-            return (resolved.pivot, canApplyPreview ? "Rotation pivot" : "Preview pivot")
+            return (resolved.pivot, canApplyPreview ? title : "Preview pivot")
         }
         if command.transformPivot == .custom, let point = try? command.customTransformPivot(unit: unit) {
-            return (point, "Rotation pivot")
+            return (point, title)
         }
         return nil
     }

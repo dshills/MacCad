@@ -1028,6 +1028,20 @@ public final class GeometryService: Sendable {
         return try await runSolid { mcg_transform(solid.pointer, MCGPoint(transform.rotation), MCGPoint(transform.translation), $0) }
     }
 
+    public func scale(_ solid: Solid, by parameters: BodyScaleParameters) async throws -> Solid {
+        try await scaleResolvingPivot(solid, by: parameters).solid
+    }
+
+    func scaleResolvingPivot(_ solid: Solid, by parameters: BodyScaleParameters) async throws -> (solid: Solid, pivot: SIMD3<Double>) {
+        let pivot: SIMD3<Double> = switch parameters.pivot {
+        case nil: .zero
+        case .bodyCentroid: try await massProperties(of: solid).centroid
+        case .custom(let point): point
+        }
+        let scaled = try await runSolid { mcg_scale_body(solid.pointer, parameters.factor, MCGPoint(pivot), $0) }
+        return (scaled, pivot)
+    }
+
     func transformByAxes(_ solid: Solid, by transform: RigidTransform) async throws -> (solid: Solid, placement: ResolvedAxisMove) {
         try transform.validatePivot()
         let pivot: SIMD3<Double> = switch transform.pivot {

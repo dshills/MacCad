@@ -15536,6 +15536,151 @@ final class PhaseThreeTests: XCTestCase {
         try await check(try await roundTrip(history), height: 10)
     }
 
+    @MainActor func testBodyScaleKeepsImportedCylinderAnalyticAndMapped() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let center = Point2(12, -2)
+        let source = try await service.extrude(try .circle(center: center, radius: 4), frame: SketchFrame(.xy),
+                                               start: 3, distance: 10)
+        let rgba = [0.2, 0.4, 0.8, 1.0]
+        let (input, _) = try await addImportedBody(try XCTUnwrap(source.first?.solid), name: "Cylinder", rgba: rgba, to: history)
+        XCTAssertTrue(try history.setBodyAppearance(.steel, for: input.bodyId))
+        let original = try firstBody(in: history)
+        let cap = try await original.planarFace(normal: SIMD3(0, 0, 1), offset: 13, geometry: service)
+        let rim = try XCTUnwrap(original.scene.mesh.circularEdges.first {
+            abs(original.scene.mesh.worldPoint($0.center).z - 13) < 1e-7
+        })
+        let rimKey = try XCTUnwrap(original.scene.mesh.edgeReferences[rim.key])
+        let pivot = SIMD3<Double>(2, 3, -4)
+        let pivotX = try DocumentParameter(name: "scale_pivot_x", kind: .length, formula: .init("2 mm", unit: .mm))
+        try await setParameters([pivotX], in: history)
+        let expression = FeatureExpression(field: .pivot(0), formula: try .init("scale_pivot_x", unit: .mm))
+        let scale = try await add(.bodyScale(.init(factor: 1.5, pivot: .custom(pivot))), inputs: [.target(input)],
+                                  expressions: [expression], to: history)
+        let version = BodyVersion(input.bodyId, scale.id)
+
+        func check(_ part: PartEvaluation, x: Double) async throws -> Solid {
+            assertValid(part, scale.id)
+            XCTAssertEqual(part.active, [input.bodyId: version])
+            XCTAssertEqual(part.resolvedBodyScalePivots[scale.id], SIMD3(x, 3, -4))
+            let record = try XCTUnwrap(part.package.manifest.bodies.first)
+            XCTAssertEqual(record.id, original.id)
+            XCTAssertEqual(record.name, "Cylinder")
+            XCTAssertEqual(record.appearance, .steel)
+            let scaled = try XCTUnwrap(part.versions[version])
+            XCTAssertEqual(scaled.rgba, rgba)
+            let centerX = x + 1.5 * (center.x - x)
+            assertSolid(scaled.scene.properties, volume: 540 * .pi,
+                        min: SIMD3(centerX - 6, -10.5, 6.5), max: SIMD3(centerX + 6, 1.5, 21.5))
+            let capFrame = try await service.frame(of: cap, on: scaled.scene.solid)
+            XCTAssertEqual(capFrame.origin.z, 21.5, accuracy: 1e-8)
+            let rimCenter = try await service.circularEdgeCenter(scaled.scene.solid, key: rimKey)
+            assertDistance(rimCenter, SIMD3(centerX, -4.5, 21.5), accuracy: 1e-8)
+            let (length, _) = try await service.measure(scaled.scene.solid, key: rimKey, kind: .length)
+            XCTAssertEqual(length, 12 * .pi, accuracy: 1e-8)
+            return scaled.scene.solid
+        }
+
+        _ = try await check(history.current, x: 2)
+        try await setParameters([.init(name: "scale_pivot_x", kind: .length, formula: .init("6 mm", unit: .mm))], in: history)
+        let reopened = try await roundTrip(history, named: "Scaled Cylinder.maccad")
+        let solid = try await check(reopened, x: 6)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == scale.id })
+        XCTAssertEqual(saved.parameters, .bodyScale(try .init(factor: 1.5, pivot: .custom(SIMD3(6, 3, -4)))))
+        XCTAssertEqual(saved.expressions, [expression])
+        let exported = try await roundTripSTEP(solid, geometry: service)
+        let exportedScene = try await service.scene(for: exported)
+        XCTAssertEqual(exportedScene.mesh.circularEdges.count, 2)
+        for edge in exportedScene.mesh.circularEdges { XCTAssertEqual(edge.radius, 6, accuracy: 1e-8) }
+        XCTAssertEqual(exportedScene.properties.volume, 540 * .pi, accuracy: 1e-6)
+    }
+
+    @MainActor func testBodyScaleCentroidReplaysNamedFactorAndCapSketch() async throws {
+        let service = geometry
+        let (history, stock, extrusion) = try await makeStockHistory(size: Point2(12, 7), origin: Point2(-3, 10),
+                                                                     thickness: 4, geometry: service)
+        func factor(_ text: String) throws -> DocumentParameter {
+            try .init(name: "body_factor", kind: .number, formula: .init(text, unit: .mm))
+        }
+        try await setParameters([factor("2.5")], in: history)
+        let expression = FeatureExpression(field: .amount, formula: try .init("body_factor", unit: .mm))
+        let scale = try await add(.bodyScale(.init(factor: 2.5, pivot: .bodyCentroid)), inputs: [.target(stock.version)],
+                                  expressions: [expression], to: history)
+        let version = BodyVersion(stock.id, scale.id)
+        let cap = try await stock.planarFace(normal: SIMD3(0, 0, 1), offset: 4, geometry: service)
+        let scaled = try XCTUnwrap(history.current.versions[version])
+        let frame = try await service.frame(of: cap, on: scaled.scene.solid)
+        let sketch = try await add(.sketch(.init(frame: frame, draft: try .rectangle(.zero, Point2(2, 1)))),
+                                   inputs: [.face(version, cap)], to: history)
+
+        func check(_ part: PartEvaluation, height: Double, scaleFactor: Double) async throws {
+            assertValid(part, scale.id, sketch.id)
+            XCTAssertEqual(part.active, [stock.id: version])
+            let pivot = SIMD3(3.0, 13.5, height / 2)
+            assertDistance(try XCTUnwrap(part.resolvedBodyScalePivots[scale.id]), pivot, accuracy: 1e-8)
+            XCTAssertNil(part.historyPrefix(before: scale.id)?.resolvedBodyScalePivots[scale.id])
+            XCTAssertEqual(part.historyPrefix(before: sketch.id)?.resolvedBodyScalePivots[scale.id], part.resolvedBodyScalePivots[scale.id])
+            let half = scaleFactor * SIMD3(6.0, 3.5, height / 2)
+            let scaled = try XCTUnwrap(part.versions[version])
+            assertSolid(scaled.scene.properties, volume: 84 * height * pow(scaleFactor, 3), min: pivot - half, max: pivot + half)
+            let support = try XCTUnwrap(part.sketches[sketch.id]).supportFrame
+            XCTAssertEqual(support.origin.z, pivot.z + half.z, accuracy: 1e-8)
+        }
+        try await check(history.current, height: 4, scaleFactor: 2.5)
+        try await editFeature(extrusion.id, in: history, checkDownstream: true) { $0.parameters = .extrude(.init(distance: 8)) }
+        try await check(history.current, height: 8, scaleFactor: 2.5)
+        try await setParameters([factor("1.5")], in: history, checkDownstream: true)
+        try await check(history.current, height: 8, scaleFactor: 1.5)
+        history.undo()
+        try await check(history.current, height: 8, scaleFactor: 2.5)
+        history.redo()
+        try await check(try await roundTrip(history, named: "Centroid Scale.maccad"), height: 8, scaleFactor: 1.5)
+        let baseline = history.current.package.manifest
+        do {
+            try await setParameters([factor("1")], in: history)
+            XCTFail("A named identity scale should be rejected.")
+        } catch let failure as SketchError {
+            XCTAssertTrue(failure.localizedDescription.contains(scale.name))
+            XCTAssertTrue(failure.localizedDescription.contains("scale factor other than 1"))
+        }
+        XCTAssertEqual(history.current.package.manifest, baseline)
+    }
+
+    @MainActor func testBodyScaleInsertionRetainsDownstreamEdgeAndRejectsEnvelopeOverflow() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(12, 18), thickness: 4)
+        let key = try stock.edgeKey { points in
+            points.count > 1 && points.allSatisfy { abs($0.y) < 1e-8 && abs($0.z - 4) < 1e-8 }
+        }
+        let fillet = try await add(.fillet(0.25), inputs: [.target(stock.version), .edge(stock.version, key)], to: history)
+        let scale = Feature(.bodyScale(try .init(factor: 2)), inputs: [.target(stock.version)])
+        let version = BodyVersion(stock.id, scale.id)
+        let result = try await history.prepareInsertion(scale, before: fillet.id, continuingBody: true)
+        XCTAssertEqual(result.insertionContinuation, fillet.id)
+        XCTAssertTrue(result.downstreamProblems.isEmpty)
+        assertValid(result.result, scale.id, fillet.id)
+        let scaled = try XCTUnwrap(result.result.versions[version])
+        assertSolid(scaled.scene.properties, volume: 6912, min: .zero, max: SIMD3(24, 36, 8))
+        XCTAssertEqual(result.result.package.manifest.features.first { $0.id == fillet.id }?.inputs,
+                       [.target(version), .edge(version, key)])
+        let active = BodyVersion(stock.id, fillet.id)
+        XCTAssertEqual(result.result.active, [stock.id: active])
+        try history.commit(result)
+
+        let before = history.current.package.manifest
+        let handle = try firstBody(in: history).scene.solid
+        let oversized = Feature(.bodyScale(try .init(factor: 100_000)), inputs: [.target(active)])
+        do {
+            try await append(oversized, to: history)
+            XCTFail("The scale should exceed the modeling envelope.")
+        } catch let failure as GeometryFailure { XCTAssertEqual(failure.fields, [.amount]) }
+        XCTAssertEqual(history.current.package.manifest, before)
+        XCTAssertTrue(try firstBody(in: history).scene.solid === handle)
+        let invalidFactors: [Double] = [0, -1, 1, .infinity, .nan]
+        for factor in invalidFactors {
+            XCTAssertThrowsError(try BodyScaleParameters(factor: factor))
+        }
+        XCTAssertThrowsError(try BodyScaleParameters(factor: 2, pivot: .custom(SIMD3(100_001, 0, 0))))
+    }
+
     @MainActor func testFaceAlignmentRepositionsAnExactFaceThroughStationaryEditsAndReopen() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let movingOutline = Feature(.sketch(.init(frame: SketchFrame(.xy),

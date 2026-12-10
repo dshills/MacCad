@@ -106,6 +106,12 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 2. For **World Point**, enter the X, Y, and Z coordinates or named length expressions. **Body Centroid** follows the body’s center of mass before the move, including upstream size changes.
 3. Enter the rotations and any translation, then choose **Preview** and check the pivot marker. Rotation runs in world X, Y, and Z order before translation. **Apply** keeps the same body and replays its downstream features.
 
+## Scale a solid
+
+Select a modeled or imported body and choose **Model → Scale Body**. Enter a dimensionless **Scale Factor** such as 0.5 to halve its dimensions. **Body Centroid** keeps the center of mass fixed. Use **World Origin** or enter three **World Point** coordinates to scale around a different pivot. **Preview** shows the resized solid and the pivot. **Apply** adds an editable feature to the same body. The factor and world coordinates can use named parameters.
+
+Blueprint scales its verified fillet and chamfer lengths with the solid. Shop drawings use verified Hole dimensions, so author any holes needed for fabrication callouts after Scale Body.
+
 ## Align two planar faces
 
 1. Choose **Move / Rotate → Align Faces**, or search for **Align Faces** with Command-K. Choose the body to move and pick its **Moving Face**. Pick the **Fixed Face** on a second body in the viewport or through the face menu.

@@ -6,7 +6,7 @@ import simd
 public enum ModelDiagnostics {
     public enum Command: String {
         case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
-        case transform, bodyPattern, bodyMirror, bodySplit
+        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit
         case stepImport, open, save
     }
     public enum Phase: String { case solve, evaluate, read, write }
@@ -89,6 +89,7 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
     public fileprivate(set) var resolvedFaceMoves: [CADID: ResolvedFaceMove] = [:]
     public fileprivate(set) var resolvedAxisMoves: [CADID: ResolvedAxisMove] = [:]
+    public fileprivate(set) var resolvedBodyScalePivots: [CADID: SIMD3<Double>] = [:]
     public fileprivate(set) var active: [CADID: BodyVersion] = [:]
     public fileprivate(set) var versions: [BodyVersion: EvaluatedBody] = [:]
     fileprivate(set) var geometryFailures: [CADID: GeometryFailure] = [:]
@@ -208,6 +209,7 @@ public struct PartEvaluation: Sendable {
         result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
         result.resolvedFaceMoves = resolvedFaceMoves.filter { featureIDs.contains($0.key) }
         result.resolvedAxisMoves = resolvedAxisMoves.filter { featureIDs.contains($0.key) }
+        result.resolvedBodyScalePivots = resolvedBodyScalePivots.filter { featureIDs.contains($0.key) }
         result.geometryFailures = geometryFailures.filter { featureIDs.contains($0.key) }
         result.consumers = consumers.filter { featureIDs.contains($0.value) }
         return result
@@ -445,6 +447,7 @@ public struct PartEvaluation: Sendable {
         bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
         resolvedFaceMoves[feature.id] = previous.resolvedFaceMoves[feature.id]
         resolvedAxisMoves[feature.id] = previous.resolvedAxisMoves[feature.id]
+        resolvedBodyScalePivots[feature.id] = previous.resolvedBodyScalePivots[feature.id]
         states[feature.id] = .valid
         return true
     }
@@ -919,6 +922,11 @@ public struct PartEvaluator: Sendable {
                 try await publishUpdate(moved.solid, of: body.version, feature, index, &result)
                 result.resolvedAxisMoves[feature.id] = moved.placement
             }
+        case .bodyScale(let parameters):
+            let body = try requireTarget(feature, in: result, message: "Select the body to scale.")
+            let scaled = try await geometry.scaleResolvingPivot(body.scene.solid, by: parameters)
+            try await publishUpdate(scaled.solid, of: body.version, feature, index, &result)
+            result.resolvedBodyScalePivots[feature.id] = scaled.pivot
         case .bodyPattern(let parameters):
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a source body to pattern.")
             let frame: SketchFrame
@@ -1295,7 +1303,7 @@ private extension Feature {
         case .revolve: .revolve; case .loft, .hollowLoft, .loftOnBody: .loft; case .sweep: .sweep; case .hole: .hole
         case .boolean: .boolean; case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: .chamfer
         case .shell: .shell; case .draft: .draft; case .transform: .transform
-        case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit
+        case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale
         case .fillet, .variableFillet: .fillet; case .importSTEP: .stepImport
         }
     }

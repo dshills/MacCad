@@ -481,6 +481,10 @@ extension Feature.Parameters {
             if p.startOffset != nil { fields.append((.startOffset, .length)) }
             return fields + patternFields(p.pattern)
         case .bodyPattern(let p): return patternFields(p.pattern)
+        case .bodyScale(let p):
+            var fields: [(ModelInputError.Field, ParameterKind)] = [(.amount, .number)]
+            if case .custom? = p.pivot { fields += (0..<3).map { (.pivot($0), .length) } }
+            return fields
         case .revolve(let p): return [(.amount, .angle)] + patternFields(p.pattern)
         case .draft: return [(.amount, .angle)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
@@ -641,6 +645,13 @@ extension Feature.Parameters {
             if let plane = p.plane { return .bodyPattern(try BodyPatternParameters(plane: plane, pattern: pattern, result: p.result)) }
             guard let frame = p.faceFrame else { throw SketchError.invalid("The body pattern plane is missing.") }
             return .bodyPattern(try BodyPatternParameters(faceFrame: frame, pattern: pattern, result: p.result))
+        case .bodyScale(let p):
+            var pivot = p.pivot
+            if case .custom(var point)? = pivot {
+                for axis in 0..<3 { point[axis] = value(.pivot(axis), point[axis]) }
+                pivot = .custom(point)
+            }
+            return .bodyScale(try BodyScaleParameters(factor: value(.amount, p.factor), pivot: pivot))
         case .bodyMirror(let p): return .bodyMirror(try BodyMirrorParameters(offset: value(.amount, p.offset), result: p.result))
         case .bodySplit(let p): return .bodySplit(try BodySplitParameters(offset: value(.amount, p.offset), result: p.result))
         case .shell(let p):

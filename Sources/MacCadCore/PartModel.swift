@@ -1843,6 +1843,25 @@ public struct RigidTransform: Codable, Equatable, Sendable {
     }
 }
 
+public struct BodyScaleParameters: Codable, Equatable, Sendable {
+    public let factor: Double
+    public let pivot: RigidTransform.Pivot?
+
+    public init(factor: Double, pivot: RigidTransform.Pivot? = nil) throws {
+        guard factor.isFinite, factor > 0, factor != 1 else {
+            throw ModelInputError("Enter a finite, positive scale factor other than 1.", fields: .amount)
+        }
+        try RigidTransform(pivot: pivot).validatePivot()
+        self.factor = factor
+        self.pivot = pivot
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["factor", "pivot"])
+        try self.init(factor: object.get("factor"), pivot: object.getPresent("pivot"))
+    }
+}
+
 public struct ImportedPart: Codable, Equatable, Sendable {
     public let bodyId: CADID, partKey: String, instancePath: [String], instanceNames: [String]
     public let bodySlot: Int, sourceUnit: String, millimetersPerSourceUnit: Double, rgba: [Double]?, payloadPath: String
@@ -1940,7 +1959,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case fillet(Double), chamfer(Double), shell(ShellParameters), draft(DraftParameters)
         case variableFillet(VariableFilletParameters)
         case twoDistanceChamfer(TwoDistanceChamferParameters), distanceAngleChamfer(DistanceAngleChamferParameters)
-        case transform(RigidTransform)
+        case transform(RigidTransform), bodyScale(BodyScaleParameters)
         case bodyPattern(BodyPatternParameters), bodyMirror(BodyMirrorParameters), bodySplit(BodySplitParameters)
         case importSTEP(String, [ImportedPart])
         public var title: String {
@@ -1951,7 +1970,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .fillet, .variableFillet: "Fillet"
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "Chamfer"
             case .shell: "Shell"; case .draft: "Draft Faces"; case .transform: "Move / Rotate"
-            case .bodyPattern: "Body Pattern"; case .bodyMirror: "Mirror Body"; case .bodySplit: "Split Body"
+            case .bodyPattern: "Body Pattern"; case .bodyMirror: "Mirror Body"; case .bodySplit: "Split Body"; case .bodyScale: "Scale Body"
             case .importSTEP: "Import STEP"
             }
         }
@@ -2227,6 +2246,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "shell": parameters = .shell(try object.get("parameters"))
         case "draft": parameters = .draft(try object.get("parameters"))
         case "transform": parameters = .transform(try object.get("parameters"))
+        case "bodyScale": parameters = .bodyScale(try object.get("parameters"))
         case "bodyPattern": parameters = .bodyPattern(try object.get("parameters"))
         case "bodyMirror": parameters = .bodyMirror(try object.get("parameters"))
         case "bodySplit": parameters = .bodySplit(try object.get("parameters"))
@@ -2299,6 +2319,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .shell(let p): try encodePayload("shell", p)
         case .draft(let p): try encodePayload("draft", p)
         case .transform(let p): try encodePayload("transform", p)
+        case .bodyScale(let p): try encodePayload("bodyScale", p)
         case .bodyPattern(let p): try encodePayload("bodyPattern", p)
         case .bodyMirror(let p): try encodePayload("bodyMirror", p)
         case .bodySplit(let p): try encodePayload("bodySplit", p)

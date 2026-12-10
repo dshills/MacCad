@@ -204,6 +204,64 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(saved.part.package.manifest.features, baseline.features)
     }
 
+    @MainActor func testScaleBodyPreviewReopensWithNamedFactorAndKeepsItsBodyIdentity() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(20, 12), origin: Point2(10, 4), thickness: 8, geometry: service)
+        let ratio = try DocumentParameter(name: "size_ratio", kind: .number, formula: .init("1.5", unit: .mm))
+        let pivotX = try DocumentParameter(name: "pivot_x", kind: .length, formula: .init("5 mm", unit: .mm))
+        try await setParameters([ratio, pivotX], in: history)
+        let support = try await stock.planarFace(normal: SIMD3(0, 0, 1), offset: 8, geometry: service)
+        let frame = try await service.frame(of: support, on: stock.scene.solid)
+        let local = SIMD3<Double>(20, 10, 8) - frame.origin
+        let hole = try HoleParameters(frame: frame, center: Point2(simd_dot(local, frame.xDirection), simd_dot(local, frame.yDirection)),
+                                      diameter: 4, depth: .throughAll)
+        try await append(Feature(.hole(hole), inputs: [.target(stock.version), .face(stock.version, support)]), to: history)
+        let original = try firstBody(in: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        let baseline = document.part.package.manifest
+        XCTAssertEqual(CommandSearch.Command.matching("Scale Body", in: document).first, .modeling(.bodyScale))
+        document.beginCommand(.bodyScale)
+        XCTAssertEqual(document.command?.transformPivot, .centroid)
+        await document.previewAndAssert()
+        let doubled = try XCTUnwrap(document.preview?.result.bodies.first)
+        assertDistance(try XCTUnwrap(document.viewportTransformPivot).point, SIMD3(20, 10, 4), accuracy: 1e-8)
+        XCTAssertEqual(doubled.scene.properties.volume, original.scene.properties.volume * 8, accuracy: 1e-6)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        await document.previewCommand { $0.amount = "1" }
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.inputIssue?.fields.contains(.amount) == true, document.error ?? "")
+        XCTAssertEqual(document.preview?.result.bodies.first?.scene.mesh.id, doubled.scene.mesh.id)
+        XCTAssertEqual(document.viewportTransformPivot?.title, "Preview pivot")
+
+        document.setTransformPivot(.custom)
+        let draft = try XCTUnwrap(document.command)
+        let x = try XCTUnwrap(ModelNumericInput(.pivot(0), for: draft, sketchSpace: .datum))
+        let factor = try XCTUnwrap(ModelNumericInput(.amount, for: draft, sketchSpace: .datum))
+        XCTAssertEqual(factor.kind.parameterKind, .number)
+        await document.applyCommand {
+            factor.setText("size_ratio", in: &$0)
+            x.setText("pivot_x", in: &$0)
+        }
+        let scaled = try document.firstBody()
+        let feature = try XCTUnwrap(document.part.package.manifest.features.last)
+        XCTAssertEqual(scaled.id, original.id)
+        XCTAssertEqual(feature.inputs, [.target(original.version)])
+        XCTAssertEqual(Set(feature.expressions.map(\.field)), [.amount, .pivot(0)])
+        XCTAssertNil(BlueprintHolePath(from: original.version, to: scaled, in: document.part))
+        document.undo()
+        XCTAssertEqual(document.part.active[original.id], original.version)
+        document.redo()
+        let reopened = try await saveAndReopenDocument(document, named: "Scaled Body.maccad", geometry: service).document
+        let replayed = try reopened.firstBody()
+        XCTAssertEqual(replayed.version, scaled.version)
+        assertDistance(replayed.scene.properties.minimum, SIMD3(12.5, 6, 0), accuracy: 1e-7)
+        assertDistance(replayed.scene.properties.maximum, SIMD3(42.5, 24, 12), accuracy: 1e-7)
+        XCTAssertEqual(replayed.scene.properties.volume, original.scene.properties.volume * 3.375, accuracy: 1e-6)
+        XCTAssertTrue(replayed.scene.mesh.circularEdges.contains { abs($0.radius - 3) <= 1e-7 })
+        reopened.editFeature(feature.id)
+        XCTAssertEqual(reopened.command?.amount, "size_ratio")
+    }
+
     @MainActor func testAppearancePresetUpdatesImportedBodyWithoutChangingExportColor() async throws {
         let source = fixtures.appendingPathComponent("Exchange/colored-nested-occurrences.step")
         let document = try await openSTEPDocument(at: source)
@@ -2139,6 +2197,16 @@ final class PhaseTwoTests: XCTestCase {
         let afterRemoval = try XCTUnwrap(BlueprintFacePath(from: rounded.version, to: final, in: history.current))
         let removed = try await afterRemoval.filletAnchors(using: geometry)
         XCTAssertNil(removed.visiblePoint(in: movedLens, on: final.version, bodies: [final]))
+
+        history.undo()
+        try await append(Feature(.bodyScale(try .init(factor: 2, pivot: nil)), inputs: [.target(cutBody.version)]), to: history)
+        let scaled = try firstBody(in: history)
+        let path = try XCTUnwrap(BlueprintFacePath(from: rounded.version, to: scaled, in: history.current))
+        XCTAssertEqual(path.lengthScale, 2)
+        camera.fit(minimum: scaled.scene.properties.minimum, maximum: scaled.scene.properties.maximum)
+        let scaledLens = try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: 2))
+        let scaledAnchors = try await path.filletAnchors(using: geometry)
+        XCTAssertNotNil(scaledAnchors.visiblePoint(in: scaledLens, on: scaled.version, bodies: [scaled]))
     }
 
     func testConstraintStatusDragAndResiduals() throws {

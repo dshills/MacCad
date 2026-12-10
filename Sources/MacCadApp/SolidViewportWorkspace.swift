@@ -373,13 +373,13 @@ struct SolidViewportWorkspace: View {
             annotation = .hole(parameters, path, part.patternCutDiagnostics[id])
         case .fillet(let radius):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
-            annotation = .fillet(radius, nil, path)
+            annotation = .fillet(radius * path.lengthScale, nil, path)
         case .variableFillet(let parameters):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
-            annotation = .fillet(parameters.startRadius, parameters.endRadius, path)
+            annotation = .fillet(parameters.startRadius * path.lengthScale, parameters.endRadius * path.lengthScale, path)
         case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer:
-            guard let chamfer = BlueprintChamferAnnotation(feature.parameters),
-                  let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
+            guard let path = BlueprintFacePath(from: source, to: body, in: part),
+                  let chamfer = BlueprintChamferAnnotation(feature.parameters, lengthScale: path.lengthScale) else { return nil }
             annotation = .chamfer(chamfer, path)
         case .draft(let parameters):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
@@ -890,10 +890,17 @@ struct BlueprintHolePath: Sendable {
 
 struct BlueprintFacePath: Sendable {
     let body: EvaluatedBody
+    let lengthScale: Double
     private let source: EvaluatedBody; private let downstream: [Solid]; private let onlyRigidMoves: Bool
 
     init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation) {
         guard let original = part.versions[source], let steps = part.targetChain(from: source, to: body) else { return nil }
+        let lengthScale = steps.reduce(1.0) { scale, step in
+            if case .bodyScale(let parameters) = step.feature.parameters { return scale * parameters.factor }
+            return scale
+        }
+        guard lengthScale.isFinite, lengthScale > 0 else { return nil }
+        self.lengthScale = lengthScale
         self.body = body; self.source = original
         downstream = steps.map(\.body.scene.solid); onlyRigidMoves = steps.allSatisfy(\.feature.isRigidTransform)
     }
@@ -1313,11 +1320,11 @@ private struct BlueprintCallouts: View {
 enum BlueprintChamferAnnotation: Sendable {
     case symmetric(Double), twoDistances(Double, Double), distanceAngle(Double, Double)
 
-    init?(_ parameters: Feature.Parameters) {
+    init?(_ parameters: Feature.Parameters, lengthScale: Double = 1) {
         switch parameters {
-        case .chamfer(let d): self = .symmetric(d)
-        case .twoDistanceChamfer(let p): self = .twoDistances(p.distance, p.otherDistance)
-        case .distanceAngleChamfer(let p): self = .distanceAngle(p.distance, p.angle)
+        case .chamfer(let d): self = .symmetric(d * lengthScale)
+        case .twoDistanceChamfer(let p): self = .twoDistances(p.distance * lengthScale, p.otherDistance * lengthScale)
+        case .distanceAngleChamfer(let p): self = .distanceAngle(p.distance * lengthScale, p.angle)
         default: return nil
         }
     }
@@ -1363,6 +1370,7 @@ extension Feature.Parameters {
         case .boolean: "square.on.square"
         case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "triangle"
         case .transform: "move.3d"
+        case .bodyScale: "arrow.up.left.and.arrow.down.right"
         case .bodyPattern: "square.grid.2x2"
         case .bodyMirror: "rectangle.split.2x1"
         case .bodySplit: "square.split.2x1"

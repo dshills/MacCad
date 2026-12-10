@@ -724,7 +724,7 @@ struct ModelCommand: Equatable {
     enum Kind: String, CaseIterable {
         case extrude = "Extrude", cut = "Cut", hole = "Hole", revolve = "Revolve", boolean = "Boolean"
         case fillet = "Fillet", chamfer = "Chamfer", transform = "Move / Rotate"
-        case bodyPattern = "Body Pattern", bodyMirror = "Mirror Body", bodySplit = "Split Body"
+        case bodyScale = "Scale Body", bodyPattern = "Body Pattern", bodyMirror = "Mirror Body", bodySplit = "Split Body"
         case shell = "Shell", draft = "Draft Faces", loft = "Loft", sweep = "Sweep"
 
         var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve || self == .loft || self == .sweep }
@@ -800,6 +800,7 @@ struct ModelCommand: Equatable {
     }
     var transformMode = TransformMode.axes, alignmentMovingReference: FeatureInput?, alignmentFixedReference: FeatureInput?
     var transformPivot = TransformPivot.origin
+    var usesTransformPivot: Bool { kind == .bodyScale || (kind == .transform && !alignsReferences) }
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
@@ -957,6 +958,7 @@ struct ModelCommand: Equatable {
         case .chamfer where usesChamferReferenceFace: "Reference face distance"
         case .revolve, .draft: "Angle (degrees)"
         case .bodyMirror, .bodySplit: "Plane offset"
+        case .bodyScale: "Scale factor"
         case .shell, .sweep: "Wall thickness"
         case .loft: "Section wall thickness"
         default: "Distance"
@@ -1103,12 +1105,9 @@ struct ModelCommand: Equatable {
             }
             let angles = try (0..<3).map { try dimensionValue(.rotation($0), unit: unit) }
             let offsets = try (0..<3).map { try dimensionValue(.translation($0), unit: unit) }
-            let pivot: RigidTransform.Pivot? = switch transformPivot {
-            case .origin: nil
-            case .centroid: .bodyCentroid
-            case .custom: .custom(try customTransformPivot(unit: unit))
-            }
-            return .transform(.init(rotation: SIMD3(angles), translation: SIMD3(offsets), pivot: pivot))
+            return .transform(.init(rotation: SIMD3(angles), translation: SIMD3(offsets), pivot: try pivotValue(unit: unit)))
+        case .bodyScale:
+            return .bodyScale(try .init(factor: scaleFactor(unit: unit), pivot: pivotValue(unit: unit)))
         case .bodyPattern:
             guard let pattern = try repetitionPattern(unit: unit) else { throw ModelInputError("Choose a rectangular or circular pattern.") }
             if let patternFace {
@@ -1369,6 +1368,17 @@ struct ModelCommand: Equatable {
         guard field.isCommandDimension else { throw ModelInputError("This dimension is unavailable.", fields: field) }
         return try fields.value(for: field, ofAngle: isAngle(field), unit: unit)
     }
+    func scaleFactor(unit: LengthUnit) throws -> Double {
+        try fields.evaluate(amount, field: .amount, kind: .number, unit: unit).value
+    }
+
+    private func pivotValue(unit: LengthUnit) throws -> RigidTransform.Pivot? {
+        switch transformPivot {
+        case .origin: nil
+        case .centroid: .bodyCentroid
+        case .custom: .custom(try customTransformPivot(unit: unit))
+        }
+    }
     mutating func dimensionWasTyped(_ field: ModelInputError.Field) { fields.type(field) }
 
     mutating func setUsesThinWall(_ enabled: Bool, unit: LengthUnit) {
@@ -1421,6 +1431,9 @@ struct ModelCommand: Equatable {
         }
     }
     static func angleText(_ radians: Double) -> String { Dimensions.formatAngle(radians) }
+    static func numberText(_ value: Double) -> String {
+        value.formatted(.number.precision(.significantDigits(1...17)).grouping(.never))
+    }
     private func length(_ unit: LengthUnit) throws -> Double {
         let value = try dimensionValue(.amount, unit: unit)
         guard (0.001...100_000).contains(value) else { throw ModelInputError("Enter a \(amountLabel.lowercased()) from 0.001 to 100,000 mm.", fields: .amount) }
@@ -1440,8 +1453,8 @@ extension Feature.Parameters {
 
 struct ModelNumericInput {
     enum Kind: Equatable {
-        case length, angle, count
-        var parameterKind: ParameterKind { switch self { case .length: .length; case .angle: .angle; case .count: .number } }
+        case length, angle, count, number
+        var parameterKind: ParameterKind { switch self { case .length: .length; case .angle: .angle; case .count, .number: .number } }
     }
 
     let field: ModelInputError.Field
@@ -1467,6 +1480,10 @@ struct ModelNumericInput {
         }
         switch field {
         case .amount:
+            if command.kind == .bodyScale {
+                self.init(field, .number, Double.leastNonzeroMagnitude...Double.greatestFiniteMagnitude)
+                return
+            }
             let angle = command.kind == .revolve || command.kind == .draft
             let range: ClosedRange<Double> = switch command.kind {
             case .revolve: sweep; case .draft: DraftParameters.angleMagnitude
@@ -1515,7 +1532,7 @@ struct ModelNumericInput {
         case .rotation: self.init(field, .angle, unrestricted)
         case .translation: self.init(field, .length, unrestricted)
         case .pivot:
-            guard command.kind == .transform, !command.alignsReferences, command.transformPivot == .custom else { return nil }
+            guard command.usesTransformPivot, command.transformPivot == .custom else { return nil }
             self.init(field, .length, RigidTransform.pivotRange)
         case .alignmentGap:
             guard command.kind == .transform, command.alignsReferences else { return nil }
@@ -1527,7 +1544,7 @@ struct ModelNumericInput {
         }
     }
 
-    var step: Double { kind == .angle ? .pi / 180 : 1 }
+    var step: Double { switch kind { case .angle: .pi / 180; case .number: 0.05; case .length, .count: 1 } }
     func bounds(at value: Double) -> ClosedRange<Double> { keepSign && value < 0 ? -range.upperBound ... -range.lowerBound : range }
     func text(in command: ModelCommand) -> String? { field.isHoleDimension ? command.hole?.fields[field] : command.fields[field] }
 
@@ -1535,6 +1552,7 @@ struct ModelNumericInput {
         if kind == .count, let text = text(in: command) {
             return (try? command.patternCount(text, field: field, unit: unit)).map(Double.init)
         }
+        if kind == .number { return try? command.scaleFactor(unit: unit) }
         return field.isHoleDimension ? (try? command.hole?.dimensionValue(field, unit: unit))
             : (try? command.dimensionValue(field, unit: unit))
     }
@@ -1552,7 +1570,11 @@ struct ModelNumericInput {
 
     func setExact(_ value: Double, unit: LengthUnit, in command: inout ModelCommand) {
         command.editStore(for: field) {
-            $0[field] = kind == .count ? String(Int(value)) : $0.setExact(value, for: field, ofAngle: kind == .angle, unit: unit)
+            switch kind {
+            case .count: $0[field] = String(Int(value))
+            case .number: $0[field] = ModelCommand.numberText(value)
+            case .length, .angle: $0[field] = $0.setExact(value, for: field, ofAngle: kind == .angle, unit: unit)
+            }
         }
     }
 }

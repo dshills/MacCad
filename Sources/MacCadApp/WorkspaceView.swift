@@ -1254,7 +1254,7 @@ struct WorkspaceView: View {
     }
 
     private struct FeatureValue: Identifiable {
-        enum Value { case text(String), length(Double), angle(Double), count(Int) }
+        enum Value { case text(String), length(Double), angle(Double), count(Int), number(Double) }
         let label: String, value: Value, input: ModelInputError.Field?
         var id: String { label }
         init(_ label: String, _ value: Value, input: ModelInputError.Field? = nil) { self.label = label; self.value = value; self.input = input }
@@ -1276,13 +1276,18 @@ struct WorkspaceView: View {
                         case .length(let l): return (document.unit.formatEditableLength(l), style.linear)
                         case .angle(let a): return ("\(ModelCommand.angleText(a))°", style.count)
                         case .count(let c): return (c.formatted(), style.count)
+                        case .number(let n): return (ModelCommand.numberText(n), style.count)
                         }
                     }()
                     LabeledContent(row.label) {
                         if let draft, let field = row.input, let input = document.numericInput(field, for: draft),
                            let value = input.value(in: draft, unit: document.unit), value.isFinite {
-                            let display = input.kind == .length ? document.unit.formatEditableLength(value)
-                                : input.kind == .angle ? "\(ModelCommand.angleText(value))°" : Int(value).formatted()
+                            let display = switch input.kind {
+                            case .length: document.unit.formatEditableLength(value)
+                            case .angle: "\(ModelCommand.angleText(value))°"
+                            case .count: Int(value).formatted()
+                            case .number: ModelCommand.numberText(value)
+                            }
                             let scrub = ModelDimensionField.Scrub(value: value, step: input.step, bounds: input.bounds(at: value),
                                                                   integral: input.kind == .count) { next, _ in scrubFeature(feature.id, input: input, value: next) }
                             let expression = input.linkedExpression(in: draft, unit: document.unit)
@@ -1424,6 +1429,13 @@ struct WorkspaceView: View {
             }
             return values + axes.enumerated().map { .init("Move \($1)", .length(t.translation[$0]), input: .translation($0)) }
                 + axes.enumerated().map { .init("Rotate \($1)", .angle(t.rotation[$0]), input: .rotation($0)) }
+        case .bodyScale(let parameters):
+            var values: [FeatureValue] = [.init("Scale Factor", .number(parameters.factor), input: .amount),
+                                          .init("Scale Pivot", .text(ModelCommand.TransformPivot(parameters.pivot).rawValue))]
+            if case .custom(let point)? = parameters.pivot {
+                values += ["X", "Y", "Z"].enumerated().map { .init("Pivot \($1)", .length(point[$0]), input: .pivot($0)) }
+            }
+            return values
         case .bodyPattern(let p):
             let plane = p.plane?.rawValue ?? feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
             return [.init("Result", .text(p.result == .newBody ? "New Bodies" : p.result.title)), .init("Plane", .text(plane))]
@@ -2003,6 +2015,7 @@ private struct ModelingInspectorView: View {
                         if let hole = command.hole { holeFields(hole) }
                         else if command.kind == .boolean { booleanFields }
                         else if command.kind == .transform { transformFields }
+                        else if command.kind == .bodyScale { bodyScaleFields }
                         else if command.kind == .bodyPattern { bodyPatternPlaneFields }
                         else if command.kind.usesSolidPlane { solidPlaneFields }
                         else if command.kind == .shell { shellFields }
@@ -2885,21 +2898,7 @@ private struct ModelingInspectorView: View {
                 labeledDimension("Twist (°)", label: "Alignment twist", input: .alignmentTwist, maxWidth: 130)
                 Text(hint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                enumPicker("Rotation Pivot", selection: Binding(get: { command.transformPivot }, set: document.setTransformPivot))
-                if command.transformPivot == .custom {
-                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                        ForEach(0..<3) { index in
-                            let axis = ["X", "Y", "Z"][index]
-                            GridRow {
-                                Text("Pivot \(axis) (\(document.unit.rawValue))")
-                                commandDimension("Pivot \(axis)", input: .pivot(index)).frame(maxWidth: 130)
-                            }
-                        }
-                    }
-                } else if command.transformPivot == .centroid {
-                    Text("Uses the current body’s center of mass before the move.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
+                transformPivotFields("Rotation Pivot", centroidHint: "Uses the current body’s center of mass before the move.")
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
                     GridRow { Text("Axis"); Text("Rotation (°)"); Text("Move (\(document.unit.rawValue))") }.font(.caption).foregroundStyle(.secondary)
                     ForEach(0..<3) { index in
@@ -2912,6 +2911,30 @@ private struct ModelingInspectorView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var bodyScaleFields: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            labeledDimension("Scale Factor", label: "Scale factor", input: .amount, maxWidth: 130)
+            transformPivotFields("Scale Pivot", centroidHint: "Uses the current body’s center of mass before scaling.")
+        }
+    }
+
+    @ViewBuilder private func transformPivotFields(_ title: String, centroidHint: String) -> some View {
+        enumPicker(title, selection: Binding(get: { command.transformPivot }, set: document.setTransformPivot))
+        if command.transformPivot == .custom {
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                ForEach(0..<3) { index in
+                    let axis = ["X", "Y", "Z"][index]
+                    GridRow {
+                        Text("Pivot \(axis) (\(document.unit.rawValue))")
+                        commandDimension("Pivot \(axis)", input: .pivot(index)).frame(maxWidth: 130)
+                    }
+                }
+            }
+        } else if command.transformPivot == .centroid {
+            Text(centroidHint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 

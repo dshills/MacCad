@@ -7102,6 +7102,26 @@ MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint tran
     });
 }
 
+MCGStatus mcg_scale_body(const MCGShape *target, double factor, MCGPoint pivot, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    if (!target) { return status(MCG_MISSING_INPUT, "Select a body to scale.", MCG_INPUT_TARGET); }
+    if (!std::isfinite(factor) || factor <= 0 || factor == 1) {
+        return status(MCG_INVALID_INPUT, "Enter a finite, positive scale factor other than 1.", MCG_INPUT_AMOUNT);
+    }
+    if (!inEnvelope(pivot)) { return status(MCG_INVALID_INPUT, "The scale pivot exceeds the modeling envelope."); }
+    auto scaled = guarded([&] {
+        gp_Trsf transform;
+        transform.SetScale(toPnt(pivot), factor);
+        if (!isFinite(toPoint(transform.TranslationPart()))) {
+            return status(MCG_INVALID_INPUT, "The factor and pivot produce an out-of-range scale.");
+        }
+        return publishTransformedSolid(*target, transform, "OCCT could not scale the body.", out);
+    });
+    if (scaled.code != MCG_OK) { scaled.input = MCG_INPUT_AMOUNT; }
+    return scaled;
+}
+
 MCGStatus mcg_transform_with_pivot(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGPoint pivot,
                                    MCGQuaternion *resolvedRotation, MCGPoint *resolvedTranslation, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
