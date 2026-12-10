@@ -489,6 +489,18 @@ Dragging **stock_width** from 16 to 18 mm moved the linked depth to 12 mm. Dragg
 
 Hosted tests covered a live preview from the first scrub, coalescing, stale Apply rejection, the last valid preview during an invalid draft, authoring units, and formula dependency retention. The full suite passed 432 tests in 76.6 seconds with three opt-in skips and zero failures. All test app instances exited. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Blueprint overall dimensions
+
+### Native workflow
+
+Isometric showed the combined 100 × 40 × 15 mm bounds of **Main Plate** and **Spacer**. Selecting **Main Plate** and choosing **Top** and **Fit Dimensions in Blueprint** showed full X 60 mm and Y 40 mm witness lines. Moving the divider across the plate replaced those lines with the same readout in the remaining pane.
+
+In Front, **Main Plate** showed X 60 mm and Z 8 mm. **Spacer** showed X 20 mm and Z 15 mm. Undo stayed disabled through selection, dimension toggles, orientation changes, and fitting. Hiding the selected spacer cleared its dimensions. Clearing the selection and switching units to centimeters showed X 6 cm and Z 0.8 cm for the remaining plate. Section paused the overlay, and closing Section restored it. The fixture's visibility and unit changes were discarded.
+
+### Xcode and cleanup
+
+Hosted tests checked exact B-rep extents at translated positions, all standard axis orders, witness placement, clipped and isometric behavior, and hidden-body selection. The full suite passed 433 tests in 77.2 seconds with three opt-in skips and zero failures. All test app instances exited. Hosted scratch was empty and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

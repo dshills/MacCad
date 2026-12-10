@@ -44,6 +44,7 @@ struct SolidViewportWorkspace: View {
     @State private var sectionFocus: CADID?
     @State private var sectionControlsFrame = CGRect.zero
     @State private var blueprintResult: BlueprintResult?
+    @State private var showBlueprintDimensions = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
@@ -51,6 +52,8 @@ struct SolidViewportWorkspace: View {
         let bodies = document.visibleGeometry
         let bounds = bodies.map(\.scene.properties)
         let activeSection = !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
+        let dimensionBodies = split != nil && activeSection == nil ? document.blueprintDimensionBodies : []
+        let dimensions = BlueprintDimensions(bounds: dimensionBodies.map(\.scene.properties))
         let blueprint = split != nil && activeSection == nil ? selectedBlueprintFeature(in: bodies) : nil
         let blueprintFeature = blueprint?.feature
         let blueprintRequest = blueprint.map {
@@ -76,6 +79,11 @@ struct SolidViewportWorkspace: View {
                     bodyPatternGuide(guide, section: activeSection)
                 }
                 if let split {
+                    if showBlueprintDimensions, let dimensions {
+                        BlueprintDimensionsOverlay(dimensions: dimensions, scope: dimensionScope(dimensionBodies),
+                                                   camera: document.camera, split: split, unit: document.unit, style: style,
+                                                   topClearance: dimensionTopClearance)
+                    }
                     if let blueprintFeature, let blueprintResult, blueprintResult.request == blueprintRequest {
                         blueprintCallout(blueprintFeature, anchors: blueprintResult.anchors, split: split, bodies: bodies)
                     }
@@ -122,6 +130,10 @@ struct SolidViewportWorkspace: View {
                             .accessibilityLabel(section == nil ? "Show Section" : "Hide Section")
                             .help("Inspect an interior section through visible bodies")
                             .disabled(section == nil && bodies.isEmpty)
+                            if let split {
+                                dimensionControls(dimensions, split: split, sectionActive: activeSection != nil,
+                                                  viewport: geometry.size)
+                            }
                         }
                         .padding(8)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
@@ -237,6 +249,56 @@ struct SolidViewportWorkspace: View {
             let anchors = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             if !Task.isCancelled { blueprintResult = anchors.map { BlueprintResult(request: blueprintRequest, anchors: $0) } }
         }
+    }
+
+    private var dimensionTopClearance: CGFloat { max(98, sectionControlsFrame.maxY + 8) }
+
+    private func dimensionScope(_ bodies: [EvaluatedBody]) -> String {
+        guard bodies.count == 1, let body = bodies.first else { return "\(bodies.count) visible bodies" }
+        let names = BodyDisplayNames(document.displayPart.package.manifest.bodies)
+        return names.label(for: body.id)
+    }
+
+    @ViewBuilder private func dimensionControls(_ dimensions: BlueprintDimensions?, split: Double, sectionActive: Bool,
+                                                viewport: CGSize) -> some View {
+        Button {
+            showBlueprintDimensions.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Label("Dimensions", systemImage: "ruler")
+                if showBlueprintDimensions && !sectionActive {
+                    Image(systemName: "checkmark")
+                        .font(.caption2.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+            }
+            .foregroundStyle(showBlueprintDimensions && !sectionActive ? style.linear : Color.primary)
+        }
+        .accessibilityAddTraits(showBlueprintDimensions && !sectionActive ? .isSelected : [])
+        .help(sectionActive ? "Close Section to see Blueprint dimensions."
+              : showBlueprintDimensions ? "Hide overall Blueprint dimensions." : "Show overall Blueprint dimensions.")
+        .disabled(sectionActive || (dimensions == nil && !showBlueprintDimensions))
+        if showBlueprintDimensions, let dimensions {
+            let region = dimensionFitRegion(split: split, viewport: viewport)
+            Button {
+                if let region { document.fitBlueprintDimensions(dimensions, viewport: viewport, region: region) }
+            } label: {
+                Image(systemName: "viewfinder")
+            }
+            .accessibilityLabel("Fit Dimensions in Blueprint")
+            .help(region == nil ? "Widen the Blueprint pane to fit the model." : "Frame the dimensioned geometry in Blueprint.")
+            .disabled(region == nil)
+        }
+    }
+
+    private func dimensionFitRegion(split: Double, viewport: CGSize) -> CGRect? {
+        guard let projection = BlueprintProjection(camera: document.camera, split: split, size: viewport,
+                                                    displayScale: displayScale) else { return nil }
+        let pane = projection.pane
+        let top = dimensionTopClearance + 20
+        let width = pane.width - 82, height = pane.maxY - top - 108
+        guard width >= 52, height >= 52 else { return nil }
+        return CGRect(x: pane.minX + 32, y: top, width: width, height: height)
     }
 
     private var viewportReading: MeasurementReading? {
@@ -657,13 +719,18 @@ struct BlueprintProjection {
         clipPlanes = ViewportClip.frustum + [SIMD4(1, 0, 0, 1 - 2 * divider.fraction)]
     }
 
+    func projectedPoint(_ world: SIMD3<Double>) -> CGPoint? {
+        let clip = transform * SIMD4(world - camera.center, 1)
+        guard clip.w > 0, clip.z >= 0, clip.z <= clip.w else { return nil }
+        return screenPoint(clip)
+    }
+
     func clippedCenter(of triangle: [SIMD3<Double>], relativeTo origin: SIMD3<Double>) -> CGPoint? {
         let offset = origin - camera.center
         let polygon = ViewportClip.polygon(triangle.map { transform * SIMD4($0 + offset, 1) }, against: clipPlanes)
         guard polygon.count >= 3 else { return nil }
         let center = polygon.reduce(SIMD4<Double>.zero, +) / Double(polygon.count)
-        let point = CGPoint(x: (center.x / center.w + 1) * size.width / 2,
-                            y: (1 - center.y / center.w) * size.height / 2)
+        let point = screenPoint(center)
         return pane.contains(point) ? point : nil
     }
 
@@ -672,9 +739,13 @@ struct BlueprintProjection {
         let a = transform * SIMD4(start + offset, 1), b = transform * SIMD4(end + offset, 1)
         guard let (first, last) = ViewportClip.segment(a, b, against: clipPlanes), first != last else { return nil }
         let midpoint = (first + last) / 2
-        let point = CGPoint(x: (midpoint.x / midpoint.w + 1) * size.width / 2,
-                            y: (1 - midpoint.y / midpoint.w) * size.height / 2)
+        let point = screenPoint(midpoint)
         return pane.contains(point) ? point : nil
+    }
+
+    private func screenPoint(_ clip: SIMD4<Double>) -> CGPoint {
+        CGPoint(x: (clip.x / clip.w + 1) * size.width / 2,
+                y: (1 - clip.y / clip.w) * size.height / 2)
     }
 
     func pick(at point: CGPoint, kind: SceneDocument.Pick.Kind, in bodies: [EvaluatedBody], radius: Double = 0)

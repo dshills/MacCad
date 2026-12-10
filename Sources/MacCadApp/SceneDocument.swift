@@ -554,6 +554,16 @@ final class SceneDocument: ObservableObject {
         return showsBodyIsolation ? visibleGeometry : authoringPart.bodies
     }
 
+    var blueprintDimensionBodies: [EvaluatedBody] {
+        let visible = visibleGeometry
+        if let selectedBody { return visible.filter { $0.id == selectedBody } }
+        if let feature = selectedRecord, !feature.outputs.isEmpty {
+            let outputs = Set(feature.outputs.map(\.bodyId))
+            return visible.filter { outputs.contains($0.id) }
+        }
+        return visible
+    }
+
     var previewBodies: [EvaluatedBody] {
         guard let result = preview?.result, let id = command?.id,
               let feature = result.package.manifest.features.first(where: { $0.id == id }) else { return [] }
@@ -1121,6 +1131,11 @@ final class SceneDocument: ObservableObject {
         guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
         lookAtSection(plane, animated: false)
         camera.fit(minimum: minimum, maximum: maximum, viewport: viewport, region: region)
+    }
+
+    func fitBlueprintDimensions(_ dimensions: BlueprintDimensions, viewport: CGSize, region: CGRect) {
+        stopCameraTurn()
+        camera.fit(minimum: dimensions.minimum, maximum: dimensions.maximum, viewport: viewport, region: region)
     }
 
     var sectionAlignmentPick: Pick? {

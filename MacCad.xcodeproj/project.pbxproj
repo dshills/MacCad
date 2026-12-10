@@ -48,6 +48,7 @@
 		9DC04ED7121FD934195594E9 /* Dimensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6505DBD8EDD1156C543E2D0D /* Dimensions.swift */; };
 		9DE91ED3ACA8F2BDAD17CF49 /* libMacCadPersistence.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 477FD99E75BC08A9FECC8FE8 /* libMacCadPersistence.a */; };
 		AF1DEE8874DAA4F4A0C820B5 /* SolidViewportWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D824E4493C43D64EF1A8ADD /* SolidViewportWorkspace.swift */; };
+		CD4EE05A211A4A579023A8E5 /* BlueprintDimensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 511CDCE1997547CA8863823E /* BlueprintDimensions.swift */; };
 		B1ABADDAE448D771F64F0725 /* ViewportSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 292CDD2234504673DAD8EA49 /* ViewportSection.swift */; };
 		B5842794C8C485F71B2CE403 /* DimensionScrubber.swift in Sources */ = {isa = PBXBuildFile; fileRef = D47AC6EFCE1FFAC3D6AC076B /* DimensionScrubber.swift */; };
 		BC93C5FEA5DD1BE483F30F1D /* Viewport.metal in Sources */ = {isa = PBXBuildFile; fileRef = 986544FC2CBD034A9657A990 /* Viewport.metal */; };
@@ -147,6 +148,7 @@
 		87C296FC1A86612B5BE990D5 /* GeometryInternal.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeometryInternal.h; sourceTree = "<group>"; };
 		8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = STEPDestination.swift; sourceTree = "<group>"; };
 		8D824E4493C43D64EF1A8ADD /* SolidViewportWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidViewportWorkspace.swift; sourceTree = "<group>"; };
+		511CDCE1997547CA8863823E /* BlueprintDimensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlueprintDimensions.swift; sourceTree = "<group>"; };
 		8F43CA890FC4D1DE157B93EC /* WorkspaceStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceStyle.swift; sourceTree = "<group>"; };
 		8FBBD2A88680BE0E44B60436 /* ViewportRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportRenderer.swift; sourceTree = "<group>"; };
 		93FA5783924A479ACA34C1F4 /* MetalViewport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalViewport.swift; sourceTree = "<group>"; };
@@ -312,6 +314,7 @@
 				6780A1591083A379BD463D18 /* SketchNavigationInput.swift */,
 				0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */,
 				8D824E4493C43D64EF1A8ADD /* SolidViewportWorkspace.swift */,
+				511CDCE1997547CA8863823E /* BlueprintDimensions.swift */,
 				EAD110606D00397D105A3091 /* ViewOrientationControl.swift */,
 				986544FC2CBD034A9657A990 /* Viewport.metal */,
 				DAF898E92637ACF01AE1FD6E /* ViewportPick.swift */,
@@ -628,6 +631,7 @@
 				5E2E7395D96BA567EC3D7DA2 /* SketchNavigationInput.swift in Sources */,
 				C7643B1179EBCC924608F0B8 /* SketchWorkspace.swift in Sources */,
 				AF1DEE8874DAA4F4A0C820B5 /* SolidViewportWorkspace.swift in Sources */,
+				CD4EE05A211A4A579023A8E5 /* BlueprintDimensions.swift in Sources */,
 				437D58B752D7B7E813B71A64 /* ViewOrientationControl.swift in Sources */,
 				BC93C5FEA5DD1BE483F30F1D /* Viewport.metal in Sources */,
 				9BAE3E6D8C4A0464AECB98E1 /* ViewportPick.swift in Sources */,

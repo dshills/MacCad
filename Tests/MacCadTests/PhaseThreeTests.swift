@@ -5564,6 +5564,93 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testBlueprintOverallDimensionsUseVisibleSelectionAndExactStandardViewBounds() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let stockProfile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(Point2(124, -43), Point2(184, -3)))),
+                                   inputs: [.datum(.xy)])
+        let padProfile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(Point2(200, -23), Point2(210, 7)))),
+                                 inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 8)), inputs: [.profile(stockProfile.id)])
+        let pad = Feature(.extrude(.init(distance: 12)), inputs: [.profile(padProfile.id)])
+        for feature in [stockProfile, stock, padProfile, pad] { try await append(feature, to: history) }
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let baseline = document.part.package.manifest
+        let stockID = try XCTUnwrap(document.part.bodies.first { $0.version.featureId == stock.id }?.id)
+        let padID = try XCTUnwrap(document.part.bodies.first { $0.version.featureId == pad.id }?.id)
+        XCTAssertEqual(Set(document.blueprintDimensionBodies.map(\.id)), [stockID, padID])
+        let bounds = try XCTUnwrap(BlueprintDimensions(bounds: document.blueprintDimensionBodies.map(\.scene.properties)))
+        XCTAssertEqual(bounds.extent(.x), 86, accuracy: 1e-8)
+        XCTAssertEqual(bounds.extent(.y), 50, accuracy: 1e-8)
+        XCTAssertEqual(bounds.extent(.z), 12, accuracy: 1e-8)
+        XCTAssertNil(BlueprintDimensions(bounds: []))
+
+        document.selectBody(stockID)
+        XCTAssertEqual(document.blueprintDimensionBodies.map(\.id), [stockID])
+        let selected = try XCTUnwrap(BlueprintDimensions(bounds: document.blueprintDimensionBodies.map(\.scene.properties)))
+        XCTAssertEqual(selected.extent(.x), 60, accuracy: 1e-8)
+        XCTAssertEqual(selected.extent(.y), 40, accuracy: 1e-8)
+        XCTAssertEqual(selected.extent(.z), 8, accuracy: 1e-8)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        for view in [Camera.Orientation.front, .back] {
+            XCTAssertEqual(BlueprintDimensions.axes(for: view), [.x, .z])
+        }
+        for view in [Camera.Orientation.left, .right] {
+            XCTAssertEqual(BlueprintDimensions.axes(for: view), [.y, .z])
+        }
+        for view in [Camera.Orientation.top, .bottom] {
+            XCTAssertEqual(BlueprintDimensions.axes(for: view), [.x, .y])
+        }
+        XCTAssertEqual(BlueprintDimensions.axes(for: .isometric), [.x, .y, .z])
+        XCTAssertEqual(BlueprintDimensions.axes(for: nil), [.x, .y, .z])
+
+        let size = CGSize(width: 800, height: 420)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
+        camera.pan(horizontal: 150, vertical: 0, viewport: size)
+        let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.42, size: size, displayScale: 2))
+        let layout = try XCTUnwrap(bounds.layout(in: projection, available: projection.pane))
+        XCTAssertEqual(layout.horizontal.axis, .x)
+        XCTAssertEqual(layout.vertical.axis, .y)
+
+        func project(_ point: SIMD3<Double>) -> CGPoint {
+            let matrix = camera.matrix(aspect: Float(size.width / size.height), projection: .orthographic, relativeTo: camera.center)
+            let clip = matrix * SIMD4(SIMD3<Float>(point - camera.center), 1)
+            return CGPoint(x: (CGFloat(clip.x / clip.w) + 1) * size.width / 2,
+                           y: (1 - CGFloat(clip.y / clip.w)) * size.height / 2)
+        }
+        let lowerLeft = project(SIMD3(124, -43, 0))
+        let lowerRight = project(SIMD3(210, -43, 0))
+        let upperRight = project(SIMD3(210, 7, 12))
+        XCTAssertEqual(layout.horizontal.startWitness.x, lowerLeft.x, accuracy: 0.01)
+        XCTAssertEqual(layout.horizontal.endWitness.x, lowerRight.x, accuracy: 0.01)
+        XCTAssertEqual(layout.horizontal.startWitness.y, lowerLeft.y, accuracy: 0.01)
+        XCTAssertEqual(layout.vertical.startWitness.y, upperRight.y, accuracy: 0.01)
+        XCTAssertEqual(layout.vertical.endWitness.y, lowerRight.y, accuracy: 0.01)
+        XCTAssertEqual(layout.vertical.endWitness.x, lowerRight.x, accuracy: 0.01)
+        XCTAssertTrue(projection.pane.contains(layout.horizontal.label))
+        XCTAssertTrue(projection.pane.contains(layout.vertical.label))
+
+        let clipped = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.79, size: size, displayScale: 2))
+        XCTAssertNil(bounds.layout(in: clipped, available: clipped.pane))
+        camera.angles = Camera.Orientation.isometric.angles
+        let isometric = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.42, size: size, displayScale: 2))
+        XCTAssertNil(bounds.layout(in: isometric, available: isometric.pane))
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.toggleBodyVisibility(stockID)
+        await waitForWorker(document)
+        XCTAssertEqual(document.selectedBody, stockID)
+        XCTAssertTrue(document.blueprintDimensionBodies.isEmpty)
+        document.select(nil, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.blueprintDimensionBodies.map(\.id), [padID])
+    }
+
+    @MainActor
     func testSectionAlignsToAnImportedObliqueFaceAndPreservesTheSolid() async throws {
         var draft = try rectangle(.zero, Point2(60, 40))
         draft.entities.append(SketchEntity(.circle(center: Point2(30, 20), radius: 5)))
