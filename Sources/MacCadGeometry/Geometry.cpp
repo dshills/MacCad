@@ -502,7 +502,17 @@ bool hasCircularCap(const TopoDS_Shape &cap, const TopoDS_Edge &rim, const gp_Di
     return wire.ShapeType() == TopAbs_WIRE && wire.NbChildren() == 1 && TopoDS_Iterator(wire).Value().IsSame(rim);
 }
 
-std::optional<double> exactCircularRuledVolume(const TopoDS_Shape &solid) try {
+struct CircularRuledSections {
+    gp_Circ first, last;
+    double height;
+
+    double volume() const {
+        const double a = first.Radius(), b = last.Radius();
+        return std::acos(-1.0) * height * (a * a + a * b + b * b) / 3;
+    }
+};
+
+std::optional<CircularRuledSections> circularRuledSections(const TopoDS_Shape &solid) try {
     if (solid.NbChildren() != 1) { return std::nullopt; }
     const auto shell = TopoDS_Iterator(solid).Value();
     if (shell.ShapeType() != TopAbs_SHELL || shell.NbChildren() != 3) { return std::nullopt; }
@@ -557,8 +567,7 @@ std::optional<double> exactCircularRuledVolume(const TopoDS_Shape &solid) try {
     }
     // Matched circular parameters and degree one along the span give circular
     // sections with linearly changing radius, regardless of their center shift.
-    const double a = start.Radius(), b = end.Radius();
-    return std::acos(-1.0) * std::abs(height) * (a * a + a * b + b * b) / 3;
+    return CircularRuledSections{start, end, std::abs(height)};
 } catch (const Standard_Failure &) {
     return std::nullopt;
 }
@@ -583,7 +592,7 @@ TopoDS_Face naturalRuledIntegrationFace(const TopoDS_Face &face, RuledSectionRim
     return {};
 }
 
-TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference) {
+TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference, gp_Trsf *toIntegration = nullptr) {
     NCollection_DataMap<TopoDS_Shape, TopoDS_Face, TopTools_ShapeMapHasher> replacements;
     RuledSectionRims sectionRims;
     for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
@@ -630,7 +639,98 @@ TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference
     const auto between = gp_Vec(sectionRims[0].circle.Location(), sectionRims[1].circle.Location());
     const double middle = between.Dot(gp_Vec(sectionRims[0].circle.Axis().Direction())) / 2;
     reference = gp_Pln(gp_Pnt(0, 0, middle), gp_Dir(0, 0, 1));
+    if (toIntegration) { *toIntegration = worldToRim; }
     return integrated;
+}
+
+struct SolidMoments {
+    double volume;
+    gp_Pnt centroid;
+    gp_Mat inertia;
+};
+
+SolidMoments circularRuledMoments(const CircularRuledSections &sections) {
+    const double a = sections.first.Radius(), b = sections.last.Radius();
+    // The centroid is the mean station weighted by the circular section area.
+    const double mean = (a * a + 2 * a * b + 3 * b * b) / (4 * (a * a + a * b + b * b));
+    const gp_Vec span(sections.first.Location(), sections.last.Location());
+    const gp_XYZ normal = sections.first.Axis().Direction().XYZ();
+    const double offset = std::sqrt(3.0 / 5) / 2;
+    const std::array<double, 3> stations{0.5 - offset, 0.5, 0.5 + offset};
+    constexpr std::array<double, 3> weights{5.0 / 18, 4.0 / 9, 5.0 / 18};
+    gp_Mat inertia(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    // Radius and center are both affine in the station. Each tensor term
+    // is polynomial of degree at most four, integrated exactly by this rule.
+    for (size_t station = 0; station < stations.size(); ++station) {
+        const double t = stations[station];
+        const double radius = a + (b - a) * t;
+        const double mass = std::acos(-1.0) * radius * radius * sections.height * weights[station];
+        const double disc = mass * radius * radius / 4;
+        const gp_Vec delta = span * (t - mean);
+        for (int i = 1; i <= 3; ++i) {
+            for (int j = i; j <= 3; ++j) {
+                const double kronecker = i == j ? 1 : 0;
+                const double moment = disc * (kronecker + normal.Coord(i) * normal.Coord(j))
+                                    + mass * (kronecker * delta.SquareMagnitude() - delta.Coord(i) * delta.Coord(j));
+                const double total = inertia.Value(i, j) + moment;
+                inertia.SetValue(i, j, total);
+                inertia.SetValue(j, i, total);
+            }
+        }
+    }
+    return {sections.volume(), sections.first.Location().Translated(span * mean), inertia};
+}
+
+bool validSolidMoments(const SolidMoments &moments, const Bnd_Box &bounds) {
+    if (!std::isfinite(moments.volume) || moments.volume <= 0
+        || !std::isfinite(moments.centroid.X()) || !std::isfinite(moments.centroid.Y())
+        || !std::isfinite(moments.centroid.Z()) || bounds.IsOut(moments.centroid)) {
+        return false;
+    }
+    for (int i = 1; i <= 3; ++i) {
+        if (moments.inertia.Value(i, i) <= 0) { return false; }
+        for (int j = 1; j <= 3; ++j) {
+            if (!std::isfinite(moments.inertia.Value(i, j))) { return false; }
+        }
+    }
+    return true;
+}
+
+SolidMoments worldMoments(const GProp_GProps &properties, const gp_Trsf &toWorld) {
+    const gp_Mat rotation = toWorld.VectorialPart();
+    return {properties.Mass(), properties.CentreOfMass().Transformed(toWorld),
+            rotation * properties.MatrixOfInertia() * rotation.Transposed()};
+}
+
+std::optional<SolidMoments> integrateSolidMoments(const TopoDS_Shape &solid, const Bnd_Box &bounds) {
+    const auto minimum = bounds.CornerMin(), maximum = bounds.CornerMax();
+    gp_Trsf toLocal;
+    toLocal.SetTranslation(gp_Vec((minimum.XYZ() + maximum.XYZ()) * -0.5));
+    // OCCT initializes its inertia accumulator from the root location. Keep
+    // that location at the local origin, even for geometry authored far away.
+    TopoDS_Compound local;
+    const BRep_Builder builder;
+    builder.MakeCompound(local);
+    builder.Add(local, solid.Moved(TopLoc_Location(toLocal)));
+    const auto toWorld = toLocal.Inverted();
+    // A projection perpendicular to the short dimension avoids cancellation
+    // between the two large, closely spaced faces of thin stock.
+    const auto span = maximum.XYZ() - minimum.XYZ();
+    const gp_Dir axis = span.X() < span.Z() && span.X() <= span.Y() ? gp_Dir(1, 0, 0)
+        : span.Y() < span.Z() ? gp_Dir(0, 1, 0) : gp_Dir(0, 0, 1);
+    gp_Pln plane(gp_Pnt(0, 0, 0), axis);
+    gp_Trsf toIntegration;
+    const auto integration = volumeIntegrationShape(local, plane, &toIntegration);
+    GProp_GProps properties;
+    const double error = BRepGProp::VolumePropertiesGK(integration, properties, plane,
+                                                        1e-10, integration.IsSame(local), true, true, true);
+    if (std::isfinite(error) && error >= 0) {
+        const auto result = worldMoments(properties, toWorld * toIntegration.Inverted());
+        if (validSolidMoments(result, bounds)) { return result; }
+    }
+    BRepGProp::VolumeProperties(local, properties, 1e-10, true);
+    const auto result = worldMoments(properties, toWorld);
+    return validSolidMoments(result, bounds) ? std::optional<SolidMoments>(result) : std::nullopt;
 }
 }
 
@@ -651,7 +751,8 @@ MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double co
         if (solidBounds.IsVoid() || solidBounds.IsOpen()) {
             return status(MCG_INVALID_SHAPE, "The shape has unbounded properties.");
         }
-        auto mass = exactCircularRuledVolume(solid);
+        const auto sections = circularRuledSections(solid);
+        std::optional<double> mass = sections ? std::optional<double>(sections->volume()) : std::nullopt;
         if (!mass) {
             const auto first = solidBounds.CornerMin();
             const auto last = solidBounds.CornerMax();
@@ -1112,6 +1213,36 @@ MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out) {
         const auto check = properties(shape->solid, result);
         if (check.code == MCG_OK) { *out = result; }
         return check;
+    });
+}
+
+MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A mass property output is required."); }
+    *out = {};
+    if (!shape) { return status(MCG_MISSING_INPUT, "Select a solid body."); }
+    return guarded([&] {
+        ShapeMap solids;
+        if (!shape->solid.IsNull()) { TopExp::MapShapes(shape->solid, TopAbs_SOLID, solids); }
+        if (solids.Extent() != 1) { return status(MCG_INVALID_INPUT, "Select one closed solid body."); }
+        const auto &solid = solids(1);
+        auto bounds = solidGeometryBounds(solid);
+        if (bounds.IsVoid() || bounds.IsOpen()) {
+            return status(MCG_INVALID_SHAPE, "The body's mass properties could not be measured.");
+        }
+        bounds.Enlarge(Precision::Confusion());
+        const auto sections = circularRuledSections(solid);
+        const auto moments = sections ? std::optional<SolidMoments>(circularRuledMoments(*sections))
+                                      : integrateSolidMoments(solid, bounds);
+        GProp_GProps area;
+        BRepGProp::SurfaceProperties(solid, area, 1e-10, true);
+        if (!moments || !validSolidMoments(*moments, bounds) || !std::isfinite(area.Mass()) || area.Mass() <= 0) {
+            return status(MCG_INVALID_SHAPE, "The body's mass properties could not be measured.");
+        }
+        const auto &tensor = moments->inertia;
+        *out = {moments->volume, area.Mass(), point(moments->centroid),
+                {tensor.Value(1, 1), tensor.Value(2, 2), tensor.Value(3, 3)},
+                {tensor.Value(1, 2), tensor.Value(1, 3), tensor.Value(2, 3)}};
+        return status();
     });
 }
 

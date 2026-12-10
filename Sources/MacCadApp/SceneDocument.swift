@@ -204,6 +204,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var angleSource = AngleMeasurementSource.faces
     @Published private(set) var measurement: MeasurementState = .ready
     @Published private(set) var clearanceBodies = ClearanceBodyPair()
+    @Published var massDensityText = ""
     private var measurementTask: Task<Void, Never>?
     @Published var command: ModelCommand? {
         didSet {
@@ -5647,7 +5648,7 @@ final class SceneDocument: ObservableObject {
             }
             return
         }
-        if let pick, pick.kind == .body, measurementMode == .volume,
+        if let pick, pick.kind == .body, measurementMode == .volume || measurementMode == .massProperties,
            visibleGeometry.contains(where: { $0.version == pick.version }) {
             if additive && focusedBody?.id == pick.version.bodyId { clearMeasurementSelection() }
             else { selectBody(pick.version.bodyId) }
@@ -5742,6 +5743,12 @@ final class SceneDocument: ObservableObject {
         queueMeasurement()
     }
 
+    func measureMassProperties() {
+        guard !editing else { return }
+        if measurementMode == nil { measurementMode = .automatic }
+        setMeasurementMode(.massProperties)
+    }
+
     func measureFaceDistance() {
         guard !editing else { return }
         if measurementMode == .distance {
@@ -5816,6 +5823,12 @@ final class SceneDocument: ObservableObject {
         return result
     }
 
+    var viewportMassCentroid: SIMD3<Double>? {
+        guard measurementMode == .massProperties, case .massProperties(let result) = measurement,
+              let version = focusedBody?.version, visibleGeometry.contains(where: { $0.version == version }) else { return nil }
+        return result.centroid
+    }
+
     func setDiameterSource(_ source: GeometryService.DiameterSource) {
         guard measurementMode == .diameter, source != diameterSource else { return }
         diameterSource = source
@@ -5875,6 +5888,10 @@ final class SceneDocument: ObservableObject {
                     self.measurement = .working
                     let result = try await self.geometry.clearance(between: first, and: second)
                     state = .clearance(result)
+                } else if mode == .massProperties {
+                    guard let body = self.focusedBody else { return }
+                    self.measurement = .working
+                    state = .massProperties(try await self.geometry.massProperties(of: body.scene.solid))
                 } else {
                     let result = try await self.measureSelection(in: mode)
                     state = result.map(MeasurementState.reading) ?? .ready

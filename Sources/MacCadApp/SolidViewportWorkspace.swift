@@ -75,6 +75,9 @@ struct SolidViewportWorkspace: View {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
                                            camera: document.camera, split: split, section: activeSection, style: style)
                 }
+                if !document.editing, let centroid = document.viewportMassCentroid {
+                    massCenterGuide(at: centroid, section: activeSection)
+                }
                 if let guide = document.viewportBodyPatternGuide {
                     bodyPatternGuide(guide, section: activeSection)
                 }
@@ -448,6 +451,35 @@ struct SolidViewportWorkspace: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+    }
+
+    private func massCenterGuide(at centroid: SIMD3<Double>, section: ViewportSection?) -> some View {
+        let camera = document.camera
+        return ViewportGuideCanvas(camera: camera, split: split, section: section) { canvas, size, matrix, pane, section in
+            guard section?.retains(centroid, relativeTo: .zero) != false,
+                  let point = camera.screenPoint(centroid, matrix: matrix, size: size), pane.contains(point) else { return }
+            var context = canvas
+            context.clip(to: Path(pane))
+            let circle = Path(ellipseIn: CGRect(x: point.x - 6, y: point.y - 6, width: 12, height: 12))
+            context.fill(circle, with: .color(style.paper))
+            var marker = circle
+            marker.move(to: CGPoint(x: point.x - 9, y: point.y))
+            marker.addLine(to: CGPoint(x: point.x + 9, y: point.y))
+            marker.move(to: CGPoint(x: point.x, y: point.y - 9))
+            marker.addLine(to: CGPoint(x: point.x, y: point.y + 9))
+            context.stroke(marker, with: .color(style.paper), lineWidth: 3.5)
+            context.stroke(marker, with: .color(style.count), lineWidth: 1.5)
+
+            let label = context.resolve(Text("Center of mass").font(.caption.weight(.semibold)).foregroundStyle(style.count))
+            let labelSize = label.measure(in: size)
+            let width = labelSize.width + 10
+            let height = labelSize.height + 6
+            let x = point.x + 12 + width < pane.maxX ? point.x + 12 : point.x - width - 12
+            let rect = CGRect(x: x, y: point.y - height / 2, width: width, height: height)
+            guard pane.contains(rect) else { return }
+            context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(style.paper.opacity(0.96)))
+            context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY))
+        }
     }
 
     private func bodyPatternGuide(_ guide: BodyPatternGuide, section: ViewportSection?) -> some View {

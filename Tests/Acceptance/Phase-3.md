@@ -681,6 +681,18 @@ Hosted checks moved the midpoint of a symmetric extrusion from 5 mm to −7 mm a
 
 The full hosted suite passed 458 tests in 78.1 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Mass Properties
+
+### Native workflow
+
+**Mass Properties** measured the off-center-bore plate at 18,571.681469 mm³ and 6,494.247780 mm², with its center of mass at (30.507481, 20.338321, 4) mm. A density of 2,700 kg/m³ gave 0.050144 kg, (I_{zz}) of 2.18728 × 10⁻⁵ kg·m², and signed (I_{xy}) of 2.63078 × 10⁻⁷ kg·m². The other off-diagonal values were within 6 × 10⁻²³ kg·m² of zero. Entering a negative density flagged the input and kept the geometric reading. Flipping the section at Y = 20 mm clipped the viewport marker while the full-body reading stayed visible. The native app exited and the saved manifest matched its starting bytes.
+
+### Xcode and geometry checks
+
+Hosted checks compare the computed centroid and signed inertia tensor with analytic results for a rotated box, a Boolean through-bore, and an eccentric circular loft. The box keeps the same tensor after a large translation. A held work request verifies that changing bodies or measurement modes cancels the previous result. Hidden bodies remain measurable through the picker while their center markers stay off screen. Standalone checks also covered a sealed cavity and a far-origin sphere. The calculation integrates B-rep geometry and reports the tensor at the center of mass. [OCCT property integration](https://occt3d.com/dev/doc/refman/html/class_b_rep_g_prop.html) · [OCCT centroidal tensor convention](https://occt3d.com/dev/doc/refman/html/class_g_prop___g_props.html)
+
+The full hosted suite passed 462 tests in 77.8 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

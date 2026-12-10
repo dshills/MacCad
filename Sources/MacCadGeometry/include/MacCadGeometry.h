@@ -64,6 +64,13 @@ typedef struct {
 } MCGProperties;
 
 typedef struct {
+    double volume, surfaceArea;
+    MCGPoint centroid;
+    // Centroidal moments along world axes and signed tensor entries XY, XZ, YZ.
+    MCGPoint inertiaDiagonal, inertiaOffDiagonal;
+} MCGMassProperties;
+
+typedef struct {
     double x, y, z;
     float nx, ny, nz;
 } MCGVertex;
@@ -285,6 +292,7 @@ typedef struct {
 MCGStatus mcg_edge_projection_geometry(const MCGShape *shape, const char *key, uint32_t meshOrdinal,
                                        MCGProjectedEdge *out);
 MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out);
+MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out);
 MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out);
 // Returns only the planar intersection faces. A miss has area zero and no mesh.
 MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, MCGMesh **out);

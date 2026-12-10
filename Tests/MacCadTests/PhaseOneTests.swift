@@ -356,6 +356,132 @@ final class PhaseOneTests: XCTestCase {
         try await assertBox(geometry.properties(of: replay))
     }
 
+    func testBodyMassPropertiesRotateTheCentroidalTensorAndIgnoreTranslation() async throws {
+        let geometry = GeometryService(resources: resources)
+        let stock = try await geometry.box(width: 60, depth: 40, height: 25)
+        let volume = 60_000.0
+        let diagonal = volume / 12 * SIMD3<Double>(
+            40 * 40 + 25 * 25, 60 * 60 + 25 * 25, 60 * 60 + 40 * 40
+        )
+        let angle = 0.37
+        let sine = sin(angle), cosine = cos(angle)
+        let translation = SIMD3<Double>(72_000, -56_000, 41_000)
+        let rotated = try await geometry.transform(stock, by: .init(rotation: SIMD3(0, 0, angle)))
+        let remote = try await geometry.transform(stock, by: .init(rotation: SIMD3(0, 0, angle),
+                                                                  translation: translation))
+        let properties = try await geometry.massProperties(of: stock)
+        XCTAssertEqual(properties.volume, volume, accuracy: 1e-7)
+        XCTAssertEqual(properties.surfaceArea, 9_800, accuracy: 1e-7)
+        XCTAssertEqual(simd_distance(properties.centroid, SIMD3(30, 20, 12.5)), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(properties.inertiaDiagonal, diagonal), 0, accuracy: 1e-3)
+        XCTAssertEqual(simd_length(properties.inertiaOffDiagonal), 0, accuracy: 1e-3)
+
+        let rotatedCenter = SIMD3(30 * cosine - 20 * sine, 30 * sine + 20 * cosine, 12.5)
+        let rotatedDiagonal = SIMD3(
+            diagonal.x * cosine * cosine + diagonal.y * sine * sine,
+            diagonal.x * sine * sine + diagonal.y * cosine * cosine,
+            diagonal.z
+        )
+        let rotatedProducts = SIMD3((diagonal.x - diagonal.y) * sine * cosine, 0, 0)
+        for (solid, offset) in [(rotated, SIMD3<Double>.zero), (remote, translation)] {
+            let measured = try await geometry.massProperties(of: solid)
+            XCTAssertEqual(measured.volume, volume, accuracy: 1e-7)
+            XCTAssertEqual(measured.surfaceArea, 9_800, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(measured.centroid, rotatedCenter + offset), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(measured.inertiaDiagonal, rotatedDiagonal), 0, accuracy: 1e-3)
+            XCTAssertEqual(simd_distance(measured.inertiaOffDiagonal, rotatedProducts), 0, accuracy: 1e-3)
+            XCTAssertLessThan(measured.inertiaOffDiagonal.x, 0)
+        }
+    }
+
+    func testBodyMassPropertiesSubtractAnOffCenterBoreAndIncludeItsInnerWall() async throws {
+        let geometry = GeometryService(resources: resources)
+        let height = 8.0
+        let radius = 4.0
+        let stock = try await geometry.box(width: 60, depth: 40, height: height)
+        let holeAxis = Point2(43, 12)
+        var profile = SketchDraft()
+        try profile.positionedCircle(center: holeAxis, radius: radius)
+        let tools = try await geometry.extrude(profile, frame: SketchFrame(.xy), start: -1, distance: height + 2)
+        let bored = try await geometry.cut(stock, with: [XCTUnwrap(tools.first?.solid)])
+
+        let stockCenter = SIMD3(30, 20, height / 2)
+        let holeCenter = SIMD3(holeAxis.x, holeAxis.y, height / 2)
+        let stockVolume = 60 * 40 * height
+        let holeVolume = Double.pi * radius * radius * height
+        let volume = stockVolume - holeVolume
+        let centroid = (stockVolume * stockCenter - holeVolume * holeCenter) / volume
+        let surfaceArea = 2 * (60 * 40 + (60 + 40) * height)
+            - 2 * Double.pi * radius * radius + 2 * Double.pi * radius * height
+        let stockDiagonal = stockVolume / 12 * SIMD3(
+            40 * 40 + height * height, 60 * 60 + height * height, 60 * 60 + 40 * 40
+        )
+        let boreRadial = holeVolume * (3 * radius * radius + height * height) / 12
+        let boreDiagonal = SIMD3(boreRadial, boreRadial, holeVolume * radius * radius / 2)
+        let stockShift = parallelAxis(offset: stockCenter - centroid, volume: stockVolume)
+        let boreShift = parallelAxis(offset: holeCenter - centroid, volume: holeVolume)
+        let expectedDiagonal = stockDiagonal + stockShift.diagonal - boreDiagonal - boreShift.diagonal
+        let expectedProducts = stockShift.offDiagonal - boreShift.offDiagonal
+
+        let measured = try await geometry.massProperties(of: bored)
+        XCTAssertEqual(measured.volume, volume, accuracy: 1e-7)
+        XCTAssertEqual(measured.surfaceArea, surfaceArea, accuracy: 1e-7)
+        XCTAssertEqual(simd_distance(measured.centroid, centroid), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(measured.inertiaDiagonal, expectedDiagonal), 0, accuracy: 1e-3)
+        XCTAssertEqual(simd_distance(measured.inertiaOffDiagonal, expectedProducts), 0, accuracy: 1e-3)
+    }
+
+    func testBodyMassPropertiesMatchTheCircularSlicesOfAnEccentricRuledLoft() async throws {
+        let geometry = GeometryService(resources: resources)
+        let startRadius = 3.0, endRadius = 5.0
+        let height = 11.0
+        let start = SIMD3<Double>(2, -4, 0)
+        let end = SIMD3<Double>(9, -1, height)
+        var first = SketchDraft()
+        var last = SketchDraft()
+        try first.positionedCircle(center: Point2(start.x, start.y), radius: startRadius)
+        try last.positionedCircle(center: Point2(end.x, end.y), radius: endRadius)
+        let frame = SketchFrame(.xy)
+        let loft = try await geometry.loft([
+            (CADID(), first, frame), (CADID(), last, frame.offsetAlongNormal(by: height))
+        ], id: CADID())
+
+        let radiusChange = endRadius - startRadius
+        let areaIntegral = startRadius * startRadius + startRadius * radiusChange + radiusChange * radiusChange / 3
+        let firstMoment = startRadius * startRadius / 2 + 2 * startRadius * radiusChange / 3
+            + radiusChange * radiusChange / 4
+        let centroid = start + (end - start) * (firstMoment / areaIntegral)
+        // Three Gauss points integrate the fourth-degree slice moments exactly.
+        let offset = sqrt(3.0 / 5) / 2
+        let samples = [(0.5 - offset, 5.0 / 18), (0.5, 4.0 / 9), (0.5 + offset, 5.0 / 18)]
+        var diagonal = SIMD3<Double>.zero
+        var offDiagonal = SIMD3<Double>.zero
+        for (t, weight) in samples {
+            let center = start + (end - start) * t
+            let radius = startRadius + radiusChange * t
+            let volume = Double.pi * radius * radius * height * weight
+            let radialMoment = volume * radius * radius / 4
+            let shift = parallelAxis(offset: center - centroid, volume: volume)
+            diagonal += SIMD3(radialMoment, radialMoment, 2 * radialMoment) + shift.diagonal
+            offDiagonal += shift.offDiagonal
+        }
+
+        let measured = try await geometry.massProperties(of: loft)
+        XCTAssertEqual(measured.volume, .pi * height * areaIntegral, accuracy: 1e-7)
+        XCTAssertEqual(simd_distance(measured.centroid, centroid), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(measured.inertiaDiagonal, diagonal), 0, accuracy: 1e-4)
+        XCTAssertEqual(simd_distance(measured.inertiaOffDiagonal, offDiagonal), 0, accuracy: 1e-4)
+    }
+
+    private func parallelAxis(offset: SIMD3<Double>, volume: Double)
+        -> (diagonal: SIMD3<Double>, offDiagonal: SIMD3<Double>) {
+        let squares = offset * offset
+        return (
+            volume * SIMD3(squares.y + squares.z, squares.x + squares.z, squares.x + squares.y),
+            -volume * SIMD3(offset.x * offset.y, offset.x * offset.z, offset.y * offset.z)
+        )
+    }
+
     func testRigidTurnsRespectTheExactModelingEnvelope() async throws {
         let geometry = GeometryService(resources: resources)
         var draft = SketchDraft()

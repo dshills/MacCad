@@ -3198,6 +3198,7 @@ struct WorkspaceView: View {
                         }
                         .pickerStyle(.segmented)
                     }
+                    if mode == .massProperties { massPropertiesBodyPicker }
                     if mode == .clearance {
                         clearanceBodyPickers
                         Button("Fit Pair", systemImage: "viewfinder", action: document.fitSelection)
@@ -3226,6 +3227,9 @@ struct WorkspaceView: View {
                         default: nil
                         }
                         measurementValue(reading, showKind: mode == .automatic, title: title)
+                    case .massProperties(let properties):
+                        MassPropertiesInspector(properties: properties, unit: document.unit, style: style,
+                                                densityText: $document.massDensityText)
                     case .clearance(let result):
                         if result.overlapVolume > 0 {
                             measurementValue(.init(mode: .volume, magnitude: result.overlapVolume), title: "Overlap Volume")
@@ -3236,7 +3240,7 @@ struct WorkspaceView: View {
                         }
                     }
                     unitPicker
-                    if mode != .volume, mode != .clearance, let body = document.focusedBody {
+                    if mode.pickKind != .body, let body = document.focusedBody {
                         subshapeSelection(body, kind: document.measurementPickKind ?? subshape,
                                           showsType: mode == .automatic, addsByDefault: mode == .distance || mode == .angle)
                     }
@@ -3252,6 +3256,19 @@ struct WorkspaceView: View {
             }
         }
         .padding(14)
+    }
+
+    private var massPropertiesBodyPicker: some View {
+        let names = document.bodyDisplayNames
+        return Picker("Body", selection: Binding(get: { document.focusedBody?.id }, set: { body in
+            if let body { document.selectBody(body) }
+            else { document.clearMeasurementSelection() }
+        })) {
+            Text("Select a body").tag(nil as CADID?)
+            ForEach(document.part.bodies) { body in
+                Text(names.label(for: body.id, includingVisibility: true)).tag(Optional(body.id))
+            }
+        }
     }
 
     private var clearanceBodyPickers: some View {

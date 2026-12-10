@@ -91,6 +91,27 @@ public struct SolidProperties: Sendable {
     }
 }
 
+public struct BodyMassProperties: Equatable, Sendable {
+    /// Cubic millimeters of solid material.
+    public let volume: Double
+    /// Square millimeters of boundary, including internal cavity faces.
+    public let surfaceArea: Double
+    /// The uniform-density center of mass in world millimeters.
+    public let centroid: SIMD3<Double>
+    /// Unit-density centroidal moments Ixx, Iyy, Izz in mm⁵ along world axes.
+    public let inertiaDiagonal: SIMD3<Double>
+    /// Signed centroidal tensor entries Ixy, Ixz, Iyz in mm⁵ along world axes.
+    public let inertiaOffDiagonal: SIMD3<Double>
+
+    init(_ value: MCGMassProperties) {
+        volume = value.volume
+        surfaceArea = value.surfaceArea
+        centroid = value.centroid.vector
+        inertiaDiagonal = value.inertiaDiagonal.vector
+        inertiaOffDiagonal = value.inertiaOffDiagonal.vector
+    }
+}
+
 public struct CutPatternDiagnostics: Equatable, Sendable {
     /// One-based positions with no solid overlap with the original target.
     public let positionsWithoutMaterial: [Int]
@@ -388,6 +409,14 @@ public final class GeometryService: Sendable {
             var result = MCGProperties()
             try Self.check(mcg_properties(solid.pointer, &result))
             return SolidProperties(result)
+        }
+    }
+
+    public func massProperties(of solid: Solid) async throws -> BodyMassProperties {
+        try await run {
+            var result = MCGMassProperties()
+            try Self.check(mcg_mass_properties(solid.pointer, &result))
+            return BodyMassProperties(result)
         }
     }
 

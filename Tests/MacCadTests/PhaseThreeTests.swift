@@ -6760,7 +6760,7 @@ final class PhaseThreeTests: XCTestCase {
             document.select(pick, additive: false, generation: document.viewportGeneration)
             for _ in 0..<200 {
                 switch document.measurement {
-                case .reading, .clearance, .failed: return document.measurement
+                case .reading, .clearance, .massProperties, .failed: return document.measurement
                 case .ready, .working: try await Task.sleep(for: .milliseconds(5))
                 }
             }
@@ -6957,7 +6957,7 @@ final class PhaseThreeTests: XCTestCase {
 
         for _ in 0..<200 {
             switch document.measurement {
-            case .reading, .failed, .clearance: break
+            case .reading, .failed, .clearance, .massProperties: break
             case .ready, .working:
                 try await Task.sleep(for: .milliseconds(5))
                 continue
@@ -7029,7 +7029,7 @@ final class PhaseThreeTests: XCTestCase {
             document.select(second, additive: true, generation: document.viewportGeneration)
             for _ in 0..<200 {
                 switch document.measurement {
-                case .reading, .clearance, .failed: return document.measurement
+                case .reading, .clearance, .massProperties, .failed: return document.measurement
                 case .ready, .working: try await Task.sleep(for: .milliseconds(5))
                 }
             }
@@ -7109,6 +7109,81 @@ final class PhaseThreeTests: XCTestCase {
         for _ in 0..<200 where service.isWorkerBusy { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertFalse(service.isWorkerBusy)
         XCTAssertEqual(document.measurement, expected)
+    }
+
+    @MainActor
+    func testMassPropertiesFollowsBodySelectionAndNeverPublishesGeometry() async throws {
+        let entered = expectation(description: "Mass properties entered the geometry worker")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let hold = OSAllocatedUnfairLock(initialState: false)
+        let service = GeometryService(resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT"),
+                                      didRelease: nil, willRun: {
+            let shouldHold = hold.withLock { armed in
+                defer { armed = false }
+                return armed
+            }
+            if shouldHold {
+                entered.fulfill()
+                _ = release.wait(timeout: .now() + 10)
+            }
+        })
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        for (start, end, depth) in [(Point2.zero, Point2(8, 4), 6.0), (Point2(20, 0), Point2(25, 10), 2.0)] {
+            let outline = Feature(.sketch(.init(frame: frame, draft: try rectangle(start, end))), inputs: [.datum(.xy)])
+            let extrusion = Feature(.extrude(.init(distance: depth)), inputs: [.profile(outline.id)])
+            try await append(outline, to: history)
+            try await append(extrusion, to: history)
+        }
+        let front = try XCTUnwrap(history.current.bodies.first)
+        let rear = try XCTUnwrap(history.current.bodies.last)
+        var package = history.current.package
+        let hiddenIndex = try XCTUnwrap(package.manifest.bodies.firstIndex { $0.id == rear.id })
+        package.manifest.bodies[hiddenIndex].visible = false
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(package).value
+        let original = document.part.package.manifest
+        document.selectBody(front.id)
+        hold.withLock { $0 = true }
+        document.measureMassProperties()
+        XCTAssertEqual(document.measurementPickKind, .body)
+        await fulfillment(of: [entered], timeout: 4)
+        XCTAssertEqual(document.measurement, .working)
+        document.selectBody(rear.id)
+        document.setMeasurementMode(.volume)
+        let expected = MeasurementState.reading(.init(mode: .volume, magnitude: rear.scene.properties.volume))
+        for _ in 0..<200 where document.measurement != expected { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(document.measurement, expected)
+        release.signal()
+        for _ in 0..<200 where service.isWorkerBusy { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(document.measurement, expected)
+
+        func reading() async throws -> BodyMassProperties {
+            for _ in 0..<200 {
+                if case .massProperties(let result) = document.measurement { return result }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            return try XCTUnwrap(nil, "Mass properties did not publish: \(document.measurement)")
+        }
+        document.measureMassProperties()
+        let hidden = try await reading()
+        XCTAssertEqual(hidden.volume, 100, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(hidden.centroid, SIMD3(22.5, 5, 1)), 0, accuracy: 1e-8)
+        XCTAssertNil(document.viewportMassCentroid)
+
+        let visible = SceneDocument.Pick(kind: .body, version: front.version, key: "")
+        document.select(visible, additive: false, generation: document.viewportGeneration)
+        let shown = try await reading()
+        XCTAssertEqual(shown.volume, 192, accuracy: 1e-8)
+        let center = try XCTUnwrap(document.viewportMassCentroid)
+        XCTAssertEqual(simd_distance(center, SIMD3(4, 2, 3)), 0, accuracy: 1e-8)
+        document.massDensityText = "2700"
+        XCTAssertEqual(document.measurement, .massProperties(shown))
+        document.finishMeasurement()
+        XCTAssertNil(document.viewportMassCentroid)
+        XCTAssertEqual(document.part.package.manifest, original)
+        XCTAssertFalse(document.canUndo)
     }
 
     @MainActor
