@@ -22,7 +22,12 @@ struct SolidViewportWorkspace: View {
     }
 
     private struct BlueprintRequest: Equatable {
-        let feature: CADID
+        enum Source: Equatable {
+            case feature(CADID)
+            case diameter(BodyVersion, GeometryService.DiameterSource, UInt32)
+        }
+
+        let source: Source
         let mesh: UUID
     }
 
@@ -54,10 +59,10 @@ struct SolidViewportWorkspace: View {
         let activeSection = !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
         let dimensionBodies = split != nil && activeSection == nil ? document.blueprintDimensionBodies : []
         let dimensions = BlueprintDimensions(bounds: dimensionBodies.map(\.scene.properties))
-        let blueprint = split != nil && activeSection == nil ? selectedBlueprintFeature(in: bodies) : nil
+        let blueprint = split != nil && activeSection == nil ? blueprintAnnotation(in: bodies) : nil
         let blueprintFeature = blueprint?.feature
         let blueprintRequest = blueprint.map {
-            BlueprintRequest(feature: $0.id, mesh: $0.feature.mesh.id)
+            BlueprintRequest(source: $0.source, mesh: $0.feature.mesh.id)
         }
         let sampledBodies = activeSection.map { plane in bodies.filter { plane.intersects($0.scene.properties) } } ?? []
         let request = activeSection.map {
@@ -351,6 +356,7 @@ struct SolidViewportWorkspace: View {
     private enum BlueprintAnchors: Sendable {
         case hole(BlueprintHoleAnchors)
         case face(BlueprintFaceAnchors)
+        case diameter(BlueprintDiameterCallout)
     }
 
     private enum BlueprintFeature: Sendable {
@@ -358,11 +364,13 @@ struct SolidViewportWorkspace: View {
         case fillet(Double, Double?, BlueprintFacePath)
         case chamfer(BlueprintChamferAnnotation, BlueprintFacePath)
         case draft(Double, BlueprintFacePath, walls: Set<String>)
+        case diameter(BlueprintDiameterSelection)
 
         var mesh: DisplayMesh {
             switch self {
             case .hole(_, let path, _): path.body.scene.mesh
             case .fillet(_, _, let path), .chamfer(_, let path), .draft(_, let path, _): path.body.scene.mesh
+            case .diameter(let selection): selection.body.scene.mesh
             }
         }
 
@@ -379,12 +387,25 @@ struct SolidViewportWorkspace: View {
                 return try await .face(path.chamferAnchors(using: geometry))
             case .draft(_, let path, let walls):
                 return try await .face(path.draftAnchors(walls: walls, using: geometry))
+            case .diameter(let selection):
+                return await selection.callout(using: geometry).map(BlueprintAnchors.diameter)
             }
         }
     }
 
-    private func selectedBlueprintFeature(in bodies: [EvaluatedBody]) -> (id: CADID, feature: BlueprintFeature)? {
+    private func blueprintAnnotation(in bodies: [EvaluatedBody])
+        -> (source: BlueprintRequest.Source, feature: BlueprintFeature)? {
         guard document.measurementMode == nil else { return nil }
+        if !document.editing, document.picks.count == 1, let pick = document.picks.first,
+           let body = bodies.first(where: { $0.version == pick.version }),
+           let selection = BlueprintDiameterSelection(pick: pick, body: body),
+           selection.isShown(withTangentEdges: document.viewportShowsTangentEdges) {
+            return (.diameter(body.version, selection.source, selection.ordinal), .diameter(selection))
+        }
+        return selectedBlueprintFeature(in: bodies).map { (.feature($0.id), $0.feature) }
+    }
+
+    private func selectedBlueprintFeature(in bodies: [EvaluatedBody]) -> (id: CADID, feature: BlueprintFeature)? {
         let part: PartEvaluation
         let id: CADID
         if let command = document.command, [.draft, .hole, .fillet, .chamfer].contains(command.kind),
@@ -466,6 +487,14 @@ struct SolidViewportWorkspace: View {
                 BlueprintCallout(camera: camera, split: split, style: style, tint: style.count,
                                  lines: [String(localized: "Draft \(value)°")]) { projection in
                     anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
+                }
+            }
+        case .diameter(let selection):
+            if case .diameter(let callout) = anchors {
+                let value = Dimensions.format(callout.diameter, unit: unit)
+                BlueprintCallout(camera: camera, split: split, style: style, tint: style.linear,
+                                 lines: [String(localized: "Ø\(value) \(unit.rawValue)")]) { projection in
+                    callout.visiblePoint(in: projection, on: selection.body.version, bodies: bodies)
                 }
             }
         }
@@ -1008,13 +1037,97 @@ struct BlueprintProjection {
     }
 }
 
+struct BlueprintDiameterSelection: Sendable {
+    private enum Subshape: Sendable {
+        case edge(DisplayMesh.Edge, radius: Double)
+        case face(UInt32)
+    }
+
+    let body: EvaluatedBody
+    private let subshape: Subshape
+
+    var source: GeometryService.DiameterSource {
+        switch subshape {
+        case .edge: .edge
+        case .face: .face
+        }
+    }
+
+    var ordinal: UInt32 {
+        switch subshape {
+        case .edge(let edge, _): edge.key
+        case .face(let face): face
+        }
+    }
+
+    init?(pick: SceneDocument.Pick, body: EvaluatedBody) {
+        guard pick.version == body.version else { return nil }
+        let mesh = body.scene.mesh
+        let key: String
+        let references: [UInt32: String]
+        switch pick.kind {
+        case .edge:
+            key = mesh.preferredEdgeReference(pick.key)
+            references = mesh.edgeReferences
+        case .face:
+            key = mesh.preferredFaceReference(pick.key)
+            references = mesh.faceReferences
+        default:
+            return nil
+        }
+        guard let ordinal = key.isEmpty ? pick.meshOrdinal : references.first(where: { $0.value == key })?.key else { return nil }
+        if pick.kind == .edge {
+            guard let edge = mesh.edges.first(where: { $0.key == ordinal }), edge.role != .seam,
+                  let circle = mesh.circularEdges.first(where: { $0.key == ordinal }) else { return nil }
+            subshape = .edge(edge, radius: circle.radius)
+        } else {
+            guard !mesh.planarFaceKeys.contains(ordinal) else { return nil }
+            subshape = .face(ordinal)
+        }
+        self.body = body
+    }
+
+    func isShown(withTangentEdges: Bool) -> Bool {
+        if case .edge(let edge, _) = subshape, edge.role == .tangent { return withTangentEdges }
+        return true
+    }
+
+    func callout(using geometry: GeometryService) async -> BlueprintDiameterCallout? {
+        switch subshape {
+        case .edge(let edge, let radius):
+            let mesh = body.scene.mesh
+            return BlueprintDiameterCallout(diameter: 2 * radius, anchor: .edge(.init(mesh: mesh, edges: [edge])))
+        case .face(let ordinal):
+            guard let diameter = try? await geometry.diameter(of: body.scene.solid, key: "", source: .face,
+                                                               meshOrdinal: ordinal) else { return nil }
+            return BlueprintDiameterCallout(diameter: diameter,
+                                            anchor: .face(.init(mesh: body.scene.mesh, faces: [ordinal])))
+        }
+    }
+}
+
+struct BlueprintDiameterCallout: Sendable {
+    fileprivate enum Anchor: Sendable {
+        case edge(BlueprintEdgeAnchors)
+        case face(BlueprintFaceAnchors)
+    }
+
+    let diameter: Double
+    fileprivate let anchor: Anchor
+
+    func visiblePoint(in projection: BlueprintProjection, on version: BodyVersion, bodies: [EvaluatedBody]) -> CGPoint? {
+        switch anchor {
+        case .edge(let edge): edge.visiblePoint(in: projection, on: version, bodies: bodies)
+        case .face(let face): face.visiblePoint(in: projection, on: version, bodies: bodies)
+        }
+    }
+}
+
 struct BlueprintHoleAnchors: Sendable {
-    private let mesh: DisplayMesh
-    private let rims: [DisplayMesh.Edge]
+    private let anchors: BlueprintEdgeAnchors
 
     init(parameters: HoleParameters, frame: SketchFrame, mesh: DisplayMesh, sketchCenters: [Point2]? = nil,
          diagnostics: CutPatternDiagnostics? = nil) {
-        self.mesh = mesh
         let guide = HolePlacementGuide(parameters: parameters, frame: frame, sketchCenters: sketchCenters)
         let positions = BlueprintHolePositions(hole: parameters, diagnostics: diagnostics)
         let centers = positions.centers(in: guide).map { frame.world($0) - mesh.origin }
@@ -1029,28 +1142,38 @@ struct BlueprintHoleAnchors: Sendable {
                   let edge = edges[circle.key] else { return nil }
             return (index, edge)
         }
-        rims = matching.sorted {
+        let rims = matching.sorted {
             $0.index != $1.index ? $0.index < $1.index : $0.edge.key < $1.edge.key
         }.map(\.edge)
+        anchors = BlueprintEdgeAnchors(mesh: mesh, edges: rims)
     }
 
     func visiblePoint(in projection: BlueprintProjection, on version: BodyVersion, bodies: [EvaluatedBody]) -> CGPoint? {
-        let samplesPerRim = 6
-        let projected = rims.compactMap { rim -> (edge: UInt32, points: [CGPoint])? in
-            let points = mesh.edgePoints[rim.points]
+        anchors.visiblePoint(in: projection, on: version, bodies: bodies)
+    }
+}
+
+fileprivate struct BlueprintEdgeAnchors: Sendable {
+    let mesh: DisplayMesh
+    let edges: [DisplayMesh.Edge]
+
+    func visiblePoint(in projection: BlueprintProjection, on version: BodyVersion, bodies: [EvaluatedBody]) -> CGPoint? {
+        let samplesPerEdge = 6
+        let projected = edges.compactMap { edge -> (edge: UInt32, points: [CGPoint])? in
+            let points = mesh.edgePoints[edge.points]
             let clipped = zip(points, points.dropFirst()).compactMap {
                 projection.clippedMidpoint(from: $0, to: $1, relativeTo: mesh.origin)
             }
-            let count = min(samplesPerRim, clipped.count)
+            let count = min(samplesPerEdge, clipped.count)
             guard count > 0 else { return nil }
-            return (rim.key, (0..<count).map { clipped[$0 * clipped.count / count] })
+            return (edge.key, (0..<count).map { clipped[$0 * clipped.count / count] })
         }
         // Try every visible instance before spending more samples on one rim.
-        for sample in 0..<samplesPerRim {
-            for rim in projected where rim.points.indices.contains(sample) {
-                let point = rim.points[sample]
+        for sample in 0..<samplesPerEdge {
+            for edge in projected where edge.points.indices.contains(sample) {
+                let point = edge.points[sample]
                 if let hit = projection.pick(at: point, kind: .edge, in: bodies, radius: 0.05),
-                   hit.version == version, hit.meshOrdinal == rim.edge {
+                   hit.version == version, hit.meshOrdinal == edge.edge {
                     return point
                 }
             }

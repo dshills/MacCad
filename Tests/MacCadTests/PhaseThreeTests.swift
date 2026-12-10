@@ -12453,6 +12453,67 @@ final class PhaseThreeTests: XCTestCase {
         let arc = try await edge(length: 3 * .pi)
         let wall = try await face(area: 10 * .pi * 8)
         let plane = try await face(area: 60 * 8)
+        let line = try await edge(length: 60)
+
+        func topEdge(radius: Double, usesPersistentKey: Bool) throws -> SceneDocument.Pick {
+            let circle = try XCTUnwrap(mesh.circularEdges.first {
+                abs($0.radius - radius) < 1e-8 && abs(mesh.worldPoint($0.center).z - 8) < 1e-8
+            })
+            let key = usesPersistentKey ? try XCTUnwrap(mesh.edgeReferences[circle.key]) : ""
+            return .init(kind: .edge, version: body.version, key: key, meshOrdinal: usesPersistentKey ? nil : circle.key)
+        }
+
+        func blueprintDiameter(_ pick: SceneDocument.Pick, source: GeometryService.DiameterSource,
+                               expected: Double) async throws -> (BlueprintDiameterCallout, UInt32) {
+            let selection = try XCTUnwrap(BlueprintDiameterSelection(pick: pick, body: body))
+            XCTAssertEqual(selection.source, source)
+            let result = await selection.callout(using: geometry)
+            let callout = try XCTUnwrap(result)
+            XCTAssertEqual(callout.diameter, expected, accuracy: 1e-8)
+            return (callout, selection.ordinal)
+        }
+
+        let topRim = try topEdge(radius: 5, usesPersistentKey: true)
+        let topArc = try topEdge(radius: 3, usesPersistentKey: false)
+        let (rimCallout, rimOrdinal) = try await blueprintDiameter(topRim, source: .edge, expected: 10)
+        let (arcCallout, arcOrdinal) = try await blueprintDiameter(topArc, source: .edge, expected: 6)
+        _ = try await blueprintDiameter(wall, source: .face, expected: 10)
+        let notchWall = try await face(area: 3 * .pi * 8)
+        let (wallCallout, wallOrdinal) = try await blueprintDiameter(notchWall, source: .face, expected: 6)
+        XCTAssertNil(BlueprintDiameterSelection(pick: plane, body: body))
+        XCTAssertNil(BlueprintDiameterSelection(pick: line, body: body))
+        let stale = SceneDocument.Pick(kind: .edge, version: BodyVersion(body.id, CADID()), key: topRim.key)
+        XCTAssertNil(BlueprintDiameterSelection(pick: stale, body: body))
+
+        var camera = Camera()
+        camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+        camera.angles = Camera.Orientation.top.angles
+        let size = CGSize(width: 800, height: 600)
+        let top = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.1, size: size, displayScale: 2))
+
+        func checkLeader(_ callout: BlueprintDiameterCallout, ordinal: UInt32, kind: SceneDocument.Pick.Kind,
+                         in projection: BlueprintProjection) throws {
+            let anchor = try XCTUnwrap(callout.visiblePoint(in: projection, on: body.version, bodies: [body]))
+            XCTAssertTrue(projection.pane.contains(anchor))
+            let hit = try XCTUnwrap(projection.pick(at: anchor, kind: kind, in: [body], radius: kind == .edge ? 0.05 : 0))
+            XCTAssertEqual(hit.version, body.version)
+            XCTAssertEqual(hit.meshOrdinal, ordinal)
+        }
+
+        try checkLeader(rimCallout, ordinal: rimOrdinal, kind: .edge, in: top)
+        try checkLeader(arcCallout, ordinal: arcOrdinal, kind: .edge, in: top)
+        let narrow = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.8, size: size, displayScale: 2))
+        XCTAssertNil(rimCallout.visiblePoint(in: narrow, on: body.version, bodies: [body]))
+        XCTAssertNil(rimCallout.visiblePoint(in: top, on: body.version, bodies: []))
+        let cover = try await geometry.box(width: 14, depth: 14, height: 1)
+        let raised = try await geometry.transform(cover, by: .init(translation: SIMD3(23, 13, 10)))
+        let occluder = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: try await geometry.scene(for: raised))
+        XCTAssertNil(rimCallout.visiblePoint(in: top, on: body.version, bodies: [body, occluder]))
+
+        camera.angles = Camera.Orientation.right.angles
+        let side = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.1, size: size, displayScale: 2))
+        try checkLeader(wallCallout, ordinal: wallOrdinal, kind: .face, in: side)
+
         document.measure()
         document.setMeasurementMode(.diameter)
         XCTAssertEqual(document.measurementPickKind, .edge)
@@ -12460,7 +12521,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(rimReading, .reading(.init(mode: .diameter, magnitude: 10)))
         let arcReading = try await measure(arc)
         XCTAssertEqual(arcReading, .reading(.init(mode: .diameter, magnitude: 6)))
-        let lineReading = try await measure(edge(length: 60))
+        let lineReading = try await measure(line)
         XCTAssertEqual(lineReading, .failed("Select a circular edge to measure its diameter."))
 
         document.setDiameterSource(.face)

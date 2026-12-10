@@ -1307,6 +1307,20 @@ A second regression deepens a pre-existing counterbore at a copied pattern posit
 
 The full Xcode suite executed 557 tests in 105.661 seconds with 554 passes, three opt-in skips, and zero failures. The native check used the same build. MacCad and the Xcode test processes exited, hosted scratch was empty, and the disposable fixture, result bundle, and inspected empty temporary folders were removed. No new recovery or system temporary entries remained.
 
+## Blueprint diameter
+
+### Native walkthrough
+
+In Bolt Circle Demo, clicking the outside cylindrical wall in Front view and the outer rim in Top view displayed Ø64 mm with the leader on the selected geometry. Opening Measure hid the callout. Undo stayed disabled on the clean document.
+
+In Circular Semicircle Cut, selecting the curved edge displayed Ø8 mm. Selecting the straight span or moving the divider past the arc hid the callout. After switching the document to centimeters and selecting the arc again, the label read Ø0.8 cm. Opening Section hid it. Both disposable package manifests matched their starting SHA-256 digests after quitting, including after discarding the temporary unit change.
+
+### Hosted Xcode checks
+
+The STEP regression checks a Ø10 mm bore rim and cylindrical wall, a Ø6 mm semicircular notch, and the wall of that notch. The leader resolves to the selected subshape in the Blueprint pane. An occluding plate, a narrow pane, and an absent body suppress the rim leader. Straight edges, planar faces, and obsolete body versions yield no diameter callout.
+
+The full Xcode suite executed 557 tests in 105.448 seconds with 554 passes, three opt-in skips, and zero failures. All test instances exited. Hosted scratch was empty, and the recovery and both system and user temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
