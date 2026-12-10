@@ -4029,6 +4029,11 @@ final class SceneDocument: ObservableObject {
         canChangeHoleSupport && command?.usesHoleSketchCenters == false && !hasActiveModelPlacement && !isPlacingHolePoint
     }
 
+    var viewportHolePlacementFace: Pick? {
+        guard !isPickingModelPlaneFace, let hole = command?.hole, !hole.usesSketchCenters else { return nil }
+        return displayedSupport(hole.support)
+    }
+
     func holeLayoutOptions(for command: ModelCommand) -> [Feature] {
         guard let hole = command.hole else { return [] }
         let part = authoringPart
@@ -6152,7 +6157,7 @@ final class SceneDocument: ObservableObject {
     private func placeHolePoint(from pick: Pick, in command: ModelCommand, generation: UUID) {
         guard pick.kind == .face, let location = pick.location else { return }
         cancelHolePointPlacement()
-        guard let support = displayedSupport(command.hole?.support), support.version == pick.version, support.key == pick.key,
+        guard let support = viewportHolePlacementFace, support.version == pick.version, support.key == pick.key,
               let solid = part.versions[pick.version]?.scene.solid else {
             reportInputIssue("Click the highlighted support face to place this point.", field: .support); return
         }

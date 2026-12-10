@@ -439,6 +439,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let circularKeys = document.circularAlignmentPickKeys, revolveEdges = document.revolveAxisPickEdges
         let threadReference = document.threadReferencePick
         let threadRims = threadReference == .rim ? Set(document.threadRimChoices.map(\.key)) : nil
+        let holeEntry = document.viewportHolePlacementFace
         let draftWalls = document.isPickingDraftWalls, repair = document.faceRepair != nil
         let finishFace = document.finishFaceEdgeScope != nil
         let projectFace = document.sketchEdgeProjection?.faceBoundary == true
@@ -457,9 +458,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             else if modelPlane {
                 command?.kind == .shell || command?.kind == .draft || command?.kind == .chamfer
                     || document.isPickingAlignmentReference(.moving) ? command?.target : nil
-            } else { document.faceRepair?.body?.version ?? (kind == .edge || kind == .face ? command?.target : nil) }
+            } else { document.faceRepair?.body?.version ?? holeEntry?.version ?? (kind == .edge || kind == .face ? command?.target : nil) }
         let allowedFaces: Set<String>? = if threadReference == .wall, let target {
             Set(document.threadWallChoices(on: target).map(\.key))
+        } else if let holeEntry {
+            [holeEntry.key]
         } else if modelPlane, command?.kind == .shell, let target {
             Set(document.shellOpeningChoices(for: target).map(\.key))
         } else if modelPlane, command?.kind == .chamfer { Set(document.chamferReferenceFaces.map(\.key)) }

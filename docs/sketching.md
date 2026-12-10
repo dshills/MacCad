@@ -58,6 +58,10 @@ An accepted endpoint becomes the start of the next spline span. Place the two ha
 
 In **Select**, choose two joined curves or their shared endpoints and use **Constrain → Tangent at Join** to add the relation after drawing. The tangent is shared while each span keeps its own handles. The result can close an extruded profile or form a smooth Sweep path.
 
+## Enter a precision profile
+
+Opening a precision tool with **Command-K** focuses its first coordinate. Press **Return** in a numeric field to add the profile. If an input is invalid, MacCad marks the field and keeps it available for correction.
+
 ## Sketch a regular polygon
 
 1. While editing a sketch, search for **Regular Polygon** with Command-K or open it under **Precision tools**. Choose 3 to 16 sides and **Flat bottom** or **Vertex right**.

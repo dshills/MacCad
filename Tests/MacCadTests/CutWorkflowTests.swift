@@ -1167,6 +1167,59 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(document.part.bodies.first?.id, shifted.id)
     }
 
+    @MainActor func testHolePlacementRanksOnlyItsEntryFaceBesideARaisedStep() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 5)
+        let stepProfile = try Feature.rectSketch(Point2(20, 0), Point2(40, 30), offset: 4)
+        let step = Feature.extrude(stepProfile.id, distance: 11, mode: .join, extraInputs: [.target(stock.version)])
+        try await append([stepProfile, step], to: history)
+        let stepped = try firstBody(in: history)
+        let seat = try await stepped.topFace(at: 5, geometry: geometry)
+        let raised = try await stepped.topFace(at: 15, geometry: geometry)
+        let document = try await openDocument(copyOf: history.current.package, assertNoError: false)
+        let original = document.part.package.manifest
+        document.selectCurrent(.init(kind: .face, version: stepped.version, key: seat.key))
+        await document.beginCommandAndWait(.hole)
+        let entry = try XCTUnwrap(document.viewportHolePlacementFace)
+        XCTAssertEqual(entry.version, stepped.version)
+        XCTAssertEqual(entry.key, seat.key)
+
+        let size = CGSize(width: 640, height: 480)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: stepped.scene.properties.minimum, maximum: stepped.scene.properties.maximum)
+        let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+        let boundary = try XCTUnwrap(camera.screenPoint(SIMD3(20, 15, 5), matrix: matrix, size: size))
+        var cursor = SIMD2(Float(boundary.x - 0.5), Float(size.height - boundary.y))
+        func pick(allowedFaces: Set<String>? = nil) -> SceneDocument.Pick? {
+            guard case .solid(let hit)? = ViewportPick.findSelection(
+                point: cursor, size: size, camera: camera, bodies: document.visibleGeometry,
+                kind: .face, target: entry.version, planarFacesOnly: true, allowedFaceKeys: allowedFaces
+            ) else { return nil }
+            return hit
+        }
+        XCTAssertEqual(pick()?.key, raised.key, "The neighboring face wins the unrestricted one-point depth tie.")
+        let picked = try XCTUnwrap(pick(allowedFaces: [entry.key]))
+        let location = try XCTUnwrap(picked.location)
+        XCTAssertEqual(picked.key, seat.key)
+        XCTAssertEqual(location.z, 5, accuracy: 1e-7)
+        XCTAssertLessThan(location.x, 20)
+        document.selectCurrent(picked)
+        try await waitUntil { !document.isPlacingHolePoint }
+        let positioned = try XCTUnwrap(document.command)
+        guard case .hole(let parameters) = try positioned.feature(unit: document.unit).parameters else {
+            return XCTFail("Expected the positioned Hole draft.")
+        }
+        assertDistance(parameters.frame.world(parameters.center), location, accuracy: 1e-7)
+        XCTAssertNil(document.inputIssue)
+        XCTAssertEqual(document.part.package.manifest, original)
+
+        camera.angles = SIMD2(0, .pi / 6)
+        let angled = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+        let covered = try XCTUnwrap(camera.screenPoint(SIMD3(15, 15, 5), matrix: angled, size: size))
+        cursor = SIMD2(Float(covered.x), Float(size.height - covered.y))
+        XCTAssertNil(pick(allowedFaces: [entry.key]), "The raised step must still obscure the seat in an oblique view.")
+    }
+
     @MainActor func testSketchPatternLayoutPicksTheSolvedCenterAndCommitsTheShownPattern() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 8, geometry: service)

@@ -1817,6 +1817,20 @@ The focused tests covered label and leader clearance, picking a different expose
 
 The full Xcode suite ran on an isolated snapshot based on `8ecba7b` during separate onboarding work. It finished in 189.80 seconds with 699 passes, three opt-in skips, and zero failures. All test instances exited, managed scratch was empty, and recovery matched its baseline. The disposable fixtures, focused and integrated build folders, results, and Xcode scratch were removed.
 
+## Hole placement beside a step
+
+The native stepped stock had a seat at Z 5 mm and a raised face at Z 15 mm. In Top view, starting a Hole on the seat and clicking half a viewport point inside the step moved the seed to X 19.954294 mm, Y 14.954294 mm on the seat. Preview removed 98.175 mm³. Apply produced a Valid Hole and the saved package contained that center.
+
+The hosted regression confirmed the raised face wins the unrestricted depth tie at that cursor. Filtering by the active entry face instead gave the exact point on the seat and moved the draft center without changing the committed manifest. In an oblique view the raised step still hid the seat. The three accompanying checks covered the trim on shifted stock, placement after rotation, and To Face with a separate end body.
+
+## Keyboard entry in precision sketch forms
+
+In a native empty sketch, Command-K opened Rounded Rectangle and selected the initial X coordinate. Return with `unknown_length` reported the unknown parameter, kept the field selected, and left the sketch empty. Replacing it with `0 mm - 40 mm` and pressing Return created one fully constrained 60 × 40 mm rounded profile with a 6 mm radius. Sketch Undo removed the profile and Redo restored it in one step. An 8 mm Extrude from the finished sketch applied as Valid with volume 18,952.779 mm³.
+
+The native walk also opened Dimensioned Rectangle, Dimensioned Slot, and Regular Polygon from Command Search. Each focused its own first X field. Entering `5 mm + 2 mm` and pressing Return added a fully constrained profile. One Sketch Undo restored the empty draft in each case. The keyboard checks used real native input because the hosted runner's document window could not become key during the search sheet transition.
+
+The full Xcode suite ran on an isolated snapshot based on `1c34aff` during separate onboarding work. It finished in 189.55 seconds with 700 passes, three opt-in skips, and zero failures. All verification apps exited, managed scratch was empty, and recovery matched its baseline. The disposable fixtures, focused and integrated build folders, results, and Xcode scratch were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

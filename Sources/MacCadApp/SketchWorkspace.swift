@@ -1951,7 +1951,7 @@ struct Paper {
 }
 
 struct SketchInspector: View {
-    private enum Input {
+    private enum Input: Hashable {
         case rectangleX, rectangleY, width, height
         case centeredDiameter, centerX, centerY, positionedDiameter
         case slotX, slotY, slotDistance, slotWidth, slotAngle
@@ -2007,6 +2007,7 @@ struct SketchInspector: View {
     @State private var constraintsExpanded = false
     @State private var planeOffsetDraft: String?
     @State private var planeOffsetIssue: String?
+    @FocusState private var precisionFocus: Input?
     @Environment(\.colorScheme) private var colorScheme
     private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
 
@@ -2045,10 +2046,23 @@ struct SketchInspector: View {
                 }
                 .onChange(of: tools.precisionInputRequest) { _, request in
                     guard let request else { return }
-                    if request.input == .dimensionedSlot { slotInputsExpanded = true }
-                    if request.input == .regularPolygon { polygonInputsExpanded = true }
-                    if request.input == .roundedRectangle { roundedInputsExpanded = true }
-                    Task { @MainActor in await Task.yield(); scroll.scrollTo(request.input, anchor: .top) }
+                    let field: Input
+                    switch request.input {
+                    case .dimensionedRectangle: field = .rectangleX
+                    case .dimensionedSlot: slotInputsExpanded = true; field = .slotX
+                    case .regularPolygon: polygonInputsExpanded = true; field = .polygonX
+                    case .roundedRectangle: roundedInputsExpanded = true; field = .roundedX
+                    }
+                    Task { @MainActor in
+                        await Task.yield()
+                        guard tools.precisionInputRequest == request, document.showsSketchCanvas else { return }
+                        scroll.scrollTo(request.input, anchor: .top)
+                        precisionFocus = field
+                    }
+                }
+                .onChange(of: precisionFocus) { _, field in
+                    guard let field, field == inputIssue?.field else { return }
+                    scroll.scrollTo(field)
                 }
             }
             if let message = inputIssue?.message ?? document.error ?? document.rejectedSketchEdit?.message {
@@ -2190,12 +2204,12 @@ struct SketchInspector: View {
                     precisionRow("Height", label: "Rectangle height", value: $inputs.height, input: .height)
                 }
                 Button("Add Dimensioned Rectangle", action: positionedRectangle).disabled(document.isSolvingSketchDraft)
-            }.id(SketchTools.PrecisionInput.dimensionedRectangle)
+            }.id(SketchTools.PrecisionInput.dimensionedRectangle).onSubmit(positionedRectangle)
             if tools.selection.filter({ session.draft.point($0) != nil }).count == 2 || session.draft.dimensionedRectangleDiagonal != nil {
                 HStack {
                     numericField("Diameter", value: $inputs.diameter, input: .centeredDiameter).accessibilityLabel("Centered circle diameter")
                     Button("Centered Circle", action: centeredCircle)
-                }
+                }.onSubmit(centeredCircle)
                 Text("Uses two selected points or the opposite corners of the first dimensioned rectangle.").font(.caption).foregroundStyle(.secondary)
             }
             DisclosureGroup("Positioned Circle") {
@@ -2205,7 +2219,7 @@ struct SketchInspector: View {
                     precisionRow("Diameter", label: "Circle diameter", value: $inputs.positionedDiameter, input: .positionedDiameter)
                 }
                 Button("Add Positioned Circle", action: positionedCircle)
-            }
+            }.onSubmit(positionedCircle)
             DisclosureGroup("Dimensioned Slot", isExpanded: $slotInputsExpanded) {
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                     GridRow {
@@ -2226,7 +2240,7 @@ struct SketchInspector: View {
                     precisionRow("Width", label: "Slot width", value: $inputs.slotWidth, input: .slotWidth)
                 }
                 Button("Add Dimensioned Slot", action: positionedSlot)
-            }.id(SketchTools.PrecisionInput.dimensionedSlot)
+            }.id(SketchTools.PrecisionInput.dimensionedSlot).onSubmit(positionedSlot)
             DisclosureGroup("Regular Polygon", isExpanded: $polygonInputsExpanded) {
                 let diameterLabel = inputs.polygonSize == .inscribed && inputs.polygonSides.isMultiple(of: 2) ? "Across flats" : "Diameter"
                 VStack(alignment: .leading, spacing: 7) {
@@ -2242,7 +2256,7 @@ struct SketchInspector: View {
                     }
                     Button("Add Regular Polygon", action: positionedRegularPolygon)
                 }
-            }.id(SketchTools.PrecisionInput.regularPolygon)
+            }.id(SketchTools.PrecisionInput.regularPolygon).onSubmit(positionedRegularPolygon)
             DisclosureGroup("Rounded Rectangle", isExpanded: $roundedInputsExpanded) {
                 VStack(alignment: .leading, spacing: 7) {
                     rectangleAnchorPicker("Rounded rectangle", selection: $inputs.roundedPlacement)
@@ -2255,7 +2269,7 @@ struct SketchInspector: View {
                     }
                     Button("Add Rounded Rectangle", action: positionedRoundedRectangle).disabled(document.isSolvingSketchDraft)
                 }
-            }.id(SketchTools.PrecisionInput.roundedRectangle)
+            }.id(SketchTools.PrecisionInput.roundedRectangle).onSubmit(positionedRoundedRectangle)
         }
     }
 
@@ -2569,6 +2583,7 @@ struct SketchInspector: View {
     }
 
     private func positionedRectangle() {
+        guard !document.isSolvingSketchDraft else { return }
         attempt {
             let placement = inputs.rectanglePlacement, prefix = placement == .center ? "center" : "lower-left"
             let limit = session.draft.coordinateSpace.coordinateLimit
@@ -2585,6 +2600,7 @@ struct SketchInspector: View {
     }
 
     private func positionedRoundedRectangle() {
+        guard !document.isSolvingSketchDraft else { return }
         attempt {
             let placement = inputs.roundedPlacement, prefix = placement == .center ? "center" : "lower-left"
             let limit = session.draft.coordinateSpace.coordinateLimit
@@ -2706,13 +2722,15 @@ struct SketchInspector: View {
 
     private func attempt(_ action: () throws -> Void) {
         inputIssue = nil
-        do { try action() }
-        catch let issue as InputIssue { inputIssue = issue }
+        do { try action(); precisionFocus = nil }
+        catch let issue as InputIssue { inputIssue = issue; precisionFocus = issue.field }
         catch { document.report(error) }
     }
 
     private func numericField(_ title: String, value: Binding<String>, input: Input) -> some View {
         TextField(title, text: value)
+            .focused($precisionFocus, equals: input)
+            .id(input)
             .inputFeedback(inputIssue?.field == input ? inputIssue?.message : nil, tint: style.invalid)
             .onChange(of: value.wrappedValue) { _, _ in if inputIssue?.field == input { inputIssue = nil } }
     }
