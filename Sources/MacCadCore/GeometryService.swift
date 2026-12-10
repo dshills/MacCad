@@ -45,6 +45,7 @@ public struct GeometryFailure: LocalizedError, Sendable {
         case MCG_INPUT_SUPPORT: [.support]
         case MCG_INPUT_AMOUNT: [.amount]
         case MCG_INPUT_FLOOR_THICKNESS: [.floorThickness]
+        case MCG_INPUT_CHAMFER_ANGLE: [.chamferAngle]
         default: []
         }
         inputIndex = status.inputNumber > 0 ? status.inputNumber - 1 : nil
@@ -647,6 +648,13 @@ public final class GeometryService: Sendable {
                               requiresExplicitTangentEdges: true)
     }
 
+    public func chamfer(_ target: Solid, edges: [String], referenceFace: String, distance: Double,
+                        angle: Double) async throws -> Solid {
+        try await finishEdges(on: target, edges: edges, distance: distance,
+                              method: .distanceAngleChamfer(referenceFace: referenceFace, angle: angle),
+                              requiresExplicitTangentEdges: true)
+    }
+
     /// Exact planar faces shared by every selected edge of this solid.
     public func chamferReferenceFaces(on solid: Solid, edges: [String]) async throws -> [UInt32] {
         try await run {
@@ -667,6 +675,7 @@ public final class GeometryService: Sendable {
         case fillet
         case chamfer
         case twoDistanceChamfer(referenceFace: String, otherDistance: Double)
+        case distanceAngleChamfer(referenceFace: String, angle: Double)
     }
 
     private func finishEdges(on target: Solid, edges: [String], distance: Double, method: EdgeFinishMethod,
@@ -686,6 +695,11 @@ public final class GeometryService: Sendable {
                     referenceFace.withCString { face in
                         mcg_chamfer_two_distances(target.pointer, keys.baseAddress, keys.count, face,
                                                   distance, otherDistance, &shape, &missing)
+                    }
+                case .distanceAngleChamfer(let referenceFace, let angle):
+                    referenceFace.withCString { face in
+                        mcg_chamfer_distance_angle(target.pointer, keys.baseAddress, keys.count, face,
+                                                   distance, angle, &shape, &missing)
                     }
                 }
                 if status.code != MCG_OK {

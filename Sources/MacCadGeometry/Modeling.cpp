@@ -4577,15 +4577,18 @@ bool bordersFinishFace(const FinishNeighbors &incident, const TopoDS_Edge &edge,
     return faces && (faces->First().IsSame(face) || faces->Last().IsSame(face));
 }
 
-struct UnequalChamfer {
+struct ReferencedChamfer {
+    enum class Method { twoDistances, distanceAngle };
+
     const char *faceKey;
-    double otherDistance;
+    Method method;
+    double otherValue;
 };
 
 template <typename Algorithm>
 MCGStatus finishEdges(const MCGShape *target, const char *const *edges, size_t count, double radius,
                       bool explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys,
-                      std::optional<UnequalChamfer> unequal = std::nullopt) {
+                      std::optional<ReferencedChamfer> chamfer = std::nullopt) {
     if (missingKeys) { *missingKeys = nullptr; }
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
@@ -4594,15 +4597,21 @@ MCGStatus finishEdges(const MCGShape *target, const char *const *edges, size_t c
     if (!std::isfinite(radius) || radius < 0.001 || radius > 100000) {
         return status(MCG_INVALID_INPUT, "Enter a radius or distance between 0.001 and 100,000 mm.", MCG_INPUT_AMOUNT);
     }
-    if (unequal && (!std::isfinite(unequal->otherDistance)
-                    || unequal->otherDistance < 0.001 || unequal->otherDistance > 100000)) {
-        return status(MCG_INVALID_INPUT, "Enter the other distance between 0.001 and 100,000 mm.", MCG_INPUT_AMOUNT);
+    if (chamfer) {
+        const auto value = chamfer->otherValue;
+        if (chamfer->method == ReferencedChamfer::Method::twoDistances) {
+            if (!std::isfinite(value) || value < 0.001 || value > 100000) {
+                return status(MCG_INVALID_INPUT, "Enter the other distance between 0.001 and 100,000 mm.", MCG_INPUT_AMOUNT);
+            }
+        } else if (!std::isfinite(value) || value < 0.000001 || value > fullCircle / 2 - 0.000001) {
+            return status(MCG_INVALID_INPUT, "Enter an angle greater than 0° and less than 180°.", MCG_INPUT_CHAMFER_ANGLE);
+        }
     }
     return guarded([&] {
         TopoDS_Face reference;
         FinishNeighbors incident;
-        if (unequal) {
-            const auto *face = unequal->faceKey && *unequal->faceKey ? resolve(target, TopAbs_FACE, unequal->faceKey) : nullptr;
+        if (chamfer) {
+            const auto *face = chamfer->faceKey && *chamfer->faceKey ? resolve(target, TopAbs_FACE, chamfer->faceKey) : nullptr;
             if (!face) {
                 return status(MCG_REFERENCE_ERROR, "Choose a persistent reference face on the chamfer body.", MCG_INPUT_SUPPORT);
             }
@@ -4624,12 +4633,16 @@ MCGStatus finishEdges(const MCGShape *target, const char *const *edges, size_t c
             }
             const auto &selected = TopoDS::Edge(*edge);
             if constexpr (std::is_same_v<Algorithm, BRepFilletAPI_MakeChamfer>) {
-                if (unequal) {
+                if (chamfer) {
                     if (!bordersFinishFace(incident, selected, reference)) {
                         return status(MCG_REFERENCE_ERROR, "The reference face must border every selected edge.",
                                       MCG_INPUT_SUPPORT);
                     }
-                    fillet.Add(radius, unequal->otherDistance, selected, reference);
+                    if (chamfer->method == ReferencedChamfer::Method::distanceAngle) {
+                        fillet.AddDA(radius, chamfer->otherValue, selected, reference);
+                    } else {
+                        fillet.Add(radius, chamfer->otherValue, selected, reference);
+                    }
                 } else {
                     fillet.Add(radius, selected);
                 }
@@ -4655,7 +4668,7 @@ MCGStatus finishEdges(const MCGShape *target, const char *const *edges, size_t c
             if (!checkedContours.insert(contour).second) { continue; }
             for (int member = 1; member <= fillet.NbEdges(contour); ++member) {
                 const auto &edge = fillet.Edge(contour, member);
-                if (unequal && !bordersFinishFace(incident, edge, reference)) {
+                if (chamfer && !bordersFinishFace(incident, edge, reference)) {
                     return status(MCG_REFERENCE_ERROR, "The reference face must border the entire tangent contour.",
                                   MCG_INPUT_SUPPORT);
                 }
@@ -4672,7 +4685,10 @@ MCGStatus finishEdges(const MCGShape *target, const char *const *edges, size_t c
         }
         fillet.Build();
         if (!fillet.IsDone()) {
-            return status(MCG_INVALID_SHAPE, "The selected edges cannot use this radius or distance.", MCG_INPUT_AMOUNT);
+            const auto message = chamfer && chamfer->method == ReferencedChamfer::Method::distanceAngle
+                ? "The selected edges cannot use this distance and angle."
+                : "The selected edges cannot use this radius or distance.";
+            return status(MCG_INVALID_SHAPE, message, MCG_INPUT_AMOUNT);
         }
         MCGProperties measured{};
         const auto check = oneValidSolid(fillet.Shape(), measured);
@@ -4766,7 +4782,16 @@ MCGStatus mcg_chamfer_two_distances(const MCGShape *target, const char *const *e
                                     const char *referenceFace, double distance, double otherDistance,
                                     MCGShape **out, MCGBytes **missingKeys) {
     return finishEdges<BRepFilletAPI_MakeChamfer>(target, edges, count, distance, true, out, missingKeys,
-                                                UnequalChamfer{referenceFace, otherDistance});
+                                                ReferencedChamfer{referenceFace, ReferencedChamfer::Method::twoDistances,
+                                                                  otherDistance});
+}
+
+MCGStatus mcg_chamfer_distance_angle(const MCGShape *target, const char *const *edges, size_t count,
+                                    const char *referenceFace, double distance, double angle,
+                                    MCGShape **out, MCGBytes **missingKeys) {
+    return finishEdges<BRepFilletAPI_MakeChamfer>(target, edges, count, distance, true, out, missingKeys,
+                                                ReferencedChamfer{referenceFace, ReferencedChamfer::Method::distanceAngle,
+                                                                  angle});
 }
 
 namespace {

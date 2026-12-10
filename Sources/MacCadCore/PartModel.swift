@@ -1242,6 +1242,27 @@ public struct TwoDistanceChamferParameters: Equatable, Sendable {
     }
 }
 
+public struct DistanceAngleChamferParameters: Equatable, Sendable {
+    public static let distanceRange = TwoDistanceChamferParameters.distanceRange
+    public static let angleRange = 1e-6...(Double.pi - 1e-6)
+
+    /// Setback measured on the reference face.
+    public let distance: Double
+    /// Angle between the bevel and the reference face, in radians.
+    public let angle: Double
+
+    public init(distance: Double, angle: Double) throws {
+        guard Self.distanceRange.contains(distance) else {
+            throw ModelInputError("Enter a reference-face distance from 0.001 to 100,000 mm.", fields: .amount)
+        }
+        guard Self.angleRange.contains(angle) else {
+            throw ModelInputError("Enter a chamfer angle greater than 0° and less than 180°.", fields: .chamferAngle)
+        }
+        self.distance = distance
+        self.angle = angle
+    }
+}
+
 public struct RigidTransform: Codable, Equatable, Sendable {
     public struct FaceAlignment: Codable, Equatable, Sendable {
         public enum NormalRelation: String, CaseIterable, Codable, Sendable { case opposed, same }
@@ -1418,7 +1439,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters), hole(HoleParameters)
         case loft, sweep(SweepParameters)
         case boolean(BooleanOperation), fillet(Double), chamfer(Double), shell(ShellParameters), draft(DraftParameters)
-        case twoDistanceChamfer(TwoDistanceChamferParameters)
+        case twoDistanceChamfer(TwoDistanceChamferParameters), distanceAngleChamfer(DistanceAngleChamferParameters)
         case transform(RigidTransform)
         case bodyPattern(BodyPatternParameters), bodyMirror(BodyMirrorParameters), bodySplit(BodySplitParameters)
         case importSTEP(String, [ImportedPart])
@@ -1432,7 +1453,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .hole: return "Hole"
             case .boolean(let operation): return operation == .union ? "Boolean Union" : "Boolean Cut"
             case .fillet: return "Fillet"
-            case .chamfer, .twoDistanceChamfer: return "Chamfer"
+            case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: return "Chamfer"
             case .shell: return "Shell"
             case .draft: return "Draft Faces"
             case .transform: return "Move / Rotate"
@@ -1498,7 +1519,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         Set(inputs.compactMap { if case .edge(_, let key) = $0 { key } else { nil } })
     }
 
-    func validatedTwoDistanceChamferInputs() throws -> (target: BodyVersion, face: String, edges: [String]) {
+    func validatedFaceChamferInputs() throws -> (target: BodyVersion, face: String, edges: [String]) {
         guard case .target(let target)? = inputs.first else {
             throw ModelInputError("Choose the body to chamfer.", fields: .target)
         }
@@ -1613,7 +1634,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "chamfer", "fillet":
             let amountKey: WireKey = type == "fillet" ? "radius" : "distance"
             var keys: Set<String> = [amountKey.stringValue, "explicitTangentEdges"]
-            if type == "chamfer" { keys.insert("otherDistance") }
+            if type == "chamfer" { keys.formUnion(["otherDistance", "angle"]) }
             try body.requireKeys(keys)
             let amount = try body.decode(Double.self, forKey: amountKey)
             guard (0.001...100_000).contains(amount) else {
@@ -1623,13 +1644,17 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             if requiresExplicitTangentEdges, try !body.decode(Bool.self, forKey: "explicitTangentEdges") {
                 throw SketchError.invalid("The explicit tangent edge marker must be true.")
             }
-            if type == "chamfer", body.contains("otherDistance") {
-                guard requiresExplicitTangentEdges else {
-                    throw SketchError.invalid("A two-distance chamfer requires explicit tangent edges.")
-                }
+            switch (body.contains("otherDistance"), body.contains("angle")) {
+            case (true, true):
+                throw SketchError.invalid("Choose either a second chamfer distance or a chamfer angle.")
+            case (true, false):
+                guard requiresExplicitTangentEdges else { throw SketchError.invalid("A two-distance chamfer requires explicit tangent edges.") }
                 parameters = .twoDistanceChamfer(try .init(
                     distance: amount, otherDistance: body.decode(Double.self, forKey: "otherDistance")))
-            } else {
+            case (false, true):
+                guard requiresExplicitTangentEdges else { throw SketchError.invalid("A distance-and-angle chamfer requires explicit tangent edges.") }
+                parameters = .distanceAngleChamfer(try .init(distance: amount, angle: body.decode(Double.self, forKey: "angle")))
+            case (false, false):
                 parameters = type == "fillet" ? .fillet(amount) : .chamfer(amount)
             }
         case "importSTEP":
@@ -1695,6 +1720,12 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
             try body.encode(chamfer.distance, forKey: "distance")
             try body.encode(chamfer.otherDistance, forKey: "otherDistance")
+            try body.encode(true, forKey: "explicitTangentEdges")
+        case .distanceAngleChamfer(let chamfer):
+            try object.encode("chamfer", forKey: "type")
+            var body = object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
+            try body.encode(chamfer.distance, forKey: "distance")
+            try body.encode(chamfer.angle, forKey: "angle")
             try body.encode(true, forKey: "explicitTangentEdges")
         case .fillet(let radius):
             try object.encode("fillet", forKey: "type")

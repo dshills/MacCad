@@ -207,10 +207,10 @@ final class SceneDocument: ObservableObject {
     private var measurementTask: Task<Void, Never>?
     @Published var command: ModelCommand? {
         didSet {
-            if oldValue?.chamferTwoDistances == true || command?.chamferTwoDistances == true {
+            if oldValue?.usesChamferReferenceFace == true || command?.usesChamferReferenceFace == true {
                 if oldValue?.id != command?.id || oldValue?.target != command?.target
                     || oldValue?.edgeSlots != command?.edgeSlots
-                    || oldValue?.chamferTwoDistances != command?.chamferTwoDistances {
+                    || oldValue?.usesChamferReferenceFace != command?.usesChamferReferenceFace {
                     resolveChamferReferenceFaces()
                 }
             }
@@ -593,7 +593,7 @@ final class SceneDocument: ObservableObject {
             var highlight: [Pick] = command.resolvedEdgeKeys(in: body).map {
                 .init(kind: .edge, version: body.version, key: mesh.preferredEdgeReference($0))
             }
-            if command.chamferTwoDistances, let key = command.chamferReferenceFace,
+            if command.usesChamferReferenceFace, let key = command.chamferReferenceFace,
                let reference = displayedSupport(.face(body.version, key)) {
                 highlight.append(reference)
             }
@@ -3725,7 +3725,7 @@ final class SceneDocument: ObservableObject {
             return
         }
         let repairsFace: Bool = switch feature.parameters {
-        case .bodyPattern, .bodyMirror, .bodySplit, .shell, .draft, .twoDistanceChamfer:
+        case .bodyPattern, .bodyMirror, .bodySplit, .shell, .draft, .twoDistanceChamfer, .distanceAngleChamfer:
             blockedInput?.fields.contains(.support) == true
         case .extrude(let parameters) where parameters.extent == .toFace: blockedInput?.fields.contains(.support) == true
         default: true
@@ -3821,9 +3821,16 @@ final class SceneDocument: ObservableObject {
             return ready(edgeFinish(kind, distance: radius))
         case .twoDistanceChamfer(let chamfer):
             var draft = edgeFinish(.chamfer, distance: chamfer.distance)
-            draft.chamferTwoDistances = true
+            draft.chamferMethod = .twoDistances
             draft.otherChamferDistance = Dimensions.format(chamfer.otherDistance, unit: unit)
             draft.storedOtherChamferDistance = chamfer.otherDistance
+            if case .face(_, let key)? = feature.inputs.dropFirst().first { draft.chamferReferenceFace = key }
+            return ready(draft)
+        case .distanceAngleChamfer(let chamfer):
+            var draft = edgeFinish(.chamfer, distance: chamfer.distance)
+            draft.chamferMethod = .distanceAngle
+            draft.chamferAngle = ModelCommand.angleText(chamfer.angle)
+            draft.storedChamferAngle = chamfer.angle
             if case .face(_, let key)? = feature.inputs.dropFirst().first { draft.chamferReferenceFace = key }
             return ready(draft)
         case .boolean(let operation):
@@ -3971,7 +3978,7 @@ final class SceneDocument: ObservableObject {
                              || previous.alignmentFixedFace != value.alignmentFixedFace
                              || previous.alignsFaces != value.alignsFaces
                              || previous.chamferReferenceFace != value.chamferReferenceFace
-                             || previous.chamferTwoDistances != value.chamferTwoDistances
+                             || previous.chamferMethod != value.chamferMethod
                              || previous.draftWalls != value.draftWalls
                              || previous.loftProfiles != value.loftProfiles || previous.sweep != value.sweep) {
             viewportGeneration = UUID()
@@ -4290,15 +4297,15 @@ final class SceneDocument: ObservableObject {
     }
 
     var chamferReferenceFaces: [(ordinal: UInt32, key: String)] {
-        guard let command, command.chamferTwoDistances, let body = edgeTarget(for: command) else { return [] }
+        guard let command, command.usesChamferReferenceFace, let body = edgeTarget(for: command) else { return [] }
         return chamferReferenceFaceOrdinals.compactMap { ordinal in
             body.scene.mesh.faceReferences[ordinal].map { (ordinal, $0) }
         }
     }
 
-    func setChamferTwoDistances(_ enabled: Bool) {
+    func setChamferMethod(_ method: ModelCommand.ChamferMethod) {
         guard command?.kind == .chamfer else { return }
-        changeCommand { $0.setTwoDistanceChamfer(enabled, unit: unit) }
+        changeCommand { $0.setChamferMethod(method, unit: unit) }
     }
 
     func setChamferReferenceFace(_ key: String) {
@@ -4315,7 +4322,7 @@ final class SceneDocument: ObservableObject {
         chamferReferenceFaceOrdinals = []
         chamferReferenceIssue = nil
         isCheckingChamferReferenceFaces = false
-        guard let command, command.kind == .chamfer, command.chamferTwoDistances,
+        guard let command, command.kind == .chamfer, command.usesChamferReferenceFace,
               !command.edgeSlots.isEmpty, let body = edgeTarget(for: command),
               command.missingEdgeIndices(in: body).isEmpty else { return }
         let edges = command.resolvedEdgeKeys(in: body)

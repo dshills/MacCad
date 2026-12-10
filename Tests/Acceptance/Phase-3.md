@@ -613,6 +613,22 @@ The standalone OCCT check cut a 60 × 40 × 8 mm block with 3 mm and 1 mm setbac
 
 The full hosted suite passed 448 tests in 77.8 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Distance-and-angle chamfer
+
+### Native workflow
+
+On an oblique wedge, **Distance and Angle** accepted the top reference face, a 3 mm setback, and a 30° bevel. The preview volume was 1,526.951 mm³. A 100° edit was incompatible with the corner, leaving the same preview visible and Apply disabled. Restoring 30° recovered the valid preview. After Apply, **Measure Angle** independently read 30° between the top and bevel faces.
+
+The saved feature retained the body ID and the exact edge and reference face. Cold reopen reproduced the valid 3 mm and 30° chamfer and the same volume. Both native test instances were quit.
+
+### Xcode and geometry checks
+
+Hosted coverage compares the exact setback vertices, bevel normal, and volume on an oblique stock edge against analytic geometry. It drives the angle with a named parameter, changes the adjacent face angle while retaining the edge and reference face, and checks the original body identity through Undo, Redo, and cold package replay. Native decoding rejects a chamfer that specifies both a second distance and a bevel angle.
+
+Standalone OCCT checks also passed for both reference sides on right and oblique edges, including a valid obtuse bevel where the corner supports it.
+
+The full hosted suite passed 449 tests in 77.3 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -775,11 +775,19 @@ public struct PartEvaluator: Sendable {
             }
             try await publishUpdate(rounded, of: version, feature, index, &result)
         case .twoDistanceChamfer(let parameters):
-            let inputs = try feature.validatedTwoDistanceChamferInputs()
+            let inputs = try feature.validatedFaceChamferInputs()
             let target = try result.target(inputs.target)
             let beveled = try await resolvingReference(from: inputs.target.featureId, role: .support) {
                 try await geometry.chamfer(target, edges: inputs.edges, referenceFace: inputs.face,
                                             distance: parameters.distance, otherDistance: parameters.otherDistance)
+            }
+            try await publishUpdate(beveled, of: inputs.target, feature, index, &result)
+        case .distanceAngleChamfer(let parameters):
+            let inputs = try feature.validatedFaceChamferInputs()
+            let target = try result.target(inputs.target)
+            let beveled = try await resolvingReference(from: inputs.target.featureId, role: .support) {
+                try await geometry.chamfer(target, edges: inputs.edges, referenceFace: inputs.face,
+                                            distance: parameters.distance, angle: parameters.angle)
             }
             try await publishUpdate(beveled, of: inputs.target, feature, index, &result)
         case .importSTEP(_, let parts):
@@ -1047,7 +1055,7 @@ private extension Feature {
         case .sweep: return .sweep
         case .hole: return .hole
         case .boolean: return .boolean
-        case .chamfer, .twoDistanceChamfer: return .chamfer
+        case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: return .chamfer
         case .shell: return .shell
         case .draft: return .draft
         case .transform: return .transform

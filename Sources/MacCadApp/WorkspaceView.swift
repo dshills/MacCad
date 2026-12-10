@@ -209,7 +209,7 @@ struct FeatureReferences {
         let bodyIDs = Set(part.package.manifest.bodies.map(\.id))
         let edgeInputs = feature.inputs.indices.filter { Role(feature.inputs[$0]) == .edge }
         let showsFaceOrdinals = switch feature.parameters {
-        case .draft, .twoDistanceChamfer: true
+        case .draft, .twoDistanceChamfer, .distanceAngleChamfer: true
         default: feature.isMidplaneSketch || feature.isAngledSketch
         }
         inputs = feature.inputs.enumerated().compactMap { index, input in
@@ -224,7 +224,7 @@ struct FeatureReferences {
             case (.face, .bodySplit): "Split face"
             case (.face, .shell): "Opening face"
             case (.face, .draft): index == 1 ? "Neutral face" : "Drafted wall"
-            case (.face, .twoDistanceChamfer): "Reference face"
+            case (.face, .twoDistanceChamfer), (.face, .distanceAngleChamfer): "Reference face"
             case (.face, .sketch) where feature.isMidplaneSketch: index == 0 ? "First midplane face" : "Second midplane face"
             case (.face, .sketch) where feature.isAngledSketch: "Reference face"
             case (.edge, .sketch) where feature.isAngledSketch: "Hinge edge"
@@ -1750,11 +1750,11 @@ struct WorkspaceView: View {
         case .chamfer(let distance):
             return [FeatureValue("Distance", .length(distance), input: .amount)]
         case .twoDistanceChamfer(let chamfer):
-            let face = feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
-            return [FeatureValue("Method", .text("Two Distances")),
-                    FeatureValue("Reference Face", .text(face)),
-                    FeatureValue("Reference Distance", .length(chamfer.distance), input: .amount),
-                    FeatureValue("Other Distance", .length(chamfer.otherDistance), input: .otherChamferDistance)]
+            return referenceChamferValues(feature, method: .twoDistances, distance: chamfer.distance)
+                + [FeatureValue("Other Distance", .length(chamfer.otherDistance), input: .otherChamferDistance)]
+        case .distanceAngleChamfer(let chamfer):
+            return referenceChamferValues(feature, method: .distanceAngle, distance: chamfer.distance)
+                + [FeatureValue("Bevel Angle", .angle(chamfer.angle), input: .chamferAngle)]
         case .transform(let transform):
             if let alignment = transform.faceAlignment {
                 let moving = feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
@@ -1815,6 +1815,14 @@ struct WorkspaceView: View {
         case .boolean, .importSTEP:
             return []
         }
+    }
+
+    private func referenceChamferValues(_ feature: Feature, method: ModelCommand.ChamferMethod,
+                                        distance: Double) -> [FeatureValue] {
+        let face = feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
+        return [FeatureValue("Method", .text(method.rawValue)),
+                FeatureValue("Reference Face", .text(face)),
+                FeatureValue("Reference Distance", .length(distance), input: .amount)]
     }
 
     private func patternValues(_ pattern: CutPattern?, axes: (String, String) = ("X", "Y")) -> [FeatureValue] {
@@ -2237,20 +2245,30 @@ struct WorkspaceView: View {
 
     private func chamferFields(_ command: ModelCommand) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Method", selection: Binding(get: { command.chamferTwoDistances },
-                                                set: { document.setChamferTwoDistances($0) })) {
-                Text("Symmetric").tag(false)
-                Text("Two Distances").tag(true)
+            Picker("Method", selection: Binding(get: { command.chamferMethod },
+                                                set: { document.setChamferMethod($0) })) {
+                ForEach(ModelCommand.ChamferMethod.allCases, id: \.self) { method in
+                    Text(method.rawValue).tag(method)
+                }
             }
-            if command.chamferTwoDistances {
+            if command.usesChamferReferenceFace {
                 chamferReferenceFields(command)
                 LabeledContent("Reference Distance (\(document.unit.rawValue))") {
                     commandDimension("Reference face distance", command, input: .amount)
                         .frame(maxWidth: 130)
                 }
-                LabeledContent("Other Distance (\(document.unit.rawValue))") {
-                    commandDimension("Other face distance", command, input: .otherChamferDistance)
-                        .frame(maxWidth: 130)
+                if command.chamferMethod == .distanceAngle {
+                    LabeledContent("Bevel Angle (°)") {
+                        commandDimension("Bevel angle", command, input: .chamferAngle)
+                            .frame(maxWidth: 130)
+                    }
+                    Text("The angle is measured from the reference face to the bevel.")
+                        .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    LabeledContent("Other Distance (\(document.unit.rawValue))") {
+                        commandDimension("Other face distance", command, input: .otherChamferDistance)
+                            .frame(maxWidth: 130)
+                    }
                 }
             } else {
                 modelAmount(command)

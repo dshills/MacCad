@@ -345,8 +345,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
                       feature.inputs.dropFirst().allSatisfy({
                           if case .edge(let version, _) = $0 { return version == target }; return false
                       }), validUpdate(feature.outputs, target) else { throw invalidRoles() }
-            case .twoDistanceChamfer:
-                let inputs = try feature.validatedTwoDistanceChamferInputs()
+            case .twoDistanceChamfer, .distanceAngleChamfer:
+                let inputs = try feature.validatedFaceChamferInputs()
                 guard validUpdate(feature.outputs, inputs.target) else { throw invalidRoles() }
             case .importSTEP(_, let parts):
                 guard feature.inputs.isEmpty, !parts.isEmpty,

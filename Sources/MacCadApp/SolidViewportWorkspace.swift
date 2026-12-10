@@ -977,7 +977,7 @@ extension Feature.Parameters {
         case .revolve: "arrow.trianglehead.clockwise.rotate.90"
         case .hole: "circle.dotted.circle"
         case .boolean: "square.on.square"
-        case .chamfer, .twoDistanceChamfer: "triangle"
+        case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "triangle"
         case .transform: "move.3d"
         case .bodyPattern: "square.grid.2x2"
         case .bodyMirror: "rectangle.split.2x1"

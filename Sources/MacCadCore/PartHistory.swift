@@ -84,7 +84,7 @@ public final class PartHistory {
         switch feature.parameters {
         case .extrude(let parameters) where parameters.mode != .newBody: break
         case .revolve(let parameters) where parameters.mode != .newBody: break
-        case .hole, .shell, .draft, .boolean, .transform, .bodySplit, .fillet, .chamfer, .twoDistanceChamfer: break
+        case .hole, .shell, .draft, .boolean, .transform, .bodySplit, .fillet, .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: break
         default: return nil
         }
         return feature.inputs.compactMap { input -> BodyVersion? in

@@ -656,6 +656,12 @@ struct ModelCommand: Equatable {
         case circular = "Circular"
     }
 
+    enum ChamferMethod: String, CaseIterable {
+        case symmetric = "Symmetric"
+        case twoDistances = "Two Distances"
+        case distanceAngle = "Distance and Angle"
+    }
+
     enum BodyRole: String {
         case target = "Target"
         case tool = "Tool"
@@ -695,10 +701,13 @@ struct ModelCommand: Equatable {
     var direction = ExtrudeParameters.Direction.normal
     var edgeSlots: [EdgeSlot] = []
     var replacingEdgeIndex: Int?
-    var chamferTwoDistances = false
+    var chamferMethod = ChamferMethod.symmetric
+    var usesChamferReferenceFace: Bool { kind == .chamfer && chamferMethod != .symmetric }
     var chamferReferenceFace: String?
     var otherChamferDistance = ""
     var storedOtherChamferDistance: Double?
+    var chamferAngle = "45"
+    var storedChamferAngle: Double?
     var edges: [String] {
         get { edgeSlots.map(\.key) }
         set { edgeSlots = target.map { body in newValue.map { EdgeSlot(body: body, key: $0) } } ?? [] }
@@ -754,7 +763,7 @@ struct ModelCommand: Equatable {
         if kind == .bodyPattern { return patternFace }
         if kind == .shell, let target, let shellOpening { return .face(target, shellOpening) }
         if kind == .draft, let target, let draftNeutral { return .face(target, draftNeutral) }
-        if kind == .chamfer, chamferTwoDistances, let target, let chamferReferenceFace {
+        if usesChamferReferenceFace, let target, let chamferReferenceFace {
             return .face(target, chamferReferenceFace)
         }
         if isToFace { return endFace }
@@ -769,7 +778,7 @@ struct ModelCommand: Equatable {
     var picksModelFace: Bool {
         kind.usesSolidPlane || kind == .bodyPattern || kind == .shell || kind == .draft || isToFace
             || (kind == .transform && alignsFaces)
-            || (kind == .chamfer && chamferTwoDistances)
+            || usesChamferReferenceFace
     }
     var supportsPattern: Bool { isExtrudedCut || kind == .hole || kind == .bodyPattern }
     var usesPitchCircle: Bool { patternKind == .circular && hole?.seedPlacement == .pitchCircle }
@@ -817,7 +826,7 @@ struct ModelCommand: Equatable {
     var amountLabel: String {
         switch kind {
         case .fillet: "Radius"
-        case .chamfer where chamferTwoDistances: "Reference face distance"
+        case .chamfer where usesChamferReferenceFace: "Reference face distance"
         case .revolve, .draft: "Angle (degrees)"
         case .bodyMirror, .bodySplit: "Plane offset"
         case .shell: "Wall thickness"
@@ -878,13 +887,18 @@ struct ModelCommand: Equatable {
                 throw ModelInputError("Replace or remove the edges from the previous target.", fields: .edges)
             }
             let distance = try length(unit)
-            if kind == .chamfer && chamferTwoDistances {
+            if usesChamferReferenceFace {
                 guard let chamferReferenceFace, chamferReferenceFace.isProvenanceKey else {
                     throw ModelInputError("Choose a planar reference face shared by the selected edges.", fields: .support)
                 }
                 inputs.append(.face(target, chamferReferenceFace))
-                parameters = .twoDistanceChamfer(try .init(distance: distance,
-                                                           otherDistance: dimensionValue(.otherChamferDistance, unit: unit)))
+                if chamferMethod == .distanceAngle {
+                    parameters = .distanceAngleChamfer(try .init(distance: distance,
+                                                                 angle: dimensionValue(.chamferAngle, unit: unit)))
+                } else {
+                    parameters = .twoDistanceChamfer(try .init(distance: distance,
+                                                               otherDistance: dimensionValue(.otherChamferDistance, unit: unit)))
+                }
             } else {
                 parameters = kind == .fillet ? .fillet(distance) : .chamfer(distance)
             }
@@ -1229,6 +1243,7 @@ struct ModelCommand: Equatable {
         switch field {
         case .amount: (text, original) = (amount, storedAmount)
         case .otherChamferDistance: (text, original) = (otherChamferDistance, storedOtherChamferDistance)
+        case .chamferAngle: (text, original) = (chamferAngle, storedChamferAngle)
         case .floorThickness: (text, original) = (shellFloorThickness, nil)
         case .rotation(let index): (text, original) = (rotation[index], storedTransform?.rotation[index])
         case .translation(let index): (text, original) = (translation[index], storedTransform?.translation[index])
@@ -1249,9 +1264,9 @@ struct ModelCommand: Equatable {
 
     mutating func dimensionWasTyped(_ field: ModelInputError.Field) { dimensionEdits.type(field) }
 
-    mutating func setTwoDistanceChamfer(_ enabled: Bool, unit: LengthUnit) {
-        chamferTwoDistances = enabled
-        guard enabled, otherChamferDistance.isEmpty else { return }
+    mutating func setChamferMethod(_ method: ChamferMethod, unit: LengthUnit) {
+        chamferMethod = method
+        guard method == .twoDistances, otherChamferDistance.isEmpty else { return }
         let distance = (try? length(unit)) ?? 1
         otherChamferDistance = exactDimensionText(distance, for: .otherChamferDistance, unit: unit)
     }
@@ -1274,7 +1289,7 @@ struct ModelCommand: Equatable {
 
     private func isAngle(_ field: ModelInputError.Field) -> Bool {
         switch field {
-        case .rotation, .alignmentTwist, .sweep: true
+        case .rotation, .alignmentTwist, .chamferAngle, .sweep: true
         case .amount: kind == .revolve || kind == .draft
         default: false
         }
@@ -1356,8 +1371,11 @@ struct ModelNumericInput {
             }
             self.init(field, .command(\.amount), angle ? .angle : .length, range, keepSign: angle)
         case .otherChamferDistance:
-            guard command.kind == .chamfer, command.chamferTwoDistances else { return nil }
+            guard command.kind == .chamfer, command.chamferMethod == .twoDistances else { return nil }
             self.init(field, .command(\.otherChamferDistance), .length, length)
+        case .chamferAngle:
+            guard command.kind == .chamfer, command.chamferMethod == .distanceAngle else { return nil }
+            self.init(field, .command(\.chamferAngle), .angle, DistanceAngleChamferParameters.angleRange)
         case .floorThickness:
             guard command.kind == .shell, command.hasIndependentShellFloor else { return nil }
             self.init(field, .command(\.shellFloorThickness), .length, ShellParameters.thicknessRange)

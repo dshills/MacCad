@@ -32,7 +32,7 @@ typedef enum {
 typedef enum {
     MCG_INPUT_NONE, MCG_INPUT_PROFILE, MCG_INPUT_AXIS, MCG_INPUT_TARGET,
     MCG_INPUT_TOOL, MCG_INPUT_EDGES, MCG_INPUT_SUPPORT, MCG_INPUT_AMOUNT, MCG_INPUT_PATH, MCG_INPUT_FACES,
-    MCG_INPUT_FLOOR_THICKNESS
+    MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE
 } MCGInputRole;
 
 typedef struct {
@@ -223,6 +223,10 @@ MCGStatus mcg_chamfer_reference_faces(const MCGShape *target, const char *const 
 // must be explicitly selected and border the same reference face.
 MCGStatus mcg_chamfer_two_distances(const MCGShape *target, const char *const *edges, size_t count,
                                     const char *referenceFace, double distance, double otherDistance,
+                                    MCGShape **out, MCGBytes **missingKeys);
+// The setback is measured on referenceFace. The bevel angle to that face is in radians.
+MCGStatus mcg_chamfer_distance_angle(const MCGShape *target, const char *const *edges, size_t count,
+                                    const char *referenceFace, double distance, double angle,
                                     MCGShape **out, MCGBytes **missingKeys);
 MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGShape **out);
 MCGStatus mcg_transform_quaternion(const MCGShape *target, MCGQuaternion rotation, MCGPoint translation, MCGShape **out);

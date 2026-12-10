@@ -2733,6 +2733,102 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testDistanceAngleChamferKeepsTheBevelAngleThroughDihedralEdits() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let depth = 20.0
+        let distance = 3.0
+        func outline(run: Double) -> [Curve] {
+            let points = [Point2.zero, Point2(8 + run, 0), Point2(8, 8), Point2(0, 8), .zero]
+            return zip(points, points.dropFirst()).map { .line($0, $1) }
+        }
+        var draft = SketchDraft(entities: outline(run: 4).map { SketchEntity($0) })
+        let frame = SketchFrame(.xz)
+        let sketch = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xz)])
+        let extrusion = Feature(.extrude(.init(distance: depth)), inputs: [.profile(sketch.id)])
+        try await append(sketch, to: history)
+        try await append(extrusion, to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let top = try await planarFace(on: stock, normal: SIMD3(0, 0, 1), with: service)
+        let mesh = stock.scene.mesh
+        let boundary = try XCTUnwrap(mesh.edges.first { edge in
+            !edge.points.isEmpty && mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy {
+                abs($0.x - 8) < 1e-8 && abs($0.z - 8) < 1e-8
+            }
+        })
+        let key = try XCTUnwrap(mesh.edgeReferences[boundary.key])
+        let inputs: [FeatureInput] = [.target(stock.version), .face(stock.version, top), .edge(stock.version, key)]
+        let formula = try ParameterFormula("bevel_angle", unit: .mm)
+        let expressions = [FeatureExpression(field: .chamferAngle, formula: formula)]
+        let feature = Feature(.distanceAngleChamfer(try .init(distance: distance, angle: .pi / 6)),
+                              inputs: inputs, expressions: expressions)
+        let version = BodyVersion(stock.id, feature.id)
+
+        func angleParameter(_ degrees: Int) throws -> DocumentParameter {
+            try .init(name: "bevel_angle", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))
+        }
+        func check(_ part: PartEvaluation, run: Double, angle: Double) async throws {
+            // The wedge wall moves outward by run/8 for each millimeter of drop.
+            // The run of the bevel is consequently distance + drop * run/8.
+            let drop = distance * tan(angle) / (1 - run / 8 * tan(angle))
+            let body = try XCTUnwrap(part.versions[version])
+            XCTAssertEqual(part.states[feature.id], .valid)
+            XCTAssertEqual(body.id, stock.id)
+            XCTAssertEqual(body.scene.properties.volume,
+                           (8 + run / 2) * 8 * depth - distance * drop * depth / 2, accuracy: 1e-7)
+            let placements = body.scene.mesh.corners.map(body.scene.mesh.worldPoint)
+            for y in [-depth, 0.0] {
+                let topPoint = SIMD3(8 - distance, y, 8)
+                let sidePoint = SIMD3(8 + drop * run / 8, y, 8 - drop)
+                XCTAssertTrue(placements.contains { simd_distance($0, topPoint) < 1e-8 })
+                XCTAssertTrue(placements.contains { simd_distance($0, sidePoint) < 1e-8 })
+            }
+            let normal = SIMD3(sin(angle), 0, cos(angle))
+            _ = try await planarFace(on: body, normal: normal, with: service)
+            let saved = try XCTUnwrap(part.package.manifest.features.last)
+            XCTAssertEqual(saved.inputs, inputs)
+            XCTAssertEqual(saved.expressions, expressions)
+            guard case .distanceAngleChamfer(let parameters) = saved.parameters else {
+                return XCTFail("Expected a distance-and-angle chamfer.")
+            }
+            XCTAssertEqual(parameters.angle, angle, accuracy: 1e-10)
+        }
+
+        var package = history.current.package
+        package.manifest.setParameters([try angleParameter(30)])
+        package.manifest.features.append(feature)
+        try history.commit(try await history.prepare(package, editing: feature.id))
+        try await check(history.current, run: 4, angle: .pi / 6)
+
+        var edited = history.current.package
+        edited.manifest.setParameters([try angleParameter(45)])
+        try history.commit(try await history.prepare(edited))
+        try await check(history.current, run: 4, angle: .pi / 4)
+
+        for (index, curve) in outline(run: 0).enumerated() { draft.entities[index].curve = curve }
+        var squared = history.current.package
+        squared.manifest.features[0].parameters = .sketch(.init(frame: frame, draft: draft))
+        let changed = try await history.prepare(squared, editing: sketch.id)
+        XCTAssertTrue(changed.downstreamProblems.isEmpty)
+        try history.commit(changed)
+        try await check(history.current, run: 0, angle: .pi / 4)
+        history.undo()
+        try await check(history.current, run: 4, angle: .pi / 4)
+        history.redo()
+        let file = try folder().appendingPathComponent("Distance Angle Chamfer.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        try await check(try await history.prepareOpen(NativePackage.open(file)), run: 0, angle: .pi / 4)
+
+        let saved = try XCTUnwrap(history.current.package.manifest.features.last)
+        var wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
+        var values = try XCTUnwrap(wire["parameters"] as? [String: Any])
+        values["otherDistance"] = 1
+        wire["parameters"] = values
+        let malformed = try JSONSerialization.data(withJSONObject: wire)
+        XCTAssertThrowsError(try JSONDecoder().decode(Feature.self, from: malformed))
+    }
+
+    @MainActor
     func testTwoDistanceChamferResolvesItsReferenceSideAndReplaysNamedSetbacks() async throws {
         let geometry = self.geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
