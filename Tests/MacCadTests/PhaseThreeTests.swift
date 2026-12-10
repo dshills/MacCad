@@ -2360,6 +2360,74 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    @MainActor func testPickingCircularJoinCenterKeepsLastValidPreviewUntilRecovery() async throws {
+        let history = makeHistory()
+        let profile = try Feature.rectSketch(.zero, Point2(8, 8))
+        let extrusion = Feature.extrude(profile.id, distance: 4)
+        try await append([profile, extrusion], to: history)
+        let source = try firstBody(in: history)
+        let document = try await openDocument(copyOf: history.current.package, assertNoError: false)
+        let baseline = document.part.package.manifest
+        document.selectBody(source.id)
+        document.beginCommand(.bodyPattern) {
+            $0.patternKind = .circular; $0.patternPlane = .xy; $0.patternResult = .joinSource
+            $0.circularCount = "4"; $0.circularSweep = "360°"; $0.circularCenterX = "0 mm"; $0.circularCenterY = "0 mm"
+        }
+        let command = try XCTUnwrap(document.command)
+        let output = BodyVersion(source.id, command.id)
+        document.previewCommand()
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected a connected pattern.")
+        let original = try XCTUnwrap(document.preview?.result.versions[output])
+        XCTAssertEqual(original.scene.properties.volume, 1024, accuracy: 1e-7)
+
+        document.orient(.top, animated: false)
+        document.camera.fit(minimum: SIMD3(-8, -8, 0), maximum: SIMD3(28, 28, 4))
+        let size = CGSize(width: 800, height: 600), pane = CGRect(origin: .zero, size: size)
+        let matrix = document.camera.matrix(aspect: Float(size.width / size.height), relativeTo: document.camera.center)
+        func pick(_ point: SIMD3<Double>) throws {
+            let cursor = try XCTUnwrap(document.camera.screenPoint(point, matrix: matrix, size: size))
+            XCTAssertTrue(pane.contains(cursor))
+            document.pickPatternCenter(at: cursor, size: size, matrix: matrix, pane: pane, section: nil,
+                                       generation: document.viewportGeneration)
+        }
+
+        document.togglePatternCenterPicking()
+        XCTAssertNil(document.preview)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [source.version])
+        document.cancelCommand()
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertTrue(document.preview?.result.versions[output]?.scene.solid === original.scene.solid)
+
+        document.togglePatternCenterPicking()
+        try pick(SIMD3(20, 20, 0))
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.isPickingPatternCenter)
+        XCTAssertNotNil(document.error)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.preview?.result.versions[output]?.scene.solid === original.scene.solid)
+        document.applyPreview()
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.togglePatternCenterPicking()
+        document.cancelCommand()
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.preview?.result.versions[output]?.scene.solid === original.scene.solid)
+
+        document.togglePatternCenterPicking()
+        try pick(.zero)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected the restored center to connect the copies.")
+        XCTAssertNil(document.error)
+        document.applyPreview()
+        XCTAssertEqual(document.part.active[source.id], output)
+        XCTAssertEqual(try XCTUnwrap(document.part.versions[output]).scene.properties.volume, 1024, accuracy: 1e-7)
+        document.undo()
+        XCTAssertEqual(document.part.active[source.id], source.version)
+    }
+
     @MainActor func testBodyPatternResultModeRetainsPreviousPreviewAndRestoresNamedCopy() async throws {
         let history = makeHistory()
         let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try SketchDraft.rectangle(.zero, Point2(20, 16)))),
@@ -3561,6 +3629,68 @@ final class PhaseThreeTests: XCTestCase {
         let result = try document.firstBody()
         XCTAssertEqual(result.id, stock.id)
         XCTAssertEqual(result.scene.properties.volume, 24_000 - 160 * .pi, accuracy: 1e-6)
+    }
+
+    @MainActor func testPickingHolePatternLocationsRetainsLastValidPreview() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 10)
+        let top = try await stock.topFace(at: 10, geometry: geometry)
+        let document = try await openDocument(copyOf: history.current.package, assertNoError: false)
+        let baseline = document.part.package.manifest
+        let seed = SIMD3<Double>(32, 15, 10)
+        func pick(_ location: SIMD3<Double>) async throws {
+            document.selectCurrent(.init(kind: .face, version: stock.version, key: top.key, location: location))
+            try await waitUntil { !document.isPlacingHolePoint && !document.isWorking }
+        }
+
+        try await pick(seed)
+        await document.beginCommandAndWait(.hole)
+        await document.previewCommand {
+            $0.setPatternKind(.circular, unit: .mm)
+            $0.circularCount = "4"; $0.circularCenterX = "20 mm"; $0.circularCenterY = "15 mm"
+            $0.hole?.diameter = "4 mm"; $0.hole?.depthKind = .throughAll
+            $0.setHoleSeedPlacement(.pitchCircle, unit: .mm)
+        }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected the circular hole preview.")
+        let circle = try document.firstPreviewBody()
+        document.toggleHolePatternPick(.center)
+        XCTAssertNil(document.preview)
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
+        try await pick(SIMD3(55, 15, 10))
+        XCTAssertNil(document.holePatternPick)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.pitchDiameter, .seedAngle])
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === circle.scene.solid)
+        document.applyPreview()
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.toggleHolePatternPick(.center)
+        try await pick(SIMD3(20, 15, 10))
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected the restored center to preview.")
+        await document.changeAndAssertPreview {
+            $0.setPatternKind(.rectangular, unit: .mm)
+            $0.patternColumns = "2"; $0.patternRows = "2"; $0.columnSpacing = "8 mm"; $0.rowSpacing = "8 mm"
+        }
+        let grid = try document.firstPreviewBody()
+        document.toggleHolePatternPick(.columnStep)
+        try await pick(seed)
+        XCTAssertEqual(document.holePatternPick, .columnStep)
+        XCTAssertEqual(document.inputIssue?.fields, [.columnSpacing])
+        XCTAssertNil(document.preview)
+        document.cancelCommand()
+        XCTAssertNil(document.holePatternPick)
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === grid.scene.solid)
+
+        document.toggleHolePatternPick(.rowStep)
+        try await pick(SIMD3(32, 24, 10))
+        XCTAssertNil(document.holePatternPick)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected the corrected row pitch to preview.")
+        document.applyPreview()
+        guard let feature = document.selectedRecord, case .hole(let params) = feature.parameters,
+              case .rectangular(let pattern)? = params.pattern else { return XCTFail("Expected the applied rectangular Hole pattern.") }
+        XCTAssertEqual(pattern.columnSpacing, 8, accuracy: 1e-7)
+        XCTAssertEqual(pattern.rowSpacing, 9, accuracy: 1e-7)
+        XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, feature.id))
     }
 
     @MainActor func testLoftCommandKeepsTheLastValidPreviewWhileEditingSectionOrder() async throws {

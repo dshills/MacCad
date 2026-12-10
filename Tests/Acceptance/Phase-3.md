@@ -1905,6 +1905,22 @@ Eleven focused checks passed across the wall sampling, Thread reference, and fin
 
 The full Xcode suite ran on an isolated snapshot based on `c3a15e1` during separate onboarding work. It finished in 191.45 seconds with 714 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Managed scratch was empty, recovery gained no entries, and the temporary builds, fixtures, PDFs, results, and attributable system files were removed. Two system temporary directories of unknown origin were preserved.
 
+## Keep pattern previews during viewport placement
+
+In the native app, previewed a four-instance Circular Body Pattern with **Join Source** using an 8 × 8 × 4 mm square. The centered result was one 16 × 16 × 4 mm solid of 1,024 mm³. Picking a center approximately 10.12 mm along X and 9.32 mm along Y disconnected the copies. The prior 1,024 mm³ preview stayed visible, the inspector explained the disconnected result, and Apply was disabled. Picking the datum origin restored validity. Escape from center picking restored the applicable preview, and one Undo reverted the applied pattern. Hosted tests checked original solid identity, circular Hole center changes, invalid rectangular Hole pitch, valid pitch recovery, and the existing Cut picker.
+
+## Preserve the open drawing layout during model edits
+
+Opened a native drawing with the saved section expression `plate_thickness / 2`. Enabled Hidden Edges and selected Tabloid without saving the layout. Renamed the model parameter to `stock_thickness` and committed the edit in the model window. The open drawing showed `stock_thickness / 2` and Section Z 4 mm with Hidden Edges still enabled and Tabloid still selected. **Save Layout**, document Save, and reopening restored all three settings. Hosted tests also covered Undo and Redo, body changes, and pending coordinate text while its interpretation stays the same.
+
+## Consume handled Sketch input once
+
+The hosted AppKit baseline showed that right-button pan events were handled by the sketch and then forwarded to the window. With the fix, the mouse-down, drag, and mouse-up events used for panning were consumed, while an outside click reached the window. In the native sketch ledger, Delete removed one selected line and one Sketch Undo restored all four lines. With the Width field focused, Backspace changed `42` to `4` and kept the selected line and all four curves. The disposable sketch was canceled.
+
+The final focused runs passed eleven checks across Sketch input, pattern placement, and drawing layout in separate temporary DerivedData folders.
+
+The full Xcode suite ran on an isolated snapshot based on `e8368d3` during separate onboarding work. It finished in 192.37 seconds with 718 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Managed scratch was empty, recovery gained no entries, and the temporary builds, fixtures, results, and attributable system files were removed. Two system temporary directories of unknown origin were preserved.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

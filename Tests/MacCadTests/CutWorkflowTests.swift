@@ -5783,6 +5783,69 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(try ShopDrawingPDF.render(repaired).issues.isEmpty)
     }
 
+    @MainActor func testShopDrawingDraftRetainsLocalOptionsDuringCommittedLayoutChanges() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 16, geometry: geometry)
+        let unit = LengthUnit.inch
+        let originalFormula = try ParameterFormula("height / 2", unit: unit)
+        let renamedFormula = try ParameterFormula("stock_height / 2", unit: unit)
+        let initialLayout = try ShopDrawingSettings(bodyID: stock.id, sectionPosition: .coordinateFormula(originalFormula))
+        var package = history.current.package
+        package.manifest.setParameters([try DocumentParameter(name: "height", kind: .length,
+                                                                  formula: ParameterFormula("16 mm", unit: .mm))])
+        try history.commit(try await history.prepare(package))
+        XCTAssertTrue(try history.saveShopDrawing(initialLayout))
+
+        typealias Selection = ShopDrawingLayoutDraft.SavedSelection
+        func selection() -> Selection {
+            let manifest = history.current.package.manifest
+            return Selection(documentID: manifest.documentId, bodyID: stock.id,
+                             layout: manifest.shopDrawings.first { $0.bodyID == stock.id })
+        }
+        var draft = ShopDrawingLayoutDraft(layout: selection().layout)
+        draft.hiddenEdges = true
+        draft.paperSize = .letter
+
+        var previous = selection()
+        package = history.current.package
+        try package.manifest.renameParameter("height", to: "stock_height")
+        try history.commit(try await history.prepare(package))
+        XCTAssertTrue(draft.reconcile(from: previous, to: selection(), displayUnit: .mm),
+                      "Pending text still uses the same axis and authoring units.")
+        XCTAssertEqual(draft.section.position, .coordinateFormula(renamedFormula))
+        XCTAssertEqual(draft.paperSize, .letter)
+        XCTAssertTrue(draft.hiddenEdges)
+
+        previous = selection()
+        history.undo()
+        XCTAssertTrue(draft.reconcile(from: previous, to: selection(), displayUnit: .mm))
+        XCTAssertEqual(draft.section.position, .coordinateFormula(originalFormula))
+        previous = selection()
+        history.redo()
+        XCTAssertTrue(draft.reconcile(from: previous, to: selection(), displayUnit: .mm))
+        XCTAssertEqual(draft.section.position, .coordinateFormula(renamedFormula))
+        XCTAssertEqual(draft.paperSize, .letter)
+        XCTAssertTrue(draft.hiddenEdges)
+
+        let secondLayout = try ShopDrawingSettings(bodyID: stock.id, sectionPosition: .coordinate(6),
+                                                    sectionAxis: .x, centerMarks: true)
+        previous = selection()
+        XCTAssertTrue(try history.saveShopDrawing(secondLayout))
+        XCTAssertFalse(draft.reconcile(from: previous, to: selection(), displayUnit: .mm),
+                       "Text entered for the former axis and unit cannot become a position on another axis.")
+        XCTAssertEqual(draft.section.axis, .x)
+        XCTAssertEqual(draft.section.position, .coordinate(6))
+        XCTAssertTrue(draft.centerMarks)
+        XCTAssertEqual(draft.paperSize, .letter)
+        XCTAssertTrue(draft.hiddenEdges)
+
+        previous = selection()
+        let otherBody = CADID()
+        let other = try ShopDrawingSettings(bodyID: otherBody, sectionFraction: 0.25, paperSize: .tabloid)
+        XCTAssertFalse(draft.reconcile(from: previous, to: Selection(documentID: previous.documentID, bodyID: otherBody, layout: other),
+                                       displayUnit: .mm))
+        XCTAssertEqual(draft, ShopDrawingLayoutDraft(layout: other))
+    }
+
     @MainActor func testShopDrawingWorldCoordinateFormulaRegeneratesPDFAndSurvivesRenameAndReopen() async throws {
         let service = geometry
         let (history, stock, extrusion) = try await makeStockHistory(thickness: 16, geometry: service)

@@ -5942,6 +5942,57 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(Camera.turn(from: start, to: destination, progress: 1), destination)
     }
 
+    @MainActor func testSketchNavigationConsumesHandledInputAndForwardsUnrelatedEvents() throws {
+        final class InputWindow: NSWindow {
+            var forwarded: [NSEvent.EventType] = []
+            override var isKeyWindow: Bool { true }
+            override func sendEvent(_ event: NSEvent) { forwarded.append(event.type) }
+        }
+
+        let window = InputWindow(contentRect: CGRect(x: 100, y: 100, width: 360, height: 240), styleMask: [.titled],
+                                 backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let canvas = SketchNavigationInput.EventSurface(frame: CGRect(x: 20, y: 20, width: 160, height: 120))
+        let editor = NSTextView(frame: CGRect(x: 200, y: 20, width: 120, height: 30))
+        window.contentView?.addSubview(canvas)
+        window.contentView?.addSubview(editor)
+        window.orderFrontRegardless()
+        defer { canvas.stopMonitoring(); window.close() }
+
+        var pans = 0, deletes = 0
+        canvas.pan = { _ in pans += 1 }
+        canvas.deleteSelection = { deletes += 1; return true }
+        let inside = CGPoint(x: 60, y: 60), outside = CGPoint(x: 260, y: 60)
+        func pointer(_ kind: NSEvent.EventType, at point: CGPoint) throws {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 0,
+                                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                                       clickCount: 1, pressure: 1))
+            NSApp.sendEvent(event)
+        }
+        func deleteKey() throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: inside, modifierFlags: [], timestamp: 0,
+                                                      windowNumber: window.windowNumber, context: nil, characters: "\u{7f}",
+                                                      charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51))
+            NSApp.sendEvent(event)
+        }
+
+        try pointer(.rightMouseDown, at: inside)
+        try pointer(.rightMouseDragged, at: outside)
+        try pointer(.rightMouseUp, at: outside)
+        XCTAssertEqual(pans, 1)
+        XCTAssertTrue(window.forwarded.isEmpty)
+        try pointer(.rightMouseDown, at: outside)
+        XCTAssertEqual(window.forwarded, [.rightMouseDown])
+
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        try deleteKey()
+        XCTAssertEqual(deletes, 1)
+        XCTAssertEqual(window.forwarded, [.rightMouseDown])
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        try deleteKey()
+        XCTAssertEqual(deletes, 1)
+    }
+
     func testSketchPanAndPinchKeepWorldCoordinatesStable() {
         let paper = Paper(size: CGSize(width: 750, height: 550), center: Point2(-20, 6), zoom: 2.4)
         let target = Point2(5.25, -1.75), screen = paper.screen(target)

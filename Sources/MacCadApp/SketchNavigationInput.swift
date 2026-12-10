@@ -36,7 +36,10 @@ struct SketchNavigationInput: NSViewRepresentable {
             guard newWindow != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [
                 .scrollWheel, .magnify, .rightMouseDown, .rightMouseDragged, .rightMouseUp, .keyDown
-            ]) { [weak self] event in self?.handleNavigation(event) ?? event }
+            ]) { [weak self] event in
+                guard let self else { return event }
+                return self.handleNavigation(event)
+            }
         }
 
         func stopMonitoring() {

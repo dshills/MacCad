@@ -32,7 +32,7 @@ Select two endpoints or centers and the whole line that serves as the axis, usin
 
 In the Select tool, drag a point or center to move it within its existing constraints. If a feasible position is within one screen point of the pointer, the handle can move there. Otherwise it holds the last valid position.
 
-Press **Delete** or choose **Delete Selected Curves** in the sketch ledger to remove the selection and its attached constraints. A deleted outline source or generated curve removes its linked offset group and any offsets based on it. The ledger shows the removal totals, and one Sketch Undo restores the edit.
+Press **Delete** or choose **Delete Selected Curves** in the sketch ledger to remove the selection and its attached constraints. A deleted outline source or generated curve removes its linked offset group and any offsets based on it. The ledger shows the removal totals, and one Sketch Undo restores the edit. When a text field has focus, Delete edits the text and keeps the sketch selection.
 
 Press **Command-C** to copy selected curves in Sketch Select. Open the destination sketch and press **Command-V**. Click to place the anchor, or enter exact X and Y coordinates and choose **Preview**. **Apply Paste** adds the curves and their internal constraints in one Sketch Undo step. Copies within the same document preserve dimension formulas. Copies between documents use the evaluated dimensions. Complete offset groups stay linked to their copied sources, while partial groups and projected geometry become independent.
 

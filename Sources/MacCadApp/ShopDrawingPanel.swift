@@ -30,13 +30,13 @@ struct ShopDrawingExportTicket: Sendable {
     }
 }
 
-struct ShopDrawingPanel: View {
-    private enum PositionMode: String, CaseIterable {
+struct ShopDrawingLayoutDraft: Equatable, Sendable {
+    enum PositionMode: String, CaseIterable {
         case percentage = "Percentage"
         case coordinate = "World Coordinate"
     }
 
-    private struct Section: Equatable, Sendable {
+    struct Section: Equatable, Sendable {
         var position: ShopDrawingSettings.SectionPosition
         var axis: ShopDrawingSettings.SectionAxis
         var reversed: Bool
@@ -53,7 +53,80 @@ struct ShopDrawingPanel: View {
             case .coordinate, .coordinateFormula: .coordinate
             }
         }
+
+        func authoringUnit(displayUnit: LengthUnit) -> LengthUnit {
+            if case .coordinateFormula(let formula) = position { return formula.lengthUnit }
+            return displayUnit
+        }
     }
+
+    struct SavedSelection: Equatable {
+        let documentID: CADID
+        let bodyID: CADID?
+        let layout: ShopDrawingSettings?
+    }
+
+    var section: Section
+    var centerMarks: Bool
+    var boltCircles: Bool
+    var holeDimensionGuides: Bool
+    var hiddenEdges: Bool
+    var isometricView: Bool
+    var paperSize: ShopDrawingSettings.PaperSize
+    var printScale: ShopDrawingSettings.PrintScale
+    var dimensions: [ShopDrawingDimension]
+    var titleBlock: ShopDrawingSettings.TitleBlock
+
+    init(layout: ShopDrawingSettings?) {
+        section = Section(layout: layout)
+        centerMarks = layout?.centerMarks ?? false
+        boltCircles = layout?.boltCircles ?? false
+        holeDimensionGuides = layout?.holeDimensionGuides ?? false
+        hiddenEdges = layout?.hiddenEdges ?? false
+        isometricView = layout?.isometricView ?? false
+        paperSize = layout?.paperSize ?? .a3
+        printScale = layout?.printScale ?? .automatic
+        dimensions = layout?.dimensions ?? []
+        titleBlock = layout?.titleBlock ?? .init()
+    }
+
+    /// Picks up committed changes and returns whether pending coordinate text still has the same interpretation.
+    mutating func reconcile(from previous: SavedSelection, to next: SavedSelection, displayUnit: LengthUnit) -> Bool {
+        let saved = Self(layout: next.layout)
+        guard previous.documentID == next.documentID, previous.bodyID == next.bodyID else {
+            self = saved
+            return false
+        }
+
+        let before = section
+        let old = Self(layout: previous.layout)
+        func update<Value: Equatable>(_ field: WritableKeyPath<Self, Value>) {
+            if self[keyPath: field] == old[keyPath: field] { self[keyPath: field] = saved[keyPath: field] }
+        }
+
+        // Keep the axis and its position together. A world coordinate is specific to its axis.
+        if section.axis == old.section.axis, section.position == old.section.position {
+            section.axis = saved.section.axis
+            section.position = saved.section.position
+        }
+        update(\.section.reversed)
+        update(\.centerMarks)
+        update(\.boltCircles)
+        update(\.holeDimensionGuides)
+        update(\.hiddenEdges)
+        update(\.isometricView)
+        update(\.paperSize)
+        update(\.printScale)
+        update(\.dimensions)
+        update(\.titleBlock)
+        return before.axis == section.axis && section.mode == .coordinate
+            && before.authoringUnit(displayUnit: displayUnit) == section.authoringUnit(displayUnit: displayUnit)
+    }
+}
+
+struct ShopDrawingPanel: View {
+    private typealias PositionMode = ShopDrawingLayoutDraft.PositionMode
+    private typealias Section = ShopDrawingLayoutDraft.Section
 
     private struct Request: Equatable, Sendable {
         let documentID: CADID
@@ -94,16 +167,7 @@ struct ShopDrawingPanel: View {
 
     @ObservedObject var document: SceneDocument
     @State private var selectedBody: CADID?
-    @State private var section: Section
-    @State private var centerMarks: Bool
-    @State private var boltCircles: Bool
-    @State private var holeDimensionGuides: Bool
-    @State private var hiddenEdges: Bool
-    @State private var isometricView: Bool
-    @State private var paperSize: ShopDrawingSettings.PaperSize
-    @State private var printScale: ShopDrawingSettings.PrintScale
-    @State private var dimensions: [ShopDrawingDimension]
-    @State private var titleBlock: ShopDrawingSettings.TitleBlock
+    @State private var draft: ShopDrawingLayoutDraft
     @State private var showsDimensionEditor = false
     @State private var showsTitleBlockEditor = false
     @State private var preview: Preview?
@@ -122,16 +186,7 @@ struct ShopDrawingPanel: View {
             ?? manifest.bodies.first { document.part.active[$0.id] != nil }?.id
         let layout = manifest.shopDrawings.first { $0.bodyID == body }
         _selectedBody = State(initialValue: body)
-        _section = State(initialValue: Section(layout: layout))
-        _centerMarks = State(initialValue: layout?.centerMarks ?? false)
-        _boltCircles = State(initialValue: layout?.boltCircles ?? false)
-        _holeDimensionGuides = State(initialValue: layout?.holeDimensionGuides ?? false)
-        _hiddenEdges = State(initialValue: layout?.hiddenEdges ?? false)
-        _isometricView = State(initialValue: layout?.isometricView ?? false)
-        _paperSize = State(initialValue: layout?.paperSize ?? .a3)
-        _printScale = State(initialValue: layout?.printScale ?? .automatic)
-        _dimensions = State(initialValue: layout?.dimensions ?? [])
-        _titleBlock = State(initialValue: layout?.titleBlock ?? .init())
+        _draft = State(initialValue: ShopDrawingLayoutDraft(layout: layout))
     }
 
     private var bodyOptions: [CADID] {
@@ -149,10 +204,10 @@ struct ShopDrawingPanel: View {
         let manifest = part.package.manifest
         let meshID = part.active[selectedBody].flatMap { part.versions[$0]?.scene.mesh.id }
         return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, meshID: meshID,
-                       section: section, centerMarks: centerMarks, boltCircles: boltCircles, holeDimensionGuides: holeDimensionGuides,
-                       hiddenEdges: hiddenEdges,
-                       isometricView: isometricView, paperSize: paperSize, printScale: printScale,
-                       dimensions: dimensions, titleBlock: titleBlock)
+                       section: draft.section, centerMarks: draft.centerMarks, boltCircles: draft.boltCircles,
+                       holeDimensionGuides: draft.holeDimensionGuides, hiddenEdges: draft.hiddenEdges,
+                       isometricView: draft.isometricView, paperSize: draft.paperSize, printScale: draft.printScale,
+                       dimensions: draft.dimensions, titleBlock: draft.titleBlock)
     }
 
     private var current: Preview? { preview.flatMap { $0.request == request ? $0 : nil } }
@@ -167,34 +222,31 @@ struct ShopDrawingPanel: View {
         return preview.sheet
     }
 
-    private var savedLayout: ShopDrawingSettings? {
-        document.part.package.manifest.shopDrawings.first { $0.bodyID == selectedBody }
+    private var savedSelection: ShopDrawingLayoutDraft.SavedSelection {
+        let manifest = document.part.package.manifest
+        return .init(documentID: manifest.documentId, bodyID: selectedBody,
+                     layout: manifest.shopDrawings.first { $0.bodyID == selectedBody })
     }
     private var selectedBounds: SolidProperties? {
         selectedBody.flatMap { document.part.active[$0] }.flatMap { document.part.versions[$0]?.scene.properties }
     }
     private var coordinateText: String {
-        switch section.position {
+        switch draft.section.position {
         case .fraction: ""
         case .coordinate(let coordinate): Dimensions.format(coordinate, unit: document.unit)
         case .coordinateFormula(let formula): formula.localized()
         }
     }
     private var coordinateInputUnit: LengthUnit {
-        if case .coordinateFormula(let formula) = section.position { return formula.lengthUnit }
-        return document.unit
+        draft.section.authoringUnit(displayUnit: document.unit)
     }
     private var coordinatePending: Bool {
-        guard section.mode == .coordinate, let coordinateInput else { return false }
+        guard draft.section.mode == .coordinate, let coordinateInput else { return false }
         return coordinateInput != coordinateText
     }
     private var hasLayoutChanges: Bool {
-        guard let savedLayout else { return true }
-        return Section(layout: savedLayout) != section || savedLayout.centerMarks != centerMarks
-            || savedLayout.boltCircles != boltCircles || savedLayout.holeDimensionGuides != holeDimensionGuides
-            || savedLayout.hiddenEdges != hiddenEdges
-            || savedLayout.isometricView != isometricView || savedLayout.paperSize != paperSize
-            || savedLayout.printScale != printScale || savedLayout.dimensions != dimensions || savedLayout.titleBlock != titleBlock
+        guard let layout = savedSelection.layout else { return true }
+        return draft != ShopDrawingLayoutDraft(layout: layout)
     }
     private var canSaveLayout: Bool {
         guard !document.editing, !showsTitleBlockEditor, !coordinatePending, hasLayoutChanges, let current else { return false }
@@ -226,13 +278,17 @@ struct ShopDrawingPanel: View {
             }
         }
         .frame(minWidth: 700, minHeight: 510)
-        .onChange(of: selectedBody) { _, _ in
-            loadLayout(savedLayout)
+        .onChange(of: savedSelection) { previous, next in
+            let hadPendingCoordinate = coordinatePending
+            let canRetainCoordinate = draft.reconcile(from: previous, to: next, displayUnit: document.unit)
+            if hadPendingCoordinate, canRetainCoordinate { coordinateError = nil }
+            else { resetCoordinateInput() }
         }
-        .onChange(of: savedLayout) { _, layout in
-            loadLayout(layout)
+        .onChange(of: document.unit) { previous, current in
+            if draft.section.authoringUnit(displayUnit: previous) != draft.section.authoringUnit(displayUnit: current) {
+                resetCoordinateInput()
+            }
         }
-        .onChange(of: document.unit) { resetCoordinateInput() }
         .onChange(of: request) { _, key in
             if let export, export.request != key { stopExport(.drawingChanged) }
             if feedback?.request != key { feedback = nil }
@@ -249,7 +305,7 @@ struct ShopDrawingPanel: View {
         .task(id: request) { await generate(request) }
         .sheet(isPresented: $showsDimensionEditor) {
             if let editorSheet {
-                ShopDrawingDimensionEditor(sheet: editorSheet, dimensions: $dimensions)
+                ShopDrawingDimensionEditor(sheet: editorSheet, dimensions: $draft.dimensions)
             } else {
                 VStack(spacing: 16) {
                     if let currentFailure { Text(currentFailure) }
@@ -262,7 +318,7 @@ struct ShopDrawingPanel: View {
             }
         }
         .sheet(isPresented: $showsTitleBlockEditor) {
-            ShopDrawingTitleBlockEditor(titleBlock: titleBlock) { titleBlock = $0 }
+            ShopDrawingTitleBlockEditor(titleBlock: draft.titleBlock) { draft.titleBlock = $0 }
         }
     }
 
@@ -329,7 +385,7 @@ struct ShopDrawingPanel: View {
     private var drawingControls: some View {
         HStack(spacing: 10) {
             Text("Section plane")
-            Picker("Section plane", selection: Binding(get: { section.axis }, set: selectSectionAxis)) {
+            Picker("Section plane", selection: Binding(get: { draft.section.axis }, set: selectSectionAxis)) {
                 ForEach(ShopDrawingSettings.SectionAxis.allCases.reversed(), id: \.self) { axis in
                     Text(axis.planeLabel).tag(axis)
                 }
@@ -337,19 +393,19 @@ struct ShopDrawingPanel: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            Toggle("Reverse View", isOn: $section.reversed)
+            Toggle("Reverse View", isOn: $draft.section.reversed)
                 .toggleStyle(.checkbox)
                 .fixedSize()
                 .help("Look through the section plane from the opposite side")
-            Toggle("Center Marks", isOn: $centerMarks)
+            Toggle("Center Marks", isOn: $draft.centerMarks)
                 .toggleStyle(.checkbox)
                 .fixedSize()
                 .help("Mark the centers of verified hole openings viewed straight on")
-            Toggle("Bolt Circles", isOn: $boltCircles)
+            Toggle("Bolt Circles", isOn: $draft.boltCircles)
                 .toggleStyle(.checkbox)
                 .fixedSize()
                 .help("Draw pitch circles through visible openings of circular Hole patterns")
-            Toggle("Hole Dimension Guides", isOn: $holeDimensionGuides)
+            Toggle("Hole Dimension Guides", isOn: $draft.holeDimensionGuides)
                 .toggleStyle(.checkbox)
                 .fixedSize()
                 .help("Show numbered guides for the hole dimensions on the drawing")
@@ -358,22 +414,22 @@ struct ShopDrawingPanel: View {
 
     private var printControls: some View {
         HStack(spacing: 10) {
-            Toggle("Hidden Edges", isOn: $hiddenEdges)
+            Toggle("Hidden Edges", isOn: $draft.hiddenEdges)
                 .toggleStyle(.checkbox)
                 .fixedSize()
                 .help("Draw occluded features as dashed lines in the orthographic views")
-            Toggle("Isometric View", isOn: $isometricView)
+            Toggle("Isometric View", isOn: $draft.isometricView)
                 .toggleStyle(.checkbox)
                 .fixedSize()
                 .help("Add an isometric reference view without a print scale")
-            Picker("Paper", selection: $paperSize) {
+            Picker("Paper", selection: $draft.paperSize) {
                 ForEach(ShopDrawingSettings.PaperSize.allCases, id: \.self) { size in
                     Text(size.rawValue).tag(size)
                 }
             }
             .fixedSize()
             .help("Set the landscape PDF paper size")
-            Picker("Scale", selection: $printScale) {
+            Picker("Scale", selection: $draft.printScale) {
                 ForEach(ShopDrawingSettings.PrintScale.allCases, id: \.self) { scale in
                     Text(scale.title).tag(scale)
                 }
@@ -387,15 +443,15 @@ struct ShopDrawingPanel: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 Text("Position")
-                Picker("Section position mode", selection: Binding(get: { section.mode }, set: selectPositionMode)) {
+                Picker("Section position mode", selection: Binding(get: { draft.section.mode }, set: selectPositionMode)) {
                     ForEach(PositionMode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
                 }
                 .labelsHidden()
                 .fixedSize()
                 .help("Position the cut relative to the body or use an exact world coordinate")
-                switch section.position {
+                switch draft.section.position {
                 case .fraction(let fraction):
-                    Slider(value: Binding(get: { fraction }, set: { section.position = .fraction($0) }),
+                    Slider(value: Binding(get: { fraction }, set: { draft.section.position = .fraction($0) }),
                            in: ShopDrawingSettings.sectionRange, step: 0.01) { Text("Section position") }
                         .labelsHidden()
                         .frame(minWidth: 90, maxWidth: 235)
@@ -403,11 +459,11 @@ struct ShopDrawingPanel: View {
                     Text(fraction.formatted(.percent.precision(.fractionLength(0...2))))
                         .monospacedDigit().frame(width: 58, alignment: .trailing)
                     if let current {
-                        Text("\(section.axis.rawValue.uppercased()) \(current.sheet.length(current.sheet.sectionCoordinate))")
+                        Text("\(draft.section.axis.rawValue.uppercased()) \(current.sheet.length(current.sheet.sectionCoordinate))")
                             .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                     }
                 case .coordinate, .coordinateFormula:
-                    let label = "\(section.axis.rawValue.uppercased()) (\(coordinateInputUnit.rawValue))"
+                    let label = "\(draft.section.axis.rawValue.uppercased()) (\(coordinateInputUnit.rawValue))"
                     Text(label).foregroundStyle(.secondary)
                     TextField("World coordinate \(label)", text: Binding(get: { coordinateInput ?? coordinateText }, set: {
                         coordinateInput = $0
@@ -424,7 +480,7 @@ struct ShopDrawingPanel: View {
                     Button("Set", action: commitCoordinate)
                         .accessibilityLabel("Set section position")
                         .disabled(!coordinatePending)
-                    if !coordinatePending, case .coordinateFormula = section.position, let current {
+                    if !coordinatePending, case .coordinateFormula = draft.section.position, let current {
                         Text("= \(current.sheet.length(current.sheet.sectionCoordinate))")
                             .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                             .accessibilityLabel("Evaluated section coordinate \(current.sheet.length(current.sheet.sectionCoordinate))")
@@ -440,34 +496,34 @@ struct ShopDrawingPanel: View {
     }
 
     private func selectSectionAxis(_ axis: ShopDrawingSettings.SectionAxis) {
-        guard section.axis != axis, let bounds = selectedBounds else { return }
-        var changed = section
+        guard draft.section.axis != axis, let bounds = selectedBounds else { return }
+        var changed = draft.section
         changed.axis = axis
-        if case .coordinate = section.position {
+        if case .coordinate = draft.section.position {
             let extent = axis.worldBounds(of: bounds)
             changed.position = .coordinate(extent.lowerBound + (extent.upperBound - extent.lowerBound) / 2)
         }
         resetCoordinateInput()
-        section = changed
+        draft.section = changed
     }
 
     private func selectPositionMode(_ mode: PositionMode) {
-        guard section.mode != mode, let bounds = selectedBounds else { return }
+        guard draft.section.mode != mode, let bounds = selectedBounds else { return }
         resetCoordinateInput()
-        switch section.position {
+        switch draft.section.position {
         case .fraction:
-            if let coordinate = try? ShopDrawingSheet.resolveSectionCoordinate(section.position, axis: section.axis,
+            if let coordinate = try? ShopDrawingSheet.resolveSectionCoordinate(draft.section.position, axis: draft.section.axis,
                                                                                 bounds: bounds, unit: document.unit) {
-                section.position = .coordinate(coordinate)
+                draft.section.position = .coordinate(coordinate)
             }
         case .coordinate, .coordinateFormula:
-            let extent = section.axis.worldBounds(of: bounds)
+            let extent = draft.section.axis.worldBounds(of: bounds)
             let width = extent.upperBound - extent.lowerBound
-            let coordinate = try? section.position.coordinateValue(using: document.part.package.manifest.parameterValues())
+            let coordinate = try? draft.section.position.coordinateValue(using: document.part.package.manifest.parameterValues())
             let fraction = width > 0 ? coordinate.map { ($0 - extent.lowerBound) / width } ?? 0.5 : 0.5
             let limits = ShopDrawingSettings.sectionRange
             let selected = min(limits.upperBound, max(limits.lowerBound, fraction))
-            section.position = .fraction(selected)
+            draft.section.position = .fraction(selected)
             if selected != fraction {
                 report("The Percentage slider uses 1% to 99%. The section moved to \(selected.formatted(.percent)).")
             }
@@ -484,8 +540,8 @@ struct ShopDrawingPanel: View {
                 return value
             }
             let position = ShopDrawingSettings.SectionPosition.coordinate(evaluated.value)
-            _ = try ShopDrawingSheet.resolveSectionCoordinate(position, axis: section.axis, bounds: bounds, unit: document.unit)
-            section.position = evaluated.usesParameters
+            _ = try ShopDrawingSheet.resolveSectionCoordinate(position, axis: draft.section.axis, bounds: bounds, unit: document.unit)
+            draft.section.position = evaluated.usesParameters
                 ? .coordinateFormula(try ParameterFormula(coordinateInput, unit: unit)) : position
             resetCoordinateInput()
         } catch {
@@ -571,20 +627,6 @@ struct ShopDrawingPanel: View {
             if document.saveShopDrawing(layout) { report("Layout saved in the part. Save the part to keep it on disk.") }
             else { report(document.error ?? "The layout couldn’t be saved.") }
         } catch { report(error.localizedDescription) }
-    }
-
-    private func loadLayout(_ layout: ShopDrawingSettings?) {
-        resetCoordinateInput()
-        section = Section(layout: layout)
-        centerMarks = layout?.centerMarks ?? false
-        boltCircles = layout?.boltCircles ?? false
-        holeDimensionGuides = layout?.holeDimensionGuides ?? false
-        hiddenEdges = layout?.hiddenEdges ?? false
-        isometricView = layout?.isometricView ?? false
-        paperSize = layout?.paperSize ?? .a3
-        printScale = layout?.printScale ?? .automatic
-        dimensions = layout?.dimensions ?? []
-        titleBlock = layout?.titleBlock ?? .init()
     }
 
     private func report(_ message: String) {

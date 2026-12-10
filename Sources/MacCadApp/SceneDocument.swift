@@ -321,7 +321,8 @@ final class SceneDocument: ObservableObject {
     var preview: PartHistory.Candidate? {
         let pickingHoleEnd = isPickingModelPlaneFace && command?.kind == .hole
         let pickingThreadInput = command?.kind == .thread && (threadReferencePick != nil || bodyPickRole != nil)
-        return isPickingProfileContour || isPickingHoleOmissions || pickingHoleEnd || isPickingBooleanTools || pickingThreadInput
+        let pickingPattern = isPickingPatternCenter || holePatternPick != nil || isPickingHoleOmissions
+        return isPickingProfileContour || pickingPattern || pickingHoleEnd || isPickingBooleanTools || pickingThreadInput
             ? nil : (transientPreview ?? settledPreview)
     }
     var isPlacingHolePoint: Bool { holePointPlacement != nil }
@@ -4813,8 +4814,10 @@ final class SceneDocument: ObservableObject {
 
     func toggleHolePatternPick(_ pick: HolePatternPick) {
         guard let command, pick.isAvailable(in: command), confirmation == nil, !isWorking || isPreviewing else { return }
-        if holePatternPick == pick { inputIssue = nil; if stopModelPlacement() { previewCommand() } }
-        else { beginModelPlacement(.holePattern(pick)) }
+        if holePatternPick == pick {
+            inputIssue = nil
+            if stopModelPlacement(), !canApplyPreview { previewCommand() }
+        } else { beginModelPlacement(.holePattern(pick), keepingPreview: true) }
     }
 
     var canPickHoleOmissions: Bool {
@@ -4873,8 +4876,11 @@ final class SceneDocument: ObservableObject {
     }
 
     func togglePatternCenterPicking() {
-        if isPickingPatternCenter { if stopModelPlacement() { previewCommand() } }
-        else if canPickPatternCenter { beginModelPlacement(.patternCenter, preservingResume: false) }
+        if isPickingPatternCenter {
+            if stopModelPlacement(), !canApplyPreview { previewCommand() }
+        } else if canPickPatternCenter {
+            beginModelPlacement(.patternCenter, keepingPreview: true)
+        }
     }
 
     var canPickModelPlaneFace: Bool {
@@ -5604,7 +5610,8 @@ final class SceneDocument: ObservableObject {
             case .finishFaceEdges:
                 stopFinishFaceEdgePicking(); return
             case .threadReference(let reference): toggleThreadReferencePicking(reference); return
-            case .patternCenter, .modelPlaneFace, .revolveAxisEdge:
+            case .patternCenter: togglePatternCenterPicking(); return
+            case .modelPlaneFace, .revolveAxisEdge:
                 if isPickingModelPlaneFace, command?.kind == .bodyPattern || command?.kind == .draft, isWorking, !isPreviewing {
                     cancelLoad(keepingPreview: true)
                 }
@@ -6217,7 +6224,7 @@ final class SceneDocument: ObservableObject {
                 }
                 self.inputIssue = nil; self.error = nil
                 self.changeCommand { $0 = positioned }
-                if resumePreview { self.previewCommand() }
+                if resumePreview, !self.canApplyPreview { self.previewCommand() }
             } catch {
                 self.inputIssue = error as? ModelInputError ?? ModelInputError(error.localizedDescription)
                 self.error = error.localizedDescription
