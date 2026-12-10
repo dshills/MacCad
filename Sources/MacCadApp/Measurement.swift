@@ -144,6 +144,16 @@ enum AngleMeasurementSource: String, CaseIterable {
     }
 }
 
+extension SceneDocument {
+    var measurementAnalyticFilter: ViewportPick.AnalyticFilter? {
+        switch measurementMode {
+        case .angle: angleSource == .edges ? .straightEdge : .planarFace
+        case .diameter: diameterSource == .edge ? .circularEdge : .cylindricalFace
+        default: nil
+        }
+    }
+}
+
 struct ClearanceBodyPair: Equatable {
     enum Role: String, CaseIterable { case first = "First Body", second = "Second Body" }
     var first: CADID?, second: CADID?

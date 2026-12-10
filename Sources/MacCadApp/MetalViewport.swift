@@ -505,6 +505,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             persistentVerticesOnly: vertexPlane,
             persistentFacesOnly: midplane || angled != nil || draftWalls || finishFace || projectFace || threadReference == .wall
                 || (modelPlane && (command?.kind == .draft || command?.kind == .shell || command?.isToFace == true)),
+            analyticFilter: document.measurementAnalyticFilter,
             allowedFaceKeys: allowedFaces,
             allowedEdgeKeys: threadRims ?? circularKeys ?? (angled == nil ? document.variableFilletEdgeKeys : document.angledPlaneEdgeKeys),
             allowedEdges: revolveEdges,

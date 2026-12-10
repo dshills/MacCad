@@ -1831,6 +1831,22 @@ The native walk also opened Dimensioned Rectangle, Dimensioned Slot, and Regular
 
 The full Xcode suite ran on an isolated snapshot based on `1c34aff` during separate onboarding work. It finished in 189.55 seconds with 700 passes, three opt-in skips, and zero failures. All verification apps exited, managed scratch was empty, and recovery matched its baseline. The disposable fixtures, focused and integrated build folders, results, and Xcode scratch were removed.
 
+## Analytic Angle and Diameter picking
+
+In the native rounded enclosure in Top view, **Straight Edges** accepted the straight side when clicked within reach from its adjoining arc. **Diameter → Edge** accepted the rounded corner from beside the straight side and reported 16 mm. Document Undo remained disabled. Hosted checks verified both competing edge picks, the cap and wall filters on a cylinder, and exact measurements on rotated bodies and imported STEP geometry.
+
+## Hole preview after changing support
+
+In the native two-plate fixture, a valid blind Hole on Support Plate removed 98.175 mm³. **Change Support → Back to Hole** restored the 19,101.825 mm³ preview and enabled Apply. Changing support to Drilled Plate, whose aperture contained the seed, produced the center error while retaining the same preview volume and disabling Apply. Choosing Support Plate again restored a valid preview, and the command applied as a Valid Hole. Hosted coverage checked the solid instance identity, failed and in-flight previews, and the unchanged committed manifest until Apply.
+
+## Compact Solid controls
+
+On the native bolt-circle flange, the 1050 × 722 point window showed the Blueprint controls on one row. At 790 × 460 points, Blueprint, Section, Dimensions, Fit, Callouts, and the orientation cube were visible across two rows. Fit ran, Callouts opened, and the orientation cube switched to Top. In Section the panel stayed above the feature trail. Scrolling revealed **Look at Cut** after selecting the flange in **Body areas**. The action faced the XZ cut and preserved its 524 mm² section reading.
+
+The focused analytic-picking and Hole support runs overlapped in separate DerivedData folders. Each passed three tests.
+
+The full Xcode suite ran on an isolated snapshot based on `8f13ee8` with the changes in this batch during separate onboarding work. It finished in 190.99 seconds with 701 passes, three opt-in skips, and zero failures. All verification apps exited. Managed scratch was empty, recovery had no new entries, and the temporary builds, fixtures, result bundles, and Xcode scratch were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

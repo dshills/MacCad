@@ -60,6 +60,8 @@ struct SolidViewportWorkspace: View {
     @State private var sectionAlignmentError: String?
     @State private var sectionFocus: CADID?
     @State private var sectionControlsFrame = CGRect.zero
+    @State private var toolStripHeight: CGFloat = 34
+    @State private var sectionPanelHeight: CGFloat?
     @State private var featureTrailFrame = CGRect.zero
     @State private var pickPromptFrame = CGRect.zero
     @State private var dimensionFrames: [BlueprintDimensionsOverlay.Annotation: CGRect] = [:]
@@ -91,6 +93,9 @@ struct SolidViewportWorkspace: View {
         GeometryReader { geometry in
             let availableTrailWidth = geometry.size.width - 24
             let showsTrail = !trail.isEmpty && availableTrailWidth >= 38
+            let controlsTopInset: CGFloat = split == nil ? 12 : 40
+            let bottomControlsHeight = max(showsTrail ? featureTrailFrame.height : 0, prompt == nil ? 0 : pickPromptFrame.height)
+            let sectionPanelSpace = max(0, geometry.size.height - controlsTopInset - toolStripHeight - bottomControlsHeight - 28)
             let density = blueprintDensity(in: geometry.size)
             let detail = ViewportDetailCache.request(for: bodies, enabled: split != nil && activeSection == nil && !document.showsSketchCanvas,
                                                      canRefine: !document.editing && !document.isWorking, pixelsPerMillimeter: density)
@@ -147,7 +152,7 @@ struct SolidViewportWorkspace: View {
                 }
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .trailing, spacing: 8) {
-                        HStack(spacing: 8) {
+                        SolidViewportToolRows(spacing: 8) {
                             Button { split = split == nil ? 0.5 : nil } label: {
                                 toggleLabel("Blueprint", systemImage: "rectangle.split.2x1", active: split != nil)
                             }
@@ -168,31 +173,41 @@ struct SolidViewportWorkspace: View {
                             .help("Inspect an interior section through visible bodies")
                             .disabled(section == nil && bodies.isEmpty)
                             if let split {
-                                dimensionControls(dimensions, split: split, sectionActive: activeSection != nil,
-                                                  viewport: geometry.size)
+                                HStack(spacing: 8) {
+                                    dimensionControls(dimensions, split: split, sectionActive: activeSection != nil,
+                                                      viewport: geometry.size)
+                                }
                                 blueprintPinControls(current: currentPin)
                             }
                         }
                         .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toolStripHeight = $0 }
                         if let activeSection {
-                            SectionControls(section: activeSection, bounds: bounds, unit: document.unit,
-                                            geometry: result?.geometry, error: sectionAlignmentError ?? result?.error,
-                                            bodyNames: BodyDisplayNames(document.displayPart.package.manifest.bodies),
-                                            focusedBody: focusedSlice?.body.bodyId, eyeDirection: viewportCamera.value.eyeDirection,
-                                            canAlignToFace: document.sectionAlignmentPick != nil,
-                                            isAligningToFace: sectionAlignment != nil,
-                                            alignToFace: { sectionAlignmentError = nil; sectionAlignment = document.sectionAlignmentPick },
-                                            update: { sectionAlignment = nil; sectionAlignmentError = nil; section = $0 },
-                                            lookAtSection: { document.lookAtSection(activeSection, animated: !reduceMotion) },
-                                            focusCut: { sectionFocus = $0 }, fitCut: {
-                                                if let focusedSlice { fitSectionCut(focusedSlice, plane: activeSection, size: geometry.size) }
-                                            })
+                            ScrollView {
+                                SectionControls(section: activeSection, bounds: bounds, unit: document.unit,
+                                                geometry: result?.geometry, error: sectionAlignmentError ?? result?.error,
+                                                bodyNames: BodyDisplayNames(document.displayPart.package.manifest.bodies),
+                                                focusedBody: focusedSlice?.body.bodyId, eyeDirection: viewportCamera.value.eyeDirection,
+                                                canAlignToFace: document.sectionAlignmentPick != nil,
+                                                isAligningToFace: sectionAlignment != nil,
+                                                alignToFace: { sectionAlignmentError = nil; sectionAlignment = document.sectionAlignmentPick },
+                                                update: { sectionAlignment = nil; sectionAlignmentError = nil; section = $0 },
+                                                lookAtSection: { document.lookAtSection(activeSection, animated: !reduceMotion) },
+                                                focusCut: { sectionFocus = $0 }, fitCut: {
+                                                    if let focusedSlice { fitSectionCut(focusedSlice, plane: activeSection, size: geometry.size) }
+                                                })
+                                    .fixedSize(horizontal: true, vertical: true)
+                                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { sectionPanelHeight = $0 }
+                            }
+                            .frame(height: min(sectionPanelSpace, sectionPanelHeight ?? sectionPanelSpace))
+                            .fixedSize(horizontal: true, vertical: false)
                         }
                     }
                     ViewOrientationControl(camera: viewportCamera.value, style: style) { document.orient($0, animated: !reduceMotion) }
                 }
-                .padding(.trailing, 12).padding(.top, split == nil ? 12 : 40)
+                .padding(.trailing, 12).padding(.top, controlsTopInset)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { sectionControlsFrame = $0 }
+                .padding(.leading, 12)
             }
             .overlay(alignment: .topLeading) {
                 if document.showsBodyIsolation {
@@ -324,7 +339,7 @@ struct SolidViewportWorkspace: View {
             let region = dimensionFitRegion(split: split, viewport: viewport)
             Button {
                 if let region { document.fitBlueprintDimensions(dimensions, viewport: viewport, region: region) }
-            } label: { Image(systemName: "viewfinder") }
+            } label: { Label("Fit", systemImage: "viewfinder") }
             .accessibilityLabel("Fit Dimensions in Blueprint")
             .help(region == nil ? "Widen the Blueprint pane to fit the model." : "Frame the dimensioned geometry in Blueprint.")
             .disabled(region == nil)
@@ -721,7 +736,12 @@ struct SolidViewportWorkspace: View {
     }
 
     private func pickPrompt(_ message: String, icon: String, tint: Color) -> some View {
-        Label(message, systemImage: icon).font(.caption.weight(.medium)).foregroundStyle(tint)
+        Label {
+            Text(message).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: icon)
+        }
+            .font(.caption.weight(.medium)).foregroundStyle(tint)
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7)).allowsHitTesting(false)
     }
@@ -800,6 +820,52 @@ struct SolidViewportWorkspace: View {
         .buttonStyle(.plain).help("\(feature.name) · \(state?.title ?? "Pending")")
         .accessibilityLabel("\(feature.name) in feature trail, \(state?.title ?? "Pending")")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
+private struct SolidViewportToolRows: Layout {
+    let spacing: CGFloat
+
+    private struct Row {
+        var items: [CGSize]
+        var width: CGFloat
+        var height: CGFloat
+    }
+
+    private func rows(in width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if let index = rows.indices.last, rows[index].width + spacing + size.width <= width {
+                rows[index].items.append(size)
+                rows[index].width += spacing + size.width
+                rows[index].height = max(rows[index].height, size.height)
+            } else {
+                rows.append(Row(items: [size], width: size.width, height: size.height))
+            }
+        }
+        return rows
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(in: proposal.width ?? .infinity, subviews: subviews)
+        return CGSize(width: rows.map(\.width).max() ?? 0,
+                      height: rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, rows.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var index = subviews.startIndex
+        var y = bounds.minY
+        for row in rows(in: bounds.width, subviews: subviews) {
+            var x = bounds.maxX - row.width
+            for size in row.items {
+                let position = CGPoint(x: x, y: y + (row.height - size.height) / 2)
+                subviews[index].place(at: position, anchor: .topLeading, proposal: ProposedViewSize(size))
+                x += size.width + spacing
+                index = subviews.index(after: index)
+            }
+            y += row.height + spacing
+        }
     }
 }
 

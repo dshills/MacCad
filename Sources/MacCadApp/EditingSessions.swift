@@ -615,6 +615,8 @@ struct FaceReferenceRepair {
         let command: ModelCommand
         let camera: Camera
         let patternPick: HolePatternPick?
+        let preview: PartHistory.Candidate?
+        let previewMatchesInputs: Bool
         let automaticPreview: Bool, resumePreview: Bool
         let error: String?
         let inputIssue: ModelInputError?

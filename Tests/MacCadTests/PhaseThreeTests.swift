@@ -13374,6 +13374,67 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.canUndo, undoAfterImport)
     }
 
+    @MainActor func testViewportMeasureFiltersAnalyticGeometryBeforeRankingPicks() async throws {
+        var rounded = SketchDraft()
+        _ = try rounded.positionedRoundedRectangle(lowerLeft: .zero, width: 40, height: 24, radius: 5)
+        let frame = SketchFrame(.xy)
+        let prisms = try await geometry.extrude(rounded, frame: frame, distance: 4)
+        let plates = try await geometry.extrude(.circleDraft(.zero, radius: 10), frame: frame, distance: 16)
+        let flangeScene = try await geometry.scene(for: XCTUnwrap(prisms.first?.solid))
+        let cylinderScene = try await geometry.scene(for: XCTUnwrap(plates.first?.solid))
+        let flange = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: flangeScene)
+        let cylinder = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: cylinderScene)
+        let document = try makeDocument()
+        document.measure()
+        let size = CGSize(width: 640, height: 480)
+
+        func pick(_ point: SIMD3<Double>, on body: EvaluatedBody, from orientation: Camera.Orientation,
+                  filtered: Bool = true) -> SceneDocument.Pick? {
+            var camera = Camera()
+            camera.angles = orientation.angles
+            camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+            let clip = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+                * SIMD4(SIMD3<Float>(point - camera.center), 1)
+            let cursor = (SIMD2(clip.x, clip.y) / clip.w + 1) * SIMD2(Float(size.width / 2), Float(size.height / 2))
+            guard case .solid(let hit)? = ViewportPick.findSelection(
+                point: cursor, size: size, camera: camera, bodies: [body], kind: document.measurementPickKind,
+                analyticFilter: filtered ? document.measurementAnalyticFilter : nil
+            ) else { return nil }
+            return hit
+        }
+
+        let mesh = flange.scene.mesh
+        let nearArc = SIMD3<Double>(35 + 5 * sin(0.1), 5 - 5 * cos(0.1), 4)
+        document.setMeasurementMode(.angle)
+        document.setAngleSource(.edges)
+        let unrestrictedArc = try XCTUnwrap(pick(nearArc, on: flange, from: .top, filtered: false)?.meshOrdinal)
+        XCTAssertTrue(mesh.edges.contains { $0.key == unrestrictedArc && $0.isCircular })
+        let straight = try XCTUnwrap(pick(nearArc, on: flange, from: .top)?.meshOrdinal)
+        XCTAssertTrue(mesh.edges.contains { $0.key == straight && $0.isStraight })
+
+        document.setMeasurementMode(.diameter)
+        document.setDiameterSource(.edge)
+        let nearLine = SIMD3(34.55, 0.0, 4.0)
+        let unrestrictedLine = try XCTUnwrap(pick(nearLine, on: flange, from: .top, filtered: false)?.meshOrdinal)
+        XCTAssertTrue(mesh.edges.contains { $0.key == unrestrictedLine && $0.isStraight })
+        let arc = try XCTUnwrap(pick(nearLine, on: flange, from: .top)?.meshOrdinal)
+        XCTAssertTrue(mesh.edges.contains { $0.key == arc && $0.isCircular })
+
+        let cylindricalPoint = SIMD3<Double>(0, -10, 8), capCenter = SIMD3<Double>(0, 0, 16)
+        document.setDiameterSource(.face)
+        let round = try XCTUnwrap(pick(cylindricalPoint, on: cylinder, from: .front)?.meshOrdinal)
+        XCTAssertTrue(cylinder.scene.mesh.cylindricalFaceKeys.contains(round))
+        XCTAssertNotNil(pick(capCenter, on: cylinder, from: .top, filtered: false))
+        XCTAssertNil(pick(capCenter, on: cylinder, from: .top))
+
+        document.setMeasurementMode(.angle)
+        document.setAngleSource(.faces)
+        let planar = try XCTUnwrap(pick(capCenter, on: cylinder, from: .top)?.meshOrdinal)
+        XCTAssertTrue(cylinder.scene.mesh.planarFaceKeys.contains(planar))
+        XCTAssertNotNil(pick(cylindricalPoint, on: cylinder, from: .front, filtered: false))
+        XCTAssertNil(pick(cylindricalPoint, on: cylinder, from: .front))
+    }
+
     @MainActor func testAngleMeasuresFaceNormalsAndUndirectedEdgesAcrossRotatedBodies() async throws {
         let history = makeHistory()
         var stock = try SketchDraft.rectangle(.zero, Point2(60, 40))

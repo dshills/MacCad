@@ -4018,9 +4018,11 @@ final class SceneDocument: ObservableObject {
         saveViewForEditing()
         let resumePreview = resumesPreviewAfterPlacement || ((preview != nil || isPreviewing) && error == nil && inputIssue == nil)
         let parked = FaceReferenceRepair.HoleEdit(command: command, camera: camera, patternPick: holePatternPick,
+                                                  preview: settledPreview, previewMatchesInputs: canApplyPreview,
                                                   automaticPreview: automaticPreview, resumePreview: resumePreview,
                                                   error: error, inputIssue: inputIssue)
         cancelHolePointPlacement(); cancelLoad()
+        previewMatchesInputs = false
         settledPreview = nil; automaticPreview = false; modelPlacement = nil; resumesPreviewAfterPlacement = false; inputIssue = nil
         showFaceRepair(.hole(parked), before: command.id, preferredBody: command.target?.bodyId)
     }
@@ -4188,6 +4190,8 @@ final class SceneDocument: ObservableObject {
             guard case .face(let version, _) = support else { return }
             var draft = parked.command; draft.target = version
             draft.hole?.reattach(to: frame, layoutFrame: repair.holeLayoutFrame, support: support)
+            previewMatchesInputs = false
+            settledPreview = parked.preview
             command = draft; error = nil; previewCommand()
         }
         viewportGeneration = UUID()
@@ -4200,9 +4204,11 @@ final class SceneDocument: ObservableObject {
         camera = parked.camera; command = parked.command
         modelPlacement = parked.patternPick.map(ModelPlacement.holePattern)
         automaticPreview = parked.automaticPreview; error = parked.error; inputIssue = parked.inputIssue
+        previewMatchesInputs = parked.previewMatchesInputs
+        settledPreview = parked.preview
         picks = []; viewportGeneration = UUID()
         if parked.patternPick != nil { resumesPreviewAfterPlacement = parked.resumePreview }
-        else if parked.resumePreview { requestPreview(parked.command) }
+        else if parked.resumePreview, !parked.previewMatchesInputs { requestPreview(parked.command) }
     }
 
     func editSelected() {

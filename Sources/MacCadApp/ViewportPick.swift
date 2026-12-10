@@ -239,6 +239,7 @@ struct ViewportPlaneGuide: Equatable {
 }
 
 enum ViewportPick {
+    enum AnalyticFilter: Equatable { case straightEdge, circularEdge, planarFace, cylindricalFace }
     enum Selection: Equatable { case solid(SceneDocument.Pick), sketch(ViewportSketchPath.Reference), datum(DatumPlane) }
     private enum Entity: Hashable { case solid(BodyVersion, SceneDocument.Pick.Kind, Int), sketch(ViewportSketchPath.Reference), datum(DatumPlane) }
 
@@ -446,6 +447,7 @@ enum ViewportPick {
                               planarFacesOnly: Bool = false, persistentEdgesOnly: Bool = false, projectableEdgesOnly: Bool = false,
                               circularEdgesOnly: Bool = false, persistentVerticesOnly: Bool = false,
                               persistentFacesOnly: Bool = false,
+                              analyticFilter: AnalyticFilter? = nil,
                               allowedFaceKeys: Set<String>? = nil, allowedEdgeKeys: Set<String>? = nil,
                               allowedEdges: Set<ModelCommand.EdgeSlot>? = nil,
                               excludingBody: BodyVersion? = nil,
@@ -496,6 +498,8 @@ enum ViewportPick {
             let key = surfaceKind == .body ? "" : mesh.faceReferences[ordinal] ?? ""
             if persistentFacesOnly, surfaceKind == .face, key.isEmpty { return nil }
             if planarFacesOnly && (key.isEmpty || !mesh.planarFaceKeys.contains(ordinal)) { return nil }
+            if analyticFilter == .planarFace && !mesh.planarFaceKeys.contains(ordinal) { return nil }
+            if analyticFilter == .cylindricalFace && !mesh.cylindricalFaceKeys.contains(ordinal) { return nil }
             if let allowedFaceKeys, surfaceKind == .face, !allowedFaceKeys.contains(key) { return nil }
             return (ordinal, key)
         }
@@ -632,7 +636,9 @@ enum ViewportPick {
             mesh.pickIndex.edges.forEach(overlapping: boundsPlanes) { index in
                 let edge = mesh.edges[index], key = mesh.edgeReferences[edge.key] ?? ""
                 guard !persistentEdgesOnly || !key.isEmpty, !projectableEdgesOnly || edge.isProjectable,
-                      !circularEdgesOnly || edge.isCircular, allowedEdgeKeys?.contains(key) ?? true, edge.role != .seam,
+                      !(circularEdgesOnly || analyticFilter == .circularEdge) || edge.isCircular,
+                      analyticFilter != .straightEdge || edge.isStraight,
+                      allowedEdgeKeys?.contains(key) ?? true, edge.role != .seam,
                       allowedEdges?.contains(.init(body: body.version, key: key)) ?? true,
                       edge.role == .feature || kind == .edge || showsTangentEdges else { return }
                 let selection = Selection.solid(.init(kind: .edge, version: body.version, key: key))
