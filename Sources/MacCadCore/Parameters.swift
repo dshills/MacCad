@@ -451,6 +451,7 @@ extension Feature.Parameters {
             var fields: [(ModelInputError.Field, ParameterKind)] = [(.planeOffset, .length)]
             if p.planeAngle != nil { fields.append((.planeAngle, .angle)) }
             if p.pathAngle != nil { fields.append((.pathAngle, .angle)) }
+            if p.pathDistance != nil { fields.append((.pathDistance, .length)) }
             fields += p.outlineOffsets.map { (.sketchDimension(.outlineOffset($0.id)), .length) }
             func sketchPatternFields(_ id: CADID, _ dimensions: [SketchPatternDimension]) -> [(ModelInputError.Field, ParameterKind)] {
                 dimensions.map { (.sketchDimension(.pattern(id, $0)), $0.parameterKind) }
@@ -524,6 +525,7 @@ extension Feature.Parameters {
             try SketchParameters.validatePlaneOffset(p.planeOffset)
             p.planeAngle = try resolveOptional(p.planeAngle, .planeAngle, validate: SketchParameters.validatePlaneAngle)
             p.pathAngle = try resolveOptional(p.pathAngle, .pathAngle, validate: SketchParameters.validatePathAngle)
+            p.pathDistance = try resolveOptional(p.pathDistance, .pathDistance, validate: SketchParameters.validatePathDistance)
             for index in p.outlineOffsets.indices {
                 let field = ModelInputError.Field.sketchDimension(.outlineOffset(p.outlineOffsets[index].id))
                 guard let distance = values[field] else { continue }
@@ -588,7 +590,8 @@ extension Feature.Parameters {
             return .hollowLoft(wallThickness: resolved)
         case .sweep(let p):
             return .sweep(try SweepParameters(pathEntityIds: p.pathEntityIds,
-                                              wallThickness: p.wallThickness.map { value(.amount, $0) }, mode: p.mode))
+                                              wallThickness: p.wallThickness.map { value(.amount, $0) }, mode: p.mode,
+                                              closesAtStation: p.closesAtStation))
         case .revolve(var p):
             p.angle = value(.amount, p.angle)
             try requireInRange(abs(p.angle), ModelLimits.sweepAngle, "Enter a nonzero angle up to 360°.", fields: .amount)

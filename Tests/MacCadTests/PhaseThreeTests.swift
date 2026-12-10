@@ -1931,6 +1931,8 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(choices.count, 6)
         XCTAssertTrue(choices.allSatisfy { $0.label.hasPrefix("Face ") && $0.area != nil })
         XCTAssertEqual(document.command?.shellOpening, cap)
+        XCTAssertEqual(try XCTUnwrap(document.shellDepths?.stock), 10, accuracy: 1e-7)
+        XCTAssertNil(document.shellDepths?.cavity)
         XCTAssertTrue(document.canLookAtShellOpening)
         document.lookAtShellOpening(animated: false)
         assertDistance(SIMD3<Double>(document.camera.eyeDirection), normal, accuracy: 1e-6)
@@ -1943,6 +1945,7 @@ final class PhaseThreeTests: XCTestCase {
         let result = try document.firstPreviewBody()
         XCTAssertEqual(result.id, stock.id)
         XCTAssertEqual(result.scene.properties.volume, 6_628, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), 7, accuracy: 1e-7)
         assertBoundsDistance(result.scene.properties, min: stock.scene.properties.minimum, max: stock.scene.properties.maximum, accuracy: 1e-8)
         let floorHeight = simd_dot(translation + normal * 3, normal)
         let floor = try await result.planarFace(normal: normal, offset: floorHeight, geometry: service)
@@ -1952,6 +1955,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.inputIssue?.fields, [.floorThickness])
         XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === result.scene.solid)
+        XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), 7, accuracy: 1e-7)
         XCTAssertTrue(document.canLookAtShellOpening)
         XCTAssertEqual(document.part.package.manifest, authored)
         await document.changeAndApply { $0.shellFloorThickness = "3" }
@@ -1974,6 +1978,449 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(simd_dot(reopenedFloor.origin, normal), floorHeight, accuracy: 1e-7)
         let rejected = try await service.shellFaceOpenings(of: rebuilt.scene.solid)
         XCTAssertTrue(rejected.isEmpty, "An already open enclosure is not prism stock.")
+    }
+
+    @MainActor
+    func testDraftedShellUsesBothCapsAndRetainsAnExactPreviewWhenAnEditCollapses() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let width = 50.0, depth = 34.0, height = 18.0
+        let thickness = 2.0, floorThickness = 3.0, angle = Double.pi / 15
+        let up = SIMD3<Double>(0, 0, 1)
+        let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try SketchDraft.rectangle(.zero, Point2(width, depth)))),
+                              inputs: [.datum(.xy)])
+        let extrude = Feature(.extrude(.init(distance: height)), inputs: [.profile(outline.id)])
+        try await append(outline, to: history)
+        try await append(extrude, to: history)
+        let prism = try XCTUnwrap(history.current.bodies.first)
+        let neutral = try await prism.planarFace(normal: -up, offset: 0, geometry: service)
+        let eligibleWalls = try await service.draftWallOrdinals(of: prism.scene.solid, neutral: neutral)
+        XCTAssertEqual(eligibleWalls.count, 4)
+        let wallInputs = try eligibleWalls.map { ordinal in
+            FeatureInput.face(prism.version, try XCTUnwrap(prism.scene.mesh.faceReferences[ordinal]))
+        }
+        let draft = Feature(.draft(try DraftParameters(angle: angle)),
+                            inputs: [.target(prism.version), .face(prism.version, neutral)] + wallInputs)
+        try await append(draft, to: history)
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try temporaryFolder())
+        await document.openCopy(history.current.package).value
+        let stock = try XCTUnwrap(document.part.bodies.first)
+        let top = try await stock.planarFace(normal: up, offset: height, geometry: service)
+        let bottom = try await stock.planarFace(normal: -up, offset: 0, geometry: service)
+        let rightNormal = SIMD3<Double>(cos(angle), 0, sin(angle))
+        let side = try await stock.planarFace(normal: rightNormal, geometry: service)
+        do {
+            _ = try await service.shell(stock.scene.solid, opening: side, frame: nil, thickness: thickness, id: CADID())
+            XCTFail("A tapered side cannot serve as an opening cap.")
+        } catch let error as GeometryFailure {
+            XCTAssertEqual(error.kind, .unsupportedTopology)
+            XCTAssertEqual(error.fields, [.support])
+        }
+
+        let authored = document.part.package.manifest
+        document.select(.init(kind: .face, version: stock.version, key: top), additive: false,
+                        generation: document.viewportGeneration)
+        document.beginCommand(.shell)
+        for _ in 0..<250 where document.isCheckingShellOpenings { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(document.isCheckingShellOpenings)
+        XCTAssertNil(document.shellOpeningIssue)
+        let choices = document.shellOpeningChoices(for: stock.version)
+        XCTAssertEqual(Set(choices.map(\.key)), [top, bottom])
+        for choice in choices { XCTAssertEqual(choice.depth, height, accuracy: 1e-8) }
+        XCTAssertEqual(document.command?.shellOpening, top)
+        let beforePreview = try XCTUnwrap(document.shellDepths)
+        XCTAssertEqual(beforePreview.stock, height, accuracy: 1e-8)
+        XCTAssertNil(beforePreview.cavity)
+        document.changeCommand {
+            $0.amount = "2 mm"
+            $0.setIndependentShellFloor(true, unit: .mm)
+            $0.shellFloorThickness = "3 mm"
+        }
+        document.previewCommand()
+        await waitForWorker(document)
+
+        let slope = tan(angle)
+        func cavityArea(at height: Double) -> Double {
+            let inset = slope * height + thickness / cos(angle)
+            return (width - 2 * inset) * (depth - 2 * inset)
+        }
+
+        func checkPreview(openAtTop: Bool) async throws -> EvaluatedBody {
+            XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected to shell the drafted stock.")
+            let result = try XCTUnwrap(document.previewBodies.first)
+            let displayed = try XCTUnwrap(document.shellDepths)
+            XCTAssertEqual(displayed.stock, height, accuracy: 1e-8)
+            XCTAssertEqual(try XCTUnwrap(displayed.cavity), height - floorThickness, accuracy: 1e-8)
+            let floor = openAtTop ? floorThickness : height - floorThickness
+            let opening = openAtTop ? height : 0
+            let normal = openAtTop ? up : -up
+            let midpoint = (floor + opening) / 2
+            let meanArea = (cavityArea(at: floor) + 4 * cavityArea(at: midpoint) + cavityArea(at: opening)) / 6
+            XCTAssertEqual(result.id, stock.id)
+            XCTAssertEqual(result.scene.properties.solidCount, 1)
+            XCTAssertEqual(simd_distance(result.scene.properties.minimum, stock.scene.properties.minimum), 0, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(result.scene.properties.maximum, stock.scene.properties.maximum), 0, accuracy: 1e-7)
+            XCTAssertEqual(stock.scene.properties.volume - result.scene.properties.volume,
+                           meanArea * abs(floor - opening), accuracy: 1e-6)
+            let floorKey = try await result.planarFace(normal: normal, offset: normal.z * floor, geometry: service)
+            let (floorArea, _) = try await service.measure(result.scene.solid, key: floorKey, kind: .area)
+            XCTAssertEqual(floorArea, cavityArea(at: floor), accuracy: 1e-7)
+            let rightWall = try await result.planarFace(normal: rightNormal, geometry: service)
+            let point = SIMD3(width - slope * midpoint, depth / 2, midpoint)
+            let wall = try await service.wallThickness(of: result.scene.solid, faceKey: rightWall, at: point)
+            XCTAssertEqual(wall.distance, thickness, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(wall.secondPoint, point - rightNormal * thickness), 0, accuracy: 1e-7)
+            return result
+        }
+
+        let topPreview = try await checkPreview(openAtTop: true)
+        document.changeCommand { $0.shellFloorThickness = "18 mm" }
+        await waitForWorker(document)
+        XCTAssertEqual(document.inputIssue?.fields, [.floorThickness])
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === topPreview.scene.solid)
+        XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floorThickness, accuracy: 1e-8)
+        document.changeCommand { $0.shellFloorThickness = "3 mm" }
+        await waitForWorker(document)
+        document.setShellOpening(bottom)
+        await waitForWorker(document)
+        let bottomPreview = try await checkPreview(openAtTop: false)
+        document.lookAtShellOpening(animated: false)
+        XCTAssertEqual(simd_distance(SIMD3<Double>(document.camera.eyeDirection), -up), 0, accuracy: 1e-6)
+        document.changeCommand { $0.amount = "20 mm" }
+        await waitForWorker(document)
+        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === bottomPreview.scene.solid)
+        XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floorThickness, accuracy: 1e-8)
+        XCTAssertEqual(document.part.package.manifest, authored)
+        document.changeCommand { $0.amount = "2 mm" }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let applied = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(applied.inputs, [.target(stock.version), .face(stock.version, bottom)])
+        XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, applied.id))
+    }
+
+    @MainActor
+    func testDraftedRoundShellUsesBothCapsAndMeasuresTheConicalWallNormally() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let center = Point2(7, 4)
+        let radius = 18.0, height = 24.0
+        let wall = 2.5, floor = 4.0, angle = Double.pi / 12
+        let up = SIMD3<Double>(0, 0, 1)
+        let profile = SketchDraft(entities: [SketchEntity(.circle(center: center, radius: radius))])
+        let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: profile)), inputs: [.datum(.xy)])
+        let extrude = Feature(.extrude(.init(distance: height)), inputs: [.profile(sketch.id)])
+        try await append(sketch, to: history)
+        try await append(extrude, to: history)
+        let prism = try XCTUnwrap(history.current.bodies.first)
+        let neutral = try await prism.planarFace(normal: -up, offset: 0, geometry: service)
+        let walls = try await service.draftWallOrdinals(of: prism.scene.solid, neutral: neutral)
+        XCTAssertEqual(walls.count, 1)
+        let wallKey = try XCTUnwrap(prism.scene.mesh.faceReferences[try XCTUnwrap(walls.first)])
+        let draft = Feature(.draft(try DraftParameters(angle: angle)),
+                            inputs: [.target(prism.version), .face(prism.version, neutral), .face(prism.version, wallKey)])
+        try await append(draft, to: history)
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try temporaryFolder())
+        await document.openCopy(history.current.package).value
+        let stock = try XCTUnwrap(document.part.bodies.first)
+        let authored = document.part.package.manifest
+        let top = try await stock.planarFace(normal: up, offset: height, geometry: service)
+        let bottom = try await stock.planarFace(normal: -up, offset: 0, geometry: service)
+        document.select(.init(kind: .face, version: stock.version, key: top), additive: false,
+                        generation: document.viewportGeneration)
+        document.beginCommand(.shell)
+        for _ in 0..<250 where document.isCheckingShellOpenings { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(document.isCheckingShellOpenings)
+        XCTAssertNil(document.shellOpeningIssue)
+        XCTAssertEqual(document.command?.shellOpening, top)
+        let choices = document.shellOpeningChoices(for: stock.version)
+        XCTAssertEqual(Set(choices.map(\.key)), [top, bottom])
+        let slope = tan(angle)
+        for choice in choices {
+            XCTAssertEqual(choice.depth, height, accuracy: 1e-8)
+            let capRadius = choice.key == top ? radius - slope * height : radius
+            XCTAssertEqual(try XCTUnwrap(choice.area), .pi * capRadius * capRadius, accuracy: 1e-7)
+        }
+        XCTAssertEqual(try XCTUnwrap(document.shellDepths?.stock), height, accuracy: 1e-8)
+        XCTAssertNil(document.shellDepths?.cavity)
+        document.changeCommand {
+            $0.amount = "2.5 mm"
+            $0.setIndependentShellFloor(true, unit: .mm)
+            $0.shellFloorThickness = "4 mm"
+        }
+        document.previewCommand()
+        await waitForWorker(document)
+
+        func innerRadius(at z: Double) -> Double { radius - slope * z - wall / cos(angle) }
+        let radial = SIMD3<Double>(0.6, 0.8, 0)
+        let exteriorNormal = radial * cos(angle) + up * sin(angle)
+        func checkSpan(_ result: (distance: Double, firstPoint: SIMD3<Double>, secondPoint: SIMD3<Double>),
+                       from start: SIMD3<Double>, to end: SIMD3<Double>) {
+            XCTAssertEqual(result.distance, wall, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(result.firstPoint, start), 0, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(result.secondPoint, end), 0, accuracy: 1e-7)
+        }
+
+        func checkPreview(openAtTop: Bool) async throws -> EvaluatedBody {
+            XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected a round tapered shell.")
+            let result = try XCTUnwrap(document.previewBodies.first)
+            let properties = result.scene.properties
+            let open = openAtTop ? height : 0
+            let seat = openAtTop ? floor : height - floor
+            let n = openAtTop ? up : -up
+            let a = innerRadius(at: open), b = innerRadius(at: seat)
+            let expectedCavity = .pi * (height - floor) * (a * a + a * b + b * b) / 3
+            XCTAssertEqual(result.id, stock.id)
+            XCTAssertEqual(properties.solidCount, 1)
+            XCTAssertEqual(simd_distance(properties.minimum, stock.scene.properties.minimum), 0, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(properties.maximum, stock.scene.properties.maximum), 0, accuracy: 1e-7)
+            XCTAssertEqual(stock.scene.properties.volume - properties.volume, expectedCavity, accuracy: 1e-6)
+            XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floor, accuracy: 1e-8)
+            let floorKey = try await result.planarFace(normal: n, offset: n.z * seat, geometry: service)
+            let (floorArea, _) = try await service.measure(result.scene.solid, key: floorKey, kind: .area)
+            XCTAssertEqual(floorArea, .pi * b * b, accuracy: 1e-7)
+
+            let mesh = result.scene.mesh
+            let sideOrdinals = Set(mesh.faceKeys).subtracting(mesh.planarFaceKeys)
+            XCTAssertEqual(sideOrdinals.count, 2)
+            var sides: [(area: Double, ordinal: UInt32)] = []
+            for ordinal in sideOrdinals {
+                let (area, _) = try await service.measure(result.scene.solid, key: "", kind: .area, meshOrdinal: ordinal)
+                sides.append((area, ordinal))
+            }
+            sides.sort { $0.area < $1.area }
+            let outside = try XCTUnwrap(sides.last?.ordinal)
+            let inside = try XCTUnwrap(sides.first?.ordinal)
+            let z = (open + seat) / 2
+            let outerPoint = SIMD3(center.x, center.y, z) + radial * (radius - slope * z)
+            let innerPoint = outerPoint - exteriorNormal * wall
+            // The viewport's faceted picks approximate the exact conical surfaces.
+            checkSpan(try await service.wallThickness(of: result.scene.solid, faceKey: "", meshOrdinal: outside,
+                                                      at: outerPoint - exteriorNormal * 0.02),
+                      from: outerPoint, to: innerPoint)
+            checkSpan(try await service.wallThickness(of: result.scene.solid, faceKey: "", meshOrdinal: inside,
+                                                      at: innerPoint - exteriorNormal * 0.02),
+                      from: innerPoint, to: outerPoint)
+            return result
+        }
+
+        let upper = try await checkPreview(openAtTop: true)
+        document.changeCommand { $0.shellFloorThickness = "24 mm" }
+        await waitForWorker(document)
+        XCTAssertEqual(document.inputIssue?.fields, [.floorThickness])
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === upper.scene.solid)
+        XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floor, accuracy: 1e-8)
+        document.changeCommand { $0.shellFloorThickness = "4 mm" }
+        await waitForWorker(document)
+        document.setShellOpening(bottom)
+        await waitForWorker(document)
+
+        let lower = try await checkPreview(openAtTop: false)
+        document.lookAtShellOpening(animated: false)
+        XCTAssertEqual(simd_distance(SIMD3<Double>(document.camera.eyeDirection), -up), 0, accuracy: 1e-6)
+        document.changeCommand { $0.amount = "18 mm" }
+        await waitForWorker(document)
+        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === lower.scene.solid)
+        XCTAssertEqual(document.part.package.manifest, authored)
+        document.changeCommand { $0.amount = "2.5 mm" }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let applied = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(applied.inputs, [.target(stock.version), .face(stock.version, bottom)])
+        XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, applied.id))
+    }
+
+    @MainActor
+    func testRoundedTaperedShellKeepsExactCornersAndItsFloorDrainThroughReplay() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        let up = SIMD3<Double>(0, 0, 1)
+        let width = 56.0, depth = 38.0, height = 18.0
+        let radius = 7.5, angle = 8 * Double.pi / 180
+        let wall = 2.0, floor = 3.5
+        func parameters(radius: Double, degrees: Double) throws -> [DocumentParameter] {
+            try [.init(name: "corner_radius", kind: .length, formula: .init("\(radius) mm", unit: .mm)),
+                 .init(name: "enclosure_taper", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))]
+        }
+
+        var profile = SketchDraft()
+        let dims = try profile.positionedRoundedRectangle(lowerLeft: .zero, width: width, height: depth, radius: radius)
+        let outline = try Feature(.sketch(.init(frame: frame, draft: profile)), inputs: [.datum(.xy)], expressions: [
+            .init(field: .sketchDimension(.scalar(dims.radius)), formula: .init("corner_radius", unit: .mm))
+        ])
+        let extrude = Feature(.extrude(.init(distance: height)), inputs: [.profile(outline.id)])
+        var package = history.current.package
+        package.manifest.setParameters(try parameters(radius: radius, degrees: 8))
+        package.manifest.features = [outline, extrude]
+        try history.commit(try await history.prepare(package, editing: extrude.id))
+        let prism = try XCTUnwrap(history.current.bodies.first)
+        let neutral = try await prism.planarFace(normal: -up, offset: 0, geometry: service)
+        let ordinals = try await service.draftWallOrdinals(of: prism.scene.solid, neutral: neutral)
+        XCTAssertEqual(ordinals.count, 8)
+        let walls = try ordinals.map { ordinal in
+            FeatureInput.face(prism.version, try XCTUnwrap(prism.scene.mesh.faceReferences[ordinal]))
+        }
+        let draft = try Feature(.draft(.init(angle: angle)), inputs: [.target(prism.version), .face(prism.version, neutral)] + walls,
+                                expressions: [.init(field: .amount, formula: .init("enclosure_taper", unit: .mm))])
+        try await append(draft, to: history)
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try temporaryFolder())
+        defer { document.cancelOperations() }
+        await document.openCopy(history.current.package).value
+        let stock = try XCTUnwrap(document.part.bodies.first)
+        let authored = document.part.package.manifest
+        let top = try await stock.planarFace(normal: up, offset: height, geometry: service)
+        let bottom = try await stock.planarFace(normal: -up, offset: 0, geometry: service)
+        document.select(.init(kind: .face, version: stock.version, key: top), additive: false,
+                        generation: document.viewportGeneration)
+        document.beginCommand(.shell)
+        for _ in 0..<250 where document.isCheckingShellOpenings { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(document.isCheckingShellOpenings)
+        XCTAssertNil(document.shellOpeningIssue)
+        XCTAssertEqual(document.command?.shellOpening, top)
+        XCTAssertEqual(Set(document.shellOpeningChoices(for: stock.version).map(\.key)), [top, bottom])
+        XCTAssertEqual(try XCTUnwrap(document.shellDepths?.stock), height, accuracy: 1e-8)
+        XCTAssertNil(document.shellDepths?.cavity)
+        document.changeCommand {
+            $0.amount = "2 mm"
+            $0.setIndependentShellFloor(true, unit: .mm)
+            $0.shellFloorThickness = "3.5 mm"
+        }
+        document.previewCommand()
+        await waitForWorker(document)
+
+        func area(at z: Double, radius: Double, taper: Double, thickness: Double = 0) -> Double {
+            let inset = z * tan(taper) + thickness / cos(taper)
+            let corner = radius - inset
+            return (width - 2 * inset) * (depth - 2 * inset) - (4 - Double.pi) * corner * corner
+        }
+        func volume(from a: Double, to b: Double, radius: Double, taper: Double, thickness: Double = 0) -> Double {
+            let low = area(at: a, radius: radius, taper: taper, thickness: thickness)
+            let middle = area(at: (a + b) / 2, radius: radius, taper: taper, thickness: thickness)
+            let high = area(at: b, radius: radius, taper: taper, thickness: thickness)
+            return (b - a) * (low + 4 * middle + high) / 6
+        }
+        func checkShell(_ result: EvaluatedBody, stock: EvaluatedBody, start: Double, end: Double,
+                        radius: Double, taper: Double) throws {
+            XCTAssertEqual(result.id, stock.id)
+            let properties = result.scene.properties
+            XCTAssertEqual(properties.solidCount, 1)
+            XCTAssertEqual(simd_distance(properties.minimum, stock.scene.properties.minimum), 0, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(properties.maximum, stock.scene.properties.maximum), 0, accuracy: 1e-7)
+            let full = volume(from: 0, to: height, radius: radius, taper: taper)
+            let cavity = volume(from: start, to: end, radius: radius, taper: taper, thickness: wall)
+            XCTAssertEqual(stock.scene.properties.volume, full, accuracy: 1e-6)
+            XCTAssertEqual(properties.volume, full - cavity, accuracy: 1e-6)
+            let mouth = end == height ? height : 0
+            let mesh = result.scene.mesh
+            let cornerCenter = SIMD3(radius, radius, mouth)
+            let edgeRadii = mesh.circularEdges.filter { simd_distance(mesh.worldPoint($0.center), cornerCenter) < 1e-7 }
+                .map(\.radius).sorted()
+            let outside = radius - mouth * tan(taper)
+            XCTAssertEqual(edgeRadii.count, 2)
+            XCTAssertEqual(try XCTUnwrap(edgeRadii.first), outside - wall / cos(taper), accuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(edgeRadii.last), outside, accuracy: 1e-7)
+        }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let topPreview = try XCTUnwrap(document.previewBodies.first)
+        try checkShell(topPreview, stock: stock, start: floor, end: height, radius: radius, taper: angle)
+        XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floor, accuracy: 1e-8)
+
+        let radial = simd_normalize(SIMD3<Double>(-1, -1, 0))
+        let normal = radial * cos(angle) + up * sin(angle)
+        let sample = (height + floor) / 2
+        let outsidePoint = SIMD3(radius, radius, sample) + radial * (radius - sample * tan(angle))
+        let insidePoint = outsidePoint - normal * wall
+        var cornerFaces: [(area: Double, ordinal: UInt32)] = []
+        let mesh = topPreview.scene.mesh
+        for ordinal in Set(mesh.faceKeys).subtracting(mesh.planarFaceKeys) {
+            let (faceArea, center) = try await service.measure(topPreview.scene.solid, key: "", kind: .area, meshOrdinal: ordinal)
+            if center.x < radius && center.y < radius { cornerFaces.append((faceArea, ordinal)) }
+        }
+        cornerFaces.sort { $0.area < $1.area }
+        XCTAssertEqual(cornerFaces.count, 2)
+        for (start, end, ordinal) in [(outsidePoint, insidePoint, try XCTUnwrap(cornerFaces.last?.ordinal)),
+                                       (insidePoint, outsidePoint, try XCTUnwrap(cornerFaces.first?.ordinal))] {
+            let span = try await service.wallThickness(of: topPreview.scene.solid, faceKey: "", meshOrdinal: ordinal,
+                                                       at: start - normal * 0.02)
+            XCTAssertEqual(span.distance, wall, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(span.firstPoint, start), 0, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(span.secondPoint, end), 0, accuracy: 1e-7)
+        }
+
+        document.changeCommand { $0.amount = "5.2 mm" }
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === topPreview.scene.solid)
+        XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floor, accuracy: 1e-8)
+        XCTAssertEqual(document.part.package.manifest, authored)
+        document.changeCommand { $0.amount = "2 mm" }
+        await waitForWorker(document)
+        document.setShellOpening(bottom)
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        try checkShell(XCTUnwrap(document.previewBodies.first), stock: stock, start: 0, end: height - floor,
+                       radius: radius, taper: angle)
+        XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floor, accuracy: 1e-8)
+        document.setShellOpening(top)
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let shell = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(shell.inputs, [.target(stock.version), .face(stock.version, top)])
+
+        history.open(document.part)
+        let shellVersion = BodyVersion(stock.id, shell.id)
+        let firstShell = try XCTUnwrap(history.current.versions[shellVersion])
+        let floorKey = try await firstShell.planarFace(normal: up, offset: floor, geometry: service)
+        let seat = try await service.frame(of: floorKey, on: firstShell.scene.solid)
+        let center = SIMD3(width / 2, depth / 2, floor) - seat.origin
+        let hole = Feature(.hole(try .init(frame: seat, center: Point2(simd_dot(center, seat.xDirection),
+                                                                      simd_dot(center, seat.yDirection)),
+                                           diameter: 2, depth: .throughAll)),
+                           inputs: [.target(shellVersion), .face(shellVersion, floorKey)])
+        try await append(hole, to: history)
+        let holeVersion = BodyVersion(stock.id, hole.id)
+        func checkReplay(_ part: PartEvaluation, radius: Double, taper: Double) async throws {
+            XCTAssertEqual(part.active, [stock.id: holeVersion])
+            for feature in [draft, shell, hole] { XCTAssertEqual(part.states[feature.id], .valid) }
+            let result = try XCTUnwrap(part.versions[shellVersion])
+            let target = try XCTUnwrap(part.versions[stock.version])
+            try checkShell(result, stock: target, start: floor, end: height, radius: radius, taper: taper)
+            let (floorArea, _) = try await service.measure(result.scene.solid, key: floorKey, kind: .area)
+            XCTAssertEqual(floorArea, area(at: floor, radius: radius, taper: taper, thickness: wall), accuracy: 1e-7)
+            let drilled = try XCTUnwrap(part.versions[holeVersion])
+            XCTAssertEqual(drilled.scene.properties.volume, result.scene.properties.volume - .pi * floor, accuracy: 1e-6)
+        }
+
+        try await checkReplay(history.current, radius: radius, taper: angle)
+        var edited = history.current.package
+        edited.manifest.setParameters(try parameters(radius: 8.25, degrees: 10))
+        let candidate = try await history.prepare(edited)
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty, candidate.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(candidate)
+        try await checkReplay(history.current, radius: 8.25, taper: .pi / 18)
+        history.undo()
+        try await checkReplay(history.current, radius: radius, taper: angle)
+        history.redo()
+        try await checkReplay(history.current, radius: 8.25, taper: .pi / 18)
+        let file = try temporaryFolder().appendingPathComponent("Rounded Tapered Enclosure.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        try await checkReplay(reopened, radius: 8.25, taper: .pi / 18)
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == hole.id }?.inputs, hole.inputs)
     }
 
     @MainActor func testShellOfAMovedCylinderKeepsItsFloorReferenceThroughReplay() async throws {
@@ -2770,6 +3217,254 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(reopenedFloor.normal.z, 1, accuracy: 1e-8)
         let reopenedDrill = try XCTUnwrap(replay.versions[drilledVersion])
         XCTAssertEqual(reopenedDrill.scene.properties.volume, shellVolume(height: 12, thickness: 3) - 3 * .pi, accuracy: 1e-6)
+    }
+
+    @MainActor
+    func testShellOfAnOffsetRectangularLoftRebuildsAlongTheSlopesAndKeepsItsFloorReferences() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        let up = SIMD3<Double>(0, 0, 1)
+        let height = 20.0, thickness = 2.0
+        let widthFormula = try ParameterFormula("outlet_width", unit: .mm)
+        let floorFormula = try ParameterFormula("floor_depth", unit: .mm)
+        func parameters(width: Int, floor: Int) throws -> [DocumentParameter] {
+            [try DocumentParameter(name: "outlet_width", kind: .length, formula: .init("\(width) mm", unit: .mm)),
+             try DocumentParameter(name: "floor_depth", kind: .length, formula: .init("\(floor) mm", unit: .mm))]
+        }
+        var setup = history.current.package
+        setup.manifest.setParameters(try parameters(width: 30, floor: 4))
+        try history.commit(try await history.prepare(setup))
+
+        let lower = Feature(.sketch(.init(frame: frame, draft: try SketchDraft.rectangle(.zero, Point2(40, 30)))), inputs: [.datum(.xy)])
+        var outlet = SketchDraft()
+        let dims = try outlet.positionedRectangle(anchor: Point2(4, 2), placement: .lowerLeft, width: 30, height: 24)
+        let upper = Feature(.sketch(.init(frame: frame, draft: outlet, planeOffset: height)), inputs: [.datum(.xy)],
+                            expressions: [.init(field: .sketchDimension(.scalar(dims.width)), formula: widthFormula)])
+        let loft = Feature(.loft, inputs: [.profile(lower.id), .profile(upper.id)])
+        for feature in [lower, upper, loft] { try await append(feature, to: history) }
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let top = try await stock.planarFace(normal: up, offset: height, geometry: service)
+        let floorExpression = FeatureExpression(field: .floorThickness, formula: floorFormula)
+        let shell = Feature(.shell(try .init(thickness: thickness, floorThickness: 4)),
+                            inputs: [.target(stock.version), .face(stock.version, top)], expressions: [floorExpression])
+        try await append(shell, to: history)
+        let shellVersion = BodyVersion(stock.id, shell.id)
+        let initial = try XCTUnwrap(history.current.versions[shellVersion])
+        let floorReference = try await initial.planarFace(normal: up, offset: 4, geometry: service)
+        let support = FeatureInput.face(shellVersion, floorReference)
+        let floorFrame = try await service.frame(of: floorReference, on: initial.scene.solid)
+        let witness = Feature(.sketch(.init(frame: floorFrame, draft: try SketchDraft.rectangle(.zero, Point2(1, 1)))), inputs: [support])
+        try await append(witness, to: history)
+        let holeLocation = SIMD3<Double>(16, 14, 4) - floorFrame.origin
+        let holeCenter = Point2(simd_dot(holeLocation, floorFrame.xDirection), simd_dot(holeLocation, floorFrame.yDirection))
+        let hole = Feature(.hole(try .init(frame: floorFrame, center: holeCenter, diameter: 2, depth: .throughAll)),
+                           inputs: [.target(shellVersion), support])
+        try await append(hole, to: history)
+        let holeVersion = BodyVersion(stock.id, hole.id)
+
+        func rightNormal(width: Double) -> SIMD3<Double> {
+            simd_normalize(SIMD3(1, 0, -(4 + width - 40) / height))
+        }
+
+        let firstRightNormal = rightNormal(width: 30)
+        let cavityWallReference = try await initial.planarFace(normal: -firstRightNormal,
+                                                               offset: -40 * firstRightNormal.x + thickness, geometry: service)
+
+        func area(at z: Double, width: Double, inset: Double) -> Double {
+            let fraction = z / height
+            // Each wall has a different slope, so its in-plane offset is different even for one normal thickness.
+            let xOffset = inset * (hypot(1, 4 / height) + hypot(1, (4 + width - 40) / height))
+            let yOffset = inset * (hypot(1, 2 / height) + hypot(1, (2 + 24 - 30) / height))
+            return (40 + (width - 40) * fraction - xOffset) * (30 + (24 - 30) * fraction - yOffset)
+        }
+
+        func volume(from start: Double, width: Double, inset: Double) -> Double {
+            let lowerArea = area(at: start, width: width, inset: inset)
+            let middleArea = area(at: (start + height) / 2, width: width, inset: inset)
+            let upperArea = area(at: height, width: width, inset: inset)
+            return (height - start) * (lowerArea + 4 * middleArea + upperArea) / 6
+        }
+
+        func check(_ part: PartEvaluation, width: Double, floor: Double) async throws {
+            XCTAssertEqual(part.active, [stock.id: holeVersion])
+            for feature in [loft, shell, witness, hole] { XCTAssertEqual(part.states[feature.id], .valid) }
+            let shellBody = try XCTUnwrap(part.versions[shellVersion])
+            let loftBody = try XCTUnwrap(part.versions[stock.version])
+            XCTAssertEqual(shellBody.scene.properties.solidCount, 1)
+            XCTAssertEqual(simd_distance(shellBody.scene.properties.minimum, loftBody.scene.properties.minimum), 0, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(shellBody.scene.properties.maximum, loftBody.scene.properties.maximum), 0, accuracy: 1e-7)
+            let expected = volume(from: 0, width: width, inset: 0) - volume(from: floor, width: width, inset: thickness)
+            XCTAssertEqual(shellBody.scene.properties.volume, expected, accuracy: 1e-6)
+            XCTAssertEqual(try XCTUnwrap(part.versions[holeVersion]).scene.properties.volume, expected - .pi * floor,
+                           accuracy: 1e-6)
+            XCTAssertEqual(try XCTUnwrap(part.sketches[witness.id]).frame.origin.z, floor, accuracy: 1e-8)
+            let floorPlane = try await service.plane(ofFace: floorReference, on: shellBody.scene.solid)
+            XCTAssertEqual(floorPlane.origin.z, floor, accuracy: 1e-8)
+            let (floorArea, _) = try await service.measure(shellBody.scene.solid, key: floorReference, kind: .area)
+            XCTAssertEqual(floorArea, area(at: floor, width: width, inset: thickness), accuracy: 1e-7)
+            let wall = try await service.plane(ofFace: cavityWallReference, on: shellBody.scene.solid)
+            let normal = rightNormal(width: width)
+            XCTAssertEqual(simd_distance(wall.normal, -normal), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_dot(wall.origin, wall.normal), -40 * normal.x + thickness, accuracy: 1e-7)
+        }
+
+        try await check(history.current, width: 30, floor: 4)
+        var edited = history.current.package
+        edited.manifest.setParameters(try parameters(width: 25, floor: 6))
+        let rebuilt = try await history.prepare(edited)
+        XCTAssertTrue(rebuilt.downstreamProblems.isEmpty, rebuilt.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(rebuilt)
+        try await check(history.current, width: 25, floor: 6)
+        history.undo()
+        try await check(history.current, width: 30, floor: 4)
+        history.redo()
+        try await check(history.current, width: 25, floor: 6)
+
+        let native = try temporaryFolder().appendingPathComponent("Tapered Enclosure.maccad")
+        try await NativePackage.save(history.current.package, to: native)
+        let reopened = try await history.prepareOpen(NativePackage.open(native))
+        try await check(reopened, width: 25, floor: 6)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == shell.id })
+        XCTAssertEqual(saved.inputs, shell.inputs)
+        XCTAssertEqual(saved.expressions, [floorExpression])
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == hole.id }?.inputs, hole.inputs)
+    }
+
+    @MainActor
+    func testShellOfACoaxialLoftKeepsTheMovedFloorAndDrainThroughNamedEdits() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        let center = Point2(7, 4)
+        let radius = 20.0, wall = 2.5
+        let angle = 0.37
+        let rotation = simd_quatd(angle: angle, axis: SIMD3(0, 1, 0))
+        let translation = SIMD3<Double>(70, -25, 12)
+        let up = rotation.act(SIMD3(0, 0, 1))
+        func world(_ point: SIMD3<Double>) -> SIMD3<Double> { rotation.act(point) + translation }
+        func values(_ outlet: Double, _ depth: Double, _ floor: Double) throws -> [DocumentParameter] {
+            try [("outlet_radius", outlet), ("transition_depth", depth), ("floor_depth", floor)].map { name, value in
+                DocumentParameter(name: name, kind: .length, formula: try .init("\(value) mm", unit: .mm))
+            }
+        }
+
+        let inletDraft = SketchDraft(entities: [SketchEntity(.circle(center: center, radius: radius))])
+        let inlet = Feature(.sketch(.init(frame: frame, draft: inletDraft)), inputs: [.datum(.xy)])
+        var outletDraft = SketchDraft()
+        let circle = try outletDraft.positionedCircle(center: center, radius: 14)
+        let radiusConstraint = try XCTUnwrap(outletDraft.constraints.first {
+            $0.kind == .radius && $0.refs == [SketchRef(circle, .entity)]
+        })
+        let outlet = try Feature(.sketch(.init(frame: frame, draft: outletDraft, planeOffset: 24)), inputs: [.datum(.xy)],
+                                 expressions: [
+                                    .init(field: .sketchDimension(.scalar(radiusConstraint.id)), formula: .init("outlet_radius", unit: .mm)),
+                                    .init(field: .planeOffset, formula: .init("transition_depth", unit: .mm))
+                                 ])
+        var initial = history.current.package
+        initial.manifest.setParameters(try values(14, 24, 3))
+        initial.manifest.features = [inlet, outlet]
+        try history.commit(try await history.prepare(initial))
+        let loft = Feature(.loft, inputs: [.profile(inlet.id), .profile(outlet.id)])
+        try await append(loft, to: history)
+        let source = try XCTUnwrap(history.current.bodies.first)
+        let move = Feature(.transform(.init(rotation: SIMD3(0, angle, 0), translation: translation)),
+                           inputs: [.target(source.version)])
+        try await append(move, to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let opening = try await stock.planarFace(normal: up,
+                                                 offset: simd_dot(world(SIMD3(center.x, center.y, 24)), up), geometry: service)
+        let floorExpression = FeatureExpression(field: .floorThickness, formula: try .init("floor_depth", unit: .mm))
+        let shell = Feature(.shell(try .init(thickness: wall, floorThickness: 3)),
+                            inputs: [.target(stock.version), .face(stock.version, opening)], expressions: [floorExpression])
+        try await append(shell, to: history)
+        let shellVersion = BodyVersion(source.id, shell.id)
+        let firstShell = try XCTUnwrap(history.current.versions[shellVersion])
+        let firstFloorCenter = world(SIMD3(center.x, center.y, 3))
+        let floorKey = try await firstShell.planarFace(normal: up, offset: simd_dot(firstFloorCenter, up), geometry: service)
+        let seat = try await service.frame(of: floorKey, on: firstShell.scene.solid)
+        let holeOffset = firstFloorCenter - seat.origin
+        let holeCenter = Point2(simd_dot(holeOffset, seat.xDirection), simd_dot(holeOffset, seat.yDirection))
+        let drain = Feature(.hole(try .init(frame: seat, center: holeCenter, diameter: 2, depth: .throughAll)),
+                            inputs: [.target(shellVersion), .face(shellVersion, floorKey)])
+        try await append(drain, to: history)
+        let drainVersion = BodyVersion(source.id, drain.id)
+
+        func frustumVolume(start: Double, end: Double, depth: Double) -> Double {
+            .pi * depth * (start * start + start * end + end * end) / 3
+        }
+        func boreRadius(at z: Double, outlet: Double, depth: Double) -> Double {
+            let slope = (outlet - radius) / depth
+            return radius + z * slope - wall * hypot(1, slope)
+        }
+        func expectedVolume(outlet: Double, depth: Double, floor: Double) -> Double {
+            frustumVolume(start: radius, end: outlet, depth: depth)
+                - frustumVolume(start: boreRadius(at: floor, outlet: outlet, depth: depth),
+                                end: boreRadius(at: depth, outlet: outlet, depth: depth), depth: depth - floor)
+        }
+        func check(_ part: PartEvaluation, outlet: Double, depth: Double, floor: Double) async throws {
+            XCTAssertEqual(part.active, [source.id: drainVersion])
+            for feature in [loft, move, shell, drain] { XCTAssertEqual(part.states[feature.id], .valid) }
+            let result = try XCTUnwrap(part.versions[shellVersion])
+            let target = try XCTUnwrap(part.versions[stock.version])
+            let expected = expectedVolume(outlet: outlet, depth: depth, floor: floor)
+            XCTAssertEqual(result.scene.properties.solidCount, 1)
+            XCTAssertEqual(simd_distance(result.scene.properties.minimum, target.scene.properties.minimum), 0, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(result.scene.properties.maximum, target.scene.properties.maximum), 0, accuracy: 1e-7)
+            XCTAssertEqual(result.scene.properties.volume, expected, accuracy: 1e-6)
+            let through = try XCTUnwrap(part.versions[drainVersion])
+            XCTAssertEqual(through.scene.properties.volume, expected - .pi * floor, accuracy: 1e-6)
+            let plane = try await service.plane(ofFace: floorKey, on: result.scene.solid)
+            XCTAssertEqual(simd_distance(plane.normal, up), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_dot(plane.origin - world(SIMD3(center.x, center.y, floor)), up), 0, accuracy: 1e-7)
+            let (area, _) = try await service.measure(result.scene.solid, key: floorKey, kind: .area)
+            XCTAssertEqual(area, .pi * pow(boreRadius(at: floor, outlet: outlet, depth: depth), 2), accuracy: 1e-7)
+
+            let mouth = world(SIMD3(center.x, center.y, depth))
+            let mesh = result.scene.mesh
+            let radii = mesh.circularEdges.filter { simd_distance(mesh.worldPoint($0.center), mouth) < 1e-7 }
+                .map(\.radius).sorted()
+            XCTAssertEqual(radii.count, 2)
+            XCTAssertEqual(try XCTUnwrap(radii.first), boreRadius(at: depth, outlet: outlet, depth: depth), accuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(radii.last), outlet, accuracy: 1e-7)
+        }
+
+        try await check(history.current, outlet: 14, depth: 24, floor: 3)
+        var edited = history.current.package
+        edited.manifest.setParameters(try values(11, 30, 5))
+        let rebuilt = try await history.prepare(edited)
+        XCTAssertTrue(rebuilt.downstreamProblems.isEmpty, rebuilt.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(rebuilt)
+        try await check(history.current, outlet: 11, depth: 30, floor: 5)
+        history.undo()
+        try await check(history.current, outlet: 14, depth: 24, floor: 3)
+        history.redo()
+        try await check(history.current, outlet: 11, depth: 30, floor: 5)
+
+        let directory = try temporaryFolder()
+        let native = directory.appendingPathComponent("Tapered Round Enclosure.maccad")
+        try await NativePackage.save(history.current.package, to: native)
+        let reopened = try await history.prepareOpen(NativePackage.open(native))
+        try await check(reopened, outlet: 11, depth: 30, floor: 5)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == shell.id })
+        XCTAssertEqual(saved.inputs, shell.inputs)
+        XCTAssertEqual(saved.expressions, [floorExpression])
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == drain.id }?.inputs, drain.inputs)
+
+        let step = directory.appendingPathComponent("Shifted Round Taper.step")
+        try await service.writeSTEP(try XCTUnwrap(reopened.versions[stock.version]).scene.solid, to: step)
+        let importedDocument = SceneDocument(geometry: service, recoveryRoot: directory)
+        await importedDocument.openSTEP(step).value
+        let imported = try XCTUnwrap(importedDocument.part.bodies.first, importedDocument.error ?? "")
+        let caps = try await service.shellFaceOpenings(of: imported.scene.solid)
+        XCTAssertEqual(caps.count, 2)
+        XCTAssertTrue(caps.allSatisfy { abs($0.depth - 30) < 1e-7 })
+        let importedOpening = try await imported.planarFace(normal: up,
+                                                            offset: simd_dot(world(SIMD3(center.x, center.y, 30)), up), geometry: service)
+        let importedShell = try await service.shell(imported.scene.solid, opening: importedOpening, frame: nil,
+                                                    thickness: wall, floorThickness: 5, id: CADID())
+        let importedProperties = try await service.scene(for: importedShell).properties
+        XCTAssertEqual(importedProperties.volume, expectedVolume(outlet: 11, depth: 30, floor: 5), accuracy: 1e-6)
     }
 
     func testLegacyShellParametersKeepTheFloorLinkedToTheWall() throws {
@@ -6480,6 +7175,182 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testConnectedSweepFromAnInteriorArcStationKeepsTheClosedRouteAndItsReferences() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let radius = 12.0
+        let length = 34.0
+        let segments = sweepStadium(radius: radius, length: length)
+        let entry = segments[1]
+        let reverseRoute = [1, 0, 5, 4, 3, 2].map { segments[$0].id }
+        let path = sweepPath(segments)
+        var sectionDraft = SketchDraft(coordinateSpace: .planarFace)
+        _ = try sectionDraft.rectangle(Point2(-3, -4), Point2(3, 4), dimensioned: true)
+        let startingDistance = 6.0
+        let stationFormula = try ParameterFormula("loop_station", unit: .mm)
+        let wallFormula = try ParameterFormula("loop_wall", unit: .mm)
+        func parameters(distance: Double, wall: Double) throws -> [DocumentParameter] {
+            [
+                try .init(name: "loop_station", kind: .length, formula: .init("\(distance) mm", unit: .mm)),
+                try .init(name: "loop_wall", kind: .length, formula: .init("\(wall) mm", unit: .mm))
+            ]
+        }
+        let frame = try SketchFrame.perpendicularToPath(entry.curve, at: .distanceFromEnd, in: SketchFrame(.xy),
+                                                        pathDistance: startingDistance)
+        let section = Feature(.sketch(.init(frame: frame, draft: sectionDraft, pathDistance: startingDistance)),
+                              inputs: [.pathNormal(path.id, entry.id, .distanceFromEnd)],
+                              expressions: [.init(field: .pathDistance, formula: stationFormula)])
+        var setup = history.current.package
+        setup.manifest.setParameters(try parameters(distance: startingDistance, wall: 1))
+        setup.manifest.features = [path, section]
+        try history.commit(try await history.prepare(setup))
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try temporaryFolder())
+        defer { document.cancelOperations() }
+        await document.openCopy(history.current.package).value
+        document.selectFeature(section.id)
+        document.beginCommand(.sweep)
+        XCTAssertEqual(document.command?.sweep.pathEntities, [entry.id])
+        XCTAssertEqual(document.command?.sweep.closesAtStation, false)
+        document.changeCommand {
+            $0.sweep.hollow = true
+            $0.amount = "loop_wall"
+        }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let open = try XCTUnwrap(document.previewBodies.first)
+        let startingArea = 24.0
+        let openLength = radius * .pi / 2 - startingDistance
+        XCTAssertEqual(open.scene.properties.volume, startingArea * openLength, accuracy: 1e-5)
+        let endCap = try await open.planarFace(normal: SIMD3(-1, 0, 0), offset: -length, geometry: service)
+        let (capArea, _) = try await service.measure(open.scene.solid, key: endCap, kind: .area)
+        XCTAssertEqual(capArea, startingArea, accuracy: 1e-6)
+
+        document.setSweepRoute(.connected)
+        await waitForWorker(document)
+        XCTAssertEqual(document.command?.sweep.pathEntities, reverseRoute)
+        XCTAssertEqual(document.command?.sweep.closesAtStation, true)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let sweep = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(document.modelDraft(for: sweep)?.sweep.closesAtStation, true)
+        let body = try XCTUnwrap(document.part.bodies.first)
+        let top = try await body.planarFace(normal: SIMD3(0, 0, 1), offset: 3, geometry: service)
+        let topFrame = try await service.frame(of: top, on: body.scene.solid)
+        let witness = Feature(.sketch(.init(frame: topFrame, draft: try SketchDraft.rectangle(.zero, Point2(2, 1)))),
+                              inputs: [.face(body.version, top)])
+        let originalFaces = Set(body.scene.mesh.faceReferences.values)
+        let originalEdges = Set(body.scene.mesh.edgeReferences.values)
+        history.open(document.part)
+        try await append(witness, to: history)
+
+        func check(_ part: PartEvaluation, distance: Double, wall: Double) async throws {
+            XCTAssertEqual(part.active, [body.id: body.version])
+            XCTAssertEqual(part.states[section.id], .valid)
+            XCTAssertEqual(part.states[sweep.id], .valid)
+            XCTAssertEqual(part.states[witness.id], .valid)
+            XCTAssertTrue(part.sweepLoopIsClosed(section: section.id, path: path.id, entities: reverseRoute))
+            let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == sweep.id })
+            XCTAssertEqual(saved.parameters, .sweep(try .init(pathEntityIds: reverseRoute, wallThickness: wall,
+                                                               closesAtStation: true)))
+            XCTAssertEqual(saved.expressions, [.init(field: .amount, formula: wallFormula)])
+            let moved = try XCTUnwrap(part.sketches[section.id]?.frame)
+            let angle = -distance / radius
+            let location = SIMD3(length + radius * cos(angle), radius * sin(angle), 0)
+            let tangent = SIMD3(sin(angle), -cos(angle), 0)
+            XCTAssertEqual(simd_distance(moved.origin, location), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(moved.normal, tangent), 0, accuracy: 1e-8)
+
+            let output = try XCTUnwrap(part.versions[body.version])
+            let area = 48 - (6 - 2 * wall) * (8 - 2 * wall)
+            XCTAssertEqual(output.scene.properties.volume, area * (2 * length + 2 * .pi * radius), accuracy: 1e-5)
+            // Four sides on each of the six original spans, on both cavity and exterior.
+            XCTAssertEqual(Set(output.scene.mesh.faceKeys).count, 48)
+            XCTAssertEqual(Set(output.scene.mesh.faceReferences.values), originalFaces)
+            XCTAssertEqual(Set(output.scene.mesh.edgeReferences.values), originalEdges)
+            let slice = try await service.section(of: output.scene.solid, origin: SIMD3(length / 2, 0, 0), normal: SIMD3(1, 0, 0))
+            XCTAssertEqual(try XCTUnwrap(slice).area, 2 * area, accuracy: 1e-6)
+        }
+
+        try await check(history.current, distance: startingDistance, wall: 1)
+        var adjusted = history.current.package
+        adjusted.manifest.setParameters(try parameters(distance: 10, wall: 1.25))
+        let edited = try await history.prepareParameterEdit(adjusted)
+        XCTAssertTrue(edited.downstreamProblems.isEmpty)
+        try history.commit(edited)
+        try await check(history.current, distance: 10, wall: 1.25)
+        history.undo()
+        try await check(history.current, distance: startingDistance, wall: 1)
+        history.redo()
+        try await check(history.current, distance: 10, wall: 1.25)
+
+        let url = try temporaryFolder().appendingPathComponent("Closed Station Sweep.maccad")
+        try await NativePackage.save(history.current.package, to: url)
+        let reopened = try await history.prepareOpen(NativePackage.open(url))
+        try await check(reopened, distance: 10, wall: 1.25)
+    }
+
+    @MainActor
+    func testSavedStationSweepRejectsAnOpenedLoopAndPreservesLegacyTrimming() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let segments = sweepStadium(radius: 12, length: 34)
+        let path = sweepPath(segments)
+        let ids = segments.map(\.id)
+        let station = 6.0
+        let frame = try SketchFrame.perpendicularToPath(segments[0].curve, at: .distanceFromStart, in: SketchFrame(.xy),
+                                                        pathDistance: station)
+        let circle = SketchDraft(entities: [.init(.circle(center: .zero, radius: 2))])
+        let support = FeatureInput.pathNormal(path.id, ids[0], .distanceFromStart)
+        let section = Feature(.sketch(.init(frame: frame, draft: circle, pathDistance: station)), inputs: [support])
+        let legacy = try SweepParameters(pathEntityIds: ids)
+        let sweep = Feature(.sweep(legacy), inputs: [.profile(section.id), .profile(path.id)])
+        let legacyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
+        XCTAssertNil(legacyWire["closesAtStation"])
+        for feature in [path, section, sweep] { try await append(feature, to: history) }
+        let open = try XCTUnwrap(history.current.bodies.first)
+        let loopLength = 68 + 24 * Double.pi
+        let area = 4 * Double.pi
+        XCTAssertEqual(open.scene.properties.volume, area * (loopLength - station), accuracy: 1e-5)
+        XCTAssertEqual(open.scene.mesh.planarFaceKeys.count, 2)
+
+        var fullLoop = history.current.package
+        fullLoop.manifest.features[2].parameters = .sweep(try .init(pathEntityIds: ids, closesAtStation: true))
+        try history.commit(try await history.prepare(fullLoop, editing: sweep.id))
+        let closed = try XCTUnwrap(history.current.versions[open.version])
+        XCTAssertEqual(closed.scene.properties.volume, area * loopLength, accuracy: 1e-5)
+        XCTAssertTrue(closed.scene.mesh.planarFaceKeys.isEmpty)
+
+        // The station and all six identities survive. Only the final join to the original start is broken.
+        var broken = history.current.package
+        var shortened = segments
+        shortened[0].curve = .line(Point2(2, -12), Point2(34, -12))
+        broken.manifest.features[0].parameters = sweepPath(shortened).parameters
+        let rejected = try await history.prepare(broken, editing: path.id)
+        XCTAssertEqual(rejected.result.states[section.id], .valid)
+        XCTAssertEqual(rejected.result.geometryFailures[sweep.id]?.fields, [.path])
+        XCTAssertNil(rejected.result.active[open.id])
+        XCTAssertEqual(rejected.downstreamProblems.map(\.id), [sweep.id])
+        XCTAssertTrue(history.current.versions[open.version]?.scene.solid === closed.scene.solid)
+        broken.manifest.features[2].parameters = .sweep(legacy)
+        let restored = try await history.prepare(broken, editing: sweep.id)
+        let restoredBody = try XCTUnwrap(restored.result.versions[open.version])
+        XCTAssertEqual(restoredBody.scene.properties.volume, area * (loopLength - 2 - station), accuracy: 1e-5)
+        XCTAssertEqual(restoredBody.scene.mesh.planarFaceKeys.count, 2)
+
+        // Moving the section off the path must fail even when the underlying route still closes.
+        var offset = history.current.package
+        offset.manifest.features[1].parameters = .sketch(.init(frame: frame, draft: circle, planeOffset: 1,
+                                                               pathDistance: station))
+        let offPath = try await history.prepare(offset, editing: section.id)
+        XCTAssertEqual(offPath.result.states[section.id], .valid)
+        XCTAssertEqual(offPath.result.geometryFailures[sweep.id]?.message,
+                       "Center the section on the distance station in the path sketch.")
+        XCTAssertEqual(offPath.result.geometryFailures[sweep.id]?.fields, [.profile])
+        XCTAssertNil(offPath.result.active[open.id])
+    }
+
     @MainActor func testClosedSweepLoopReplaysAPathAndNamedWallEditWithStableFaceSupport() async throws {
         let history = makeHistory(), route = sweepStadium(radius: 12, length: 34), path = sweepPath(route)
         let pathIDs = route.map(\.id)
@@ -7096,6 +7967,254 @@ final class PhaseThreeTests: XCTestCase {
         for angle in [(2 * Double.pi).nextUp, (-2 * Double.pi).nextDown, .infinity, .nan] {
             XCTAssertThrowsError(try SketchFrame.perpendicularToPath(circle, at: .customAngle, in: path, circleAngle: angle))
         }
+    }
+
+    func testOpenPathDistanceStationsUseArcLengthAndFaceTheRemainingSegment() throws {
+        let basis = SketchFrame(origin: SIMD3(5, -8, 12), xDirection: SIMD3(0.6, 0.8, 0),
+                                yDirection: SIMD3(0, 0, 1))
+
+        func check(_ curve: Curve, length: Double, distance: Double, at point: Point2, toward tangent: Point2,
+                   positionTolerance: Double = 1e-8) throws {
+            let positions: [SketchPathEndpoint] = [.distanceFromStart, .distanceFromEnd]
+            XCTAssertEqual(try SketchFrame.pathLength(curve), length, accuracy: positionTolerance)
+            for position in positions {
+                let fromStart = position == .distanceFromStart
+                let travel = fromStart ? distance : length - distance
+                let stationary = try SketchFrame.perpendicularToPath(curve, at: position, in: basis, pathDistance: travel)
+                let forward = tangent.x * basis.xDirection + tangent.y * basis.yDirection
+                let normal = fromStart ? forward : -forward
+                XCTAssertEqual(simd_distance(stationary.origin, basis.world(point)), 0, accuracy: positionTolerance)
+                XCTAssertEqual(simd_distance(stationary.normal, normal), 0, accuracy: 1e-7)
+                XCTAssertEqual(simd_distance(stationary.xDirection, basis.normal), 0, accuracy: 1e-9)
+
+                let remaining = try SketchFrame.pathSegment(curve, at: position, distance: travel)
+                let entry = try XCTUnwrap(remaining.point(fromStart ? .start : .end))
+                XCTAssertEqual(simd_distance(entry, point), 0, accuracy: positionTolerance)
+                let remoteEnd = fromStart ? SketchRef.Role.end : .start
+                let retainedEnd = try XCTUnwrap(remaining.point(remoteEnd))
+                let originalEnd = try XCTUnwrap(curve.point(remoteEnd))
+                XCTAssertEqual(simd_distance(retainedEnd, originalEnd), 0, accuracy: positionTolerance)
+                XCTAssertEqual(try SketchFrame.pathLength(remaining), length - travel, accuracy: positionTolerance)
+            }
+        }
+
+        let line = Curve.line(Point2(3, 4), Point2(15, 20))
+        try check(line, length: 20, distance: 6, at: Point2(6.6, 8.8), toward: Point2(0.6, 0.8))
+
+        let center = Point2(6, 9)
+        let radius = 10.0
+        let start = Double.pi / 2
+        let arc = Curve.arc(center: center, radius: radius, startAngle: start, sweep: -.pi / 2)
+        let distance = 6.3
+        let angle = start - distance / radius
+        try check(arc, length: radius * .pi / 2, distance: distance,
+                  at: center + radius * Point2(cos(angle), sin(angle)), toward: Point2(sin(angle), -cos(angle)))
+
+        // These poles trace (10t, 12t²). Its analytic length distinguishes path length from the Bézier parameter.
+        let cubic = Curve.spline(start: .zero, control1: Point2(10.0 / 3, 0),
+                                 control2: Point2(20.0 / 3, 4), end: Point2(10, 12))
+        func cubicLength(at t: Double) -> Double {
+            let scaled = 24 * t / 10
+            return (t * hypot(10, 24 * t) + (100.0 / 24) * asinh(scaled)) / 2
+        }
+        let t = 0.37
+        let speed = simd_normalize(Point2(10, 24 * t))
+        try check(cubic, length: cubicLength(at: 1), distance: cubicLength(at: t),
+                  at: Point2(10 * t, 12 * t * t), toward: speed, positionTolerance: 2e-6)
+
+        for value in [0.0, 0.0001, 19.9999, 20, 22, .infinity, .nan] {
+            XCTAssertThrowsError(try SketchFrame.perpendicularToPath(line, at: .distanceFromStart,
+                                                                     in: basis, pathDistance: value))
+        }
+        XCTAssertThrowsError(try SketchFrame.perpendicularToPath(line, at: .distanceFromEnd, in: basis))
+        XCTAssertThrowsError(try SketchFrame.perpendicularToPath(line, at: .start, in: basis, pathDistance: 5))
+        XCTAssertThrowsError(try SketchFrame.perpendicularToPath(.circle(center: .zero, radius: 10),
+                                                                  at: .distanceFromEnd, in: basis, pathDistance: 5))
+    }
+
+    func testPathDistanceRequiresAnInteriorStationSupportInTheManifest() throws {
+        let line = SketchEntity(.line(.zero, Point2(20, 0)))
+        let path = sweepPath([line])
+        let profile = SketchDraft(entities: [.init(.circle(center: .zero, radius: 2))])
+        let basis = SketchFrame(.xy)
+        let frame = try SketchFrame.perpendicularToPath(line.curve, at: .distanceFromEnd, in: basis, pathDistance: 7)
+        let support = FeatureInput.pathNormal(path.id, line.id, .distanceFromEnd)
+        var manifest = PartManifest(occt: geometry.version)
+        let station = Feature(.sketch(.init(frame: frame, draft: profile)), inputs: [support])
+        manifest.features = [path, station]
+        XCTAssertThrowsError(try manifest.validate())
+
+        manifest.features[1].parameters = .sketch(.init(frame: frame, draft: profile, pathDistance: 7))
+        try manifest.validate()
+        let data = try JSONEncoder().encode(manifest)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let features = try XCTUnwrap(object["features"] as? [[String: Any]])
+        let parameters = try XCTUnwrap(features[1]["parameters"] as? [String: Any])
+        XCTAssertEqual(parameters["pathDistance"] as? Double, 7)
+        XCTAssertNil(parameters["pathAngle"])
+        XCTAssertEqual(try JSONDecoder().decode(PartManifest.self, from: data), manifest)
+
+        for input in [FeatureInput.pathNormal(path.id, line.id, .end), .datum(.xy)] {
+            manifest.features[1].inputs = [input]
+            XCTAssertThrowsError(try manifest.validate())
+        }
+        manifest.features[1].inputs = [support]
+        manifest.features[1].parameters = .sketch(.init(frame: frame, draft: profile, pathDistance: 0))
+        XCTAssertThrowsError(try manifest.validate())
+    }
+
+    @MainActor
+    func testDistanceFromEndSweepsTowardTheAuthoredStartAndItsContinuation() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let before = SketchEntity(.line(Point2(-8, 0), .zero))
+        let lead = SketchEntity(.line(.zero, Point2(20, 0)))
+        let after = SketchEntity(.line(Point2(20, 0), Point2(27, 0)))
+        let path = sweepPath([before, lead, after])
+        let frame = try SketchFrame.perpendicularToPath(lead.curve, at: .distanceFromEnd, in: SketchFrame(.xy),
+                                                        pathDistance: 6)
+        let circle = SketchEntity(.circle(center: .zero, radius: 2))
+        let section = Feature(.sketch(.init(frame: frame, draft: SketchDraft(entities: [circle]), pathDistance: 6)),
+                              inputs: [.pathNormal(path.id, lead.id, .distanceFromEnd)])
+        for feature in [path, section] { try await append(feature, to: history) }
+        let placed = try XCTUnwrap(history.current.sketches[section.id])
+        XCTAssertEqual(placed.frame.origin, SIMD3<Double>(14, 0, 0))
+        XCTAssertEqual(placed.frame.normal, SIMD3<Double>(-1, 0, 0))
+        let trimmed = try XCTUnwrap(history.current.sweepPathDraft(section: section.id, path: path.id, startingAt: lead.id))
+        let route = try SweepParameters.connectedPath(in: trimmed, startingAt: lead.id, near: Point2(14, 0))
+        XCTAssertEqual(route, [lead.id, before.id])
+        let sweep = Feature(.sweep(try .init(pathEntityIds: route)), inputs: [.profile(section.id), .profile(path.id)])
+        try await append(sweep, to: history)
+        let body = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(body.scene.properties.volume, 22 * 4 * .pi, accuracy: 1e-7)
+        let key = try await body.planarFace(normal: SIMD3(1, 0, 0), geometry: geometry)
+        let inlet = try await geometry.plane(ofFace: key, on: body.scene.solid)
+        XCTAssertEqual(inlet.origin.x, 14, accuracy: 1e-7)
+    }
+
+    @MainActor
+    func testDistanceStationKeepsTheSweepOnTheRemainingRouteThroughNamedEdits() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let before = SketchEntity(.line(Point2(-8, 0), .zero))
+        let lead = SketchEntity(.line(.zero, Point2(20, 0)))
+        let arc = SketchEntity(.arc(center: Point2(20, 10), radius: 10, startAngle: -.pi / 2, sweep: .pi / 2))
+        let tail = SketchEntity(.line(Point2(30, 10), Point2(30, 28)))
+        let path = sweepPath([before, lead, arc, tail])
+        let route = [lead.id, arc.id, tail.id]
+        func parameter(_ distance: Double) throws -> DocumentParameter {
+            try .init(name: "route_station", kind: .length, formula: .init("\(distance) mm", unit: .mm))
+        }
+        var setup = history.current.package
+        setup.manifest.setParameters([try parameter(6)])
+        setup.manifest.features = [path]
+        try history.commit(try await history.prepare(setup, editing: path.id))
+        let document = SceneDocument(geometry: service, recoveryRoot: try temporaryFolder())
+        defer { document.cancelOperations() }
+        await document.openCopy(history.current.package).value
+        document.selectFeature(path.id)
+        document.choosePathPlane()
+        let pick = ViewportSketchPath.Reference(profile: path.id, entity: lead.id, isAxis: false)
+        document.selectPathPlaneSegment(pick, generation: document.viewportGeneration)
+        document.setPathPlaneEndpoint(.distanceFromStart)
+        XCTAssertEqual(document.pathPlane?.segmentLength, 20)
+        XCTAssertEqual(document.pathPlane?.distance?.value, 10)
+        document.setPathPlaneDistance("route_station")
+        let guide = try XCTUnwrap(document.viewportPathPlane).frame
+        XCTAssertEqual(simd_distance(guide.origin, SIMD3(6, 0, 0)), 0, accuracy: 1e-8)
+        document.setPathPlaneDistance("21 mm")
+        XCTAssertNotNil(document.pathPlane?.currentDistanceIssue)
+        XCTAssertEqual(document.viewportPathPlane?.frame, guide)
+        document.openPathPlaneSketch()
+        XCTAssertNil(document.sketch)
+        XCTAssertNotNil(document.pathPlane)
+        document.setPathPlaneDistance("route_station")
+        XCTAssertNil(document.pathPlane?.currentDistanceIssue)
+        document.openPathPlaneSketch()
+        let support = FeatureInput.pathNormal(path.id, lead.id, .distanceFromStart)
+        XCTAssertEqual(document.sketch?.support, support)
+        let circle = SketchEntity(.circle(center: .zero, radius: 2))
+        document.editSketch { $0.entities.append(circle) }
+        await waitForWorker(document)
+        document.finishSketch()
+        await waitForWorker(document)
+        let section = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(section.inputs, [support])
+        XCTAssertEqual(section.expressions, [.init(field: .pathDistance, formula: try .init("route_station", unit: .mm))])
+
+        document.beginCommand(.sweep)
+        XCTAssertEqual(document.command?.profile, section.id)
+        XCTAssertEqual(document.command?.sweep.pathSketch, path.id)
+        XCTAssertEqual(document.command?.sweep.pathEntities.first, lead.id)
+        document.setSweepRoute(.connected)
+        XCTAssertEqual(document.command?.sweep.pathEntities, route)
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let sweep = try XCTUnwrap(document.selectedRecord)
+        let body = try XCTUnwrap(document.part.bodies.first)
+        let version = body.version
+        let inlet = try await body.planarFace(normal: SIMD3(-1, 0, 0), geometry: service)
+        history.open(document.part)
+
+        func check(_ part: PartEvaluation, station: Double, from start: Double) async throws {
+            XCTAssertEqual(part.active, [body.id: version])
+            XCTAssertEqual(part.states[section.id], .valid)
+            XCTAssertEqual(part.states[sweep.id], .valid)
+            let positioned = try XCTUnwrap(part.sketches[section.id])
+            let x = start + station
+            XCTAssertEqual(positioned.frame.origin.x, x, accuracy: 1e-8)
+            XCTAssertEqual(positioned.frame.normal, SIMD3(1, 0, 0))
+            XCTAssertEqual(positioned.solution.sketch.entities, [circle])
+            let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == section.id })
+            XCTAssertEqual(saved.inputs, [support])
+            XCTAssertEqual(saved.expressions, section.expressions)
+            guard case .sketch(let definition) = saved.parameters else {
+                XCTFail("Expected the path station to replay as a sketch.")
+                return
+            }
+            XCTAssertEqual(definition.pathDistance, station)
+            let swept = try XCTUnwrap(part.versions[version])
+            XCTAssertEqual(swept.scene.properties.volume, 4 * .pi * (20 - x + 5 * .pi + 18), accuracy: 1e-6)
+            let cap = try await service.plane(ofFace: inlet, on: swept.scene.solid)
+            XCTAssertEqual(cap.origin.x, x, accuracy: 1e-7)
+            let storedSweep = try XCTUnwrap(part.package.manifest.features.first { $0.id == sweep.id })
+            guard case .sweep(let parameters) = storedSweep.parameters else {
+                XCTFail("Expected a saved Sweep.")
+                return
+            }
+            XCTAssertEqual(parameters.pathEntityIds, route)
+        }
+        try await check(history.current, station: 6, from: 0)
+        var adjusted = history.current.package
+        adjusted.manifest.setParameters([try parameter(12)])
+        try history.commit(try await history.prepare(adjusted, editing: section.id))
+        try await check(history.current, station: 12, from: 0)
+        history.undo()
+        try await check(history.current, station: 6, from: 0)
+        history.redo()
+        try await check(history.current, station: 12, from: 0)
+
+        let url = try temporaryFolder().appendingPathComponent("Distance Station Sweep.maccad")
+        try await NativePackage.save(history.current.package, to: url)
+        let reopened = try await history.prepareOpen(NativePackage.open(url))
+        try await check(reopened, station: 12, from: 0)
+
+        var shortened = history.current.package
+        let pathIndex = try XCTUnwrap(shortened.manifest.features.firstIndex { $0.id == path.id })
+        let shorterLead = SketchEntity(.line(Point2(12, 0), Point2(20, 0)), id: lead.id)
+        shortened.manifest.features[pathIndex].parameters = sweepPath([before, shorterLead, arc, tail]).parameters
+        let candidate = try await history.prepare(shortened, editing: path.id)
+        XCTAssertEqual(candidate.result.states[section.id]?.title, "Blocked")
+        XCTAssertEqual(candidate.result.blockedInput(for: section.id)?.fields, [.pathDistance])
+        XCTAssertEqual(candidate.result.states[sweep.id]?.title, "Blocked")
+        XCTAssertEqual(history.current.active, [body.id: version])
+        try history.commit(candidate)
+
+        var repaired = history.current.package
+        repaired.manifest.setParameters([try parameter(6)])
+        try history.commit(try await history.prepare(repaired, editing: section.id))
+        try await check(history.current, station: 6, from: 12)
     }
 
     func testCircleStationAngleRequiresACustomPathSupportInTheManifest() throws {
@@ -9849,6 +10968,53 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest.revision, revision)
         guard case .reading(let diameter) = wallReading else { return XCTFail("Expected diameter.") }
         XCTAssertEqual(diameter.formatted(in: .inch, locale: Locale(identifier: "en_US_POSIX")), "0.393701 in")
+    }
+
+    @MainActor
+    func testPinnedBlueprintDiameterUsesTheCurrentExactReferenceAndRejectsStaleOrdinals() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var draft = SketchDraft()
+        try draft.positionedCircle(center: Point2(7, 3), radius: 5)
+        let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(sketch.id)])
+        try await append(sketch, to: history)
+        try await append(extrusion, to: history)
+
+        let original = try XCTUnwrap(history.current.bodies.first)
+        let mesh = original.scene.mesh
+        let rim = try XCTUnwrap(mesh.circularEdges.first { abs(mesh.worldPoint($0.center).z - 8) < 1e-8 })
+        let key = try XCTUnwrap(mesh.edgeReferences[rim.key])
+        let pick = SceneDocument.Pick(kind: .edge, version: original.version, key: "", meshOrdinal: rim.key)
+        let selection = try XCTUnwrap(BlueprintDiameterSelection(pick: pick, body: original))
+        let persistent = BlueprintDiameterReference(selection)
+        let ordinalOnly = BlueprintDiameterReference(bodyID: original.id, source: .edge,
+                                                      reference: .ordinal(rim.key, mesh: mesh.id))
+        XCTAssertEqual(persistent.reference, .key(key))
+        XCTAssertEqual(persistent.resolve(in: [original])?.ordinal, rim.key)
+        XCTAssertEqual(ordinalOnly.resolve(in: [original])?.ordinal, rim.key)
+        XCTAssertNil(persistent.resolve(in: []))
+        let otherBody = EvaluatedBody(version: BodyVersion(CADID(), original.version.featureId), scene: original.scene)
+        XCTAssertNil(persistent.resolve(in: [otherBody]))
+        XCTAssertNil(ordinalOnly.resolve(in: [otherBody]))
+
+        let remeshed = EvaluatedBody(version: original.version, scene: try await geometry.scene(for: original.scene.solid))
+        XCTAssertNotEqual(remeshed.scene.mesh.id, mesh.id)
+        XCTAssertTrue(remeshed.scene.mesh.circularEdges.contains { $0.key == rim.key })
+        XCTAssertEqual(persistent.resolve(in: [remeshed])?.ordinal, rim.key)
+        XCTAssertNil(ordinalOnly.resolve(in: [remeshed]))
+
+        let translation = SIMD3<Double>(10, 15, 5)
+        let move = Feature(.transform(.init(translation: translation)), inputs: [.target(original.version)])
+        try await append(move, to: history)
+        let moved = try XCTUnwrap(history.current.bodies.first)
+        let resolved = try XCTUnwrap(persistent.resolve(in: [moved]))
+        XCTAssertEqual(resolved.body.version, BodyVersion(original.id, move.id))
+        let movedMesh = resolved.body.scene.mesh
+        let movedRim = try XCTUnwrap(movedMesh.circularEdges.first { $0.key == resolved.ordinal })
+        XCTAssertLessThan(simd_distance(movedMesh.worldPoint(movedRim.center), mesh.worldPoint(rim.center) + translation), 1e-8)
+        let displayed = await resolved.callout(using: geometry)
+        XCTAssertEqual(try XCTUnwrap(displayed).diameter, 10, accuracy: 1e-8)
+        XCTAssertNil(ordinalOnly.resolve(in: [moved]))
     }
 
     @MainActor func testDistanceKeepsOnlyUnchangedVisibleEndpointsAcrossDocumentEdits() async throws {

@@ -195,6 +195,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
                     guard let angle = sketch.pathAngle else { throw invalidRoles() }
                     try SketchParameters.validatePathAngle(angle)
                 } else if sketch.pathAngle != nil { throw invalidRoles() }
+                if case .pathNormal(_, _, let position) = supports[0], position.usesPathDistance {
+                    guard let distance = sketch.pathDistance else { throw invalidRoles() }
+                    try SketchParameters.validatePathDistance(distance)
+                } else if sketch.pathDistance != nil { throw invalidRoles() }
                 switch supports[0] {
                 case .datum:
                     guard sketch.entities.allSatisfy({ $0.curve.isValid(in: .datum) }) else {

@@ -8,12 +8,44 @@ struct SolidViewportWorkspace: View {
         struct Source: Equatable { let body: BodyVersion; let solid: ObjectIdentifier }
         let plane: ViewportSection.Plane; let offset: Double; let sources: [Source]
     }
-    private struct SectionResult { let request: SectionRequest; var geometry: ViewportSectionGeometry?; var error: String? }
-    private struct BlueprintRequest: Equatable {
-        enum Source: Equatable { case feature(CADID), diameter(BodyVersion, GeometryService.DiameterSource, UInt32) }
-        let source: Source; let mesh: UUID
+    private struct SectionResult {
+        let request: SectionRequest
+        var geometry: ViewportSectionGeometry?
+        var error: String?
     }
-    private struct BlueprintResult { let request: BlueprintRequest; let anchors: BlueprintAnchors }
+
+    private struct BlueprintRequest: Hashable, Sendable {
+        enum Source: Hashable, Sendable {
+            case feature(CADID)
+            case diameter(BodyVersion, GeometryService.DiameterSource, UInt32)
+        }
+
+        let source: Source
+        let mesh: UUID
+    }
+
+    private struct BlueprintResult: Sendable {
+        let anchors: BlueprintAnchors?
+    }
+
+    private struct BlueprintAnnotation: Sendable {
+        let source: BlueprintRequest.Source
+        let feature: BlueprintFeature
+
+        var request: BlueprintRequest { BlueprintRequest(source: source, mesh: feature.mesh.id) }
+    }
+
+    private enum BlueprintPinSource: Hashable {
+        case feature(CADID)
+        case diameter(BlueprintDiameterReference)
+    }
+
+    private struct BlueprintPin: Identifiable {
+        let source: BlueprintPinSource
+        let title: String
+
+        var id: BlueprintPinSource { source }
+    }
 
     @ObservedObject var document: SceneDocument
     @ObservedObject var viewportCamera: ViewportCamera
@@ -28,7 +60,8 @@ struct SolidViewportWorkspace: View {
     @State private var sectionAlignmentError: String?
     @State private var sectionFocus: CADID?
     @State private var sectionControlsFrame = CGRect.zero
-    @State private var blueprintResult: BlueprintResult?
+    @State private var blueprintResults: [BlueprintRequest: BlueprintResult] = [:]
+    @State private var blueprintPins: [BlueprintPin] = []
     @State private var showBlueprintDimensions = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
@@ -38,9 +71,14 @@ struct SolidViewportWorkspace: View {
         let activeSection = !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
         let dimensionBodies = split != nil && activeSection == nil ? document.blueprintDimensionBodies : []
         let dimensions = BlueprintDimensions(bounds: dimensionBodies.map(\.scene.properties))
-        let blueprint = split != nil && activeSection == nil ? blueprintAnnotation(in: bodies) : nil
-        let blueprintFeature = blueprint?.feature
-        let blueprintRequest = blueprint.map { BlueprintRequest(source: $0.source, mesh: $0.feature.mesh.id) }
+        let showsCallouts = split != nil && activeSection == nil && document.measurementMode == nil
+        let selected = showsCallouts ? blueprintAnnotation(in: bodies) : nil
+        let currentPin = !document.editing ? selected.flatMap(pin(for:)) : nil
+        let annotations = showsCallouts ? blueprintAnnotations(selected: selected, in: bodies) : []
+        let blueprintRequests = annotations.map(\.request)
+        let labels = annotations.compactMap { annotation in
+            blueprintResults[annotation.request]?.anchors.flatMap { blueprintLabel(annotation.feature, anchors: $0, bodies: bodies) }
+        }
         let sampledBodies = activeSection.map { plane in bodies.filter { plane.intersects($0.scene.properties) } } ?? []
         let request = activeSection.map {
             SectionRequest(plane: $0.plane, offset: $0.offset,
@@ -76,8 +114,9 @@ struct SolidViewportWorkspace: View {
                                                    camera: viewportCamera.value, split: split, unit: document.unit, style: style,
                                                    topClearance: dimensionTopClearance)
                     }
-                    if let blueprintFeature, let blueprintResult, blueprintResult.request == blueprintRequest {
-                        blueprintCallout(blueprintFeature, anchors: blueprintResult.anchors, split: split, bodies: bodies)
+                    if !labels.isEmpty {
+                        BlueprintCallouts(camera: viewportCamera.value, split: split, style: style, labels: labels,
+                                          obstruction: sectionControlsFrame)
                     }
                     divider(width: geometry.size.width, height: geometry.size.height, fraction: split)
                     HStack { lensLabel("Shaded"); Spacer(); lensLabel(activeSection == nil ? "Blueprint" : "Section") }
@@ -105,7 +144,11 @@ struct SolidViewportWorkspace: View {
                             .accessibilityLabel(section == nil ? "Show Section" : "Hide Section")
                             .help("Inspect an interior section through visible bodies")
                             .disabled(section == nil && bodies.isEmpty)
-                            if let split { dimensionControls(dimensions, split: split, sectionActive: activeSection != nil, viewport: geometry.size) }
+                            if let split {
+                                dimensionControls(dimensions, split: split, sectionActive: activeSection != nil,
+                                                  viewport: geometry.size)
+                                blueprintPinControls(current: currentPin)
+                            }
                         }
                         .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                         if let activeSection {
@@ -158,12 +201,11 @@ struct SolidViewportWorkspace: View {
         }
         .onChange(of: section == nil) { _, closed in if closed { sectionFocus = nil; sectionAlignment = nil; sectionAlignmentError = nil } }
         .onChange(of: result?.geometry?.id) { _, id in if id != nil && focusedSlice == nil { sectionFocus = nil } }
-        .task(id: blueprintRequest) {
-            guard let blueprintFeature, let blueprintRequest else { blueprintResult = nil; return }
-            let geometry = document.geometry
-            let worker = Task.detached(priority: .userInitiated) { try? await blueprintFeature.makeAnchors(using: geometry) }
-            let anchors = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
-            if !Task.isCancelled { blueprintResult = anchors.map { BlueprintResult(request: blueprintRequest, anchors: $0) } }
+        .task(id: blueprintRequests) {
+            await buildBlueprintAnchors(annotations)
+        }
+        .onChange(of: document.part.package.manifest.documentId) {
+            blueprintPins.removeAll()
         }
     }
 
@@ -286,80 +328,184 @@ struct SolidViewportWorkspace: View {
         }
     }
 
-    private func blueprintAnnotation(in bodies: [EvaluatedBody])
-        -> (source: BlueprintRequest.Source, feature: BlueprintFeature)? {
-        guard document.measurementMode == nil else { return nil }
+    private func blueprintAnnotation(in bodies: [EvaluatedBody]) -> BlueprintAnnotation? {
         if !document.editing, document.picks.count == 1, let pick = document.picks.first,
            let body = bodies.first(where: { $0.version == pick.version }),
            let selection = BlueprintDiameterSelection(pick: pick, body: body),
            selection.isShown(withTangentEdges: document.viewportShowsTangentEdges) {
-            return (.diameter(body.version, selection.source, selection.ordinal), .diameter(selection))
+            return diameterAnnotation(selection)
         }
-        return selectedBlueprintFeature(in: bodies).map { (.feature($0.id), $0.feature) }
+
+        if let command = document.command, [.draft, .hole, .fillet, .chamfer].contains(command.kind),
+           let preview = document.preview,
+           document.confirmation == nil, document.showsUncommittedGeometry {
+            // Keep the callout synchronized with the displayed mesh when a draft leaves an earlier preview visible.
+            return featureAnnotation(command.id, in: preview.result, bodies: bodies)
+        }
+        guard !document.editing, let selected = document.selectedFeature else { return nil }
+        return featureAnnotation(selected, in: document.part, bodies: bodies)
     }
 
-    private func selectedBlueprintFeature(in bodies: [EvaluatedBody]) -> (id: CADID, feature: BlueprintFeature)? {
-        let part: PartEvaluation, id: CADID
-        if let command = document.command, [.draft, .hole, .fillet, .chamfer].contains(command.kind),
-           let preview = document.preview, document.confirmation == nil, document.showsUncommittedGeometry {
-            part = preview.result; id = command.id
-        } else if !document.editing, let selected = document.selectedFeature {
-            part = document.part; id = selected
-        } else { return nil }
-        guard part.states[id] == .valid, let feature = part.package.manifest.features.first(where: { $0.id == id }),
-              let output = feature.outputs.first, let body = bodies.first(where: { $0.id == output.bodyId }) else { return nil }
+    private func diameterAnnotation(_ selection: BlueprintDiameterSelection) -> BlueprintAnnotation {
+        BlueprintAnnotation(source: .diameter(selection.body.version, selection.source, selection.ordinal),
+                            feature: .diameter(selection))
+    }
+
+    private func featureAnnotation(_ id: CADID, in part: PartEvaluation, bodies: [EvaluatedBody]) -> BlueprintAnnotation? {
+        guard part.states[id] == .valid,
+              let feature = part.package.manifest.features.first(where: { $0.id == id }),
+              let output = feature.outputs.first,
+              let body = bodies.first(where: { $0.id == output.bodyId }) else { return nil }
         let source = BodyVersion(body.id, id)
+        let annotation: BlueprintFeature
         switch feature.parameters {
         case .hole(let parameters):
-            guard let path = BlueprintHolePath(from: source, to: body, in: part),
-                  simd_dot(path.placement.direction(path.outward), SIMD3<Double>(viewportCamera.value.eyeDirection)) > 0.05 else { return nil }
-            return (id, .hole(parameters, path, part.patternCutDiagnostics[id]))
+            guard let path = BlueprintHolePath(from: source, to: body, in: part) else { return nil }
+            annotation = .hole(parameters, path, part.patternCutDiagnostics[id])
         case .fillet(let radius):
-            return BlueprintFacePath(from: source, to: body, in: part).map { (id, .fillet(radius, nil, $0)) }
-        case .variableFillet(let p):
-            return BlueprintFacePath(from: source, to: body, in: part).map { (id, .fillet(p.startRadius, p.endRadius, $0)) }
+            guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
+            annotation = .fillet(radius, nil, path)
+        case .variableFillet(let parameters):
+            guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
+            annotation = .fillet(parameters.startRadius, parameters.endRadius, path)
         case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer:
-            guard let annotation = BlueprintChamferAnnotation(feature.parameters),
+            guard let chamfer = BlueprintChamferAnnotation(feature.parameters),
                   let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
-            return (id, .chamfer(annotation, path))
+            annotation = .chamfer(chamfer, path)
         case .draft(let parameters):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
             let walls = Set(feature.inputs.dropFirst(2).compactMap { if case .face(_, let k) = $0 { return k }; return nil })
-            return (id, .draft(parameters.angle, path, walls: walls))
-        default: return nil
+            annotation = .draft(parameters.angle, path, walls: walls)
+        default:
+            return nil
+        }
+        return BlueprintAnnotation(source: .feature(id), feature: annotation)
+    }
+
+    private func blueprintAnnotations(selected: BlueprintAnnotation?, in bodies: [EvaluatedBody]) -> [BlueprintAnnotation] {
+        var annotations = selected.map { [$0] } ?? []
+        guard !document.editing else { return annotations }
+        var seen = Set(annotations.map(\.request))
+        for pin in blueprintPins {
+            let resolved: BlueprintAnnotation?
+            switch pin.source {
+            case .feature(let id):
+                resolved = featureAnnotation(id, in: document.part, bodies: bodies)
+            case .diameter(let reference):
+                resolved = reference.resolve(in: bodies).flatMap { selection in
+                    selection.isShown(withTangentEdges: document.viewportShowsTangentEdges) ? diameterAnnotation(selection) : nil
+                }
+            }
+            if let resolved, seen.insert(resolved.request).inserted { annotations.append(resolved) }
+        }
+        return annotations
+    }
+
+    private func buildBlueprintAnchors(_ annotations: [BlueprintAnnotation]) async {
+        guard !Task.isCancelled else { return }
+        let requests = Set(annotations.map(\.request))
+        let cached = blueprintResults.filter { requests.contains($0.key) }
+        let pending = annotations.filter { cached[$0.request] == nil }
+        blueprintResults = cached
+        guard !pending.isEmpty else { return }
+        let geometry = document.geometry
+        let worker = Task.detached(priority: .userInitiated) {
+            var results: [BlueprintRequest: BlueprintResult] = [:]
+            for annotation in pending {
+                if Task.isCancelled { break }
+                let anchors = try? await annotation.feature.makeAnchors(using: geometry)
+                results[annotation.request] = BlueprintResult(anchors: anchors)
+            }
+            return results
+        }
+        let results = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+        if !Task.isCancelled { blueprintResults = cached.merging(results) { _, new in new } }
+    }
+
+    private func pin(for annotation: BlueprintAnnotation) -> BlueprintPin? {
+        guard blueprintResults[annotation.request]?.anchors != nil else { return nil }
+        switch annotation.source {
+        case .feature(let id):
+            guard let feature = document.part.package.manifest.features.first(where: { $0.id == id }) else { return nil }
+            return BlueprintPin(source: .feature(id), title: feature.name)
+        case .diameter(let body, let source, let ordinal):
+            guard case .diameter(let selection) = annotation.feature else { return nil }
+            let name = document.bodyDisplayNames.label(for: body.bodyId)
+            return BlueprintPin(source: .diameter(BlueprintDiameterReference(selection)),
+                                title: String(localized: "\(name) · \(source.rawValue) \(ordinal)"))
         }
     }
 
-    @ViewBuilder private func blueprintCallout(_ feature: BlueprintFeature, anchors: BlueprintAnchors,
-                                                split: Double, bodies: [EvaluatedBody]) -> some View {
-        let unit = document.unit
-        let spec: (tint: Color, lines: [String], resolve: (BlueprintProjection) -> CGPoint?)? = {
-            switch (feature, anchors) {
-            case (.hole(let hole, let path, let diagnostics), .hole(let anchors)):
-                return (style.linear, BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics).lines,
-                        { anchors.visiblePoint(in: $0, on: path.body.version, bodies: bodies) })
-            case (.fillet(let radius, let endRadius, let path), .face(let anchors)):
-                let value = Dimensions.format(radius, unit: unit)
-                let label = endRadius.map { String(localized: "R \(value) → \(Dimensions.format($0, unit: unit)) \(unit.rawValue)") }
-                    ?? String(localized: "R \(value) \(unit.rawValue)")
-                return (style.linear, [label], { anchors.visiblePoint(in: $0, on: path.body.version, bodies: bodies) })
-            case (.chamfer(let annotation, let path), .face(let anchors)):
-                return (annotation.usesAngle ? style.count : style.linear, [annotation.label(unit: unit)],
-                        { anchors.visiblePoint(in: $0, on: path.body.version, bodies: bodies) })
-            case (.draft(let angle, let path, _), .face(let anchors)):
-                return (style.count, [String(localized: "Draft \(Dimensions.formatAngle(angle))°")],
-                        { anchors.visiblePoint(in: $0, on: path.body.version, bodies: bodies) })
-            case (.diameter(let selection), .diameter(let callout)):
-                return (style.linear, [String(localized: "Ø\(Dimensions.format(callout.diameter, unit: unit)) \(unit.rawValue)")],
-                        { callout.visiblePoint(in: $0, on: selection.body.version, bodies: bodies) })
-            default:
-                return nil
+    private func blueprintPinControls(current: BlueprintPin?) -> some View {
+        let isPinned = current.map { pin in blueprintPins.contains { $0.id == pin.id } } ?? false
+        return Menu {
+            Button(isPinned ? "Unpin Selected Callout" : "Pin Selected Callout") {
+                guard let current else { return }
+                if isPinned { blueprintPins.removeAll { $0.id == current.id } }
+                else { blueprintPins.append(current) }
             }
-        }()
-        if let spec {
-            BlueprintCallout(camera: viewportCamera.value, split: split, style: style, tint: spec.tint,
-                             lines: spec.lines, anchorPoint: spec.resolve)
+            .disabled(current == nil)
+            if !blueprintPins.isEmpty {
+                Menu("Remove Pin") {
+                    ForEach(blueprintPins) { pin in
+                        Button(pin.title) { blueprintPins.removeAll { $0.id == pin.id } }
+                    }
+                }
+                Button("Clear Callout Pins") { blueprintPins.removeAll() }
+            }
+        } label: {
+            Label("Callouts", systemImage: blueprintPins.isEmpty ? "pin" : "pin.fill")
+                .foregroundStyle(blueprintPins.isEmpty ? Color.primary : style.linear)
         }
+        .help("Select a feature or round subshape to pin its Blueprint callout.")
+    }
+
+    private func blueprintLabel(_ feature: BlueprintFeature, anchors: BlueprintAnchors,
+                                bodies: [EvaluatedBody]) -> BlueprintCalloutLabel? {
+        let unit = document.unit
+        switch feature {
+        case .hole(let hole, let path, let diagnostics):
+            if case .hole(let anchors) = anchors {
+                let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics)
+                return BlueprintCalloutLabel(tint: style.linear, lines: annotation.lines) { projection in
+                    guard simd_dot(path.placement.direction(path.outward), SIMD3<Double>(projection.camera.eyeDirection)) > 0.05
+                    else { return nil }
+                    return anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
+                }
+            }
+        case .fillet(let radius, let endRadius, let path):
+            if case .face(let anchors) = anchors {
+                let value = Dimensions.format(radius, unit: unit)
+                let annotation = endRadius.map { end in
+                    String(localized: "R \(value) → \(Dimensions.format(end, unit: unit)) \(unit.rawValue)")
+                } ?? String(localized: "R \(value) \(unit.rawValue)")
+                return BlueprintCalloutLabel(tint: style.linear, lines: [annotation]) { projection in
+                    anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
+                }
+            }
+        case .chamfer(let annotation, let path):
+            if case .face(let anchors) = anchors {
+                return BlueprintCalloutLabel(tint: annotation.usesAngle ? style.count : style.linear,
+                                             lines: [annotation.label(unit: unit)]) { projection in
+                    anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
+                }
+            }
+        case .draft(let angle, let path, _):
+            if case .face(let anchors) = anchors {
+                let value = Dimensions.formatAngle(angle)
+                return BlueprintCalloutLabel(tint: style.count, lines: [String(localized: "Draft \(value)°")]) { projection in
+                    anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
+                }
+            }
+        case .diameter(let selection):
+            if case .diameter(let callout) = anchors {
+                let value = Dimensions.format(callout.diameter, unit: unit)
+                return BlueprintCalloutLabel(tint: style.linear, lines: [String(localized: "Ø\(value) \(unit.rawValue)")]) { projection in
+                    callout.visiblePoint(in: projection, on: selection.body.version, bodies: bodies)
+                }
+            }
+        }
+        return nil
     }
 
     private func sample(_ request: SectionRequest, plane: ViewportSection, bodies: [EvaluatedBody]) async {
@@ -829,6 +975,39 @@ struct BlueprintDiameterSelection: Sendable {
     }
 }
 
+struct BlueprintDiameterReference: Hashable, Sendable {
+    enum Reference: Hashable, Sendable {
+        case key(String)
+        case ordinal(UInt32, mesh: UUID)
+    }
+
+    let bodyID: CADID
+    let source: GeometryService.DiameterSource
+    let reference: Reference
+
+    func resolve(in bodies: [EvaluatedBody]) -> BlueprintDiameterSelection? {
+        guard let body = bodies.first(where: { $0.id == bodyID }) else { return nil }
+        let pick: SceneDocument.Pick
+        switch reference {
+        case .key(let key):
+            pick = .init(kind: source.pickKind, version: body.version, key: key)
+        case .ordinal(let ordinal, let mesh):
+            guard body.scene.mesh.id == mesh else { return nil }
+            pick = .init(kind: source.pickKind, version: body.version, key: "", meshOrdinal: ordinal)
+        }
+        return BlueprintDiameterSelection(pick: pick, body: body)
+    }
+}
+
+extension BlueprintDiameterReference {
+    init(_ selection: BlueprintDiameterSelection) {
+        let mesh = selection.body.scene.mesh
+        let references = selection.source == .edge ? mesh.edgeReferences : mesh.faceReferences
+        self.init(bodyID: selection.body.id, source: selection.source,
+                  reference: references[selection.ordinal].map(Reference.key) ?? .ordinal(selection.ordinal, mesh: mesh.id))
+    }
+}
+
 struct BlueprintDiameterCallout: Sendable {
     fileprivate enum Anchor: Sendable { case edge(BlueprintEdgeAnchors), face(BlueprintFaceAnchors) }
     let diameter: Double
@@ -957,55 +1136,137 @@ struct BlueprintCalloutPlacement {
         }
     }
 
-    static func resolve(anchor: CGPoint, boxSize: CGSize, in pane: CGRect) -> Self? {
+    static func resolve(anchor: CGPoint, boxSize: CGSize, in pane: CGRect,
+                        avoiding boxes: [CGRect] = [], leavingVisible anchors: [CGPoint] = [],
+                        leavingLeadersVisible leaders: [(anchor: CGPoint, contact: CGPoint)] = []) -> Self? {
         let available = pane.insetBy(dx: margin, dy: margin)
         guard pane.contains(anchor), boxSize.width > 0, boxSize.height > 0,
               boxSize.width <= available.width, boxSize.height <= available.height else { return nil }
+        func clipPlanes(_ box: CGRect) -> [SIMD4<Double>] {
+            [SIMD4<Double>(1, 0, 0, -Double(box.minX)), SIMD4<Double>(-1, 0, 0, Double(box.maxX)),
+             SIMD4<Double>(0, 1, 0, -Double(box.minY)), SIMD4<Double>(0, -1, 0, Double(box.maxY))]
+        }
+        let occupied = boxes.filter { !$0.isEmpty }.map { $0.insetBy(dx: -4, dy: -4) }
+        let leaderObstructions = occupied.map(clipPlanes)
+        let visibleLeaders = leaders.map {
+            (SIMD4(Double($0.anchor.x), Double($0.anchor.y), 0, 1),
+             SIMD4(Double($0.contact.x), Double($0.contact.y), 0, 1))
+        }
+        let leaderStart = SIMD4(Double(anchor.x), Double(anchor.y), 0, 1)
+        func placement(x: CGFloat, y: CGFloat) -> Self? {
+            let origin = CGPoint(x: min(available.maxX - boxSize.width, max(available.minX, x)),
+                                 y: min(available.maxY - boxSize.height, max(available.minY, y)))
+            let box = CGRect(origin: origin, size: boxSize)
+            let markerClearance = box.insetBy(dx: -3, dy: -3)
+            guard !markerClearance.contains(anchor), !anchors.contains(where: markerClearance.contains),
+                  !occupied.contains(where: box.intersects) else { return nil }
+            if !visibleLeaders.isEmpty {
+                let planes = clipPlanes(markerClearance)
+                guard !visibleLeaders.contains(where: { ViewportClip.segment($0.0, $0.1, against: planes) != nil }) else {
+                    return nil
+                }
+            }
+
+            let straightEdges = box.insetBy(dx: min(4, box.width / 2), dy: min(4, box.height / 2))
+            let contact: CGPoint
+            if anchor.x < box.minX || anchor.x > box.maxX {
+                contact = CGPoint(x: anchor.x < box.minX ? box.minX : box.maxX,
+                                  y: min(straightEdges.maxY, max(straightEdges.minY, anchor.y)))
+            } else {
+                contact = CGPoint(x: min(straightEdges.maxX, max(straightEdges.minX, anchor.x)),
+                                  y: anchor.y < box.minY ? box.minY : box.maxY)
+            }
+            let leaderEnd = SIMD4(Double(contact.x), Double(contact.y), 0, 1)
+            guard !leaderObstructions.contains(where: {
+                ViewportClip.segment(leaderStart, leaderEnd, against: $0) != nil
+            }) else { return nil }
+            return Self(box: box, contact: contact)
+        }
+
         let clearance: CGFloat = 16
-        for y in [anchor.y - boxSize.height - clearance, anchor.y + clearance] {
-            for x in [anchor.x + clearance, anchor.x - boxSize.width - clearance] {
-                let box = CGRect(origin: CGPoint(x: min(available.maxX - boxSize.width, max(available.minX, x)),
-                                                 y: min(available.maxY - boxSize.height, max(available.minY, y))),
-                                 size: boxSize)
-                guard !box.insetBy(dx: -3, dy: -3).contains(anchor) else { continue }
-                let straight = box.insetBy(dx: min(4, box.width / 2), dy: min(4, box.height / 2))
-                let contact = anchor.x < box.minX || anchor.x > box.maxX
-                    ? CGPoint(x: anchor.x < box.minX ? box.minX : box.maxX, y: min(straight.maxY, max(straight.minY, anchor.y)))
-                    : CGPoint(x: min(straight.maxX, max(straight.minX, anchor.x)), y: anchor.y < box.minY ? box.minY : box.maxY)
-                return Self(box: box, contact: contact)
+        let sideX = [anchor.x + clearance, anchor.x - boxSize.width - clearance]
+        let sideY = [anchor.y - boxSize.height - clearance, anchor.y + clearance]
+        for y in sideY {
+            for x in sideX {
+                if let result = placement(x: x, y: y) { return result }
+            }
+        }
+        let centerX = anchor.x - boxSize.width / 2
+        let centerY = anchor.y - boxSize.height / 2
+        for x in sideX {
+            if let result = placement(x: x, y: centerY) { return result }
+        }
+        for y in sideY {
+            if let result = placement(x: centerX, y: y) { return result }
+        }
+        // In a narrow pane, both side preferences may clamp to the same column.
+        // Try the free space beside each obstacle without searching a grid of the pane.
+        for box in occupied {
+            for y in [box.minY - boxSize.height - 1, box.maxY + 1] {
+                for x in [centerX] + sideX {
+                    if let result = placement(x: x, y: y) { return result }
+                }
+            }
+            for x in [box.minX - boxSize.width - 1, box.maxX + 1] {
+                for y in [centerY] + sideY {
+                    if let result = placement(x: x, y: y) { return result }
+                }
             }
         }
         return nil
     }
 }
 
-private struct BlueprintCallout: View {
-    let camera: Camera; let split: Double; let style: WorkspaceStyle; let tint: Color
-    let lines: [String]; let anchorPoint: (BlueprintProjection) -> CGPoint?
+private struct BlueprintCalloutLabel {
+    let tint: Color
+    let lines: [String]
+    let anchorPoint: (BlueprintProjection) -> CGPoint?
+}
+
+private struct BlueprintCallouts: View {
+    let camera: Camera
+    let split: Double
+    let style: WorkspaceStyle
+    let labels: [BlueprintCalloutLabel]
+    let obstruction: CGRect
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         Canvas { context, size in
-            guard let projection = BlueprintProjection(camera: camera, split: split, size: size, displayScale: displayScale),
-                  let anchor = anchorPoint(projection) else { return }
+            guard let projection = BlueprintProjection(camera: camera, split: split, size: size, displayScale: displayScale)
+            else { return }
             let pane = projection.pane, padding = CGSize(width: 6, height: 4)
             let width = pane.width - 2 * (BlueprintCalloutPlacement.margin + padding.width)
             guard width > 0 else { return }
             let font = Font.system(.caption, design: .monospaced)
-            let idealSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-            let wrapped = BlueprintCalloutPlacement.wrappedLines(lines, width: width) {
-                context.resolve(Text($0).font(font)).measure(in: idealSize).width
+            let ideal = CGFloat.greatestFiniteMagnitude
+            let idealSize = CGSize(width: ideal, height: ideal)
+            let projected = labels.compactMap { label in label.anchorPoint(projection).map { (label, $0) } }
+            let anchors = projected.map(\.1)
+            var occupied = obstruction.isEmpty ? [] : [obstruction]
+            var leaders: [(anchor: CGPoint, contact: CGPoint)] = []
+            var ink = context
+            ink.clip(to: Path(pane))
+            for (label, anchor) in projected {
+                let wrapped = BlueprintCalloutPlacement.wrappedLines(label.lines, width: width) { line in
+                    ink.resolve(Text(line).font(font)).measure(in: idealSize).width
+                }
+                let text = ink.resolve(Text(wrapped.joined(separator: "\n")).font(font).foregroundStyle(label.tint))
+                let textSize = text.measure(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+                let boxSize = CGSize(width: min(width, ceil(textSize.width)) + 2 * padding.width,
+                                     height: ceil(textSize.height) + 2 * padding.height)
+                guard let placement = BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: boxSize, in: pane,
+                                                                          avoiding: occupied, leavingVisible: anchors,
+                                                                          leavingLeadersVisible: leaders) else { continue }
+                occupied.append(placement.box)
+                leaders.append((anchor, placement.contact))
+                var leader = Path()
+                leader.move(to: anchor)
+                leader.addLine(to: placement.contact)
+                ink.stroke(leader, with: .color(label.tint.opacity(0.8)), lineWidth: 1)
+                ink.fill(Path(roundedRect: placement.box, cornerRadius: 4), with: .color(style.paper.opacity(0.96)))
+                ink.draw(text, in: placement.box.insetBy(dx: padding.width, dy: padding.height))
             }
-            let text = context.resolve(Text(wrapped.joined(separator: "\n")).font(font).foregroundStyle(tint))
-            let textSize = text.measure(in: CGSize(width: width, height: .greatestFiniteMagnitude))
-            let boxSize = CGSize(width: min(width, ceil(textSize.width)) + 2 * padding.width,
-                                 height: ceil(textSize.height) + 2 * padding.height)
-            guard let placement = BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: boxSize, in: pane) else { return }
-            var leader = Path(); leader.move(to: anchor); leader.addLine(to: placement.contact)
-            var ink = context; ink.clip(to: Path(pane))
-            ink.stroke(leader, with: .color(tint.opacity(0.8)), lineWidth: 1)
-            ink.fill(Path(roundedRect: placement.box, cornerRadius: 4), with: .color(style.paper.opacity(0.96)))
-            ink.draw(text, in: placement.box.insetBy(dx: padding.width, dy: padding.height))
         }
         .allowsHitTesting(false).accessibilityHidden(true)
     }

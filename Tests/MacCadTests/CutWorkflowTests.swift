@@ -3628,6 +3628,44 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(BlueprintCalloutPlacement.wrappedLines(lines, width: 40) { CGFloat($0.count) }, lines)
     }
 
+    func testBlueprintCalloutLayoutKeepsPinnedLabelsAndLeadersClear() throws {
+        let pane = CGRect(x: 0, y: 0, width: 320, height: 240)
+        let anchor = CGPoint(x: 160, y: 120)
+        let size = CGSize(width: 80, height: 40)
+        let preferred = try XCTUnwrap(BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: size, in: pane))
+
+        let anotherAnchor = CGPoint(x: 90, y: 80)
+        let second = try XCTUnwrap(BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: size, in: pane,
+                                                                    avoiding: [preferred.box], leavingVisible: [anotherAnchor]))
+        XCTAssertFalse(second.box.intersects(preferred.box))
+        XCTAssertFalse(second.box.contains(anotherAnchor))
+        XCTAssertGreaterThan(second.box.minY, anchor.y)
+
+        let midpoint = CGPoint(x: (anchor.x + preferred.contact.x) / 2, y: (anchor.y + preferred.contact.y) / 2)
+        let control = CGRect(x: midpoint.x - 2, y: midpoint.y - 2, width: 4, height: 4)
+        XCTAssertFalse(preferred.box.intersects(control))
+        let besideControl = try XCTUnwrap(BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: size, in: pane,
+                                                                           avoiding: [control]))
+        XCTAssertLessThan(besideControl.contact.x, anchor.x)
+        XCTAssertFalse(besideControl.box.intersects(control))
+
+        let leader = (anchor: CGPoint(x: 200, y: 55), contact: CGPoint(x: 200, y: 112))
+        XCTAssertFalse(preferred.box.contains(leader.anchor) || preferred.box.contains(leader.contact))
+        let besideLeader = try XCTUnwrap(BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: size, in: pane,
+                                                                          leavingLeadersVisible: [leader]))
+        XCTAssertLessThan(besideLeader.box.maxX, leader.anchor.x)
+
+        let narrow = CGRect(x: 0, y: 0, width: 154, height: 312)
+        let narrowAnchor = CGPoint(x: narrow.midX, y: narrow.midY)
+        let wideLabel = CGSize(width: 132, height: 52)
+        let sideControls = [CGRect(x: 10, y: 90, width: 18, height: 25), CGRect(x: 10, y: 185, width: 18, height: 25)]
+        let furtherAway = try XCTUnwrap(BlueprintCalloutPlacement.resolve(anchor: narrowAnchor, boxSize: wideLabel, in: narrow,
+                                                                        avoiding: sideControls))
+        XCTAssertLessThan(furtherAway.box.maxY, sideControls[0].minY)
+        XCTAssertTrue(narrow.contains(furtherAway.box))
+        XCTAssertNil(BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: size, in: pane, avoiding: [pane]))
+    }
+
     @MainActor func testBlueprintHoleLeaderFollowsAVisiblePatternRim() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         var draft = SketchDraft()

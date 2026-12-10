@@ -48,7 +48,7 @@ enum MeasurementMode: String, CaseIterable {
         case .volume: "Select one body in the viewport or navigator."
         case .massProperties: "Choose one body to measure its volume, surface area, and center of mass."
         case .distance: "Select a vertex, then Shift-click a second vertex."
-        case .wallThickness: "Click a point on a planar or cylindrical face. MacCad measures inward until the material ends."
+        case .wallThickness: "Click a point on a planar, cylindrical, or conical face. MacCad measures inward until the material ends."
         case .pitchCircle: "Select a hole rim, then Shift-click two more rims on the same plane."
         case .angle: "Select two planar faces or two straight edges."
         case .clearance: "Choose two bodies or click the first body and Shift-click the second."

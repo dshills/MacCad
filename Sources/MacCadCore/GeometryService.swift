@@ -71,7 +71,7 @@ public struct SolidProperties: Sendable {
 
 /// A supported opening in the published solid's face map.
 public struct ShellFaceOpening: Equatable, Sendable {
-    public let ordinal: UInt32, normal: SIMD3<Double>, area: Double
+    public let ordinal: UInt32, normal: SIMD3<Double>, area: Double, depth: Double
 }
 
 public struct VariableFilletEndpoint: Equatable, Sendable {
@@ -1066,7 +1066,7 @@ public final class GeometryService: Sendable {
     public func shellFaceOpenings(of solid: Solid) async throws -> [ShellFaceOpening] {
         try await run {
             try Self.queryBuffer(MCGShellOpening()) { mcg_shell_face_options(solid.pointer, $0, $1, $2) }.map {
-                ShellFaceOpening(ordinal: $0.ordinal, normal: $0.normal.vector, area: $0.area)
+                ShellFaceOpening(ordinal: $0.ordinal, normal: $0.normal.vector, area: $0.area, depth: $0.depth)
             }
         }
     }

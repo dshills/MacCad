@@ -1321,6 +1321,92 @@ The STEP regression checks a Ø10 mm bore rim and cylindrical wall, a Ø6 mm sem
 
 The full Xcode suite executed 557 tests in 105.448 seconds with 554 passes, three opt-in skips, and zero failures. All test instances exited. Hosted scratch was empty, and the recovery and both system and user temporary inventories matched their baselines.
 
+## Pinned Blueprint callouts
+
+### Native walkthrough
+
+In Bolt Circle Demo, pinning the outside diameter and countersunk hole pattern kept Ø64 mm and the six-hole Ø4 mm callout visible after clearing the selection. Both labels paused during Section and returned when it closed. Pinning produced no Undo entry.
+
+Editing the circular pattern from six to five instances updated the pinned callout and its angular step from +60° to +72°. The Ø64 mm label stayed on the outside rim after Apply. Undo restored the six-hole callout. The narrow pane kept both visible labels clear of each other. Removing the rim pin left the hole label visible, and clearing the pins removed it. The disposable package manifest matched its original SHA-256 after discarding the edit and quitting.
+
+### Hosted Xcode checks
+
+The layout regression places competing labels around their exact anchors and verifies that boxes, markers, controls, and accepted leaders remain visible. It checks alternate placements in a narrow pane and omission when there is no clear placement. The reference regression resolves a pinned rim after retessellation and a rigid move. A mesh-only pin expires when the mesh is replaced, even if the numeric ordinal recurs.
+
+The full Xcode suite executed 559 tests in 105.718 seconds with 556 passes, three opt-in skips, and zero failures. All test processes and app instances exited. Hosted scratch was empty, the temporary inventories matched their baselines, and the test recovery directory contained only its zero-byte lock, which was removed.
+
+## Tapered rectangular Shell
+
+### Native walkthrough
+
+Draft Faces tapered all four walls of a 60 × 40 × 20 mm blank by 10°. The blank measured 41,278.560 mm³. Shell offered both parallel end caps and showed a 20 mm stock depth. With 2 mm walls and a 3 mm floor, the larger opening left 11,581.229 mm³ and the smaller opening left 13,106.810 mm³. Both previews kept the original outside bounds and showed a 17 mm cavity depth.
+
+A 20 mm floor marked Floor Thickness, disabled Apply, and kept the previous volume, cavity depth, and visible geometry. Look at Opening faced the selected cap. Applying the smaller opening, then changing the original draft angle to 6°, rebuilt the same enclosure at 13,337.678 mm³. Undo and Redo restored both volumes. A cold reopen restored the valid Draft Faces and Shell features, the final volume, and the 2 mm wall and 3 mm floor settings.
+
+### Hosted Xcode and OCCT checks
+
+The Draft regression checks both openings, exact volume, normal thickness on a sloped wall, readouts, and invalid-preview retention. The eccentric Loft regression independently offsets four unequal slopes and verifies the floor and wall references, a floor-supported sketch and through hole, named upstream changes, Undo, Redo, and native reopening. A standalone OCCT probe also verified both openings after a three-axis rigid move and a STEP round-trip through the persistent import path.
+
+The full Xcode suite executed 561 tests in 107.515 seconds with 558 passes, three opt-in skips, and zero failures. All app and test processes exited. Hosted scratch was empty. The disposable package and result bundle, one empty recovery lock directory, and four empty Xcode temporary directories were removed.
+
+## Conical Shell and wall inspection
+
+### Native walkthrough
+
+Draft Faces tapered a Ø40 × 20 mm blank by 12°, leaving 20,169.114 mm³. With a 2.5 mm wall and 4 mm floor, Shell previewed 7,661.664 mm³ through the wide opening and 8,971.005 mm³ through the narrow opening. Both kept the outside bounds and showed a 16 mm cavity depth. A 20 mm wall disabled Apply and kept the last valid cavity on screen.
+
+Measure Wall Thickness read 2.5 mm on the sloped exterior in Front view and 4 mm at the cavity floor in Top view. Editing the taper to 8° rebuilt the shell at 9,214.141 mm³. Undo and Redo restored the respective volumes. A cold reopen retained the valid Draft Faces and Shell features, the opening, the 2.5 mm wall, and the 4 mm floor.
+
+### Hosted Xcode and OCCT checks
+
+The drafted-round regression checks exact volumes and both conical wall normals, with picks offset from the true surface to simulate viewport tessellation. The moved coaxial Loft regression verifies the floor and a downstream drain through named changes, Undo, Redo, and native reopening, then shells the STEP-imported stock. Standalone OCCT probes also checked both openings after rigid placement and STEP import, and verified the exact wall spans from seam and off-surface picks.
+
+The full Xcode suite executed 563 tests in 108.194 seconds with 560 passes, three opt-in skips, and zero failures. All native and hosted test processes exited. Hosted scratch was empty. The disposable fixture and result bundle, one empty recovery lock directory, and four empty temporary directories were removed.
+
+## Rounded tapered Shell
+
+### Native walkthrough
+
+The visible Select All Walls button in Draft Faces selected the four straight sides and four curved corners of a 60 × 40 × 20 mm blank with R8 corners. An 8° taper produced 41,831.129 mm³. With a 2 mm wall and 3 mm floor, Shell left 11,565.872 mm³ from the wide opening and 12,746.697 mm³ from the narrow opening. Both previews showed 17 mm of cavity depth and the original outside bounds.
+
+A 5.5 mm wall consumed the inner corner radius. The inspector marked the wall field, disabled Apply, and kept the 12,746.697 mm³ preview and its cavity depth. Measure Wall Thickness read 2 mm perpendicular to a highlighted tapered corner in Front view and 3 mm on the cavity floor in Top view.
+
+Changing the draft to 5° rebuilt the applied narrow-opening Shell at 12,888.267 mm³. Undo and Redo restored both volumes. A cold reopen showed both features valid and retained the opening and the independent 2 mm and 3 mm settings.
+
+### Hosted Xcode and OCCT checks
+
+The hosted regression verifies both cap orientations, analytic corner radii and volumes, inner and outer corner normals from off-surface picks, and a floor-supported drain through named radius and taper edits, Undo, Redo, and native reopening. Standalone OCCT probes also verified unequal corner radii, both openings on a fixed-axis rounded Loft after a rigid move and STEP round-trip, and exact wall thickness on all four corners.
+
+The full Xcode suite executed 564 tests in 109.001 seconds with 561 passes, three opt-in skips, and zero failures. All native and hosted test processes exited. Hosted scratch was empty. The disposable fixture and result bundle, empty recovery lock and temporary folders, and the diagnostic from the disposable fixture generator were removed.
+
+## Distance stations on open paths
+
+### Native walkthrough
+
+In Sketch Normal to Path, From Start offered a 30 mm midpoint on the first 60 mm line of a three-segment elbow. Entering 61 mm kept the guide visible, marked the distance field, and disabled Open Sketch. Entering the named length `station` opened the section sketch at 20 mm. Positioned Circle created a fully constrained Ø8 mm section at the sketch origin.
+
+Sweep showed a 20 mm start and three segments in Connected Path. Preview and Apply produced one valid body of 5,097.72 mm³. Editing the position to `station + 10 mm` retained the section and rebuilt Sweep at 4,595.066 mm³. Undo and Redo restored both volumes. After saving and quitting, a fresh launch showed all three features valid and retained the 30 mm expression and rebuilt volume.
+
+### Hosted Xcode and cleanup checks
+
+The four new tests verify physical distance and tangent on lines, clockwise arcs, and cubic splines from both endpoints. They also verify the manifest encoding, reverse Sweep traversal, named edits, stable body and cap references, Undo, Redo, save and reopen, and repair after shortening a source segment.
+
+The full Xcode suite executed 568 tests in 108.500 seconds with 565 passes, three opt-in skips, and zero failures. All MacCad and hosted test processes exited. Hosted scratch was empty. The model, result bundles, three temporary folders, and one empty recovery lock were removed. No new test entries remained in the user or system temporary directories.
+
+## Closed loops from interior Sweep stations
+
+### Native walkthrough
+
+On a 50 × 32 mm route with four R10 corners, Sketch Normal to Path placed a Ø8 mm section at a named distance of 8 mm from the end of the first corner arc. With a 1 mm wall, Single Segment previewed 169.507 mm³. Connected Path showed a closed loop of all eight authored segments and previewed 3,229.001 mm³. After Apply, Section at Y = 0 mm showed two clear bores and reported 43.982297 mm² of material.
+
+Changing the station expression to `bearing_station + 2 mm` moved the section to 10 mm from the end. Sweep retained the same closed-loop volume. A fresh launch showed all three features valid and preserved the expression, the closed route, and the single solid.
+
+### Hosted Xcode and cleanup checks
+
+The regressions verify reverse traversal, exact volumes and cap placement, stable wall and edge references for a closed rectangular duct, named edits, Undo and Redo, and native package reopening. They verify that replay blocks a saved loop when its closing join opens, rejects an off-center section with a station-specific error, and retains the previous geometry for legacy trimmed routes.
+
+The final full Xcode suite executed 570 tests in 109.555 seconds with 567 passes, three opt-in skips, and zero failures. The native and hosted test processes exited. Hosted scratch was empty. The model, result bundles, empty temporary folders, and one empty recovery lock were removed. User and system temporary directories had no new test entries after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

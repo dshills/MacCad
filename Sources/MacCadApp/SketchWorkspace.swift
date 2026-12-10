@@ -1224,7 +1224,7 @@ struct SketchCanvas: View {
         case (_, .some): "Midplane"
         case (.datum(let plane), nil): plane.rawValue
         case (.pathNormal(let path, let segment, let endpoint), nil):
-            "Normal to path · \(endpoint.positionTitle(on: document.sweepPathSegments(in: path).first { $0.id == segment }?.curve, angle: session.pathAngle?.value))"
+            "Normal to path · \(endpoint.positionTitle(on: document.sweepPathSegments(in: path).first { $0.id == segment }?.curve, angle: session.pathAngle?.value, distance: session.pathDistance?.value, unit: document.unit))"
         default: "Planar face"
         }
         guard session.planeOffset.value != 0 else { return support }

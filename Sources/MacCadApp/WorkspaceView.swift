@@ -295,8 +295,10 @@ struct FeatureReferences {
             case .pathNormal(let path, let segment, let endpoint): {
                 if let segments = part.sketches[path]?.solution.sketch.entities.filter(SweepParameters.isPathSegment),
                    let index = segments.firstIndex(where: { $0.id == segment }) {
-                    let angle: Double? = if case .sketch(let p) = feature.parameters { p.pathAngle } else { nil }
-                    return "Segment \(index + 1) · \(endpoint.positionTitle(on: segments[index].curve, angle: angle))"
+                    let sketch: SketchParameters? = if case .sketch(let parameters) = feature.parameters { parameters } else { nil }
+                    let position = endpoint.positionTitle(on: segments[index].curve, angle: sketch?.pathAngle,
+                                                          distance: sketch?.pathDistance, unit: part.package.manifest.displayLengthUnit)
+                    return "Segment \(index + 1) · \(position)"
                 }
                 return "Path segment unavailable"
             }()
@@ -779,7 +781,11 @@ struct WorkspaceView: View {
         let segments = paths.contains(where: { $0.id == draft.path }) ? document.sweepPathSegments(in: draft.path) : []
         let curve = segments.first { $0.id == draft.segment }?.curve, isCircle = curve?.kind == .circle
         let positions = curve.map(SketchPathEndpoint.supportedPositions) ?? [.start, .end]
-        let title = draft.sketchToReplace == nil ? "Normal to Path" : isCircle ? "Edit Path Position" : "Replace Path Reference"
+        let title = draft.sketchToReplace == nil ? "Normal to Path" : "Edit Path Position"
+        let position = Picker("Position", selection: Binding(get: { draft.endpoint }, set: { document.setPathPlaneEndpoint($0) })) {
+            ForEach(positions, id: \.self) { Text($0.positionTitle(on: curve)).tag($0) }
+            if !positions.contains(draft.endpoint) { Text("Unavailable position").tag(draft.endpoint).disabled(true) }
+        }.disabled(curve == nil)
         return VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             Text(isCircle ? "Positive angles run counterclockwise from the path sketch’s +X axis."
@@ -799,21 +805,53 @@ struct WorkspaceView: View {
                 }
                 ForEach(Array(segments.enumerated()), id: \.element.id) { Text("Segment \($0 + 1) · \($1.curve.kind.rawValue.capitalized)").tag(Optional($1.id)) }
             }.disabled(segments.isEmpty)
-            Picker(isCircle ? "Position" : "Endpoint", selection: Binding(get: { draft.endpoint }, set: { document.setPathPlaneEndpoint($0) })) {
-                ForEach(positions, id: \.self) { Text($0.positionTitle(on: curve)).tag($0) }
-                if !positions.contains(draft.endpoint) { Text("Unavailable position").tag(draft.endpoint).disabled(true) }
-            }.pickerStyle(.segmented).disabled(curve == nil)
+            if isCircle { position.pickerStyle(.segmented) }
+            else { position }
             if isCircle, draft.endpoint == .customAngle {
                 planeAngleField(label: "Path angle", angle: draft.angle, text: draft.angleText, issue: draft.angleIssue,
                                 bounds: SketchParameters.pathAngleRange, set: document.setPathPlaneAngle, submit: document.openPathPlaneSketch)
             }
+            if draft.endpoint.usesPathDistance { pathStationDistanceField(draft) }
             if document.viewportPathPlane != nil { Button("Look at Section Plane", systemImage: "viewfinder") { document.lookAtPathPlane() } }
-            if let issue = draft.currentAngleIssue { commandErrorBanner(issue) }
+            if let issue = draft.currentAngleIssue ?? draft.currentDistanceIssue { commandErrorBanner(issue) }
             Spacer()
             InspectorFooter(cancel: document.cancelEditing, primaryTitle: "Open Sketch",
-                            primaryDisabled: document.viewportPathPlane == nil || draft.currentAngleIssue != nil || document.isWorking,
+                            primaryDisabled: document.viewportPathPlane == nil || draft.currentAngleIssue != nil
+                                || draft.currentDistanceIssue != nil || document.isWorking,
                             primary: document.openPathPlaneSketch)
         }.padding(14)
+    }
+
+    @ViewBuilder private func pathStationDistanceField(_ draft: PathPlaneDraft) -> some View {
+        let unit = document.unit
+        let settled = draft.distance.map(document.pathPlaneDistanceText) ?? ""
+        let value = Binding(get: { draft.distanceText }, set: { document.setPathPlaneDistance($0) })
+        let minimum = SketchParameters.pathDistanceRange.lowerBound
+        let maximum = min(SketchParameters.pathDistanceRange.upperBound, (draft.segmentLength ?? 0) - minimum)
+        let scrub: ModelDimensionField.Scrub? = {
+            if let distance = draft.distance, distance.formula == nil,
+               draft.distanceIssue == nil, maximum >= minimum {
+                return .init(value: distance.value, step: unit.multiplier, bounds: minimum...maximum) { newValue, _ in
+                    document.setPathPlaneDistance(document.pathPlaneDistanceText(SketchDimensionInput(value: newValue)))
+                }
+            }
+            return nil
+        }()
+        if let length = draft.segmentLength {
+            LabeledContent("Segment length", value: unit.formatEditableLength(length))
+        }
+        LabeledContent("Distance (\(unit.rawValue))") {
+            HStack(spacing: 5) {
+                if draft.distance?.formula != nil {
+                    Image(systemName: "function").foregroundStyle(style.linear).help(settled)
+                }
+                ModelDimensionField(label: "Path distance", value: value, submit: document.openPathPlaneSketch,
+                                    cancel: { document.setPathPlaneDistance(settled) }, scrub: scrub, textColor: style.linear,
+                                    restoredValueOnEscape: settled)
+                    .frame(height: 21)
+                    .inputFeedback(draft.distanceIssue, tint: style.invalid)
+            }
+        }
     }
 
     private func midplaneInspector(_ draft: MidplaneDraft) -> some View {
@@ -1088,9 +1126,8 @@ struct WorkspaceView: View {
                 }
             }
             if document.canStartFeature, case .sketch = feature.parameters {
-                if !document.editing, case .pathNormal(let path, let segment, _)? = feature.inputs.first, part.states[feature.id]?.title != "Blocked" {
-                    let circle = document.sweepPathSegments(in: path).contains { $0.id == segment && $0.curve.kind == .circle }
-                    Button(circle ? "Edit Path Position" : "Replace Path Reference", action: document.replaceSketchPathPlane)
+                if !document.editing, case .pathNormal? = feature.inputs.first, part.states[feature.id]?.title != "Blocked" {
+                    Button("Edit Path Position", action: document.replaceSketchPathPlane)
                 }
                 if !document.sweepPathSegments(in: feature.id).isEmpty { Button("Sketch Normal to Path", action: document.choosePathPlane) }
             }
@@ -1258,10 +1295,11 @@ struct WorkspaceView: View {
                                     .frame(width: 122, height: 21)
                                     .inputFeedback(document.inputIssue?.fields.contains(field) == true ? document.inputIssue?.message : nil, tint: style.invalid)
                             }
-                        } else if let field = row.input, [.planeOffset, .planeAngle, .pathAngle].contains(field), !document.editing {
+                        } else if let field = row.input, [.planeOffset, .planeAngle, .pathAngle, .pathDistance].contains(field),
+                                  !document.editing {
                             Button {
                                 if field == .planeAngle { document.editAngledPlane() }
-                                else if field == .pathAngle { document.replaceSketchPathPlane() }
+                                else if field == .pathAngle || field == .pathDistance { document.replaceSketchPathPlane() }
                                 else { editFeatureValue(feature.id, field: .planeOffset) }
                             } label: {
                                 if let formula = feature.expressions.first(where: { $0.field == field })?.formula {
@@ -1396,9 +1434,11 @@ struct WorkspaceView: View {
             return [.init("Neutral face", .text(feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face")),
                     .init("Walls", .count(max(0, feature.inputs.count - 2))), .init("Draft angle", .angle(p.angle), input: .amount)]
         case .sketch(let s):
-            return [.init("Plane offset", .length(s.planeOffset), input: .planeOffset)]
-                + (s.planeAngle.map { [.init("Plane angle", .angle($0), input: .planeAngle)] } ?? [])
-                + (s.pathAngle.map { [.init("Path angle", .angle($0), input: .pathAngle)] } ?? [])
+            var values: [FeatureValue] = [.init("Plane offset", .length(s.planeOffset), input: .planeOffset)]
+            if let angle = s.planeAngle { values.append(.init("Plane angle", .angle(angle), input: .planeAngle)) }
+            if let angle = s.pathAngle { values.append(.init("Path angle", .angle(angle), input: .pathAngle)) }
+            if let distance = s.pathDistance { values.append(.init("Path distance", .length(distance), input: .pathDistance)) }
+            return values
         case .loft: return [.init("Sections", .count(feature.inputs.count))]
         case .hollowLoft(let t): return [.init("Sections", .count(feature.inputs.count)), .init("Section wall thickness", .length(t), input: .amount)]
         case .sweep(let p):
@@ -1408,8 +1448,11 @@ struct WorkspaceView: View {
                     values.insert(.init("Cross Section", .text(section.summary(unit: document.unit))), at: 0)
                 }
                 if case .profile(let path)? = feature.inputs.dropFirst().first,
-                   document.sweepPathIsClosed(section: id, path: path, entities: p.pathEntityIds) {
+                   document.sweepPathIsClosed(section: id, path: path, entities: p.pathEntityIds,
+                                              closesAtStation: p.closesAtStation) {
                     values.append(.init("Path", .text("Closed loop")))
+                } else if p.closesAtStation {
+                    values.append(.init("Path", .text("Closed loop · Needs repair")))
                 }
             }
             if let t = p.wallThickness { values.append(.init("Wall thickness", .length(t), input: .amount)) }
@@ -2277,7 +2320,9 @@ private struct ModelingInspectorView: View {
     private var sweepFields: some View {
         let section = document.sweepSectionProfile(for: command.profile)
         let hollowLabel = switch section { case .rectangle?, .roundedRectangle?: "Hollow duct"; default: "Hollow tube" }
-        let closed = document.sweepPathIsClosed(section: command.profile, path: command.sweep.pathSketch, entities: command.sweep.pathEntities)
+        let closed = document.sweepPathIsClosed(section: command.profile, path: command.sweep.pathSketch,
+                                              entities: command.sweep.pathEntities,
+                                              closesAtStation: command.sweep.closesAtStation)
         return VStack(alignment: .leading, spacing: 9) {
             Picker("Result", selection: field(\.mode)) { ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) } }
                 .help("Create a solid, add material along the route, or cut a channel")
@@ -2309,7 +2354,10 @@ private struct ModelingInspectorView: View {
     private func sweepPathFields(closed: Bool) -> some View {
         let draft = command.sweep, options = document.sweepPathSegments(in: draft.pathSketch), count = draft.pathEntities.count
         let isCircle = options.first { $0.id == draft.pathEntities.first }?.curve.kind == .circle
-        let routeTitle = closed ? "Closed loop · \(count) segments" : (count == 1 ? "1 segment in route" : "\(count) segments in route")
+        let routeTitle = if closed { "Closed loop · \(count) segments" }
+        else if draft.closesAtStation { "Closed loop · Needs repair" }
+        else if count == 1 { "1 segment in route" }
+        else { "\(count) segments in route" }
         let labels = Dictionary(uniqueKeysWithValues: options.enumerated().map { ($1.id, "Segment \($0 + 1) · \($1.curve.kind.rawValue.capitalized)") })
         return VStack(alignment: .leading, spacing: 9) {
             Picker("Path sketch", selection: Binding(get: { draft.pathSketch }, set: { document.setSweepPath($0) })) {
@@ -2323,6 +2371,16 @@ private struct ModelingInspectorView: View {
                     Text("Select a segment").tag(nil as CADID?)
                     if let first = draft.pathEntities.first, labels[first] == nil { Text("Missing segment").tag(Optional(first)).disabled(true) }
                     ForEach(options) { entity in if let label = labels[entity.id] { Text(label).tag(Optional(entity.id)) } }
+                }
+                if let path = draft.pathSketch,
+                   let station = document.authoringPart.sweepPathStation(for: command.profile, on: path),
+                   draft.pathEntities.first == station.segment {
+                    let endpoint = station.position == .distanceFromStart ? "start" : "end"
+                    LabeledContent("Sweep start", value: "\(document.unit.formatEditableLength(station.distance)) from \(endpoint)")
+                        .font(.caption)
+                        .help(draft.closesAtStation
+                              ? "The section travels around the full loop and returns to the station."
+                              : "The route begins at the section station and follows the rest of the first segment.")
                 }
                 if isCircle {
                     Text(closed ? "Closed loop · Circle" : "Center the section on the circular path.").font(.caption).foregroundStyle(.secondary)
@@ -2867,7 +2925,14 @@ private struct ModelingInspectorView: View {
                 Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
             }
             Button("Look at Opening", systemImage: "viewfinder") { document.lookAtShellOpening(animated: !reduceMotion) }.disabled(!document.canLookAtShellOpening)
+            if let depths = document.shellDepths {
+                LabeledContent("Stock Depth", value: unit.formatEditableLength(depths.stock))
+                if let cavity = depths.cavity {
+                    LabeledContent("Cavity Depth", value: unit.formatEditableLength(cavity))
+                }
+            }
             labeledDimension("Wall Thickness (\(unit.rawValue))", label: "Wall thickness", input: .amount, maxWidth: 130)
+                .help("Measure perpendicular to the outside wall, including on tapered faces.")
             Toggle("Independent Floor Thickness", isOn: Binding(get: { command.hasIndependentShellFloor }, set: { enabled in
                 document.changeCommand { $0.setIndependentShellFloor(enabled, unit: unit) }
             }))
@@ -2914,6 +2979,9 @@ private struct ModelingInspectorView: View {
         let mesh = command.target.flatMap { document.authoringPart.versions[$0]?.scene.mesh }
         let neutralChoices = mesh?.persistentPlanarFaceOrdinals.sorted() ?? []
         let missing = command.draftWalls.filter { !command.draftWallChoices.contains($0) }
+        let canSelectAll = !command.draftWallChoices.isEmpty
+            && Set(command.draftWalls) != Set(command.draftWallChoices)
+        let selectAll = { document.changeCommand { $0.draftWalls = $0.draftWallChoices } }
         func label(_ key: String) -> String { mesh?.faceOrdinal(for: key).map { "Face \($0)" } ?? "Unavailable face" }
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
@@ -2930,13 +2998,21 @@ private struct ModelingInspectorView: View {
                 }
             }.modelInput(.support, issue: document.inputIssue, tint: style.invalid)
             VStack(alignment: .leading, spacing: 6) {
-                LabeledContent("Walls", value: "\(command.draftWalls.count) selected")
+                HStack {
+                    LabeledContent("Walls", value: "\(command.draftWalls.count) selected")
+                    Spacer(minLength: 6)
+                    if command.draftWallChoices.count > 1 {
+                        Button("Select All Walls", action: selectAll)
+                            .disabled(!canSelectAll)
+                            .help("Select every eligible wall around the neutral face.")
+                    }
+                }
                 HStack {
                     PickToggleButton(active: document.isPickingDraftWalls, title: "Pick Walls",
                                      activeTitle: "Done Picking Walls", activeIcon: "checkmark", action: document.toggleDraftWallPicking)
                         .disabled(command.draftWallChoices.isEmpty)
                     Menu("Choose Walls") {
-                        Button("Select All Walls") { document.changeCommand { $0.draftWalls = $0.draftWallChoices } }.disabled(command.draftWallChoices.isEmpty)
+                        Button("Select All Walls", action: selectAll).disabled(!canSelectAll)
                         Button("Clear Walls") { document.changeCommand { $0.draftWalls = [] } }.disabled(command.draftWalls.isEmpty)
                         Divider()
                         ForEach(command.draftWallChoices, id: \.self) { key in

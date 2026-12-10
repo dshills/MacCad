@@ -209,6 +209,7 @@ typedef struct {
     uint32_t ordinal; /* One-based mesh face ordinal with a persistent face key. */
     MCGPoint normal; /* Outward unit normal in model coordinates. */
     double area; /* Square millimeters. */
+    double depth; /* Perpendicular distance to the opposite cap, in millimeters. */
 } MCGShellOpening;
 // Pass NULL and zero capacity to query the number of eligible openings.
 MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openings, size_t capacity, size_t *count);
@@ -350,7 +351,7 @@ typedef struct {
 MCGStatus mcg_face_distance(const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
                             const MCGShape *second, const char *secondKey, uint32_t secondOrdinal,
                             MCGFaceDistance *out);
-// Measures the material from a point on a planar or cylindrical face along the inward normal.
+// Measures the material from a point on a planar, cylindrical, or conical face along the inward normal.
 // The witnesses are the exact entry and first material exit, in world coordinates.
 MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t meshOrdinal,
                              MCGPoint pickedPoint, MCGFaceDistance *out);

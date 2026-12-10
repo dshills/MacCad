@@ -115,6 +115,7 @@ struct SketchSession {
     var planeOffset = SketchDimensionInput(value: 0)
     var planeAngle: SketchDimensionInput?
     var pathAngle: SketchDimensionInput?
+    var pathDistance: SketchDimensionInput?
     var placedFrame: SketchFrame? { try? frame.placed(atSketchOffset: planeOffset.value) }
 
     var projectedEntities: Set<CADID> {
@@ -131,6 +132,7 @@ struct ShellOpeningChoice {
     let key: String, label: String
     let area: Double?
     let normal: SIMD3<Double>
+    let depth: Double
 }
 
 extension SketchConstraint {
@@ -345,12 +347,16 @@ struct PathPlaneDraft: Equatable {
     var sketchToReplace: CADID?, path: CADID?, segment: CADID?
     var endpoint = SketchPathEndpoint.start
     var angle = SketchDimensionInput(value: .pi / 4), angleText = "45", angleIssue: String?
+    var distance: SketchDimensionInput?, distanceText = "", distanceIssue: String?
+    var distanceFrame: SketchFrame?, segmentLength: Double?
     var circleAngle: SketchDimensionInput? { endpoint == .customAngle ? angle : nil }
     var currentAngleIssue: String? { circleAngle == nil ? nil : angleIssue }
+    var stationDistance: SketchDimensionInput? { endpoint.usesPathDistance ? distance : nil }
+    var currentDistanceIssue: String? { endpoint.usesPathDistance ? distanceIssue : nil }
 }
 
 extension SketchPathEndpoint {
-    func positionTitle(on curve: Curve?, angle: Double? = nil) -> String {
+    func positionTitle(on curve: Curve?, angle: Double? = nil, distance: Double? = nil, unit: LengthUnit = .mm) -> String {
         switch self {
         case .start: curve?.kind == .circle ? "0°" : "Start"
         case .end: "End"
@@ -358,6 +364,10 @@ extension SketchPathEndpoint {
         case .halfTurn: "180°"
         case .threeQuarterTurn: "270°"
         case .customAngle: angle.map { "\(Dimensions.formatAngle($0))°" } ?? "Custom"
+        case .distanceFromStart:
+            distance.map { "\(Dimensions.format($0, unit: unit)) \(unit.rawValue) from start" } ?? "From Start"
+        case .distanceFromEnd:
+            distance.map { "\(Dimensions.format($0, unit: unit)) \(unit.rawValue) from end" } ?? "From End"
         }
     }
 }
@@ -625,7 +635,7 @@ enum HolePatternPick: Equatable {
 struct SweepCommandDraft: Equatable {
     enum Route: String, CaseIterable { case single = "Single Segment", connected = "Connected Path" }
     enum Picking: String, CaseIterable { case section = "Section", path = "Path" }
-    var pathSketch: CADID?, pathEntities: [CADID] = []
+    var pathSketch: CADID?, pathEntities: [CADID] = [], closesAtStation = false
     var route = Route.single, picking = Picking.section, hollow = false, routeIssue: ModelInputError?
 }
 
@@ -1067,7 +1077,8 @@ struct ModelCommand: Equatable {
             let wall = sweep.hollow ? try dimensionValue(.amount, unit: unit) : nil
             inputs.append(.profile(path))
             if let targetInput { inputs.append(targetInput) }
-            return .sweep(try .init(pathEntityIds: sweep.pathEntities, wallThickness: wall, mode: mode))
+            return .sweep(try .init(pathEntityIds: sweep.pathEntities, wallThickness: wall, mode: mode,
+                                    closesAtStation: sweep.closesAtStation))
         }
     }
 
