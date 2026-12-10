@@ -1363,6 +1363,22 @@ The drafted-round regression checks exact volumes and both conical wall normals,
 
 The full Xcode suite executed 563 tests in 108.194 seconds with 560 passes, three opt-in skips, and zero failures. All native and hosted test processes exited. Hosted scratch was empty. The disposable fixture and result bundle, one empty recovery lock directory, and four empty temporary directories were removed.
 
+## Rounded tapered Shell
+
+### Native walkthrough
+
+The visible Select All Walls button in Draft Faces selected the four straight sides and four curved corners of a 60 × 40 × 20 mm blank with R8 corners. An 8° taper produced 41,831.129 mm³. With a 2 mm wall and 3 mm floor, Shell left 11,565.872 mm³ from the wide opening and 12,746.697 mm³ from the narrow opening. Both previews showed 17 mm of cavity depth and the original outside bounds.
+
+A 5.5 mm wall consumed the inner corner radius. The inspector marked the wall field, disabled Apply, and kept the 12,746.697 mm³ preview and its cavity depth. Measure Wall Thickness read 2 mm perpendicular to a highlighted tapered corner in Front view and 3 mm on the cavity floor in Top view.
+
+Changing the draft to 5° rebuilt the applied narrow-opening Shell at 12,888.267 mm³. Undo and Redo restored both volumes. A cold reopen showed both features valid and retained the opening and the independent 2 mm and 3 mm settings.
+
+### Hosted Xcode and OCCT checks
+
+The hosted regression verifies both cap orientations, analytic corner radii and volumes, inner and outer corner normals from off-surface picks, and a floor-supported drain through named radius and taper edits, Undo, Redo, and native reopening. Standalone OCCT probes also verified unequal corner radii, both openings on a fixed-axis rounded Loft after a rigid move and STEP round-trip, and exact wall thickness on all four corners.
+
+The full Xcode suite executed 564 tests in 109.001 seconds with 561 passes, three opt-in skips, and zero failures. All native and hosted test processes exited. Hosted scratch was empty. The disposable fixture and result bundle, empty recovery lock and temporary folders, and the diagnostic from the disposable fixture generator were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

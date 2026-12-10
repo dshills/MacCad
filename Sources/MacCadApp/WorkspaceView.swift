@@ -3728,6 +3728,9 @@ struct WorkspaceView: View {
         let references = target?.scene.mesh.faceReferences ?? [:]
         let neutralChoices = target?.scene.mesh.planarFaceKeys.sorted().filter { references[$0] != nil } ?? []
         let missing = command.draftWalls.filter { !command.draftWallChoices.contains($0) }
+        let canSelectAll = !command.draftWallChoices.isEmpty
+            && Set(command.draftWalls) != Set(command.draftWallChoices)
+        let selectAll = { document.changeCommand { $0.draftWalls = $0.draftWallChoices } }
         func label(_ key: String) -> String {
             references.first(where: { $0.value == key }).map { "Face \($0.key)" } ?? "Unavailable face"
         }
@@ -3751,15 +3754,23 @@ struct WorkspaceView: View {
             }
             .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
             VStack(alignment: .leading, spacing: 6) {
-                LabeledContent("Walls", value: "\(command.draftWalls.count) selected")
+                HStack {
+                    LabeledContent("Walls", value: "\(command.draftWalls.count) selected")
+                    Spacer(minLength: 6)
+                    if command.draftWallChoices.count > 1 {
+                        Button("Select All Walls", action: selectAll)
+                            .disabled(!canSelectAll)
+                            .help("Select every eligible wall around the neutral face.")
+                    }
+                }
                 HStack {
                     Button(document.isPickingDraftWalls ? "Done Picking Walls" : "Pick Walls",
                            systemImage: document.isPickingDraftWalls ? "checkmark" : "cursorarrow",
                            action: document.toggleDraftWallPicking)
                         .disabled(command.draftWallChoices.isEmpty)
                     Menu("Choose Walls") {
-                        Button("Select All Walls") { document.changeCommand { $0.draftWalls = $0.draftWallChoices } }
-                            .disabled(command.draftWallChoices.isEmpty)
+                        Button("Select All Walls", action: selectAll)
+                            .disabled(!canSelectAll)
                         Button("Clear Walls") { document.changeCommand { $0.draftWalls = [] } }
                             .disabled(command.draftWalls.isEmpty)
                         Divider()

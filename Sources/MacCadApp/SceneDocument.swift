@@ -4282,7 +4282,7 @@ final class SceneDocument: ObservableObject {
                 changeCommand { $0.shellOpening = first.key }
             }
         } else {
-            shellOpeningIssue = "Choose a rectangular, rounded rectangular, circular, or obround prism, or a tapered rectangular or circular blank."
+            shellOpeningIssue = "Choose a supported prism or a tapered rectangle, rounded rectangle, or circle with intact end caps."
         }
     }
 

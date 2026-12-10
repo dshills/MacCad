@@ -196,7 +196,7 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 
 ## Shell an enclosure
 
-1. Choose **Model → Shell** on a rectangular, rounded rectangular, circular, or obround prism without internal openings. Shell also accepts a tapered rectangular blank with four planar walls or a circular taper with coaxial caps and one conical wall. **Draft Faces** and two-section **Loft** can make either kind of taper. Moved and imported STEP bodies can supply these shapes.
+1. Choose **Model → Shell** on a rectangular, rounded rectangular, circular, or obround prism without internal openings. Shell also accepts tapered rectangular or rounded rectangular blanks and circular tapers with coaxial caps. To make a tapered enclosure with rounded corners, use **Draft Faces → Select All Walls** on a rounded rectangle extrusion. A two-section **Loft** works when each corresponding rounded corner keeps the same axis. Moved and imported STEP bodies can supply these shapes.
 2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. **Wall Thickness** is measured perpendicular to the exterior wall, even on a taper. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters.
 3. Choose **Preview**, then **Look at Opening** to face the cavity. Check **Stock Depth**, **Cavity Depth**, and the remaining material volume before **Apply**. The shell keeps the outside dimensions and target body identity. You can use the cavity floor as the support for a later feature such as Hole.
 
@@ -237,7 +237,7 @@ In **Blueprint**, the callout shows the chamfer dimensions on a visible bevel fa
 ## Draft solid walls
 
 1. Select a body and choose **Model → Draft Faces**. Use **Pick Neutral Face** to click the planar face that stays fixed, or select it from **Choose Face**.
-2. Choose **Pick Walls**, click the walls you want to taper, then choose **Done Picking Walls**. The **Choose Walls** menu also lists eligible faces and offers **Select All Walls**. A wall must meet the neutral face and be planar or cylindrical along the pull direction. Include all tangent walls when drafting a rounded corner.
+2. Choose **Pick Walls**, click the walls you want to taper, then choose **Done Picking Walls**. Open **Choose Walls** to select individual faces by name. Use **Select All Walls** beside the selection count to taper the whole perimeter, including the tangent sides and corners of a rounded enclosure. A wall must meet the neutral face and be planar or cylindrical along the pull direction.
 3. Enter a signed **Draft angle** in degrees or use a named angle parameter. A positive angle narrows the body away from the neutral face, and a negative angle widens it. **Preview** the taper, then **Apply**. Edit **Draft Faces** in the feature history to revisit the angle and face selections.
 
 ## Offset a sketch plane

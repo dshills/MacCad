@@ -5005,11 +5005,16 @@ struct ShellOutline {
 
     double width() const { return right - left; }
     double height() const { return top - bottom; }
+    bool isRounded() const { return radii.front() > 0; }
 };
 
-double rectangularShellVolume(const ShellOutline &first, const ShellOutline &last, double depth) {
-    // Width and height are linear along the span, so Simpson's rule is exact.
-    const double middleArea = (first.width() + last.width()) * (first.height() + last.height()) / 4;
+double taperedShellVolume(const ShellOutline &first, const ShellOutline &last, double depth) {
+    // Both spans and corner radii are linear, so the section area is quadratic.
+    double middleArea = (first.width() + last.width()) * (first.height() + last.height()) / 4;
+    for (size_t index = 0; index < first.radii.size(); ++index) {
+        const double radius = (first.radii[index] + last.radii[index]) / 2;
+        middleArea -= (1 - fullCircle / 8) * radius * radius;
+    }
     return depth * (first.area() + 4 * middleArea + last.area()) / 6;
 }
 
@@ -5025,8 +5030,15 @@ struct TaperedShellOutline {
             // this factor, which differs for each wall of an asymmetric taper.
             return first + slope * station + direction * thickness * std::hypot(1.0, slope);
         };
-        return {bound(opening.left, opposite.left, 1), bound(opening.right, opposite.right, -1),
-                bound(opening.bottom, opposite.bottom, 1), bound(opening.top, opposite.top, -1), opening.sides};
+        ShellOutline result{bound(opening.left, opposite.left, 1), bound(opening.right, opposite.right, -1),
+                            bound(opening.bottom, opposite.bottom, 1), bound(opening.top, opposite.top, -1),
+                            opening.sides, {}, opening.rounds};
+        if (opening.isRounded()) {
+            for (size_t index = 0; index < result.radii.size(); ++index) {
+                result.radii[index] = bound(opening.radii[index], opposite.radii[index], -1);
+            }
+        }
+        return result;
     }
 };
 
@@ -5367,23 +5379,67 @@ bool shellStockMatches(const TopoDS_Face &cap, double area, double expectedVolum
         && std::abs(expectedVolume - volume) <= std::max(1e-6, volume * 1e-8);
 }
 
+gp_Pnt shellPoint(const gp_Ax3 &basis, const gp_Pnt2d &point) {
+    return basis.Location().Translated(gp_Vec(basis.XDirection()) * point.X() + gp_Vec(basis.YDirection()) * point.Y());
+}
+
+bool shellRoundWallMatches(const BRepAdaptor_Surface &surface, const gp_Pnt &center, const gp_Dir &normal,
+                           double depth, double firstRadius, double lastRadius, bool acceptCylinder) {
+    const double precision = Precision::Confusion();
+    if (acceptCylinder && surface.GetType() == GeomAbs_Cylinder) {
+        const auto cylinder = surface.Cylinder();
+        const auto axis = cylinder.Axis();
+        return axis.Direction().IsParallel(normal, 1e-8) && gp_Lin(axis).Distance(center) <= precision
+            && std::abs(firstRadius - cylinder.Radius()) <= precision
+            && std::abs(lastRadius - cylinder.Radius()) <= precision;
+    }
+    if (surface.GetType() != GeomAbs_Cone) { return false; }
+    const auto cone = surface.Cone();
+    const auto axis = cone.Axis();
+    if (!axis.Direction().IsParallel(normal, 1e-8) || gp_Lin(axis).Distance(center) > precision) { return false; }
+    const auto signedRadius = [&](const gp_Pnt &point) {
+        const double axial = gp_Vec(axis.Location(), point).Dot(gp_Vec(axis.Direction()));
+        return cone.RefRadius() + axial * std::tan(cone.SemiAngle());
+    };
+    const double first = signedRadius(center);
+    const double last = signedRadius(center.Translated(-gp_Vec(normal) * depth));
+    // Opposite signs would cross the apex rather than span one tapered wall.
+    return std::signbit(first) == std::signbit(last) && std::abs(std::abs(first) - firstRadius) <= precision
+        && std::abs(std::abs(last) - lastRadius) <= precision;
+}
+
 std::optional<TaperedShellOutline> taperedShellOutline(const MCGShape &stock, const ShellTopology &topology,
                                                        const ShellSection &section, const TopoDS_Face &opposite,
-                                                       const std::optional<ShellBoundary> &otherSide) {
+                                                       const std::optional<ShellBoundary> &otherSide,
+                                                       const gp_Ax3 &basis, double depth) {
     const auto *opening = std::get_if<ShellOutline>(&section);
-    if (!opening || topology.faces.Extent() != 6 || !otherSide || !otherSide->rounds.empty()
-        || std::any_of(opening->radii.begin(), opening->radii.end(), [](double radius) { return radius > 0; })) {
+    if (!opening || !otherSide) { return std::nullopt; }
+    const bool rounded = opening->isRounded();
+    const size_t wallCount = rounded ? 8 : 4;
+    if (topology.faces.Extent() != static_cast<int>(wallCount + 2) || otherSide->walls.size() != wallCount) {
         return std::nullopt;
     }
     const auto other = shellOutline(*otherSide);
-    // Each corresponding cap edge must belong to the same exact planar wall.
-    // No approximated, segmented, or rotated transition walls are accepted.
-    if (!other || opening->sides != other->sides || otherSide->walls.size() != 4
+    // Each pair of corresponding cap edges must identify the same exact wall.
+    if (!other || opening->sides != other->sides || opening->rounds != other->rounds
         || !shellCapAreaMatches(opposite, other->area())) { return std::nullopt; }
     for (const auto &key : opening->sides) {
         const auto *face = resolve(&stock, TopAbs_FACE, key.c_str());
         if (!face || wireCount(*face) != 1 || BRepAdaptor_Surface(TopoDS::Face(*face)).GetType() != GeomAbs_Plane) {
             return std::nullopt;
+        }
+    }
+    if (rounded) {
+        for (size_t index = 0; index < opening->rounds.size(); ++index) {
+            const auto corner = opening->corner(index);
+            const auto farCorner = other->corner(index);
+            if (corner.center.Distance(farCorner.center) > Precision::Confusion()) { return std::nullopt; }
+            const auto *face = resolve(&stock, TopAbs_FACE, opening->rounds[index].c_str());
+            if (!face || wireCount(*face) != 1
+                || !shellRoundWallMatches(BRepAdaptor_Surface(TopoDS::Face(*face)), shellPoint(basis, corner.center),
+                                          basis.Direction(), depth, corner.radius, farCorner.radius, true)) {
+                return std::nullopt;
+            }
         }
     }
     return TaperedShellOutline{*opening, *other};
@@ -5401,26 +5457,8 @@ std::optional<ConicalShellOutline> conicalShellOutline(const MCGShape &stock, co
         || !shellCapAreaMatches(opposite, other->area())) { return std::nullopt; }
     const auto *wall = resolve(&stock, TopAbs_FACE, opening->rounds[0].c_str());
     if (!wall || wireCount(*wall) != 1) { return std::nullopt; }
-    const BRepAdaptor_Surface surface(TopoDS::Face(*wall));
-    if (surface.GetType() != GeomAbs_Cone) { return std::nullopt; }
-
-    const auto cone = surface.Cone();
-    const auto axis = cone.Axis();
-    const auto center = basis.Location().Translated(gp_Vec(basis.XDirection()) * opening->first.X()
-                                                   + gp_Vec(basis.YDirection()) * opening->first.Y());
-    if (!axis.Direction().IsParallel(basis.Direction(), 1e-8)
-        || gp_Lin(axis).Distance(center) > Precision::Confusion()) { return std::nullopt; }
-    const auto signedRadius = [&](const gp_Pnt &point) {
-        const double axial = gp_Vec(axis.Location(), point).Dot(gp_Vec(axis.Direction()));
-        return cone.RefRadius() + axial * std::tan(cone.SemiAngle());
-    };
-    const double first = signedRadius(center);
-    const double last = signedRadius(center.Translated(-gp_Vec(basis.Direction()) * depth));
-    // Both caps must be on the same side of the apex and terminate that
-    // precise cone. A two-sided cone cannot enclose one tapered cavity.
-    if (!std::isfinite(first) || !std::isfinite(last) || std::signbit(first) != std::signbit(last)
-        || std::abs(std::abs(first) - opening->radius) > Precision::Confusion()
-        || std::abs(std::abs(last) - other->radius) > Precision::Confusion()) { return std::nullopt; }
+    if (!shellRoundWallMatches(BRepAdaptor_Surface(TopoDS::Face(*wall)), shellPoint(basis, opening->first),
+                               basis.Direction(), depth, opening->radius, other->radius, false)) { return std::nullopt; }
     return ConicalShellOutline{opening->first, opening->radius, other->radius, opening->rounds[0]};
 }
 
@@ -5497,8 +5535,8 @@ std::optional<ShellOpeningPlan> existingShellOpening(const MCGShape &stock, cons
         auto result = *section;
         double expectedVolume = area * *depth;
         if (!sameShellWalls(*boundary, oppositeBoundary)) {
-            if (const auto tapered = taperedShellOutline(stock, topology, *section, opposite, oppositeBoundary)) {
-                expectedVolume = rectangularShellVolume(tapered->opening, tapered->opposite, *depth);
+            if (const auto tapered = taperedShellOutline(stock, topology, *section, opposite, oppositeBoundary, basis, *depth)) {
+                expectedVolume = taperedShellVolume(tapered->opening, tapered->opposite, *depth);
                 result = *tapered;
             } else if (const auto cone = conicalShellOutline(stock, topology, *section, opposite, oppositeBoundary, basis, *depth)) {
                 expectedVolume = circularFrustumVolume(cone->openingRadius, cone->oppositeRadius, *depth);
@@ -5525,36 +5563,47 @@ double shellCutterOverrun(const TaperedShellOutline &outline, const ShellOutline
     const double heightGrowth = outline.opposite.height() - outline.opening.height();
     if (widthGrowth > 0) { overrun = std::min(overrun, depth * mouth.width() / (2 * widthGrowth)); }
     if (heightGrowth > 0) { overrun = std::min(overrun, depth * mouth.height() / (2 * heightGrowth)); }
+    for (size_t index = 0; index < mouth.radii.size(); ++index) {
+        const double radiusGrowth = outline.opposite.radii[index] - outline.opening.radii[index];
+        if (radiusGrowth > 0) { overrun = std::min(overrun, depth * mouth.radii[index] / (2 * radiusGrowth)); }
+    }
     return overrun;
 }
 
 MCGStatus taperedShellCutter(const ShellOpeningPlan &opening, const ShellOutline &floor, const ShellOutline &overrun,
-                             double cavityDepth, double extra, const std::array<std::string, 4> &wallKeys,
-                             const std::string &feature, MCGShape **out) {
-    const auto corners = [&](const ShellOutline &section, double height) {
-        const auto &basis = opening.basis;
-        const auto origin = basis.Location().Translated(gp_Vec(opening.outward) * height);
-        std::array<gp_Pnt, 4> points;
-        for (size_t index = 0; index < points.size(); ++index) {
-            const auto local = section.corner(index).center;
-            points[index] = origin.Translated(gp_Vec(basis.XDirection()) * local.X() + gp_Vec(basis.YDirection()) * local.Y());
-        }
-        return points;
+                             double cavityDepth, double extra, const std::string &feature, MCGShape **out) {
+    const auto &basis = opening.basis;
+    const gp_Vec outward(opening.outward);
+    const auto first = basis.Translated(-outward * cavityDepth), last = basis.Translated(outward * extra);
+    const auto cap = [&](const ShellOutline &section, const gp_Ax3 &frame) -> TopoDS_Face {
+        const auto profile = shellCavityProfile(section, 0, feature);
+        const auto loops = connect(profile, gp_Pln(frame));
+        return loops.size() == 1 ? loops.front().region : TopoDS_Face{};
     };
-    const auto a = corners(floor, -cavityDepth), b = corners(overrun, extra);
-    const auto floorFace = loftQuadrilateral(a), endFace = loftQuadrilateral(b);
+    const auto floorFace = cap(floor, first), endFace = cap(overrun, last);
     const auto invalid = status(MCG_INVALID_SHAPE, "OCCT could not close the tapered cavity.", MCG_INPUT_AMOUNT);
     if (floorFace.IsNull() || endFace.IsNull()) { return invalid; }
     std::vector<AnalyticBoundaryFace> faces{{floorFace, subshapeKey("history", "shell-tool-floor", {feature}), 0},
                                             {endFace, subshapeKey("history", "shell-tool-end", {feature}), 1}};
-    for (size_t side = 0; side < wallKeys.size(); ++side) {
-        const auto next = (side + 1) % wallKeys.size();
-        const auto wall = loftQuadrilateral({a[side], a[next], b[next], b[side]});
+    const double height = cavityDepth + extra;
+    const double quarter = fullCircle / 4;
+    for (size_t side = 0; side < floor.sides.size(); ++side) {
+        const auto low = floor.side(side), high = overrun.side(side);
+        const auto wall = loftQuadrilateral({shellPoint(first, low[0]), shellPoint(first, low[1]),
+                                             shellPoint(last, high[1]), shellPoint(last, high[0])});
         if (wall.IsNull()) { return invalid; }
-        faces.push_back({wall, wallKeys[side]});
+        faces.push_back({wall, shellWallKey(feature, floor.sides[side])});
+        if (floor.isRounded()) {
+            const size_t index = (side + 1) % floor.radii.size();
+            const gp_Ax2 corner(shellPoint(first, floor.corner(index).center), opening.outward, basis.XDirection());
+            const double start = ((index + 2) % 4) * quarter;
+            const auto curve = loftRoundWall(corner, floor.radii[index], overrun.radii[index], height, start, start + quarter);
+            if (curve.IsNull()) { return invalid; }
+            faces.push_back({curve, shellWallKey(feature, floor.rounds[index])});
+        }
     }
-    auto result = finishAnalyticBody(faces, rectangularShellVolume(floor, overrun, cavityDepth + extra),
-                                     "shell-tool", feature.c_str(), out);
+    auto result = finishAnalyticBody(faces, taperedShellVolume(floor, overrun, height), "shell-tool",
+                                     feature.c_str(), out, Precision::Confusion(), 1e-6, floor.isRounded());
     if (result.code != MCG_OK) { result.input = MCG_INPUT_AMOUNT; }
     return result;
 }
@@ -5609,7 +5658,7 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, const MCGFr
         const auto existing = existingShellOpening(stock, topology, static_cast<uint32_t>(ordinal), before.volume);
         if (!existing) {
             return status(MCG_UNSUPPORTED_TOPOLOGY,
-                "Choose a planar end cap of a supported prism or tapered rectangular or round solid without holes.",
+                "Choose a planar end cap of a supported prism or tapered rectangular, rounded rectangular, or round solid.",
                 MCG_INPUT_SUPPORT);
         }
         opening = *existing;
@@ -5628,25 +5677,34 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, const MCGFr
     if (const auto *tapered = std::get_if<TaperedShellOutline>(&opening.section)) {
         const auto mouth = tapered->inset(depth, 0, wallThickness);
         const auto hasSpan = [&](const ShellOutline &outline) {
-            return std::min(outline.width(), outline.height()) > precision;
+            if (std::min(outline.width(), outline.height()) <= precision) { return false; }
+            if (!tapered->opening.isRounded()) { return true; }
+            for (size_t index = 0; index < outline.radii.size(); ++index) {
+                if (outline.radii[index] <= precision) { return false; }
+                const auto side = outline.side(index);
+                if (side[0].Distance(side[1]) <= precision) { return false; }
+            }
+            return true;
         };
         if (!hasSpan(mouth)) { return collapsed; }
         if (cavityDepth <= precision) { return collapsedFloor; }
         const auto cavityFloor = tapered->inset(depth, cavityDepth, wallThickness);
         if (!hasSpan(cavityFloor)) { return collapsed; }
-        expectedRemoval = rectangularShellVolume(mouth, cavityFloor, cavityDepth);
+        expectedRemoval = taperedShellVolume(mouth, cavityFloor, cavityDepth);
         if (!std::isfinite(expectedRemoval)) { return collapsed; }
         if (expectedRemoval <= minimumRemoval) { return collapsedFloor; }
         const double extra = shellCutterOverrun(*tapered, mouth, depth, wallThickness);
         const auto overrun = tapered->inset(depth, -extra, wallThickness);
         if (extra <= precision || !hasSpan(overrun)) { return collapsed; }
-        std::array<std::string, 4> keys;
-        for (size_t side = 0; side < keys.size(); ++side) {
-            keys[side] = shellWallKey(feature, tapered->opening.sides[side]);
-            wallTags.emplace_back(keys[side], keys[side]);
+        for (const auto *walls : {&mouth.sides, &mouth.rounds}) {
+            for (const auto &source : *walls) {
+                if (source.empty()) { continue; }
+                const auto key = shellWallKey(feature, source);
+                wallTags.emplace_back(key, key);
+            }
         }
         MCGShape *cutter = nullptr;
-        const auto built = taperedShellCutter(opening, cavityFloor, overrun, cavityDepth, extra, keys, feature, &cutter);
+        const auto built = taperedShellCutter(opening, cavityFloor, overrun, cavityDepth, extra, feature, &cutter);
         if (built.code != MCG_OK) { return built; }
         tool.reset(cutter);
     } else if (const auto *cone = std::get_if<ConicalShellOutline>(&opening.section)) {
