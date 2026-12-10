@@ -6,13 +6,15 @@ public enum STEPDestination {
         var errorDescription: String? { "The export destination changed while the file was being prepared. Choose a destination again." }
     }
 
-    public static func write(to destination: URL, beforeReplacement: (@Sendable () throws -> Void)? = nil,
+    public static func write(to destination: URL, replacingExisting: Bool = true,
+                             beforeReplacement: (@Sendable () throws -> Void)? = nil,
                              afterReplacement: (@Sendable () async -> Void)? = nil,
                              using writer: @Sendable (URL) async throws -> Void) async throws {
         let expected = try destination.withUnsafeFileSystemRepresentation { path in
             guard let path else { throw CocoaError(.fileWriteInvalidFileName) }
             return try FileVersion.atPath(path)
         }
+        if !replacingExisting, expected != nil { throw CocoaError(.fileWriteFileExists) }
         let staging = try makeStagingDirectory(beside: destination)
         defer { try? FileManager.default.removeItem(at: staging) }
         let stagedFile = staging.appendingPathComponent(destination.lastPathComponent)

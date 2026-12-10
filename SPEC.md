@@ -13,6 +13,7 @@ MacCad is an offline, native macOS application for creating and editing precise 
 | PLAT-03 | The initial distribution shall be a Developer ID–signed and notarized direct download with embedded dependencies. A clean supported Mac shall launch the app without Homebrew, developer tools, or a separate OCCT installation. The release shall include third-party notices and a documented, verified redistribution route for the pinned OCCT build and bundled libraries. |
 | SCOPE-01 | A document shall contain an ordered parametric feature history and zero or more named solid bodies. Support multiple independent bodies per document and explicit references to earlier active bodies. |
 | SCOPE-02 | The import formats shall be native MacCad and STEP. Export solids as STEP and binary STL, and export single-body shop drawings as PDF. |
+| SCOPE-03 | Offer opt-in local Model Context Protocol (MCP) control of native document windows, parametric modeling, inspection, viewport presentation, and exchange. The client shall start MacCad with `--mcp` and communicate through standard input and output. |
 
 ### Out of scope
 
@@ -364,6 +365,8 @@ The product behavior contract is in Sections 1–8 and 10. The implementation co
 **ARCH-02.** The application shall make zero network requests during the acceptance workflow. Imported document data shall be treated as untrusted. Bound parsing input size, validate finite numeric results, and verify package payload paths and digests before handing them to the kernel. Local diagnostic events shall contain command, phase, and error code, without document names, filesystem paths, or geometry by default.
 
 **ARCH-03.** The app shall contain a document/command test entry point independent of viewport rendering. It shall accept native and STEP fixtures and expose feature states, body identities, selected mass properties, and exchange results for repeatable assertions.
+
+MCP shall operate in the application instance launched by the client, using the app’s geometry, validation, history, and coordinated file operations. Address windows by session handles and require the current document revision for model mutations. Keep MCP inactive during ordinary launch. The MCP process shall open zero listening sockets and make zero network requests. Document data sent to the invoking client is limited to tool results.
 
 **ARCH-04.** Run geometry work off the main thread and serialize all OCCT model and exchange calls on the geometry worker in 1.0. Each job shall consume a frozen revision and produce an immutable candidate result. The main document transaction path shall be its sole publisher.
 

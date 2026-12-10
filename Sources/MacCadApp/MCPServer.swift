@@ -1,0 +1,207 @@
+import CoreFoundation
+import Darwin
+import Foundation
+
+struct MCPFailure: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
+@MainActor
+final class MCPServer {
+    typealias Object = [String: Any]
+
+    struct Tool {
+        let name: String
+        let description: String
+        let properties: Object
+        let required: [String]
+        let readOnly: Bool
+
+        init(_ name: String, _ description: String, _ properties: Object = [:], requiring required: [String] = [],
+             readOnly: Bool = false) {
+            self.name = name
+            self.description = description
+            self.properties = properties
+            self.required = required
+            self.readOnly = readOnly
+        }
+
+        var schema: Object {
+            let input: Object = ["type": "object", "properties": properties, "required": required, "additionalProperties": false]
+            return ["name": name, "description": description, "inputSchema": input,
+                    "annotations": ["readOnlyHint": readOnly, "openWorldHint": false]]
+        }
+
+        func accepts(_ arguments: Object) -> Bool {
+            required.allSatisfy { arguments[$0] != nil } && arguments.allSatisfy { key, value in
+                guard let schema = properties[key] as? Object else { return false }
+                return Self.matches(value, schema: schema)
+            }
+        }
+
+        private static func matches(_ value: Any, schema: Object) -> Bool {
+            if let cases = schema["enum"] as? [String] {
+                guard let string = value as? String else { return false }
+                return cases.contains(string)
+            }
+            let types = schema["type"] as? [String] ?? (schema["type"] as? String).map { [$0] } ?? []
+            if value is NSNull { return types.contains("null") }
+            if types.contains("string"), value is String { return true }
+            if types.contains("object"), let object = value as? Object {
+                guard let properties = schema["properties"] as? Object else { return true }
+                guard (schema["required"] as? [String] ?? []).allSatisfy({ object[$0] != nil }) else { return false }
+                return object.allSatisfy { key, item in
+                    guard let itemSchema = properties[key] as? Object else { return false }
+                    return matches(item, schema: itemSchema)
+                }
+            }
+            if types.contains("array"), let list = value as? [Any], let item = schema["items"] as? Object {
+                return list.allSatisfy { matches($0, schema: item) }
+            }
+            guard let number = value as? NSNumber else { return false }
+            if CFGetTypeID(number) == CFBooleanGetTypeID() { return types.contains("boolean") }
+            let numeric = number.doubleValue
+            guard numeric.isFinite, numeric >= (schema["minimum"] as? Double ?? -.infinity),
+                  numeric <= (schema["maximum"] as? Double ?? .infinity) else { return false }
+            return types.contains("number") || (types.contains("integer") && numeric == numeric.rounded())
+        }
+    }
+
+    private enum Phase { case new, initializing, ready }
+    private var phase = Phase.new
+    private var structuredOutput = true
+    private let tools: [Tool]
+    private let invoke: @MainActor (String, Object) async throws -> Object
+    private static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+    nonisolated private static let messageLimit = 8 * 1024 * 1024
+
+    init(tools: [Tool], invoke: @escaping @MainActor (String, Object) async throws -> Object) {
+        self.tools = tools
+        self.invoke = invoke
+    }
+
+    static func isolateOutput() throws -> FileHandle {
+        let descriptor = dup(STDOUT_FILENO)
+        guard descriptor >= 0 else { throw MCPFailure("Could not duplicate MCP stdout.") }
+        guard fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0, dup2(STDERR_FILENO, STDOUT_FILENO) >= 0 else {
+            close(descriptor)
+            throw MCPFailure("Could not isolate MCP messages from native diagnostics.")
+        }
+        return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    }
+
+    func start(output: FileHandle, onEOF: @escaping @MainActor @Sendable () -> Void) {
+        // The parent client may close stdout while the last tool is running.
+        signal(SIGPIPE, SIG_IGN)
+        Task.detached(priority: .userInitiated) {
+            await Self.readLines { line in
+                guard let response = await self.respond(to: line) else { return true }
+                do {
+                    var frame = response
+                    frame.append(10)
+                    try output.write(contentsOf: frame)
+                    return true
+                } catch {
+                    return false
+                }
+            }
+            await onEOF()
+        }
+    }
+
+    nonisolated private static func readLines(consume: (Data?) async -> Bool) async {
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        var line = Data()
+        var oversized = false
+        while true {
+            let count = buffer.withUnsafeMutableBytes { Darwin.read(STDIN_FILENO, $0.baseAddress, $0.count) }
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else { return }
+            var start = 0
+            for end in 0..<count where buffer[end] == 10 {
+                if !oversized && line.count + end - start <= messageLimit {
+                    line.append(contentsOf: buffer[start..<end])
+                    if !line.isEmpty, !(await consume(line)) { return }
+                } else if !(await consume(nil)) {
+                    return
+                }
+                line.removeAll(keepingCapacity: true)
+                oversized = false
+                start = end + 1
+            }
+            if !oversized && line.count + count - start <= messageLimit {
+                line.append(contentsOf: buffer[start..<count])
+            } else {
+                oversized = true
+            }
+        }
+    }
+
+    func respond(to line: Data?) async -> Data? {
+        guard let line else { return failure(-32700, "MCP request exceeds 8 MiB.", id: NSNull()) }
+        let raw: Any
+        do { raw = try JSONSerialization.jsonObject(with: line, options: .fragmentsAllowed) }
+        catch { return failure(-32700, "Invalid JSON.", id: NSNull()) }
+        guard let request = raw as? Object, request["jsonrpc"] as? String == "2.0",
+              let method = request["method"] as? String else {
+            return failure(-32600, "Expected a JSON-RPC 2.0 request.", id: NSNull())
+        }
+        guard let id = request["id"] else {
+            if method == "notifications/initialized", phase == .initializing { phase = .ready }
+            return nil
+        }
+        guard id is String || (id as? NSNumber).map({ CFGetTypeID($0) != CFBooleanGetTypeID() }) == true else {
+            return failure(-32600, "Expected a string or numeric request ID.", id: NSNull())
+        }
+        let params = request["params"] as? Object ?? [:]
+        switch method {
+        case "initialize":
+            guard phase == .new, let proposed = params["protocolVersion"] as? String else {
+                return failure(-32602, "Expected a single initialize request with a protocol version.", id: id)
+            }
+            phase = .initializing
+            let version = Self.versions.contains(proposed) ? proposed : Self.versions[0]
+            structuredOutput = version >= "2025-06-18"
+            return result(["protocolVersion": version, "capabilities": ["tools": ["listChanged": false]],
+                           "serverInfo": ["name": "MacCad", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"],
+                           "instructions": "Open or create a document, then use its document handle. Read model revisions and topology before editing. Document changes use MacCad's native undo history."], id: id)
+        case "ping":
+            return result([:], id: id)
+        default:
+            guard phase == .ready else { return failure(-32002, "Initialize the MCP session first.", id: id) }
+        }
+        switch method {
+        case "tools/list":
+            return result(["tools": tools.map(\.schema)], id: id)
+        case "tools/call":
+            guard let name = params["name"] as? String, let tool = tools.first(where: { $0.name == name }),
+                  params["arguments"] == nil || params["arguments"] is Object else {
+                return failure(-32602, "Expected a listed MacCad tool and an arguments object.", id: id)
+            }
+            let arguments = params["arguments"] as? Object ?? [:]
+            guard tool.accepts(arguments) else {
+                return failure(-32602, "Arguments do not match the tool's input schema.", id: id)
+            }
+            do {
+                let value = try await invoke(name, arguments)
+                let data = try JSONSerialization.data(withJSONObject: value, options: .sortedKeys)
+                var payload: Object = ["content": [["type": "text", "text": String(decoding: data, as: UTF8.self)]]]
+                if structuredOutput { payload["structuredContent"] = value }
+                return result(payload, id: id)
+            } catch {
+                return result(["content": [["type": "text", "text": error.localizedDescription]], "isError": true], id: id)
+            }
+        default:
+            return failure(-32601, "Method not found.", id: id)
+        }
+    }
+
+    private func result(_ payload: Object, id: Any) -> Data? {
+        try? JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "result": payload])
+    }
+
+    private func failure(_ code: Int, _ message: String, id: Any) -> Data? {
+        try? JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]])
+    }
+}

@@ -175,6 +175,8 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var exportedName: String?
     @Published private(set) var importIssues: [String] = []
     let viewportCamera = ViewportCamera()
+    @Published var blueprintSplit: Double?
+    @Published var viewportSection: ViewportSection?
     var camera: Camera {
         get { viewportCamera.value }
         set { viewportCamera.value = newValue }
@@ -5599,19 +5601,21 @@ final class SceneDocument: ObservableObject {
 
     func deleteSelected() {
         guard let feature = selectedRecord else { return }
+        mutate(affecting: feature.id) { Self.remove(feature, from: &$0) }
+    }
+
+    static func remove(_ feature: Feature, from package: inout PartPackage) {
         let created = Set(feature.outputs.filter { $0.disposition == .create }.map(\.bodyId))
-        mutate(affecting: feature.id) {
-            $0.manifest.features.removeAll { $0.id == feature.id }
-            $0.manifest.bodies.removeAll { created.contains($0.id) }
-            $0.manifest.sketchVisibility[feature.id.description] = nil
-            if case .importSTEP(_, let parts) = feature.parameters {
-                var unused = Set(parts.map(\.payloadPath))
-                for remaining in $0.manifest.features {
-                    if case .importSTEP(_, let solids) = remaining.parameters { unused.subtract(solids.map(\.payloadPath)) }
-                }
-                $0.manifest.payloads.removeAll { unused.contains($0.path) }
-                for path in unused { $0.geometry[path] = nil }
+        package.manifest.features.removeAll { $0.id == feature.id }
+        package.manifest.bodies.removeAll { created.contains($0.id) }
+        package.manifest.sketchVisibility[feature.id.description] = nil
+        if case .importSTEP(_, let parts) = feature.parameters {
+            var unused = Set(parts.map(\.payloadPath))
+            for remaining in package.manifest.features {
+                if case .importSTEP(_, let solids) = remaining.parameters { unused.subtract(solids.map(\.payloadPath)) }
             }
+            package.manifest.payloads.removeAll { unused.contains($0.path) }
+            for path in unused { package.geometry[path] = nil }
         }
     }
 
@@ -6427,6 +6431,25 @@ final class SceneDocument: ObservableObject {
         let resume = selection == sketch?.id ? profileRepair : nil
         closeEditor(); refresh()
         if let resume { resumeProfileCommand(resume, repaired: true) } else if let selection { selectFeature(selection) }
+    }
+
+    @discardableResult
+    func evaluateMCPModel(at expectedRevision: UInt64, selection: CADID? = nil, preview: Bool = false,
+                          allowDownstreamProblems: Bool = false,
+                          prepare: (PartHistory) async throws -> PartHistory.Candidate) async throws -> PartEvaluation {
+        guard !editing, !saving, part.package.manifest.revision == expectedRevision else {
+            throw MCPFailure("Read the current revision and finish any active operation before editing.")
+        }
+        let candidate = try await prepare(history)
+        try Task.checkCancellation()
+        guard !editing, !saving, part.package.manifest.revision == expectedRevision else {
+            throw MCPFailure("The document changed while evaluating the request.")
+        }
+        let problems = candidate.downstreamProblems.map { "\($0.name): \($0.message)" }
+        guard problems.isEmpty || allowDownstreamProblems else { throw MCPFailure(problems.joined(separator: "\n")) }
+        if preview { return candidate.result }
+        try accept(candidate, selection: selection)
+        return part
     }
 
     private func retireSketchSolves() {

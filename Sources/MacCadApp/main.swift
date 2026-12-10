@@ -54,6 +54,7 @@ private final class MacCadWindow: NSWindow {
 
 @MainActor
 final class DocumentWindow: NSWindowController, NSWindowDelegate {
+    let automationID = UUID().uuidString.lowercased()
     let sceneDocument: SceneDocument
     var didClose: (() -> Void)?
     private let save: () -> Task<Bool, Never>?
@@ -184,12 +185,21 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var windows: [DocumentWindow] = []
     private var quitting = false
     private var opening: [URL: (location: NativeDocumentLocation, window: DocumentWindow)] = [:]
+    fileprivate var mcpOutput: FileHandle?
     private lazy var geometry = GeometryService(
         resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT", isDirectory: true)
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenus()
+        if let output = mcpOutput {
+            let tools = MacCadMCP(application: self)
+            MCPServer(tools: MacCadMCP.tools, invoke: tools.call).start(output: output) { [weak self] in
+                guard let self, self.windows.allSatisfy({ !$0.needsCloseCheck && !$0.sceneDocument.hasPendingSaveRecovery }) else { return }
+                NSApp.terminate(nil)
+            }
+            return
+        }
         if let options = QualificationOptions.from(CommandLine.arguments) {
             let tracker = ViewportPresentations()
             let document = createWindow(presentations: tracker).sceneDocument
@@ -214,7 +224,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Task { await self.presentRecovery(automatically: true) }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { mcpOutput == nil }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitting else { return .terminateLater }
@@ -350,6 +360,45 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func windowClaiming(_ location: NativeDocumentLocation, ignoring document: SceneDocument? = nil) -> DocumentWindow? {
         windows.first { $0.sceneDocument !== document && $0.sceneDocument.ownsNativeLocation(location) }
             ?? opening.values.first { $0.window.sceneDocument !== document && $0.location.matches(location) }?.window
+    }
+
+    var mcpWindows: [DocumentWindow] { windows }
+
+    func mcpNewWindow() throws -> DocumentWindow {
+        guard !quitting else { throw MCPFailure("MacCad is closing.") }
+        let window = createWindow()
+        NSApp.activate(ignoringOtherApps: true)
+        return window
+    }
+
+    func mcpOpen(_ url: URL) async throws -> DocumentWindow {
+        let location = NativeDocumentLocation(url)
+        if let existing = windowClaiming(location) {
+            guard opening.values.allSatisfy({ $0.window !== existing }) else { throw MCPFailure("The document is already opening.") }
+            existing.window?.makeKeyAndOrderFront(nil)
+            return existing
+        }
+        let controller = try mcpNewWindow()
+        opening[location.url] = (location, controller)
+        defer { opening[location.url] = nil }
+        await controller.sceneDocument.openPart(location.url).value
+        guard controller.sceneDocument.url != nil else {
+            let message = controller.sceneDocument.error ?? "MacCad did not open the document."
+            controller.window?.close()
+            throw MCPFailure(message)
+        }
+        return controller
+    }
+
+    func mcpSave(_ document: SceneDocument, to url: URL, overwrite: Bool) async throws {
+        let location = NativeDocumentLocation(url)
+        guard windowClaiming(location, ignoring: document) == nil else {
+            throw MCPFailure("The destination is already open in another MacCad window.")
+        }
+        guard !document.editing, document.canSave,
+              await document.savePart(to: location.url, replacingExisting: overwrite).value else {
+            throw MCPFailure(document.error ?? "The document could not be saved.")
+        }
     }
 
     private func reload(_ document: SceneDocument, from url: URL, label: String) -> Task<Void, Never>? {
@@ -711,8 +760,15 @@ private extension UTType {
     static let macCadPart = UTType(exportedAs: "org.maccad.part", conformingTo: .package)
 }
 
-let app = NSApplication.shared
 let application = Application()
+if CommandLine.arguments.contains("--mcp") {
+    do { application.mcpOutput = try MCPServer.isolateOutput() }
+    catch {
+        FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+        exit(EXIT_FAILURE)
+    }
+}
+let app = NSApplication.shared
 app.delegate = application
 app.setActivationPolicy(.regular)
 app.run()

@@ -438,8 +438,6 @@ struct WorkspaceView: View {
     @State private var showsSubshapes = false
     @State private var showsFeatureReferences = false
     @State private var showsIntermediateBlockers = false
-    @State private var blueprintSplit: Double?
-    @State private var viewportSection: ViewportSection?
     @State private var inlineScrub: CADID?
     @State private var modelFocus: ModelFocus?
     @State private var pendingExport: (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody])?
@@ -591,7 +589,7 @@ struct WorkspaceView: View {
         let trail = document.editing ? [] : document.featureTrail
         return ZStack {
             SolidViewportWorkspace(document: document, viewportCamera: document.viewportCamera,
-                                   split: $blueprintSplit, section: $viewportSection, style: style, trail: trail)
+                                   split: $document.blueprintSplit, section: $document.viewportSection, style: style, trail: trail)
                 .accessibilityHidden(document.showsSketchCanvas).allowsHitTesting(!document.showsSketchCanvas)
             if let sketch = document.sketch {
                 SketchCanvas(document: document, tools: document.sketchTools, session: sketch, active: document.showsSketchCanvas)
@@ -1002,7 +1000,7 @@ struct WorkspaceView: View {
     }
 
     private func downstreamReview(_ candidate: PartHistory.Candidate) -> some View {
-        let issues = candidate.downstreamProblems, section = blueprintSplit == nil ? viewportSection : nil
+        let issues = candidate.downstreamProblems, section = document.blueprintSplit == nil ? document.viewportSection : nil
         let proposedLinks = FeatureReferences.links(in: candidate.result), currentLinks = FeatureReferences.links(in: document.part)
         let move = document.featureMove, insertion = document.featureInsertion
         let position = move.flatMap { draft in draft.destination.map { featureMovePosition($0, in: featureMoveNeighbors(draft), links: currentLinks) } }

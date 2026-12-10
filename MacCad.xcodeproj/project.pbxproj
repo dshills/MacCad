@@ -38,6 +38,8 @@
 		7EFFDF645BFC0FE8EC432C7A /* ExportOptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E024B5411C465E0871F4431D /* ExportOptionsView.swift */; };
 		80A573A68CDBFA3C113C2DB4 /* DocumentParametersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1DB3408512E6B3F4857BD9 /* DocumentParametersView.swift */; };
 		818EFA1247EC67CAE4E1E859 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C877157438F6D57AA925211B /* main.swift */; };
+		6EFFD6E9E33F408B92316F11 /* MCPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36248757049640418BBED961 /* MCPServer.swift */; };
+		6EFFD6E9E33F408B92316F12 /* MacCadMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36248757049640418BBED962 /* MacCadMCP.swift */; };
 		82F45F4C24C1F7755DD52E4D /* ModelDimensionField.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */; };
 		85D13E6477413A22303B041A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 216D19A265F795E00E801C03 /* Assets.xcassets */; };
 		86DA3A0E62828990E8939959 /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15EBFE741B6BC72B225F4610 /* Camera.swift */; };
@@ -176,6 +178,8 @@
 		BE471D6666660C22ED7169D4 /* ShopDrawingSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingSheet.swift; sourceTree = "<group>"; };
 		BE6A1FC2607C7560DA7D9558 /* MacCadTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacCadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C877157438F6D57AA925211B /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		36248757049640418BBED961 /* MCPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPServer.swift; sourceTree = "<group>"; };
+		36248757049640418BBED962 /* MacCadMCP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCadMCP.swift; sourceTree = "<group>"; };
 		CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDimensionField.swift; sourceTree = "<group>"; };
 		D16727EEAFD5E220A0C2CDF5 /* ShopDrawingHoles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingHoles.swift; sourceTree = "<group>"; };
 		D24DE108EE4F1E2D5F68410B /* Sketch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sketch.swift; sourceTree = "<group>"; };
@@ -318,6 +322,8 @@
 				E024B5411C465E0871F4431D /* ExportOptionsView.swift */,
 				1261A190C21F83C2573CD285 /* FaceReferenceInspector.swift */,
 				C877157438F6D57AA925211B /* main.swift */,
+				36248757049640418BBED961 /* MCPServer.swift */,
+				36248757049640418BBED962 /* MacCadMCP.swift */,
 				A370E6C5405223A092B08F5E /* Measurement.swift */,
 				93FA5783924A479ACA34C1F4 /* MetalViewport.swift */,
 				CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */,
@@ -663,6 +669,8 @@
 				E3F1C228A3E06BBE46A86430 /* WorkspaceStyle.swift in Sources */,
 				477ACB2B2D6EFEB5FD0C6B9C /* WorkspaceView.swift in Sources */,
 				818EFA1247EC67CAE4E1E859 /* main.swift in Sources */,
+				6EFFD6E9E33F408B92316F11 /* MCPServer.swift in Sources */,
+				6EFFD6E9E33F408B92316F12 /* MacCadMCP.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

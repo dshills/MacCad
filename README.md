@@ -21,6 +21,7 @@ open .build/DerivedData/Build/Products/Debug/MacCad.app
 | [Solid modeling](docs/solid-modeling.md) | Parameters, modeling commands, body appearances, and feature history |
 | <a name="model-inspect-and-exchange"></a>[Inspection and file exchange](docs/inspection-and-exchange.md) | View controls, Blueprint, Section, measurements, STEP, and STL |
 | <a name="create-a-shop-drawing"></a>[Shop drawings](docs/shop-drawings.md) | Associative PDF sheets, sections, hole callouts, and print settings |
+| [MCP control](docs/mcp.md) | Connect a local MCP client to MacCad for modeling, inspection, and export |
 | <a name="release-qualification"></a>[Development and release](docs/development.md) | Build dependencies, testing, scratch cleanup, and release qualification |
 
 ## Screenshots
