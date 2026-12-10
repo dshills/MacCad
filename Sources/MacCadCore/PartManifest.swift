@@ -278,11 +278,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 try validateSketchProjections(projections, sketch: sketch, expressions: feature.expressions)
             case .extrude(let parameters):
                 try parameters.validate()
-                try validateProfile(feature, mode: parameters.mode, endsAtFace: parameters.extent == .toFace)
+                try validateProfile(feature, mode: parameters.mode, support: parameters.extent == .toFace ? .endFace : nil)
                 try validatePatternCenter(parameters.pattern, for: feature)
             case .revolve(let parameters):
                 try parameters.validate()
-                try validateProfile(feature, mode: parameters.mode)
+                try validateProfile(feature, mode: parameters.mode, support: parameters.axis == .referenceEdge ? .axisEdge : nil)
                 try validatePatternCenter(parameters.pattern, for: feature)
             case .loft, .hollowLoft:
                 if let thickness = feature.parameters.loftWallThickness { try Feature.validateLoftWallThickness(thickness) }
@@ -476,12 +476,18 @@ public struct PartManifest: Codable, Equatable, Sendable {
         }
     }
 
-    private func validateProfile(_ feature: Feature, mode: ExtrudeParameters.Mode, endsAtFace: Bool = false) throws {
+    private enum ProfileSupport { case endFace, axisEdge }
+
+    private func validateProfile(_ feature: Feature, mode: ExtrudeParameters.Mode, support: ProfileSupport?) throws {
         let sweepInputCount = mode == .newBody ? 1 : 2
-        guard feature.inputs.count == sweepInputCount + (endsAtFace ? 1 : 0),
+        guard feature.inputs.count == sweepInputCount + (support == nil ? 0 : 1),
               case .profile = feature.inputs[0] else { throw invalidRoles() }
-        if endsAtFace {
+        switch support {
+        case .endFace:
             guard case .face(_, let key) = feature.inputs[sweepInputCount], key.isProvenanceKey else { throw invalidRoles() }
+        case .axisEdge:
+            guard case .edge(_, let key) = feature.inputs[sweepInputCount], key.isProvenanceKey else { throw invalidRoles() }
+        case nil: break
         }
         let updates = feature.outputs.filter { $0.disposition == .update }
         if mode == .newBody {

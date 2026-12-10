@@ -5152,6 +5152,157 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testRevolveFollowsSketchAxesAndAReferencedStockEdgeThroughReplay() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        var stockDraft = SketchDraft()
+        let stockCurves = try stockDraft.rectangle(Point2(-16, -10), Point2(-4, 2), dimensioned: true)
+        let width = try XCTUnwrap(stockDraft.constraints.first {
+            $0.kind == .length && $0.refs == [SketchRef(stockCurves[0], .entity)]
+        })
+        let name = try ParameterFormula("axis_stock_width", unit: .mm)
+        let stockOutline = Feature(.sketch(.init(frame: frame, draft: stockDraft)), inputs: [.datum(.xy)],
+                                   name: "Axis Stock Outline",
+                                   expressions: [.init(field: .sketchDimension(.scalar(width.id)), formula: name)])
+        let stock = Feature(.extrude(.init(distance: 4, direction: .reverse)),
+                            inputs: [.profile(stockOutline.id)], name: "Axis Stock")
+        var profileDraft = SketchDraft()
+        try profileDraft.rectangle(Point2(10, 6), Point2(18, 16), dimensioned: true)
+        let profile = Feature(.sketch(.init(frame: frame, draft: profileDraft)), inputs: [.datum(.xy)],
+                              name: "Turning Section")
+        func parameters(width: Int) throws -> [DocumentParameter] {
+            [
+                .init(name: "axis_stock_width", kind: .length, formula: try ParameterFormula("\(width) mm", unit: .mm)),
+                .init(name: "turn_angle", kind: .angle, formula: try ParameterFormula("180 deg", unit: .mm))
+            ]
+        }
+        var package = history.current.package
+        package.manifest.setParameters(try parameters(width: 12))
+        package.manifest.features += [stockOutline, stock, profile]
+        try history.commit(try await history.prepare(package, editing: profile.id))
+        let stockBody = try XCTUnwrap(history.current.bodies.first)
+        let mesh = stockBody.scene.mesh
+        let edge = try XCTUnwrap(mesh.edges.first { edge in
+            let points = mesh.edgePoints[edge.points].map(mesh.worldPoint)
+            return edge.isStraight && !points.isEmpty && points.allSatisfy { abs($0.x + 4) < 1e-8 && abs($0.z) < 1e-8 }
+        })
+        let edgeKey = try XCTUnwrap(mesh.edgeReferences[edge.key])
+        let inputs: [FeatureInput] = [.profile(profile.id), .edge(stockBody.version, edgeKey)]
+
+        let root = try folder()
+        let document = SceneDocument(geometry: service, recoveryRoot: root)
+        await document.openCopy(history.current.package).value
+        document.selectFeature(profile.id)
+        document.beginCommand(.revolve)
+        let featureID = try XCTUnwrap(document.command?.id)
+        XCTAssertTrue(document.axes(in: profile.id).isEmpty)
+        document.changeCommand { $0.amount = "turn_angle" }
+
+        func preview() async throws -> EvaluatedBody {
+            document.previewCommand()
+            await waitForWorker(document)
+            XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+            return try XCTUnwrap(document.previewBodies.first { $0.version.featureId == featureID })
+        }
+
+        document.setRevolveAxisSource(.sketchX)
+        let aboutX = try await preview()
+        XCTAssertEqual(aboutX.scene.properties.volume, 880 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(aboutX.scene.properties.maximum.z, 16, accuracy: 1e-7)
+        XCTAssertEqual(aboutX.scene.properties.minimum.z, 0, accuracy: 1e-7)
+
+        document.setRevolveAxisSource(.sketchY)
+        let aboutY = try await preview()
+        XCTAssertEqual(aboutY.scene.properties.volume, 1120 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(aboutY.scene.properties.minimum.z, -18, accuracy: 1e-7)
+        XCTAssertEqual(aboutY.scene.properties.maximum.z, 0, accuracy: 1e-7)
+
+        document.setRevolveAxisSource(.referenceEdge)
+        document.setRevolveAxisEdge(stockBody.version, key: edgeKey)
+        await waitForWorker(document)
+        let aboutEdge = try await preview()
+        XCTAssertEqual(aboutEdge.scene.properties.volume, 1440 * .pi, accuracy: 1e-6)
+        document.applyPreview()
+        let version = aboutEdge.version
+
+        func checkEdgeRevolve(volume: Double) throws {
+            XCTAssertEqual(document.part.active[version.bodyId], version)
+            let body = try XCTUnwrap(document.part.versions[version])
+            XCTAssertEqual(body.scene.properties.volume, volume, accuracy: 1e-6)
+            let record = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == featureID })
+            XCTAssertEqual(record.inputs, inputs)
+            guard case .revolve(let parameters) = record.parameters else {
+                return XCTFail("Expected the committed Revolve feature.")
+            }
+            XCTAssertEqual(parameters.axis, .referenceEdge)
+            XCTAssertEqual(parameters.angle, .pi, accuracy: 1e-10)
+            XCTAssertEqual(record.expressions.first { $0.field == .amount }?.formula,
+                           try ParameterFormula("turn_angle", unit: .mm))
+        }
+        try checkEdgeRevolve(volume: 1440 * .pi)
+        document.applyParameters(try parameters(width: 14), onReady: {}, onError: { XCTFail($0) })
+        await waitForWorker(document)
+        try checkEdgeRevolve(volume: 1280 * .pi)
+        document.undo()
+        try checkEdgeRevolve(volume: 1440 * .pi)
+        document.redo()
+        try checkEdgeRevolve(volume: 1280 * .pi)
+
+        let file = root.appendingPathComponent("Turning Profile.maccad")
+        try await NativePackage.save(document.part.package, to: file)
+        await document.openPart(file).value
+        try checkEdgeRevolve(volume: 1280 * .pi)
+
+        history.open(try await history.prepareOpen(document.part.package))
+        var offPlane = history.current.package
+        let outlineIndex = try XCTUnwrap(offPlane.manifest.features.firstIndex { $0.id == stockOutline.id })
+        offPlane.manifest.features[outlineIndex].parameters = .sketch(.init(frame: frame, draft: stockDraft, planeOffset: 1))
+        let movedAxis = try await history.prepare(offPlane, editing: stockOutline.id)
+        XCTAssertEqual(movedAxis.downstreamProblems.map(\.id), [featureID])
+        XCTAssertEqual(movedAxis.result.states[featureID]?.title, "Blocked")
+        await document.openCopy(movedAxis.result.package).value
+        document.selectFeature(featureID)
+        document.editSelected()
+        XCTAssertEqual(document.command?.revolveAxisSource, .referenceEdge)
+        XCTAssertEqual(document.inputIssue?.fields, [.axis])
+        document.setRevolveAxisSource(.sketchY)
+        let repaired = try await preview()
+        XCTAssertEqual(repaired.version, version)
+        XCTAssertEqual(repaired.scene.properties.volume, 1120 * .pi, accuracy: 1e-6)
+        document.applyPreview()
+        XCTAssertEqual(document.part.active[version.bodyId], version)
+        XCTAssertEqual(document.part.states[featureID]?.title, "Valid")
+    }
+
+    func testRevolveAxisSourceRoundTripsWhilePreservingLegacyConstructionLineRecords() throws {
+        let constructionID = CADID()
+        let legacy = RevolveParameters(angle: .pi, axisEntityId: constructionID)
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        let encoded = try encoder.encode(legacy)
+        let legacyFields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(legacyFields["axisEntityId"] as? String, constructionID.description)
+        XCTAssertNil(legacyFields["axis"])
+        XCTAssertEqual(try decoder.decode(RevolveParameters.self, from: encoded), legacy)
+
+        let axes: [(RevolveParameters.Axis, String)] = [(.sketchX, "sketchX"), (.sketchY, "sketchY"),
+                                                        (.referenceEdge, "referenceEdge")]
+        for (axis, label) in axes {
+            let parameters = RevolveParameters(angle: .pi, axis: axis)
+            let encoded = try encoder.encode(parameters)
+            var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+            XCTAssertEqual(fields["axis"] as? String, label)
+            XCTAssertNil(fields["axisEntityId"])
+            XCTAssertEqual(try decoder.decode(RevolveParameters.self, from: encoded), parameters)
+
+            fields["axisEntityId"] = constructionID.description
+            let conflicting = try JSONSerialization.data(withJSONObject: fields)
+            XCTAssertThrowsError(try decoder.decode(RevolveParameters.self, from: conflicting))
+        }
+    }
+
+    @MainActor
     func testRevolveContoursShareAnAxisForStockAndGrooveThroughReplay() async throws {
         let service = geometry
         let evaluator = PartEvaluator(geometry: service)

@@ -191,6 +191,7 @@ final class SceneDocument: ObservableObject {
     var isPickingHoleOmissions: Bool { holeOmissionSnapshot != nil }
     @Published private(set) var isPickingPatternCenter = false
     @Published private(set) var isPickingModelPlaneFace = false
+    @Published private(set) var isPickingRevolveAxisEdge = false
     @Published private var profileContourPickSnapshot: [CADID]?
     var isPickingProfileContour: Bool { profileContourPickSnapshot != nil }
     private(set) var alignmentReferencePick: ModelCommand.AlignmentRole?
@@ -403,7 +404,7 @@ final class SceneDocument: ObservableObject {
     }
     private var hasActiveModelPlacement: Bool {
         isPickingPatternCenter || isPickingModelPlaneFace || isPickingDraftWalls || isPickingProfileContour
-            || isPickingHoleOmissions || holePatternPick != nil || isPickingBooleanTools
+            || isPickingHoleOmissions || holePatternPick != nil || isPickingBooleanTools || isPickingRevolveAxisEdge
     }
     var canPickInViewport: Bool {
         !isEditingParameters && featureMove == nil && confirmation == nil && (faceRepair != nil || (!isWorking && preview == nil
@@ -604,7 +605,7 @@ final class SceneDocument: ObservableObject {
     var showsModelInputs: Bool { preview == nil && confirmation == nil }
     var viewportShowsTangentEdges: Bool {
         showsTangentEdges || measurementPickKind == .edge || angledPlane?.picking == .edge
-            || sketchEdgeProjection != nil || (showsModelInputs && command?.kind.usesEdges == true)
+            || sketchEdgeProjection != nil || isPickingRevolveAxisEdge || (showsModelInputs && command?.kind.usesEdges == true)
     }
 
     func toggleTangentEdges() {
@@ -684,6 +685,10 @@ final class SceneDocument: ObservableObject {
         }
         if let hole = command.hole, command.isToFace {
             return [hole.support, command.endFace].compactMap(displayedSupport)
+        }
+        if command.kind == .revolve, command.revolveAxisSource == .referenceEdge,
+           let edge = command.revolveAxisEdge, let mesh = authoringPart.versions[edge.body]?.scene.mesh {
+            return [.init(kind: .edge, version: edge.body, key: mesh.preferredEdgeReference(edge.key))]
         }
         let support = [displayedSupport(command.modelFaceSupport)].compactMap { $0 }
         guard command.kind == .draft, let target = command.target else { return support }
@@ -854,6 +859,8 @@ final class SceneDocument: ObservableObject {
                 command.target
             } else if command.picksModelFace && !isPickingModelPlaneFace {
                 displayedSupport(command.modelFaceSupport)?.version
+            } else if command.kind == .revolve, command.revolveAxisSource == .referenceEdge, !isPickingRevolveAxisEdge {
+                command.revolveAxisEdge?.body
             } else if command.kind.usesEdges || command.hole != nil { command.target } else { nil }
             return available.filter {
                 visible.contains($0.id) || (bodyPickRole == nil
@@ -975,6 +982,12 @@ final class SceneDocument: ObservableObject {
                                curve: entity.curve, frame: frame)
             }
         }
+        if showsModelInputs, let command, command.kind == .revolve, command.revolveAxisSource != .constructionLine,
+           let profile = command.profile, let sketch = authoringPart.sketches[profile],
+           let guide = revolveAxisGuide(for: command, sketch: sketch) {
+            geometry.append(.init(reference: .init(profile: profile, entity: guide.id, isAxis: true),
+                                  curve: guide.curve, frame: sketch.frame))
+        }
         return geometry + projections
     }
 
@@ -1009,7 +1022,7 @@ final class SceneDocument: ObservableObject {
         let draft = sketch.solution.sketch
         if case .circular(let circle) = pattern, (try? circle.validateCenter(in: draft.coordinateSpace)) == nil { return nil }
         var entities = commandProfileCurves(from: draft, command: command)
-        if command.kind == .revolve, let axis = axes(in: profile).first(where: { $0.id == command.axis }) {
+        if command.kind == .revolve, let axis = revolveAxisGuide(for: command, sketch: sketch) {
             entities.append(axis)
         }
         return SketchPatternLayout(profile: profile, frame: frame, entities: entities,
@@ -3919,6 +3932,122 @@ final class SceneDocument: ObservableObject {
         } ?? []
     }
 
+    struct RevolveAxisEdgeOption: Identifiable {
+        let id: ModelCommand.EdgeSlot
+        let ordinal: UInt32
+    }
+
+    func revolveAxisEdgeOptions(for command: ModelCommand) -> [RevolveAxisEdgeOption] {
+        guard let profile = command.profile, let frame = authoringPart.sketches[profile]?.frame else { return [] }
+        return commandBodies(for: command).flatMap { body in
+            let mesh = body.scene.mesh
+            return mesh.edges.compactMap { edge -> RevolveAxisEdgeOption? in
+                guard let key = mesh.edgeReferences[edge.key], key.isProvenanceKey,
+                      revolveAxisLine(on: mesh, edge: edge, in: frame) != nil else { return nil }
+                return RevolveAxisEdgeOption(id: .init(body: body.version, key: key), ordinal: edge.key)
+            }
+        }
+    }
+
+    func revolveAxisEdgeLabel(_ slot: ModelCommand.EdgeSlot) -> String {
+        let name = bodyDisplayNames.label(for: slot.body.bodyId, includingVisibility: true)
+        if let mesh = authoringPart.versions[slot.body]?.scene.mesh,
+           let ordinal = mesh.edgeReferences.first(where: { $0.value == mesh.preferredEdgeReference(slot.key) })?.key {
+            return "\(name) · Edge \(ordinal)"
+        }
+        return "\(name) · Unavailable edge"
+    }
+
+    private func revolveAxisLine(on mesh: DisplayMesh, edge: DisplayMesh.Edge,
+                                 in frame: SketchFrame) -> (start: Point2, end: Point2)? {
+        guard edge.isStraight, let first = mesh.edgePoints[edge.points].first,
+              let last = mesh.edgePoints[edge.points].last else { return nil }
+        return try? RevolveParameters.referenceAxis(start: mesh.worldPoint(first), end: mesh.worldPoint(last), in: frame)
+    }
+
+    private func revolveAxisGuide(for command: ModelCommand, sketch: EvaluatedSketch) -> SketchEntity? {
+        let line: (start: Point2, end: Point2)
+        switch command.revolveAxisSource {
+        case .constructionLine:
+            return axes(in: command.profile).first { $0.id == command.axis }
+        case .sketchX, .sketchY:
+            let xAxis = command.revolveAxisSource == .sketchX
+            let values = commandProfileCurves(from: sketch.solution.sketch, command: command)
+                .flatMap { $0.curve.points.map { xAxis ? $0.x : $0.y } }
+            let low = min(0, values.min() ?? 0), high = max(0, values.max() ?? 0)
+            let margin = max(2, (high - low) * 0.15)
+            line = xAxis ? (Point2(low - margin, 0), Point2(high + margin, 0))
+                : (Point2(0, low - margin), Point2(0, high + margin))
+        case .referenceEdge:
+            guard let slot = command.revolveAxisEdge, let mesh = authoringPart.versions[slot.body]?.scene.mesh,
+                  let edge = mesh.edges.first(where: { mesh.edgeReferences[$0.key] == mesh.preferredEdgeReference(slot.key) }),
+                  let resolved = revolveAxisLine(on: mesh, edge: edge, in: sketch.frame) else { return nil }
+            line = resolved
+        }
+        return SketchEntity(.line(line.start, line.end), construction: true, id: command.id)
+    }
+
+    var viewportRevolveAxis: CADID? {
+        guard let command, command.kind == .revolve else { return nil }
+        return command.revolveAxisSource == .constructionLine ? command.axis : command.id
+    }
+
+    var revolveAxisPickKeys: Set<String>? {
+        guard isPickingRevolveAxisEdge, let command else { return nil }
+        let visible = Set(authoringPart.visibleBodies.map(\.version))
+        return Set(revolveAxisEdgeOptions(for: command).filter { visible.contains($0.id.body) }.map(\.id.key))
+    }
+
+    var canPickRevolveAxisEdge: Bool {
+        guard let command, command.kind == .revolve, command.revolveAxisSource == .referenceEdge,
+              confirmation == nil, !isWorking || isPreviewing else { return false }
+        let visible = Set(authoringPart.visibleBodies.map(\.version))
+        return revolveAxisEdgeOptions(for: command).contains { visible.contains($0.id.body) }
+    }
+
+    func setRevolveAxisSource(_ source: ModelCommand.RevolveAxisSource) {
+        guard command?.kind == .revolve, command?.revolveAxisSource != source,
+              confirmation == nil, !isWorking || isPreviewing else { return }
+        if isPickingRevolveAxisEdge, stopModelPlacement() { automaticPreview = true }
+        changeCommand { $0.revolveAxisSource = source }
+    }
+
+    func toggleRevolveAxisEdgePicking() {
+        if isPickingRevolveAxisEdge {
+            if stopModelPlacement() { previewCommand() }
+        } else if canPickRevolveAxisEdge {
+            let resume = preview != nil || isPreviewing
+            showCommandInputs()
+            bodyPickRole = nil
+            isPickingRevolveAxisEdge = true
+            resumesPreviewAfterPlacement = resume
+        }
+    }
+
+    func setRevolveAxisEdge(_ version: BodyVersion, key: String) {
+        guard let command, command.kind == .revolve, confirmation == nil, !isWorking || isPreviewing else { return }
+        let slot = ModelCommand.EdgeSlot(body: version, key: key)
+        guard revolveAxisEdgeOptions(for: command).contains(where: { $0.id == slot }) else {
+            let issue = ModelInputError("Choose a straight edge in the profile's sketch plane.", fields: .axis)
+            inputIssue = issue
+            error = issue.message
+            return
+        }
+        let resume = isPickingRevolveAxisEdge && stopModelPlacement()
+        error = nil
+        inputIssue = nil
+        changeCommand {
+            $0.revolveAxisSource = .referenceEdge
+            $0.revolveAxisEdge = slot
+        }
+        if resume { previewCommand() }
+    }
+
+    func clearRevolveAxisEdge() {
+        guard command?.kind == .revolve else { return }
+        changeCommand { $0.revolveAxisEdge = nil }
+    }
+
     func canBeginAlignment(_ mode: ModelCommand.TransformMode) -> Bool {
         canBegin(.transform) && authoringPart.bodies.filter { supportsAlignment(mode, on: $0.scene.mesh) }.count >= 2
     }
@@ -4700,6 +4829,10 @@ final class SceneDocument: ObservableObject {
             draft.profileCurveIDs = parameters.profileCurveIDs
             draft.mode = parameters.mode
             draft.axis = parameters.axisEntityId
+            draft.revolveAxisSource = .init(parameters.axis)
+            if parameters.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
+                draft.revolveAxisEdge = .init(body: body, key: key)
+            }
             draft.loadPattern(parameters.pattern, unit: unit)
             return ready(draft)
         case .fillet(let radius), .chamfer(let radius):
@@ -4891,6 +5024,7 @@ final class SceneDocument: ObservableObject {
         if preview == nil && (!profileIssues.isEmpty || previous.needsTarget != value.needsTarget ||
                              previous.target != value.target || previous.booleanTools != value.booleanTools ||
                              previous.edgeSlots != value.edgeSlots || previous.profile != value.profile || previous.axis != value.axis
+                             || previous.revolveAxisSource != value.revolveAxisSource || previous.revolveAxisEdge != value.revolveAxisEdge
                              || previous.profileCurveIDs != value.profileCurveIDs || previous.usesThinWall != value.usesThinWall
                              || previous.modelFaceSupport != value.modelFaceSupport
                              || previous.alignmentMovingReference != value.alignmentMovingReference
@@ -5843,6 +5977,7 @@ final class SceneDocument: ObservableObject {
         cancelHolePointPlacement()
         isPickingPatternCenter = false
         isPickingModelPlaneFace = false
+        isPickingRevolveAxisEdge = false
         profileContourPickSnapshot = nil
         alignmentReferencePick = nil
         draftWallPickSnapshot = nil
@@ -5921,6 +6056,7 @@ final class SceneDocument: ObservableObject {
         settledPreview = nil
         isPickingPatternCenter = false
         isPickingModelPlaneFace = false
+        isPickingRevolveAxisEdge = false
         profileContourPickSnapshot = nil
         alignmentReferencePick = nil
         draftWallPickSnapshot = nil
@@ -5988,6 +6124,10 @@ final class SceneDocument: ObservableObject {
                 let label = bodyDisplayNames.label(for: tool.bodyId)
                 throw ModelInputError("Replace Tool \(index), \(label), or remove it from the Boolean.",
                                       fields: [.tool], subshapeKey: tool.bodyId.description)
+            case .edge(let version, _) where command.kind == .revolve:
+                guard commandBodies(for: command).contains(where: { $0.version == version }) else {
+                    throw ModelInputError("Replace the unavailable reference edge.", fields: .axis)
+                }
             case .edge(let version, let key) where command.kind == .transform && command.transformMode == .circularEdges:
                 let role: ModelCommand.AlignmentRole = index == 1 ? .moving : .fixed
                 guard let body = alignmentBodies(for: role, command: command).first(where: { $0.version == version }),
@@ -6027,7 +6167,8 @@ final class SceneDocument: ObservableObject {
                 break
             }
         }
-        if command.kind == .revolve, !axes(in: command.profile).contains(where: { $0.id == command.axis }) {
+        if command.kind == .revolve, command.revolveAxisSource == .constructionLine,
+           !axes(in: command.profile).contains(where: { $0.id == command.axis }) {
             throw ModelInputError("Select a construction line from this sketch.", fields: .axis)
         }
     }
@@ -6384,7 +6525,7 @@ final class SceneDocument: ObservableObject {
                 if stopModelPlacement() { previewCommand() }
                 return
             }
-            if isPickingPatternCenter || isPickingModelPlaneFace {
+            if isPickingPatternCenter || isPickingModelPlaneFace || isPickingRevolveAxisEdge {
                 if isPickingModelPlaneFace, command?.kind == .bodyPattern || command?.kind == .draft, isWorking, !isPreviewing {
                     cancelLoad(keepingPreview: true)
                 }
@@ -6804,7 +6945,10 @@ final class SceneDocument: ObservableObject {
             if reference.isAxis {
                 guard command.kind == .revolve, command.profile == id,
                       axes(in: id).contains(where: { $0.id == reference.entity }) else { return }
-                changeCommand { $0.axis = reference.entity }
+                changeCommand {
+                    $0.axis = reference.entity
+                    $0.revolveAxisSource = .constructionLine
+                }
             } else if profileAvailableInViewport(id, for: command) {
                 if command.kind == .sweep, command.sweep.picking == .path {
                     setSweepPath(id, startingAt: reference.entity)
@@ -6847,6 +6991,10 @@ final class SceneDocument: ObservableObject {
         }
         guard canPickInViewport else { return }
         if let pick, !isWithinBodyIsolation(pick.version.bodyId) { return }
+        if isPickingRevolveAxisEdge {
+            if let pick, pick.kind == .edge { setRevolveAxisEdge(pick.version, key: pick.key) }
+            return
+        }
         if isPickingBooleanTools {
             guard let pick, pick.kind == .body, visibleGeometry.contains(where: { $0.version == pick.version }) else { return }
             if let index = command?.booleanTools.firstIndex(of: pick.version) {
@@ -7461,6 +7609,7 @@ final class SceneDocument: ObservableObject {
         holeOmissionSnapshot = nil
         isPickingPatternCenter = false
         isPickingModelPlaneFace = false
+        isPickingRevolveAxisEdge = false
         profileContourPickSnapshot = nil
         alignmentReferencePick = nil
         draftWallPickSnapshot = nil

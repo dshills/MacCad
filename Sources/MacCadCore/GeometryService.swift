@@ -656,12 +656,15 @@ public final class GeometryService: Sendable {
 
     func revolve(_ draft: SketchDraft, frame: SketchFrame, axis: CADID, angle: Double,
                  mode: ExtrudeParameters.Mode, outputs: [FeatureOutput]) async throws -> [ExtrudedBody] {
-        guard let entity = draft.entities.first(where: { $0.id == axis }),
-              entity.construction, case .line(let a, let b) = entity.curve else {
-            throw GeometryFailure(.reference, "Select a straight construction line in the profile sketch.", fields: .axis)
-        }
-        return try await profileSweep(draft, outputs: outputs) { curves, count, out in
-            mcg_revolve(curves, count, frame.native, MCGPoint2(x: a.x, y: a.y), MCGPoint2(x: b.x, y: b.y),
+        let endpoints = try RevolveParameters.constructionAxis(axis, in: draft)
+        return try await revolve(draft, frame: frame, axis: endpoints, angle: angle, mode: mode, outputs: outputs)
+    }
+
+    func revolve(_ draft: SketchDraft, frame: SketchFrame, axis: (start: Point2, end: Point2), angle: Double,
+                 mode: ExtrudeParameters.Mode, outputs: [FeatureOutput]) async throws -> [ExtrudedBody] {
+        try await profileSweep(draft, outputs: outputs) { curves, count, out in
+            mcg_revolve(curves, count, frame.native, MCGPoint2(x: axis.start.x, y: axis.start.y),
+                        MCGPoint2(x: axis.end.x, y: axis.end.y),
                         angle, mode.nativeSweepMode, out)
         }
     }
@@ -1436,6 +1439,24 @@ public final class GeometryService: Sendable {
             default: throw GeometryFailure(.kernel, "OCCT returned an unsupported curve for edge projection.")
             }
         }
+    }
+
+    /// Resolves a persistent straight edge as a directed axis in the profile sketch plane.
+    public func revolveAxis(ofEdge key: String, on solid: Solid, in frame: SketchFrame) async throws
+        -> (start: Point2, end: Point2) {
+        guard key.isProvenanceKey else {
+            throw GeometryFailure(.reference, "Choose a persistent straight edge for the revolve axis.", fields: .axis)
+        }
+        let edge: ProjectableEdge
+        do {
+            edge = try await projectionGeometry(ofEdge: key, on: solid)
+        } catch let failure as GeometryFailure where [.reference, .missingInput, .unsupportedTopology, .invalidInput].contains(failure.kind) {
+            throw GeometryFailure(.reference, "Replace the revolve axis with a persistent straight edge.", fields: .axis)
+        }
+        guard case .line(let start, let end) = edge else {
+            throw GeometryFailure(.reference, "Choose a straight edge for the revolve axis.", fields: .axis)
+        }
+        return try RevolveParameters.referenceAxis(start: start, end: end, in: frame)
     }
 
     public func frame(of face: String, on solid: Solid, preserving previous: SketchFrame? = nil,

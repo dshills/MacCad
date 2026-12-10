@@ -127,9 +127,15 @@ To leave individual positions undrilled, choose **Pick Positions** and click the
 
 For a turned shaft, draw the blank and groove sections in one sketch with a straight construction axis. Use the blank contour in **Revolve → New Body**, then use the groove contour in **Revolve → Cut** with the same axis.
 
+## Choose an axis for Revolve
+
+1. Finish a closed profile and open **Model → Revolve**. Choose **Sketch X** or **Sketch Y** to turn about a local axis through the sketch origin. Choose **Construction Line** to use a straight line in the sketch instead.
+2. To follow an existing solid edge, choose **Reference Edge** and pick a straight edge in the profile's plane from the **Edge** menu or with the viewport picker. If an upstream edit moves the edge, the revolve follows it. If the edge leaves the profile plane, use **Edit Feature** to choose an eligible replacement.
+3. Use a negative angle to turn in the opposite direction. **Preview** and **Apply** use the same axis for New Body, Join, or Cut.
+
 ## Pattern a revolved cut or join
 
-1. Draw a closed section and a straight construction axis. In **Revolve**, select the sketch and axis, set the revolve angle, and choose **Cut** or **Join** with the target body.
+1. Draw a closed section. In **Revolve**, select the sketch and axis, set the revolve angle, and choose **Cut** or **Join** with the target body.
 2. Choose **Rectangular** to copy the profile and axis along the sketch axes, or **Circular** to rotate both about a center in the sketch plane. Use **Pick Center on Sketch Plane** or enter its coordinates for a circular layout. A full turn spaces copies evenly. A partial signed sweep places the last copy at the entered angle. The count includes the original.
 3. Check the profile and axis guides, then **Preview** the material added or removed. **Apply** saves the layout, revolve angle, and target as one feature. Counts, spacings, center, and angles accept named parameters.
 

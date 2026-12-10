@@ -268,7 +268,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if let segment = document.viewportPathPlaneSegment { selectedPath.insert(segment) }
         selectedPath.formUnion(document.viewportSketchProjections.map(\.reference))
         try renderer.setSketchPaths(paths, profile: document.viewportHighlightedProfile,
-                                    axis: document.command?.axis, invalid: document.profileIssues,
+                                    axis: document.viewportRevolveAxis, invalid: document.profileIssues,
                                     sweepPath: selectedPath,
                                     selectedContours: document.viewportSelectedProfileContours,
                                     pickableContours: document.viewportPickableProfileContours,
@@ -382,18 +382,20 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let choosingVertexPlane = document.vertexPlane != nil
         let choosingModelPlaneFace = document.isPickingModelPlaneFace
         let circularAlignmentKeys = document.circularAlignmentPickKeys
+        let revolveAxisKeys = document.revolveAxisPickKeys
         let choosingDraftWalls = document.isPickingDraftWalls
         let projectingSketchFace = document.sketchEdgeProjection?.faceBoundary == true
         let projectingSketchEdge = document.sketchEdgeProjection?.faceBoundary == false
         let selectionKind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil || document.isPickingBooleanTools { .body }
         else if choosingVertexPlane { .vertex }
         else if let choosingAngledPlane { choosingAngledPlane.picking == .face ? .face : .edge }
-        else if circularAlignmentKeys != nil { .edge }
+        else if circularAlignmentKeys != nil || revolveAxisKeys != nil { .edge }
         else if choosingSketchPlane || choosingMidplane || repairingFace || choosingModelPlaneFace
                     || choosingDraftWalls || projectingSketchFace || command?.hole != nil { .face }
         else if projectingSketchEdge || command?.kind.usesEdges == true { .edge }
         else { document.measurementPickKind }
         let target = if choosingAngledPlane?.picking == .edge { choosingAngledPlane?.body }
+            else if revolveAxisKeys != nil { nil as BodyVersion? }
             else if choosingModelPlaneFace {
                 command?.kind == .shell || command?.kind == .draft || command?.kind == .chamfer
                     || document.isPickingAlignmentReference(.moving)
@@ -433,7 +435,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 })
                 selectableSketches = sketchPaths.filter { routeRefs.contains($0.reference) }
             } else {
-                selectableSketches = sketchPaths.filter { profiles.contains($0.reference.profile) }
+                selectableSketches = sketchPaths.filter {
+                    profiles.contains($0.reference.profile) && $0.reference.entity != command.id
+                }
             }
         } else {
             selectableSketches = !document.editing && document.measurementMode == nil ? sketchPaths : []
@@ -448,7 +452,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                              planarFacesOnly: choosingSketchPlane || choosingMidplane || choosingAngledPlane != nil
                                                 || repairingFace || (choosingModelPlaneFace && circularAlignmentKeys == nil)
                                                 || projectingSketchFace || command?.hole != nil,
-                                             persistentEdgesOnly: projectingSketchEdge || command?.kind.usesEdges == true || circularAlignmentKeys != nil,
+                                             persistentEdgesOnly: projectingSketchEdge || command?.kind.usesEdges == true
+                                                || circularAlignmentKeys != nil || revolveAxisKeys != nil,
                                              projectableEdgesOnly: projectingSketchEdge,
                                              circularEdgesOnly: document.measuresCircularEdgesOnly || circularAlignmentKeys != nil,
                                              persistentVerticesOnly: choosingVertexPlane,
@@ -457,7 +462,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                                 || (choosingModelPlaneFace
                                                     && (command?.kind == .draft || command?.kind == .shell || command?.isToFace == true)),
                                              allowedFaceKeys: allowedFaces,
-                                             allowedEdgeKeys: circularAlignmentKeys ?? (choosingAngledPlane == nil
+                                             allowedEdgeKeys: revolveAxisKeys ?? circularAlignmentKeys ?? (choosingAngledPlane == nil
                                                 ? document.variableFilletEdgeKeys : document.angledPlaneEdgeKeys),
                                              excludingBody: document.isPickingAlignmentReference(.fixed) ? command?.target : nil,
                                              showsTangentEdges: document.viewportShowsTangentEdges,

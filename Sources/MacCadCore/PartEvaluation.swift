@@ -280,12 +280,14 @@ public struct PartEvaluation: Sendable {
     fileprivate enum Operand: String {
         case target, tool, source, support, termination
         case holeEnd = "hole end face"
+        case revolveAxis = "revolve axis edge"
         var field: ModelInputError.Field {
             switch self {
             case .target, .source: .target
             case .tool: .tool
             case .support, .termination: .support
             case .holeEnd: .endFace
+            case .revolveAxis: .axis
             }
         }
     }
@@ -355,9 +357,13 @@ public struct PartEvaluation: Sendable {
                 default: break
                 }
             case .edge(let version, _):
-                if case .transform(let transform) = feature.parameters,
-                   transform.faceAlignment?.referenceKind == .circularEdge,
-                   active[version.bodyId] != version { return false }
+                switch feature.parameters {
+                case .transform(let transform) where transform.faceAlignment?.referenceKind == .circularEdge:
+                    guard active[version.bodyId] == version else { return false }
+                case .revolve(let revolve) where revolve.axis == .referenceEdge:
+                    guard active[version.bodyId] == version else { return false }
+                default: break
+                }
             default:
                 break
             }
@@ -655,14 +661,12 @@ public struct PartEvaluator: Sendable {
             } catch let issue as ModelInputError {
                 throw GeometryFailure(.invalidInput, issue.message, fields: issue.fields.first ?? .profile)
             }
-            let draft = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer,
-                                            retainingAxis: parameters.axisEntityId)
-            let solids = try await resolvingReference(from: producer, role: .axis) {
-                try await geometry.revolve(draft, frame: sketch.frame,
-                                           axis: parameters.axisEntityId, angle: parameters.angle,
-                                           mode: parameters.mode,
-                                           outputs: parameters.mode == .newBody ? feature.outputs : [])
-            }
+            let draft = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
+            let axis = try await revolveAxis(for: feature, parameters: parameters, sketch: sketch,
+                                              profileID: producer, in: result)
+            let solids = try await geometry.revolve(draft, frame: sketch.frame, axis: axis, angle: parameters.angle,
+                                                   mode: parameters.mode,
+                                                   outputs: parameters.mode == .newBody ? feature.outputs : [])
             try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result,
                                    pattern: parameters.pattern.map { ($0, sketch.frame) })
         case .loft, .hollowLoft:
@@ -1020,13 +1024,11 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private func selectedProfile(_ draft: SketchDraft, selecting curveIDs: [CADID]?, producer: CADID,
-                                 retainingAxis axis: CADID? = nil) throws -> SketchDraft {
+    private func selectedProfile(_ draft: SketchDraft, selecting curveIDs: [CADID]?, producer: CADID) throws -> SketchDraft {
         guard let curveIDs else { return draft }
         var unavailable = Set(curveIDs)
         let entities = draft.entities.filter { entity in
-            if entity.construction { return entity.id == axis }
-            return unavailable.remove(entity.id) != nil
+            !entity.construction && unavailable.remove(entity.id) != nil
         }
         if let first = curveIDs.first(where: unavailable.contains) {
             throw GeometryFailure(.reference, "A selected contour curve is missing or marked as construction. Choose the contours again.",
@@ -1034,6 +1036,30 @@ public struct PartEvaluator: Sendable {
                                   blockingReference: .init(featureID: producer, field: .profile, reason: .missingReference))
         }
         return SketchDraft(entities: entities, coordinateSpace: draft.coordinateSpace)
+    }
+
+    private func revolveAxis(for feature: Feature, parameters: RevolveParameters, sketch: EvaluatedSketch,
+                             profileID: CADID, in result: PartEvaluation) async throws -> (start: Point2, end: Point2) {
+        switch parameters.axis {
+        case .constructionLine(let id):
+            do {
+                return try RevolveParameters.constructionAxis(id, in: sketch.solution.sketch)
+            } catch let failure as GeometryFailure {
+                throw failure.identifyingMissingReference(from: profileID, fallbackRole: .axis)
+            }
+        case .sketchX:
+            return (.zero, Point2(1, 0))
+        case .sketchY:
+            return (.zero, Point2(0, 1))
+        case .referenceEdge:
+            guard case .edge(let version, let key)? = feature.inputs.last else {
+                throw GeometryFailure(.reference, "Choose a persistent straight edge for the revolve axis.", fields: .axis)
+            }
+            let body = try result.targetBody(version, role: .revolveAxis, label: "the revolve axis edge")
+            return try await resolvingReference(from: version.featureId, role: .axis) {
+                try await geometry.revolveAxis(ofEdge: key, on: body.scene.solid, in: sketch.frame)
+            }
+        }
     }
 
     private func extrusionEndFace(for feature: Feature, parameters: ExtrudeParameters, in result: PartEvaluation) async throws

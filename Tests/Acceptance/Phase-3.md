@@ -1157,6 +1157,20 @@ The regression verifies the labels, exact bevel planes and areas, and leader anc
 
 The full Xcode suite executed 537 tests in 97.686 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines after cleanup.
 
+## Revolve axis sources
+
+### Native walkthrough
+
+The Turning Section sketch contained a closed rectangle with no construction axis. A named 180° angle gave 2,764.602 mm³ about Sketch X and 3,518.584 mm³ about Sketch Y. The selected sketch axis appeared in amber. Choosing Reference Edge retained the previous result with Apply disabled until the viewport picker selected Body 1 · Edge 6 in the profile plane.
+
+The edge-based half-turn preview showed 4,523.893 mm³. Apply kept the stock and created Body 2. Editing the angle to 90° rebuilt Body 2 to 2,261.947 mm³. Undo restored the half-turn and Redo restored the quarter-turn before saving. Cold reopen showed a Valid Revolve at the same volume. Edit Feature restored Reference Edge, Body 1 · Edge 6, and the `turn_angle` expression.
+
+### Hosted Xcode checks
+
+The model regression checks exact half-turn volumes and orientation about both sketch axes. A named edit to the stock moves the reference edge and rebuilds the same turned body through Undo, Redo, and package reopening. Lifting the edge off the sketch plane blocks the feature at Axis. Selecting Sketch Y repairs it with the same body identity and named angle. The codec regression checks all four axis sources and rejects records with conflicting selectors.
+
+The full Xcode suite executed 539 tests in 98.789 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

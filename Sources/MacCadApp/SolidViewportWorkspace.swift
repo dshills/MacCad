@@ -202,6 +202,8 @@ struct SolidViewportWorkspace: View {
                 } else if document.isPickingProfileContour {
                     pickPrompt("Click an outline to toggle its contour. Choose Done Picking to finish.",
                                icon: "cursorarrow", tint: style.linear)
+                } else if document.isPickingRevolveAxisEdge {
+                    pickPrompt("Click a straight edge in the profile plane.", icon: "cursorarrow", tint: style.count)
                 } else if document.isPickingDraftWalls {
                     pickPrompt("Click a wall to toggle it. Choose Done Picking Walls to finish.", icon: "cursorarrow", tint: style.linear)
                 } else if document.isPickingModelPlaneFace, let command = document.command {

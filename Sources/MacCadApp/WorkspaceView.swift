@@ -231,6 +231,7 @@ struct FeatureReferences {
             case (.face, .sketch) where feature.isMidplaneSketch: index == 0 ? "First midplane face" : "Second midplane face"
             case (.face, .sketch) where feature.isAngledSketch: "Reference face"
             case (.edge, .sketch) where feature.isAngledSketch: "Hinge edge"
+            case (.edge, .revolve): "Axis edge"
             case (.vertex, .sketch): VertexPlaneDraft.Slot(rawValue: index)?.label ?? role.rawValue
             case (.profile, .loft), (.profile, .hollowLoft): "Section \(index + 1)"
             case (.profile, .sweep): index == 0 ? "Section sketch" : "Path sketch"
@@ -1848,8 +1849,15 @@ struct WorkspaceView: View {
                 + [FeatureValue("Direction", .text(direction)), FeatureValue("Result", .text(extrusion.mode.title))]
                 + patternValues(extrusion.pattern)
         case .revolve(let revolve):
+            let axis: String
+            if revolve.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
+                axis = document.revolveAxisEdgeLabel(.init(body: body, key: key))
+            } else {
+                axis = ModelCommand.RevolveAxisSource(revolve.axis).rawValue
+            }
             return profileGeometryValues(revolve.profileCurveIDs)
-                + [FeatureValue("Angle", .angle(revolve.angle), input: .amount), FeatureValue("Result", .text(revolve.mode.title))]
+                + [FeatureValue("Axis", .text(axis)), FeatureValue("Angle", .angle(revolve.angle), input: .amount),
+                   FeatureValue("Result", .text(revolve.mode.title))]
                 + patternValues(revolve.pattern)
         case .hole(let hole):
             var values = [FeatureValue("Diameter", .length(hole.diameter), input: .diameter)]
@@ -2093,7 +2101,7 @@ struct WorkspaceView: View {
                             if document.showsModelInputs && (command.usesThinWall || command.profileCurveIDs == nil) {
                                 let prompt = if command.usesThinWall {
                                     "Pick one unbranched sketch path or one circle. Line corners are mitered, and arcs must join tangentially."
-                                } else if command.kind != .revolve {
+                                } else if command.kind != .revolve || command.revolveAxisSource != .constructionLine {
                                     "Pick a visible sketch to change the profile."
                                 } else {
                                     "Pick a profile or an amber construction axis."
@@ -2106,21 +2114,7 @@ struct WorkspaceView: View {
                                 }
                             }
                             if command.kind == .revolve {
-                                let axes = document.axes(in: command.profile)
-                                Picker("Construction axis", selection: field(command, \.axis)) {
-                                    Text("Select a line").tag(nil as CADID?)
-                                    if let axis = command.axis, !axes.contains(where: { $0.id == axis }) {
-                                        Text("Missing construction line").tag(Optional(axis)).disabled(true)
-                                    }
-                                    ForEach(Array(axes.enumerated()), id: \.element.id) { index, axis in
-                                        Text("Construction line \(index + 1)").tag(Optional(axis.id))
-                                    }
-                                }
-                                .modelInput(.axis, issue: document.inputIssue, tint: style.invalid)
-                                if document.showsModelInputs && command.profile != nil && axes.isEmpty {
-                                    Text("Edit the profile to add a construction line.")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
+                                revolveAxisFields(command)
                             } else {
                                 if command.acceptsSweepExtent { extrusionStartFields(command) }
                                 Picker("Direction", selection: field(command, \.direction)) {
@@ -2527,6 +2521,67 @@ struct WorkspaceView: View {
                     commandDimension("Thin wall thickness", command, input: .thinWallThickness).frame(maxWidth: 130)
                 }
                 .help("Thickness is centered on the sketch path")
+            }
+        }
+    }
+
+    private func revolveAxisFields(_ command: ModelCommand) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Picker("Axis", selection: Binding(get: { command.revolveAxisSource }, set: document.setRevolveAxisSource)) {
+                ForEach(ModelCommand.RevolveAxisSource.allCases, id: \.self) { source in
+                    Text(source.rawValue).tag(source)
+                }
+            }
+            switch command.revolveAxisSource {
+            case .constructionLine:
+                let axes = document.axes(in: command.profile)
+                Picker("Line", selection: field(command, \.axis)) {
+                    Text("Select a construction line").tag(nil as CADID?)
+                    if let axis = command.axis, !axes.contains(where: { $0.id == axis }) {
+                        Text("Missing construction line").tag(Optional(axis)).disabled(true)
+                    }
+                    ForEach(Array(axes.enumerated()), id: \.element.id) { index, axis in
+                        Text("Construction line \(index + 1)").tag(Optional(axis.id))
+                    }
+                }
+                .modelInput(.axis, issue: document.inputIssue, tint: style.invalid)
+                if document.showsModelInputs && command.profile != nil && axes.isEmpty {
+                    Text("Choose a sketch axis or edit the profile to add a construction line.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            case .sketchX, .sketchY:
+                Text(command.revolveAxisSource == .sketchX ? "Positive angles turn about sketch +X."
+                     : "Positive angles turn about sketch +Y.")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .referenceEdge:
+                let options = document.revolveAxisEdgeOptions(for: command)
+                let names = document.bodyDisplayNames
+                HStack(spacing: 7) {
+                    Picker("Edge", selection: Binding(get: { command.revolveAxisEdge }, set: { edge in
+                        if let edge { document.setRevolveAxisEdge(edge.body, key: edge.key) }
+                        else { document.clearRevolveAxisEdge() }
+                    })) {
+                        Text("Select an edge").tag(nil as ModelCommand.EdgeSlot?)
+                        if let selected = command.revolveAxisEdge, !options.contains(where: { $0.id == selected }) {
+                            Text(document.revolveAxisEdgeLabel(selected)).tag(Optional(selected)).disabled(true)
+                        }
+                        ForEach(options) { option in
+                            Text("\(names.label(for: option.id.body.bodyId, includingVisibility: true)) · Edge \(option.ordinal)")
+                                .tag(Optional(option.id))
+                        }
+                    }
+                    .modelInput(.axis, issue: document.inputIssue, tint: style.invalid)
+                    Button(action: document.toggleRevolveAxisEdgePicking) {
+                        Image(systemName: document.isPickingRevolveAxisEdge ? "cursorarrow.rays" : "cursorarrow")
+                            .foregroundStyle(document.isPickingRevolveAxisEdge ? style.count : Color.primary)
+                    }
+                    .disabled(!document.isPickingRevolveAxisEdge && !document.canPickRevolveAxisEdge)
+                    .accessibilityLabel("Pick axis edge in viewport")
+                    .help(document.isPickingRevolveAxisEdge ? "Stop choosing the axis edge" : "Pick a straight edge in the profile plane")
+                }
+                if options.isEmpty {
+                    Text("No straight reference edges lie in this sketch plane.").font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
     }

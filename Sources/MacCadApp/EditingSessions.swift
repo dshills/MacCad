@@ -902,6 +902,22 @@ struct ModelCommand: Equatable {
         case tool = "Tool"
     }
 
+    enum RevolveAxisSource: String, CaseIterable {
+        case constructionLine = "Construction Line"
+        case sketchX = "Sketch X"
+        case sketchY = "Sketch Y"
+        case referenceEdge = "Reference Edge"
+
+        init(_ axis: RevolveParameters.Axis) {
+            switch axis {
+            case .constructionLine: self = .constructionLine
+            case .sketchX: self = .sketchX
+            case .sketchY: self = .sketchY
+            case .referenceEdge: self = .referenceEdge
+            }
+        }
+    }
+
     enum TransformMode: String, CaseIterable {
         case axes = "By Axes"
         case faces = "Align Faces"
@@ -922,7 +938,7 @@ struct ModelCommand: Equatable {
         }
     }
 
-    struct EdgeSlot: Equatable {
+    struct EdgeSlot: Hashable {
         let body: BodyVersion
         let key: String
     }
@@ -996,6 +1012,8 @@ struct ModelCommand: Equatable {
     private var dimensionEdits = DimensionEdits()
     private var parameterContext = ModelParameterContext()
     var axis: CADID?
+    var revolveAxisSource = RevolveAxisSource.constructionLine
+    var revolveAxisEdge: EdgeSlot?
     var booleanTools: [BodyVersion] = []
     var tool: BodyVersion? {
         get { booleanTools.first }
@@ -1197,12 +1215,25 @@ struct ModelCommand: Equatable {
             }
             parameters = .hole(try hole.parameters(unit: unit, pattern: repetitionPattern(unit: unit)))
         case .revolve:
-            guard let axis else { throw ModelInputError("Select a construction line as the axis.", fields: .axis) }
+            let revolveAxis: RevolveParameters.Axis
+            switch revolveAxisSource {
+            case .constructionLine:
+                guard let axis else { throw ModelInputError("Select a construction line as the axis.", fields: .axis) }
+                revolveAxis = .constructionLine(axis)
+            case .sketchX: revolveAxis = .sketchX
+            case .sketchY: revolveAxis = .sketchY
+            case .referenceEdge:
+                guard let edge = revolveAxisEdge else {
+                    throw ModelInputError("Choose a straight edge in the profile's sketch plane.", fields: .axis)
+                }
+                inputs.append(.edge(edge.body, edge.key))
+                revolveAxis = .referenceEdge
+            }
             let angle = try dimensionValue(.amount, unit: unit)
             guard (1e-6...2 * Double.pi).contains(abs(angle)) else {
                 throw ModelInputError("Enter a nonzero angle up to 360°.", fields: .amount)
             }
-            parameters = .revolve(.init(angle: angle, mode: mode, axisEntityId: axis, profileCurveIDs: selectedCurves,
+            parameters = .revolve(.init(angle: angle, mode: mode, axis: revolveAxis, profileCurveIDs: selectedCurves,
                                         pattern: try repetitionPattern(unit: unit)))
         case .fillet, .chamfer:
             guard let target, !edgeSlots.isEmpty else { throw ModelInputError("Select at least one edge.", fields: .edges) }

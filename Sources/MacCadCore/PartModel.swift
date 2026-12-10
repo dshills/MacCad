@@ -1650,19 +1650,64 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
 }
 
 public struct RevolveParameters: Codable, Equatable, Sendable {
+    public enum Axis: Hashable, Sendable {
+        case constructionLine(CADID), sketchX, sketchY, referenceEdge
+    }
+
     public var angle: Double
     public var mode: ExtrudeParameters.Mode
-    public var axisEntityId: CADID
+    public var axis: Axis
     public var profileCurveIDs: [CADID]?
     public var pattern: CutPattern?
 
+    public var axisEntityId: CADID? {
+        if case .constructionLine(let id) = axis { return id }
+        return nil
+    }
+
     public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axisEntityId: CADID,
+                profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil) {
+        self.init(angle: angle, mode: mode, axis: .constructionLine(axisEntityId),
+                  profileCurveIDs: profileCurveIDs, pattern: pattern)
+    }
+
+    public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axis: Axis,
                 profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil) {
         self.angle = angle
         self.mode = mode
-        self.axisEntityId = axisEntityId
+        self.axis = axis
         self.profileCurveIDs = profileCurveIDs
         self.pattern = pattern
+    }
+
+    /// Converts the directed world-space endpoints of a straight edge to the profile plane.
+    public static func referenceAxis(start: SIMD3<Double>, end: SIMD3<Double>, in frame: SketchFrame) throws
+        -> (start: Point2, end: Point2) {
+        let first = start - frame.origin, last = end - frame.origin
+        let direction = end - start
+        let normal = frame.normal
+        guard abs(simd_dot(first, normal)) <= SketchSolver.linearTolerance,
+              abs(simd_dot(last, normal)) <= SketchSolver.linearTolerance,
+              abs(simd_dot(direction, normal)) <= simd_length(direction) * sin(SketchSolver.angularTolerance) else {
+            throw GeometryFailure(.reference, "Choose a straight edge lying in the profile sketch plane.", fields: .axis)
+        }
+        func local(_ offset: SIMD3<Double>) -> Point2 {
+            Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
+        }
+        let a = local(first), b = local(last)
+        let length = simd_distance(a, b)
+        guard length.isFinite, length >= 0.001 else {
+            throw GeometryFailure(.reference, "Choose a revolve axis edge at least 0.001 mm long.", fields: .axis)
+        }
+        return (a, b)
+    }
+
+    static func constructionAxis(_ id: CADID, in draft: SketchDraft) throws -> (start: Point2, end: Point2) {
+        guard let entity = draft.entities.first(where: { $0.id == id }),
+              entity.construction, case .line(let start, let end) = entity.curve else {
+            throw GeometryFailure(.reference, "Select a straight construction line in the profile sketch.", fields: .axis)
+        }
+        return (start, end)
     }
 
     func validatePattern(in coordinateSpace: SketchCoordinateSpace = .planarFace) throws {
@@ -1679,7 +1724,7 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
             guard !profileCurveIDs.isEmpty, Set(profileCurveIDs).count == profileCurveIDs.count else {
                 throw ModelInputError("Select at least one contour and include each curve once.", fields: .profile)
             }
-            guard !profileCurveIDs.contains(axisEntityId) else {
+            if let axisEntityId, profileCurveIDs.contains(axisEntityId) {
                 throw ModelInputError("Choose the construction axis separately from the profile contours.", fields: .profile)
             }
         }
@@ -1687,15 +1732,42 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["angle", "mode", "axisEntityId", "profileCurveIDs", "pattern"])
+        try object.requireKeys(["angle", "mode", "axisEntityId", "axis", "profileCurveIDs", "pattern"])
+        let axis: Axis
+        if object.contains("axis") {
+            guard !object.contains("axisEntityId") else {
+                throw SketchError.invalid("A Revolve must have exactly one axis source.")
+            }
+            switch try object.decode(String.self, forKey: "axis") {
+            case "sketchX": axis = .sketchX
+            case "sketchY": axis = .sketchY
+            case "referenceEdge": axis = .referenceEdge
+            default: throw SketchError.invalid("Unknown Revolve axis source.")
+            }
+        } else {
+            axis = .constructionLine(try object.decode(CADID.self, forKey: "axisEntityId"))
+        }
         let profileCurveIDs = object.contains("profileCurveIDs")
             ? try object.decode([CADID].self, forKey: "profileCurveIDs") : nil
         let pattern = object.contains("pattern") ? try object.decode(CutPattern.self, forKey: "pattern") : nil
         self.init(angle: try object.decode(Double.self, forKey: "angle"),
                   mode: try object.decode(ExtrudeParameters.Mode.self, forKey: "mode"),
-                  axisEntityId: try object.decode(CADID.self, forKey: "axisEntityId"),
-                  profileCurveIDs: profileCurveIDs, pattern: pattern)
+                  axis: axis, profileCurveIDs: profileCurveIDs, pattern: pattern)
         try validate()
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        try object.encode(angle, forKey: "angle")
+        try object.encode(mode, forKey: "mode")
+        switch axis {
+        case .constructionLine(let id): try object.encode(id, forKey: "axisEntityId")
+        case .sketchX: try object.encode("sketchX", forKey: "axis")
+        case .sketchY: try object.encode("sketchY", forKey: "axis")
+        case .referenceEdge: try object.encode("referenceEdge", forKey: "axis")
+        }
+        try object.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs")
+        try object.encodeIfPresent(pattern, forKey: "pattern")
     }
 }
 
