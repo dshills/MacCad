@@ -89,3 +89,109 @@ fragment float4 blueprintContourFragment(float4 position [[position]],
     discard_fragment();
     return float4(0);
 }
+
+struct BlueprintStroke {
+    float4 position [[position]];
+    float2 strokePosition [[sample_no_perspective]];
+    float2 lengthAndRadius [[flat]];
+    float2 depths [[flat]];
+    float3 start [[flat]];
+    float3 end [[flat]];
+};
+
+vertex BlueprintStroke blueprintStrokeVertex(const device Vertex *vertices [[buffer(0)]],
+                                              constant float4x4 &camera [[buffer(1)]],
+                                              const device float4 *origins [[buffer(2)]],
+                                              constant uint &originStart [[buffer(3)]],
+                                              constant float &lineDepthOffset [[buffer(4)]],
+                                              constant float4 &viewportAndRadius [[buffer(5)]],
+                                              uint corner [[vertex_id]],
+                                              uint segment [[instance_id]]) {
+    const uint4 a = vertices[2 * segment].positionAndOrigin;
+    const uint4 b = vertices[2 * segment + 1].positionAndOrigin;
+    const float3 start = as_type<float3>(a.xyz) + origins[originStart + a.w].xyz;
+    const float3 end = as_type<float3>(b.xyz) + origins[originStart + b.w].xyz;
+    const float4 firstClip = camera * float4(start, 1);
+    const float4 lastClip = camera * float4(end, 1);
+
+    // Blueprint's projection is orthographic. Work in pixels so equal widths
+    // survive camera zoom and viewport aspect changes.
+    const float2 pixelsPerClip = viewportAndRadius.xy * 0.5;
+    const float2 delta = (lastClip.xy - firstClip.xy) * pixelsPerClip;
+    const float length = metal::length(delta);
+    const float radius = viewportAndRadius.z;
+    if (length <= 1e-4) { return {float4(2, 2, 2, 1), {}, {}, {}, {}, {}}; }
+
+    const float2 direction = delta / length;
+    const float2 normal = float2(-direction.y, direction.x);
+    const bool farEnd = corner == 1 || corner == 4 || corner == 5;
+    const float across = (corner == 0 || corner == 1 || corner == 4) ? -radius : radius;
+    const float along = farEnd ? radius : -radius;
+    const float2 center = farEnd ? lastClip.xy : firstClip.xy;
+    const float2 clipXY = center + (direction * along + normal * across) / pixelsPerClip;
+    const float2 depths = float2(firstClip.z, lastClip.z) - lineDepthOffset;
+    // The fragment supplies the depth at the nearest point on the original
+    // segment. A cap must not extrapolate past the endpoint's depth.
+    const float nearDepth = clamp(min(depths.x, depths.y), 0.0, 1.0);
+    return {float4(clipXY, nearDepth, 1), float2(along + (farEnd ? length : 0), across),
+            float2(length, radius), depths, start, end};
+}
+
+struct BlueprintStrokePixel {
+    float4 color [[color(0)]];
+    float depth [[depth(greater)]];
+};
+
+fragment BlueprintStrokePixel blueprintStrokeFragment(BlueprintStroke stroke [[stage_in]],
+                                                       constant float4 &tint [[buffer(0)]],
+                                                       constant float4 &section [[buffer(1)]]) {
+    const float along = clamp(stroke.strokePosition.x, 0.0, stroke.lengthAndRadius.x);
+    const float2 fromCenter = stroke.strokePosition - float2(along, 0);
+    if (dot(fromCenter, fromCenter) > stroke.lengthAndRadius.y * stroke.lengthAndRadius.y) { discard_fragment(); }
+
+    const float fraction = along / stroke.lengthAndRadius.x;
+    const float3 world = mix(stroke.start, stroke.end, fraction);
+    if (dot(section, float4(world, 1)) < 0) { discard_fragment(); }
+    const float depth = mix(stroke.depths.x, stroke.depths.y, fraction);
+    if (depth < 0 || depth > 1) { discard_fragment(); }
+    return {tint, depth};
+}
+
+fragment float4 blueprintAntialiasedContourFragment(float4 position [[position]],
+                                                   uint sampleIndex [[sample_id]],
+                                                   depth2d_ms<float, access::read> depth [[texture(0)]],
+                                                   constant float4 &ink [[buffer(0)]],
+                                                   constant float4 &dividerScaleAndWeight [[buffer(1)]]) {
+    const int2 pixel = int2(position.xy);
+    if (depth.read(uint2(pixel), sampleIndex) == 1) { discard_fragment(); }
+
+    // Measure inward from uncovered samples of the same sample index. Weigh
+    // radial distance rather than favoring the horizontal and vertical axes.
+    const int2 first = int2(dividerScaleAndWeight.x, 0);
+    const int2 end = int2(depth.get_width(), depth.get_height());
+    const float width = dividerScaleAndWeight.y * dividerScaleAndWeight.z;
+    const float reach = width + 1;
+    float nearestSquared = reach * reach;
+    const int radius = int(ceil(reach)) - 1;
+    for (int y = -radius; y <= radius; ++y) {
+        for (int x = -radius; x <= radius; ++x) {
+            const int2 offset = int2(x, y);
+            const float squared = float(x * x + y * y);
+            if (squared == 0 || squared >= nearestSquared) { continue; }
+            const int2 neighbor = pixel + offset;
+            if (any(neighbor < first) || any(neighbor >= end)) { continue; }
+            if (depth.read(uint2(neighbor), sampleIndex) == 1) {
+                if (squared <= width * width) { return ink; }
+                nearestSquared = squared;
+            }
+        }
+    }
+    const float coverage = saturate(reach - sqrt(nearestSquared));
+    if (coverage <= 0) { discard_fragment(); }
+    return float4(ink.rgb, ink.a * coverage);
+}
+
+fragment float4 blueprintCompositeFragment(float4 position [[position]],
+                                           texture2d<float, access::read> resolved [[texture(0)]]) {
+    return resolved.read(uint2(position.xy));
+}

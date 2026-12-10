@@ -1587,6 +1587,14 @@ A reverse 10 mm cut from the Ø10 mm circle removed 498.828 mm³ at 12°. Enteri
 
 All three focused Xcode tests passed. The final focused command took 42.506 seconds on its warmed isolated build. The shared Xcode suite executed 648 tests in 124.522 seconds with 645 passes, three opt-in skips, and zero failures. The full command took 163.926 seconds including the build. All test instances and Xcode test processes exited. The isolated build, documents, STEP export, logs, and attributed temporary files were removed. Managed scratch was empty and recovery matched its baseline.
 
+## Blueprint stroke quality
+
+Before-and-after captures on the development Mac's 1× external display showed continuous countersink and enclosure-rim strokes at fit and close zoom. On the flange, the callout followed a visible rim from Isometric to Top and the divider moved from 50% to 45% shaded without adding a model edge. Section still showed the flange's 524 mm² cut and the enclosure's 468 mm² cut. The enclosure retained its hatched cap and uncut left pane.
+
+The hosted Metal checks rendered a 0.8 mm diagonal slot and a Ø2.7 mm pocket at fit and 1.65× magnification using 1× and 2× backing buffers. They verified partial pixel coverage, stable stroke weight, clear space between slot walls, a readable rim, stronger silhouettes, and correct occlusion. Shaded pixels matched the standalone view byte for byte, and the divider added no ink. The native walkthrough used a standard-density display. The 2× check used offscreen Metal.
+
+Both focused Xcode tests passed in 0.288 seconds. The final warmed focused command took 36.806 seconds. The full suite used an isolated checkout of the Blueprint changes while separate MCP edits were in progress. It executed 649 tests in 122.830 seconds with 646 passes, three opt-in skips, and zero failures. The full command took 160.478 seconds including the build. The Blueprint test processes exited, and their disposable documents, build caches, logs, result bundles, and scratch files were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

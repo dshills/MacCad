@@ -68,6 +68,31 @@ final class ViewportRenderer {
 
     private struct ActiveBody { let mesh: CachedMesh; let color: SIMD3<Float>?; let originOffset: Int }
 
+    private struct GeometryPipelines {
+        let surface: MTLRenderPipelineState
+        let datum: MTLRenderPipelineState
+    }
+
+    private struct BlueprintPipelines {
+        let geometry: GeometryPipelines
+        let stroke: MTLRenderPipelineState
+        let contour: MTLRenderPipelineState
+        let composite: MTLRenderPipelineState
+    }
+
+    private struct BlueprintTargets {
+        let color: MTLTexture
+        let depth: MTLTexture
+        let resolved: MTLTexture
+    }
+
+    private struct BlueprintStroke {
+        let pipeline: MTLRenderPipelineState
+        let pixels: SIMD2<Float>
+        let backingScale: Float
+        let depthPerPoint: Float
+    }
+
     private struct SurfaceFinish {
         let color: SIMD3<Float>
         let response: SIMD4<Float>
@@ -107,9 +132,11 @@ final class ViewportRenderer {
     let device: MTLDevice
     let queue: MTLCommandQueue
     static let background = MTLClearColorMake(0.071, 0.082, 0.106, 1)
-    private let pipeline: MTLRenderPipelineState
-    private let datumPipeline: MTLRenderPipelineState
+    private let geometryPipelines: GeometryPipelines
     private let blueprintContourPipeline: MTLRenderPipelineState
+    private let blueprintPipelines: BlueprintPipelines?
+    private var blueprintTargets: BlueprintTargets?
+    private static let blueprintSamples = 4
     private let faceDepth: MTLDepthStencilState
     private let edgeDepth: MTLDepthStencilState
     private let diagnosticDepth: MTLDepthStencilState
@@ -144,20 +171,38 @@ final class ViewportRenderer {
               let fragment = library.makeFunction(name: "viewportFragment"),
               let contourVertex = library.makeFunction(name: "blueprintContourVertex"),
               let contourFragment = library.makeFunction(name: "blueprintContourFragment") else { throw Failure.shaders }
-        let descriptor = MTLRenderPipelineDescriptor()
-        descriptor.vertexFunction = vertex; descriptor.fragmentFunction = fragment
-        descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
-        descriptor.depthAttachmentPixelFormat = .depth32Float
-        pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
-        let color = descriptor.colorAttachments[0]!
-        color.isBlendingEnabled = true
-        color.sourceRGBBlendFactor = .sourceAlpha; color.destinationRGBBlendFactor = .oneMinusSourceAlpha
-        color.sourceAlphaBlendFactor = .one; color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-        datumPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
-        let contour = MTLRenderPipelineDescriptor()
-        contour.vertexFunction = contourVertex; contour.fragmentFunction = contourFragment
-        contour.colorAttachments[0].pixelFormat = .bgra8Unorm
-        blueprintContourPipeline = try device.makeRenderPipelineState(descriptor: contour)
+        func makePipeline(vertex: MTLFunction, fragment: MTLFunction, samples: Int = 1,
+                          depth: Bool = false, blending: Bool = false) throws -> MTLRenderPipelineState {
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.vertexFunction = vertex; descriptor.fragmentFunction = fragment
+            descriptor.rasterSampleCount = samples
+            if depth { descriptor.depthAttachmentPixelFormat = .depth32Float }
+            let color = descriptor.colorAttachments[0]!
+            color.pixelFormat = .bgra8Unorm
+            color.isBlendingEnabled = blending
+            if blending {
+                color.sourceRGBBlendFactor = .sourceAlpha; color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+                color.sourceAlphaBlendFactor = .one; color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            }
+            return try device.makeRenderPipelineState(descriptor: descriptor)
+        }
+        func geometry(samples: Int) throws -> GeometryPipelines {
+            try GeometryPipelines(surface: makePipeline(vertex: vertex, fragment: fragment, samples: samples, depth: true),
+                                  datum: makePipeline(vertex: vertex, fragment: fragment, samples: samples, depth: true, blending: true))
+        }
+        geometryPipelines = try geometry(samples: 1)
+        blueprintContourPipeline = try makePipeline(vertex: contourVertex, fragment: contourFragment)
+        if device.supportsTextureSampleCount(Self.blueprintSamples),
+           let strokeVertex = library.makeFunction(name: "blueprintStrokeVertex"),
+           let strokeFragment = library.makeFunction(name: "blueprintStrokeFragment"),
+           let antialiasedContour = library.makeFunction(name: "blueprintAntialiasedContourFragment"),
+           let composite = library.makeFunction(name: "blueprintCompositeFragment") {
+            let samples = Self.blueprintSamples
+            blueprintPipelines = try BlueprintPipelines(geometry: geometry(samples: samples),
+                stroke: makePipeline(vertex: strokeVertex, fragment: strokeFragment, samples: samples, depth: true),
+                contour: makePipeline(vertex: contourVertex, fragment: antialiasedContour, samples: samples, blending: true),
+                composite: makePipeline(vertex: contourVertex, fragment: composite))
+        } else { blueprintPipelines = nil }
         func depthState(_ compare: MTLCompareFunction, write: Bool) throws -> MTLDepthStencilState {
             let d = MTLDepthStencilDescriptor()
             d.depthCompareFunction = compare; d.isDepthWriteEnabled = write
@@ -441,59 +486,160 @@ final class ViewportRenderer {
         let colorTexture = pass.colorAttachments[0].texture
         let divider = colorTexture.flatMap { ViewportDivider(blueprintSplit, drawableWidth: $0.width)?.column }
         let hasSurfaces = activeBodies.contains { $0.mesh.indexCount > 0 }
-        let contourDepth: MTLTexture? = if divider != nil, section == nil, hasSurfaces,
+        if divider == nil || !hasSurfaces { blueprintTargets = nil }
+        let targets: BlueprintTargets? = if let colorTexture, divider != nil, hasSurfaces, blueprintPipelines != nil {
+            reusableBlueprintTargets(width: colorTexture.width, height: colorTexture.height)
+        } else { nil }
+        let contourDepth: MTLTexture? = if targets == nil, divider != nil, section == nil, hasSurfaces,
                                            let depth = pass.depthAttachment.texture, depth.usage.contains(.shaderRead) { depth } else { nil }
+        guard let frame = prepareFrameOrigins(center: camera.center) else { return false }
+        let sectionEquation = section.map { SIMD4<Float>($0.equation(relativeTo: camera.center)) }
+        func setProjection(on encoder: MTLRenderCommandEncoder, projection: Camera.Projection? = nil) {
+            var transform = camera.matrix(aspect: aspect, projection: projection, relativeTo: camera.center)
+            encoder.setVertexBytes(&transform, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+            // The perspective matrix's w row encodes the inverse distance to the eye.
+            let eyeDirection = camera.eyeDirection
+            let perspectiveRow = SIMD3(transform.columns.0.w, transform.columns.1.w, transform.columns.2.w)
+            var eye = SIMD4(eyeDirection, -simd_dot(perspectiveRow, eyeDirection))
+            encoder.setFragmentBytes(&eye, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        }
+        func setOrigins(on encoder: MTLRenderCommandEncoder) {
+            if let buffer = frame.buffer { encoder.setVertexBuffer(buffer, offset: 0, index: 2) }
+            else { originOffsetsScratch.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) } }
+        }
+
         let originalDepthStore = pass.depthAttachment.storeAction
         if contourDepth != nil { pass.depthAttachment.storeAction = .store }
         let renderEncoder = command.makeRenderCommandEncoder(descriptor: pass)
         if contourDepth != nil { pass.depthAttachment.storeAction = originalDepthStore }
         guard let encoder = renderEncoder else { return false }
-        originOffsetsScratch.removeAll(keepingCapacity: true)
-        var originStarts: [UInt32] = []; originStarts.reserveCapacity(origins.count)
-        for batch in origins {
-            originStarts.append(UInt32(originOffsetsScratch.count))
-            for origin in batch { originOffsetsScratch.append(SIMD4(SIMD3<Float>(origin - camera.center), 0)) }
-        }
-        let byteCount = originOffsetsScratch.count * MemoryLayout<SIMD4<Float>>.stride
-        if byteCount <= 4_096 {
-            originOffsetsScratch.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
-        } else {
-            let slot = originBufferSlot; originBufferSlot = (slot + 1) % originBuffers.count
-            guard let buffer = (originBuffers[slot].flatMap { $0.length >= byteCount ? $0 : nil })
-                ?? device.makeBuffer(length: max(byteCount, 8_192), options: .storageModeShared) else {
-                encoder.endEncoding(); return false
-            }
-            originBuffers[slot] = buffer
-            originOffsetsScratch.withUnsafeBytes { memcpy(buffer.contents(), $0.baseAddress!, $0.count) }
-            encoder.setVertexBuffer(buffer, offset: 0, index: 2)
-        }
-        let sectionEquation = section.map { SIMD4<Float>($0.equation(relativeTo: camera.center)) }
-        var transform = camera.matrix(aspect: aspect, relativeTo: camera.center)
-        encoder.setRenderPipelineState(pipeline)
-        encoder.setVertexBytes(&transform, length: MemoryLayout<simd_float4x4>.stride, index: 1)
-        // The perspective matrix's w row encodes the inverse distance to the eye. At zero it is orthographic.
-        let eyeDirection = camera.eyeDirection
-        let perspectiveRow = SIMD3(transform.columns.0.w, transform.columns.1.w, transform.columns.2.w)
-        var eye = SIMD4(eyeDirection, -simd_dot(perspectiveRow, eyeDirection))
-        encoder.setFragmentBytes(&eye, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        setOrigins(on: encoder)
+        setProjection(on: encoder)
         if let texture = colorTexture, let divider {
             encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: divider, height: texture.height))
-            draw(with: encoder, originStarts: originStarts)
-            encoder.setScissorRect(MTLScissorRect(x: divider, y: 0, width: texture.width - divider, height: texture.height))
-            transform = camera.matrix(aspect: aspect, projection: .orthographic, relativeTo: camera.center)
-            encoder.setVertexBytes(&transform, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+            draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines)
+            let scissor = MTLScissorRect(x: divider, y: 0, width: texture.width - divider, height: texture.height)
             let paper: SIMD4<Float> = light ? SIMD4(0.88, 0.92, 0.97, 1) : SIMD4(0.08, 0.14, 0.20, 1)
             let ink: SIMD4<Float> = light ? SIMD4(0.13, 0.31, 0.53, 1) : SIMD4(0.48, 0.75, 0.90, 1)
-            draw(with: encoder, originStarts: originStarts, faceColor: paper, edgeColor: ink, section: sectionEquation)
+            if let targets, let blueprintPipelines {
+                encoder.endEncoding()
+                let backingScale = Float(min(4, max(1, contourWidth)))
+                let blueprintPass = blueprintGeometryPass(targets, clear: pass.colorAttachments[0].clearColor,
+                                                          followsWithContour: section == nil)
+                guard let blueprintEncoder = command.makeRenderCommandEncoder(descriptor: blueprintPass) else { return false }
+                blueprintEncoder.setScissorRect(scissor)
+                setOrigins(on: blueprintEncoder)
+                setProjection(on: blueprintEncoder, projection: .orthographic)
+                let pixels = SIMD2(Float(texture.width), Float(texture.height))
+                let points = pixels / backingScale
+                let density = camera.orthographicPointsPerMillimeter(in: CGSize(width: CGFloat(points.x), height: CGFloat(points.y)), aspect: aspect)
+                let depthPerPoint = 1 / (5 * camera.radius * Float(density))
+                let stroke = BlueprintStroke(pipeline: blueprintPipelines.stroke, pixels: pixels,
+                                             backingScale: backingScale, depthPerPoint: depthPerPoint)
+                var featureInk = simd_mix(paper, ink, SIMD4(repeating: 0.85)); featureInk.w = 1
+                draw(with: blueprintEncoder, originStarts: frame.starts, pipelines: blueprintPipelines.geometry,
+                     faceColor: paper, edgeColor: featureInk, section: sectionEquation, stroke: stroke)
+                blueprintEncoder.endEncoding()
+                if section == nil, !encodeAntialiasedContour(on: command, targets: targets, scissor: scissor,
+                                                             pipeline: blueprintPipelines.contour, scale: backingScale, ink: ink) { return false }
+                return compositeBlueprint(on: command, resolved: targets.resolved, drawable: texture,
+                                          scissor: scissor, pipeline: blueprintPipelines.composite)
+            }
+            encoder.setScissorRect(scissor)
+            setProjection(on: encoder, projection: .orthographic)
+            draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines,
+                 faceColor: paper, edgeColor: ink, section: sectionEquation)
             encoder.endEncoding()
             if let contourDepth {
                 encodeBlueprintContour(on: command, color: texture, depth: contourDepth, divider: divider,
                                        width: min(4, max(1, contourWidth)), ink: ink)
             }
         } else {
-            draw(with: encoder, originStarts: originStarts, section: sectionEquation)
+            draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, section: sectionEquation)
             encoder.endEncoding()
         }
+        return true
+    }
+
+    private func prepareFrameOrigins(center: SIMD3<Double>) -> (starts: [UInt32], buffer: MTLBuffer?)? {
+        originOffsetsScratch.removeAll(keepingCapacity: true)
+        var starts: [UInt32] = []; starts.reserveCapacity(origins.count)
+        for batch in origins {
+            starts.append(UInt32(originOffsetsScratch.count))
+            for origin in batch { originOffsetsScratch.append(SIMD4(SIMD3<Float>(origin - center), 0)) }
+        }
+        let byteCount = originOffsetsScratch.count * MemoryLayout<SIMD4<Float>>.stride
+        if byteCount <= 4_096 { return (starts, nil) }
+        let slot = originBufferSlot; originBufferSlot = (slot + 1) % originBuffers.count
+        guard let buffer = (originBuffers[slot].flatMap { $0.length >= byteCount ? $0 : nil })
+            ?? device.makeBuffer(length: max(byteCount, 8_192), options: .storageModeShared) else { return nil }
+        originBuffers[slot] = buffer
+        originOffsetsScratch.withUnsafeBytes { memcpy(buffer.contents(), $0.baseAddress!, $0.count) }
+        return (starts, buffer)
+    }
+
+    private func reusableBlueprintTargets(width: Int, height: Int) -> BlueprintTargets? {
+        if let blueprintTargets, blueprintTargets.color.width == width, blueprintTargets.color.height == height {
+            return blueprintTargets
+        }
+        blueprintTargets = nil
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        descriptor.storageMode = .private
+        descriptor.usage = [.renderTarget, .shaderRead]
+        guard let resolved = device.makeTexture(descriptor: descriptor) else { return nil }
+        descriptor.textureType = .type2DMultisample
+        descriptor.sampleCount = Self.blueprintSamples
+        descriptor.usage = .renderTarget
+        guard let color = device.makeTexture(descriptor: descriptor) else { return nil }
+        descriptor.pixelFormat = .depth32Float
+        descriptor.usage = [.renderTarget, .shaderRead]
+        guard let depth = device.makeTexture(descriptor: descriptor) else { return nil }
+        let targets = BlueprintTargets(color: color, depth: depth, resolved: resolved)
+        blueprintTargets = targets
+        return targets
+    }
+
+    private func blueprintGeometryPass(_ targets: BlueprintTargets, clear: MTLClearColor,
+                                       followsWithContour: Bool) -> MTLRenderPassDescriptor {
+        let pass = MTLRenderPassDescriptor()
+        let color = pass.colorAttachments[0]!
+        color.texture = targets.color; color.loadAction = .clear; color.clearColor = clear
+        color.storeAction = followsWithContour ? .store : .multisampleResolve
+        if !followsWithContour { color.resolveTexture = targets.resolved }
+        pass.depthAttachment.texture = targets.depth; pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.clearDepth = 1; pass.depthAttachment.storeAction = followsWithContour ? .store : .dontCare
+        return pass
+    }
+
+    private func encodeAntialiasedContour(on command: MTLCommandBuffer, targets: BlueprintTargets, scissor: MTLScissorRect,
+                                          pipeline: MTLRenderPipelineState, scale: Float, ink: SIMD4<Float>) -> Bool {
+        let pass = MTLRenderPassDescriptor()
+        let color = pass.colorAttachments[0]!
+        color.texture = targets.color; color.loadAction = .load
+        color.resolveTexture = targets.resolved; color.storeAction = .multisampleResolve
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setScissorRect(scissor)
+        encoder.setFragmentTexture(targets.depth, index: 0)
+        var ink = ink, metrics = SIMD4(Float(scissor.x), scale, 1.55, 0)
+        encoder.setFragmentBytes(&ink, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        encoder.setFragmentBytes(&metrics, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        return true
+    }
+
+    private func compositeBlueprint(on command: MTLCommandBuffer, resolved: MTLTexture, drawable: MTLTexture,
+                                    scissor: MTLScissorRect, pipeline: MTLRenderPipelineState) -> Bool {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = drawable
+        pass.colorAttachments[0].loadAction = .load; pass.colorAttachments[0].storeAction = .store
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setScissorRect(scissor)
+        encoder.setFragmentTexture(resolved, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
         return true
     }
 
@@ -513,8 +659,9 @@ final class ViewportRenderer {
         encoder.endEncoding()
     }
 
-    private func draw(with encoder: MTLRenderCommandEncoder, originStarts: [UInt32], faceColor: SIMD4<Float> = .zero,
-                      edgeColor: SIMD4<Float> = .zero, section: SIMD4<Float>? = nil) {
+    private func draw(with encoder: MTLRenderCommandEncoder, originStarts: [UInt32], pipelines: GeometryPipelines,
+                      faceColor: SIMD4<Float> = .zero, edgeColor: SIMD4<Float> = .zero,
+                      section: SIMD4<Float>? = nil, stroke: BlueprintStroke? = nil) {
         let style = bodyAppearance, neutral = Self.neutralBodyColor(light: style.light)
         let targetTint: SIMD3<Float> = style.light ? SIMD3(0.15, 0.39, 0.92) : SIMD3(0.22, 0.74, 0.97)
         let toolTint: SIMD3<Float> = style.light ? SIMD3(0.67, 0.32, 0.02) : SIMD3(0.96, 0.62, 0.10)
@@ -535,19 +682,37 @@ final class ViewportRenderer {
             encoder.drawPrimitives(type: overlay.primitive, vertexStart: 0, vertexCount: overlay.count)
         }
         func drawBodyLines(_ keyPath: KeyPath<CachedMesh, Overlay?>, bias: Float = 0, depthOffset: Float = 0,
+                           halfWidth: Float = 0.48,
                            tint: (Int) -> SIMD4<Float>?) {
-            encoder.setDepthStencilState(edgeDepth); encoder.setDepthBias(bias, slopeScale: 0, clamp: 0)
-            if depthOffset != 0 { lineDepthOffset(depthOffset) }
+            encoder.setDepthStencilState(edgeDepth)
+            let offset: Float
+            if let stroke {
+                encoder.setRenderPipelineState(stroke.pipeline)
+                encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
+                var metrics = SIMD4(stroke.pixels.x, stroke.pixels.y, halfWidth * stroke.backingScale, 0)
+                encoder.setVertexBytes(&metrics, length: MemoryLayout<SIMD4<Float>>.stride, index: 5)
+                // Give the stroke clearance over adjacent triangles on a slope.
+                // Reduce the model-space clearance as the camera zooms in.
+                offset = max(1e-6, halfWidth * stroke.depthPerPoint)
+            } else {
+                encoder.setDepthBias(bias, slopeScale: 0, clamp: 0)
+                offset = depthOffset
+            }
+            if offset != 0 { lineDepthOffset(offset) }
             var lastColor: SIMD4<Float>?
             for (index, body) in activeBodies.enumerated() {
                 guard let overlay = body.mesh[keyPath: keyPath], let c = tint(index) else { continue }
                 setOriginStart(bodiesOriginBase + UInt32(body.originOffset))
                 if c != lastColor { color(c); lastColor = c }
                 encoder.setVertexBuffer(overlay.buffer, offset: 0, index: 0)
-                encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: overlay.count)
+                if stroke != nil {
+                    encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: overlay.count / 2)
+                } else { encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: overlay.count) }
             }
-            if depthOffset != 0 { lineDepthOffset(0) }
+            if offset != 0 { lineDepthOffset(0) }
+            if stroke != nil { encoder.setRenderPipelineState(pipelines.surface) }
         }
+        encoder.setRenderPipelineState(pipelines.surface)
         sectionPlane(section ?? .zero); lineDepthOffset(0)
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0); encoder.setDepthStencilState(faceDepth)
         if !activeBodies.isEmpty {
@@ -583,7 +748,7 @@ final class ViewportRenderer {
                 let tangentColor: SIMD4<Float> = edgeColor.w > 0
                     ? (style.light ? SIMD4(0.38, 0.52, 0.66, 1) : SIMD4(0.29, 0.46, 0.57, 1))
                     : (style.light ? SIMD4(0.44, 0.52, 0.58, 1) : SIMD4(0.24, 0.33, 0.39, 1))
-                drawBodyLines(\.tangentEdges, depthOffset: 0.0005) { _ in tangentColor }
+                drawBodyLines(\.tangentEdges, depthOffset: 0.0005, halfWidth: 0.35) { _ in tangentColor }
             }
             let outline = edgeColor.w > 0 ? edgeColor
                 : (style.increasedContrast ? SIMD4(0.015, 0.015, 0.015, 1) : SIMD4(0.07, 0.17, 0.22, 1))
@@ -617,14 +782,14 @@ final class ViewportRenderer {
             sectionPlane(section ?? .zero)
         }
         if !datums.isEmpty || !interiorPlane.isEmpty {
-            encoder.setRenderPipelineState(datumPipeline); sectionPlane(.zero); color(.zero)
+            encoder.setRenderPipelineState(pipelines.datum); sectionPlane(.zero); color(.zero)
             for overlay in datums { drawOverlay(overlay, batch: .planes, depth: edgeDepth) }
             for overlay in interiorPlane { drawOverlay(overlay, batch: .planes, depth: diagnosticDepth) }
-            encoder.setRenderPipelineState(pipeline); sectionPlane(section ?? .zero)
+            encoder.setRenderPipelineState(pipelines.surface); sectionPlane(section ?? .zero)
         }
         if let sketchLines { color(.zero); drawOverlay(sketchLines, batch: .sketches, depth: edgeDepth, bias: -0.00008) }
         if !style.selectedBodies.isEmpty || !style.tools.isEmpty {
-            drawBodyLines(\.edges, bias: -0.00008) { index in
+            drawBodyLines(\.edges, bias: -0.00008, halfWidth: 0.65) { index in
                 guard let tint = style.tools.contains(index) ? toolTint : (style.selectedBodies.contains(index) ? targetTint : nil) else { return nil }
                 return style.increasedContrast ? SIMD4(repeating: 1) : SIMD4(tint, 1)
             }

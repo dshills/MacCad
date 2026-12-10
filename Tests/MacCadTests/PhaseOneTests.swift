@@ -1516,42 +1516,9 @@ final class PhaseOneTests: XCTestCase {
         var camera = Camera()
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
         let size = 256
-        let colorDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: size,
-                                                                      height: size, mipmapped: false)
-        colorDescriptor.storageMode = .shared
-        colorDescriptor.usage = .renderTarget
-        let depthDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: size,
-                                                                      height: size, mipmapped: false)
-        depthDescriptor.storageMode = .private
-        depthDescriptor.usage = [.renderTarget, .shaderRead]
-        let color = try XCTUnwrap(renderer.device.makeTexture(descriptor: colorDescriptor))
-        let depth = try XCTUnwrap(renderer.device.makeTexture(descriptor: depthDescriptor))
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = color
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = ViewportRenderer.background
-        pass.depthAttachment.texture = depth
-        pass.depthAttachment.loadAction = .clear
-        pass.depthAttachment.storeAction = .dontCare
-        pass.depthAttachment.clearDepth = 1
+        let target = try ViewportPixelTarget(device: renderer.device, size: size)
         func render(split: Double? = nil, section: ViewportSection? = nil, light: Bool = false) async throws -> [UInt8] {
-            let command = try XCTUnwrap(renderer.queue.makeCommandBuffer())
-            XCTAssertTrue(renderer.encode(on: command, pass: pass, camera: camera, aspect: 1, blueprintSplit: split,
-                                          section: section, light: light))
-            await withCheckedContinuation { continuation in
-                command.addCompletedHandler { _ in continuation.resume() }
-                command.commit()
-            }
-            XCTAssertEqual(command.status, .completed)
-            XCTAssertNil(command.error)
-            var pixels = [UInt8](repeating: 0, count: size * size * 4)
-            pixels.withUnsafeMutableBytes { destination in
-                if let baseAddress = destination.baseAddress {
-                    color.getBytes(baseAddress, bytesPerRow: size * 4, from: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0)
-                }
-            }
-            return pixels
+            try await target.render(renderer, camera: camera, split: split, section: section, light: light)
         }
         func assertLenses(_ pixels: [UInt8], shaded: [UInt8], blueprint: [UInt8], file: StaticString = #filePath, line: UInt = #line) {
             XCTAssertTrue((0..<size).allSatisfy { row in
@@ -1770,10 +1737,14 @@ final class PhaseOneTests: XCTestCase {
         let darkInk = SIMD3(122, 191, 230), outline = inkPixels(sphereBlueprint, rgb: darkInk)
         XCTAssertGreaterThan(outline.count, 80, "A smooth sphere needs visible ink along its projected contour.")
         XCTAssertTrue(outline.allSatisfy { pixel in
-            [pixel - 1, pixel + 1, pixel - size, pixel + size].contains { adjacent in
-                adjacent >= 0 && adjacent < size * size && sphereShaded[(adjacent * 4)..<(adjacent * 4 + 4)] == background
+            let x = pixel % size, y = pixel / size
+            return (max(0, y - 3)...min(size - 1, y + 3)).contains { row in
+                (max(0, x - 3)...min(size - 1, x + 3)).contains { column in
+                    let adjacent = (row * size + column) * 4
+                    return sphereShaded[adjacent..<(adjacent + 4)] == background
+                }
             }
-        }, "Only pixels beside the real silhouette receive ink.")
+        }, "Only pixels within the silhouette stroke and its antialiasing fringe receive ink.")
         XCTAssertTrue((0..<size).allSatisfy { row in
             let start = row * size * 4, left = start..<(start + size * 2)
             return sphereBlueprint[left] == sphereShaded[left]
@@ -1792,6 +1763,154 @@ final class PhaseOneTests: XCTestCase {
         let sphereSection = try await render(split: 0.5, section: sphereCut)
         XCTAssertGreaterThan(sphereSection[center + 2], sphereSection[center] + 40, "The native section cap keeps its hatch.")
         XCTAssertTrue(inkPixels(sphereSection, rgb: darkInk).isEmpty, "Section uses its own outlines.")
+    }
+
+    @MainActor func testBlueprintSmallDetailsKeepAntialiasedPointWidthsAtFitAndCloseZoom() async throws {
+        let service = geometry
+        let stock = try await service.box(width: 60, depth: 40, height: 6)
+        let slotStart = Point2(16, 11), slotEnd = Point2(39, 19)
+        let slotVector = slotEnd - slotStart
+        let slotOffset = simd_normalize(Point2(-slotVector.y, slotVector.x)) * 0.4
+        let slot = SketchDraft.polygon([slotStart + slotOffset, slotEnd + slotOffset,
+                                        slotEnd - slotOffset, slotStart - slotOffset])
+        let pocketCenter = Point2(38, 29), pocketRadius = 1.35
+        let pocket = SketchDraft(entities: [.init(.circle(center: pocketCenter, radius: pocketRadius))])
+        let cuttingFrame = SketchFrame(.xy).offsetAlongNormal(by: 4)
+        let slotTools = try await service.extrude(slot, frame: cuttingFrame, distance: 3)
+        let pocketTools = try await service.extrude(pocket, frame: cuttingFrame, distance: 3)
+        let body = try await service.cut(stock, with: (slotTools + pocketTools).map(\.solid))
+        let scene = try await service.scene(for: body)
+        let renderer = try ViewportRenderer()
+        try renderer.setMesh(scene.mesh)
+
+        var fit = Camera()
+        fit.angles = Camera.Orientation.top.angles
+        fit.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        let points = 320, viewport = CGSize(width: 320, height: 320)
+        var close = fit
+        close.zoom(log(1.65), anchoredAt: CGPoint(x: viewport.width / 2, y: viewport.height / 2), in: viewport)
+        let fitDensity = fit.orthographicPointsPerMillimeter(in: viewport, aspect: 1)
+        let closeDensity = close.orthographicPointsPerMillimeter(in: viewport, aspect: 1)
+        XCTAssertEqual(closeDensity / fitDensity, 1.65, accuracy: 0.001)
+        let split = 0.18
+        let paperGreen: UInt8 = 36, silhouetteGreen: UInt8 = 191
+
+        func point(_ p: Point2, camera: Camera, pixels: Int) throws -> Point2 {
+            let size = CGSize(width: pixels, height: pixels)
+            let matrix = camera.matrix(aspect: 1, projection: .orthographic, relativeTo: camera.center)
+            let world = SIMD3<Double>(p.x, p.y, 6)
+            let location = try XCTUnwrap(camera.screenPoint(world, matrix: matrix, size: size))
+            let interior = CGRect(origin: .zero, size: size).insetBy(dx: 8, dy: 8)
+            return try XCTUnwrap(interior.contains(location) ? Point2(location.x, location.y) : nil,
+                                  "The projected fixture probe must be inside the drawable.")
+        }
+
+        func green(_ image: [UInt8], x: Int, y: Int, width: Int) -> UInt8 { image[(y * width + x) * 4 + 1] }
+        func ink(_ value: UInt8) -> Double {
+            max(0, Double(value) - Double(paperGreen)) / Double(silhouetteGreen - paperGreen)
+        }
+
+        func stroke(_ image: [UInt8], start: Point2, end: Point2, scale: Int, pixels: Int,
+                    stripHalfWidth: Double) -> (width: Double, levels: Set<UInt8>) {
+            let padding = stripHalfWidth * Double(scale), length = simd_distance(start, end)
+            let direction = (end - start) / length, normal = Point2(-direction.y, direction.x)
+            let xRange = Int(floor(min(start.x, end.x) - padding))...Int(ceil(max(start.x, end.x) + padding))
+            let yRange = Int(floor(min(start.y, end.y) - padding))...Int(ceil(max(start.y, end.y) + padding))
+            var coverage = 0.0, levels: Set<UInt8> = []
+            for y in yRange {
+                for x in xRange {
+                    let offset = Point2(Double(x) + 0.5, Double(y) + 0.5) - start
+                    let advance = simd_dot(offset, direction)
+                    guard advance >= 0, advance < length, abs(simd_dot(offset, normal)) <= padding else { continue }
+                    let value = green(image, x: x, y: y, width: pixels)
+                    if value > paperGreen + 5 { levels.insert(value) }
+                    coverage += ink(value)
+                }
+            }
+            return (coverage / (length * Double(scale)), levels)
+        }
+
+        var widths: [Double] = []
+        for scale in [1, 2] {
+            let pixels = points * scale
+            let target = try ViewportPixelTarget(device: renderer.device, size: pixels)
+            for camera in [fit, close] {
+                let image = try await target.render(renderer, camera: camera, split: split, scale: scale)
+                let start = try point(slotStart + slotOffset + slotVector * 0.22, camera: camera, pixels: pixels)
+                let end = try point(slotEnd + slotOffset - slotVector * 0.22, camera: camera, pixels: pixels)
+                let slotWall = stroke(image, start: start, end: end, scale: scale, pixels: pixels, stripHalfWidth: 1.4)
+                widths.append(slotWall.width)
+                XCTAssertGreaterThan(slotWall.levels.count, 2, "A diagonal slot wall needs partial-coverage samples.")
+                XCTAssertGreaterThan(slotWall.width, 0.57, "The narrow-slot wall stays legible at \(scale)× backing scale.")
+                XCTAssertLessThan(slotWall.width, 1.1, "The narrow-slot wall remains a fine stroke.")
+                let otherStart = try point(slotStart - slotOffset + slotVector * 0.22, camera: camera, pixels: pixels)
+                let otherEnd = try point(slotEnd - slotOffset - slotVector * 0.22, camera: camera, pixels: pixels)
+                let otherWall = stroke(image, start: otherStart, end: otherEnd, scale: scale, pixels: pixels, stripHalfWidth: 1.4)
+                XCTAssertEqual(otherWall.width, slotWall.width, accuracy: 0.18)
+                let gap = simd_distance(start, otherStart) / Double(scale)
+                XCTAssertEqual(gap, 0.8 * camera.orthographicPointsPerMillimeter(in: viewport, aspect: 1), accuracy: 0.001)
+                let centerBand = stroke(image, start: (start + otherStart) / 2, end: (end + otherEnd) / 2,
+                                        scale: scale, pixels: pixels, stripHalfWidth: 0.45)
+                XCTAssertLessThan(centerBand.width, min(slotWall.width, otherWall.width) * 0.20,
+                                  "A narrow slot needs a clear band between its two edge strokes.")
+                if camera.scale < fit.scale {
+                    XCTAssertTrue(centerBand.levels.isEmpty, "The middle of the enlarged slot resolves to paper.")
+                }
+
+                let outerStart = try point(Point2(22, 40), camera: camera, pixels: pixels)
+                let outerEnd = try point(Point2(37, 40), camera: camera, pixels: pixels)
+                let outline = stroke(image, start: outerStart, end: outerEnd, scale: scale, pixels: pixels, stripHalfWidth: 3)
+                XCTAssertGreaterThan(outline.width, slotWall.width * 1.25, "Silhouettes carry more weight than interior edges.")
+
+                let center = try point(pocketCenter, camera: camera, pixels: pixels)
+                let rimPoint = try point(pocketCenter + Point2(pocketRadius, 0), camera: camera, pixels: pixels)
+                let radius = simd_distance(center, rimPoint), fringe = 1.35 * Double(scale)
+                var sectors = IndexSet(), rimLevels: Set<UInt8> = []
+                let prefix = radius + fringe
+                for y in Int(center.y - prefix)...Int(center.y + prefix) {
+                    for x in Int(center.x - prefix)...Int(center.x + prefix) {
+                        let delta = Point2(Double(x) + 0.5, Double(y) + 0.5) - center
+                        guard abs(simd_length(delta) - radius) <= fringe else { continue }
+                        let value = green(image, x: x, y: y, width: pixels)
+                        if value > paperGreen + 5 {
+                            let angle = atan2(delta.y, delta.x) + .pi
+                            sectors.insert(Int(angle / (.pi / 4)) % 8)
+                            rimLevels.insert(value)
+                        }
+                    }
+                }
+                XCTAssertEqual(sectors.count, 8, "The small circular rim remains visible around the opening.")
+                XCTAssertGreaterThan(rimLevels.count, 2, "The small curved rim needs partial-coverage samples.")
+                XCTAssertEqual(green(image, x: Int(center.x), y: Int(center.y), width: pixels), paperGreen)
+            }
+
+            let shaded = try await target.render(renderer, camera: fit)
+            let divided = try await target.render(renderer, camera: fit, split: 0.5, scale: scale)
+            let leftWidth = pixels / 2 * 4
+            XCTAssertTrue((0..<pixels).allSatisfy { y in
+                let row = y * pixels * 4
+                return divided[row..<(row + leftWidth)] == shaded[row..<(row + leftWidth)]
+            }, "Blueprint must never draw into the shaded pane.")
+            let dividerOnPaper = try point(Point2(30, 32), camera: fit, pixels: pixels)
+            XCTAssertEqual(green(divided, x: pixels / 2, y: Int(dividerOnPaper.y), width: pixels), paperGreen,
+                           "The comparison boundary should not leave ink on a flat face.")
+
+            var back = fit
+            back.angles = Camera.Orientation.bottom.angles
+            let obscured = try await target.render(renderer, camera: back, split: split, scale: scale)
+            let backRim = try point(pocketCenter + Point2(pocketRadius, 0), camera: back, pixels: pixels)
+            let backSlot = try point((slotStart + slotEnd) / 2 + slotOffset, camera: back, pixels: pixels)
+            for sample in [backRim, backSlot] {
+                let x = Int(sample.x), y = Int(sample.y)
+                XCTAssertTrue((y - scale...y + scale).allSatisfy { row in
+                    (x - scale...x + scale).allSatisfy { column in
+                        green(obscured, x: column, y: row, width: pixels) == paperGreen
+                    }
+                }, "Hidden pocket and slot rims must stay behind the stock.")
+            }
+        }
+        XCTAssertLessThan(try XCTUnwrap(widths.max()) - XCTUnwrap(widths.min()), 0.20,
+                          "Stroke width is in screen points and does not depend on zoom or backing scale.")
     }
 
     @MainActor func testComparisonPicksUseTheVisibleLensAndDrawableDivider() async throws {
@@ -1895,5 +2014,52 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertNotNil(pick(at: clipped))
         XCTAssertNil(pick(at: clipped, section: section))
         XCTAssertEqual(pick(at: inside, section: section)?.key, hit.key)
+    }
+}
+
+@MainActor private struct ViewportPixelTarget {
+    let size: Int
+    private let color: MTLTexture
+    private let pass = MTLRenderPassDescriptor()
+
+    init(device: MTLDevice, size: Int) throws {
+        self.size = size
+        let colorDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: size,
+                                                                       height: size, mipmapped: false)
+        colorDescriptor.storageMode = .shared
+        colorDescriptor.usage = .renderTarget
+        color = try XCTUnwrap(device.makeTexture(descriptor: colorDescriptor))
+        let depthDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: size,
+                                                                       height: size, mipmapped: false)
+        depthDescriptor.storageMode = .private
+        depthDescriptor.usage = [.renderTarget, .shaderRead]
+        pass.colorAttachments[0].texture = color
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = ViewportRenderer.background
+        pass.depthAttachment.texture = try XCTUnwrap(device.makeTexture(descriptor: depthDescriptor))
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .dontCare
+        pass.depthAttachment.clearDepth = 1
+    }
+
+    func render(_ renderer: ViewportRenderer, camera: Camera, split: Double? = nil, section: ViewportSection? = nil,
+                light: Bool = false, scale: Int = 1) async throws -> [UInt8] {
+        let command = try XCTUnwrap(renderer.queue.makeCommandBuffer())
+        XCTAssertTrue(renderer.encode(on: command, pass: pass, camera: camera, aspect: 1, blueprintSplit: split,
+                                      section: section, light: light, contourWidth: scale))
+        await withCheckedContinuation { continuation in
+            command.addCompletedHandler { _ in continuation.resume() }
+            command.commit()
+        }
+        XCTAssertEqual(command.status, .completed)
+        XCTAssertNil(command.error)
+        var pixels = [UInt8](repeating: 0, count: size * size * 4)
+        pixels.withUnsafeMutableBytes { destination in
+            if let address = destination.baseAddress {
+                color.getBytes(address, bytesPerRow: size * 4, from: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0)
+            }
+        }
+        return pixels
     }
 }
