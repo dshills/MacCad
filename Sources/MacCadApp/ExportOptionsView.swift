@@ -18,16 +18,16 @@ struct ExportBodyChecklist {
         return scope.bodies.filter { body in
             guard !selectedOnly || selected.contains(body.id) else { return false }
             let visibility = body.visible ? "Visible" : "Hidden"
-            if body.assemblyPath.isEmpty { return filter.matches(body.label, visibility) }
-            return filter.matchesAssembly(body.assemblyPath + [body.label], visibility: visibility)
+            return body.assemblyPath.isEmpty
+                ? filter.matches(body.label, visibility)
+                : filter.matchesAssembly(body.assemblyPath + [body.label], visibility: visibility)
         }
     }
 
     var chosen: [SceneDocument.ExportScope.Body] { scope.selectedBodies(selected) }
 
     mutating func setSelection(_ ids: Set<CADID>, included: Bool) {
-        if included { selected.formUnion(ids) }
-        else { selected.subtract(ids) }
+        if included { selected.formUnion(ids) } else { selected.subtract(ids) }
     }
 }
 
@@ -43,17 +43,13 @@ struct ExportOptionsView: View {
 
     init(request: SceneDocument.ExportRequest, chooseFile: @escaping ([GeometryService.ExchangeBody]) -> Void,
          cancel: @escaping () -> Void) {
-        self.request = request
-        self.chooseFile = chooseFile
-        self.cancel = cancel
+        self.request = request; self.chooseFile = chooseFile; self.cancel = cancel
         _mode = State(initialValue: request.scope.visible.isEmpty ? .chosen : .visible)
         _checklist = State(initialValue: ExportBodyChecklist(scope: request.scope))
     }
 
     var body: some View {
-        let scope = request.scope
-        let visible = scope.visibleBodies
-        let isolated = scope.isolatedBodies
+        let scope = request.scope, visible = scope.visibleBodies, isolated = scope.isolatedBodies
         let items = switch mode {
         case .visible: visible
         case .isolated: isolated
@@ -66,9 +62,7 @@ struct ExportOptionsView: View {
             }
             Picker("Export scope", selection: $mode) {
                 Text("All Visible (\(visible.count))").tag(Mode.visible)
-                if !isolated.isEmpty {
-                    Text("Isolated Bodies (\(isolated.count))").tag(Mode.isolated)
-                }
+                if !isolated.isEmpty { Text("Isolated Bodies (\(isolated.count))").tag(Mode.isolated) }
                 Text("Choose Bodies (\(checklist.selected.count))").tag(Mode.chosen)
             }
             .pickerStyle(.segmented)
@@ -96,23 +90,18 @@ struct ExportOptionsView: View {
                 Spacer()
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
                 Button(scope.problems.isEmpty ? "Choose File…" : "Export Valid Bodies…") { chooseFile(items.map(\.item)) }
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(items.isEmpty)
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(items.isEmpty)
             }
         }
-        .padding(18)
-        .frame(width: 450)
+        .padding(18).frame(width: 450)
     }
 
     private var bodyList: some View {
-        let matches = checklist.matching
-        let matchingIDs = Set(matches.map(\.id))
+        let matches = checklist.matching, matchingIDs = Set(matches.map(\.id))
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 TextField("Filter bodies", text: $checklist.query, prompt: Text("Filter bodies"))
-                    .textFieldStyle(.roundedBorder)
-                    .focused($filtering)
-                    .onSubmit { filtering = false }
+                    .textFieldStyle(.roundedBorder).focused($filtering).onSubmit { filtering = false }
                 if !checklist.query.isEmpty {
                     Button { checklist.query = "" } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain).accessibilityLabel("Clear Body Filter")
@@ -121,8 +110,7 @@ struct ExportOptionsView: View {
             }
             HStack {
                 if !matches.isEmpty {
-                    Text("\(matches.count) \(matches.count == 1 ? "body" : "bodies") shown")
-                        .foregroundStyle(.secondary)
+                    Text("\(matches.count) \(matches.count == 1 ? "body" : "bodies") shown").foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("Select Shown") { checklist.setSelection(matchingIDs, included: true) }
@@ -135,24 +123,19 @@ struct ExportOptionsView: View {
                 if matches.isEmpty {
                     Text(checklist.selectedOnly && checklist.selected.isEmpty ? "No selected bodies." : "No bodies match the filter.")
                         .font(.callout).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 8) {
                             ForEach(matches) { body in
-                                Toggle(isOn: Binding(get: { checklist.selected.contains(body.id) }, set: { included in
-                                    checklist.setSelection([body.id], included: included)
-                                })) {
+                                Toggle(isOn: Binding(get: { checklist.selected.contains(body.id) },
+                                                     set: { checklist.setSelection([body.id], included: $0) })) {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(body.label).lineLimit(1)
                                             if !body.assemblyPath.isEmpty {
                                                 Text(body.assemblyPath.joined(separator: " › "))
-                                                    .font(.caption2)
-                                                    .foregroundStyle(.secondary)
-                                                    .lineLimit(1)
-                                                    .truncationMode(.head)
+                                                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                                             }
                                         }
                                         .help(body.assemblyPath.joined(separator: " › "))
@@ -167,17 +150,14 @@ struct ExportOptionsView: View {
                     }
                 }
             }
-            .frame(height: min(224, CGFloat(checklist.scope.bodies.reduce(16) { height, body in
-                height + (body.assemblyPath.isEmpty ? 28 : 40)
-            })), alignment: .top)
+            .frame(height: min(224, CGFloat(checklist.scope.bodies.reduce(16) { $0 + ($1.assemblyPath.isEmpty ? 28 : 40) })), alignment: .top)
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
         }
     }
 
     private func scopeSummary(_ bodies: [SceneDocument.ExportScope.Body]) -> some View {
         let hidden = bodies.count { !$0.visible }
-        let volume = bodies.reduce(0.0) { $0 + $1.properties.volume }
-        let reading = MeasurementReading(mode: .volume, magnitude: volume).formatted(in: request.displayUnit)
+        let reading = MeasurementReading(mode: .volume, magnitude: bodies.reduce(0.0) { $0 + $1.properties.volume }).formatted(in: request.displayUnit)
         return HStack {
             Text("\(bodies.count) \(bodies.count == 1 ? "body" : "bodies") to export" + (hidden == 0 ? "" : " · \(hidden) hidden"))
             Spacer()

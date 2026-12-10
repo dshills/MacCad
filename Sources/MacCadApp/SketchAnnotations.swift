@@ -32,13 +32,11 @@ struct SketchDimensionMark: Identifiable {
     private static func layout(_ ordered: [SketchConstraint], in plane: Paper,
                                sketch: SketchDraft, unit: LengthUnit) -> [Self] {
         let curves = Dictionary(uniqueKeysWithValues: sketch.entities.map { ($0.id, $0.curve) })
-        let handles = [plane.screen(.zero)] + sketch.entities.flatMap { entity in
-            entity.pointHandles.map { plane.screen($0.position) }
-        }
         let viewport = CGRect(origin: .zero, size: plane.size)
-        let visibleHandles = handles.filter(viewport.contains)
-        var occupied: [CGRect] = []
-        var marks: [Self] = []
+        let visibleHandles = ([plane.screen(.zero)] + sketch.entities.flatMap { entity in
+            entity.pointHandles.map { plane.screen($0.position) }
+        }).filter(viewport.contains)
+        var occupied: [CGRect] = [], marks: [Self] = []
         var deferred: [(constraint: SketchConstraint, label: String, position: CGPoint, path: Path, leader: CGVector?)] = []
         let workArea = CGRect(x: 4, y: 29, width: max(0, plane.size.width - 8), height: max(0, plane.size.height - 80))
 
@@ -47,21 +45,18 @@ struct SketchDimensionMark: Identifiable {
             return workArea.contains(frame) && !occupied.contains(where: { $0.intersects(frame) })
                 && !visibleHandles.contains(where: frame.insetBy(dx: -clearance, dy: -clearance).contains)
         }
-
         func place(_ constraint: SketchConstraint, label: String, at position: CGPoint, path: Path) {
             let mark = Self(id: constraint.id, kind: constraint.kind, label: label, labelPosition: position, path: path)
-            occupied.append(mark.labelFrame)
-            marks.append(mark)
+            occupied.append(mark.labelFrame); marks.append(mark)
         }
 
         for constraint in ordered {
             func curve(_ index: Int) -> Curve? {
-                guard constraint.refs.indices.contains(index), let id = constraint.refs[index].entityId else { return nil }
-                return curves[id]
+                constraint.refs.indices.contains(index) ? constraint.refs[index].entityId.flatMap { curves[$0] } : nil
             }
             func anchor(_ ref: SketchRef) -> Point2? {
                 if ref == .origin { return .zero }
-                guard let id = ref.entityId, let curve = curves[id] else { return nil }
+                guard let curve = ref.entityId.flatMap({ curves[$0] }) else { return nil }
                 if let position = curve.point(ref.role) { return position }
                 if case .line(let a, let b) = curve { return (a + b) / 2 }
                 return curve.point(.center)
@@ -70,16 +65,11 @@ struct SketchDimensionMark: Identifiable {
                 if let glyph = relationMarkLabel(constraint.kind), let ref = constraint.refs.first,
                    let location = relationLocation(constraint.kind, refs: constraint.refs, anchor: anchor)
                        ?? tangentContact(constraint.kind, curve(0), curve(1)) ?? anchor(ref) {
-                    let base = vector(plane.screen(location))
-                    let fixed = constraint.kind == .fixPoint
-                    let offsets: [CGVector] = if fixed {
-                        [CGVector(dx: 21, dy: -15), CGVector(dx: -21, dy: -15),
-                         CGVector(dx: 21, dy: 15), CGVector(dx: -21, dy: 15)]
-                    } else {
-                        [CGVector(dx: 13, dy: -12), CGVector(dx: -13, dy: -12), CGVector(dx: 13, dy: 13)]
-                    }
-                    let positions = offsets.map { base + $0 }
-                    let size = labelSize(for: constraint.kind, label: glyph)
+                    let base = vector(plane.screen(location)), fixed = constraint.kind == .fixPoint
+                    let offsets: [CGVector] = fixed
+                        ? [.init(dx: 21, dy: -15), .init(dx: -21, dy: -15), .init(dx: 21, dy: 15), .init(dx: -21, dy: 15)]
+                        : [.init(dx: 13, dy: -12), .init(dx: -13, dy: -12), .init(dx: 13, dy: 13)]
+                    let positions = offsets.map { base + $0 }, size = labelSize(for: constraint.kind, label: glyph)
                     if let position = positions.first(where: { canPlace(frame(at: point($0), size: size)) }) {
                         place(constraint, label: glyph, at: point(position), path: fixed ? stroke([[base, position]]) : Path())
                     } else if let preferred = positions.first {
@@ -88,38 +78,26 @@ struct SketchDimensionMark: Identifiable {
                 }
                 continue
             }
-            let projection: DimensionProjection?
-            let label: String
+            let projection: DimensionProjection?, label: String
             switch constraint.kind {
             case .length:
                 guard case .line(let a, let b) = curve(0) else { continue }
-                projection = linear(a, b, in: plane)
-                label = "\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
+                projection = linear(a, b, in: plane); label = "\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
             case .distance:
-                guard constraint.refs.count == 2,
-                      let a = anchor(constraint.refs[0]), let b = anchor(constraint.refs[1]) else { continue }
-                projection = linear(a, b, in: plane)
-                label = "\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
+                guard constraint.refs.count == 2, let a = anchor(constraint.refs[0]), let b = anchor(constraint.refs[1]) else { continue }
+                projection = linear(a, b, in: plane); label = "\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
             case .radius:
                 guard let curve = curve(0), let center = curve.point(.center), let radius = curve.radius else { continue }
-                let direction: Double
-                if case .arc(_, _, let start, let sweep) = curve {
-                    direction = start + sweep / 2
-                } else {
-                    direction = .pi / 5
-                }
+                let direction = if case .arc(_, _, let start, let sweep) = curve { start + sweep / 2 } else { Double.pi / 5 }
                 let outward = CGVector(dx: cos(direction), dy: -sin(direction))
-                let inner = vector(plane.screen(center))
-                let outer = inner + outward * (radius * plane.scale)
-                let tip = outer + outward * 28
+                let inner = vector(plane.screen(center)), outer = inner + outward * (radius * plane.scale), tip = outer + outward * 28
                 projection = (stroke([[inner, tip], tick(at: outer, tangent: outward)]), tip + outward * 18, tip)
                 label = "R\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
             case .angle:
                 guard case .line(let a, let b) = curve(0), case .line(let c, let d) = curve(1) else { continue }
                 projection = angle(from: b - a, to: d - c, at: a, sweep: amount, in: plane)
                 label = "\(ModelCommand.angleText(amount))°"
-            default:
-                continue
+            default: continue
             }
             guard let projection else { continue }
             let position = point(projection.label)
@@ -149,8 +127,7 @@ struct SketchDimensionMark: Identifiable {
     }
 
     private static func frame(at position: CGPoint, size: CGSize) -> CGRect {
-        CGRect(x: position.x - size.width / 2, y: position.y - size.height / 2,
-               width: size.width, height: size.height)
+        CGRect(x: position.x - size.width / 2, y: position.y - size.height / 2, width: size.width, height: size.height)
     }
 
     private static func nearbyPosition(from preferred: CGPoint, size: CGSize, within area: CGRect,
@@ -160,13 +137,13 @@ struct SketchDimensionMark: Identifiable {
         let clearance = Paper.pointHitRadius + 2
         let xStep = size.width / 2 + clearance, yStep = size.height / 2 + clearance
         guard centers.insetBy(dx: -max(48, xStep), dy: -max(48, yStep)).contains(preferred) else { return nil }
-        let offsets = [CGVector.zero, CGVector(dx: 0, dy: -yStep), CGVector(dx: 0, dy: yStep),
-                       CGVector(dx: xStep, dy: 0), CGVector(dx: -xStep, dy: 0),
-                       CGVector(dx: xStep, dy: -yStep), CGVector(dx: -xStep, dy: -yStep),
-                       CGVector(dx: xStep, dy: yStep), CGVector(dx: -xStep, dy: yStep)]
-        return offsets.map { offset in
-            CGPoint(x: min(centers.maxX, max(centers.minX, preferred.x + offset.dx)),
-                    y: min(centers.maxY, max(centers.minY, preferred.y + offset.dy)))
+        let offsets: [CGVector] = [.zero, .init(dx: 0, dy: -yStep), .init(dx: 0, dy: yStep),
+                                   .init(dx: xStep, dy: 0), .init(dx: -xStep, dy: 0),
+                                   .init(dx: xStep, dy: -yStep), .init(dx: -xStep, dy: -yStep),
+                                   .init(dx: xStep, dy: yStep), .init(dx: -xStep, dy: yStep)]
+        return offsets.map {
+            CGPoint(x: min(centers.maxX, max(centers.minX, preferred.x + $0.dx)),
+                    y: min(centers.maxY, max(centers.minY, preferred.y + $0.dy)))
         }.filter { canPlace(frame(at: $0, size: size)) }.min {
             hypot($0.x - preferred.x, $0.y - preferred.y) < hypot($1.x - preferred.x, $1.y - preferred.y)
         }
@@ -204,41 +181,32 @@ struct SketchDimensionMark: Identifiable {
             let outward = kind == .tangentInside && radius < (second.radius ?? 0) ? -1.0 : 1.0
             return a + outward * radius * simd_normalize(separation)
         }
-        let straight = first.kind == .line ? first : second
-        let circular = first.kind == .line ? second : first
+        let straight = first.kind == .line ? first : second, circular = first.kind == .line ? second : first
         guard case .line(let a, let b) = straight, let center = circular.point(.center) else { return nil }
         let direction = simd_normalize(b - a)
         return a + simd_dot(center - a, direction) * direction
     }
 
     private static func linear(_ a: Point2, _ b: Point2, in plane: Paper) -> DimensionProjection? {
-        let start = vector(plane.screen(a)), end = vector(plane.screen(b))
-        let delta = end - start
+        let start = vector(plane.screen(a)), end = vector(plane.screen(b)), delta = end - start
         let length = hypot(delta.dx, delta.dy)
         guard length >= 4 else { return nil }
         let tangent = delta * (1 / length)
         var normal = CGVector(dx: -tangent.dy, dy: tangent.dx)
         let midpoint = (start + end) * 0.5
         let relative = midpoint - CGVector(dx: plane.size.width / 2, dy: plane.size.height / 2)
-        if relative.dx * normal.dx + relative.dy * normal.dy < 0 {
-            normal = normal * -1
-        }
+        if relative.dx * normal.dx + relative.dy * normal.dy < 0 { normal = normal * -1 }
         let left = start + normal * 24, right = end + normal * 24
-        let path = stroke([[start + normal * 3, left + normal * 5],
-                           [end + normal * 3, right + normal * 5],
+        let path = stroke([[start + normal * 3, left + normal * 5], [end + normal * 3, right + normal * 5],
                            [left, right], tick(at: left, tangent: tangent), tick(at: right, tangent: tangent)])
         return (path, midpoint + normal * 35, midpoint + normal * 24)
     }
 
     private static func angle(from first: Point2, to second: Point2, at a: Point2,
                               sweep: Double, in plane: Paper) -> DimensionProjection {
-        let center = vector(plane.screen(a))
-        let firstAngle = atan2(first.y, first.x)
-        let secondAngle = atan2(second.y, second.x)
+        let center = vector(plane.screen(a)), firstAngle = atan2(first.y, first.x), secondAngle = atan2(second.y, second.x)
         let radius = max(18, min(38, min(simd_length(first), simd_length(second)) * plane.scale * 0.42))
-        func at(_ angle: Double, _ radius: Double) -> CGVector {
-            center + CGVector(dx: cos(angle), dy: -sin(angle)) * radius
-        }
+        func at(_ angle: Double, _ radius: Double) -> CGVector { center + CGVector(dx: cos(angle), dy: -sin(angle)) * radius }
         let segments = max(4, Int(ceil(sweep / (.pi / 18))))
         let arc = (0...segments).map { at(firstAngle + Double($0) / Double(segments) * sweep, radius) }
         let path = stroke([arc, [center, at(firstAngle, radius + 4)], [center, at(secondAngle, radius + 4)]])
@@ -259,10 +227,6 @@ struct SketchDimensionMark: Identifiable {
 
 private func vector(_ point: CGPoint) -> CGVector { CGVector(dx: point.x, dy: point.y) }
 private func point(_ vector: CGVector) -> CGPoint { CGPoint(x: vector.dx, y: vector.dy) }
-private func + (lhs: CGVector, rhs: CGVector) -> CGVector {
-    CGVector(dx: lhs.dx + rhs.dx, dy: lhs.dy + rhs.dy)
-}
-private func - (lhs: CGVector, rhs: CGVector) -> CGVector {
-    CGVector(dx: lhs.dx - rhs.dx, dy: lhs.dy - rhs.dy)
-}
+private func + (lhs: CGVector, rhs: CGVector) -> CGVector { CGVector(dx: lhs.dx + rhs.dx, dy: lhs.dy + rhs.dy) }
+private func - (lhs: CGVector, rhs: CGVector) -> CGVector { CGVector(dx: lhs.dx - rhs.dx, dy: lhs.dy - rhs.dy) }
 private func * (lhs: CGVector, rhs: CGFloat) -> CGVector { CGVector(dx: lhs.dx * rhs, dy: lhs.dy * rhs) }

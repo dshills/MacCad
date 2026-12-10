@@ -7,6 +7,7 @@ import simd
 
 struct MetalViewport: NSViewRepresentable {
     @ObservedObject var document: SceneDocument
+    @ObservedObject var viewportCamera: ViewportCamera
     var blueprintSplit: Double? = nil
     var section: ViewportSection? = nil
     var sectionGeometry: ViewportSectionGeometry? = nil
@@ -25,6 +26,7 @@ struct MetalViewport: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSView, context: Context) {
+        _ = viewportCamera.value
         guard let viewport = view as? DrawableViewport else { return }
         viewport.changeSplit = changeSplit
         viewport.toggleFeatureTrail = toggleFeatureTrail

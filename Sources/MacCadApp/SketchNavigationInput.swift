@@ -3,13 +3,10 @@ import Carbon.HIToolbox
 import SwiftUI
 
 enum ViewportNavigation {
-    static var spaceHeld: Bool {
-        CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Space))
-    }
+    static var spaceHeld: Bool { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Space)) }
 }
 
-/// AppKit supplies the cursor location for scroll and pinch events even when
-/// the sketch itself is drawn in a SwiftUI Canvas.
+/// AppKit supplies the cursor location for scroll and pinch events even when the sketch is drawn in a SwiftUI Canvas.
 struct SketchNavigationInput: NSViewRepresentable {
     var pan: (CGSize) -> Void
     var magnify: (Double, CGPoint) -> Void
@@ -18,14 +15,10 @@ struct SketchNavigationInput: NSViewRepresentable {
     func makeNSView(context: Context) -> EventSurface { EventSurface() }
 
     func updateNSView(_ view: EventSurface, context: Context) {
-        view.pan = pan
-        view.magnify = magnify
-        view.deleteSelection = deleteSelection
+        view.pan = pan; view.magnify = magnify; view.deleteSelection = deleteSelection
     }
 
-    static func dismantleNSView(_ view: EventSurface, coordinator: ()) {
-        view.stopMonitoring()
-    }
+    static func dismantleNSView(_ view: EventSurface, coordinator: ()) { view.stopMonitoring() }
 
     final class EventSurface: NSView {
         var pan: ((CGSize) -> Void)?
@@ -43,16 +36,12 @@ struct SketchNavigationInput: NSViewRepresentable {
             guard newWindow != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [
                 .scrollWheel, .magnify, .rightMouseDown, .rightMouseDragged, .rightMouseUp, .keyDown
-            ]) { [weak self] event in
-                guard let self else { return event }
-                return self.handleNavigation(event)
-            }
+            ]) { [weak self] event in self?.handleNavigation(event) ?? event }
         }
 
         func stopMonitoring() {
             if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil
-            panning = false
+            monitor = nil; panning = false
         }
 
         private func handleNavigation(_ event: NSEvent) -> NSEvent? {
@@ -71,26 +60,21 @@ struct SketchNavigationInput: NSViewRepresentable {
             case .scrollWheel:
                 let trackpad = event.hasPreciseScrollingDeltas && (!event.phase.isEmpty || !event.momentumPhase.isEmpty)
                 let x = event.scrollingDeltaX, y = event.scrollingDeltaY
-                let wantsPan = event.modifierFlags.contains(.shift) || trackpad || abs(x) > abs(y)
-                if wantsPan && !event.modifierFlags.contains(.option) {
+                if (event.modifierFlags.contains(.shift) || trackpad || abs(x) > abs(y)) && !event.modifierFlags.contains(.option) {
                     let distance: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 12
                     pan?(CGSize(width: x * distance, height: -y * distance))
                 } else {
-                    let amount = ViewportScrollMode.zoomAmount(for: y, precise: event.hasPreciseScrollingDeltas)
-                    magnify?(exp(amount), point)
+                    magnify?(exp(ViewportScrollMode.zoomAmount(for: y, precise: event.hasPreciseScrollingDeltas)), point)
                 }
-            case .magnify:
-                magnify?(max(0.1, 1 + event.magnification), point)
-            case .rightMouseDown:
-                panning = true
+            case .magnify: magnify?(max(0.1, 1 + event.magnification), point)
+            case .rightMouseDown: panning = true
             case .rightMouseDragged:
                 guard panning else { return event }
                 pan?(CGSize(width: event.deltaX, height: event.deltaY))
             case .rightMouseUp:
                 guard panning else { return event }
                 panning = false
-            default:
-                return event
+            default: return event
             }
             return nil
         }

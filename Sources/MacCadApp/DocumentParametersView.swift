@@ -1,4 +1,5 @@
 import MacCadCore
+import MacCadSketch
 import SwiftUI
 
 struct DocumentParametersView: View {
@@ -24,20 +25,41 @@ struct DocumentParametersView: View {
 
         mutating func adopt(_ parameter: DocumentParameter) {
             if name != parameter.name || kind != parameter.kind || original != parameter.formula { scrub = nil }
-            name = parameter.name
-            kind = parameter.kind
-            setFormula(parameter.formula)
+            name = parameter.name; kind = parameter.kind; setFormula(parameter.formula)
         }
 
-        mutating func setFormula(_ formula: ParameterFormula) {
-            text = formula.localized()
-            original = formula
+        mutating func setFormula(_ formula: ParameterFormula) { text = formula.localized(); original = formula }
+    }
+
+    private struct DraftEvaluation {
+        let manifest: PartManifest?
+        let values: [String: ParameterValue]?
+        let uses: [String: ParameterUsage]?
+        let error: String?
+        var validDraft: PartManifest? { values == nil ? nil : manifest }
+
+        static func evaluate(staged: PartManifest, documentId: CADID, items: [Draft], unit: LengthUnit) -> Self {
+            var manifest = staged
+            // Save a Copy rebinds the same committed revision under a new identity.
+            manifest.reidentify(documentId)
+            do {
+                manifest.setParameters(try items.map { try $0.parameter(in: unit) })
+            } catch {
+                return Self(manifest: nil, values: nil, uses: nil, error: error.localizedDescription)
+            }
+            let uses = try? manifest.parameterUsage()
+            do {
+                return Self(manifest: manifest, values: try manifest.parameterValues(), uses: uses, error: nil)
+            } catch {
+                return Self(manifest: manifest, values: nil, uses: uses, error: error.localizedDescription)
+            }
         }
     }
 
     @ObservedObject var document: SceneDocument
     @State private var items: [Draft]
     @State private var staged: PartManifest
+    @State private var evaluation: DraftEvaluation
     @State private var renaming: UUID?
     @State private var newName = ""
     @State private var renameError: String?
@@ -50,21 +72,19 @@ struct DocumentParametersView: View {
 
     init(document: SceneDocument) {
         self.document = document
-        _staged = State(initialValue: document.part.package.manifest)
-        _items = State(initialValue: document.documentParameters.map {
+        let initialManifest = document.part.package.manifest
+        let initialItems = document.documentParameters.map {
             Draft(name: $0.name, kind: $0.kind, text: $0.formula.localized(), original: $0.formula)
-        })
+        }
+        _staged = State(initialValue: initialManifest)
+        _items = State(initialValue: initialItems)
+        _evaluation = State(initialValue: DraftEvaluation.evaluate(staged: initialManifest, documentId: initialManifest.documentId,
+                                                                   items: initialItems, unit: document.unit))
     }
 
     var body: some View {
-        let candidate = Result { try draftManifest() }
-        let evaluation = candidate.flatMap { manifest in Result { try manifest.parameterValues() } }
-        let values = try? evaluation.get()
-        let manifest = try? candidate.get()
-        let validDraft = values == nil ? nil : manifest
-        let uses = try? manifest?.parameterUsage()
-        let hasChanges = manifest != document.part.package.manifest
-        let canApply = hasChanges && (validDraft.map(document.canApplyParameterPreview) ?? false)
+        let hasChanges = evaluation.manifest != document.part.package.manifest
+        let canApply = hasChanges && (evaluation.validDraft.map(document.canApplyParameterPreview) ?? false)
         VStack(alignment: .leading, spacing: 10) {
             Text("Document Parameters").font(.headline).accessibilityAddTraits(.isHeader)
             ScrollView {
@@ -74,72 +94,67 @@ struct DocumentParametersView: View {
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     ForEach($items) { $item in
-                        let usage = uses?[item.name] ?? ParameterUsage()
-                        parameterRow($item, value: values?[item.name], usage: uses == nil ? nil : usage)
-                        if inspectedUses == item.id, uses != nil {
+                        let usage = evaluation.uses?[item.name] ?? ParameterUsage()
+                        parameterRow($item, value: evaluation.values?[item.name], usage: evaluation.uses == nil ? nil : usage)
+                        if inspectedUses == item.id, evaluation.uses != nil {
                             usagePanel(item, usage: usage, canOpenFeature: !hasChanges && !document.isWorking)
                         }
                         Divider()
                     }
-                    Button("Add Parameter", systemImage: "plus", action: add)
-                        .disabled(items.count >= 128)
+                    Button("Add Parameter", systemImage: "plus", action: add).disabled(items.count >= 128)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             if document.preview != nil, document.confirmation == nil { comparison }
-            if let error = evaluationError(evaluation) ?? scrubError ?? document.error {
-                Label(error, systemImage: "exclamationmark.circle")
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if let error = evaluation.error ?? scrubError ?? document.error { ErrorBanner(message: error) }
             HStack {
-                Button("Cancel", action: document.cancelEditing)
-                    .keyboardShortcut(.cancelAction)
+                Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
                 Spacer(minLength: 8)
                 if document.isPreviewing { ProgressView().controlSize(.small) }
-                Button(canApply ? "Apply" : "Preview") {
-                    submitDraft(applying: canApply)
-                }
-                .keyboardShortcut(focusedExpression == nil ? .defaultAction : nil)
-                .buttonStyle(.borderedProminent)
-                .disabled(validDraft == nil || !hasChanges || document.isWorking)
+                Button(canApply ? "Apply" : "Preview") { submitDraft(applying: canApply) }
+                    .keyboardShortcut(focusedExpression == nil ? .defaultAction : nil)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(evaluation.validDraft == nil || !hasChanges || document.isWorking)
             }
         }
         .padding(14)
-        .onChange(of: manifest) { _, manifest in
+        .onAppear(perform: refreshEvaluation)
+        .onChange(of: items) { refreshEvaluation() }
+        .onChange(of: staged) { refreshEvaluation() }
+        .onChange(of: document.unit) { refreshEvaluation() }
+        .onChange(of: document.part.package.manifest.documentId) { refreshEvaluation() }
+        .onChange(of: evaluation.manifest) { _, manifest in
             if let scrubbedManifest, manifest == scrubbedManifest {
-                document.previewParameterScrub(validDraft)
+                document.previewParameterScrub(evaluation.validDraft)
             } else {
-                document.parameterDraftChanged(validDraft)
+                document.parameterDraftChanged(evaluation.validDraft)
             }
         }
     }
 
+    private func refreshEvaluation() {
+        evaluation = DraftEvaluation.evaluate(staged: staged, documentId: document.part.package.manifest.documentId,
+                                              items: items, unit: document.unit)
+    }
+
     private func parameterRow(_ item: Binding<Draft>, value: ParameterValue?, usage: ParameterUsage?) -> some View {
-        let draft = item.wrappedValue
-        let count = (usage?.parameters.count ?? 0) + (usage?.features.count ?? 0)
+        let draft = item.wrappedValue, count = (usage?.parameters.count ?? 0) + (usage?.features.count ?? 0)
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 nameButton(draft)
                 parameterScrubber(draft, value: value?.value).layoutPriority(1)
-                Button {
-                    inspectedUses = inspectedUses == draft.id ? nil : draft.id
-                } label: {
-                    Label(usage == nil ? "—" : count.formatted(), systemImage: "link")
-                        .font(.caption.monospacedDigit())
+                Button { inspectedUses = inspectedUses == draft.id ? nil : draft.id } label: {
+                    Label(usage == nil ? "—" : count.formatted(), systemImage: "link").font(.caption.monospacedDigit())
                 }
-                .buttonStyle(.borderless)
-                .disabled(usage == nil)
-                .help("Uses of \(draft.name)")
-                .accessibilityLabel("Uses of \(draft.name)")
+                .buttonStyle(.borderless).disabled(usage == nil)
+                .help("Uses of \(draft.name)").accessibilityLabel("Uses of \(draft.name)")
                 .accessibilityValue(count.formatted())
                 .accessibilityAddTraits(inspectedUses == draft.id ? .isSelected : [])
                 Button {
-                    clearScrubPreviewSource()
-                    items.removeAll { $0.id == draft.id }
+                    clearScrubPreviewSource(); items.removeAll { $0.id == draft.id }
                 } label: { Image(systemName: "minus.circle") }
-                    .buttonStyle(.borderless)
-                    .disabled(usage == nil || count > 0)
-                    .help(removalHelp(usesAvailable: usage != nil, count: count))
+                    .buttonStyle(.borderless).disabled(usage == nil || count > 0)
+                    .help(usage == nil ? "Finish editing the expressions to check for links"
+                          : count > 0 ? "Remove the links before deleting this parameter" : "Remove parameter")
                     .accessibilityLabel("Remove \(draft.name)")
             }
             HStack(spacing: 8) {
@@ -162,10 +177,8 @@ struct DocumentParametersView: View {
     }
 
     private func parameterScrubber(_ draft: Draft, value: Double?) -> some View {
-        let style = WorkspaceStyle(light: colorScheme == .light)
-        let amount = value ?? draft.scrub?.lastValue
-        let step = draft.kind == .angle ? Double.pi / 180 : 1
-        return DimensionScrubber(label: draft.name, value: amount ?? 0, step: step,
+        let style = WorkspaceStyle(light: colorScheme == .light), amount = value ?? draft.scrub?.lastValue
+        return DimensionScrubber(label: draft.name, value: amount ?? 0, step: draft.kind == .angle ? .pi / 180 : 1,
                                  bounds: -Double.greatestFiniteMagnitude...Double.greatestFiniteMagnitude,
                                  color: draft.kind == .length ? style.linear : style.count,
                                  displayValue: valueText(amount, kind: draft.kind), canScrub: amount != nil,
@@ -178,8 +191,7 @@ struct DocumentParametersView: View {
         Binding(get: { item.wrappedValue[keyPath: keyPath] }, set: { value in
             var updated = item.wrappedValue
             guard updated[keyPath: keyPath] != value else { return }
-            updated[keyPath: keyPath] = value
-            updated.scrub = nil
+            updated[keyPath: keyPath] = value; updated.scrub = nil
             clearScrubPreviewSource()
             item.wrappedValue = updated
         })
@@ -198,69 +210,49 @@ struct DocumentParametersView: View {
                 let rebased = continuing ? previous.value : previous.value + (anchor - previous.lastValue)
                 if rebased.isFinite { baseline = (previous.formula, rebased) }
             }
-
             let tolerance = 4 * max(1, abs(value), abs(baseline.value)).ulp
             let destination = abs(value - baseline.value) <= tolerance ? baseline.value : value
             let adjusted = try baseline.formula.adjusted(from: baseline.value, to: destination, as: updated.kind)
             guard adjusted != current else { return }
             updated.setFormula(adjusted)
-            var drafts = items
-            drafts[index] = updated
+            var drafts = items; drafts[index] = updated
             let manifest = try draftManifest(drafts)
             let evaluated = (try? manifest.parameterValues())?[updated.name]?.value
             drafts[index].scrub = ScrubBaseline(formula: baseline.formula, value: baseline.value,
                                                 lastValue: evaluated ?? destination, gesture: gesture)
-            scrubError = nil
-            scrubbedManifest = manifest
-            items = drafts
+            scrubError = nil; scrubbedManifest = manifest; items = drafts
         } catch { scrubError = error.localizedDescription }
     }
 
-    private func clearScrubPreviewSource() {
-        scrubbedManifest = nil
-        scrubError = nil
-    }
+    private func clearScrubPreviewSource() { scrubbedManifest = nil; scrubError = nil }
 
     private var comparison: some View {
         let bodies = document.visibleGeometry
-        let cubicMillimeters = bodies.reduce(0.0) { $0 + $1.scene.properties.volume }
-        let volume = Dimensions.formatMeasurement(cubicMillimeters / pow(document.unit.multiplier, 3), fractionDigits: 3)
+        let volume = document.unit.formatVolume(bodies.reduce(0.0) { $0 + $1.scene.properties.volume })
         return VStack(alignment: .leading, spacing: 6) {
             Divider()
-            Picker("Preview geometry", selection: Binding(get: { document.reviewView }, set: document.setReviewView)) {
-                ForEach(SceneDocument.ReviewView.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden()
-            if !bodies.isEmpty {
-                LabeledContent("Visible solid volume", value: "\(volume) \(document.unit.rawValue)³")
-            }
-            if document.removedBodyCount > 0 {
-                LabeledContent("Bodies removed", value: document.removedBodyCount.formatted())
-            }
+            ReviewGeometryPicker(title: "Preview geometry", document: document)
+            if !bodies.isEmpty { LabeledContent("Visible solid volume", value: volume) }
+            if document.removedBodyCount > 0 { LabeledContent("Bodies removed", value: document.removedBodyCount.formatted()) }
         }.font(.caption)
     }
 
     private func draftManifest(_ drafts: [Draft]? = nil) throws -> PartManifest {
         var manifest = staged
-        // Save a Copy rebinds the same committed revision under a new identity.
         manifest.reidentify(document.part.package.manifest.documentId)
         manifest.setParameters(try (drafts ?? items).map { try $0.parameter(in: document.unit) })
         return manifest
     }
 
     private func submitDraft(applying: Bool) {
-        guard document.isEditingParameters, !document.isWorking, let manifest = try? draftManifest(),
-              manifest != document.part.package.manifest, (try? manifest.parameterValues()) != nil else { return }
+        refreshEvaluation()
+        guard document.isEditingParameters, !document.isWorking, let manifest = evaluation.validDraft,
+              manifest != document.part.package.manifest else { return }
         if document.canApplyParameterPreview(manifest) {
             if applying { document.applyParameterPreview(manifest) }
         } else {
             document.previewParameterChanges(manifest)
         }
-    }
-
-    private func removalHelp(usesAvailable: Bool, count: Int) -> String {
-        if !usesAvailable { return "Finish editing the expressions to check for links" }
-        return count > 0 ? "Remove the links before deleting this parameter" : "Remove parameter"
     }
 
     private func nameButton(_ item: Draft) -> some View {
@@ -269,34 +261,22 @@ struct DocumentParametersView: View {
                 Text(item.name).lineLimit(1)
                 Spacer(minLength: 0)
                 Image(systemName: "pencil").font(.caption).foregroundStyle(.secondary)
-            }
-            .contentShape(Rectangle())
+            }.contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .help("Rename \(item.name)")
-        .accessibilityLabel("Rename \(item.name)")
-        .popover(isPresented: Binding(get: { renaming == item.id }, set: { showing in
-            if !showing && renaming == item.id { renaming = nil }
-        })) {
+        .buttonStyle(.borderless).frame(maxWidth: .infinity, alignment: .leading)
+        .help("Rename \(item.name)").accessibilityLabel("Rename \(item.name)")
+        .popover(isPresented: Binding(get: { renaming == item.id }, set: { if !$0 && renaming == item.id { renaming = nil } })) {
             VStack(alignment: .leading, spacing: 9) {
                 Text("Rename Parameter").font(.headline)
-                TextField("Parameter name", text: $newName)
-                    .focused($renameFocused)
-                if let renameError {
-                    Label(renameError, systemImage: "exclamationmark.circle")
-                        .foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                TextField("Parameter name", text: $newName).focused($renameFocused)
+                if let renameError { ErrorBanner(message: renameError) }
                 HStack {
                     Spacer()
                     Button("Cancel") { renaming = nil }.keyboardShortcut(.cancelAction)
                     Button("Rename") { rename(item) }.keyboardShortcut(.defaultAction)
                 }
             }
-            .padding(14)
-            .frame(width: 274)
-            .defaultFocus($renameFocused, true)
+            .padding(14).frame(width: 274).defaultFocus($renameFocused, true)
             .onChange(of: newName) { renameError = nil }
         }
     }
@@ -307,8 +287,7 @@ struct DocumentParametersView: View {
                 Text("Uses of \(item.name)").font(.subheadline.weight(.medium))
                 Spacer()
                 Button { inspectedUses = nil } label: { Image(systemName: "xmark.circle") }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Hide parameter uses")
+                    .buttonStyle(.borderless).accessibilityLabel("Hide parameter uses")
             }
             if usage.parameters.isEmpty && usage.features.isEmpty {
                 Text("No linked parameters or features.").foregroundStyle(.secondary)
@@ -318,36 +297,25 @@ struct DocumentParametersView: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(usage.parameters, id: \.self) { name in
-                        Button {
-                            inspectedUses = items.first { $0.name == name }?.id
-                        } label: { Label(name, systemImage: "function") }
+                        Button { inspectedUses = items.first { $0.name == name }?.id } label: { Label(name, systemImage: "function") }
                             .buttonStyle(.borderless)
                     }
                     ForEach(usage.features) { feature in
                         HStack {
                             Button {
-                                document.cancelEditing()
-                                document.selectFeature(feature.id)
+                                document.cancelEditing(); document.selectFeature(feature.id)
                             } label: { Label(feature.name, systemImage: "cube") }
-                                .buttonStyle(.borderless)
-                                .disabled(!canOpenFeature)
+                                .buttonStyle(.borderless).disabled(!canOpenFeature)
                             Spacer()
-                            Text(feature.isLinked ? "Linked formula" : "Downstream feature")
-                                .foregroundStyle(.secondary)
+                            Text(feature.isLinked ? "Linked formula" : "Downstream feature").foregroundStyle(.secondary)
                         }
                     }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
-        }
-        .font(.caption)
+        }.font(.caption)
     }
 
-    private func requestRename(_ item: Draft) {
-        renameError = nil
-        newName = item.name
-        renaming = item.id
-    }
+    private func requestRename(_ item: Draft) { renameError = nil; newName = item.name; renaming = item.id }
 
     private func rename(_ item: Draft) {
         do {
@@ -355,14 +323,8 @@ struct DocumentParametersView: View {
             try manifest.renameParameter(item.name, to: newName.trimmingCharacters(in: .whitespacesAndNewlines))
             clearScrubPreviewSource()
             for (index, parameter) in (manifest.parameters ?? []).enumerated() { items[index].adopt(parameter) }
-            staged = manifest
-            renaming = nil
+            staged = manifest; renaming = nil
         } catch { renameError = error.localizedDescription }
-    }
-
-    private func evaluationError<Success>(_ evaluation: Result<Success, Error>) -> String? {
-        if case .failure(let error) = evaluation { return error.localizedDescription }
-        return nil
     }
 
     private func valueText(_ value: Double?, kind: ParameterKind) -> String {
@@ -377,7 +339,7 @@ struct DocumentParametersView: View {
     private func add() {
         var used = Set(items.map(\.name))
         used.formUnion(document.documentParameters.map(\.name))
-        if let usage = try? draftManifest().parameterUsage() { used.formUnion(usage.keys) }
+        if let usage = evaluation.uses { used.formUnion(usage.keys) }
         var index = 1
         while used.contains("parameter_\(index)") { index += 1 }
         let item = Draft(name: "parameter_\(index)", kind: .length, text: "0")

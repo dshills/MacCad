@@ -10,16 +10,12 @@ struct SketchConstraintMenu: View {
     @State private var addedConstraint: CADID?
 
     private var dimension: Binding<SketchTools.DimensionRequest?> {
-        Binding(get: {
-            tools.dimensionRequest?.menu == menu ? tools.dimensionRequest : nil
-        }, set: { request in
-            if tools.dimensionRequest?.menu == menu { tools.dimensionRequest = request }
-        })
+        Binding(get: { tools.dimensionRequest?.menu == menu ? tools.dimensionRequest : nil },
+                set: { if tools.dimensionRequest?.menu == menu { tools.dimensionRequest = $0 } })
     }
 
     var body: some View {
-        let projected = session.projectedEntities
-        let linked = session.linkedEntities
+        let projected = session.projectedEntities, linked = session.linkedEntities
         let selectsLinked = tools.selection.contains { $0.entityId.map(linked.contains) ?? false }
         let choices = session.draft.constraintChoices(for: tools.selection).filter { choice in
             !selectsLinked && choice.references.contains { $0.entityId.map { !projected.contains($0) } == true }
@@ -37,8 +33,7 @@ struct SketchConstraintMenu: View {
         } label: {
             Label("Constrain", systemImage: "link")
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
+        .menuStyle(.borderlessButton).fixedSize()
         .disabled(choices.isEmpty || document.isWorking)
         .help(selectsLinked ? "Make linked curves independent before constraining them"
               : tools.selection.isEmpty ? "Select sketch points or curves"
@@ -52,17 +47,13 @@ struct SketchConstraintMenu: View {
             }
         }
         .onChange(of: session.draft.constraints.map(\.id)) { _, constraints in
-            if let id = addedConstraint, constraints.contains(id) {
-                addedConstraint = nil
-                tools.focus(id)
-            }
+            if let id = addedConstraint, constraints.contains(id) { addedConstraint = nil; tools.focus(id) }
         }
         .onChange(of: document.workspace) { _, _ in dimension.wrappedValue = nil }
     }
 
     private func add(_ choice: SketchDraft.ConstraintChoice, amount: Double?, formula: ParameterFormula? = nil) {
-        let id = CADID()
-        addedConstraint = id
+        let id = CADID(); addedConstraint = id
         document.addSketchConstraint(choice, amount: amount, id: id, formula: formula)
     }
 }
@@ -81,19 +72,12 @@ private struct SketchDrivingInput: View {
     @Environment(\.colorScheme) private var colorScheme
 
     init(choice: SketchDraft.ConstraintChoice, unit: LengthUnit, parameters: [String: ParameterValue],
-         apply: @escaping (SketchDimensionInput) -> Void,
-         cancel: @escaping () -> Void) {
-        self.choice = choice
-        self.unit = unit
-        self.parameters = parameters
-        self.apply = apply
-        self.cancel = cancel
-        if case .scalar(let amount) = choice.currentValue, Self.accepts(amount, of: choice.kind) {
-            initialAmount = amount
-            initialText = choice.kind == .angle ? ModelCommand.angleText(amount) : Dimensions.format(amount, unit: unit)
+         apply: @escaping (SketchDimensionInput) -> Void, cancel: @escaping () -> Void) {
+        self.choice = choice; self.unit = unit; self.parameters = parameters; self.apply = apply; self.cancel = cancel
+        if case .scalar(let amount) = choice.currentValue, choice.kind.acceptsScalar(amount) {
+            initialAmount = amount; initialText = choice.kind.formatScalar(amount, unit: unit)
         } else {
-            initialAmount = nil
-            initialText = ""
+            initialAmount = nil; initialText = ""
         }
         _text = State(initialValue: initialText)
     }
@@ -111,23 +95,9 @@ private struct SketchDrivingInput: View {
             if let problem {
                 Text(problem).font(.caption).foregroundStyle(invalid).fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Add Constraint", action: submit).buttonStyle(.borderedProminent)
-            }
+            InspectorFooter(cancel: cancel, primaryTitle: "Add Constraint", primaryShortcut: false, primary: submit)
         }
-        .frame(width: 240)
-        .padding(13)
-        .defaultFocus($fieldFocused, true)
-    }
-
-    private static func accepts(_ amount: Double, of kind: SketchConstraint.Kind) -> Bool {
-        switch kind {
-        case .angle: amount > 0 && amount < 2 * .pi
-        case .radius: Curve.supportedRadiusRange.contains(amount)
-        default: SketchConstraint.linearDimensionRange.contains(amount)
-        }
+        .frame(width: 240).padding(13).defaultFocus($fieldFocused, true)
     }
 
     private func submit() {
@@ -135,19 +105,10 @@ private struct SketchDrivingInput: View {
             let amount = if text == initialText, let initialAmount {
                 SketchDimensionInput(value: initialAmount)
             } else {
-                try SketchDimensionInput(text, kind: choice.kind == .angle ? .angle : .length, unit: unit, parameters: parameters)
+                try SketchDimensionInput(text, kind: choice.kind.dimensionKind, unit: unit, parameters: parameters)
             }
-            guard Self.accepts(amount.value, of: choice.kind) else {
-                let message = switch choice.kind {
-                case .angle: "Enter an angle greater than 0° and less than 360°."
-                case .radius: "Enter a radius from 0.001 to 100,000 mm."
-                default: "Enter a value from 0.001 to 200,000 mm."
-                }
-                throw SketchError.invalid(message)
-            }
+            guard choice.kind.acceptsScalar(amount.value) else { throw SketchError.invalid(choice.kind.scalarRangeMessage) }
             apply(amount)
-        } catch {
-            problem = error.localizedDescription
-        }
+        } catch { problem = error.localizedDescription }
     }
 }

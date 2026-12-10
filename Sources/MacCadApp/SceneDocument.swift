@@ -88,6 +88,11 @@ struct BodyDisplayNames {
 }
 
 @MainActor
+final class ViewportCamera: ObservableObject {
+    @Published var value = Camera()
+}
+
+@MainActor
 final class SceneDocument: ObservableObject {
     enum ReviewView: String, CaseIterable { case current = "Current", proposed = "Proposed" }
 
@@ -168,7 +173,11 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var sketchEditFeedback = SketchEditFeedback()
     @Published private(set) var exportedName: String?
     @Published private(set) var importIssues: [String] = []
-    @Published var camera = Camera()
+    let viewportCamera = ViewportCamera()
+    var camera: Camera {
+        get { viewportCamera.value }
+        set { viewportCamera.value = newValue }
+    }
     @Published private var bodyIsolation: BodyIsolation?
     @Published private(set) var sketchFitRequest = SketchFitRequest.all(UUID())
     @Published var sketchDatum = DatumPlane.xy

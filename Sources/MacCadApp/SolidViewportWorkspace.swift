@@ -16,6 +16,7 @@ struct SolidViewportWorkspace: View {
     private struct BlueprintResult { let request: BlueprintRequest; let anchors: BlueprintAnchors }
 
     @ObservedObject var document: SceneDocument
+    @ObservedObject var viewportCamera: ViewportCamera
     @Binding var split: Double?
     @Binding var section: ViewportSection?
     let style: WorkspaceStyle
@@ -49,18 +50,18 @@ struct SolidViewportWorkspace: View {
         let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == sectionFocus }
         GeometryReader { geometry in
             ZStack(alignment: .topTrailing) {
-                MetalViewport(document: document, blueprintSplit: split, section: activeSection, sectionGeometry: result?.geometry,
+                MetalViewport(document: document, viewportCamera: viewportCamera, blueprintSplit: split, section: activeSection, sectionGeometry: result?.geometry,
                               focusedSectionBody: focusedSlice?.body, changeSplit: { split = $0 },
                               toggleFeatureTrail: { showHistory.toggle() })
                 if !document.editing, let reading = viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
-                                           camera: document.camera, split: split, section: activeSection, style: style,
+                                           camera: viewportCamera.value, split: split, section: activeSection, style: style,
                                            marksCenters: document.measuresCircleCenters,
                                            tint: reading.mode == .wallThickness ? style.linear : nil)
                 }
                 if !document.editing, let centroid = document.viewportMassCentroid { massCenterGuide(at: centroid, section: activeSection) }
                 if !document.editing, let pitchCircle = document.viewportPitchCircle {
-                    PitchCircleOverlay(measurement: pitchCircle, unit: document.unit, camera: document.camera,
+                    PitchCircleOverlay(measurement: pitchCircle, unit: document.unit, camera: viewportCamera.value,
                                        split: split, section: activeSection, style: style)
                 }
                 if let guide = document.viewportBodyPatternGuide { bodyPatternGuide(guide, section: activeSection) }
@@ -72,7 +73,7 @@ struct SolidViewportWorkspace: View {
                 if let split {
                     if showBlueprintDimensions, let dimensions {
                         BlueprintDimensionsOverlay(dimensions: dimensions, scope: dimensionScope(dimensionBodies),
-                                                   camera: document.camera, split: split, unit: document.unit, style: style,
+                                                   camera: viewportCamera.value, split: split, unit: document.unit, style: style,
                                                    topClearance: dimensionTopClearance)
                     }
                     if let blueprintFeature, let blueprintResult, blueprintResult.request == blueprintRequest {
@@ -95,7 +96,7 @@ struct SolidViewportWorkspace: View {
                                 if section != nil { section = nil }
                                 else if let extent = ViewportSection.Axis.y.extent(of: bounds) {
                                     section = ViewportSection(offset: (extent.lowerBound + extent.upperBound) / 2,
-                                                              keepPositive: document.camera.eyeDirection.y <= 0)
+                                                              keepPositive: viewportCamera.value.eyeDirection.y <= 0)
                                 }
                             } label: {
                                 Label("Section", systemImage: "square.split.bottomrightquarter")
@@ -111,7 +112,7 @@ struct SolidViewportWorkspace: View {
                             SectionControls(section: activeSection, bounds: bounds, unit: document.unit,
                                             geometry: result?.geometry, error: sectionAlignmentError ?? result?.error,
                                             bodyNames: BodyDisplayNames(document.displayPart.package.manifest.bodies),
-                                            focusedBody: focusedSlice?.body.bodyId, eyeDirection: document.camera.eyeDirection,
+                                            focusedBody: focusedSlice?.body.bodyId, eyeDirection: viewportCamera.value.eyeDirection,
                                             canAlignToFace: document.sectionAlignmentPick != nil,
                                             isAligningToFace: sectionAlignment != nil,
                                             alignToFace: { sectionAlignmentError = nil; sectionAlignment = document.sectionAlignmentPick },
@@ -122,7 +123,7 @@ struct SolidViewportWorkspace: View {
                                             })
                         }
                     }
-                    ViewOrientationControl(camera: document.camera, style: style) { document.orient($0, animated: !reduceMotion) }
+                    ViewOrientationControl(camera: viewportCamera.value, style: style) { document.orient($0, animated: !reduceMotion) }
                 }
                 .padding(.trailing, 12).padding(.top, split == nil ? 12 : 40)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { sectionControlsFrame = $0 }
@@ -234,7 +235,7 @@ struct SolidViewportWorkspace: View {
     }
 
     private func dimensionFitRegion(split: Double, viewport: CGSize) -> CGRect? {
-        guard let pane = BlueprintProjection(camera: document.camera, split: split, size: viewport, displayScale: displayScale)?.pane else { return nil }
+        guard let pane = BlueprintProjection(camera: viewportCamera.value, split: split, size: viewport, displayScale: displayScale)?.pane else { return nil }
         let top = dimensionTopClearance + 20, width = pane.width - 82, height = pane.maxY - top - 108
         return width >= 52 && height >= 52 ? CGRect(x: pane.minX + 32, y: top, width: width, height: height) : nil
     }
@@ -311,7 +312,7 @@ struct SolidViewportWorkspace: View {
         switch feature.parameters {
         case .hole(let parameters):
             guard let path = BlueprintHolePath(from: source, to: body, in: part),
-                  simd_dot(path.placement.direction(path.outward), SIMD3<Double>(document.camera.eyeDirection)) > 0.05 else { return nil }
+                  simd_dot(path.placement.direction(path.outward), SIMD3<Double>(viewportCamera.value.eyeDirection)) > 0.05 else { return nil }
             return (id, .hole(parameters, path, part.patternCutDiagnostics[id]))
         case .fillet(let radius):
             return BlueprintFacePath(from: source, to: body, in: part).map { (id, .fillet(radius, nil, $0)) }
@@ -356,7 +357,7 @@ struct SolidViewportWorkspace: View {
             }
         }()
         if let spec {
-            BlueprintCallout(camera: document.camera, split: split, style: style, tint: spec.tint,
+            BlueprintCallout(camera: viewportCamera.value, split: split, style: style, tint: spec.tint,
                              lines: spec.lines, anchorPoint: spec.resolve)
         }
     }
@@ -388,7 +389,7 @@ struct SolidViewportWorkspace: View {
     private func guideCanvas(section: ViewportSection?,
                              draw: @escaping (inout GraphicsContext, CGSize, simd_float4x4, CGRect, ViewportSection?,
                                               (SIMD3<Double>) -> CGPoint?) -> Void) -> some View {
-        let camera = document.camera
+        let camera = viewportCamera.value
         return ViewportGuideCanvas(camera: camera, split: split, section: section) { canvas, size, matrix, pane, section in
             var context = canvas; context.clip(to: Path(pane))
             draw(&context, size, matrix, pane, section) { world in
@@ -432,7 +433,7 @@ struct SolidViewportWorkspace: View {
     }
 
     private func bodyPatternGuide(_ guide: BodyPatternGuide, section: ViewportSection?) -> some View {
-        let camera = document.camera, frame = guide.frame
+        let camera = viewportCamera.value, frame = guide.frame
         return guideCanvas(section: section) { context, _, _, _, _, project in
             if guide.showsOrigin, let origin = project(frame.origin) {
                 if guide.showsAxes {
@@ -463,7 +464,7 @@ struct SolidViewportWorkspace: View {
     }
 
     private func circularAlignmentGuide(_ guides: [SceneDocument.CircularAlignmentGuide], section: ViewportSection?) -> some View {
-        let camera = document.camera
+        let camera = viewportCamera.value
         return guideCanvas(section: section) { context, size, matrix, _, section, project in
             for guide in guides {
                 let tint = guide.role == .moving ? style.linear : style.count, extent = guide.normal * (2 * guide.radius)
