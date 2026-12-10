@@ -237,6 +237,47 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         }
     }
 
+    public struct TitleBlock: Codable, Equatable, Sendable {
+        public let partNumber: String
+        public let drawingRevision: String
+        public let material: String
+
+        public init() {
+            partNumber = ""; drawingRevision = ""; material = ""
+        }
+
+        public init(partNumber: String, drawingRevision: String, material: String) throws {
+            self.partNumber = try Self.field(partNumber, named: "Part Number", limit: 48)
+            self.drawingRevision = try Self.field(drawingRevision, named: "Drawing Revision", limit: 24)
+            self.material = try Self.field(material, named: "Material", limit: 96)
+        }
+
+        public var isEmpty: Bool { partNumber.isEmpty && drawingRevision.isEmpty && material.isEmpty }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["partNumber", "drawingRevision", "material"])
+            try self.init(partNumber: object.getPresent("partNumber") ?? "",
+                          drawingRevision: object.getPresent("drawingRevision") ?? "",
+                          material: object.getPresent("material") ?? "")
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var object = encoder.container(keyedBy: WireKey.self)
+            if !partNumber.isEmpty { try object.encode(partNumber, forKey: "partNumber") }
+            if !drawingRevision.isEmpty { try object.encode(drawingRevision, forKey: "drawingRevision") }
+            if !material.isEmpty { try object.encode(material, forKey: "material") }
+        }
+
+        private static func field(_ text: String, named name: String, limit: Int) throws -> String {
+            let invalid = CharacterSet.controlCharacters.union(.newlines)
+            let normalized = text.trimmingCharacters(in: .whitespaces)
+            guard text.rangeOfCharacter(from: invalid) == nil, normalized.unicodeScalars.count <= limit else {
+                throw SketchError.invalid("\(name) must be a single line of at most \(limit) characters.")
+            }
+            return normalized
+        }
+    }
+
     public static let sectionRange = 0.01...0.99
     public static let sectionCoordinateRange = ModelLimits.signedOffset
     public static let maximumCount = 16
@@ -251,25 +292,27 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public let paperSize: PaperSize
     public let printScale: PrintScale
     public let dimensions: [ShopDrawingDimension]
+    public let titleBlock: TitleBlock
 
     private enum CodingKeys: String, CodingKey {
         case bodyID = "bodyId"
         case sectionFraction, sectionCoordinate, sectionAxis, sectionReversed, centerMarks, boltCircles, paperSize, printScale, dimensions
+        case titleBlock
     }
 
     public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false,
                 paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
-                dimensions: [ShopDrawingDimension] = []) throws {
+                dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init()) throws {
         try self.init(bodyID: bodyID, sectionPosition: .fraction(sectionFraction), sectionAxis: sectionAxis,
                       sectionReversed: sectionReversed, centerMarks: centerMarks, boltCircles: boltCircles,
-                      paperSize: paperSize, printScale: printScale, dimensions: dimensions)
+                      paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock)
     }
 
     public init(bodyID: CADID, sectionPosition: SectionPosition, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false,
                 paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
-                dimensions: [ShopDrawingDimension] = []) throws {
+                dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init()) throws {
         switch sectionPosition {
         case .fraction(let fraction):
             guard Self.sectionRange.contains(fraction) else {
@@ -295,12 +338,13 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         self.paperSize = paperSize
         self.printScale = printScale
         self.dimensions = dimensions
+        self.titleBlock = titleBlock
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate",
                                                           "sectionAxis", "sectionReversed", "centerMarks", "boltCircles",
-                                                          "paperSize", "printScale", "dimensions"])
+                                                          "paperSize", "printScale", "dimensions", "titleBlock"])
         let fraction: Double? = try object.getPresent("sectionFraction")
         let coordinate: Double? = try object.getPresent("sectionCoordinate")
         let sectionPosition: SectionPosition
@@ -316,7 +360,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
                       boltCircles: object.getPresent("boltCircles") ?? false,
                       paperSize: object.getPresent("paperSize") ?? .a3,
                       printScale: object.getPresent("printScale") ?? .automatic,
-                      dimensions: object.getPresent("dimensions") ?? [])
+                      dimensions: object.getPresent("dimensions") ?? [],
+                      titleBlock: object.getPresent("titleBlock") ?? .init())
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -333,6 +378,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         if paperSize != .a3 { try object.encode(paperSize, forKey: .paperSize) }
         if printScale != .automatic { try object.encode(printScale, forKey: .printScale) }
         if !dimensions.isEmpty { try object.encode(dimensions, forKey: .dimensions) }
+        if !titleBlock.isEmpty { try object.encode(titleBlock, forKey: .titleBlock) }
     }
 }
 

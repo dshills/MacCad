@@ -179,7 +179,8 @@ struct ShopDrawingPDF {
     static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = [],
                        centerMarks: Bool = false, boltCircles: Bool = false,
                        paperSize: ShopDrawingSettings.PaperSize = .a3,
-                       printScale: ShopDrawingSettings.PrintScale = .automatic) throws -> Self {
+                       printScale: ShopDrawingSettings.PrintScale = .automatic,
+                       titleBlock: ShopDrawingSettings.TitleBlock = .init()) throws -> Self {
         let pointsPerMillimeter = 72.0 / 25.4
         let millimeters = paperSize == .a3 ? CGSize(width: 420, height: 297) : CGSize(width: 297, height: 210)
         var page = CGRect(x: 0, y: 0, width: millimeters.width * pointsPerMillimeter, height: millimeters.height * pointsPerMillimeter)
@@ -194,7 +195,7 @@ struct ShopDrawingPDF {
         context.beginPDFPage(nil)
         let issues = designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions), centerMarks: centerMarks,
                                    boltCircles: boltCircles, paperSize: paperSize, printScale: printScale,
-                                   page: page, pointsPerMillimeter: pointsPerMillimeter)
+                                   titleBlock: titleBlock, page: page, pointsPerMillimeter: pointsPerMillimeter)
         context.endPDFPage()
         context.closePDF()
         return Self(data: bytes as Data, issues: issues)
@@ -289,8 +290,8 @@ struct ShopDrawingPDF {
         private let hatch = CGColor(red: 0.53, green: 0.64, blue: 0.74, alpha: 1)
 
         func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool, boltCircles: Bool,
-                  paperSize: ShopDrawingSettings.PaperSize,
-                  printScale: ShopDrawingSettings.PrintScale, page: CGRect, pointsPerMillimeter: Double) -> [String] {
+                  paperSize: ShopDrawingSettings.PaperSize, printScale: ShopDrawingSettings.PrintScale,
+                  titleBlock: ShopDrawingSettings.TitleBlock, page: CGRect, pointsPerMillimeter: Double) -> [String] {
             let layout = Layout(paperSize: paperSize, pageHeight: page.height)
             let margin = layout.margin
             let width = page.width - 2 * margin
@@ -360,8 +361,10 @@ struct ShopDrawingPDF {
             issues += sheet.sourceIssues + sheet.holes.compactMap { hole in hole.issue.map { "\(hole.title) — \($0)" } }
             issues += dimensions.issues
             if sheet.sectionMesh == nil { issues.append("The section plane misses the body. Change the section position.") }
+            let titleBlockLimit = drawTitleBlock(titleBlock, x: noteX, top: top + panelHeight, bottom: bottom, width: notesWidth)
+            if titleBlockLimit == nil { issues.append("The title block does not fit on the \(paperSize.rawValue) sheet. Shorten its fields.") }
             let shown = drawNotes(sheet, dimensions: dimensions.rows, x: noteX, top: top + panelHeight,
-                                  width: notesWidth, bottom: bottom)
+                                  width: notesWidth, bottom: titleBlockLimit ?? bottom)
             if shown.holes < sheet.holes.count { issues.append("The verified hole callouts exceed the space on one sheet.") }
             if shown.dimensions < dimensions.rows.count { issues.append("The hole dimensions exceed the space on the \(paperSize.rawValue) sheet.") }
             issues += drawCenterMarks(dimensions.marks, sheet: sheet, panels: panels, scale: scale, avoiding: &dimensionAreas)
@@ -488,6 +491,47 @@ struct ShopDrawingPDF {
             for edge in mesh.edges {
                 mesh.forEachDisplaySegment(of: edge) { a, b in line([point(a), point(b)], color: ink, width: 0.9) }
             }
+        }
+
+        private func drawTitleBlock(_ titleBlock: ShopDrawingSettings.TitleBlock,
+                                    x: Double, top: Double, bottom: Double, width: Double) -> Double? {
+            let fields = [("Part Number", titleBlock.partNumber), ("Drawing Revision", titleBlock.drawingRevision),
+                          ("Material", titleBlock.material)].filter { !$0.1.isEmpty }
+            guard !fields.isEmpty else { return bottom }
+            let cellPadding = 8.0, lineHeight = 14.0
+            let labels = fields.map { textLine($0.0, size: 11, bold: true, color: secondary) }
+            let labelWidth = (labels.map { CTLineGetTypographicBounds($0, nil, nil, nil) }.max() ?? 0) + 2 * cellPadding
+            let valueWidth = width - labelWidth - 2 * cellPadding
+            let rows = fields.map { field in
+                wrap(field.1, width: valueWidth, size: 11).map { textLine($0, size: 11, bold: false, color: ink) }
+            }
+            guard rows.allSatisfy({ !$0.isEmpty && $0.allSatisfy { CTLineGetTypographicBounds($0, nil, nil, nil) <= valueWidth + 0.01 } }) else {
+                return nil
+            }
+
+            let heights = rows.map { Double($0.count) * lineHeight + 10 }
+            let height = heights.reduce(0, +), upper = bottom + height
+            // Reserve room for the overall dimensions, section position, and note headings.
+            guard upper + 190 <= top else { return nil }
+            let box = CGRect(x: x, y: bottom, width: width, height: height)
+            context.setStrokeColor(rule)
+            context.setLineWidth(0.7)
+            context.stroke(box)
+            let dividerX = x + labelWidth
+            line([CGPoint(x: dividerX, y: bottom), CGPoint(x: dividerX, y: upper)], color: rule, width: 0.45)
+            var y = upper
+            for index in rows.indices {
+                let baseline = y - 16
+                drawText(labels[index], x: x + cellPadding, y: baseline)
+                for (offset, value) in rows[index].enumerated() {
+                    drawText(value, x: dividerX + cellPadding, y: baseline - Double(offset) * lineHeight)
+                }
+                y -= heights[index]
+                if index < rows.count - 1 {
+                    line([CGPoint(x: x, y: y), CGPoint(x: x + width, y: y)], color: rule, width: 0.45)
+                }
+            }
+            return upper + 10
         }
 
         private func drawNotes(_ sheet: ShopDrawingSheet, dimensions: [HoleDimensions.Row],

@@ -1507,6 +1507,14 @@ In the native clearance fixture, **Measure Vertex to Edge** measured 4.123106 mm
 
 The isolated builds overlapped for 80 seconds. The warmed focused commands overlapped for two seconds and passed seven tests without build database locks. The shared suite executed 605 tests in 118.721 seconds with 602 passes, three opt-in skips, and zero failures. All test instances exited. The disposable builds, fixtures, and empty recovery lock were removed, and managed scratch was empty.
 
+## Solid rotation pivots and drawing title blocks
+
+In native **Move / Rotate**, a 90° Z rotation about **Body Centroid** showed the pivot at the plate’s center and previewed a 40 × 60 × 8 mm solid at 19,200 mm³. Switching to **World Point** and entering X = 20 mm, Y = 5 mm, and Z = 0 mm moved the same solid around the new pivot. Undo and Redo restored the original and rotated orientations. The saved package retained the custom coordinates. Hosted checks verified named coordinate replay, X–Y–Z rotation order, centroid changes after an upstream stock edit, retained hole callouts and cap references, and exact quarter turns at the modeling envelope.
+
+In the native flange drawing, Cancel discarded the draft part number. Applying Part Number **MC-044**, Drawing Revision **B**, and Material **6061-T6 Aluminum** placed them in the single-page A4 PDF. The rendered page showed all three entries, the separate model revision, and the existing countersink callout. Saving and reopening restored the title block. Hosted checks verified per-body persistence and full text on A3 and A4.
+
+The final warmed focused Xcode runs overlapped for 32 seconds and passed all seven selected checks. The shared suite executed 611 tests in 111.232 seconds with 608 passes, three opt-in skips, and zero failures. All test instances exited. The isolated builds, test documents, and exported artifacts were removed. Managed scratch was empty, and recovery matched its pre-test baseline.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

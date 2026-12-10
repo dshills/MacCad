@@ -182,6 +182,12 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 2. Choose **Union** to combine the bodies, **Cut** to remove all the tool volumes from the target, or **Intersect** to keep the material shared by the target and every tool. Turn on **Keep Tools** to reuse the tools in later features.
 3. Choose **Preview** to see the result with the tools hidden. **Show Inputs** brings back the operands. **Apply** keeps the target's identity and consumes the tools unless you chose to keep them. To edit a saved operation, select its Boolean feature. You can replace a tool in its named menu or remove its row.
 
+## Rotate a solid around a pivot
+
+1. Select a body and choose **Model → Move / Rotate**. In **By Axes**, choose **World Origin**, **Body Centroid**, or **World Point** for **Rotation Pivot**.
+2. For **World Point**, enter the X, Y, and Z coordinates or named length expressions. **Body Centroid** follows the body’s center of mass before the move, including upstream size changes.
+3. Enter the rotations and any translation, then choose **Preview** and check the pivot marker. Rotation runs in world X, Y, and Z order before translation. **Apply** keeps the same body and replays its downstream features.
+
 ## Align two planar faces
 
 1. Choose **Move / Rotate → Align Faces**, or search for **Align Faces** with Command-K. Choose the body to move and pick its **Moving Face**. Pick the **Fixed Face** on a second body in the viewport or through the face menu.
@@ -364,6 +370,8 @@ For a circular route, draw one circle and choose **Sketch Normal to Path**. In *
 Use **Cancel Export** while MacCad is preparing the PDF. An earlier file stays intact until the new sheet is installed. MacCad reports the destination when the export finishes.
 
 Use **Paper** to choose A3 or A4 landscape, and **Scale** to choose **Automatic** fit or a fixed print ratio. MacCad shows a fit preview and disables export if the selected ratio exceeds the page. Print at actual size to preserve the PDF ratio.
+
+Use **Title Block…** to add the part number, drawing revision, or material. Choose **Apply** to update the sheet and **Save Layout** to keep the entries with that body. The model revision shown in the header continues to track the geometry.
 
 ![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](docs/screenshots/bolt-circle-shop-drawing.jpg)
 

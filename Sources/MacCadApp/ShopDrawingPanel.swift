@@ -65,6 +65,7 @@ struct ShopDrawingPanel: View {
         let paperSize: ShopDrawingSettings.PaperSize
         let printScale: ShopDrawingSettings.PrintScale
         let dimensions: [ShopDrawingDimension]
+        let titleBlock: ShopDrawingSettings.TitleBlock
 
         func hasSameGeometry(as other: Self) -> Bool {
             documentID == other.documentID && revision == other.revision && bodyID == other.bodyID
@@ -95,7 +96,9 @@ struct ShopDrawingPanel: View {
     @State private var paperSize: ShopDrawingSettings.PaperSize
     @State private var printScale: ShopDrawingSettings.PrintScale
     @State private var dimensions: [ShopDrawingDimension]
+    @State private var titleBlock: ShopDrawingSettings.TitleBlock
     @State private var showsDimensionEditor = false
+    @State private var showsTitleBlockEditor = false
     @State private var preview: Preview?
     @State private var failure: (Request, String)?
     @State private var feedback: (request: Request, message: String)?
@@ -118,6 +121,7 @@ struct ShopDrawingPanel: View {
         _paperSize = State(initialValue: layout?.paperSize ?? .a3)
         _printScale = State(initialValue: layout?.printScale ?? .automatic)
         _dimensions = State(initialValue: layout?.dimensions ?? [])
+        _titleBlock = State(initialValue: layout?.titleBlock ?? .init())
     }
 
     private var bodyOptions: [CADID] {
@@ -136,7 +140,7 @@ struct ShopDrawingPanel: View {
         let meshID = part.active[selectedBody].flatMap { part.versions[$0]?.scene.mesh.id }
         return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, meshID: meshID,
                        section: section, centerMarks: centerMarks, boltCircles: boltCircles,
-                       paperSize: paperSize, printScale: printScale, dimensions: dimensions)
+                       paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock)
     }
 
     private var current: Preview? { preview.flatMap { $0.request == request ? $0 : nil } }
@@ -164,10 +168,10 @@ struct ShopDrawingPanel: View {
         guard let savedLayout else { return true }
         return Section(layout: savedLayout) != section || savedLayout.centerMarks != centerMarks
             || savedLayout.boltCircles != boltCircles || savedLayout.paperSize != paperSize
-            || savedLayout.printScale != printScale || savedLayout.dimensions != dimensions
+            || savedLayout.printScale != printScale || savedLayout.dimensions != dimensions || savedLayout.titleBlock != titleBlock
     }
     private var canSaveLayout: Bool {
-        guard !document.editing, !coordinatePending, hasLayoutChanges, let current else { return false }
+        guard !document.editing, !showsTitleBlockEditor, !coordinatePending, hasLayoutChanges, let current else { return false }
         return current.request.dimensions.allSatisfy {
             let resolved = current.sheet.resolve($0)
             return resolved.issue == nil && resolved.value != nil
@@ -230,6 +234,9 @@ struct ShopDrawingPanel: View {
                 .frame(minWidth: 460, minHeight: 200)
             }
         }
+        .sheet(isPresented: $showsTitleBlockEditor) {
+            ShopDrawingTitleBlockEditor(titleBlock: titleBlock) { titleBlock = $0 }
+        }
     }
 
     private var controls: some View {
@@ -247,6 +254,8 @@ struct ShopDrawingPanel: View {
                 if document.editing {
                     Text("Showing committed geometry").font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
+                Button("Title Block…") { showsTitleBlockEditor = true }
+                    .disabled(export != nil || document.editing || selectedBounds == nil)
                 Button("Hole Dimensions…") { showsDimensionEditor = true }
                     .disabled(export != nil || document.editing || editorSheet == nil)
                 Button("Save Layout", action: saveLayout)
@@ -258,7 +267,7 @@ struct ShopDrawingPanel: View {
                 } else {
                     Button("Export PDF…", action: exportPDF)
                         .buttonStyle(.borderedProminent)
-                        .disabled(document.editing || coordinatePending || current?.pdf.issues.isEmpty != true)
+                        .disabled(document.editing || showsTitleBlockEditor || coordinatePending || current?.pdf.issues.isEmpty != true)
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -460,7 +469,8 @@ struct ShopDrawingPanel: View {
             }
             try Task.checkCancellation()
             let pdf = try ShopDrawingPDF.render(sheet, dimensions: key.dimensions, centerMarks: key.centerMarks,
-                                                boltCircles: key.boltCircles, paperSize: key.paperSize, printScale: key.printScale)
+                                                boltCircles: key.boltCircles, paperSize: key.paperSize, printScale: key.printScale,
+                                                titleBlock: key.titleBlock)
             guard let rendered = PDFDocument(data: pdf.data), rendered.pageCount == 1 else {
                 throw ShopDrawingError.message("MacCad couldn’t open the generated sheet.")
             }
@@ -482,7 +492,7 @@ struct ShopDrawingPanel: View {
                                                  sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
                                                  centerMarks: key.centerMarks, boltCircles: key.boltCircles,
                                                  paperSize: key.paperSize, printScale: key.printScale,
-                                                 dimensions: key.dimensions)
+                                                 dimensions: key.dimensions, titleBlock: key.titleBlock)
             if document.saveShopDrawing(layout) { report("Layout saved in the part. Save the part to keep it on disk.") }
             else { report(document.error ?? "The layout couldn’t be saved.") }
         } catch { report(error.localizedDescription) }
@@ -496,6 +506,7 @@ struct ShopDrawingPanel: View {
         paperSize = layout?.paperSize ?? .a3
         printScale = layout?.printScale ?? .automatic
         dimensions = layout?.dimensions ?? []
+        titleBlock = layout?.titleBlock ?? .init()
     }
 
     private func report(_ message: String) {
@@ -503,13 +514,14 @@ struct ShopDrawingPanel: View {
     }
 
     private func exportPDF() {
-        guard export == nil, !document.editing, !coordinatePending, let current, current.pdf.issues.isEmpty else { return }
+        guard export == nil, !document.editing, !showsTitleBlockEditor, !coordinatePending,
+              let current, current.pdf.issues.isEmpty else { return }
         let window = NSApp.keyWindow
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = current.sheet.bodyName.replacingOccurrences(of: "/", with: "-") + " Drawing.pdf"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard window?.isVisible != false, !document.editing, !coordinatePending, request == current.request else {
+        guard window?.isVisible != false, !document.editing, !showsTitleBlockEditor, !coordinatePending, request == current.request else {
             report("The part changed. Export the refreshed drawing.")
             return
         }
@@ -546,6 +558,63 @@ struct ShopDrawingPanel: View {
         export.ticket.stop(reason)
         export.task.cancel()
         self.export?.isStopping = true
+    }
+}
+
+private struct ShopDrawingTitleBlockEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var partNumber: String
+    @State private var drawingRevision: String
+    @State private var material: String
+    let onApply: (ShopDrawingSettings.TitleBlock) -> Void
+
+    init(titleBlock: ShopDrawingSettings.TitleBlock, onApply: @escaping (ShopDrawingSettings.TitleBlock) -> Void) {
+        _partNumber = State(initialValue: titleBlock.partNumber)
+        _drawingRevision = State(initialValue: titleBlock.drawingRevision)
+        _material = State(initialValue: titleBlock.material)
+        self.onApply = onApply
+    }
+
+    var body: some View {
+        let validation = Result {
+            try ShopDrawingSettings.TitleBlock(partNumber: partNumber, drawingRevision: drawingRevision, material: material)
+        }
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Title Block").font(.title2.bold())
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 10) {
+                GridRow {
+                    Text("Part Number")
+                    TextField("Part Number", text: $partNumber).labelsHidden()
+                }
+                GridRow {
+                    Text("Drawing Revision")
+                    TextField("Drawing Revision", text: $drawingRevision).labelsHidden()
+                }
+                GridRow {
+                    Text("Material")
+                    TextField("Material", text: $material).labelsHidden()
+                }
+            }.textFieldStyle(.roundedBorder)
+            if case .failure(let error) = validation {
+                Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") {
+                    if case .success(let titleBlock) = validation {
+                        onApply(titleBlock)
+                        dismiss()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled((try? validation.get()) == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
     }
 }
 

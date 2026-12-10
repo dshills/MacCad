@@ -4111,6 +4111,84 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
     }
 
+    @MainActor func testShopDrawingTitleBlockPersistsPerBodyAndRejectsMalformedData() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)
+        let second = try bodyFor(secondExtrusion.id, in: history)
+        let legacy = try ShopDrawingSettings(bodyID: stock.id)
+        let legacyData = try JSONEncoder().encode(legacy)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyData) as? [String: Any])
+        XCTAssertNil(record["titleBlock"])
+        XCTAssertTrue(try JSONDecoder().decode(ShopDrawingSettings.self, from: legacyData).titleBlock.isEmpty)
+
+        let title = try ShopDrawingSettings.TitleBlock(partNumber: "  BRK-1042  ", drawingRevision: "D2", material: "6061-T6 aluminum")
+        let titled = try ShopDrawingSettings(bodyID: stock.id, paperSize: .a4, titleBlock: title)
+        let materialOnly = try ShopDrawingSettings.TitleBlock(partNumber: "", drawingRevision: "", material: "AISI 1018")
+        let other = try ShopDrawingSettings(bodyID: second.id, titleBlock: materialOnly)
+        let trimmed = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(title)) as? [String: String])
+        XCTAssertEqual(trimmed["partNumber"], "BRK-1042")
+        let sparse = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(materialOnly)) as? [String: String])
+        XCTAssertEqual(sparse, ["material": "AISI 1018"])
+        let invalid: [[String: Any]] = [
+            ["partNumber": "BRK\n1042"], ["drawingRevision": 12], ["material": NSNull()],
+            ["material": String(repeating: "W", count: 97)], ["unknownField": "Invalid"]
+        ]
+        for title in invalid {
+            var malformed = record
+            malformed["titleBlock"] = title
+            let bytes = try JSONSerialization.data(withJSONObject: malformed)
+            XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: bytes))
+        }
+
+        XCTAssertTrue(try history.saveShopDrawing(legacy))
+        XCTAssertTrue(try history.saveShopDrawing(other))
+        XCTAssertTrue(try history.saveShopDrawing(titled))
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, legacy)
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Drawing Title Blocks.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, titled)
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
+    }
+
+    @MainActor func testShopDrawingPDFKeepsCompleteTitleBlockOnA3AndA4() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(44, 30), thickness: 8, geometry: service)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let hole = try HoleParameters(frame: top.frame, center: Point2(16, 15), diameter: 4,
+                                      depth: .throughAll, entrance: .countersink(diameter: 8, angle: .pi / 2))
+        _ = try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+        let sheet = try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Drive Flange",
+                                                       sectionFraction: 0.5, in: history.current, geometry: service)
+        let material = "6061-T6 aluminum plate, mill finish, stress relieved before finish machining"
+        let titleBlock = try ShopDrawingSettings.TitleBlock(partNumber: "MAC-DRV-0123456789-0123456789-A",
+                                                           drawingRevision: "DWG-B2", material: material)
+        func compact(_ text: String) -> String { text.filter { !$0.isWhitespace } }
+        for paperSize in ShopDrawingSettings.PaperSize.allCases {
+            let rendered = try ShopDrawingPDF.render(sheet, paperSize: paperSize, printScale: .halfSize, titleBlock: titleBlock)
+            XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: " "))
+            let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+            XCTAssertEqual(pdf.pageCount, 1)
+            let page = try XCTUnwrap(pdf.page(at: 0))
+            let pageText = compact(try XCTUnwrap(page.string))
+            for value in ["Part Number", "Drawing Revision", "Material", titleBlock.partNumber, titleBlock.drawingRevision, material,
+                          "Drive Flange", "MODEL REVISION \(sheet.revision)", "\(paperSize.rawValue) landscape",
+                          "Countersink Ø8 mm", "Scale 1:2 at full size"] {
+                XCTAssertTrue(pageText.contains(compact(value)), value)
+            }
+            try withExtendedLifetime(pdf) {
+                try assertDrawingHasHorizontalVectorSpan(22 * 72 / 25.4, on: page)
+            }
+        }
+
+        let withoutTitle = try ShopDrawingPDF.render(sheet, paperSize: .a4)
+        let emptyPDF = try XCTUnwrap(PDFDocument(data: withoutTitle.data))
+        let emptyText = try XCTUnwrap(emptyPDF.page(at: 0)?.string)
+        XCTAssertFalse(emptyText.contains("Part Number"))
+        XCTAssertFalse(emptyText.contains("Drawing Revision"))
+        XCTAssertFalse(emptyText.contains("Material"))
+    }
+
     @MainActor func testA4ShopDrawingRetainsPhysicalScaleAndReadableNotes() async throws {
         let service = geometry
         let (history, stock, extrusion) = try await makeStockHistory(size: Point2(44, 30), thickness: 8, geometry: service)
