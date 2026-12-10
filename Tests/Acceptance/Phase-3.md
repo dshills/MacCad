@@ -1539,6 +1539,14 @@ After selecting Steel on the flange, changing the upstream Extrude from 14 mm to
 
 The isolated builds overlapped for 64 seconds. The warmed focused runs overlapped for two seconds and passed all five selected checks. The shared Xcode suite executed 624 tests in 113.207 seconds with 621 passes, three opt-in skips, and zero failures. The command took 170 seconds including the build. All app instances exited. The disposable builds, fixtures, inactive Interface Builder pipes, and empty recovery lock were removed. Managed scratch was empty and recovery entries matched the baseline.
 
+## Sketch scaling and drawing axis spacing
+
+In native Sketch, **Scale Sketch Curves** snapped the pivot to the (60, 0) mm corner of a 60 × 40 mm rectangle. A factor of 0.5 previewed 4,800 mm³ instead of 19,200 mm³, with zero degrees of freedom. A factor of zero kept the last valid preview and disabled Apply. Applying the half-scale set the driving width and height to 30 mm and 20 mm. Sketch Undo restored 60 × 40 mm and Redo restored 30 × 20 mm. Finishing and saving rebuilt the same 8 mm thick body at 4,800 mm³. Hosted tests covered lines, circles, signed arcs, splines, linked offsets and copies, named formulas, and reopening.
+
+In the bolt-circle drawing, **Horizontal Spacing**, **Vertical Spacing**, and **Center Spacing** reported 11 mm, 19.052559 mm, and 22 mm for the same two Top-view holes. The axis preview drew a perpendicular witness to the second center. Reopening retained all three dimensions for instances 1 and 2. The rendered one-page A3 PDF showed each reading beside the shared P1 and P2 markers. Hosted checks covered named pitch edits, display units, zero spacing, repair, and A4 output.
+
+The isolated builds overlapped for 78 seconds. The final warmed focused runs overlapped for 36 seconds and passed all seven selected checks. The shared Xcode suite executed 629 tests in 113.670 seconds with 626 passes, three opt-in skips, and zero failures. The full command took 174 seconds including the build. All app instances exited. The disposable builds, documents, PDF, and inactive Interface Builder pipes were removed. Managed scratch was empty, and the native walkthrough created no recovery files.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

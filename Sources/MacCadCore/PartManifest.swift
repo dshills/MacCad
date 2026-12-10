@@ -148,7 +148,16 @@ public struct ShopDrawingHoleCenter: Codable, Hashable, Sendable {
 
 public struct ShopDrawingDimension: Codable, Equatable, Identifiable, Sendable {
     public enum View: String, Codable, CaseIterable, Sendable { case top, front, right }
-    public enum Kind: String, Codable, CaseIterable, Sendable { case fromLeft, fromBottom, centerSpacing }
+    public enum Kind: String, Codable, CaseIterable, Sendable {
+        case fromLeft, fromBottom, centerSpacing, horizontalSpacing, verticalSpacing
+
+        public var requiresSecondCenter: Bool {
+            switch self {
+            case .fromLeft, .fromBottom: false
+            case .centerSpacing, .horizontalSpacing, .verticalSpacing: true
+            }
+        }
+    }
 
     public let id: CADID
     public let view: View
@@ -161,7 +170,7 @@ public struct ShopDrawingDimension: Codable, Equatable, Identifiable, Sendable {
         guard first.position.isValid, second?.position.isValid ?? true else {
             throw SketchError.invalid("Invalid drawing hole center position.")
         }
-        if kind == .centerSpacing {
+        if kind.requiresSecondCenter {
             guard let second, second != first else {
                 throw SketchError.invalid("Choose two different hole centers for the spacing dimension.")
             }

@@ -81,26 +81,35 @@ extension ShopDrawingSheet {
             return unavailable("The first hole center has no visible entry rim in the \(view.title) view.")
         }
 
-        let firstProjection = view.project(first.world - origin)
         let tolerance = SketchSolver.linearTolerance
-        if dimension.kind == .centerSpacing {
+        switch dimension.kind {
+        case .centerSpacing, .horizontalSpacing, .verticalSpacing:
             guard let secondID = dimension.second, let second = centers.first(where: { $0.id == secondID }) else {
                 return unavailable("The second hole center has no visible entry rim in the \(view.title) view.")
             }
-            let distance = simd_distance(firstProjection, view.project(second.world - origin))
-            guard distance.isFinite, distance > tolerance else {
-                return unavailable("The two hole centers coincide in the \(view.title) view.")
+            let delta = view.project(second.world - first.world)
+            let distance: Double
+            if dimension.kind == .centerSpacing {
+                distance = simd_length(delta)
+                guard distance > tolerance else {
+                    return unavailable("The two hole centers coincide in the \(view.title) view.")
+                }
+            } else {
+                distance = abs(dimension.kind == .horizontalSpacing ? delta.x : delta.y)
+            }
+            guard distance.isFinite else {
+                return unavailable("The distance between the hole centers is unavailable in the \(view.title) view.")
             }
             return ShopDrawingResolvedDimension(definition: dimension, value: distance, points: [first, second], issue: nil)
+        case .fromLeft, .fromBottom:
+            let axis = dimension.kind == .fromLeft ? 0 : 1
+            let extent = view.extents(of: size)[axis]
+            let offset = view.project(first.world - origin)[axis] + extent / 2
+            guard offset.isFinite, offset >= -tolerance, offset <= extent + tolerance else {
+                return unavailable("The hole center falls outside the body extents in the \(view.title) view.")
+            }
+            return ShopDrawingResolvedDimension(definition: dimension, value: min(max(0, offset), extent), points: [first], issue: nil)
         }
-
-        let axis = dimension.kind == .fromLeft ? 0 : 1
-        let extent = view.extents(of: size)[axis]
-        let offset = firstProjection[axis] + extent / 2
-        guard offset.isFinite, offset >= -tolerance, offset <= extent + tolerance else {
-            return unavailable("The hole center falls outside the body extents in the \(view.title) view.")
-        }
-        return ShopDrawingResolvedDimension(definition: dimension, value: min(max(0, offset), extent), points: [first], issue: nil)
     }
 }
 

@@ -269,6 +269,8 @@ struct ShopDrawingPDF {
                 case .fromLeft: "\(labels[0]) from left"
                 case .fromBottom: "\(labels[0]) from bottom"
                 case .centerSpacing: "\(labels[0]) to \(labels[1])"
+                case .horizontalSpacing: "\(labels[0]) to \(labels[1]) horizontal"
+                case .verticalSpacing: "\(labels[0]) to \(labels[1]) vertical"
                 }
                 rows.append(Row(text: "\(view.title) · \(description)", value: sheet.length(value)))
             }

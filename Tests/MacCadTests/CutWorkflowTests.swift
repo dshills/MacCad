@@ -4611,6 +4611,84 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(afterOmission.standaloneCenterMarks(in: .top).map(\.id), [first])
     }
 
+    @MainActor func testShopDrawingMeasuresAndReplaysSpacingAlongEachViewAxis() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)
+        let support = try await Self.topFace(of: stock, at: 10, geometry: service)
+        let pattern = try RectangularCutPattern(columns: 2, rows: 2, columnSpacing: 12, rowSpacing: 16)
+        let hole = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 10), center: Point2(12, 10),
+                                      diameter: 4, depth: .throughAll, pattern: .rectangular(pattern))
+        let feature = Feature(.hole(hole), inputs: [.target(stock.version), .face(stock.version, support.key)],
+                              expressions: [.init(field: .columnSpacing, formula: try ParameterFormula("pitch", unit: .mm))])
+        func pitch(_ length: Double) throws -> DocumentParameter {
+            try DocumentParameter(name: "pitch", kind: .length, formula: ParameterFormula("\(length) mm", unit: .mm))
+        }
+        func center(_ row: Int, _ column: Int) -> ShopDrawingHoleCenter {
+            ShopDrawingHoleCenter(featureID: feature.id, position: .rectangular(row: row, column: column))
+        }
+        func prepare(_ part: PartEvaluation) async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: firstBody(in: part), named: "Grid Plate",
+                                               sectionFraction: 0.5, in: part, geometry: service)
+        }
+        let first = center(1, 1), second = center(2, 2), sameRow = center(1, 2)
+        let horizontal = try ShopDrawingDimension(view: .top, kind: .horizontalSpacing, first: first, second: second)
+        let vertical = try ShopDrawingDimension(view: .top, kind: .verticalSpacing, first: second, second: first)
+        let diagonal = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: second)
+        let zero = try ShopDrawingDimension(view: .top, kind: .verticalSpacing, first: first, second: sameRow)
+        let dimensions = [horizontal, vertical, diagonal, zero]
+        XCTAssertThrowsError(try ShopDrawingDimension(view: .top, kind: .horizontalSpacing, first: first))
+        XCTAssertThrowsError(try ShopDrawingDimension(view: .top, kind: .verticalSpacing, first: first, second: first))
+
+        var package = history.current.package
+        package.manifest.setParameters([try pitch(12)])
+        package.manifest.features.append(feature)
+        try history.commit(try await history.prepare(package))
+        let initial = try await prepare(history.current)
+        for (dimension, expected) in zip(dimensions, [12.0, 16, 20, 0]) {
+            XCTAssertEqual(try XCTUnwrap(initial.resolve(dimension).value), expected, accuracy: 1e-7)
+        }
+        XCTAssertEqual(initial.resolve(vertical).points.map(\.id), [second, first])
+        let layout = try ShopDrawingSettings(bodyID: stock.id, paperSize: .a4, dimensions: dimensions)
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        package = history.current.package
+        package.manifest.displayLengthUnit = .cm
+        package.manifest.setParameters([try pitch(24)])
+        try history.commit(try await history.prepare(package))
+        let reopened = try await roundTrip(history)
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [layout])
+        let sheet = try await prepare(reopened)
+        for (dimension, expected) in zip(dimensions, [24.0, 16, hypot(24, 16), 0]) {
+            XCTAssertEqual(try XCTUnwrap(sheet.resolve(dimension).value), expected, accuracy: 1e-7)
+        }
+        let pdf = try ShopDrawingPDF.render(sheet, dimensions: layout.dimensions, paperSize: layout.paperSize)
+        XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+        let text = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+        XCTAssertTrue(text.contains("P1 to P2 horizontal"))
+        XCTAssertTrue(text.contains("P2 to P1 vertical"))
+        XCTAssertTrue(text.contains("2.4 cm"))
+        XCTAssertTrue(text.contains("1.6 cm"))
+        XCTAssertTrue(text.contains("0 cm"))
+
+        var repair = ShopDrawingDimensionDraft(editing: horizontal, available: [first, sameRow])
+        XCTAssertEqual(repair.endpoint, .second)
+        XCTAssertFalse(repair.pick(first))
+        XCTAssertTrue(repair.pick(sameRow))
+        let repaired = try XCTUnwrap(repair.dimension())
+        XCTAssertEqual(repaired.id, horizontal.id)
+        XCTAssertEqual(repaired.kind, .horizontalSpacing)
+        XCTAssertEqual(sheet.resolve(repaired).points.map(\.id), [first, sameRow])
+
+        try await editFeature(feature.id, in: history) {
+            $0.parameters = .hole(try HoleParameters(frame: hole.frame, center: hole.center, diameter: hole.diameter,
+                                                      depth: hole.depth, pattern: hole.pattern,
+                                                      omittedPositions: [.rectangular(row: 2, column: 2)]))
+        }
+        let omitted = try await prepare(history.current)
+        XCTAssertNil(omitted.resolve(horizontal).value)
+        XCTAssertFalse(try ShopDrawingPDF.render(omitted, dimensions: [horizontal]).issues.isEmpty)
+    }
+
     @MainActor func testToFaceDrawingKeepsHoleDimensionsAfterJoiningBelowTheEndPlane() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)

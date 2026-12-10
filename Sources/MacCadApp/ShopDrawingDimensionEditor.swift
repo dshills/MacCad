@@ -140,21 +140,21 @@ struct ShopDrawingDimensionDraft {
     }
 
     func dimension() throws -> ShopDrawingDimension? {
-        guard let first, kind != .centerSpacing || second != nil else { return nil }
+        guard let first, !kind.requiresSecondCenter || second != nil else { return nil }
         return try ShopDrawingDimension(id: id, view: view, kind: kind, first: first,
-                                        second: kind == .centerSpacing ? second : nil)
+                                        second: kind.requiresSecondCenter ? second : nil)
     }
 
     mutating func chooseEndpoint(available: Set<ShopDrawingHoleCenter>) {
         endpoint = .first
-        if kind == .centerSpacing, let first, available.contains(first),
+        if kind.requiresSecondCenter, let first, available.contains(first),
            second.map(available.contains) != true {
             endpoint = .second
         }
     }
 
     mutating func pick(_ center: ShopDrawingHoleCenter) -> Bool {
-        guard kind == .centerSpacing else { first = center; return true }
+        guard kind.requiresSecondCenter else { first = center; return true }
         if endpoint == .first {
             guard center != second else { return false }
             first = center
@@ -197,9 +197,9 @@ private struct ShopDrawingDimensionForm: View {
             .formStyle(.columns)
             centerPreview(allCenters)
             Form {
-                centerPicker(draft.kind == .centerSpacing ? "First center" : "Hole center",
+                centerPicker(draft.kind.requiresSecondCenter ? "First center" : "Hole center",
                              selection: $draft.first, options: allCenters)
-                if draft.kind == .centerSpacing {
+                if draft.kind.requiresSecondCenter {
                     centerPicker("Second center", selection: $draft.second,
                                  options: allCenters.filter { $0.id != draft.first })
                 }
@@ -208,8 +208,8 @@ private struct ShopDrawingDimensionForm: View {
             if allCenters.isEmpty {
                 Text("No verified hole rims are visible in the \(draft.view.editorTitle) view.")
                     .foregroundStyle(.secondary)
-            } else if draft.kind == .centerSpacing, allCenters.count < 2 {
-                Text("Center spacing needs two verified centers in the same view.")
+            } else if draft.kind.requiresSecondCenter, allCenters.count < 2 {
+                Text("Spacing needs two verified centers in the same view.")
                     .foregroundStyle(.secondary)
             } else if let issue = resolved?.issue {
                 Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
@@ -253,7 +253,7 @@ private struct ShopDrawingDimensionForm: View {
                 HStack(spacing: 8) {
                     Text("Click a hole center").font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    if draft.kind == .centerSpacing {
+                    if draft.kind.requiresSecondCenter {
                         Picker("Pick", selection: $draft.endpoint) {
                             ForEach(ShopDrawingDimensionDraft.Endpoint.allCases, id: \.self) { endpoint in
                                 Text(endpoint.rawValue).tag(endpoint)
@@ -307,12 +307,21 @@ private struct ShopDrawingDimensionForm: View {
         let accent = Color.accentColor
         context.stroke(outlines, with: .color(.primary.opacity(0.75)), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
 
-        let spacing = draft.kind == .centerSpacing
+        let spacing = draft.kind.requiresSecondCenter
         let first = centers.first { $0.id == draft.first }.map(projection.point(for:))
         let second = spacing ? centers.first { $0.id == draft.second }.map(projection.point(for:)) : nil
         if let first, let second {
-            let span = Path { path in path.addLines([first, second]) }
+            let end = switch draft.kind {
+            case .horizontalSpacing: CGPoint(x: second.x, y: first.y)
+            case .verticalSpacing: CGPoint(x: first.x, y: second.y)
+            default: second
+            }
+            let span = Path { path in path.addLines([first, end]) }
             context.stroke(span, with: .color(accent), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            if end != second {
+                let witness = Path { path in path.addLines([end, second]) }
+                context.stroke(witness, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            }
         }
 
         let marks = Path { path in
@@ -402,6 +411,8 @@ private extension ShopDrawingDimension.Kind {
         case .fromLeft: "From Left"
         case .fromBottom: "From Bottom"
         case .centerSpacing: "Center Spacing"
+        case .horizontalSpacing: "Horizontal Spacing"
+        case .verticalSpacing: "Vertical Spacing"
         }
     }
 }
