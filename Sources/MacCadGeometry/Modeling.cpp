@@ -67,6 +67,7 @@
 #include <gp_Cylinder.hxx>
 #include <gp_Elips.hxx>
 #include <gp_Pln.hxx>
+#include <gp_Quaternion.hxx>
 #include <gp_Torus.hxx>
 #include <math_Function.hxx>
 #include <math_KronrodSingleIntegration.hxx>
@@ -2788,7 +2789,7 @@ MCGStatus mcg_face_plane(const MCGShape *shape, const char *key, uint32_t meshOr
 }
 
 namespace {
-MCGStatus hingeFace(const MCGShape *shape, const char *key, TopoDS_Face &face, gp_Pln &plane) {
+MCGStatus orientedPlanarFace(const MCGShape *shape, const char *key, TopoDS_Face &face, gp_Pln &plane) {
     const auto *match = resolve(shape, TopAbs_FACE, key);
     ShapeMap faces;
     if (match) { TopExp::MapShapes(shape->solid, TopAbs_FACE, faces); }
@@ -2830,7 +2831,7 @@ MCGStatus mcg_face_hinge_edges(const MCGShape *shape, const char *faceKey,
     return guarded([&] {
         TopoDS_Face face;
         gp_Pln plane;
-        const auto support = hingeFace(shape, faceKey, face, plane);
+        const auto support = orientedPlanarFace(shape, faceKey, face, plane);
         if (support.code != MCG_OK) { return support; }
         ShapeMap edges;
         TopExp::MapShapes(shape->solid, TopAbs_EDGE, edges);
@@ -2868,7 +2869,7 @@ MCGStatus mcg_face_hinge(const MCGShape *shape, const char *faceKey, const char 
     return guarded([&] {
         TopoDS_Face face;
         gp_Pln plane;
-        const auto support = hingeFace(shape, faceKey, face, plane);
+        const auto support = orientedPlanarFace(shape, faceKey, face, plane);
         if (support.code != MCG_OK) { return support; }
         const auto *match = resolve(shape, TopAbs_EDGE, edgeKey);
         if (!match) {
@@ -4786,6 +4787,26 @@ MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint tran
     });
 }
 
+MCGStatus mcg_transform_quaternion(const MCGShape *target, MCGQuaternion rotation, MCGPoint translation, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    if (!target) { return status(MCG_MISSING_INPUT, "Select a body to move.", MCG_INPUT_TARGET); }
+    const std::array<double, 7> values{rotation.x, rotation.y, rotation.z, rotation.w,
+                                       translation.x, translation.y, translation.z};
+    const double scale = std::max({std::abs(rotation.x), std::abs(rotation.y), std::abs(rotation.z), std::abs(rotation.w)});
+    if (scale == 0 || !std::all_of(values.begin(), values.end(), [](double value) { return std::isfinite(value); })) {
+        return status(MCG_INVALID_INPUT, "The face placement requires a finite translation and a nonzero rotation quaternion.");
+    }
+    return guarded([&] {
+        gp_Quaternion unit(rotation.x / scale, rotation.y / scale, rotation.z / scale, rotation.w / scale);
+        unit.Normalize();
+        gp_Trsf transform;
+        transform.SetRotation(unit);
+        transform.SetTranslationPart(gp_Vec(translation.x, translation.y, translation.z));
+        return publishTransformedSolid(*target, transform, "OCCT could not align the body.", out);
+    });
+}
+
 MCGStatus mcg_rotate_about(const MCGShape *target, MCGPoint origin, MCGPoint normal, double angle, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
@@ -5230,6 +5251,32 @@ MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, 
             if (!std::isfinite(*value)) { return status(MCG_INVALID_SHAPE, "The measurement is not finite."); }
             if (position) { *position = point(properties.CentreOfMass()); }
         }
+        return status();
+    });
+}
+
+MCGStatus mcg_planar_face_centroid(const MCGShape *shape, const char *key, MCGPlane *out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A plane output is required."); }
+    *out = {};
+    return guarded([&] {
+        TopoDS_Face face;
+        gp_Pln plane;
+        const auto support = orientedPlanarFace(shape, key, face, plane);
+        if (support.code != MCG_OK) { return support; }
+        GProp_GProps properties(plane.Location());
+        BRepGProp::SurfaceProperties(face, properties, 1e-12);
+        const double area = properties.Mass();
+        if (!std::isfinite(area) || area <= 0) {
+            return status(MCG_REFERENCE_ERROR, "The selected face has no usable centroid.", MCG_INPUT_SUPPORT);
+        }
+        const auto normal = plane.Axis().Direction();
+        const gp_Vec perpendicular(normal);
+        const auto center = properties.CentreOfMass();
+        const auto anchor = center.Translated(-gp_Vec(plane.Location(), center).Dot(perpendicular) * perpendicular);
+        if (!std::isfinite(anchor.X()) || !std::isfinite(anchor.Y()) || !std::isfinite(anchor.Z())) {
+            return status(MCG_REFERENCE_ERROR, "The selected face has no usable centroid.", MCG_INPUT_SUPPORT);
+        }
+        *out = {point(anchor), {normal.X(), normal.Y(), normal.Z()}};
         return status();
     });
 }

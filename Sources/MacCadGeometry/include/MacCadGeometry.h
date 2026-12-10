@@ -44,6 +44,7 @@ typedef struct {
 } MCGStatus;
 
 typedef struct { double x, y, z; } MCGPoint;
+typedef struct { double x, y, z, w; } MCGQuaternion;
 typedef struct { MCGPoint origin, x, y; } MCGFrame;
 typedef struct { MCGPoint origin, normal; } MCGPlane;
 typedef struct { double x, y; } MCGPoint2;
@@ -215,6 +216,7 @@ MCGStatus mcg_join(const MCGShape *target, const MCGShape *const *tools, size_t 
 MCGStatus mcg_chamfer(const MCGShape *target, const char *const *edges, size_t count, double distance,
                       int32_t explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys);
 MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGShape **out);
+MCGStatus mcg_transform_quaternion(const MCGShape *target, MCGQuaternion rotation, MCGPoint translation, MCGShape **out);
 // Rotate by a signed angle in radians around the directed world axis through origin.
 MCGStatus mcg_rotate_about(const MCGShape *target, MCGPoint origin, MCGPoint normal, double angle, MCGShape **out);
 MCGStatus mcg_reflect(const MCGShape *target, MCGPoint origin, MCGPoint normal, MCGShape **out);
@@ -235,6 +237,8 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second,
 // Persistent feature references use provenance keys.
 MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, uint32_t meshOrdinal,
                       double *value, MCGPoint *position);
+// Returns the trimmed area centroid and the planar face's solid-oriented normal.
+MCGStatus mcg_planar_face_centroid(const MCGShape *shape, const char *key, MCGPlane *out);
 typedef struct {
     double distance;
     MCGPoint first, second;

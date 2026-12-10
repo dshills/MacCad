@@ -6,7 +6,7 @@ struct CommandSearch: View {
         case modeling(ModelCommand.Kind)
         case sketchTool(SketchTools.Tool)
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, clearance, fit, fitSelection
-        case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchOutline, sketchFillet, featureMove, featureInsert
+        case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchOutline, sketchFillet, featureMove, featureInsert, alignFaces
 
         var title: String {
             switch self {
@@ -33,6 +33,7 @@ struct CommandSearch: View {
             case .sketchFillet: "Sketch Fillet"
             case .featureMove: "Move Feature in History"
             case .featureInsert: "Insert Before…"
+            case .alignFaces: "Align Faces"
             }
         }
 
@@ -81,6 +82,7 @@ struct CommandSearch: View {
             case .sketchFillet: "round radius corner tangent sketch profile"
             case .featureMove: "reorder timeline earlier later dependency"
             case .featureInsert: "add feature earlier in history timeline rollback marker"
+            case .alignFaces: "position move rotate mating planar faces contact gap centroids"
             }
         }
 
@@ -129,6 +131,8 @@ struct CommandSearch: View {
             case .featureInsert:
                 guard document.selectedRecord != nil else { return "Select a feature" }
                 return document.canInsertBeforeSelectedFeature ? nil : "Choose where to insert a feature in history"
+            case .alignFaces:
+                return document.canBeginFaceAlignment ? nil : "Create two active bodies with planar faces"
             case .fitSelection:
                 return document.canFitSelection ? nil : "Select a visible sketch, body, or subshape"
             case .clearance:
@@ -149,7 +153,7 @@ struct CommandSearch: View {
                 let sketching: [Self] = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch]
                 let historyAndInspection: [Self] = document.featureInsertion == nil
                     ? [.edit, .featureMove, .featureInsert, .measure, .measureAngle, .measureFaceDistance, .clearance] : []
-                entries = sketching + modeling + historyAndInspection + [.fit, .fitSelection, .tangentEdges]
+                entries = sketching + modeling + historyAndInspection + [.alignFaces, .fit, .fitSelection, .tangentEdges]
             } else {
                 return []
             }
@@ -203,6 +207,7 @@ struct CommandSearch: View {
             case .sketchFillet: document.beginSketchFillet()
             case .featureMove: document.beginFeatureMove()
             case .featureInsert: document.beginFeatureInsertion()
+            case .alignFaces: document.beginFaceAlignment()
             }
         }
     }

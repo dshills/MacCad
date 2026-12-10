@@ -581,6 +581,22 @@ A standalone OCCT check exercised a trimmed oblique gap at a large world offset 
 
 The full hosted suite passed 445 tests in 77.4 seconds with three opt-in skips and zero failures. The native app and hosted test process exited. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Align Faces
+
+### Native workflow
+
+Command-K opened **Align Faces** for the moving block. Clicking the fixed plate while picking the moving face left the pick active and identified the required body. Selecting one top face from each body with opposing normals, a 3 mm gap, and a 90° twist previewed the block centered above the plate. Preview showed 14 × 20 × 6 mm and the original 1,680 mm³ volume. Canceling a replacement pick restored that preview. After Apply, **Check Interference** independently measured 3 mm of clearance between the two bodies.
+
+The saved package retained both body identities and the two face references. On cold reopen the Move / Rotate feature was valid and the inspector showed the same face roles, dimensions, gap, and twist. Both native test instances were quit.
+
+### Xcode and geometry checks
+
+Hosted coverage aligns an independent block to an oblique planar face with an off-center opening. It compares the exact trimmed centroid, normal, twist, and OCCT bounds with analytic values. It verifies the original body and face references, a sketch on the moved face, and Blueprint placement. The named gap and twist survive an upstream fixed-body move, Undo, Redo, and cold package replay. The regressions also exercise a suppressed fixed support, both normal directions, and the deterministic half turn.
+
+A standalone OCCT and Swift check verified an orthogonal alignment with a 90° twist and 2 mm gap. Changing the fixed stock upstream moved the aligned centroid while retaining the original body and face references.
+
+The full hosted suite passed 447 tests in 77.6 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

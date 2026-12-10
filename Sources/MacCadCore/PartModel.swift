@@ -1223,19 +1223,62 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
 public enum BooleanOperation: String, CaseIterable, Codable, Sendable { case union, cut }
 
 public struct RigidTransform: Codable, Equatable, Sendable {
+    public struct FaceAlignment: Codable, Equatable, Sendable {
+        public enum NormalRelation: String, CaseIterable, Codable, Sendable { case opposed, same }
+
+        public static let gapRange = -100_000.0...100_000.0
+        public static let twistRange = (-2 * Double.pi)...(2 * Double.pi)
+
+        public let gap: Double
+        public let twist: Double
+        public let normalRelation: NormalRelation
+
+        public init(gap: Double = 0, twist: Double = 0, normalRelation: NormalRelation = .opposed) throws {
+            guard Self.gapRange.contains(gap) else {
+                throw ModelInputError("Enter a face gap from −100,000 to 100,000 mm.", fields: .alignmentGap)
+            }
+            guard Self.twistRange.contains(twist) else {
+                throw ModelInputError("Enter a twist from −360° to 360°.", fields: .alignmentTwist)
+            }
+            self.gap = gap
+            self.twist = twist
+            self.normalRelation = normalRelation
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.container(keyedBy: WireKey.self)
+            try object.requireKeys(["gap", "twist", "normalRelation"])
+            try self.init(gap: object.decode(Double.self, forKey: "gap"),
+                          twist: object.decode(Double.self, forKey: "twist"),
+                          normalRelation: object.decode(NormalRelation.self, forKey: "normalRelation"))
+        }
+    }
+
     public var rotation: SIMD3<Double>
     public var translation: SIMD3<Double>
+    public let faceAlignment: FaceAlignment?
 
     public init(rotation: SIMD3<Double> = .zero, translation: SIMD3<Double> = .zero) {
         self.rotation = rotation
         self.translation = translation
+        faceAlignment = nil
+    }
+
+    public init(faceAlignment: FaceAlignment) {
+        rotation = .zero
+        translation = .zero
+        self.faceAlignment = faceAlignment
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["rotation", "translation"])
+        try object.requireKeys(["rotation", "translation", "faceAlignment"])
         rotation = try object.decode(SIMD3<Double>.self, forKey: "rotation")
         translation = try object.decode(SIMD3<Double>.self, forKey: "translation")
+        faceAlignment = try object.decodeIfPresent(FaceAlignment.self, forKey: "faceAlignment")
+        guard faceAlignment == nil || (rotation == .zero && translation == .zero) else {
+            throw SketchError.invalid("An aligned move cannot mix face placement with world-axis values.")
+        }
     }
 }
 
@@ -1481,6 +1524,21 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             return wall
         }
         return (target, neutral, walls)
+    }
+
+    func validatedFaceAlignmentInputs() throws -> (moving: BodyVersion, movingKey: String, fixed: BodyVersion, fixedKey: String) {
+        guard case .target(let moving)? = inputs.first else {
+            throw GeometryFailure(.invalidInput, "Select the body to move.", fields: .target)
+        }
+        guard case .face(let owner, let movingKey)? = inputs.dropFirst().first,
+              owner == moving, movingKey.isProvenanceKey else {
+            throw GeometryFailure(.invalidInput, "Select a planar face on the moving body.", fields: .faces)
+        }
+        guard inputs.count == 3, case .face(let fixed, let fixedKey) = inputs[2],
+              fixed.bodyId != moving.bodyId, fixedKey.isProvenanceKey else {
+            throw GeometryFailure(.invalidInput, "Select a planar face on a different body.", fields: .support)
+        }
+        return (moving, movingKey, fixed, fixedKey)
     }
 
     public init(from decoder: Decoder) throws {

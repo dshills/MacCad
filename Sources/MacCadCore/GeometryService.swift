@@ -662,8 +662,21 @@ public final class GeometryService: Sendable {
     }
 
     public func transform(_ solid: Solid, by transform: RigidTransform) async throws -> Solid {
-        try await run {
+        guard transform.faceAlignment == nil else {
+            throw GeometryFailure(.invalidInput, "Resolve both faces before moving the body.", fields: .faces, .support)
+        }
+        return try await run {
             try self.makeSolid { mcg_transform(solid.pointer, MCGPoint(transform.rotation), MCGPoint(transform.translation), $0) }
+        }
+    }
+
+    func transform(_ solid: Solid, by placement: ResolvedFaceMove) async throws -> Solid {
+        try await run {
+            let q = placement.rotation.vector
+            let rotation = MCGQuaternion(x: q.x, y: q.y, z: q.z, w: q.w)
+            return try self.makeSolid {
+                mcg_transform_quaternion(solid.pointer, rotation, MCGPoint(placement.translation), $0)
+            }
         }
     }
 
@@ -913,6 +926,16 @@ public final class GeometryService: Sendable {
         -> (origin: SIMD3<Double>, normal: SIMD3<Double>) {
         let plane = try await facePlane(key, on: solid, meshOrdinal: meshOrdinal)
         return (plane.origin.vector, plane.normal.vector)
+    }
+
+    /// Exact trimmed area centroid and outward normal of a persistent planar face.
+    public func planarFaceCentroid(of key: String, on solid: Solid) async throws
+        -> (centroid: SIMD3<Double>, normal: SIMD3<Double>) {
+        try await run {
+            var plane = MCGPlane()
+            try key.withCString { try Self.check(mcg_planar_face_centroid(solid.pointer, $0, &plane)) }
+            return (plane.origin.vector, plane.normal.vector)
+        }
     }
 
     /// Returns the selectable straight boundary edges of a planar face in mesh order.

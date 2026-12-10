@@ -661,6 +661,14 @@ struct ModelCommand: Equatable {
         case tool = "Tool"
     }
 
+    enum AlignmentFaceRole: String, CaseIterable {
+        case moving = "Moving Face"
+        case fixed = "Fixed Face"
+
+        var title: String { rawValue }
+        var inputField: ModelInputError.Field { self == .moving ? .faces : .support }
+    }
+
     struct EdgeSlot: Equatable {
         let body: BodyVersion
         let key: String
@@ -718,6 +726,12 @@ struct ModelCommand: Equatable {
     var rotation = ["0", "0", "0"]
     var translation = ["0", "0", "0"]
     var storedTransform: RigidTransform?
+    var alignsFaces = false
+    var alignmentMovingFace: FeatureInput?
+    var alignmentFixedFace: FeatureInput?
+    var alignmentGap = "0"
+    var alignmentTwist = "0"
+    var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var hole: HoleCommandDraft?
     var shellOpening: String?
     var hasIndependentShellFloor = false
@@ -745,7 +759,10 @@ struct ModelCommand: Equatable {
     var sweepExtent: ExtrudeParameters.Extent { extent == .throughAll && !isExtrudedCut ? .distance : extent }
     var isThroughCut: Bool { sweepExtent == .throughAll }
     var isToFace: Bool { acceptsSweepExtent && sweepExtent == .toFace }
-    var picksModelFace: Bool { kind.usesSolidPlane || kind == .bodyPattern || kind == .shell || kind == .draft || isToFace }
+    var picksModelFace: Bool {
+        kind.usesSolidPlane || kind == .bodyPattern || kind == .shell || kind == .draft || isToFace
+            || (kind == .transform && alignsFaces)
+    }
     var supportsPattern: Bool { isExtrudedCut || kind == .hole || kind == .bodyPattern }
     var usesPitchCircle: Bool { patternKind == .circular && hole?.seedPlacement == .pitchCircle }
 
@@ -765,7 +782,15 @@ struct ModelCommand: Equatable {
     }
 
     func bodyRoleTitle(_ role: BodyRole) -> String {
-        kind.createsCopies && role == .target ? "Source" : role.rawValue
+        if role == .target {
+            if kind.createsCopies { return "Source" }
+            if kind == .transform && alignsFaces { return "Moving" }
+        }
+        return role.rawValue
+    }
+
+    func alignmentFace(for role: AlignmentFaceRole) -> FeatureInput? {
+        role == .moving ? alignmentMovingFace : alignmentFixedFace
     }
 
     func missingEdgeIndices(in body: EvaluatedBody) -> [Int] {
@@ -854,9 +879,25 @@ struct ModelCommand: Equatable {
             inputs.append(.tool(tool))
             parameters = .boolean(operation)
         case .transform:
-            let angles = try (0..<3).map { try dimensionValue(.rotation($0), unit: unit) }
-            let offsets = try (0..<3).map { try dimensionValue(.translation($0), unit: unit) }
-            parameters = .transform(.init(rotation: SIMD3(angles), translation: SIMD3(offsets)))
+            if alignsFaces {
+                guard let target, let moving = alignmentMovingFace,
+                      case .face(let movingBody, let movingKey) = moving, movingBody == target, movingKey.isProvenanceKey else {
+                    throw ModelInputError("Choose a planar face on the body to move.", fields: .faces)
+                }
+                guard let fixed = alignmentFixedFace, case .face(let fixedBody, let fixedKey) = fixed,
+                      fixedBody.bodyId != movingBody.bodyId, fixedKey.isProvenanceKey else {
+                    throw ModelInputError("Choose a planar face on a different body to keep fixed.", fields: .support)
+                }
+                inputs += [moving, fixed]
+                let alignment = try RigidTransform.FaceAlignment(gap: dimensionValue(.alignmentGap, unit: unit),
+                                                                 twist: dimensionValue(.alignmentTwist, unit: unit),
+                                                                 normalRelation: alignmentNormalRelation)
+                parameters = .transform(.init(faceAlignment: alignment))
+            } else {
+                let angles = try (0..<3).map { try dimensionValue(.rotation($0), unit: unit) }
+                let offsets = try (0..<3).map { try dimensionValue(.translation($0), unit: unit) }
+                parameters = .transform(.init(rotation: SIMD3(angles), translation: SIMD3(offsets)))
+            }
         case .bodyPattern:
             guard let pattern = try repetitionPattern(unit: unit) else {
                 throw ModelInputError("Choose a rectangular or circular pattern.")
@@ -1172,6 +1213,8 @@ struct ModelCommand: Equatable {
         case .floorThickness: (text, original) = (shellFloorThickness, nil)
         case .rotation(let index): (text, original) = (rotation[index], storedTransform?.rotation[index])
         case .translation(let index): (text, original) = (translation[index], storedTransform?.translation[index])
+        case .alignmentGap: (text, original) = (alignmentGap, storedTransform?.faceAlignment?.gap)
+        case .alignmentTwist: (text, original) = (alignmentTwist, storedTransform?.faceAlignment?.twist)
         case .columnSpacing:
             (text, original) = (columnSpacing, grid.flatMap { $0.columns > 1 ? $0.columnSpacing : nil } ?? Self.defaultPatternStep)
         case .rowSpacing:
@@ -1205,7 +1248,7 @@ struct ModelCommand: Equatable {
 
     private func isAngle(_ field: ModelInputError.Field) -> Bool {
         switch field {
-        case .rotation, .sweep: true
+        case .rotation, .alignmentTwist, .sweep: true
         case .amount: kind == .revolve || kind == .draft
         default: false
         }
@@ -1314,6 +1357,12 @@ struct ModelNumericInput {
         case .sweep: self.init(field, .command(\.circularSweep), .angle, sweep, keepSign: true)
         case .rotation(let index): self.init(field, .command(\ModelCommand.rotation[index]), .angle, unrestricted)
         case .translation(let index): self.init(field, .command(\ModelCommand.translation[index]), .length, unrestricted)
+        case .alignmentGap:
+            guard command.kind == .transform, command.alignsFaces else { return nil }
+            self.init(field, .command(\.alignmentGap), .length, RigidTransform.FaceAlignment.gapRange)
+        case .alignmentTwist:
+            guard command.kind == .transform, command.alignsFaces else { return nil }
+            self.init(field, .command(\.alignmentTwist), .angle, RigidTransform.FaceAlignment.twistRange)
         default: return nil
         }
     }

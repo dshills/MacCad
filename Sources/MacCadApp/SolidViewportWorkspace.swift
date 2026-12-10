@@ -184,7 +184,8 @@ struct SolidViewportWorkspace: View {
                 } else if document.isPickingDraftWalls {
                     pickPrompt("Click a wall to toggle it. Choose Done Picking Walls to finish.", icon: "cursorarrow", tint: style.linear)
                 } else if document.isPickingModelPlaneFace, let command = document.command {
-                    let prompt = if command.kind == .shell { "Click the start or end cap to open." }
+                    let prompt = if let alignment = document.alignmentFacePickPrompt { alignment }
+                        else if command.kind == .shell { "Click the start or end cap to open." }
                         else if command.kind == .draft { "Click the planar face that stays fixed." }
                         else if command.isToFace { "Click a planar end face." }
                         else { "Click a planar face to define the \(command.kind.solidPlaneTitle.lowercased())." }
@@ -620,11 +621,17 @@ struct BlueprintRigidPlacement {
             guard feature.id == current.featureId else { continue }
             guard part.states[feature.id] == .valid, case .transform(let move) = feature.parameters,
                   case .target(let previous) = feature.inputs.first, previous.bodyId == source.bodyId else { return nil }
-            let x = simd_quatd(angle: move.rotation.x, axis: SIMD3(1, 0, 0))
-            let y = simd_quatd(angle: move.rotation.y, axis: SIMD3(0, 1, 0))
-            let z = simd_quatd(angle: move.rotation.z, axis: SIMD3(0, 0, 1))
-            translation += rotation.act(move.translation)
-            rotation = simd_normalize(rotation * (z * y * x))
+            if move.faceAlignment != nil {
+                guard let alignment = part.resolvedFaceMoves[feature.id] else { return nil }
+                translation += rotation.act(alignment.translation)
+                rotation = simd_normalize(rotation * alignment.rotation)
+            } else {
+                let x = simd_quatd(angle: move.rotation.x, axis: SIMD3(1, 0, 0))
+                let y = simd_quatd(angle: move.rotation.y, axis: SIMD3(0, 1, 0))
+                let z = simd_quatd(angle: move.rotation.z, axis: SIMD3(0, 0, 1))
+                translation += rotation.act(move.translation)
+                rotation = simd_normalize(rotation * (z * y * x))
+            }
             current = previous
         }
         guard current == source else { return nil }

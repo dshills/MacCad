@@ -119,6 +119,12 @@ Set **Placement Origin** to **Face Centroid** when the hole or bolt circle shoul
 2. Use **Plane offset** to place the split along the displayed normal. A picked face uses its outward normal, so a negative offset moves inward from that face.
 3. Choose **Preview** to check the volume of each half and **Fit Split** to frame the result. **Apply** keeps the target's name and history on the negative side and adds an independent body on the positive side. Edit the split later to move the plane, or choose either new cut face as the support for a sketch.
 
+## Align two planar faces
+
+1. Choose **Move / Rotate → Align Faces**, or search for **Align Faces** with Command-K. Choose the body to move and pick its **Moving Face**. Pick the **Fixed Face** on a second body in the viewport or through the face menu.
+2. Choose **Opposed** to face the surfaces toward each other, or **Same Direction** to align their outward normals. The face centroids line up. A positive **Gap** moves the body along the fixed face’s outward normal. **Twist** rotates the body about that normal through the aligned face centers. Both inputs accept named parameters.
+3. Choose **Preview**, then **Apply**. The bodies remain separate. The alignment follows both face references when their upstream geometry changes.
+
 ## Shell an enclosure
 
 1. Extrude a rectangle, rounded rectangle, circle, or obround as **New Body** with a fixed depth. A Dimensioned Slot sketch makes an obround blank. Use one outer loop without any internal openings. Select the extrusion or one of its end faces and choose **Model → Shell**.

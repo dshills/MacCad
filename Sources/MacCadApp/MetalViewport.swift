@@ -370,7 +370,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         else if projectingSketchEdge || command?.kind.usesEdges == true { .edge }
         else { document.measurementPickKind }
         let target = if choosingAngledPlane?.picking == .edge { choosingAngledPlane?.body }
-            else if choosingModelPlaneFace { command?.kind == .shell || command?.kind == .draft ? command?.target : nil }
+            else if choosingModelPlaneFace {
+                command?.kind == .shell || command?.kind == .draft || document.isPickingAlignmentFace(.moving)
+                    ? command?.target : nil
+            }
             else { document.faceRepair?.body?.version ?? (selectionKind == .edge || selectionKind == .face ? command?.target : nil) }
         let allowedFaces: Set<String>?
         if choosingModelPlaneFace, command?.kind == .shell, let target {
@@ -419,6 +422,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                                 || choosingDraftWalls || (choosingModelPlaneFace && command?.kind == .draft),
                                              allowedFaceKeys: allowedFaces,
                                              allowedEdgeKeys: choosingAngledPlane == nil ? nil : document.angledPlaneEdgeKeys,
+                                             excludingBody: document.isPickingAlignmentFace(.fixed) ? command?.target : nil,
                                              showsTangentEdges: document.viewportShowsTangentEdges,
                                              drawableSize: drawableSize)
         if choosingSketchPlane {

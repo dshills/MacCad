@@ -584,6 +584,7 @@ enum ViewportPick {
                               persistentFacesOnly: Bool = false,
                               allowedFaceKeys: Set<String>? = nil,
                               allowedEdgeKeys: Set<String>? = nil,
+                              excludingBody: BodyVersion? = nil,
                               showsTangentEdges: Bool = false,
                               drawableSize: CGSize? = nil, radius: Double = 8) -> Selection? {
         let projectionSize = drawableSize ?? size
@@ -713,7 +714,7 @@ enum ViewportPick {
         }
         var selectableMeshes: [(body: EvaluatedBody, transform: simd_double4x4, boundsPlanes: [SIMD4<Double>])] = []
         for body in bodies {
-            let eligible = target == nil || body.version == target
+            let eligible = (target == nil || body.version == target) && body.version != excludingBody
             let mesh = body.scene.mesh
             let transform = clipTransform(relativeTo: mesh.origin)
             let boundsPlanes = localBoundsPlanes(transform)

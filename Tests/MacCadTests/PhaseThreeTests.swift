@@ -9687,6 +9687,193 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testFaceAlignmentRepositionsAnExactFaceThroughStationaryEditsAndReopen() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let movingOutline = Feature(.sketch(.init(frame: SketchFrame(.xy),
+                                                   draft: try rectangle(Point2(-16, 5), Point2(-10, 9)))),
+                                    inputs: [.datum(.xy)])
+        let movingExtrusion = Feature(.extrude(.init(distance: 3)), inputs: [.profile(movingOutline.id)])
+        var stationaryDraft = try rectangle(.zero, Point2(24, 16))
+        try stationaryDraft.rectangle(Point2(3, 2), Point2(5, 4))
+        let stationaryOutline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: stationaryDraft)),
+                                        inputs: [.datum(.xy)])
+        let stationaryExtrusion = Feature(.extrude(.init(distance: 2)), inputs: [.profile(stationaryOutline.id)])
+        for feature in [movingOutline, movingExtrusion, stationaryOutline, stationaryExtrusion] {
+            try await append(feature, to: history)
+        }
+        let moving = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == movingExtrusion.id })
+        let base = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == stationaryExtrusion.id })
+
+        let xTilt = Double.pi / 5, yTilt = -Double.pi / 9
+        let angles = SIMD3(xTilt, yTilt, 0.0)
+        let initialTranslation = SIMD3<Double>(30, 20, 11)
+        let editedTranslation = initialTranslation + SIMD3<Double>(7, -3, 12)
+        let fixtureMove = Feature(.transform(.init(rotation: angles, translation: initialTranslation)),
+                                  inputs: [.target(base.version)])
+        try await append(fixtureMove, to: history)
+        let fixedVersion = BodyVersion(base.id, fixtureMove.id)
+        let fixed = try XCTUnwrap(history.current.versions[fixedVersion])
+
+        func tilt(_ p: SIMD3<Double>) -> SIMD3<Double> {
+            let y = cos(xTilt) * p.y - sin(xTilt) * p.z
+            let z = sin(xTilt) * p.y + cos(xTilt) * p.z
+            return SIMD3(cos(yTilt) * p.x + sin(yTilt) * z, y, -sin(yTilt) * p.x + cos(yTilt) * z)
+        }
+        let movingNormal = SIMD3<Double>(0, 0, 1)
+        let fixedNormal = tilt(movingNormal)
+        let movingCentroid = SIMD3<Double>(-13, 7, 3)
+        let fixedTrimCentroid = (384 * SIMD3<Double>(12, 8, 2) - 4 * SIMD3<Double>(4, 3, 2)) / 380
+        let movingFace = try await planarFace(on: moving, normal: movingNormal, with: service)
+        let fixedFace = try await planarFace(on: fixed, normal: fixedNormal, with: service)
+        let inputs: [FeatureInput] = [.target(moving.version), .face(moving.version, movingFace), .face(fixedVersion, fixedFace)]
+        let gapExpression = FeatureExpression(field: .alignmentGap, formula: try ParameterFormula("fixture_gap", unit: .mm))
+        let twistExpression = FeatureExpression(field: .alignmentTwist, formula: try ParameterFormula("fixture_twist", unit: .mm))
+        let alignment = Feature(.transform(.init(faceAlignment: try .init(gap: 3, twist: .pi / 6, normalRelation: .opposed))),
+                                inputs: inputs, expressions: [gapExpression, twistExpression])
+        let alignedVersion = BodyVersion(moving.id, alignment.id)
+
+        func parameters(gap: Int, degrees: Int) throws -> [DocumentParameter] {
+            [try .init(name: "fixture_gap", kind: .length, formula: .init("\(gap) mm", unit: .mm)),
+             try .init(name: "fixture_twist", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))]
+        }
+        var setup = history.current.package
+        setup.manifest.setParameters(try parameters(gap: 3, degrees: 30))
+        setup.manifest.features.append(alignment)
+        try history.commit(try await history.prepare(setup, editing: alignment.id))
+        let aligned = try XCTUnwrap(history.current.versions[alignedVersion])
+        let attachmentFrame = try await service.frame(of: movingFace, on: aligned.scene.solid)
+        let attached = Feature(.sketch(.init(frame: attachmentFrame, draft: try rectangle(.zero, Point2(2, 1)))),
+                               inputs: [.face(alignedVersion, movingFace)])
+        try await append(attached, to: history)
+
+        // Two Rodrigues rotations independently predict the pose on oblique input faces.
+        func expectedDirection(_ vector: SIMD3<Double>, twist: Double) -> SIMD3<Double> {
+            let cross = simd_cross(movingNormal, -fixedNormal)
+            let first = vector + simd_cross(cross, vector)
+                + simd_cross(cross, simd_cross(cross, vector)) / (1 - simd_dot(movingNormal, fixedNormal))
+            let alongAxis = simd_dot(fixedNormal, first) * fixedNormal
+            return alongAxis + cos(twist) * (first - alongAxis) + sin(twist) * simd_cross(fixedNormal, first)
+        }
+
+        func check(_ part: PartEvaluation, fixedTranslation: SIMD3<Double>, gap: Double, twist: Double) async throws {
+            XCTAssertEqual(part.states[alignment.id], .valid)
+            XCTAssertEqual(part.states[attached.id], .valid)
+            XCTAssertEqual(part.active, [moving.id: alignedVersion, base.id: fixedVersion])
+            let alignRecord = try XCTUnwrap(part.package.manifest.features.first { $0.id == alignment.id })
+            XCTAssertEqual(alignRecord.inputs, inputs)
+            XCTAssertEqual(Set(alignRecord.expressions.map(\.field)), [.alignmentGap, .alignmentTwist])
+            guard case .transform(let transform) = alignRecord.parameters,
+                  let saved = transform.faceAlignment else { return XCTFail("Expected a saved face alignment.") }
+            XCTAssertEqual(saved.gap, gap, accuracy: 1e-10)
+            XCTAssertEqual(saved.twist, twist, accuracy: 1e-10)
+
+            let pose = try XCTUnwrap(part.resolvedFaceMoves[alignment.id])
+            let predictedFixedCenter = tilt(fixedTrimCentroid) + fixedTranslation
+            let predictedMovingCenter = predictedFixedCenter + gap * fixedNormal
+            XCTAssertEqual(simd_distance(pose.rotation.act(movingCentroid) + pose.translation, predictedMovingCenter),
+                           0, accuracy: 1e-8)
+            let blueprint = try XCTUnwrap(BlueprintRigidPlacement(from: moving.version, to: alignedVersion, in: part))
+            let originalFrame = SketchFrame(origin: movingCentroid, xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+            let placedFrame = blueprint.frame(originalFrame)
+            XCTAssertEqual(simd_distance(placedFrame.origin, predictedMovingCenter), 0, accuracy: 1e-8)
+            for axis: SIMD3<Double> in [SIMD3(1, 0, 0), SIMD3(0, 1, 0), movingNormal] {
+                XCTAssertEqual(simd_distance(pose.rotation.act(axis), expectedDirection(axis, twist: twist)), 0, accuracy: 1e-8)
+                XCTAssertEqual(simd_distance(blueprint.direction(axis), expectedDirection(axis, twist: twist)), 0, accuracy: 1e-8)
+            }
+
+            let movingBody = try XCTUnwrap(part.versions[alignedVersion])
+            let fixedBody = try XCTUnwrap(part.versions[fixedVersion])
+            XCTAssertEqual(movingBody.scene.properties.volume, 72, accuracy: 1e-7)
+            XCTAssertEqual(fixedBody.scene.properties.volume, 760, accuracy: 1e-7)
+            let movingMesh = moving.scene.mesh
+            let alignedMesh = movingBody.scene.mesh
+            let alignedCorners = alignedMesh.corners.map { alignedMesh.worldPoint($0) }
+            for original in movingMesh.corners.map({ movingMesh.worldPoint($0) }) {
+                let expected = predictedMovingCenter + expectedDirection(original - movingCentroid, twist: twist)
+                XCTAssertTrue(alignedCorners.contains { simd_distance($0, expected) < 1e-8 }, "Missing corner at \(expected).")
+            }
+            let (_, movingPoint) = try await service.measure(movingBody.scene.solid, key: movingFace, kind: .area)
+            let (fixedArea, fixedPoint) = try await service.measure(fixedBody.scene.solid, key: fixedFace, kind: .area)
+            XCTAssertEqual(fixedArea, 380, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(fixedPoint, predictedFixedCenter), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(movingPoint - fixedPoint, gap * fixedNormal), 0, accuracy: 1e-8)
+            let support = try XCTUnwrap(part.sketches[attached.id]?.supportFrame)
+            XCTAssertEqual(simd_distance(support.normal, -fixedNormal), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_dot(support.origin - movingPoint, fixedNormal), 0, accuracy: 1e-8)
+        }
+        try await check(history.current, fixedTranslation: initialTranslation, gap: 3, twist: .pi / 6)
+
+        var edited = history.current.package
+        let fixedIndex = try XCTUnwrap(edited.manifest.features.firstIndex { $0.id == fixtureMove.id })
+        edited.manifest.features[fixedIndex].parameters = .transform(.init(rotation: angles, translation: editedTranslation))
+        edited.manifest.setParameters(try parameters(gap: 6, degrees: -45))
+        let candidate = try await history.prepare(edited, editing: fixtureMove.id)
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+        try history.commit(candidate)
+        try await check(history.current, fixedTranslation: editedTranslation, gap: 6, twist: -.pi / 4)
+        history.undo()
+        try await check(history.current, fixedTranslation: initialTranslation, gap: 3, twist: .pi / 6)
+        history.redo()
+        try await check(history.current, fixedTranslation: editedTranslation, gap: 6, twist: -.pi / 4)
+
+        let file = try folder().appendingPathComponent("Face Alignment.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        try await check(reopened, fixedTranslation: editedTranslation, gap: 6, twist: -.pi / 4)
+
+        var suppressed = history.current.package
+        suppressed.manifest.features[fixedIndex].enabled = false
+        let blocked = try await history.prepare(suppressed, deletingOrSuppressing: fixtureMove.id)
+        XCTAssertEqual(blocked.downstreamProblems.map(\.id), [alignment.id, attached.id])
+        XCTAssertEqual(blocked.result.states[alignment.id]?.title, "Blocked")
+        XCTAssertEqual(blocked.result.blockedInput(for: alignment.id)?.fields, [.support])
+        XCTAssertEqual(blocked.result.blockingReference(for: alignment.id)?.featureID, fixtureMove.id)
+        XCTAssertEqual(blocked.result.states[attached.id]?.title, "Blocked")
+        XCTAssertEqual(blocked.result.active, [moving.id: moving.version, base.id: base.version])
+    }
+
+    @MainActor
+    func testFaceAlignmentUsesAStableHalfTurnAndSupportsMatchingNormals() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let first = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(4, 2)))),
+                            inputs: [.datum(.xy)])
+        let second = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(Point2(9, 8), Point2(17, 14)))),
+                             inputs: [.datum(.xy)])
+        let movingExtrusion = Feature(.extrude(.init(distance: 3)), inputs: [.profile(first.id)])
+        let fixedExtrusion = Feature(.extrude(.init(distance: 5)), inputs: [.profile(second.id)])
+        for feature in [first, movingExtrusion, second, fixedExtrusion] { try await append(feature, to: history) }
+        let moving = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == movingExtrusion.id })
+        let fixed = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == fixedExtrusion.id })
+        let normal = SIMD3<Double>(0, 0, 1)
+        let movingFace = try await planarFace(on: moving, normal: normal, with: service)
+        let fixedFace = try await planarFace(on: fixed, normal: normal, with: service)
+        let move = Feature(.transform(.init(faceAlignment: try .init(gap: 0, twist: 0, normalRelation: .opposed))),
+                           inputs: [.target(moving.version), .face(moving.version, movingFace), .face(fixed.version, fixedFace)])
+        try await append(move, to: history)
+
+        let centroid = SIMD3<Double>(2, 1, 3)
+        let reference = SIMD3<Double>(13, 11, 5)
+        let probe = SIMD3<Double>(1, 2, 3)
+        func check(direction: SIMD3<Double>, center: SIMD3<Double>) throws {
+            let pose = try XCTUnwrap(history.current.resolvedFaceMoves[move.id])
+            XCTAssertEqual(history.current.states[move.id], .valid)
+            XCTAssertEqual(simd_distance(pose.rotation.act(probe), direction), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(pose.rotation.act(centroid) + pose.translation, center), 0, accuracy: 1e-8)
+            XCTAssertEqual(history.current.active[moving.id], BodyVersion(moving.id, move.id))
+            XCTAssertEqual(history.current.active[fixed.id], fixed.version)
+        }
+        try check(direction: SIMD3(1, -2, -3), center: reference)
+
+        var edited = history.current.package
+        let index = try XCTUnwrap(edited.manifest.features.firstIndex { $0.id == move.id })
+        edited.manifest.features[index].parameters = .transform(.init(faceAlignment: try .init(gap: -2, twist: 0, normalRelation: .same)))
+        try history.commit(try await history.prepare(edited, editing: move.id))
+        try check(direction: probe, center: reference - 2 * normal)
+    }
+
+    @MainActor
     func testMoveScrubKeepsExactOffsetsThroughPreviewApplyAndReopen() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

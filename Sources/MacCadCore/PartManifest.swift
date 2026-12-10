@@ -308,11 +308,17 @@ public struct PartManifest: Codable, Equatable, Sendable {
                       case .tool(let tool) = feature.inputs[1], tool.bodyId != target.bodyId,
                       validUpdate(feature.outputs, target) else { throw invalidRoles() }
             case .transform(let transform):
-                let r = transform.rotation
-                let t = transform.translation
-                guard [r.x, r.y, r.z, t.x, t.y, t.z].allSatisfy(\.isFinite),
-                      feature.inputs.count == 1, case .target(let target) = feature.inputs[0],
-                      validUpdate(feature.outputs, target) else { throw invalidRoles() }
+                if transform.faceAlignment != nil {
+                    let faces = try feature.validatedFaceAlignmentInputs()
+                    guard transform.rotation == .zero, transform.translation == .zero,
+                          validUpdate(feature.outputs, faces.moving) else { throw invalidRoles() }
+                } else {
+                    let r = transform.rotation
+                    let t = transform.translation
+                    guard [r.x, r.y, r.z, t.x, t.y, t.z].allSatisfy(\.isFinite),
+                          feature.inputs.count == 1, case .target(let target) = feature.inputs[0],
+                          validUpdate(feature.outputs, target) else { throw invalidRoles() }
+                }
             case .bodyPattern(let parameters):
                 guard case .target? = feature.inputs.first,
                       feature.outputs.allSatisfy({ $0.disposition == .create && $0.sweepCaps == nil }) else { throw invalidRoles() }

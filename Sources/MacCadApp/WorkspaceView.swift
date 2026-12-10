@@ -1749,6 +1749,16 @@ struct WorkspaceView: View {
         case .chamfer(let distance):
             return [FeatureValue("Distance", .length(distance), input: .amount)]
         case .transform(let transform):
+            if let alignment = transform.faceAlignment {
+                let moving = feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
+                let fixed = feature.inputs.dropFirst(2).first.map(document.modelPlaneLabel) ?? "Unavailable face"
+                return [FeatureValue("Mode", .text("Align Faces")),
+                        FeatureValue("Moving Face", .text(moving)),
+                        FeatureValue("Fixed Face", .text(fixed)),
+                        FeatureValue("Face Normals", .text(alignmentNormalLabel(alignment.normalRelation))),
+                        FeatureValue("Gap", .length(alignment.gap), input: .alignmentGap),
+                        FeatureValue("Twist", .angle(alignment.twist), input: .alignmentTwist)]
+            }
             let axes = ["X", "Y", "Z"]
             return axes.enumerated().map { index, axis in
                 FeatureValue("Move \(axis)", .length(transform.translation[index]), input: .translation(index))
@@ -2553,21 +2563,71 @@ struct WorkspaceView: View {
     }
 
     private func transformFields(_ command: ModelCommand) -> some View {
-        return Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
-            GridRow {
-                Text("Axis")
-                Text("Rotation (°)")
-                Text("Move (\(document.unit.rawValue))")
-            }.font(.caption).foregroundStyle(.secondary)
-            ForEach(0..<3) { index in
-                let axis = ["X", "Y", "Z"][index]
-                GridRow {
-                    Text(axis)
-                    commandDimension("Rotate \(axis) in degrees", command, input: .rotation(index))
-                    commandDimension("Move \(axis) in \(document.unit.rawValue)", command, input: .translation(index))
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Mode", selection: Binding(get: { command.alignsFaces }, set: { document.setAlignsFaces($0) })) {
+                Text("By Axes").tag(false)
+                Text("Align Faces").tag(true)
+            }
+            if command.alignsFaces {
+                ForEach(ModelCommand.AlignmentFaceRole.allCases, id: \.self) { role in
+                    alignmentFaceField(role, command: command)
+                }
+                Picker("Face Normals", selection: field(command, \.alignmentNormalRelation)) {
+                    ForEach(RigidTransform.FaceAlignment.NormalRelation.allCases, id: \.self) { relation in
+                        Text(alignmentNormalLabel(relation)).tag(relation)
+                    }
+                }
+                LabeledContent("Gap (\(document.unit.rawValue))") {
+                    commandDimension("Alignment gap", command, input: .alignmentGap).frame(maxWidth: 130)
+                }
+                LabeledContent("Twist (°)") {
+                    commandDimension("Alignment twist", command, input: .alignmentTwist).frame(maxWidth: 130)
+                }
+                Text("The face centers line up. Positive gap moves outward from the fixed face. Twist turns around that normal.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Axis")
+                        Text("Rotation (°)")
+                        Text("Move (\(document.unit.rawValue))")
+                    }.font(.caption).foregroundStyle(.secondary)
+                    ForEach(0..<3) { index in
+                        let axis = ["X", "Y", "Z"][index]
+                        GridRow {
+                            Text(axis)
+                            commandDimension("Rotate \(axis) in degrees", command, input: .rotation(index))
+                            commandDimension("Move \(axis) in \(document.unit.rawValue)", command, input: .translation(index))
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private func alignmentNormalLabel(_ relation: RigidTransform.FaceAlignment.NormalRelation) -> String {
+        relation == .opposed ? "Opposed" : "Same Direction"
+    }
+
+    private func alignmentFaceField(_ role: ModelCommand.AlignmentFaceRole, command: ModelCommand) -> some View {
+        let active = document.isPickingAlignmentFace(role)
+        let bodies = document.alignmentBodies(for: role, command: command)
+        let face = command.alignmentFace(for: role).map(document.modelPlaneLabel) ?? "Select a planar face"
+        return VStack(alignment: .leading, spacing: 5) {
+            LabeledContent(role.title, value: face)
+            HStack(spacing: 8) {
+                Button(active ? "Cancel Pick" : "Pick \(role.title)",
+                       systemImage: active ? "xmark" : "cursorarrow") {
+                    document.toggleAlignmentFacePicking(role)
+                }
+                .accessibilityLabel(active ? "Cancel \(role.title) Pick" : "Pick \(role.title)")
+                .disabled(!active && !document.canPickAlignmentFaceInViewport(role))
+                namedPlanarFaceMenu(bodies, title: "Choose \(role.title)") { version, key in
+                    document.setAlignmentFace(key, on: version, role: role)
+                }
+            }
+        }
+        .modelInput(role.inputField, issue: document.inputIssue, tint: style.invalid)
     }
 
     private func solidPlaneFields(_ command: ModelCommand) -> some View {
@@ -2708,8 +2768,9 @@ struct WorkspaceView: View {
         .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
     }
 
-    private func namedPlanarFaceMenu(_ bodies: [EvaluatedBody], select: @escaping (BodyVersion, String) -> Void) -> some View {
-        Menu("Choose Face") {
+    private func namedPlanarFaceMenu(_ bodies: [EvaluatedBody], title: String = "Choose Face",
+                                     select: @escaping (BodyVersion, String) -> Void) -> some View {
+        Menu(title) {
             ForEach(bodies) { body in
                 let mesh = body.scene.mesh
                 let faces = mesh.planarFaceKeys.sorted().filter { mesh.faceReferences[$0] != nil }

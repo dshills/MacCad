@@ -70,6 +70,37 @@ public struct EvaluatedSketch: Sendable {
     public let solution: SketchSolution
 }
 
+public struct ResolvedFaceMove: Sendable {
+    public let rotation: simd_quatd
+    public let translation: SIMD3<Double>
+
+    fileprivate init(moving: (centroid: SIMD3<Double>, normal: SIMD3<Double>),
+                     fixed: (centroid: SIMD3<Double>, normal: SIMD3<Double>),
+                     alignment: RigidTransform.FaceAlignment) {
+        let from = simd_normalize(moving.normal)
+        let fixedNormal = simd_normalize(fixed.normal)
+        let to = alignment.normalRelation == .opposed ? -fixedNormal : fixedNormal
+        let cross = simd_cross(from, to)
+        let sine = simd_length(cross)
+        let cosine = simd_dot(from, to)
+        let facing: simd_quatd
+        if sine > 1e-12 {
+            facing = simd_quatd(angle: atan2(sine, cosine), axis: cross / sine)
+        } else if cosine >= 0 {
+            facing = simd_quatd(real: 1, imag: .zero)
+        } else {
+            // At a half turn there is no unique shortest axis. Choose the
+            // projection of world X, or Y if X is parallel to the face normal.
+            let x = SIMD3<Double>(1, 0, 0) - from.x * from
+            let tangent = simd_length(x) >= 1e-6 ? x : SIMD3<Double>(0, 1, 0) - from.y * from
+            facing = simd_quatd(angle: .pi, axis: simd_normalize(tangent))
+        }
+        let spin = simd_quatd(angle: alignment.twist, axis: fixedNormal)
+        rotation = simd_normalize(spin * facing)
+        translation = fixed.centroid + alignment.gap * fixedNormal - rotation.act(moving.centroid)
+    }
+}
+
 public struct PartEvaluation: Sendable {
     public fileprivate(set) var package: PartPackage
     public fileprivate(set) var states: [CADID: FeatureState] = [:]
@@ -78,6 +109,7 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var holeOutwardNormals: [CADID: SIMD3<Double>] = [:]
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
     public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
+    public fileprivate(set) var resolvedFaceMoves: [CADID: ResolvedFaceMove] = [:]
     public fileprivate(set) var active: [CADID: BodyVersion] = [:]
     public fileprivate(set) var versions: [BodyVersion: EvaluatedBody] = [:]
     fileprivate(set) var geometryFailures: [CADID: GeometryFailure] = [:]
@@ -183,6 +215,7 @@ public struct PartEvaluation: Sendable {
         result.holeOutwardNormals = holeOutwardNormals.filter { featureIDs.contains($0.key) }
         result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
         result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
+        result.resolvedFaceMoves = resolvedFaceMoves.filter { featureIDs.contains($0.key) }
         result.geometryFailures = geometryFailures.filter { featureIDs.contains($0.key) }
         result.consumers = consumers.filter { featureIDs.contains($0.value) }
         return result
@@ -300,6 +333,8 @@ public struct PartEvaluation: Sendable {
                 switch feature.parameters {
                 case .bodyMirror, .bodySplit, .bodyPattern:
                     guard active[version.bodyId] == version else { return false }
+                case .transform(let transform) where transform.faceAlignment != nil:
+                    guard active[version.bodyId] == version else { return false }
                 case .extrude(let parameters) where parameters.extent == .toFace:
                     guard active[version.bodyId] == version else { return false }
                 default: break
@@ -325,6 +360,7 @@ public struct PartEvaluation: Sendable {
         holeOutwardNormals[feature.id] = previous.holeOutwardNormals[feature.id]
         patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
         bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
+        resolvedFaceMoves[feature.id] = previous.resolvedFaceMoves[feature.id]
         states[feature.id] = .valid
         return true
     }
@@ -345,6 +381,17 @@ public struct PartEvaluator: Sendable {
             return try await resolve()
         } catch let failure as GeometryFailure where failure.kind == .reference {
             throw failure.identifyingMissingReference(from: producer, fallbackRole: role)
+        }
+    }
+
+    private func faceForAlignment(_ key: String, on solid: Solid, producer: CADID, role: ModelInputError.Field)
+        async throws -> (centroid: SIMD3<Double>, normal: SIMD3<Double>) {
+        do {
+            return try await geometry.planarFaceCentroid(of: key, on: solid)
+        } catch let failure as GeometryFailure where failure.kind == .reference {
+            let face = role == .faces ? "moving face" : "fixed face"
+            throw GeometryFailure(.reference, "Replace the \(face). \(failure.message)", fields: role,
+                                  blockingReference: .init(featureID: producer, field: role, reason: .missingReference))
         }
     }
 
@@ -652,8 +699,20 @@ public struct PartEvaluator: Sendable {
             guard case .target(let version) = feature.inputs.first else {
                 throw GeometryFailure(.invalidInput, "Select the body to move.")
             }
-            let solid = try await geometry.transform(result.target(version), by: transform)
-            try await publishUpdate(solid, of: version, feature, index, &result)
+            let target = try result.target(version)
+            if let alignment = transform.faceAlignment {
+                let faces = try feature.validatedFaceAlignmentInputs()
+                let fixed = try result.targetBody(faces.fixed, role: .support)
+                let movingFace = try await faceForAlignment(faces.movingKey, on: target, producer: faces.moving.featureId, role: .faces)
+                let fixedFace = try await faceForAlignment(faces.fixedKey, on: fixed.scene.solid, producer: faces.fixed.featureId, role: .support)
+                let placement = ResolvedFaceMove(moving: movingFace, fixed: fixedFace, alignment: alignment)
+                let solid = try await geometry.transform(target, by: placement)
+                try await publishUpdate(solid, of: version, feature, index, &result)
+                result.resolvedFaceMoves[feature.id] = placement
+            } else {
+                let solid = try await geometry.transform(target, by: transform)
+                try await publishUpdate(solid, of: version, feature, index, &result)
+            }
         case .bodyPattern(let parameters):
             guard case .target(let version) = feature.inputs.first else {
                 throw GeometryFailure(.reference, "Select a source body to pattern.", fields: .target)

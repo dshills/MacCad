@@ -460,7 +460,8 @@ extension Feature.Parameters {
         case .fillet, .chamfer, .bodyMirror, .bodySplit: return [(.amount, .length)]
         case .shell(let p):
             return p.floorThickness == nil ? [(.amount, .length)] : [(.amount, .length), (.floorThickness, .length)]
-        case .transform:
+        case .transform(let p):
+            if p.faceAlignment != nil { return [(.alignmentGap, .length), (.alignmentTwist, .angle)] }
             return (0..<3).map { (.rotation($0), .angle) } + (0..<3).map { (.translation($0), .length) }
         case .hole(let p):
             var fields: [(ModelInputError.Field, ParameterKind)] = p.pitchCircle == nil
@@ -599,6 +600,12 @@ extension Feature.Parameters {
         case .fillet(let p): return .fillet(try length(p))
         case .chamfer(let p): return .chamfer(try length(p))
         case .transform(var p):
+            if let alignment = p.faceAlignment {
+                let resolved = try RigidTransform.FaceAlignment(gap: value(.alignmentGap, alignment.gap),
+                                                                 twist: value(.alignmentTwist, alignment.twist),
+                                                                 normalRelation: alignment.normalRelation)
+                return .transform(.init(faceAlignment: resolved))
+            }
             for axis in 0..<3 {
                 p.rotation[axis] = value(.rotation(axis), p.rotation[axis])
                 p.translation[axis] = value(.translation(axis), p.translation[axis])
