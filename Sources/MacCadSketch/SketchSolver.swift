@@ -797,6 +797,12 @@ private struct Equations {
         }
 
         var seeded = values
+        func placeSide(_ group: Set<SketchRef>, at coordinate: Double, on axis: Int) {
+            for endpoint in group {
+                if let offset = lineEndpointOffset(endpoint) { seeded[offset + axis] = coordinate }
+            }
+        }
+
         func seedSide(from pinned: Set<SketchRef>, to moving: Set<SketchRef>, axis: Int,
                       anchor: Double, displacement: Double) {
             let pinnedCoordinate = anchor / scale
@@ -808,11 +814,8 @@ private struct Equations {
             guard abs(coordinate * scale) <= draft.coordinateSpace.coordinateLimit else { return }
             // Move the whole joined side together. A Newton step from the old
             // width can otherwise leave one of the edges just below the limit.
-            for (group, value) in [(pinned, pinnedCoordinate), (moving, coordinate)] {
-                for endpoint in group {
-                    if let offset = lineEndpointOffset(endpoint) { seeded[offset + axis] = value }
-                }
-            }
+            placeSide(pinned, at: pinnedCoordinate, on: axis)
+            placeSide(moving, at: coordinate, on: axis)
         }
 
         for dimension in dimensions {
@@ -841,6 +844,50 @@ private struct Equations {
                       second.contains(SketchRef(id, reference.role == .start ? .end : .start)) else { return nil }
                 return id
             })
+        }
+
+        if includeDiagonals, !dimensions.isEmpty {
+            // An anchored diagonal midpoint fixes both axes of a centered box.
+            // Seed both projections together when either span is at the minimum
+            // so numerical residuals cannot put its opposite sides below that limit.
+            for constraint in draft.constraints {
+                let diagonal: SketchRef
+                let fixed: SketchRef
+                switch (constraint.kind, constraint.refs.count) {
+                case (.fixPoint, 1):
+                    diagonal = constraint.refs[0]
+                    fixed = diagonal
+                case (.midpoint, 2):
+                    diagonal = constraint.refs[1]
+                    fixed = constraint.refs[0]
+                default:
+                    continue
+                }
+                guard diagonal.role == .entity, let center = fixedPoints[fixed], let id = diagonal.entityId,
+                      let index = positions[id], case .line(let a, let b) = draft.entities[index].curve else { continue }
+                let starts = (0..<2).map { group(of: SketchRef(id, .start), on: $0) }
+                let ends = (0..<2).map { group(of: SketchRef(id, .end), on: $0) }
+                let spans = (0..<2).compactMap { axis -> Double? in
+                    guard starts[axis].isDisjoint(with: ends[axis]),
+                          starts[axis].union(ends[axis]).allSatisfy({ fixedPoints[$0] == nil }) else { return nil }
+                    let magnitudes = Set(alignedSides(from: starts[axis], to: ends[axis], axis: axis).compactMap { lengths[$0] })
+                    guard magnitudes.count == 1, let magnitude = magnitudes.first else { return nil }
+                    return b[axis] < a[axis] ? -magnitude : magnitude
+                }
+                guard spans.count == 2, spans.contains(where: { abs($0) == minimum }) else { continue }
+                for axis in 0..<2 {
+                    let halfSpan = spans[axis] / 2
+                    let start = (center[axis] - halfSpan) / scale
+                    var end = (center[axis] + halfSpan) / scale
+                    if abs(end * scale - start * scale) < minimum {
+                        end = halfSpan > 0 ? end.nextUp : end.nextDown
+                    }
+                    let limit = draft.coordinateSpace.coordinateLimit
+                    guard abs(start * scale) <= limit, abs(end * scale) <= limit else { continue }
+                    placeSide(starts[axis], at: start, on: axis)
+                    placeSide(ends[axis], at: end, on: axis)
+                }
+            }
         }
 
         for index in diagonals {
@@ -1342,7 +1389,12 @@ private struct Equations {
             case .fixPoint:
                 guard case .point(let position) = constraint.value,
                       draft.coordinateSpace.contains(position) else { throw invalid() }
-                difference(try point(refs[0]) - position)
+                if refs[0].role == .entity {
+                    guard let midpoint = try curve(refs[0]).lineMidpoint else { throw invalid() }
+                    difference(midpoint - position)
+                } else {
+                    difference(try point(refs[0]) - position)
+                }
             case .lockCurve:
                 guard refs[0].role == .entity, let id = refs[0].entityId,
                       let index = positions[id] else { throw invalid() }

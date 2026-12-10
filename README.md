@@ -96,10 +96,15 @@ Use **Trim** to remove a spline span where it meets a line, circle, arc, or anot
 2. Enter the center and either an inscribed or circumscribed diameter. For an even-sided polygon, the inscribed diameter is the across-flats size. The center and diameter accept named length expressions.
 3. Choose **Add Regular Polygon**. The profile uses ordinary sketch edges, and construction spokes keep the vertices at a common radius and angular spacing. Finish the sketch to use it in **Extrude** or **Cut**. The driving dimensions remain editable.
 
+## Dimension a rectangle
+
+1. In Sketch, open **Precision tools** or search Command-K for **Dimensioned Rectangle**. Set **Anchor** to **Lower left** or **Center**, then enter its X and Y coordinates, width, and height. The dimensions accept named length expressions.
+2. Choose **Add Dimensioned Rectangle**. Editing width or height keeps the selected anchor fixed.
+
 ## Sketch a rounded rectangle
 
 1. In Sketch, open **Rounded Rectangle** under **Precision tools** or search for it with Command-K.
-2. Enter the lower-left position of the bounding rectangle, its overall width and height, and one radius for all four corners. Each field accepts a named length or expression.
+2. Set **Anchor** to **Lower left** or **Center**. Enter its X and Y coordinates, the overall width and height, and one radius for all four corners. Each field accepts a named length expression.
 3. Choose **Add Rounded Rectangle**. The four straight sides and four tangent quarter-circle arcs form a fully constrained profile. Finish the sketch and use **Extrude** to make a panel or blank for **Shell**. To change the outline later, edit its driving dimensions or their named parameters.
 
 ## Drill a hole or bolt circle
@@ -282,7 +287,7 @@ Turn on **Hollow Loft** for an open transition or duct. Enter a **Wall Thickness
 
 If a section loses its endpoint, select it in the navigator and choose **Replace Reference**. Pick another earlier path segment, then use **Open Sketch** and **Finish Sketch** to keep the existing section geometry on the new plane.
 
-For a path-normal **Rounded Rectangle**, set the lower-left X and Y to minus half the overall width and height. Expressions such as `-duct_width / 2` keep the section centered when it resizes.
+In a path-normal sketch, **Dimensioned Rectangle** and **Rounded Rectangle** default to **Center** at the origin. Bind width, height, and corner radius to their own parameters. Resizing keeps the section on the route.
 
 For a circular route, draw one circle and choose **Sketch Normal to Path**. Use **Position** to place the section at 0°, 90°, 180°, or 270° in the path sketch. The section follows the circle as its center and radius change. In **Sweep**, picking that circle uses the entire loop automatically.
 

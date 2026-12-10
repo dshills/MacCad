@@ -10,7 +10,7 @@ struct CommandSearch: View {
         case alignFaces, alignCircularEdges
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch
-        case sketchPattern, sketchCircularPattern, regularPolygon, roundedRectangle
+        case sketchPattern, sketchCircularPattern, dimensionedRectangle, regularPolygon, roundedRectangle
 
         var title: String {
             switch self {
@@ -44,6 +44,7 @@ struct CommandSearch: View {
             case .sketchOutline: "Offset Outline"
             case .sketchFillet: "Sketch Fillet"
             case .sketchChamfer: "Sketch Chamfer"
+            case .dimensionedRectangle: "Dimensioned Rectangle"
             case .regularPolygon: "Regular Polygon"
             case .roundedRectangle: "Rounded Rectangle"
             case .featureMove: "Move Feature in History"
@@ -106,8 +107,9 @@ struct CommandSearch: View {
             case .sketchOutline: "sketch profile contour inset outset inward outward wall rim"
             case .sketchFillet: "round radius corner tangent sketch profile"
             case .sketchChamfer: "bevel straight corner setbacks equal two distances sketch profile"
+            case .dimensionedRectangle: "centered rectangle centre box anchor width height precision sketch"
             case .regularPolygon: "hexagon triangle pentagon octagon precision sketch across flats diameter"
-            case .roundedRectangle: "box enclosure panel housing round rectangle corner radius precision sketch"
+            case .roundedRectangle: "box enclosure panel housing round rectangle corner radius center anchor precision sketch"
             case .featureMove: "reorder timeline earlier later dependency"
             case .featureInsert: "add feature earlier in history timeline rollback marker"
             case .alignFaces: "position move rotate mating planar faces contact gap centroids"
@@ -159,7 +161,7 @@ struct CommandSearch: View {
                 return document.canBeginSketchFillet ? nil : "Finish the current interaction and draw two connected profile lines"
             case .sketchChamfer:
                 return document.canBeginSketchChamfer ? nil : "Finish the current interaction and draw two connected profile lines"
-            case .regularPolygon, .roundedRectangle:
+            case .dimensionedRectangle, .regularPolygon, .roundedRectangle:
                 return document.canChooseSketchTool ? nil : "Finish the current sketch interaction"
             case .edit:
                 guard let selected = document.selectedRecord else { return "Select a feature" }
@@ -193,7 +195,8 @@ struct CommandSearch: View {
             if document.showsSketchCanvas {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
                     .sketchMove, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
-                    .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary, .regularPolygon, .roundedRectangle
+                    .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
+                    .dimensionedRectangle, .regularPolygon, .roundedRectangle
                 ]
             } else if document.canStartFeature {
                 let modeling = ModelCommand.Kind.allCases.map(Self.modeling)
@@ -263,6 +266,7 @@ struct CommandSearch: View {
             case .sketchOutline: document.beginSketchOutline()
             case .sketchFillet: document.beginSketchFillet()
             case .sketchChamfer: document.beginSketchChamfer()
+            case .dimensionedRectangle: document.sketchTools.openPrecisionInput(.dimensionedRectangle)
             case .regularPolygon: document.sketchTools.openPrecisionInput(.regularPolygon)
             case .roundedRectangle: document.sketchTools.openPrecisionInput(.roundedRectangle)
             case .featureMove: document.beginFeatureMove()

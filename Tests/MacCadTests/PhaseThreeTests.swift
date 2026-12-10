@@ -11,6 +11,126 @@ import simd
 import XCTest
 
 final class PhaseThreeTests: XCTestCase {
+    func testPositionedRectanglesKeepTheirChosenAnchorThroughDimensionEdits() throws {
+        let radius = 2.0
+        let firstAnchor = Point2(21, -11)
+        let secondAnchor = Point2(-21, 17)
+        for placement in [SketchDraft.RectanglePlacement.lowerLeft, .center] {
+            var draft = SketchDraft()
+            let rectangle = try draft.positionedRectangle(anchor: firstAnchor, placement: placement,
+                                                            width: 12, height: 8)
+            let rounded = try draft.positionedRoundedRectangle(anchor: secondAnchor, placement: placement,
+                                                                 width: 8, height: 10, radius: radius)
+            let original = draft
+            let outside = Point2(draft.coordinateSpace.coordinateLimit, 0)
+            XCTAssertThrowsError(try draft.positionedRectangle(anchor: outside, placement: placement,
+                                                                width: 12, height: 8))
+            XCTAssertThrowsError(try draft.positionedRoundedRectangle(anchor: outside, placement: placement,
+                                                                     width: 8, height: 10, radius: radius))
+            XCTAssertEqual(draft, original)
+
+            func lowerLeft(_ anchor: Point2, width: Double, height: Double) -> Point2 {
+                placement == .center ? anchor - Point2(width, height) / 2 : anchor
+            }
+
+            func verify(_ solution: SketchSolution, first: Point2, second: Point2,
+                        width: Double, height: Double, roundedWidth: Double, roundedHeight: Double,
+                        radius: Double) throws {
+                XCTAssertEqual(solution.status, .fullyConstrained)
+                XCTAssertEqual(solution.degreesOfFreedom, 0)
+                XCTAssertEqual(solution.sketch.entities.map(\.id), original.entities.map(\.id))
+                XCTAssertFalse(solution.sketch.entities.contains { $0.construction && $0.curve.kind == .circle })
+                for (id, expectedPoint) in [(rectangle.anchor, first), (rounded.anchor, second)] {
+                    let constraint = try XCTUnwrap(solution.sketch.constraints.first { $0.id == id })
+                    XCTAssertEqual(constraint.kind, .fixPoint)
+                    let ref = try XCTUnwrap(constraint.refs.first)
+                    let actual: Point2
+                    if placement == .center {
+                        XCTAssertEqual(ref.role, .entity)
+                        let diagonal = try XCTUnwrap(solution.sketch.entities.first { $0.id == ref.entityId })
+                        XCTAssertTrue(diagonal.construction)
+                        XCTAssertEqual(diagonal.curve.kind, .line)
+                        actual = try XCTUnwrap(solution.sketch.fixPointLocation(ref))
+                    } else {
+                        XCTAssertEqual(ref.role, .start)
+                        actual = try XCTUnwrap(solution.sketch.point(ref))
+                    }
+                    XCTAssertEqual(simd_distance(actual, expectedPoint), 0, accuracy: 1e-7)
+                }
+                let points = try rectangle.edgeIDs.flatMap { id in
+                    let entity = try XCTUnwrap(solution.sketch.entities.first { $0.id == id })
+                    XCTAssertFalse(entity.construction)
+                    return entity.curve.points
+                }
+                let low = lowerLeft(first, width: width, height: height)
+                XCTAssertEqual(try XCTUnwrap(points.map(\.x).min()), low.x, accuracy: 1e-7)
+                XCTAssertEqual(try XCTUnwrap(points.map(\.y).min()), low.y, accuracy: 1e-7)
+                XCTAssertEqual(try XCTUnwrap(points.map(\.x).max()), low.x + width, accuracy: 1e-7)
+                XCTAssertEqual(try XCTUnwrap(points.map(\.y).max()), low.y + height, accuracy: 1e-7)
+                try assertRoundedRectangle(solution, dimensions: rounded,
+                                           lowerLeft: lowerLeft(second, width: roundedWidth, height: roundedHeight),
+                                           width: roundedWidth, height: roundedHeight, radius: radius)
+            }
+
+            let solved = try SketchSolver().solve(draft)
+            try verify(solved, first: firstAnchor, second: secondAnchor, width: 12, height: 8,
+                       roundedWidth: 8, roundedHeight: 10, radius: radius)
+            let newFirstAnchor = Point2(23, -9)
+            let newSecondAnchor = Point2(-28, 19)
+            var edited = solved.sketch
+            let edits: [(CADID, SketchConstraint.Value)] = [
+                (rectangle.anchor, .point(newFirstAnchor)), (rectangle.width, .scalar(16)),
+                (rectangle.height, .scalar(5)), (rounded.anchor, .point(newSecondAnchor)),
+                (rounded.width, .scalar(15)), (rounded.height, .scalar(9)), (rounded.radius, .scalar(3))
+            ]
+            for (id, value) in edits {
+                let index = try XCTUnwrap(edited.constraints.firstIndex { $0.id == id })
+                edited.constraints[index].value = value
+            }
+            let revised = try SketchSolver().solve(edited)
+            try verify(revised, first: newFirstAnchor, second: newSecondAnchor,
+                       width: 16, height: 5, roundedWidth: 15, roundedHeight: 9, radius: 3)
+            if placement == .center {
+                let source = revised.sketch
+                let copy = try source.clipboardGeometry(for: Set(source.entities.map(\.id)))
+                let offset = Point2(70, 50)
+                let pasted = try SketchDraft().pasting(copy, at: copy.anchor + offset)
+                let solvedCopy = try SketchSolver().solve(pasted.draft)
+                XCTAssertEqual(solvedCopy.status, .fullyConstrained)
+                for (id, expectedPoint) in [(rectangle.anchor, newFirstAnchor), (rounded.anchor, newSecondAnchor)] {
+                    let copiedID = try XCTUnwrap(pasted.constraintIDs[id])
+                    let reference = try XCTUnwrap(solvedCopy.sketch.constraints.first { $0.id == copiedID }?.refs.first)
+                    let actual = try XCTUnwrap(solvedCopy.sketch.fixPointLocation(reference))
+                    XCTAssertEqual(simd_distance(actual, expectedPoint + offset), 0, accuracy: 1e-7)
+                }
+            }
+        }
+    }
+
+    func testCenterAnchoredRectangleRemainsConstrainedAtTheMinimumSideLength() throws {
+        let center = Point2(23, -19)
+        let minimum = SketchConstraint.linearDimensionRange.lowerBound
+        var draft = SketchDraft()
+        let dimensions = try draft.positionedRectangle(anchor: center, placement: .center, width: 1.2, height: 1.5)
+        let widthIndex = try XCTUnwrap(draft.constraints.firstIndex { $0.id == dimensions.width })
+        let heightIndex = try XCTUnwrap(draft.constraints.firstIndex { $0.id == dimensions.height })
+        let fixedCenter = try XCTUnwrap(draft.constraints.first { $0.id == dimensions.anchor }?.refs.first)
+        for (width, height) in [(minimum, 1.5), (minimum, minimum), (2, minimum)] {
+            draft.constraints[widthIndex].value = .scalar(width)
+            draft.constraints[heightIndex].value = .scalar(height)
+            let solved = try SketchSolver().solve(draft)
+            XCTAssertEqual(solved.status, .fullyConstrained)
+            draft = solved.sketch
+            let actualCenter = try XCTUnwrap(draft.fixPointLocation(fixedCenter))
+            XCTAssertEqual(simd_distance(actualCenter, center), 0, accuracy: 1e-7)
+            let points = draft.entities.filter { !$0.construction }.flatMap(\.curve.points)
+            XCTAssertEqual(try XCTUnwrap(points.map(\.x).min()), center.x - width / 2, accuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(points.map(\.x).max()), center.x + width / 2, accuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(points.map(\.y).min()), center.y - height / 2, accuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(points.map(\.y).max()), center.y + height / 2, accuracy: 1e-7)
+        }
+    }
+
     func testRoundedRectangleKeepsExactTangentCornersAndRejectsInvalidPlacementAtomically() throws {
         var draft = SketchDraft()
         let origin = Point2(-12, -8)
@@ -7682,6 +7802,108 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(exchanged.properties.volume, replayed.scene.properties.volume, accuracy: 1e-5)
         let stepSlice = try await service.section(of: imported, origin: bendCenter, normal: bendNormal)
         XCTAssertEqual(try XCTUnwrap(stepSlice).area, 45, accuracy: 1e-6)
+    }
+
+    @MainActor
+    func testCenteredRectangleSweepsStayOnTheRouteThroughIndependentNamedEdits() async throws {
+        let service = geometry
+        for isRounded in [false, true] {
+            let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+            let segments = sweepElbow()
+            let path = sweepPath(segments)
+            let support = FeatureInput.pathNormal(path.id, segments[0].id, .end)
+            let frame = try SketchFrame.perpendicularToPath(segments[0].curve, at: .end, in: SketchFrame(.xy))
+            var draft = SketchDraft(coordinateSpace: .planarFace)
+            let anchor: CADID
+            let bindings: [(CADID, String)]
+            if isRounded {
+                let shape = try draft.positionedRoundedRectangle(anchor: .zero, placement: .center,
+                                                                   width: 6, height: 10, radius: 2)
+                anchor = shape.anchor
+                bindings = [(shape.width, "duct_width"), (shape.height, "duct_height"), (shape.radius, "corner_radius")]
+            } else {
+                let shape = try draft.positionedRectangle(anchor: .zero, placement: .center, width: 6, height: 10)
+                anchor = shape.anchor
+                bindings = [(shape.width, "duct_width"), (shape.height, "duct_height")]
+            }
+            let expressions = try bindings.map { id, name in
+                try FeatureExpression(field: .sketchDimension(.scalar(id)), formula: .init(name, unit: .mm))
+            }
+            let section = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [support], expressions: expressions)
+            let sweep = Feature(.sweep(try .init(pathEntityIds: segments.map(\.id))),
+                                inputs: [.profile(section.id), .profile(path.id)])
+            func parameters(_ width: Double, _ height: Double, _ radius: Double) throws -> [DocumentParameter] {
+                var values = [("duct_width", width), ("duct_height", height)]
+                if isRounded { values.append(("corner_radius", radius)) }
+                return try values.map { name, value in
+                    try .init(name: name, kind: .length, formula: .init("\(value) mm", unit: .mm))
+                }
+            }
+            var package = history.current.package
+            package.manifest.setParameters(try parameters(6, 10, 2))
+            package.manifest.features = [path, section, sweep]
+            try history.commit(try await history.prepare(package))
+            let original = try XCTUnwrap(history.current.bodies.first)
+            let endCap = try await planarFace(on: original, normal: SIMD3(0, 1, 0), offset: 35, with: service)
+            let capFrame = try await service.frame(of: endCap, on: original.scene.solid)
+            let capSketch = Feature(.sketch(.init(frame: capFrame, draft: try rectangle(.zero, Point2(2, 1)))),
+                                    inputs: [.face(original.version, endCap)])
+            try await append(capSketch, to: history)
+            let keys = original.scene.mesh.faceReferences.values
+
+            func check(_ part: PartEvaluation, _ width: Double, _ height: Double, _ radius: Double) async throws {
+                XCTAssertEqual(part.active, [original.id: original.version])
+                XCTAssertEqual(part.states[sweep.id], .valid)
+                XCTAssertEqual(part.states[capSketch.id], .valid)
+                XCTAssertEqual(part.package.manifest.features.first { $0.id == section.id }?.expressions, expressions)
+                let evaluated = try XCTUnwrap(part.sketches[section.id])
+                let solved = evaluated.solution
+                XCTAssertEqual(evaluated.supportFrame.origin, .zero)
+                XCTAssertEqual(solved.status, .fullyConstrained)
+                XCTAssertEqual(solved.sketch.entities.map(\.id), draft.entities.map(\.id))
+                XCTAssertFalse(solved.sketch.entities.contains { $0.construction && $0.curve.kind == .circle })
+                let anchorReference = try XCTUnwrap(solved.sketch.constraints.first { $0.id == anchor }?.refs.first)
+                let anchorLocation = try XCTUnwrap(solved.sketch.fixPointLocation(anchorReference))
+                XCTAssertEqual(simd_length(anchorLocation), 0, accuracy: 1e-7)
+                let classified = try XCTUnwrap(SweepParameters.sectionProfile(in: solved.sketch))
+                XCTAssertEqual(simd_length(classified.center), 0, accuracy: 1e-7)
+                let points = solved.sketch.entities.filter { !$0.construction }.flatMap(\.curve.points)
+                XCTAssertEqual(try XCTUnwrap(points.map(\.x).min()), -width / 2, accuracy: 1e-7)
+                XCTAssertEqual(try XCTUnwrap(points.map(\.x).max()), width / 2, accuracy: 1e-7)
+                XCTAssertEqual(try XCTUnwrap(points.map(\.y).min()), -height / 2, accuracy: 1e-7)
+                XCTAssertEqual(try XCTUnwrap(points.map(\.y).max()), height / 2, accuracy: 1e-7)
+                let area = width * height - (isRounded ? (4 - Double.pi) * radius * radius : 0)
+                let body = try XCTUnwrap(part.versions[original.version])
+                XCTAssertEqual(body.scene.properties.solidCount, 1)
+                XCTAssertEqual(body.scene.properties.volume, area * (27 + 10 * Double.pi), accuracy: 1e-5)
+                XCTAssertEqual(Set(body.scene.mesh.faceReferences.values), Set(keys))
+                let (capArea, center) = try await service.measure(body.scene.solid, key: endCap, kind: .area)
+                XCTAssertEqual(capArea, area, accuracy: 1e-6)
+                XCTAssertEqual(simd_distance(center, SIMD3(32, 35, 0)), 0, accuracy: 1e-7)
+            }
+
+            try await check(history.current, 6, 10, 2)
+            var sizes = [(8.0, 10.0, 2.0), (8.0, 12.0, 2.0)]
+            if isRounded { sizes.append((8, 12, 3)) }
+            for (width, height, radius) in sizes {
+                var proposed = history.current.package
+                proposed.manifest.setParameters(try parameters(width, height, radius))
+                let candidate = try await history.prepare(proposed, editing: section.id)
+                XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+                try history.commit(candidate)
+                try await check(history.current, width, height, radius)
+            }
+            let finalRadius = isRounded ? 3.0 : 2.0
+            history.undo()
+            try await check(history.current, 8, isRounded ? 12 : 10, 2)
+            history.redo()
+            try await check(history.current, 8, 12, finalRadius)
+
+            let file = try folder().appendingPathComponent("Centered Elbow.maccad")
+            try await NativePackage.save(history.current.package, to: file)
+            let reopened = try await history.prepareOpen(NativePackage.open(file))
+            try await check(reopened, 8, 12, finalRadius)
+        }
     }
 
     func testSweepRecognizesRoundedRectangleGeometryIndependentOfEntityOrder() throws {

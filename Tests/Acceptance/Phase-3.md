@@ -1221,6 +1221,24 @@ Standalone OCCT checks verified valid solid and hollow sweeps along reversed, ob
 
 The full Xcode suite executed 545 tests in 100.697 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and the recovery and both system temporary inventories matched their baselines after cleanup.
 
+## Center-anchored Sweep sections
+
+### Native walkthrough
+
+With a sketch normal to the start of Elbow Route, **Dimensioned Rectangle** and **Rounded Rectangle** each opened from Command Search with Center selected and X and Y at zero. The 6 × 10 mm sharp profile and the R2 rounded profile were each fully constrained at zero degrees of freedom.
+
+A Hollow duct using the centered rounded section and the named 1 mm wall started at 1,485.212 mm³. Changing only `duct_width` from 6 to 8 mm rebuilt the Sweep at 1,718.876 mm³. Changing only `duct_height` from 10 to 12 mm rebuilt it at 1,952.539 mm³. The feature stayed valid on the original route. Undo restored the width-only geometry, and Redo restored the taller duct.
+
+The final build showed Midpoint X and Y at zero, the two named overall dimensions, and the named corner radius in Driving dimensions. Cold reopen restored the valid 1,952.539 mm³ duct. Edit Feature showed the 8 × 12 mm R2 section, Elbow Route, Connected Path, and the `duct_wall` expression.
+
+### Hosted Xcode checks
+
+The regressions check both placement modes, independent size and center edits, resizing sharp edges down to the 0.001 mm limit and back, and Sweep replay with exact volumes and surviving cap references. They exercise Undo and Redo and reopening the saved native package.
+
+Standalone checks exercised 400 minimum-size transitions, 40 rounded profiles with combined dimension and anchor edits, and copy and paste and Mirror Sketch with a fixed midpoint. Trim, Extend, Fillet, and Chamfer each requested release of a whole-line midpoint when the span changed and kept the fixed opposite endpoint.
+
+The final full Xcode run executed 548 tests in 102.375 seconds with three opt-in skips and no failures. All MacCad and test processes exited. Hosted scratch was empty, and the recovery and temporary directory inventories matched their baselines after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -155,6 +155,10 @@ public enum Curve: Equatable, Sendable {
         return (start + end) * 0.5
     }
 
+    func fixPointLocation(_ role: SketchRef.Role) -> Point2? {
+        role == .entity ? lineMidpoint : point(role)
+    }
+
     public func distance(to p: Point2, splineDeviation: Double = 0.001) -> Double {
         switch self {
         case .line(let a, let b):
@@ -480,6 +484,12 @@ public struct SketchDraft: Equatable, Sendable {
         return entities.first { $0.id == ref.entityId }?.curve.point(ref.role)
     }
 
+    /// Returns the solved point governed by Fix Point, including a whole line's midpoint.
+    public func fixPointLocation(_ ref: SketchRef) -> Point2? {
+        if ref.role == .origin { return .zero }
+        return entities.first { $0.id == ref.entityId }?.curve.fixPointLocation(ref.role)
+    }
+
     public struct ConstraintChoice: Sendable {
         public let kind: SketchConstraint.Kind
         public let references: [SketchRef]
@@ -540,7 +550,7 @@ public struct SketchDraft: Equatable, Sendable {
                 guard refs[0].entityId != refs[1].entityId else { return nil }
             case .fixPoint:
                 guard refs[0] != .origin, refs[0].entityId.map(locked.contains) != true,
-                      let position = points[0] else { return nil }
+                      let position = curves[0]?.fixPointLocation(refs[0].role) else { return nil }
                 value = .point(position)
             case .radius:
                 guard refs[0].entityId.map(locked.contains) != true, let radius = radii[0] else { return nil }
@@ -681,6 +691,66 @@ public struct SketchDraft: Equatable, Sendable {
         return lines.map(\.id)
     }
 
+    public enum RectanglePlacement: String, CaseIterable, Sendable {
+        case lowerLeft = "Lower left"
+        case center = "Center"
+
+        fileprivate func bounds(at anchor: Point2, size: Point2) -> (lower: Point2, upper: Point2) {
+            switch self {
+            case .lowerLeft: return (anchor, anchor + size)
+            case .center: return (anchor - size / 2, anchor + size / 2)
+            }
+        }
+    }
+
+    public struct RectangleDimensions: Sendable {
+        public let anchor: CADID
+        public let width: CADID
+        public let height: CADID
+        public let edgeIDs: [CADID]
+    }
+
+    /// Adds a dimensioned box whose specified placement point remains fixed during resizing.
+    @discardableResult
+    public mutating func positionedRectangle(anchor: Point2, placement: RectanglePlacement,
+                                              width: Double, height: Double) throws -> RectangleDimensions {
+        let range = SketchConstraint.linearDimensionRange
+        guard range.contains(width), range.contains(height) else {
+            throw SketchError.invalid("Enter an overall width and height from 0.001 to 200,000 mm.")
+        }
+        let (lower, upper) = placement.bounds(at: anchor, size: Point2(width, height))
+        let edges = try rectangle(lower, upper)
+        let opposite = SketchRef(edges[2], .start)
+        let position = appendRectangleAnchor(at: anchor, placement: placement,
+                                             lower: (lower, SketchRef(edges[0], .start)),
+                                             upper: (upper, opposite, opposite))
+        let drivingWidth = SketchConstraint(.length, [SketchRef(edges[0], .entity)], .scalar(width))
+        let drivingHeight = SketchConstraint(.length, [SketchRef(edges[1], .entity)], .scalar(height))
+        constraints += [drivingWidth, drivingHeight]
+        return RectangleDimensions(anchor: position, width: drivingWidth.id, height: drivingHeight.id, edgeIDs: edges)
+    }
+
+    private mutating func appendRectangleAnchor(at anchor: Point2, placement: RectanglePlacement,
+                                                lower: (position: Point2, corner: SketchRef),
+                                                upper: (position: Point2, x: SketchRef, y: SketchRef)) -> CADID {
+        var reference = lower.corner
+        if placement == .center {
+            let diagonal = SketchEntity(.line(lower.position, upper.position), construction: true)
+            reference = SketchRef(diagonal.id, .entity)
+            let diagonalStart = SketchRef(diagonal.id, .start)
+            let diagonalEnd = SketchRef(diagonal.id, .end)
+            entities.append(diagonal)
+            constraints += [
+                SketchConstraint(.coincident, [diagonalStart, lower.corner]),
+                SketchConstraint(.verticalAlignment, [diagonalEnd, upper.x]),
+                SketchConstraint(.horizontalAlignment, [diagonalEnd, upper.y])
+            ]
+        }
+        let fixed = SketchConstraint(.fixPoint, [reference], .point(anchor))
+        constraints.append(fixed)
+        return fixed.id
+    }
+
     @discardableResult
     public mutating func positionedCircle(center: Point2, radius: Double) throws -> CADID {
         let circle = SketchEntity(.circle(center: center, radius: radius))
@@ -705,6 +775,12 @@ public struct SketchDraft: Equatable, Sendable {
     @discardableResult
     public mutating func positionedRoundedRectangle(lowerLeft: Point2, width: Double, height: Double,
                                                     radius: Double) throws -> RoundedRectangleDimensions {
+        try positionedRoundedRectangle(anchor: lowerLeft, placement: .lowerLeft, width: width, height: height, radius: radius)
+    }
+
+    @discardableResult
+    public mutating func positionedRoundedRectangle(anchor: Point2, placement: RectanglePlacement,
+                                                    width: Double, height: Double, radius: Double) throws -> RoundedRectangleDimensions {
         guard SketchConstraint.linearDimensionRange.contains(width), SketchConstraint.linearDimensionRange.contains(height),
               Curve.supportedRadiusRange.contains(radius) else {
             throw SketchError.invalid("Enter an overall width and height from 0.001 to 200,000 mm and a radius from 0.001 to 100,000 mm.")
@@ -712,7 +788,7 @@ public struct SketchDraft: Equatable, Sendable {
         guard width > 2 * radius, height > 2 * radius else {
             throw SketchError.invalid("Leave at least 0.001 mm of straight edge between adjacent rounded corners.")
         }
-        let upperRight = lowerLeft + Point2(width, height)
+        let (lowerLeft, upperRight) = placement.bounds(at: anchor, size: Point2(width, height))
         guard coordinateSpace.contains(lowerLeft), coordinateSpace.contains(upperRight) else {
             throw SketchError.invalid("Place the entire rounded rectangle within the sketch coordinate range.")
         }
@@ -754,12 +830,11 @@ public struct SketchDraft: Equatable, Sendable {
         let widthLine = SketchRef(widthGuide.id, .entity)
         let heightLine = SketchRef(heightGuide.id, .entity)
         let firstArc = SketchRef(corners[0].id, .entity)
-        let anchor = SketchConstraint(.fixPoint, [origin], .point(lowerLeft))
         let drivingWidth = SketchConstraint(.length, [widthLine], .scalar(width))
         let drivingHeight = SketchConstraint(.length, [heightLine], .scalar(height))
         let drivingRadius = SketchConstraint(.radius, [firstArc], .scalar(radius))
         var additions = [
-            anchor, drivingWidth, drivingHeight, drivingRadius,
+            drivingWidth, drivingHeight, drivingRadius,
             SketchConstraint(.horizontal, [widthLine]),
             SketchConstraint(.vertical, [heightLine]),
             SketchConstraint(.coincident, [origin, SketchRef(heightGuide.id, .start)])
@@ -785,8 +860,10 @@ public struct SketchDraft: Equatable, Sendable {
             }
         }
         entities += profile + [widthGuide, heightGuide]
+        let position = appendRectangleAnchor(at: anchor, placement: placement, lower: (lowerLeft, origin),
+                                             upper: (upperRight, right, top))
         constraints += additions
-        return RoundedRectangleDimensions(anchor: anchor.id, width: drivingWidth.id, height: drivingHeight.id,
+        return RoundedRectangleDimensions(anchor: position, width: drivingWidth.id, height: drivingHeight.id,
                                           radius: drivingRadius.id, edgeIDs: profile.map(\.id))
     }
 
@@ -1183,7 +1260,9 @@ private extension SketchConstraint {
             return refs.indices.allSatisfy(line)
         case .radius, .equalRadius:
             return refs.indices.allSatisfy(round)
-        case .fixPoint, .coincident, .distance:
+        case .fixPoint:
+            return referenced[0].fixPointLocation(refs[0].role) != nil
+        case .coincident, .distance:
             return refs.indices.allSatisfy(point)
         case .horizontalAlignment, .verticalAlignment:
             return refs[0] != refs[1] && refs.indices.allSatisfy(point)

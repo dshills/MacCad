@@ -755,7 +755,7 @@ final class SketchTools: ObservableObject {
     @Published private(set) var focusRequest = UUID()
     @Published private(set) var toolActivation = UUID()
     @Published private(set) var cancellation = UUID()
-    enum PrecisionInput: Hashable { case regularPolygon, roundedRectangle }
+    enum PrecisionInput: Hashable { case dimensionedRectangle, regularPolygon, roundedRectangle }
 
     struct PrecisionInputRequest: Equatable {
         let input: PrecisionInput
@@ -2250,7 +2250,8 @@ struct Paper {
 
 struct SketchInspector: View {
     private enum Input {
-        case width, height, centeredDiameter, centerX, centerY, positionedDiameter
+        case rectangleX, rectangleY, width, height
+        case centeredDiameter, centerX, centerY, positionedDiameter
         case slotX, slotY, slotDistance, slotWidth
         case polygonX, polygonY, polygonDiameter
         case roundedX, roundedY, roundedWidth, roundedHeight, roundedRadius
@@ -2275,6 +2276,9 @@ struct SketchInspector: View {
     @ObservedObject var tools: SketchTools
     let session: SketchSession
     let planeOffsetFocus: UUID?
+    @State private var rectanglePlacement: SketchDraft.RectanglePlacement
+    @State private var rectangleX = "0"
+    @State private var rectangleY = "0"
     @State private var width = "60"
     @State private var height = "40"
     @State private var diameter = "10"
@@ -2294,6 +2298,7 @@ struct SketchInspector: View {
     @State private var polygonDiameter: String
     @State private var polygonInputsExpanded = false
     @State private var roundedInputsExpanded = false
+    @State private var roundedPlacement: SketchDraft.RectanglePlacement
     @State private var roundedX = "0"
     @State private var roundedY = "0"
     @State private var roundedWidth: String
@@ -2314,6 +2319,13 @@ struct SketchInspector: View {
         self.tools = tools
         self.session = session
         self.planeOffsetFocus = planeOffsetFocus
+        let rectanglePlacement: SketchDraft.RectanglePlacement = if case .pathNormal = session.support {
+            .center
+        } else {
+            .lowerLeft
+        }
+        _rectanglePlacement = State(initialValue: rectanglePlacement)
+        _roundedPlacement = State(initialValue: rectanglePlacement)
         _slotX = State(initialValue: Dimensions.format(10, unit: document.unit))
         _slotY = State(initialValue: Dimensions.format(20, unit: document.unit))
         _slotDistance = State(initialValue: Dimensions.format(25, unit: document.unit))
@@ -2363,6 +2375,7 @@ struct SketchInspector: View {
                 .onChange(of: tools.precisionInputRequest) { _, request in
                     guard let request else { return }
                     switch request.input {
+                    case .dimensionedRectangle: break
                     case .regularPolygon: polygonInputsExpanded = true
                     case .roundedRectangle: roundedInputsExpanded = true
                     }
@@ -2560,25 +2573,7 @@ struct SketchInspector: View {
     private var precision: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text("Precision tools").font(.subheadline.weight(.semibold))
-            HStack {
-                numericField("Width", value: $width, input: .width).accessibilityLabel("Rectangle width")
-                numericField("Height", value: $height, input: .height).accessibilityLabel("Rectangle height")
-            }
-            Button("Add Dimensioned Rectangle") {
-                attempt {
-                    let w = try length(width, field: .width, label: "width", range: 0.001...100_000)
-                    let h = try length(height, field: .height, label: "height", range: 0.001...100_000)
-                    document.editSketchWithFormulas { draft, formulas in
-                        let start = draft.constraints.count
-                        let lines = try draft.rectangle(.zero, Point2(w.value, h.value), dimensioned: true)
-                        for constraint in draft.constraints[start...] where constraint.kind == .length {
-                            let reference = constraint.refs.first?.entityId
-                            if reference == lines[0] { formulas[.scalar(constraint.id)] = w.formula }
-                            if reference == lines[1] { formulas[.scalar(constraint.id)] = h.formula }
-                        }
-                    }
-                }
-            }
+            dimensionedRectangleInputs.id(SketchTools.PrecisionInput.dimensionedRectangle)
             if tools.selection.filter({ session.draft.point($0) != nil }).count == 2
                 || session.draft.dimensionedRectangleDiagonal != nil {
                 HStack {
@@ -2645,6 +2640,26 @@ struct SketchInspector: View {
         }
     }
 
+    private var dimensionedRectangleInputs: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            rectangleAnchorPicker("Rectangle", selection: $rectanglePlacement)
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                rectangleAnchorRows("Rectangle", placement: rectanglePlacement,
+                                    x: $rectangleX, y: $rectangleY, xInput: .rectangleX, yInput: .rectangleY)
+                GridRow {
+                    Text("Width")
+                    numericField("Rectangle width", value: $width, input: .width)
+                }
+                GridRow {
+                    Text("Height")
+                    numericField("Rectangle height", value: $height, input: .height)
+                }
+            }
+            Button("Add Dimensioned Rectangle", action: positionedRectangle)
+                .disabled(document.isSolvingSketchDraft)
+        }
+    }
+
     private var regularPolygonInputs: some View {
         let diameterLabel = polygonSize == .inscribed && polygonSides.isMultiple(of: 2) ? "Across flats" : "Diameter"
         return VStack(alignment: .leading, spacing: 7) {
@@ -2677,15 +2692,10 @@ struct SketchInspector: View {
 
     private var roundedRectangleInputs: some View {
         VStack(alignment: .leading, spacing: 7) {
+            rectangleAnchorPicker("Rounded rectangle", selection: $roundedPlacement)
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                GridRow {
-                    Text("Lower-left X")
-                    numericField("Rounded rectangle lower-left X", value: $roundedX, input: .roundedX)
-                }
-                GridRow {
-                    Text("Lower-left Y")
-                    numericField("Rounded rectangle lower-left Y", value: $roundedY, input: .roundedY)
-                }
+                rectangleAnchorRows("Rounded rectangle", placement: roundedPlacement,
+                                    x: $roundedX, y: $roundedY, xInput: .roundedX, yInput: .roundedY)
                 GridRow {
                     Text("Overall width")
                     numericField("Rounded rectangle width", value: $roundedWidth, input: .roundedWidth)
@@ -2701,6 +2711,29 @@ struct SketchInspector: View {
             }
             Button("Add Rounded Rectangle", action: positionedRoundedRectangle)
                 .disabled(document.isSolvingSketchDraft)
+        }
+    }
+
+    private func rectangleAnchorPicker(_ name: String, selection: Binding<SketchDraft.RectanglePlacement>) -> some View {
+        Picker("Anchor", selection: selection) {
+            ForEach(SketchDraft.RectanglePlacement.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityLabel("\(name) anchor")
+        .onChange(of: selection.wrappedValue) { _, _ in inputIssue = nil }
+    }
+
+    @ViewBuilder
+    private func rectangleAnchorRows(_ name: String, placement: SketchDraft.RectanglePlacement,
+                                     x: Binding<String>, y: Binding<String>, xInput: Input, yInput: Input) -> some View {
+        let prefix = placement == .center ? "Center" : "Lower-left"
+        GridRow {
+            Text("\(prefix) X")
+            numericField("\(name) \(prefix.lowercased()) X", value: x, input: xInput)
+        }
+        GridRow {
+            Text("\(prefix) Y")
+            numericField("\(name) \(prefix.lowercased()) Y", value: y, input: yInput)
         }
     }
 
@@ -3058,6 +3091,8 @@ struct SketchInspector: View {
         if let ref = constraint.refs.first, let id = ref.entityId,
            let index = session.draft.entities.firstIndex(where: { $0.id == id }) {
             switch session.draft.entities[index].curve.kind {
+            case .line where constraint.kind == .fixPoint && ref.role == .entity:
+                return "Midpoint"
             case .circle:
                 if constraint.kind == .fixPoint { return "Circle \(index + 1) center" }
                 if constraint.kind == .radius { return "Circle \(index + 1) radius" }
@@ -3168,11 +3203,33 @@ struct SketchInspector: View {
         }
     }
 
+    private func positionedRectangle() {
+        attempt {
+            let placement = rectanglePlacement
+            let label = placement == .center ? "center" : "lower-left"
+            let limit = session.draft.coordinateSpace.coordinateLimit
+            let x = try length(rectangleX, field: .rectangleX, label: "\(label) X", range: -limit...limit)
+            let y = try length(rectangleY, field: .rectangleY, label: "\(label) Y", range: -limit...limit)
+            let w = try length(width, field: .width, label: "width", range: SketchConstraint.linearDimensionRange)
+            let h = try length(height, field: .height, label: "height", range: SketchConstraint.linearDimensionRange)
+            document.editSketchWithFormulas { draft, formulas in
+                let dimensions = try draft.positionedRectangle(anchor: Point2(x.value, y.value), placement: placement,
+                                                               width: w.value, height: h.value)
+                formulas[.coordinate(dimensions.anchor, 0)] = x.formula
+                formulas[.coordinate(dimensions.anchor, 1)] = y.formula
+                formulas[.scalar(dimensions.width)] = w.formula
+                formulas[.scalar(dimensions.height)] = h.formula
+            }
+        }
+    }
+
     private func positionedRoundedRectangle() {
         attempt {
+            let placement = roundedPlacement
+            let label = placement == .center ? "center" : "lower-left"
             let limit = session.draft.coordinateSpace.coordinateLimit
-            let x = try length(roundedX, field: .roundedX, label: "lower-left X", range: -limit...limit)
-            let y = try length(roundedY, field: .roundedY, label: "lower-left Y", range: -limit...limit)
+            let x = try length(roundedX, field: .roundedX, label: "\(label) X", range: -limit...limit)
+            let y = try length(roundedY, field: .roundedY, label: "\(label) Y", range: -limit...limit)
             let width = try length(roundedWidth, field: .roundedWidth, label: "width",
                                    range: SketchConstraint.linearDimensionRange)
             let height = try length(roundedHeight, field: .roundedHeight, label: "height",
@@ -3182,7 +3239,7 @@ struct SketchInspector: View {
                 throw InputIssue(field: .roundedRadius, message: "Use a radius smaller than half the shorter side.")
             }
             document.editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
-                let dimensions = try draft.positionedRoundedRectangle(lowerLeft: Point2(x.value, y.value),
+                let dimensions = try draft.positionedRoundedRectangle(anchor: Point2(x.value, y.value), placement: placement,
                     width: width.value, height: height.value, radius: radius.value)
                 formulas[.coordinate(dimensions.anchor, 0)] = x.formula
                 formulas[.coordinate(dimensions.anchor, 1)] = y.formula

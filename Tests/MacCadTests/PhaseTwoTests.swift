@@ -2650,6 +2650,14 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertThrowsError(try draft.applyExtend(extensionAtEnd))
         XCTAssertEqual(draft, original)
 
+        let midpoint = SketchConstraint(.fixPoint, [.init(source.id, .entity)], .point(Point2(1.5, 0)))
+        var anchoredAtMidpoint = original
+        anchoredAtMidpoint.constraints = [start, midpoint, horizontal]
+        let midpointExtension = try anchoredAtMidpoint.previewExtend(source.id, endpoint: .end)
+        XCTAssertEqual(midpointExtension.releasedConstraints, [midpoint])
+        _ = try anchoredAtMidpoint.applyExtend(midpointExtension, releasingConstraints: true)
+        XCTAssertEqual(anchoredAtMidpoint.constraints, [start, horizontal])
+
         var tied = original
         tied.entities.append(SketchEntity(.line(Point2(8, -4), Point2(8, 0))))
         let tiedPlan = try tied.previewExtend(source.id, endpoint: .end)
@@ -4311,8 +4319,9 @@ final class PhaseTwoTests: XCTestCase {
         let end = SketchRef(arc.id, .end)
 
         let unary = sketch.constraintChoices(for: [straight])
-        XCTAssertEqual(Set(unary.map(\.kind)), [.horizontal, .vertical, .length])
+        XCTAssertEqual(Set(unary.map(\.kind)), [.horizontal, .vertical, .length, .fixPoint])
         XCTAssertEqual(unary.first { $0.kind == .length }?.currentValue, .scalar(10))
+        XCTAssertEqual(unary.first { $0.kind == .fixPoint }?.currentValue, .point(Point2(5, 0)))
         XCTAssertEqual(sketch.constraintChoices(for: [round]).map(\.kind), [.radius])
         XCTAssertEqual(sketch.constraintChoices(for: [round, straight]).map(\.kind), [.tangent])
         XCTAssertEqual(Set(sketch.constraintChoices(for: [roundArc, round]).map(\.kind)),
@@ -4326,9 +4335,11 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(reverseAngle?.references, [upright, straight])
         XCTAssertEqual(reverseAngle?.currentValue, .scalar(3 * .pi / 2))
 
-        sketch.constraints = [.init(.concentric, [round, roundArc]), .init(.angle, [straight, upright], .scalar(.pi / 2))]
+        sketch.constraints = [.init(.concentric, [round, roundArc]), .init(.angle, [straight, upright], .scalar(.pi / 2)),
+                              .init(.fixPoint, [straight], .point(Point2(5, 0)))]
         XCTAssertFalse(sketch.constraintChoices(for: [.init(arc.id, .center), center]).contains { $0.kind == .concentric })
         XCTAssertFalse(sketch.constraintChoices(for: [upright, straight]).contains { $0.kind == .angle })
+        XCTAssertFalse(sketch.constraintChoices(for: [straight]).contains { $0.kind == .fixPoint })
     }
 
     @MainActor

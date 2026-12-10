@@ -1,6 +1,17 @@
 import Foundation
 import simd
 
+private extension SketchConstraint.Kind {
+    var dependsOnLineSpan: Bool {
+        switch self {
+        case .length, .equalLength, .midpoint, .fixPoint:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
 public struct SketchTrim: Equatable, Sendable {
     public let removed: Curve
     public let releasedConstraints: [SketchConstraint]
@@ -54,7 +65,7 @@ public struct SketchTrimPlan: Sendable {
                 case .start: return !fragments.contains(where: \.keepsStart)
                 case .end: return !fragments.contains(where: \.keepsEnd)
                 case .entity:
-                    return fragments.count > 1 || [.length, .equalLength, .midpoint].contains(constraint.kind)
+                    return fragments.count > 1 || constraint.kind.dependsOnLineSpan
                 case .control1, .control2: return true
                 case .center, .origin: return false
                 }
@@ -179,7 +190,7 @@ public extension SketchDraft {
         let replacedEndpoints: Set<SketchRef> = [a.endpoint, b.endpoint]
         let removedConstraints = constraints.filter { constraint in
             constraint.refs.contains(where: replacedEndpoints.contains) ||
-                [.length, .equalLength, .midpoint].contains(constraint.kind) && constraint.refs.contains { reference in
+                constraint.kind.dependsOnLineSpan && constraint.refs.contains { reference in
                     reference.role == .entity && reference.entityId.map(lines.contains) == true
                 }
         }
@@ -370,7 +381,7 @@ private extension SketchDraft {
             if constraint.kind == .coincident && references == replaced { continue }
             let usesOriginalEndpoint = !references.isDisjoint(with: replaced)
             let usesOriginalArm = constraint.refs.contains { $0.role == .entity && $0.entityId.map(armIDs.contains) == true }
-            if (usesOriginalArm && [.equalLength, .midpoint].contains(constraint.kind))
+            if (usesOriginalArm && constraint.kind != .length && constraint.kind.dependsOnLineSpan)
                 || (usesOriginalEndpoint && constraint.kind == .tangentAtJoin) {
                 released.append(constraint)
                 continue
@@ -1278,7 +1289,7 @@ public extension SketchDraft {
         let released = affected.filter { constraint in
             constraint.refs.contains { ref in
                 guard ref.entityId == entity else { return false }
-                return ref.role == endpoint || (ref.role == .entity && [.length, .equalLength, .midpoint].contains(constraint.kind))
+                return ref.role == endpoint || (ref.role == .entity && constraint.kind.dependsOnLineSpan)
             }
         }
         return SketchExtend(added: added, endpoint: endpoint, releasedConstraints: released,
