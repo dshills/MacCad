@@ -34,6 +34,7 @@ final class PhaseThreeTests: XCTestCase {
         let legacy = try XCTUnwrap(saved.shopDrawings.first)
         XCTAssertEqual(legacy.sectionAxis, .z)
         XCTAssertFalse(legacy.sectionReversed)
+        XCTAssertFalse(legacy.holeDimensionGuides)
         XCTAssertTrue(legacy.dimensions.isEmpty)
         XCTAssertEqual(legacy.sectionPosition, .fraction(0.25))
         let legacyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
@@ -99,9 +100,10 @@ final class PhaseThreeTests: XCTestCase {
             try ShopDrawingDimension(view: .top, kind: .fromRight, first: circle),
             try ShopDrawingDimension(view: .right, kind: .fromTop, first: sketch)
         ]
-        let layout = try ShopDrawingSettings(bodyID: body, dimensions: dimensions)
+        let layout = try ShopDrawingSettings(bodyID: body, holeDimensionGuides: true, dimensions: dimensions)
         let encoded = try JSONEncoder().encode(layout)
         let layoutObject = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(layoutObject["holeDimensionGuides"] as? Bool, true)
         let records = try XCTUnwrap(layoutObject["dimensions"] as? [[String: Any]])
         func position(in record: [String: Any], endpoint: String = "first") throws -> [String: Any] {
             let reference = try XCTUnwrap(record[endpoint] as? [String: Any])
@@ -118,6 +120,10 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(records[4]["kind"] as? String, "fromTop")
         XCTAssertNil(records[4]["second"])
         XCTAssertEqual(try JSONDecoder().decode(ShopDrawingSettings.self, from: encoded), layout)
+        var invalidGuides = layoutObject
+        invalidGuides["holeDimensionGuides"] = "on"
+        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self,
+                                                      from: JSONSerialization.data(withJSONObject: invalidGuides)))
 
         func decode(_ dimensions: [[String: Any]]) throws -> ShopDrawingSettings {
             var wire = layoutObject
@@ -183,7 +189,8 @@ final class PhaseThreeTests: XCTestCase {
         let danglingCenter = ShopDrawingHoleCenter(featureID: CADID(), position: .circular(instance: 4))
         let dimension = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: danglingCenter)
         let settings = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.32,
-                                               sectionAxis: .x, sectionReversed: true, dimensions: [dimension])
+                                               sectionAxis: .x, sectionReversed: true,
+                                               holeDimensionGuides: true, dimensions: [dimension])
 
         XCTAssertTrue(document.saveShopDrawing(settings), document.error ?? "")
         XCTAssertEqual(document.part.package.manifest.shopDrawings, [settings])
@@ -198,7 +205,8 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest.shopDrawings, [settings])
 
         let exact = try ShopDrawingSettings(bodyID: stock.id, sectionPosition: .coordinate(7.125),
-                                            sectionAxis: .x, sectionReversed: true, dimensions: [dimension])
+                                            sectionAxis: .x, sectionReversed: true,
+                                            holeDimensionGuides: true, dimensions: [dimension])
         let revisionBeforeExact = document.part.package.manifest.revision
         XCTAssertTrue(document.saveShopDrawing(exact), document.error ?? "")
         XCTAssertEqual(document.part.package.manifest.revision, revisionBeforeExact + 1)

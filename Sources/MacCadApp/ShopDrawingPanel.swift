@@ -63,6 +63,7 @@ struct ShopDrawingPanel: View {
         let section: Section
         let centerMarks: Bool
         let boltCircles: Bool
+        let holeDimensionGuides: Bool
         let hiddenEdges: Bool
         let isometricView: Bool
         let paperSize: ShopDrawingSettings.PaperSize
@@ -96,6 +97,7 @@ struct ShopDrawingPanel: View {
     @State private var section: Section
     @State private var centerMarks: Bool
     @State private var boltCircles: Bool
+    @State private var holeDimensionGuides: Bool
     @State private var hiddenEdges: Bool
     @State private var isometricView: Bool
     @State private var paperSize: ShopDrawingSettings.PaperSize
@@ -123,6 +125,7 @@ struct ShopDrawingPanel: View {
         _section = State(initialValue: Section(layout: layout))
         _centerMarks = State(initialValue: layout?.centerMarks ?? false)
         _boltCircles = State(initialValue: layout?.boltCircles ?? false)
+        _holeDimensionGuides = State(initialValue: layout?.holeDimensionGuides ?? false)
         _hiddenEdges = State(initialValue: layout?.hiddenEdges ?? false)
         _isometricView = State(initialValue: layout?.isometricView ?? false)
         _paperSize = State(initialValue: layout?.paperSize ?? .a3)
@@ -146,7 +149,8 @@ struct ShopDrawingPanel: View {
         let manifest = part.package.manifest
         let meshID = part.active[selectedBody].flatMap { part.versions[$0]?.scene.mesh.id }
         return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, meshID: meshID,
-                       section: section, centerMarks: centerMarks, boltCircles: boltCircles, hiddenEdges: hiddenEdges,
+                       section: section, centerMarks: centerMarks, boltCircles: boltCircles, holeDimensionGuides: holeDimensionGuides,
+                       hiddenEdges: hiddenEdges,
                        isometricView: isometricView, paperSize: paperSize, printScale: printScale,
                        dimensions: dimensions, titleBlock: titleBlock)
     }
@@ -187,7 +191,8 @@ struct ShopDrawingPanel: View {
     private var hasLayoutChanges: Bool {
         guard let savedLayout else { return true }
         return Section(layout: savedLayout) != section || savedLayout.centerMarks != centerMarks
-            || savedLayout.boltCircles != boltCircles || savedLayout.hiddenEdges != hiddenEdges
+            || savedLayout.boltCircles != boltCircles || savedLayout.holeDimensionGuides != holeDimensionGuides
+            || savedLayout.hiddenEdges != hiddenEdges
             || savedLayout.isometricView != isometricView || savedLayout.paperSize != paperSize
             || savedLayout.printScale != printScale || savedLayout.dimensions != dimensions || savedLayout.titleBlock != titleBlock
     }
@@ -344,15 +349,19 @@ struct ShopDrawingPanel: View {
                 .toggleStyle(.checkbox)
                 .fixedSize()
                 .help("Draw pitch circles through visible openings of circular Hole patterns")
-            Toggle("Hidden Edges", isOn: $hiddenEdges)
+            Toggle("Hole Dimension Guides", isOn: $holeDimensionGuides)
                 .toggleStyle(.checkbox)
                 .fixedSize()
-                .help("Draw occluded features as dashed lines in the orthographic views")
+                .help("Show numbered guides for the hole dimensions on the drawing")
         }
     }
 
     private var printControls: some View {
         HStack(spacing: 10) {
+            Toggle("Hidden Edges", isOn: $hiddenEdges)
+                .toggleStyle(.checkbox)
+                .fixedSize()
+                .help("Draw occluded features as dashed lines in the orthographic views")
             Toggle("Isometric View", isOn: $isometricView)
                 .toggleStyle(.checkbox)
                 .fixedSize()
@@ -530,7 +539,8 @@ struct ShopDrawingPanel: View {
             }
             try Task.checkCancellation()
             let pdf = try ShopDrawingPDF.render(sheet, dimensions: key.dimensions, centerMarks: key.centerMarks,
-                                                boltCircles: key.boltCircles, hiddenEdges: key.hiddenEdges, isometricView: key.isometricView,
+                                                boltCircles: key.boltCircles, holeDimensionGuides: key.holeDimensionGuides,
+                                                hiddenEdges: key.hiddenEdges, isometricView: key.isometricView,
                                                 paperSize: key.paperSize, printScale: key.printScale,
                                                 titleBlock: key.titleBlock)
             guard let rendered = PDFDocument(data: pdf.data), rendered.pageCount == 1 else {
@@ -552,7 +562,8 @@ struct ShopDrawingPanel: View {
             let key = current.request
             let layout = try ShopDrawingSettings(bodyID: key.bodyID, sectionPosition: key.section.position,
                                                  sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
-                                                 centerMarks: key.centerMarks, boltCircles: key.boltCircles, hiddenEdges: key.hiddenEdges,
+                                                 centerMarks: key.centerMarks, boltCircles: key.boltCircles,
+                                                 holeDimensionGuides: key.holeDimensionGuides, hiddenEdges: key.hiddenEdges,
                                                  isometricView: key.isometricView, paperSize: key.paperSize, printScale: key.printScale,
                                                  dimensions: key.dimensions, titleBlock: key.titleBlock)
             if document.saveShopDrawing(layout) { report("Layout saved in the part. Save the part to keep it on disk.") }
@@ -565,6 +576,7 @@ struct ShopDrawingPanel: View {
         section = Section(layout: layout)
         centerMarks = layout?.centerMarks ?? false
         boltCircles = layout?.boltCircles ?? false
+        holeDimensionGuides = layout?.holeDimensionGuides ?? false
         hiddenEdges = layout?.hiddenEdges ?? false
         isometricView = layout?.isometricView ?? false
         paperSize = layout?.paperSize ?? .a3

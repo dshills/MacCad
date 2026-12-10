@@ -4618,6 +4618,8 @@ final class CutWorkflowTests: XCTestCase {
         for (compact, larger) in compactSizes {
             let ordinary = try ShopDrawingPDF.render(traced, dimensions: crowded, paperSize: compact)
             XCTAssertTrue(ordinary.issues.isEmpty, ordinary.issues.joined(separator: " "))
+            let guided = try ShopDrawingPDF.render(traced, dimensions: crowded, holeDimensionGuides: true, paperSize: compact)
+            XCTAssertEqual(guided.issues, ordinary.issues, "Overlapping guide candidates must not block export.")
             let limited = try ShopDrawingPDF.render(traced, dimensions: crowded, isometricView: true, paperSize: compact)
             XCTAssertEqual(limited.issues.count, 1, limited.issues.joined(separator: " "))
             XCTAssertTrue(limited.issues.first?.contains("Choose \(larger) or turn off Isometric View") == true)
@@ -5007,7 +5009,7 @@ final class CutWorkflowTests: XCTestCase {
             XCTAssertNotNil(resolved.issue)
         }
 
-        let layout = try ShopDrawingSettings(bodyID: stock.id, dimensions: [right, top])
+        let layout = try ShopDrawingSettings(bodyID: stock.id, holeDimensionGuides: true, dimensions: [right, top])
         XCTAssertTrue(try history.saveShopDrawing(layout))
         package = history.current.package
         package.manifest.setParameters([try parameter(21)])
@@ -5046,6 +5048,29 @@ final class CutWorkflowTests: XCTestCase {
         for text in ["P1 from right", "10 mm", "P1 from top", "31 mm"] {
             XCTAssertTrue(boundText.contains(text), boundText)
         }
+        func verifyDimensionLabels(in drawing: ShopDrawingPDF, guides: Bool,
+                                   file: StaticString = #filePath, line: UInt = #line) throws {
+            let pdf = try XCTUnwrap(PDFDocument(data: drawing.data), file: file, line: line)
+            XCTAssertEqual(pdf.pageCount, 1, file: file, line: line)
+            let page = try XCTUnwrap(pdf.page(at: 0), file: file, line: line)
+            let bounds = page.bounds(for: .mediaBox)
+            for label in ["D1", "D2"] {
+                let positions = pdf.findString(label, withOptions: []).map { $0.bounds(for: page) }
+                XCTAssertEqual(positions.filter { $0.midX > bounds.midX }.count, 1,
+                               "\(label) should appear in the notes.", file: file, line: line)
+                let inTopView = positions.filter { $0.midX < bounds.midX && $0.midY > bounds.midY }
+                XCTAssertEqual(inTopView.count, guides ? 1 : 0,
+                               "\(label) should appear in Top only when its guide is shown.", file: file, line: line)
+                XCTAssertEqual(positions.count, guides ? 2 : 1, file: file, line: line)
+            }
+        }
+
+        try verifyDimensionLabels(in: boundPDF, guides: false)
+        let guidedPDF = try ShopDrawingPDF.render(rebuilt, dimensions: layout.dimensions,
+                                                 holeDimensionGuides: layout.holeDimensionGuides)
+        XCTAssertTrue(guidedPDF.issues.isEmpty, guidedPDF.issues.joined(separator: "\n"))
+        try verifyDimensionLabels(in: guidedPDF, guides: true)
+
         try await editFeature(holeFeature.id, in: history) {
             $0.parameters = .hole(try HoleParameters(frame: hole.frame, center: hole.center, diameter: hole.diameter,
                                                        depth: hole.depth, pattern: hole.pattern,
@@ -5058,8 +5083,10 @@ final class CutWorkflowTests: XCTestCase {
             XCTAssertNil(unresolved.value)
             XCTAssertNil(unresolved.bound)
         }
-        let omittedPDF = try ShopDrawingPDF.render(afterOmission, dimensions: layout.dimensions)
+        let omittedPDF = try ShopDrawingPDF.render(afterOmission, dimensions: layout.dimensions,
+                                                  holeDimensionGuides: layout.holeDimensionGuides)
         XCTAssertEqual(omittedPDF.issues.filter { $0.contains("visible entry rim") }.count, 2)
+        try verifyDimensionLabels(in: omittedPDF, guides: false)
     }
 
     @MainActor func testShopDrawingFarBoundsUseTheSelectedSideViewAxes() async throws {

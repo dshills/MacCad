@@ -33,12 +33,34 @@ struct ShopDrawingHole: Sendable {
 }
 
 struct ShopDrawingResolvedDimension: Sendable {
+    struct Guide: Sendable {
+        let from: SIMD2<Double>
+        let to: SIMD2<Double>
+        let witness: SIMD2<Double>?
+        let marksBound: Bool
+    }
+
     let definition: ShopDrawingDimension
     let value: Double?
     let points: [ShopDrawingCenter]
     /// Endpoint on the chosen projected body bound, relative to the sheet's origin.
     let bound: SIMD2<Double>?
     let issue: String?
+
+    func guide(relativeTo origin: SIMD3<Double>) -> Guide? {
+        let view = ShopDrawingSheet.View(dimensionView: definition.view)
+        guard value != nil, let first = points.first else { return nil }
+        let start = view.project(first.world - origin)
+        if let bound { return Guide(from: start, to: bound, witness: nil, marksBound: true) }
+        guard points.count == 2 else { return nil }
+        let second = view.project(points[1].world - origin)
+        let end: SIMD2<Double> = switch definition.kind {
+        case .horizontalSpacing: SIMD2(second.x, start.y)
+        case .verticalSpacing: SIMD2(start.x, second.y)
+        default: second
+        }
+        return Guide(from: start, to: end, witness: end == second ? nil : second, marksBound: false)
+    }
 }
 
 extension ShopDrawingSheet {

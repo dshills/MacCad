@@ -195,7 +195,7 @@ private struct ShopDrawingDimensionForm: View {
                 }
             }
             .formStyle(.columns)
-            centerPreview(allCenters, bound: resolved?.bound)
+            centerPreview(allCenters, guide: resolved?.guide(relativeTo: sheet.origin))
             Form {
                 centerPicker(draft.kind.requiresSecondCenter ? "First center" : "Hole center",
                              selection: $draft.first, options: allCenters)
@@ -247,7 +247,7 @@ private struct ShopDrawingDimensionForm: View {
         .onChange(of: draft.second) { _, _ in canvasNotice = nil }
     }
 
-    private func centerPreview(_ centers: [ShopDrawingCenter], bound: SIMD2<Double>?) -> some View {
+    private func centerPreview(_ centers: [ShopDrawingCenter], guide: ShopDrawingResolvedDimension.Guide?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if !centers.isEmpty {
                 HStack(spacing: 8) {
@@ -269,7 +269,7 @@ private struct ShopDrawingDimensionForm: View {
                 let projection = ShopDrawingCenterProjection(view: view, bodySize: sheet.size,
                                                               origin: sheet.origin, canvas: geometry.size)
                 Canvas { context, _ in
-                    drawCenters(centers, in: view, using: projection, bound: bound, context: context)
+                    drawCenters(centers, in: view, using: projection, guide: guide, context: context)
                 }
                 .contentShape(Rectangle())
                 .gesture(SpatialTapGesture().onEnded { value in
@@ -298,7 +298,7 @@ private struct ShopDrawingDimensionForm: View {
     }
 
     private func drawCenters(_ centers: [ShopDrawingCenter], in view: ShopDrawingSheet.View,
-                             using projection: ShopDrawingCenterProjection, bound: SIMD2<Double>?, context: GraphicsContext) {
+                             using projection: ShopDrawingCenterProjection, guide: ShopDrawingResolvedDimension.Guide?, context: GraphicsContext) {
         let outlines = Path { path in
             for span in sheet.outlines[view, default: []] where span.count > 1 {
                 path.addLines(span.map(projection.point))
@@ -310,24 +310,18 @@ private struct ShopDrawingDimensionForm: View {
         let spacing = draft.kind.requiresSecondCenter
         let first = centers.first { $0.id == draft.first }.map(projection.point(for:))
         let second = spacing ? centers.first { $0.id == draft.second }.map(projection.point(for:)) : nil
-        if let first, let second {
-            let end = switch draft.kind {
-            case .horizontalSpacing: CGPoint(x: second.x, y: first.y)
-            case .verticalSpacing: CGPoint(x: first.x, y: second.y)
-            default: second
-            }
-            let span = Path { path in path.addLines([first, end]) }
+        if let guide {
+            let start = projection.point(guide.from), end = projection.point(guide.to)
+            let span = Path { path in path.addLines([start, end]) }
             context.stroke(span, with: .color(accent), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            if end != second {
-                let witness = Path { path in path.addLines([end, second]) }
+            if let target = guide.witness {
+                let witness = Path { path in path.addLines([end, projection.point(target)]) }
                 context.stroke(witness, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             }
-        } else if let first, let bound {
-            let datum = projection.point(bound)
-            let witness = Path { path in path.addLines([datum, first]) }
-            let marker = Path(ellipseIn: CGRect(x: datum.x - 5, y: datum.y - 5, width: 10, height: 10))
-            context.stroke(witness, with: .color(accent.opacity(0.75)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            context.stroke(marker, with: .color(accent), lineWidth: 1.5)
+            if guide.marksBound {
+                let marker = Path(ellipseIn: CGRect(x: end.x - 5, y: end.y - 5, width: 10, height: 10))
+                context.stroke(marker, with: .color(accent), lineWidth: 1.5)
+            }
         }
 
         let marks = Path { path in

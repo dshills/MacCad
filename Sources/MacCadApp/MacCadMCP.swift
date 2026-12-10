@@ -463,7 +463,8 @@ struct MacCadMCP {
                                                            sectionReversed: settings.sectionReversed, includesHiddenEdges: settings.hiddenEdges,
                                                            includesIsometricView: settings.isometricView, in: part, geometry: doc.geometry)
             let pdf = try ShopDrawingPDF.render(sheet, dimensions: settings.dimensions, centerMarks: settings.centerMarks,
-                                                boltCircles: settings.boltCircles, hiddenEdges: settings.hiddenEdges,
+                                                boltCircles: settings.boltCircles, holeDimensionGuides: settings.holeDimensionGuides,
+                                                hiddenEdges: settings.hiddenEdges,
                                                 isometricView: settings.isometricView, paperSize: settings.paperSize,
                                                 printScale: settings.printScale, titleBlock: settings.titleBlock)
             guard pdf.issues.isEmpty else { throw MCPFailure(pdf.issues.joined(separator: " ")) }

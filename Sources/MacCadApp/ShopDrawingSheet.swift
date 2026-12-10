@@ -223,7 +223,7 @@ struct ShopDrawingPDF {
     let issues: [String]
 
     static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = [],
-                       centerMarks: Bool = false, boltCircles: Bool = false, hiddenEdges: Bool = false,
+                       centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false, hiddenEdges: Bool = false,
                        isometricView: Bool = false,
                        paperSize: ShopDrawingSettings.PaperSize = .a3,
                        printScale: ShopDrawingSettings.PrintScale = .automatic,
@@ -252,7 +252,8 @@ struct ShopDrawingPDF {
         let designer = Designer(context: context)
         context.beginPDFPage(nil)
         let issues = designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions), centerMarks: centerMarks,
-                                   boltCircles: boltCircles, hiddenEdges: hiddenEdges, isometricView: isometricView,
+                                   boltCircles: boltCircles, holeDimensionGuides: holeDimensionGuides,
+                                   hiddenEdges: hiddenEdges, isometricView: isometricView,
                                    paperSize: paperSize, printScale: printScale,
                                    titleBlock: titleBlock, page: page, pointsPerMillimeter: pointsPerMillimeter)
         context.endPDFPage()
@@ -274,6 +275,12 @@ struct ShopDrawingPDF {
             let value: String?
         }
 
+        struct Guide {
+            let number: Int
+            let view: ShopDrawingSheet.View
+            let geometry: ShopDrawingResolvedDimension.Guide
+        }
+
         private struct MarkKey: Hashable {
             let view: ShopDrawingSheet.View
             let center: ShopDrawingHoleCenter
@@ -281,6 +288,7 @@ struct ShopDrawingPDF {
 
         var marks: [Mark] = []
         var rows: [Row] = []
+        var guides: [Guide] = []
         var issues: [String] = []
 
         init(sheet: ShopDrawingSheet, definitions: [ShopDrawingDimension]) {
@@ -312,6 +320,9 @@ struct ShopDrawingPDF {
                 case .verticalSpacing: "\(labels[0]) to \(labels[1]) vertical"
                 }
                 rows.append(Row(text: "\(view.title) · \(description)", value: sheet.length(value)))
+                if let guide = result.guide(relativeTo: sheet.origin) {
+                    guides.append(Guide(number: rows.count, view: view, geometry: guide))
+                }
             }
         }
     }
@@ -357,7 +368,8 @@ struct ShopDrawingPDF {
         private let accent = CGColor(red: 0.07, green: 0.30, blue: 0.50, alpha: 1)
         private let hatch = CGColor(red: 0.53, green: 0.64, blue: 0.74, alpha: 1)
 
-        func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool, boltCircles: Bool, hiddenEdges: Bool,
+        func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool, boltCircles: Bool,
+                  holeDimensionGuides: Bool, hiddenEdges: Bool,
                   isometricView: Bool,
                   paperSize: ShopDrawingSettings.PaperSize, printScale: ShopDrawingSettings.PrintScale,
                   titleBlock: ShopDrawingSettings.TitleBlock, page: CGRect, pointsPerMillimeter: Double) -> [String] {
@@ -398,6 +410,7 @@ struct ShopDrawingPDF {
             line([CGPoint(x: margin, y: layout.heading - 51), CGPoint(x: page.width - margin, y: layout.heading - 51)], color: rule)
 
             var dimensionAreas: [ShopDrawingSheet.View: [CGRect]] = [:]
+            var cutAreas: [CGRect] = []
             for view in ShopDrawingSheet.View.orthographic + [sheet.sectionView] {
                 guard let panel = panels[view] else { continue }
                 context.setStrokeColor(rule); context.setLineWidth(0.6); context.stroke(panel.frame)
@@ -419,7 +432,7 @@ struct ShopDrawingPDF {
                             drawCenterCross(at: point, halfLength: 3.25, color: secondary, width: 0.45)
                         }
                     }
-                    if view == sheet.cutView { drawCut(sheet, in: panel, scale: scale) }
+                    if view == sheet.cutView { cutAreas = drawCut(sheet, in: panel, scale: scale) }
                     dimensionAreas[view] = drawDimensions(sheet, view: view, panel: panel, scale: scale)
                 }
             }
@@ -453,7 +466,13 @@ struct ShopDrawingPDF {
                 }
             }
             issues += drawCenterMarks(dimensions.marks, sheet: sheet, panels: panels, scale: scale, avoiding: &dimensionAreas)
-            drawLeaders(sheet, count: shown.holes, panels: panels, scale: scale, avoiding: dimensionAreas)
+            let leaderAreas = drawLeaders(sheet, count: shown.holes, panels: panels, scale: scale, avoiding: dimensionAreas)
+            if holeDimensionGuides {
+                dimensionAreas[sheet.cutView, default: []] += cutAreas
+                for (view, areas) in leaderAreas { dimensionAreas[view, default: []] += areas }
+                drawHoleDimensionGuides(dimensions.guides.filter { $0.number <= shown.dimensions },
+                                        sheet: sheet, panels: panels, scale: scale, avoiding: dimensionAreas)
+            }
 
             line([CGPoint(x: margin, y: layout.footerRule), CGPoint(x: page.width - margin, y: layout.footerRule)], color: rule)
             let scaleCaption = scaleFits ? "Scale" : "Preview scale"
@@ -494,7 +513,7 @@ struct ShopDrawingPDF {
             return true
         }
 
-        private func drawCut(_ sheet: ShopDrawingSheet, in panel: Panel, scale: Double) {
+        private func drawCut(_ sheet: ShopDrawingSheet, in panel: Panel, scale: Double) -> [CGRect] {
             let axis = sheet.sectionAxis.index
             var offset = SIMD3<Double>.zero
             offset[axis] = sheet.sectionCoordinate - sheet.origin[axis]
@@ -507,12 +526,16 @@ struct ShopDrawingPDF {
             context.setLineDash(phase: 0, lengths: [12, 4, 2, 4])
             line([a, b], color: accent, width: 0.85)
             context.restoreGState()
-            for point in [a, b] {
+            return [a, b].map { point in
                 let tip = translated(point, by: direction * 10)
                 line([translated(point, by: -direction * 11), tip], color: accent)
                 arrow(at: tip, toward: direction, color: accent)
                 let label = translated(point, by: -direction * 18)
                 text("A", x: label.x - 4, y: label.y - 3, size: 10, bold: true, color: accent)
+                let labelFrame = CGRect(x: label.x - 6, y: label.y - 5, width: 12, height: 13)
+                let arrowFrame = CGRect(x: min(point.x, tip.x) - 5, y: min(point.y, tip.y) - 5,
+                                        width: abs(tip.x - point.x) + 10, height: abs(tip.y - point.y) + 10)
+                return labelFrame.union(arrowFrame)
             }
         }
 
@@ -771,6 +794,80 @@ struct ShopDrawingPDF {
             line([translated(point, by: SIMD2(0, -halfLength)), translated(point, by: SIMD2(0, halfLength))], color: color, width: width)
         }
 
+        private func drawHoleDimensionGuides(_ guides: [HoleDimensions.Guide], sheet: ShopDrawingSheet,
+                                             panels: [ShopDrawingSheet.View: Panel], scale: Double,
+                                             avoiding reserved: [ShopDrawingSheet.View: [CGRect]]) {
+            for view in ShopDrawingSheet.View.orthographic {
+                let entries = guides.filter { $0.view == view }
+                guard !entries.isEmpty, let panel = panels[view] else { continue }
+                let centers = sheet.standaloneCenterMarks(in: view).map { center in
+                    let point = panel.point(view.project(center.world - sheet.origin), scale: scale)
+                    return CGRect(x: point.x - 4.5, y: point.y - 4.5, width: 9, height: 9)
+                }
+                var occupied = reserved[view, default: []] + centers
+                for guide in entries {
+                    if let badge = drawHoleDimensionGuide(guide, in: panel, scale: scale, avoiding: occupied) {
+                        occupied.append(badge)
+                    }
+                }
+            }
+        }
+
+        private func drawHoleDimensionGuide(_ guide: HoleDimensions.Guide, in panel: Panel, scale: Double,
+                                            avoiding occupied: [CGRect]) -> CGRect? {
+            let start = panel.point(guide.geometry.from, scale: scale)
+            let end = panel.point(guide.geometry.to, scale: scale)
+            let witness = guide.geometry.witness.map { panel.point($0, scale: scale) }
+            let span = SIMD2(end.x - start.x, end.y - start.y)
+            let reference = simd_length(span) > 0.5 ? end : (witness ?? end)
+            let reach = SIMD2(reference.x - start.x, reference.y - start.y)
+            let along = simd_length(reach) > 0.5 ? simd_normalize(reach) : SIMD2<Double>(1, 0)
+            let normal = SIMD2(-along.y, along.x)
+            let drawingArea = panel.frame.insetBy(dx: 6, dy: 29)
+            let tag = textLine("D\(guide.number)", size: 8.5, bold: true, color: accent)
+            let width = CTLineGetTypographicBounds(tag, nil, nil, nil) + 7
+            let anchors = [0.5, 0.35, 0.65, 0.2, 0.8].map { translated(start, by: reach * $0) }
+            let candidates = anchors.flatMap { anchor in
+                [9.0, -9, 15, -15].map { offset in
+                    let position = translated(anchor, by: normal * offset)
+                    return (anchor, CGRect(x: position.x - width / 2, y: position.y - 5.5, width: width, height: 11))
+                }
+            }
+            guard let (anchor, box) = candidates.first(where: { _, box in
+                drawingArea.contains(box) && !occupied.contains { $0.intersects(box.insetBy(dx: -2, dy: -2)) }
+            }) else { return nil }
+
+            context.saveGState()
+            context.clip(to: drawingArea)
+            // Clip each exclusion independently so overlapping label frames also stay clear.
+            for area in occupied where area.intersects(drawingArea) {
+                context.addRect(drawingArea)
+                context.addRect(area.insetBy(dx: -1, dy: -1))
+                context.clip(using: .evenOdd)
+            }
+            context.setLineDash(phase: 0, lengths: [4, 2])
+            line([start, end], color: hatch, width: 0.85)
+            if let witness {
+                context.setLineDash(phase: 0, lengths: [1.5, 2])
+                line([end, witness], color: hatch, width: 0.65)
+            }
+            context.setLineDash(phase: 0, lengths: [])
+            line([anchor, CGPoint(x: box.midX, y: box.midY)], color: hatch, width: 0.65)
+            if guide.geometry.marksBound {
+                context.setStrokeColor(hatch)
+                context.setLineWidth(0.8)
+                context.strokeEllipse(in: CGRect(x: end.x - 2.5, y: end.y - 2.5, width: 5, height: 5))
+            }
+            context.restoreGState()
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fill(box)
+            context.setStrokeColor(hatch)
+            context.setLineWidth(0.6)
+            context.stroke(box)
+            drawText(tag, x: box.minX + 3.5, y: box.minY + 2.8)
+            return box
+        }
+
         private func drawHiddenEdges(_ spans: [[SIMD2<Double>]], in panel: Panel, scale: Double) {
             guard !spans.isEmpty else { return }
             context.saveGState()
@@ -800,8 +897,8 @@ struct ShopDrawingPDF {
         }
 
         private func drawLeaders(_ sheet: ShopDrawingSheet, count: Int, panels: [ShopDrawingSheet.View: Panel], scale: Double,
-                                 avoiding dimensions: [ShopDrawingSheet.View: [CGRect]]) {
-            var placed: [CGRect] = []
+                                 avoiding dimensions: [ShopDrawingSheet.View: [CGRect]]) -> [ShopDrawingSheet.View: [CGRect]] {
+            var placed: [ShopDrawingSheet.View: [CGRect]] = [:]
             for (index, hole) in sheet.holes.prefix(count).enumerated() where hole.issue == nil {
                 let choices = ShopDrawingSheet.View.orthographic.filter { view in
                     guard let visible = sheet.visibleEntries[view] else { return false }
@@ -826,7 +923,7 @@ struct ShopDrawingPDF {
                     let box = CGRect(x: label.x - width / 2, y: label.y - 8, width: width, height: 16)
                     guard panel.frame.insetBy(dx: 6, dy: 32).contains(box),
                           !keepClear.contains(where: { $0.intersects(box) }),
-                          !placed.contains(where: { $0.insetBy(dx: -4, dy: -4).intersects(box) }) else { continue }
+                          !placed[view, default: []].contains(where: { $0.insetBy(dx: -4, dy: -4).intersects(box) }) else { continue }
                     guard let anchor = anchors.min(by: { distance($0, label) < distance($1, label) }) else { break }
                     let leader = CGRect(x: min(anchor.x, label.x), y: min(anchor.y, label.y),
                                         width: abs(anchor.x - label.x), height: abs(anchor.y - label.y))
@@ -837,10 +934,11 @@ struct ShopDrawingPDF {
                     context.setFillColor(CGColor(gray: 1, alpha: 1)); context.fillEllipse(in: box)
                     context.setStrokeColor(accent); context.setLineWidth(0.7); context.strokeEllipse(in: box)
                     text(String(index + 1), x: box.minX + 5, y: box.minY + 4, size: 9, bold: true, color: accent)
-                    placed.append(box)
+                    placed[view, default: []].append(box)
                     break
                 }
             }
+            return placed
         }
 
         private func distance(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x - b.x, a.y - b.y) }
