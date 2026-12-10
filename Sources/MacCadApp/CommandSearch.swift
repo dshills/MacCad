@@ -6,7 +6,7 @@ struct CommandSearch: View {
         case modeling(ModelCommand.Kind)
         case sketchTool(SketchTools.Tool)
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, clearance, fit, fitSelection
-        case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchOutline, sketchFillet, featureMove, featureInsert, alignFaces
+        case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert, alignFaces
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle
         case vertexPlaneSketch
         case sketchPattern, sketchCircularPattern
@@ -41,6 +41,7 @@ struct CommandSearch: View {
             case .sketchCircularPattern: "Circular Sketch Pattern"
             case .sketchOutline: "Offset Outline"
             case .sketchFillet: "Sketch Fillet"
+            case .sketchChamfer: "Sketch Chamfer"
             case .featureMove: "Move Feature in History"
             case .featureInsert: "Insert Before…"
             case .alignFaces: "Align Faces"
@@ -98,6 +99,7 @@ struct CommandSearch: View {
             case .sketchCircularPattern: "array repeat polar radial bolt sweep selected profile curves"
             case .sketchOutline: "sketch profile contour inset outset inward outward wall rim"
             case .sketchFillet: "round radius corner tangent sketch profile"
+            case .sketchChamfer: "bevel straight corner setbacks equal two distances sketch profile"
             case .featureMove: "reorder timeline earlier later dependency"
             case .featureInsert: "add feature earlier in history timeline rollback marker"
             case .alignFaces: "position move rotate mating planar faces contact gap centroids"
@@ -146,6 +148,8 @@ struct CommandSearch: View {
                 return document.canBeginSketchOutline ? nil : "Draw a closed boundary in the sketch"
             case .sketchFillet:
                 return document.canBeginSketchFillet ? nil : "Finish the current interaction and draw two connected profile lines"
+            case .sketchChamfer:
+                return document.canBeginSketchChamfer ? nil : "Finish the current interaction and draw two connected profile lines"
             case .edit:
                 guard let selected = document.selectedRecord else { return "Select a feature" }
                 if case .importSTEP = selected.parameters { return "Choose an editable modeling feature" }
@@ -175,7 +179,8 @@ struct CommandSearch: View {
             let entries: [Self]
             if document.showsSketchCanvas {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
-                    .sketchMove, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary
+                    .sketchMove, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
+                    .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary
                 ]
             } else if document.canStartFeature {
                 let modeling = ModelCommand.Kind.allCases.map(Self.modeling)
@@ -242,6 +247,7 @@ struct CommandSearch: View {
             case .sketchCircularPattern: document.beginSketchCircularPattern()
             case .sketchOutline: document.beginSketchOutline()
             case .sketchFillet: document.beginSketchFillet()
+            case .sketchChamfer: document.beginSketchChamfer()
             case .featureMove: document.beginFeatureMove()
             case .featureInsert: document.beginFeatureInsertion()
             case .alignFaces: document.beginFaceAlignment()

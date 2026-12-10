@@ -2905,6 +2905,232 @@ final class PhaseTwoTests: XCTestCase {
         try verify(reopened, radius: 8)
     }
 
+    func testSketchChamferSolvesEqualAndIndependentSetbacksInSelectionOrder() throws {
+        var source = SketchDraft()
+        let lines = try source.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let dimensions = source.constraints.filter { $0.kind == .length }
+        XCTAssertEqual(dimensions.count, 2)
+        let cases: [(first: Int, second: Int, a: Double, b: Double?, start: Point2, end: Point2)] = [
+            (0, 1, 8, nil, Point2(52, 0), Point2(60, 8)),
+            (1, 0, 5, 8, Point2(60, 5), Point2(52, 0))
+        ]
+        for entry in cases {
+            let chamfer = try source.chamferCorner(between: lines[entry.first], and: lines[entry.second],
+                                                   firstSetback: entry.a, secondSetback: entry.b)
+            XCTAssertTrue(chamfer.releasedConstraints.isEmpty)
+            let solution = try SketchSolver().solve(chamfer.draft)
+            XCTAssertEqual(solution.status, .fullyConstrained)
+            XCTAssertEqual(solution.degreesOfFreedom, 0)
+            let solved = solution.sketch
+            XCTAssertEqual(solved.entities.filter { !$0.construction }.map(\.id), lines + [chamfer.bevelID])
+            XCTAssertEqual(solved.entities.filter(\.construction).count, 2)
+            XCTAssertEqual(chamfer.removed.count, 2)
+            XCTAssertEqual(solved.point(.init(lines[0], .start)), .zero)
+            XCTAssertEqual(solved.point(.init(lines[1], .end)), Point2(60, 40))
+            for before in dimensions {
+                let retained = try XCTUnwrap(solved.constraints.first { $0.id == before.id })
+                XCTAssertEqual(retained.kind, .distance)
+                XCTAssertEqual(retained.value, before.value)
+            }
+            let first = try XCTUnwrap(solved.constraints.first { $0.id == chamfer.firstSetbackConstraintID })
+            XCTAssertEqual(first.kind, .length)
+            XCTAssertEqual(first.value, .scalar(entry.a))
+            if let secondSetback = entry.b {
+                let second = try XCTUnwrap(solved.constraints.first { $0.id == chamfer.secondSetbackConstraintID })
+                XCTAssertEqual(second.kind, .length)
+                XCTAssertEqual(second.value, .scalar(secondSetback))
+            } else {
+                XCTAssertNil(chamfer.secondSetbackConstraintID)
+                XCTAssertEqual(solved.constraints.filter { $0.kind == .equalLength }.count, 1)
+            }
+            let start = try XCTUnwrap(solved.point(.init(chamfer.bevelID, .start)))
+            let end = try XCTUnwrap(solved.point(.init(chamfer.bevelID, .end)))
+            XCTAssertEqual(simd_distance(start, entry.start), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(end, entry.end), 0, accuracy: 1e-8)
+        }
+
+        let origin = try XCTUnwrap(source.constraints.first { $0.kind == .fixPoint })
+        let atOrigin = try source.chamferCorner(between: lines[0], and: lines[3], firstSetback: 4)
+        let solvedOrigin = try SketchSolver().solve(atOrigin.draft)
+        XCTAssertEqual(solvedOrigin.status, .fullyConstrained)
+        let retainedOrigin = try XCTUnwrap(solvedOrigin.sketch.constraints.first { $0.id == origin.id })
+        XCTAssertEqual(retainedOrigin.value, .point(.zero))
+        XCTAssertEqual(retainedOrigin.refs.first.flatMap { solvedOrigin.sketch.point($0) }, .zero)
+    }
+
+    func testSketchChamferRejectsOversizedBranchedAndCrossingCorners() throws {
+        let first = SketchEntity(.line(Point2(0, 10), .zero))
+        let second = SketchEntity(.line(.zero, Point2(10, 0)))
+        let draft = SketchDraft(entities: [first, second])
+        XCTAssertThrowsError(try draft.chamferCorner(between: first.id, and: second.id, firstSetback: 10))
+        XCTAssertThrowsError(try draft.chamferCorner(between: first.id, and: second.id, firstSetback: 3, secondSetback: 0))
+        let collinear = SketchEntity(.line(Point2(-10, 0), .zero))
+        XCTAssertThrowsError(try SketchDraft(entities: [collinear, second])
+            .chamferCorner(between: collinear.id, and: second.id, firstSetback: 3))
+        let branch = SketchEntity(.line(.zero, Point2(-5, -5)))
+        let crossing = SketchEntity(.line(Point2(1, 1), Point2(2, 2)))
+        for obstacle in [branch, crossing] {
+            let blocked = SketchDraft(entities: [first, second, obstacle])
+            XCTAssertThrowsError(try blocked.chamferCorner(between: first.id, and: second.id, firstSetback: 3))
+        }
+        let guide = SketchEntity(crossing.curve, construction: true)
+        XCTAssertNoThrow(try SketchDraft(entities: [first, second, guide])
+            .chamferCorner(between: first.id, and: second.id, firstSetback: 3))
+    }
+
+    @MainActor
+    func testSketchChamferKeepsItsPreviousPreviewUntilTheSetbacksValidate() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var source = SketchDraft()
+        let lines = try source.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: source)), inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 10)), inputs: [.profile(profile.id)])
+        var package = history.current.package
+        package.manifest.setParameters([
+            .init(name: "setback_x", kind: .length, formula: try .init("8 mm", unit: .mm)),
+            .init(name: "setback_y", kind: .length, formula: try .init("5 mm", unit: .mm))
+        ])
+        package.manifest.features = [profile, stock]
+        try history.commit(try await history.prepare(package))
+        let blank = try XCTUnwrap(history.current.bodies.first)
+        let move = Feature(.transform(.init(translation: SIMD3(10, 0, 0))), inputs: [.target(blank.version)])
+        try await append(move, to: history)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let committed = document.part.package.manifest
+        document.selectFeature(profile.id)
+        document.editSelected()
+        let before = try XCTUnwrap(document.sketch?.draft)
+        document.sketchTools.select(.init(lines[1], .entity), additive: false)
+        document.sketchTools.select(.init(lines[0], .entity), additive: true)
+        document.beginSketchChamfer()
+        XCTAssertEqual(document.sketchFillet?.first, lines[1])
+        XCTAssertEqual(document.sketchFillet?.second, lines[0])
+        document.setSketchChamferUsesTwoSetbacks(true)
+        document.setSketchChamferSetbacks("setback_y", first: true)
+        document.setSketchChamferSetbacks("setback_x", first: false)
+        document.previewSketchFillet()
+        for _ in 0..<400 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplySketchFillet, document.error ?? "")
+        XCTAssertEqual(document.sketchFillet?.review?.downstreamProblems.map(\.id), [move.id])
+        let settled = try XCTUnwrap(document.sketchGeometryPreview?.session.draft)
+
+        document.setSketchChamferSetbacks("75 mm", first: false)
+        XCTAssertFalse(document.canApplySketchFillet)
+        document.previewSketchFillet()
+        for _ in 0..<400 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.error?.contains("smaller setbacks") == true, document.error ?? "")
+        XCTAssertEqual(document.sketchGeometryPreview?.session.draft, settled)
+        document.applySketchFillet()
+        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertFalse(document.canUndo)
+
+        document.setSketchChamferSetbacks("setback_x", first: false)
+        document.previewSketchFillet()
+        for _ in 0..<400 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(document.canApplySketchFillet, document.error ?? "")
+        document.applySketchFillet()
+        let chamfered = try XCTUnwrap(document.sketch?.draft)
+        XCTAssertEqual(Set(document.sketch?.dimensionFormulas.values.map(\.text) ?? []), ["setback_x", "setback_y"])
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertFalse(document.canUndo)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, chamfered)
+        document.finishSketch()
+        for _ in 0..<400 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(document.part.package.manifest, committed)
+        XCTAssertEqual(document.confirmation?.downstreamProblems.map(\.id), [move.id])
+        document.keepChange()
+        let plate = try XCTUnwrap(document.part.bodies.first)
+        XCTAssertEqual(plate.version.featureId, stock.id)
+        XCTAssertEqual(plate.scene.properties.volume, 23_800, accuracy: 1e-6)
+        XCTAssertEqual(document.part.states[move.id]?.title, "Blocked")
+    }
+
+    @MainActor
+    func testNamedSketchChamferRebuildsTheOriginalPlateAndKeepsItsFaceReferences() async throws {
+        func parameters(width: Int, first: Int, second: Int) throws -> [DocumentParameter] {
+            try [("plate_width", width), ("setback_x", first), ("setback_y", second)].map { name, value in
+                DocumentParameter(name: name, kind: .length, formula: try .init("\(value) mm", unit: .mm))
+            }
+        }
+        func link(_ dimension: CADID, to name: String) throws -> FeatureExpression {
+            FeatureExpression(field: .sketchDimension(.scalar(dimension)), formula: try .init(name, unit: .mm))
+        }
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var source = SketchDraft()
+        let lines = try source.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let width = try XCTUnwrap(source.constraints.first { $0.kind == .length && $0.refs == [.init(lines[0], .entity)] })
+        let widthLink = try link(width.id, to: "plate_width")
+        let frame = SketchFrame(.xy)
+        let profile = Feature(.sketch(.init(frame: frame, draft: source)), inputs: [.datum(.xy)], expressions: [widthLink])
+        let stock = Feature(.extrude(.init(distance: 10)), inputs: [.profile(profile.id)])
+        var setup = history.current.package
+        setup.manifest.setParameters(try parameters(width: 60, first: 8, second: 5))
+        setup.manifest.features = [profile, stock]
+        try history.commit(try await history.prepare(setup))
+        let blank = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(blank.scene.properties.volume, 24_000, accuracy: 1e-7)
+
+        let chamfer = try source.chamferCorner(between: lines[0], and: lines[1], firstSetback: 8, secondSetback: 5)
+        let second = try XCTUnwrap(chamfer.secondSetbackConstraintID)
+        let bindings = try [widthLink, link(chamfer.firstSetbackConstraintID, to: "setback_x"), link(second, to: "setback_y")]
+        var modified = history.current.package
+        modified.manifest.features[0].parameters = .sketch(.init(frame: frame, draft: chamfer.draft))
+        modified.manifest.features[0].expressions = bindings
+        let applied = try await history.prepare(modified, editing: profile.id)
+        XCTAssertTrue(applied.downstreamProblems.isEmpty)
+        try history.commit(applied)
+        let initialBody = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(initialBody.version.featureId, blank.version.featureId)
+        let initialKeys = Set(initialBody.scene.mesh.faceReferences.values)
+        XCTAssertEqual(initialKeys.count, 7)
+
+        func verify(_ evaluation: PartEvaluation, width: Double, first: Double, second: Double) throws {
+            let body = try XCTUnwrap(evaluation.bodies.first)
+            XCTAssertEqual(body.version, initialBody.version)
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            XCTAssertEqual(body.scene.properties.volume, (width * 40 - first * second / 2) * 10, accuracy: 1e-4)
+            XCTAssertEqual(Set(body.scene.mesh.faceReferences.values), initialKeys)
+            let sketch = try XCTUnwrap(evaluation.sketches[profile.id]?.solution)
+            XCTAssertEqual(sketch.status, .fullyConstrained)
+            let start = try XCTUnwrap(sketch.sketch.point(.init(chamfer.bevelID, .start)))
+            let end = try XCTUnwrap(sketch.sketch.point(.init(chamfer.bevelID, .end)))
+            XCTAssertEqual(simd_distance(start, Point2(width - first, 0)), 0, accuracy: SketchSolver.linearTolerance)
+            XCTAssertEqual(simd_distance(end, Point2(width, second)), 0, accuracy: SketchSolver.linearTolerance)
+        }
+
+        try verify(history.current, width: 60, first: 8, second: 5)
+        var replay = history.current.package
+        replay.manifest.setParameters(try parameters(width: 70, first: 11, second: 9))
+        let rebuilt = try await history.prepare(replay)
+        XCTAssertTrue(rebuilt.downstreamProblems.isEmpty)
+        try history.commit(rebuilt)
+        try verify(history.current, width: 70, first: 11, second: 9)
+        history.undo()
+        try verify(history.current, width: 60, first: 8, second: 5)
+        history.undo()
+        XCTAssertEqual(history.current.bodies.first?.version, blank.version)
+        history.redo()
+        try verify(history.current, width: 60, first: 8, second: 5)
+        history.redo()
+        try verify(history.current, width: 70, first: 11, second: 9)
+
+        var invalid = history.current.package
+        invalid.manifest.setParameters(try parameters(width: 70, first: 75, second: 9))
+        let rejected = try await history.prepare(invalid)
+        XCTAssertNotEqual(rejected.result.states[profile.id], .valid)
+        XCTAssertNotEqual(rejected.result.states[stock.id], .valid)
+        try verify(history.current, width: 70, first: 11, second: 9)
+
+        let file = try folder().appendingPathComponent("Sketch Chamfer Plate.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        try verify(reopened, width: 70, first: 11, second: 9)
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == profile.id }?.expressions, bindings)
+    }
+
     func testSketchMirrorReflectsAnalyticCurvesAndRemapsDirectedConstraints() throws {
         let axis = SketchEntity(.line(Point2(2, -4), Point2(2, 14)), construction: true)
         let line = SketchEntity(.line(Point2(7, 3), Point2(11, 3)))

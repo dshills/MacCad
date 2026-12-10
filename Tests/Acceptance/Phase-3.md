@@ -979,6 +979,20 @@ Hosted tests cover projection from an offset plane, a construction arc center, n
 
 The full Xcode suite executed 511 tests in 94.143 seconds with three opt-in skips and zero failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Sketch Chamfer
+
+### Native walkthrough
+
+On the fully constrained 60 × 40 mm plate sketch, picking the bottom and right sides produced a 2 mm equal-setback preview. **Two Distances** labeled the sides in the canvas and previewed `setback_x = 8 mm` and `setback_y = 5 mm`. A 75 mm setback was rejected. The previous bevel remained visible, and Apply became available again after restoring the expression and previewing.
+
+Apply, Sketch Undo, and Redo each acted on the bevel as one edit. After Finish Sketch the 10 mm extrusion measured 23,800 mm³. Changing `plate_width` to 64 mm and `setback_x` to 12 mm kept the beveled body and rebuilt it to 25,300 mm³. A cold reopen restored that volume, all three named bindings, and a fully constrained sketch with 0 DOF.
+
+### Xcode and geometry checks
+
+The hosted regressions checked both setback modes, ordered selection, retained full-side dimensions, corner and crossing rejection, and the stale preview guard. A downstream Move on the original extrusion was listed for review. Finish Sketch kept the committed document intact until Keep, then published the bevel and marked the Move blocked. The new profile result and all seven face keys survived subsequent named edits, Undo, Redo, and package reopening. A standalone solver check covered adjacent chamfers on an oblique profile and rejected an overrun through their shared side.
+
+The final full Xcode suite executed 515 tests in 94.550 seconds with three opt-in skips and zero failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

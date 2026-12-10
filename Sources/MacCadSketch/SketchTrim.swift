@@ -133,75 +133,38 @@ public struct SketchCornerFillet: Equatable, Sendable {
     public let removed: [Curve]
 }
 
+public struct SketchCornerChamfer: Equatable, Sendable {
+    public let draft: SketchDraft
+    public let bevelID: CADID
+    public let firstSetbackConstraintID: CADID
+    public let secondSetbackConstraintID: CADID?
+    public let releasedConstraints: [SketchConstraint]
+    public let removed: [Curve]
+}
+
 public extension SketchDraft {
     /// Shortens two meeting lines and joins their retained spans with a tangent arc.
     func filletCorner(between first: CADID, and second: CADID, radius: Double) throws -> SketchCornerFillet {
         guard Curve.supportedRadiusRange.contains(radius) else {
             throw SketchError.invalid("Enter a fillet radius from 0.001 to 100,000 mm.")
         }
-        guard first != second,
-              let firstIndex = entities.firstIndex(where: { $0.id == first && !$0.construction }),
-              let secondIndex = entities.firstIndex(where: { $0.id == second && !$0.construction }),
-              let firstArms = SketchFilletArm.ends(of: entities[firstIndex], in: coordinateSpace),
-              let secondArms = SketchFilletArm.ends(of: entities[secondIndex], in: coordinateSpace) else {
-            throw SketchError.invalid("Select two profile lines that share a corner.")
-        }
-
-        let lines: Set<CADID> = [first, second]
-        guard lines.isDisjoint(with: linkedPatternEntities),
-              sketchPatterns.allSatisfy({ lines.isDisjoint(with: $0.sourceIDs) }) else {
-            throw SketchError.invalid("Make the sketch pattern independent before filleting its source or copied curves.")
-        }
-        guard lines.isDisjoint(with: linkedMirrorEntities),
-              mirrorLinks.allSatisfy({ !lines.contains($0.axisID) && lines.isDisjoint(with: $0.sourceIDs) }) else {
-            throw SketchError.invalid("Make the linked mirror independent before filleting its source, axis, or copied curves.")
-        }
-        guard !constraints.contains(where: { constraint in
-            constraint.kind == .lockCurve && constraint.refs.contains { $0.entityId.map(lines.contains) == true }
-        }) else {
-            throw SketchError.invalid("Make the selected lines independent before rounding their corner.")
-        }
-
-        let tolerance = SketchSolver.linearTolerance
-        let joints = firstArms.flatMap { a in
-            secondArms.filter { simd_distance(a.near, $0.near) <= tolerance }.map { (a, $0) }
-        }
-        guard joints.count == 1, let (a, b) = joints.first else {
-            throw SketchError.invalid("The two lines must share exactly one endpoint.")
-        }
+        let corner = try lineCorner(between: first, and: second, treatment: .fillet)
+        let a = corner.first, b = corner.second
         let u = a.direction, v = b.direction
-        let cross = u.x * v.y - u.y * v.x, dot = simd_dot(u, v)
-        let angle = atan2(abs(cross), dot)
-        let angularTolerance = SketchSolver.angularTolerance
-        guard angle > angularTolerance, angle < .pi - angularTolerance else {
-            throw SketchError.invalid("A fillet needs a corner between non-collinear lines.")
-        }
-
-        // Intersect the actual supporting lines so solved endpoint roundoff does
-        // not change their directions or move the opposite endpoints.
-        let separation = b.near - a.near
-        let corner = a.near + ((separation.x * v.y - separation.y * v.x) / cross) * u
-        guard simd_distance(corner, a.near) <= tolerance, simd_distance(corner, b.near) <= tolerance else {
-            throw SketchError.invalid("The supports do not meet close enough to the shared endpoint.")
-        }
-        let neighbors = entities.filter { !$0.construction && !lines.contains($0.id) && $0.curve.isValid(in: coordinateSpace) }
-        guard !neighbors.contains(where: { neighbor in
-            [corner, a.near, b.near].contains { neighbor.curve.outlineDistance(to: $0) <= tolerance }
-        }) else {
-            throw SketchError.invalid("The corner also meets another profile curve.")
-        }
-
-        let inset = radius / tan(angle / 2)
-        let start = corner + inset * u, end = corner + inset * v
+        let lines: Set<CADID> = [first, second]
+        let tolerance = SketchSolver.linearTolerance
+        let inset = radius / tan(corner.angle / 2)
+        let start = corner.point + inset * u, end = corner.point + inset * v
         let remainingA = a.replacingEndpoint(with: start), remainingB = b.replacingEndpoint(with: end)
         guard simd_dot(a.far - start, u) > 0, simd_dot(b.far - end, v) > 0,
               remainingA.isValid(in: coordinateSpace), remainingB.isValid(in: coordinateSpace) else {
             throw SketchError.invalid("Use a smaller radius to leave both line segments.")
         }
-        let towardCenter = (cross > 0 ? 1.0 : -1.0) * Point2(-u.y, u.x)
+        let towardCenter = (corner.cross > 0 ? 1.0 : -1.0) * Point2(-u.y, u.x)
         let center = start + radius * towardCenter
         let startAngle = Curve.positiveAngle(atan2(-towardCenter.y, -towardCenter.x))
-        let arc = Curve.arc(center: center, radius: radius, startAngle: startAngle, sweep: atan2(-cross, -dot))
+        let arc = Curve.arc(center: center, radius: radius, startAngle: startAngle,
+                            sweep: atan2(-corner.cross, -simd_dot(u, v)))
         guard simd_distance(start, end) > tolerance, simd_dot(start - a.near, u) > 0,
               simd_dot(end - b.near, v) > 0 else {
             throw SketchError.invalid("The radius leaves a fillet too short to join. Use a larger radius.")
@@ -210,7 +173,7 @@ public extension SketchDraft {
               let arcEnd = arc.point(.end), simd_distance(arcEnd, end) <= tolerance else {
             throw SketchError.invalid("The fillet cannot be placed within the sketch bounds and join tolerance.")
         }
-        try OffsetOutline.requireClear([arc], from: neighbors.map(\.curve),
+        try OffsetOutline.requireClear([arc], from: corner.neighbors,
                                        message: "The fillet would touch or cross another profile curve.")
 
         let replacedEndpoints: Set<SketchRef> = [a.endpoint, b.endpoint]
@@ -228,8 +191,8 @@ public extension SketchDraft {
         let endRefs = [b.endpoint, SketchRef(arcEntity.id, .end)]
         let radiusConstraint = SketchConstraint(.radius, [SketchRef(arcEntity.id, .entity)], .scalar(radius))
         var result = self
-        result.entities[firstIndex].curve = remainingA
-        result.entities[secondIndex].curve = remainingB
+        result.entities[corner.firstIndex].curve = remainingA
+        result.entities[corner.secondIndex].curve = remainingB
         result.entities.append(arcEntity)
         result.constraints.removeAll { removedIDs.contains($0.id) }
         result.constraints += [SketchConstraint(.coincident, startRefs), SketchConstraint(.coincident, endRefs),
@@ -238,14 +201,88 @@ public extension SketchDraft {
         return SketchCornerFillet(draft: result, arcID: arcEntity.id, radiusConstraintID: radiusConstraint.id,
                                   releasedConstraints: released, removed: [.line(a.near, start), .line(b.near, end)])
     }
+
+    /// Replaces a sharp corner with a line and constrains the setbacks to the virtual original corner.
+    func chamferCorner(between first: CADID, and second: CADID, firstSetback: Double,
+                       secondSetback: Double? = nil) throws -> SketchCornerChamfer {
+        let setbackB = secondSetback ?? firstSetback
+        let range = SketchConstraint.linearDimensionRange
+        guard range.contains(firstSetback), range.contains(setbackB) else {
+            throw SketchError.invalid("Enter setbacks from 0.001 to 200,000 mm.")
+        }
+        let corner = try lineCorner(between: first, and: second, treatment: .chamfer)
+        let a = corner.first, b = corner.second
+        let start = corner.point + firstSetback * a.direction
+        let end = corner.point + setbackB * b.direction
+        let remainingA = a.replacingEndpoint(with: start), remainingB = b.replacingEndpoint(with: end)
+        guard simd_dot(a.far - start, a.direction) > 0, simd_dot(b.far - end, b.direction) > 0,
+              remainingA.isValid(in: coordinateSpace), remainingB.isValid(in: coordinateSpace) else {
+            throw SketchError.invalid("Use smaller setbacks to leave both line segments.")
+        }
+        let bevel = SketchEntity(.line(start, end))
+        let guideA = SketchEntity(.line(corner.point, start), construction: true)
+        let guideB = SketchEntity(.line(corner.point, end), construction: true)
+        guard [bevel, guideA, guideB].allSatisfy({ $0.curve.isValid(in: coordinateSpace) }) else {
+            throw SketchError.invalid("The chamfer is too short or falls outside the sketch bounds.")
+        }
+        try OffsetOutline.requireClear([bevel.curve], from: corner.neighbors,
+                                       message: "The chamfer would touch or cross another profile curve.")
+
+        let virtualCorner = SketchRef(guideA.id, .start)
+        let (retained, released) = chamferConstraints(on: [a, b], virtualCorner: virtualCorner)
+        let guideEndA = SketchRef(guideA.id, .end), guideEndB = SketchRef(guideB.id, .end)
+        let guides = [SketchRef(guideA.id, .entity), SketchRef(guideB.id, .entity)]
+        let joinA = [a.endpoint, guideEndA], joinB = [b.endpoint, guideEndB]
+        let lengthA = SketchConstraint(.length, [guides[0]], .scalar(firstSetback))
+        let lengthB = secondSetback.map { SketchConstraint(.length, [guides[1]], .scalar($0)) }
+
+        var result = self
+        result.entities[corner.firstIndex].curve = remainingA
+        result.entities[corner.secondIndex].curve = remainingB
+        result.entities += [bevel, guideA, guideB]
+        result.constraints = retained + [
+            SketchConstraint(.coincident, [virtualCorner, SketchRef(guideB.id, .start)]),
+            SketchConstraint(.coincident, joinA), SketchConstraint(.coincident, joinB),
+            SketchConstraint(.tangentAtJoin, joinA), SketchConstraint(.tangentAtJoin, joinB),
+            SketchConstraint(.coincident, [a.endpoint, SketchRef(bevel.id, .start)]),
+            SketchConstraint(.coincident, [b.endpoint, SketchRef(bevel.id, .end)]),
+            lengthA, lengthB ?? SketchConstraint(.equalLength, guides)
+        ]
+        return SketchCornerChamfer(
+            draft: result, bevelID: bevel.id, firstSetbackConstraintID: lengthA.id,
+            secondSetbackConstraintID: lengthB?.id, releasedConstraints: released,
+            removed: [.line(a.near, start), .line(b.near, end)]
+        )
+    }
 }
 
-private struct SketchFilletArm {
+private enum SketchCornerTreatment {
+    case fillet, chamfer
+
+    var action: String { self == .fillet ? "filleting" : "chamfering" }
+    var name: String { self == .fillet ? "fillet" : "chamfer" }
+}
+
+private struct SketchLineCorner {
+    let firstIndex: Int
+    let secondIndex: Int
+    let first: SketchCornerArm
+    let second: SketchCornerArm
+    let point: Point2
+    let angle: Double
+    let cross: Double
+    let neighbors: [Curve]
+}
+
+private struct SketchCornerArm {
     let endpoint: SketchRef
     let near: Point2
     let far: Point2
 
     var direction: Point2 { simd_normalize(far - near) }
+    var farEndpoint: SketchRef? {
+        endpoint.entityId.map { SketchRef($0, endpoint.role == .start ? .end : .start) }
+    }
 
     static func ends(of entity: SketchEntity, in space: SketchCoordinateSpace) -> [Self]? {
         guard case .line(let start, let end) = entity.curve, entity.curve.isValid(in: space) else { return nil }
@@ -255,6 +292,111 @@ private struct SketchFilletArm {
 
     func replacingEndpoint(with point: Point2) -> Curve {
         endpoint.role == .start ? .line(point, far) : .line(far, point)
+    }
+}
+
+private extension SketchDraft {
+    func lineCorner(between first: CADID, and second: CADID, treatment: SketchCornerTreatment) throws -> SketchLineCorner {
+        guard first != second,
+              let firstIndex = entities.firstIndex(where: { $0.id == first && !$0.construction }),
+              let secondIndex = entities.firstIndex(where: { $0.id == second && !$0.construction }),
+              let firstArms = SketchCornerArm.ends(of: entities[firstIndex], in: coordinateSpace),
+              let secondArms = SketchCornerArm.ends(of: entities[secondIndex], in: coordinateSpace) else {
+            throw SketchError.invalid("Select two profile lines that share a corner.")
+        }
+        let lines: Set<CADID> = [first, second]
+        guard lines.isDisjoint(with: linkedPatternEntities),
+              sketchPatterns.allSatisfy({ lines.isDisjoint(with: $0.sourceIDs) }) else {
+            throw SketchError.invalid("Make the sketch pattern independent before \(treatment.action) its source or copied curves.")
+        }
+        guard lines.isDisjoint(with: linkedMirrorEntities),
+              mirrorLinks.allSatisfy({ !lines.contains($0.axisID) && lines.isDisjoint(with: $0.sourceIDs) }) else {
+            throw SketchError.invalid("Make the linked mirror independent before \(treatment.action) its source, axis, or copied curves.")
+        }
+        if treatment == .chamfer {
+            guard lines.isDisjoint(with: linkedOutlineEntities),
+                  outlineOffsets.allSatisfy({ lines.isDisjoint(with: $0.sourceIDs) }) else {
+                throw SketchError.invalid("Make the linked outline independent before chamfering its source or copied curves.")
+            }
+        }
+        guard !constraints.contains(where: { constraint in
+            constraint.kind == .lockCurve && constraint.refs.contains { $0.entityId.map(lines.contains) == true }
+        }) else {
+            let action = treatment == .fillet ? "rounding" : "chamfering"
+            throw SketchError.invalid("Make the selected lines independent before \(action) their corner.")
+        }
+
+        let tolerance = SketchSolver.linearTolerance
+        let joints = firstArms.flatMap { a in
+            secondArms.filter { simd_distance(a.near, $0.near) <= tolerance }.map { (a, $0) }
+        }
+        guard joints.count == 1, let (a, b) = joints.first else {
+            throw SketchError.invalid("The two lines must share exactly one endpoint.")
+        }
+        let u = a.direction, v = b.direction
+        let cross = u.x * v.y - u.y * v.x
+        let angle = atan2(abs(cross), simd_dot(u, v))
+        let angularTolerance = SketchSolver.angularTolerance
+        guard angle > angularTolerance, angle < .pi - angularTolerance else {
+            throw SketchError.invalid("A \(treatment.name) needs a corner between non-collinear lines.")
+        }
+
+        // Intersect the actual supports without moving the original far endpoints.
+        let separation = b.near - a.near
+        let point = a.near + ((separation.x * v.y - separation.y * v.x) / cross) * u
+        guard simd_distance(point, a.near) <= tolerance, simd_distance(point, b.near) <= tolerance else {
+            throw SketchError.invalid("The supports do not meet close enough to the shared endpoint.")
+        }
+        let neighbors: [Curve] = entities.compactMap { entity in
+            !entity.construction && !lines.contains(entity.id) && entity.curve.isValid(in: coordinateSpace) ? entity.curve : nil
+        }
+        guard !neighbors.contains(where: { curve in
+            [point, a.near, b.near].contains { curve.outlineDistance(to: $0) <= tolerance }
+        }) else {
+            throw SketchError.invalid("The corner also meets another profile curve.")
+        }
+        return SketchLineCorner(firstIndex: firstIndex, secondIndex: secondIndex, first: a, second: b,
+                                point: point, angle: angle, cross: cross, neighbors: neighbors)
+    }
+
+    func chamferConstraints(on arms: [SketchCornerArm], virtualCorner: SketchRef)
+        -> (retained: [SketchConstraint], released: [SketchConstraint]) {
+        let replaced = Set(arms.map(\.endpoint))
+        let armIDs = Set(arms.compactMap { $0.endpoint.entityId })
+        var retained: [SketchConstraint] = []
+        var released: [SketchConstraint] = []
+        for constraint in constraints {
+            let references = Set(constraint.refs)
+            if constraint.kind == .coincident && references == replaced { continue }
+            let usesOriginalEndpoint = !references.isDisjoint(with: replaced)
+            let usesOriginalArm = constraint.refs.contains { $0.role == .entity && $0.entityId.map(armIDs.contains) == true }
+            if (usesOriginalArm && [.equalLength, .midpoint].contains(constraint.kind))
+                || (usesOriginalEndpoint && constraint.kind == .tangentAtJoin) {
+                released.append(constraint)
+                continue
+            }
+            var mapped = constraint
+            if constraint.kind == .length, usesOriginalArm,
+               let entityID = constraint.refs.first?.entityId,
+               let far = arms.first(where: { $0.endpoint.entityId == entityID })?.farEndpoint {
+                // Keep the dimension identity and measure the original full span to the virtual corner.
+                mapped.kind = .distance
+                mapped.refs = [virtualCorner, far]
+            } else if usesOriginalEndpoint {
+                mapped.refs = constraint.refs.map { replaced.contains($0) ? virtualCorner : $0 }
+            }
+            if mapped != constraint {
+                let changedReferences = Set(mapped.refs)
+                if changedReferences.count != mapped.refs.count || retained.contains(where: {
+                    $0.kind == mapped.kind && Set($0.refs) == changedReferences
+                }) {
+                    released.append(constraint)
+                    continue
+                }
+            }
+            retained.append(mapped)
+        }
+        return (retained, released)
     }
 }
 

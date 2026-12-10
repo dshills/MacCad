@@ -384,6 +384,10 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
         self.id = id; self.kind = kind; self.refs = refs; self.value = value
     }
 
+    static func supportsTangentJoin(_ first: Curve.Kind, _ second: Curve.Kind) -> Bool {
+        (first == .line && (second == .line || second == .arc)) || (first == .arc && second == .line)
+    }
+
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
         id = try object.decode(CADID.self, forKey: "id")
@@ -552,8 +556,8 @@ public struct SketchDraft: Equatable, Sendable {
             case .tangentInside:
                 guard radii[0] != nil, radii[1] != nil else { return nil }
             case .tangentAtJoin:
-                guard (curves[0]?.kind == .line && curves[1]?.kind == .arc)
-                        || (curves[0]?.kind == .arc && curves[1]?.kind == .line),
+                guard let first = curves[0]?.kind, let second = curves[1]?.kind,
+                      SketchConstraint.supportsTangentJoin(first, second),
                       refs.allSatisfy({ $0.role.isEndpoint }),
                       duplicate(.coincident, refs) else { return nil }
             case .lockCurve:
@@ -1035,9 +1039,8 @@ private extension SketchConstraint {
         case .tangentInside:
             return refs[0] != refs[1] && round(0) && round(1)
         case .tangentAtJoin:
-            let kinds = referenced.map(\.kind)
             return refs.allSatisfy { $0.role.isEndpoint }
-                && (kinds == [.line, .arc] || kinds == [.arc, .line])
+                && Self.supportsTangentJoin(referenced[0].kind, referenced[1].kind)
         case .lockCurve:
             return false
         }

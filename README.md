@@ -80,6 +80,8 @@ Choose **Offset Outline** to copy a closed boundary inward or outward. Click a c
 
 Choose **Sketch Fillet** to round a profile corner before extruding it. Pick its two straight sides, enter a **Radius** or a named parameter, and choose **Preview**. The canvas shows the tangent arc and marks the two spans it replaces. If shortening the lines removes a driving constraint, the inspector names it and asks you to **Apply and Remove Constraints**. After applying, edit the radius in the sketch ledger or change its named parameter.
 
+Choose **Sketch Chamfer** to bevel a profile corner. Pick two meeting lines, choose **Equal** or **Two Distances**, and enter the setbacks along the chosen lines. The preview shows the bevel and marks the removed spans. **Apply Chamfer** records one Sketch Undo step. If the new bevel affects downstream references, **Finish Sketch** opens a review. Edit the setbacks later through the construction-line dimensions in the sketch ledger or by changing their named parameters.
+
 ## Draw and edit a spline
 
 1. In Sketch, choose **Spline** from the floating toolbar or find it with **Command-K**. Click the start, the two control points, then the end. Snap the endpoints to existing curves to close a profile.

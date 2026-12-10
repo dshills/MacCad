@@ -1317,7 +1317,7 @@ private struct Equations {
                                     outerOverride: alternateEnclosures[constraint.id]))
             case .tangentAtJoin:
                 let first = try curve(refs[0]), second = try curve(refs[1])
-                guard (first.kind == .line && second.kind == .arc) || (first.kind == .arc && second.kind == .line) else {
+                guard SketchConstraint.supportsTangentJoin(first.kind, second.kind) else {
                     throw invalid()
                 }
                 // Outgoing tangents must oppose one another to keep the join smooth without a cusp.

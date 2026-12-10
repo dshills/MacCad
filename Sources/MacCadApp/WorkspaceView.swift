@@ -949,7 +949,7 @@ struct WorkspaceView: View {
                 } else if let outline {
                     SketchOutlineInspector(document: document, outline: outline, session: session, style: style)
                 } else if let fillet {
-                    SketchFilletInspector(document: document, fillet: fillet, session: session, style: style)
+                    SketchCornerInspector(document: document, corner: fillet, session: session, style: style)
                 } else if let paste {
                     SketchPasteInspector(document: document, paste: paste, style: style)
                 } else if let move {

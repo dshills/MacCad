@@ -3319,15 +3319,28 @@ final class SceneDocument: ObservableObject {
     }
 
     var canBeginSketchFillet: Bool { canBeginSketchPreviewCommand && sketchFilletOptions.count >= 2 }
+    var canBeginSketchChamfer: Bool { canBeginSketchFillet }
 
-    func beginSketchFillet() {
+    func beginSketchFillet() { beginSketchCorner(.fillet) }
+
+    func beginSketchChamfer() { beginSketchCorner(.chamfer) }
+
+    private func beginSketchCorner(_ kind: SketchFilletDraft.Kind) {
         guard canBeginSketchFillet else { return }
-        let selected = Set(sketchTools.selection.compactMap(\.entityId))
-        let lines = sketchFilletOptions.filter { selected.contains($0.id) }
+        let selected = sketchTools.selection.compactMap(\.entityId)
+        let options = sketchFilletOptions.map(\.id)
+        let lines: [CADID]
+        if kind == .chamfer {
+            var unselected = Set(options)
+            lines = selected.filter { unselected.remove($0) != nil }
+        } else {
+            let selection = Set(selected)
+            lines = options.filter(selection.contains)
+        }
         sketchTools.choose(.select)
-        sketchFillet = SketchFilletDraft(first: lines.count <= 2 ? lines.first?.id : nil,
-                                        second: lines.count == 2 ? lines.last?.id : nil,
-                                        radius: Dimensions.format(2, unit: unit))
+        sketchFillet = SketchFilletDraft(kind: kind, first: lines.count <= 2 ? lines.first : nil,
+                                        second: lines.count == 2 ? lines.last : nil,
+                                        defaultDistance: Dimensions.format(2, unit: unit))
         error = nil
     }
 
@@ -3349,43 +3362,89 @@ final class SceneDocument: ObservableObject {
     }
 
     func setSketchFilletRadius(_ radius: String) {
-        guard sketchFillet?.radius != radius else { return }
+        guard let fillet = sketchFillet, fillet.kind == .fillet, fillet.radius != radius else { return }
         changeSketchFillet { $0.radius = radius }
+    }
+
+    func setSketchChamferSetbacks(_ value: String, first: Bool) {
+        guard let chamfer = sketchFillet, chamfer.kind == .chamfer,
+              value != (first ? chamfer.firstSetback : chamfer.secondSetback) else { return }
+        changeSketchFillet {
+            if first { $0.firstSetback = value } else { $0.secondSetback = value }
+        }
+    }
+
+    func setSketchChamferUsesTwoSetbacks(_ enabled: Bool) {
+        guard let chamfer = sketchFillet, chamfer.kind == .chamfer, chamfer.usesTwoSetbacks != enabled else { return }
+        changeSketchFillet {
+            $0.usesTwoSetbacks = enabled
+            if enabled { $0.secondSetback = chamfer.secondSetback }
+        }
     }
 
     private func changeSketchFillet(_ change: (inout SketchFilletDraft) -> Void) {
         guard !isWorking, var fillet = sketchFillet else { return }
         change(&fillet)
-        fillet.review = nil
+        fillet.reviewIsCurrent = false
+        if fillet.kind == .fillet { fillet.review = nil }
         sketchFillet = fillet
         error = nil
     }
 
     func previewSketchFillet() {
-        guard !isWorking, let fillet = sketchFillet, let first = fillet.first, let second = fillet.second,
+        guard !isWorking, var fillet = sketchFillet, let first = fillet.first, let second = fillet.second,
               let source = sketch else { return }
-        sketchFillet?.review = nil
+        fillet.reviewIsCurrent = false
+        if fillet.kind == .fillet { fillet.review = nil }
+        sketchFillet = fillet
         run(previewing: true) { document in
-            let radius = try SketchDimensionInput(fillet.radius, kind: .length, unit: document.unit,
-                                                  parameters: document.parameterValues)
-            let corner = try source.draft.filletCorner(between: first, and: second, radius: radius.value)
+            let unit = document.unit
+            let parameters = document.parameterValues
+            let change: (draft: SketchDraft, created: CADID, removed: [Curve], released: [SketchConstraint],
+                         formulas: [(CADID, ParameterFormula?)])
+            switch fillet.kind {
+            case .fillet:
+                let radius = try SketchDimensionInput(fillet.radius, kind: .length, unit: unit, parameters: parameters)
+                let corner = try source.draft.filletCorner(between: first, and: second, radius: radius.value)
+                change = (corner.draft, corner.arcID, corner.removed, corner.releasedConstraints,
+                          [(corner.radiusConstraintID, radius.formula)])
+            case .chamfer:
+                let setback = try SketchDimensionInput(fillet.firstSetback, kind: .length, unit: unit, parameters: parameters)
+                let other = fillet.usesTwoSetbacks
+                    ? try SketchDimensionInput(fillet.secondSetback, kind: .length, unit: unit, parameters: parameters) : nil
+                let corner = try source.draft.chamferCorner(between: first, and: second,
+                                                           firstSetback: setback.value, secondSetback: other?.value)
+                var formulas = [(corner.firstSetbackConstraintID, setback.formula)]
+                if let id = corner.secondSetbackConstraintID { formulas.append((id, other?.formula)) }
+                change = (corner.draft, corner.bevelID, corner.removed, corner.releasedConstraints, formulas)
+            }
             var proposed = source
-            proposed.draft = corner.draft
-            let survivingDimensions = Set(corner.draft.constraints.map(\.id) + corner.draft.outlineOffsets.map(\.id)
-                                          + corner.draft.rectangularPatterns.map(\.id) + corner.draft.circularPatterns.map(\.id))
+            proposed.draft = change.draft
+            let survivingDimensions = Set(change.draft.constraints.map(\.id) + change.draft.outlineOffsets.map(\.id)
+                                          + change.draft.rectangularPatterns.map(\.id) + change.draft.circularPatterns.map(\.id))
             proposed.dimensionFormulas = source.dimensionFormulas.filter { survivingDimensions.contains($0.key.constraint) }
-            proposed.dimensionFormulas[.scalar(corner.radiusConstraintID)] = radius.formula
-            let preview = try await document.checkSketchGeometry(proposed, source: fillet.lines,
-                                                                  created: [corner.arcID], action: "fillet")
-            guard document.sketchFillet?.id == fillet.id else { return }
-            document.sketchFillet?.review = .init(preview: preview, removed: corner.removed,
-                                                  releasedConstraints: corner.releasedConstraints)
+            for (id, formula) in change.formulas { proposed.dimensionFormulas[.scalar(id)] = formula }
+            let revision = document.part.package.manifest.revision
+            let candidate = try await document.prepareCandidate(for: document.sketchFeature(proposed))
+            let preview = try document.validatedSketchGeometry(proposed, source: fillet.lines, created: [change.created],
+                action: fillet.kind.rawValue, candidate: candidate, revision: revision,
+                allowingDownstreamProblems: fillet.kind == .chamfer)
+            guard var corner = document.sketchFillet, corner.id == fillet.id else { return }
+            corner.review = .init(preview: preview, removed: change.removed, releasedConstraints: change.released,
+                                  downstreamProblems: candidate.downstreamProblems)
+            corner.reviewIsCurrent = true
+            document.sketchFillet = corner
         }
     }
 
-    var canApplySketchFillet: Bool { canApplySketchGeometry(sketchFillet?.review?.preview) }
+    var canApplySketchFillet: Bool {
+        sketchFillet?.previewMatchesInputs == true && canApplySketchGeometry(sketchFillet?.review?.preview)
+    }
 
-    func applySketchFillet() { applySketchGeometry(sketchFillet?.review?.preview) }
+    func applySketchFillet() {
+        guard canApplySketchFillet else { return }
+        applySketchGeometry(sketchFillet?.review?.preview)
+    }
 
     func cancelSketchFillet() {
         guard sketchFillet != nil else { return }

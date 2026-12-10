@@ -347,41 +347,47 @@ struct SketchPatternInspector: View {
     }
 }
 
-struct SketchFilletInspector: View {
+struct SketchCornerInspector: View {
+    private enum Field: Hashable { case radius, firstSetback, secondSetback }
+
     @ObservedObject var document: SceneDocument
-    let fillet: SketchFilletDraft
+    let corner: SketchFilletDraft
     let session: SketchSession
     let style: WorkspaceStyle
-    @FocusState private var radiusFocused: Bool
+    @FocusState private var focusedField: Field?
 
     var body: some View {
-        let released = fillet.review?.releasedConstraints ?? []
+        let released = corner.previewMatchesInputs ? corner.review?.releasedConstraints ?? [] : []
+        let downstream = corner.previewMatchesInputs ? corner.review?.downstreamProblems ?? [] : []
+        let action = corner.kind == .chamfer ? "Chamfer" : "Fillet"
         VStack(alignment: .leading, spacing: 12) {
-            Text("Sketch Fillet").font(.headline)
+            Text("Sketch \(action)").font(.headline)
             Group {
                 linePicker(first: true)
                 linePicker(first: false)
-                if fillet.lines.count < 2 {
+                if corner.lines.count < 2 {
                     Text("Pick two straight sides of the same corner.")
                         .font(.caption).foregroundStyle(style.secondary)
                 }
-                HStack(spacing: 8) {
-                    let label = "Radius (\(document.unit.rawValue))"
-                    Text(label)
-                    TextField(label, text: Binding(get: { fillet.radius }, set: { document.setSketchFilletRadius($0) }))
-                        .labelsHidden()
-                        .accessibilityLabel(label)
-                        .focused($radiusFocused)
-                        .onSubmit {
-                            Task { @MainActor in
-                                await Task.yield()
-                                if !document.canApplySketchFillet { document.previewSketchFillet() }
-                            }
+                if corner.kind == .chamfer {
+                    Picker("Setbacks", selection: Binding(get: { corner.usesTwoSetbacks }, set: document.setSketchChamferUsesTwoSetbacks)) {
+                        Text("Equal").tag(false)
+                        Text("Two Distances").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    dimensionField(corner.usesTwoSetbacks ? "First setback" : "Setback", value: corner.firstSetback,
+                                   field: .firstSetback) { document.setSketchChamferSetbacks($0, first: true) }
+                    if corner.usesTwoSetbacks {
+                        dimensionField("Second setback", value: corner.secondSetback, field: .secondSetback) {
+                            document.setSketchChamferSetbacks($0, first: false)
                         }
+                    }
+                } else {
+                    dimensionField("Radius", value: corner.radius, field: .radius, set: document.setSketchFilletRadius)
                 }
             }.disabled(document.isWorking)
             if document.isWorking {
-                ProgressView("Checking Fillet…").controlSize(.small)
+                ProgressView("Checking \(action)…").controlSize(.small)
             } else if let message = document.error {
                 Label(message, systemImage: "exclamationmark.circle.fill")
                     .foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
@@ -390,33 +396,65 @@ struct SketchFilletInspector: View {
                       systemImage: "exclamationmark.triangle")
                     .foregroundStyle(style.count).fixedSize(horizontal: false, vertical: true)
             }
+            if !downstream.isEmpty {
+                Label("Finish Sketch will ask you to review changes to downstream features.",
+                      systemImage: "exclamationmark.link")
+                    .font(.caption).foregroundStyle(style.count)
+                ForEach(downstream.prefix(3)) { problem in
+                    LabeledContent(problem.name, value: problem.state.title).font(.caption).help(problem.message)
+                }
+                if downstream.count > 3 {
+                    Text("And \(downstream.count - 3) more").font(.caption).foregroundStyle(style.secondary)
+                }
+            }
+            if corner.review != nil, !corner.previewMatchesInputs {
+                Text("Previous preview").font(.caption).foregroundStyle(style.secondary)
+            }
             HStack {
                 Button("Cancel", action: document.cancelSketchFillet)
                 Spacer()
-                if fillet.review != nil {
-                    Button(released.isEmpty ? "Apply Fillet" : "Apply and Remove Constraints", action: document.applySketchFillet)
+                if corner.previewMatchesInputs {
+                    Button(released.isEmpty ? "Apply \(action)" : "Apply and Remove Constraints", action: document.applySketchFillet)
                         .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(radiusFocused || !released.isEmpty ? nil : .defaultAction)
+                        .keyboardShortcut(focusedField != nil || !released.isEmpty ? nil : .defaultAction)
                         .disabled(!document.canApplySketchFillet)
                 } else {
                     Button("Preview", action: document.previewSketchFillet)
                         .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(radiusFocused ? nil : .defaultAction)
-                        .disabled(fillet.lines.count != 2 || document.isWorking)
+                        .keyboardShortcut(focusedField == nil ? .defaultAction : nil)
+                        .disabled(corner.lines.count != 2 || document.isWorking)
                 }
             }
         }
         .padding(14)
     }
 
+    private func dimensionField(_ title: String, value: String, field: Field, set: @escaping (String) -> Void) -> some View {
+        let label = "\(title) (\(document.unit.rawValue))"
+        return LabeledContent(label) {
+            TextField(label, text: Binding(get: { value }, set: set))
+                .labelsHidden()
+                .accessibilityLabel(label)
+                .frame(maxWidth: 115)
+                .focused($focusedField, equals: field)
+                .onSubmit {
+                    Task { @MainActor in
+                        await Task.yield()
+                        if !document.canApplySketchFillet { document.previewSketchFillet() }
+                    }
+                }
+        }
+    }
+
     private func linePicker(first: Bool) -> some View {
-        let selection = Binding(get: { first ? fillet.first : fillet.second },
+        let options = Set(document.sketchFilletOptions.map(\.id))
+        let selection = Binding(get: { first ? corner.first : corner.second },
                                 set: { document.setSketchFilletLine($0, first: first) })
-        let other = first ? fillet.second : fillet.first
+        let other = first ? corner.second : corner.first
         return Picker(first ? "First Line" : "Second Line", selection: selection) {
             Text("Choose a line").tag(nil as CADID?)
             ForEach(Array(session.draft.entities.enumerated()), id: \.element.id) { index, entity in
-                if !entity.construction && entity.curve.kind == .line && entity.id != other {
+                if options.contains(entity.id), entity.id != other {
                     Text("Line \(index + 1)").tag(Optional(entity.id))
                 }
             }
@@ -1195,6 +1233,19 @@ struct SketchCanvas: View {
         .disabled(!document.canBeginSketchFillet)
         .help("Round the corner where two sketch lines meet")
         .accessibilityLabel("Sketch Fillet")
+        Button(action: document.beginSketchChamfer) {
+            HStack(spacing: 5) {
+                Image(systemName: "angle")
+                if showsLabels { Text("Chamfer") }
+            }
+            .font(.caption.weight(.medium))
+            .frame(minWidth: 30, minHeight: 26)
+            .padding(.horizontal, showsLabels ? 6 : 0)
+        }
+        .buttonStyle(.plain)
+        .disabled(!document.canBeginSketchChamfer)
+        .help("Bevel the corner between two sketch lines")
+        .accessibilityLabel("Sketch Chamfer")
         Divider().frame(height: 18).padding(.horizontal, 3)
         SketchConstraintMenu(document: document, tools: tools, session: session)
             .controlSize(.small)
@@ -1218,19 +1269,19 @@ struct SketchCanvas: View {
         let linked = session.linkedEntities
         let mirror = document.sketchMirror
         let outline = document.sketchOutline
-        let fillet = document.sketchFillet
+        let corner = document.sketchFillet
         let paste = document.sketchPaste
         let pasted = paste?.preview
         let move = document.sketchMove
         let movePreview = move?.preview
-        let filletLines = fillet?.lines ?? []
-        let filletReview = fillet?.review
+        let cornerLines = corner?.lines ?? []
+        let cornerReview = corner?.review
         let patternPreview = document.sketchPattern?.preview
         let circular = circularPatternPreview
         let geometryPreview = mirror?.preview ?? outline?.preview ?? pasted ?? patternPreview
         let editingMirror = mirror?.editingLink == nil ? nil : mirror?.preview
         let editingOffset = outline?.editingLink == nil ? nil : outline?.preview
-        let previewDraft = filletReview?.preview.session.draft ?? editingMirror?.session.draft ?? editingOffset?.session.draft ?? pasted?.session.draft
+        let previewDraft = cornerReview?.preview.session.draft ?? editingMirror?.session.draft ?? editingOffset?.session.draft ?? pasted?.session.draft
             ?? movePreview?.session.draft ?? patternPreview?.session.draft
         let previewCurves = editingMirror?.created ?? editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? patternPreview?.created ?? []
         return Canvas { context, _ in
@@ -1266,19 +1317,31 @@ struct SketchCanvas: View {
                     || rejection?.entities.contains(entity.id) == true
                 let isMirrorAxis = mirror?.axis == entity.id
                 let isOutline = outline?.boundary == entity.id || outline?.preview?.source.contains(entity.id) == true
-                let isFilletLine = filletLines.contains(entity.id)
-                let isFilletArc = filletReview?.preview.created.contains(entity.id) == true
+                let isCornerLine = cornerLines.contains(entity.id)
+                let isCornerJoin = cornerReview?.preview.created.contains(entity.id) == true
                 let ink = if isMirrorAxis { style.count }
                     else if invalid { style.invalid }
-                    else if isFilletArc { style.count }
-                    else if isFilletLine { style.linear }
+                    else if isCornerJoin { corner?.previewMatchesInputs == true ? style.count : style.secondary }
+                    else if isCornerLine { style.linear }
                     else if isOutline { style.linear.opacity(0.75) }
                     else if chosen { marqueeHits.contains(entity.id) ? marqueeInk ?? style.linear : style.linear }
                     else if projected.contains(entity.id) || linked.contains(entity.id) { style.linear.opacity(0.75) }
                     else { style.ink }
                 context.stroke(plane.path(for: entity.curve), with: .color(ink),
-                               style: StrokeStyle(lineWidth: invalid || chosen || isMirrorAxis || isOutline || isFilletLine || isFilletArc ? 2.4 : 1.6,
+                               style: StrokeStyle(lineWidth: invalid || chosen || isMirrorAxis || isOutline || isCornerLine || isCornerJoin ? 2.4 : 1.6,
                                                   dash: entity.construction ? [5, 4] : []))
+                if isCornerLine, let corner, corner.kind == .chamfer, corner.usesTwoSetbacks,
+                   case .line(let start, let end) = entity.curve {
+                    let a = plane.screen(start), b = plane.screen(end)
+                    let dx = b.x - a.x, dy = b.y - a.y
+                    let length = hypot(dx, dy)
+                    if length > 42 {
+                        let label = entity.id == corner.first ? "First" : "Second"
+                        let position = CGPoint(x: (a.x + b.x) / 2 + 12 * dy / length,
+                                               y: (a.y + b.y) / 2 - 12 * dx / length)
+                        context.draw(Text(label).font(.caption2.weight(.semibold)).foregroundColor(style.linear), at: position)
+                    }
+                }
                 if chosen && tools.tool == .select,
                    case .spline(let start, let control1, let control2, let end) = entity.curve {
                     let controls = Path {
@@ -1291,8 +1354,8 @@ struct SketchCanvas: View {
                                    style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 }
             }
-            if let filletReview {
-                for removed in filletReview.removed {
+            if let cornerReview {
+                for removed in cornerReview.removed {
                     context.stroke(plane.path(for: removed), with: .color(style.invalid.opacity(0.8)),
                                    style: StrokeStyle(lineWidth: 1.8, dash: [4, 4]))
                 }

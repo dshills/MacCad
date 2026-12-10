@@ -321,19 +321,42 @@ struct SketchOutlineDraft {
 }
 
 struct SketchFilletDraft {
+    enum Kind: String {
+        case fillet, chamfer
+    }
+
     struct Review {
         let preview: SketchGeometryPreview
         let removed: [Curve]
         let releasedConstraints: [SketchConstraint]
+        let downstreamProblems: [PartHistory.DownstreamProblem]
     }
 
     let id = UUID()
+    let kind: Kind
     var first: CADID?
     var second: CADID?
     var radius: String
+    var firstSetback: String
+    var usesTwoSetbacks = false
+    private var independentSetback: String?
+    var secondSetback: String {
+        get { independentSetback ?? firstSetback }
+        set { independentSetback = newValue }
+    }
     var review: Review?
+    var reviewIsCurrent = false
 
     var lines: Set<CADID> { Set([first, second].compactMap { $0 }) }
+    var previewMatchesInputs: Bool { review != nil && reviewIsCurrent }
+
+    init(kind: Kind, first: CADID?, second: CADID?, defaultDistance: String) {
+        self.kind = kind
+        self.first = first
+        self.second = second
+        radius = defaultDistance
+        firstSetback = defaultDistance
+    }
 }
 
 struct SketchEdgeProjectionDraft {
