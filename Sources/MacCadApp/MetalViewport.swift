@@ -5,6 +5,108 @@ import OSLog
 import SwiftUI
 import simd
 
+enum ViewportDetailLevel: Int, CaseIterable, Comparable, Sendable {
+    case medium, fine, extraFine
+
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+
+    init?(pixelsPerMillimeter: Double) {
+        guard pixelsPerMillimeter.isFinite else { return nil }
+        switch pixelsPerMillimeter {
+        case ..<12: return nil
+        case ..<40: self = .medium
+        case ..<160: self = .fine
+        default: self = .extraFine
+        }
+    }
+
+    var tolerances: (linear: Double, angular: Double) {
+        switch self {
+        case .medium: (0.025, 0.14)
+        case .fine: (0.00625, 0.075)
+        case .extraFine: (0.0015625, 0.04)
+        }
+    }
+}
+
+struct ViewportDetailCache: Sendable {
+    struct Request: Equatable, Sendable {
+        let sources: [UUID]
+        let active: Bool
+        let level: ViewportDetailLevel?
+    }
+
+    private struct Entry: Sendable {
+        var attemptedBudgets: [ViewportDetailLevel: Int] = [:]
+        var result: (level: ViewportDetailLevel, mesh: DisplayMesh)?
+    }
+
+    private static let maximumBodies = 8
+    private static let maximumSourceTriangles = 40_000
+    private static let maximumTrianglesPerBody = 160_000
+    private static let maximumTriangles = 320_000
+    private var entries: [UUID: Entry] = [:]
+
+    static func request(for bodies: [EvaluatedBody], enabled: Bool, canRefine: Bool,
+                        pixelsPerMillimeter: Double) -> Request {
+        let active = enabled && !bodies.isEmpty && bodies.count <= maximumBodies
+        return Request(sources: active ? bodies.map(\.scene.mesh.id) : [], active: active,
+                       level: active && canRefine ? ViewportDetailLevel(pixelsPerMillimeter: pixelsPerMillimeter) : nil)
+    }
+
+    var meshes: [UUID: DisplayMesh] { entries.compactMapValues { $0.result?.mesh } }
+
+    mutating func retain(sources: [UUID]) {
+        let active = Set(sources)
+        entries = entries.filter { active.contains($0.key) }
+    }
+
+    func refining(_ bodies: [EvaluatedBody], to level: ViewportDetailLevel, using service: GeometryService) async throws -> Self? {
+        var refined = self, changed = false
+        var remainingTriangles = Self.maximumTriangles - meshes.values.reduce(0) { $0 + $1.indices.count / 3 }
+        for body in bodies {
+            try Task.checkCancellation()
+            let source = body.scene.mesh
+            guard source.indices.count / 3 <= Self.maximumSourceTriangles,
+                  source.faceKeys.contains(where: { !source.planarFaceKeys.contains($0) })
+                    || source.edges.contains(where: { $0.role != .seam && !$0.isStraight }) else { continue }
+            var entry = refined.entries[source.id] ?? Entry()
+            let replacementBudget = remainingTriangles + (entry.result?.mesh.indices.count ?? 0) / 3
+            let limit = min(Self.maximumTrianglesPerBody, replacementBudget)
+            guard limit > source.indices.count / 3 else { continue }
+            let candidates = ViewportDetailLevel.allCases.reversed().filter { candidate in
+                candidate <= level && (entry.result.map { candidate > $0.level } ?? true)
+                    && limit > entry.attemptedBudgets[candidate, default: 0]
+            }
+            guard !candidates.isEmpty else { continue }
+            for candidate in candidates {
+                entry.attemptedBudgets[candidate] = limit
+                let tolerance = candidate.tolerances
+                do {
+                    if let mesh = try await service.refinedDisplayMesh(for: body.scene.solid, linear: tolerance.linear,
+                                                                       angular: tolerance.angular, maximumTriangleCount: limit) {
+                        remainingTriangles = replacementBudget - mesh.indices.count / 3
+                        entry.result = (candidate, mesh)
+                        break
+                    }
+                } catch is CancellationError { throw CancellationError() }
+                catch { continue }
+            }
+            try Task.checkCancellation()
+            refined.entries[source.id] = entry
+            changed = true
+        }
+        return changed ? refined : nil
+    }
+}
+
+extension EvaluatedBody {
+    func usingDisplayMesh(in refinements: [UUID: DisplayMesh]) -> Self {
+        guard let mesh = refinements[scene.mesh.id] else { return self }
+        return Self(version: version, scene: scene.replacingDisplayMesh(with: mesh), rgba: rgba)
+    }
+}
+
 struct MetalViewport: NSViewRepresentable {
     @ObservedObject var document: SceneDocument
     @ObservedObject var viewportCamera: ViewportCamera
@@ -12,6 +114,7 @@ struct MetalViewport: NSViewRepresentable {
     var section: ViewportSection? = nil
     var sectionGeometry: ViewportSectionGeometry? = nil
     var focusedSectionBody: BodyVersion? = nil
+    var refinements: [UUID: DisplayMesh] = [:]
     var changeSplit: ((Double?) -> Void)? = nil
     var toggleFeatureTrail: (() -> Void)? = nil
     @Environment(\.colorSchemeContrast) private var contrast
@@ -32,7 +135,7 @@ struct MetalViewport: NSViewRepresentable {
         viewport.toggleFeatureTrail = toggleFeatureTrail
         viewport.update(increasedContrast: contrast == .increased, light: colorScheme == .light,
                         blueprintSplit: blueprintSplit, section: section, sectionGeometry: sectionGeometry,
-                        focusedSectionBody: focusedSectionBody)
+                        focusedSectionBody: focusedSectionBody, refinements: refinements)
     }
 }
 
@@ -44,6 +147,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private weak var document: SceneDocument?
     private let renderer: ViewportRenderer
     private var meshSources: [MeshSource] = []
+    private var displayedBodies: [EvaluatedBody] = []
+    private var displayedRefinements: [UUID: UUID] = [:]
     private(set) var meshUploadCount = 0
     private var displayedGeneration: UUID?, displayedInterference: UUID?
     private var displayedPicks: [SceneDocument.Pick] = [], displayedInspectedEdge: SceneDocument.Pick?
@@ -83,7 +188,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     func update(increasedContrast: Bool, light: Bool, blueprintSplit: Double? = nil,
                 section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil,
-                focusedSectionBody: BodyVersion? = nil) {
+                focusedSectionBody: BodyVersion? = nil, refinements: [UUID: DisplayMesh] = [:]) {
         guard let document else { return }
         self.blueprintSplit = blueprintSplit; self.section = section
         renderer.focusedSectionBody = focusedSectionBody
@@ -93,8 +198,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         let measureSubshapes = document.measurementMode != nil && !document.picks.isEmpty
         let lightChanged = light != self.light
+        let refinementIDs = refinements.mapValues(\.id)
         let rebuild = displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
-            || lightChanged || measureSubshapes != displayedMeasurementSubshapes
+            || lightChanged || measureSubshapes != displayedMeasurementSubshapes || refinementIDs != displayedRefinements
         let layout = document.viewportSketchPatternLayout
         let guides = (layout == nil ? document.viewportExtrusionStartGuide : []) + document.viewportExtrusionEndGuides
         if layout != sketchPatternLayout || guides != extrusionGuides {
@@ -107,17 +213,27 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             displayedMeasurementSubshapes = measureSubshapes
             clearColor = light ? MTLClearColorMake(0.933, 0.945, 0.961, 1)
                 : (increasedContrast ? MTLClearColorMake(0.015, 0.02, 0.03, 1) : ViewportRenderer.background)
-            let parts = document.visibleGeometry
-            let meshes = parts.isEmpty ? (document.legacyViewportScene.map { [$0.mesh] } ?? []) : parts.map(\.scene.mesh)
-            do {
-                let colors = parts.map { body -> SIMD3<Float>? in
-                    guard let rgba = body.rgba, rgba.count == 4 else { return nil }
-                    return SIMD3(Float(rgba[0]), Float(rgba[1]), Float(rgba[2]))
-                }
+            let baseParts = document.visibleGeometry
+            var parts = refinements.isEmpty ? baseParts : baseParts.map { $0.usingDisplayMesh(in: refinements) }
+            let colors = baseParts.map { body -> SIMD3<Float>? in
+                guard let rgba = body.rgba, rgba.count == 4 else { return nil }
+                return SIMD3(Float(rgba[0]), Float(rgba[1]), Float(rgba[2]))
+            }
+            func upload(_ bodies: [EvaluatedBody]) throws -> [DisplayMesh] {
+                let meshes = bodies.isEmpty ? (document.legacyViewportScene.map { [$0.mesh] } ?? []) : bodies.map(\.scene.mesh)
                 let sources = meshes.enumerated().map { MeshSource(id: $1.id, color: colors.indices.contains($0) ? colors[$0] : nil) }
                 if sources != meshSources {
                     try renderer.setMeshes(meshes, colors: colors, light: light)
                     meshSources = sources; meshUploadCount += 1
+                }
+                return meshes
+            }
+            do {
+                let meshes: [DisplayMesh]
+                do { meshes = try upload(parts) }
+                catch where !refinements.isEmpty {
+                    parts = baseParts
+                    meshes = try upload(parts)
                 }
                 func indices(_ match: (EvaluatedBody) -> Bool) -> IndexSet { IndexSet(parts.indices.filter { match(parts[$0]) }) }
                 let checkingInterference = document.measurementMode == .clearance
@@ -141,14 +257,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                                 increasedContrast: increasedContrast, light: light, presets: visiblePresets)
                 sketches = document.viewportSketches; sketchProjection = nil
                 try updateSketchPaths(for: document)
+                displayedBodies = parts
                 renderingFailed = false
                 setAccessibilityValue(!meshes.isEmpty ? "Solid displayed" : sketches.isEmpty ? "Empty" : "Sketch displayed")
             } catch {
                 try? renderer.setMesh(nil); try? renderer.setSketchPaths([])
-                sketches = []; sketchPaths = []; meshSources = []; renderingFailed = true
+                sketches = []; sketchPaths = []; meshSources = []; displayedBodies = []; renderingFailed = true
                 setAccessibilityValue(error.localizedDescription)
             }
             displayedGeneration = document.viewportGeneration
+            displayedRefinements = refinementIDs
         }
         renderer.bodyAppearance.showsTangentEdges = document.viewportShowsTangentEdges
         let holeCommand = document.showsModelInputs && document.command?.hole != nil ? document.command : nil
@@ -156,7 +274,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let inspectedEdge = renderingFailed ? nil : document.edgeInspection?.pick
         if rebuild || picks != displayedPicks || inspectedEdge != displayedInspectedEdge {
             do {
-                try renderer.setSelection(picks, in: document.visibleGeometry, light: light,
+                try renderer.setSelection(picks, in: displayedBodies, light: light,
                                           increasedContrast: increasedContrast, inspectedEdge: inspectedEdge)
                 displayedPicks = picks; displayedInspectedEdge = inspectedEdge
             } catch {
@@ -360,7 +478,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
         let hit = ViewportPick.findSelection(
             point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)), size: bounds.size, camera: document.camera,
-            bodies: choosingContours ? [] : document.visibleGeometry, sketches: selectableSketches,
+            bodies: choosingContours ? [] : displayedBodies, sketches: selectableSketches,
             sketchesOnly: choosingProfile || pathPlane != nil, datums: displayedDatums,
             kind: kind, target: target, split: blueprintSplit, section: section,
             sectionSurfaces: choosingContours ? [] : sectionGeometry?.surfaces ?? [],
@@ -415,7 +533,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         // Reject an actual face in front of the marker; empty space stays pickable when a pattern misses stock.
         let target = SIMD2(Float(center.x), Float(bounds.height - center.y))
         if case .solid(let obstruction)? = ViewportPick.findSelection(
-            point: target, size: bounds.size, camera: camera, bodies: document.visibleGeometry,
+            point: target, size: bounds.size, camera: camera, bodies: displayedBodies,
             kind: .face, split: blueprintSplit, section: self.section,
             sectionSurfaces: sectionGeometry?.surfaces ?? [], drawableSize: drawableSize),
            let location = obstruction.location {
@@ -506,7 +624,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
            displayedGeneration == document.viewportGeneration, sectionAllowsPicking(atX: anchor.x),
            case .solid(let hit)? = ViewportPick.findSelection(
             point: SIMD2(Float(anchor.x), Float(anchor.y)), size: size, camera: camera,
-            bodies: document.visibleGeometry, kind: .body, split: blueprintSplit, section: section,
+            bodies: displayedBodies, kind: .body, split: blueprintSplit, section: section,
             sectionSurfaces: sectionGeometry?.surfaces ?? [], drawableSize: projectionSize, radius: 0
            ) { surface = hit.location }
         camera.zoom(amount, anchoredAt: anchor, in: size, aspect: Float(projectionSize.width / projectionSize.height),

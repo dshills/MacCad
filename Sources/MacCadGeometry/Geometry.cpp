@@ -42,10 +42,12 @@
 #include <HLRAlgo_Projector.hxx>
 #include <HLRBRep_Algo.hxx>
 #include <HLRBRep_HLRToShape.hxx>
+#include <IMeshData_Status.hxx>
 #include <Interface_EntityIterator.hxx>
 #include <Interface_Graph.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
+#include <Message_ProgressIndicator.hxx>
 #include <NCollection_DataMap.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_IndexedDataMap.hxx>
@@ -889,8 +891,34 @@ bool hasCurvedEdgeBelowDeflection(const TopoDS_Shape &shape, double deflection) 
     return false;
 }
 
+class DisplayMeshProgress : public Message_ProgressIndicator {
+public:
+    DisplayMeshProgress(MCGShouldCancel shouldCancel, const void *context)
+        : shouldCancel(shouldCancel), context(context) {}
+
+    bool UserBreak() override { return shouldCancel(context) != 0; }
+
+protected:
+    void Show(const Message_ProgressScope &, bool) override {}
+
+private:
+    const MCGShouldCancel shouldCancel;
+    const void *const context;
+};
+
+struct DisplayMeshLimit {
+    size_t maximumTriangleCount = 0;
+    occ::handle<DisplayMeshProgress> progress;
+
+    bool cancelled() const { return !progress.IsNull() && progress->UserBreak(); }
+};
+
+MCGStatus cancelledTessellation() { return status(MCG_CANCELLED, "The display tessellation was canceled."); }
+
 template <typename Append>
-MCGStatus tessellateFaces(const MCGShape &shape, const IMeshTools_Parameters &parameters, Append append) {
+MCGStatus tessellateFaces(const MCGShape &shape, const IMeshTools_Parameters &parameters, Append append,
+                          const DisplayMeshLimit &limit = {}) {
+    if (limit.cancelled()) { return cancelledTessellation(); }
     // OCCT stores triangulations on the shape. Mesh a private topological copy.
     BRepBuilderAPI_Copy copy(shape.solid, true, false);
     BRepMesh_IncrementalMesh mesher;
@@ -911,10 +939,31 @@ MCGStatus tessellateFaces(const MCGShape &shape, const IMeshTools_Parameters &pa
     }
     const occ::handle<BRepMesh_Context> context = new BRepMesh_Context();
     context->SetFaceDiscret(new BRepMesh_FaceDiscret(new PlanarMeshFactory()));
-    mesher.Perform(context);
+    if (limit.progress.IsNull()) { mesher.Perform(context); }
+    else { mesher.Perform(context, limit.progress->Start()); }
+    if (limit.cancelled() || (mesher.GetStatusFlags() & IMeshData_UserBreak)) { return cancelledTessellation(); }
     if (!mesher.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not tessellate the shape."); }
     const auto faces = mapShapes(shape.solid, TopAbs_FACE);
+    if (limit.maximumTriangleCount != 0) {
+        // Count before packing positions, normals, and boundary polylines.
+        size_t remaining = limit.maximumTriangleCount;
+        for (int index = 1; index <= faces.Extent(); ++index) {
+            if (limit.cancelled()) { return cancelledTessellation(); }
+            TopLoc_Location location;
+            const auto face = TopoDS::Face(copy.ModifiedShape(faces(index)));
+            const auto &triangles = BRep_Tool::Triangulation(face, location);
+            if (triangles.IsNull() || triangles->NbTriangles() == 0) {
+                return status(MCG_KERNEL_ERROR, "A face could not be converted to display triangles.");
+            }
+            const auto count = static_cast<size_t>(triangles->NbTriangles());
+            if (count > remaining) {
+                return status(MCG_MESH_BUDGET_EXCEEDED, "The display mesh exceeds its triangle budget.");
+            }
+            remaining -= count;
+        }
+    }
     for (int index = 1; index <= faces.Extent(); ++index) {
+        if (limit.cancelled()) { return cancelledTessellation(); }
         // The copy history identifies each face but can normalize its orientation.
         // Winding comes from the face as it occurs in the original solid's shell.
         const auto &source = faces(index);
@@ -1166,8 +1215,9 @@ MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out) {
 }
 
 static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Parameters &parameters, MCGMesh **out,
-                                   bool classifyEdges = true) {
+                                   bool classifyEdges = true, const DisplayMeshLimit &limit = {}) {
     return guarded([&] {
+        if (limit.cancelled()) { return cancelledTessellation(); }
         auto mesh = std::make_unique<MCGMesh>();
         Bnd_Box bounds;
         BRepBndLib::AddOptimal(shape.solid, bounds, false, false);
@@ -1185,6 +1235,7 @@ static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Param
             const auto incidence = edgeFaceMap(shape.solid);
             FaceSurfaceCache surfaces;
             for (int index = 1; index <= edges.Extent(); ++index) {
+                if (limit.cancelled()) { return cancelledTessellation(); }
                 roles[index - 1] = displayEdgeRole(TopoDS::Edge(edges(index)), incidence, surfaces);
             }
             cornerRoles.resize(corners.Extent());
@@ -1204,12 +1255,13 @@ static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Param
             if (type == GeomAbs_Cylinder) { mesh->cylindricalFaceKeys.push_back(key); }
             else if (supportPlaneFromAdaptor(face, surface, type, plane)) { mesh->planarFaceKeys.push_back(key); }
             return status();
-        });
+        }, limit);
         if (tessellation.code != MCG_OK) { return tessellation; }
         mesh->filletFaceKeys = shape.filletFaceKeys;
         mesh->chamferFaceKeys = shape.chamferFaceKeys;
         mesh->edges.reserve(static_cast<size_t>(edges.Extent()));
         for (int index = 1; index <= edges.Extent(); ++index) {
+            if (limit.cancelled()) { return cancelledTessellation(); }
             const auto &edge = TopoDS::Edge(edges(index));
             const auto role = roles[index - 1];
             if (!appendEdge(*mesh, edge, static_cast<uint32_t>(index), role, displayRanges[index - 1],
@@ -1229,17 +1281,20 @@ static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Param
         mesh->corners.reserve(static_cast<size_t>(corners.Extent()));
         if (classifyEdges) { mesh->cornerRoles.reserve(static_cast<size_t>(corners.Extent())); }
         for (int index = 1; index <= corners.Extent(); ++index) {
+            if (limit.cancelled()) { return cancelledTessellation(); }
             const auto corner = toPoint(BRep_Tool::Pnt(TopoDS::Vertex(corners(index))));
             if (!inEnvelope(corner)) { return status(MCG_INVALID_SHAPE, "A vertex exceeds the modeling envelope."); }
             mesh->corners.push_back(relativePoint(corner, mesh->origin));
             if (classifyEdges) { mesh->cornerRoles.push_back(cornerRoles[index - 1].value_or(MCG_EDGE_FEATURE)); }
         }
+        if (limit.cancelled()) { return cancelledTessellation(); }
         *out = mesh.release();
         return status();
     });
 }
 
-MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out) {
+static MCGStatus tessellateDisplayWithTolerances(const MCGShape *shape, double linear, double angular,
+                                                 const DisplayMeshLimit &limit, MCGMesh **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A mesh output is required."); }
     *out = nullptr;
     if (!shape || !std::isfinite(linear) || linear <= 0 || !std::isfinite(angular) || angular <= 0) {
@@ -1247,7 +1302,26 @@ MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, M
     }
     IMeshTools_Parameters parameters;
     parameters.Deflection = linear; parameters.Angle = angular;
-    return tessellateDisplay(*shape, parameters, out);
+    return tessellateDisplay(*shape, parameters, out, true, limit);
+}
+
+MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out) {
+    return tessellateDisplayWithTolerances(shape, linear, angular, {}, out);
+}
+
+MCGStatus mcg_tessellate_with_budget(const MCGShape *shape, double linear, double angular,
+                                     size_t maximumTriangleCount, MCGShouldCancel shouldCancel,
+                                     const void *context, MCGMesh **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A mesh output is required."); }
+    *out = nullptr;
+    if (maximumTriangleCount == 0) {
+        return status(MCG_INVALID_INPUT, "The display mesh requires a positive triangle budget.");
+    }
+    return guarded([&] {
+        DisplayMeshLimit limit{maximumTriangleCount, {}};
+        if (shouldCancel) { limit.progress = new DisplayMeshProgress(shouldCancel, context); }
+        return tessellateDisplayWithTolerances(shape, linear, angular, limit, out);
+    });
 }
 
 MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLMesh **out) {

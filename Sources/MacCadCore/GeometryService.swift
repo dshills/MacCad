@@ -433,9 +433,27 @@ public struct SolidScene: Sendable {
     public let solid: Solid
     public let properties: SolidProperties
     public let mesh: DisplayMesh
+
+    /// Presents another display mesh of the same solid with its original exact properties.
+    public func replacingDisplayMesh(with mesh: DisplayMesh) -> SolidScene {
+        SolidScene(solid: solid, properties: properties, mesh: mesh)
+    }
 }
 
 public final class GeometryService: Sendable {
+    private struct WorkerCancellation: Sendable {
+        private let flag = OSAllocatedUnfairLock(initialState: false)
+
+        var isCancelled: Bool { flag.withLock { $0 } }
+        func callAsFunction() throws { if isCancelled { throw CancellationError() } }
+        func cancel() { flag.withLock { $0 = true } }
+    }
+
+    private struct DisplayMeshLimit {
+        let maximumTriangleCount: Int
+        let cancellation: WorkerCancellation
+    }
+
     private static let performance = OSSignposter(subsystem: "org.maccad.app", category: "performance")
     static let worker = DispatchQueue(label: "org.maccad.geometry", qos: .userInitiated)
     private static let workerBusy = OSAllocatedUnfairLock(initialState: false)
@@ -477,14 +495,50 @@ public final class GeometryService: Sendable {
         try await run { try self.tessellate(solid.pointer, linear: linear, angular: angular, includesReferences: true) }
     }
 
+    /// Builds matching triangles and edge polylines at finer tolerances. Returns nil when the mesh exceeds the budget.
+    public func refinedDisplayMesh(for solid: Solid, linear: Double, angular: Double,
+                                   maximumTriangleCount: Int) async throws -> DisplayMesh? {
+        try Task.checkCancellation()
+        guard maximumTriangleCount > 0 else { return nil }
+        return try await runCancellable { cancellation in
+            try self.buildDisplayMesh(solid.pointer, linear: linear, angular: angular,
+                                      includesReferences: true, buildPickIndex: true,
+                                      limit: DisplayMeshLimit(maximumTriangleCount: maximumTriangleCount,
+                                                              cancellation: cancellation))
+        }
+    }
+
     private func tessellate(_ shape: OpaquePointer, linear: Double, angular: Double,
                             includesReferences: Bool, buildPickIndex: Bool = true) throws -> DisplayMesh {
+        guard let mesh = try buildDisplayMesh(shape, linear: linear, angular: angular,
+                                              includesReferences: includesReferences, buildPickIndex: buildPickIndex) else {
+            throw GeometryFailure(.kernel, "OCCT returned no mesh.")
+        }
+        return mesh
+    }
+
+    private func buildDisplayMesh(_ shape: OpaquePointer, linear: Double, angular: Double,
+                                  includesReferences: Bool, buildPickIndex: Bool,
+                                  limit: DisplayMeshLimit? = nil) throws -> DisplayMesh? {
         let span = Self.performance.beginInterval("OCCT tessellation")
         defer { Self.performance.endInterval("OCCT tessellation", span) }
         var mesh: OpaquePointer?
-        try Self.check(mcg_tessellate(shape, linear, angular, &mesh))
+        let status = if let limit {
+            withUnsafePointer(to: limit.cancellation) { context in
+                mcg_tessellate_with_budget(shape, linear, angular, limit.maximumTriangleCount, { context in
+                    guard let context else { return 0 }
+                    return context.assumingMemoryBound(to: WorkerCancellation.self).pointee.isCancelled ? 1 : 0
+                }, context, &mesh)
+            }
+        } else {
+            mcg_tessellate(shape, linear, angular, &mesh)
+        }
+        if status.code == MCG_MESH_BUDGET_EXCEEDED { return nil }
+        if status.code == MCG_CANCELLED { throw CancellationError() }
+        try Self.check(status)
         guard let mesh else { throw GeometryFailure(.kernel, "OCCT returned no mesh.") }
         defer { mcg_release_mesh(mesh) }
+        try limit?.cancellation()
         return DisplayMesh(mcg_mesh_view(mesh), shape: includesReferences ? shape : nil, buildPickIndex: buildPickIndex)
     }
 
@@ -1868,15 +1922,14 @@ public final class GeometryService: Sendable {
         try await runCancellable { _ in try body() }
     }
 
-    private func runCancellable<T: Sendable>(_ body: @escaping @Sendable (() throws -> Void) throws -> T) async throws -> T {
+    private func runCancellable<T: Sendable>(_ body: @escaping @Sendable (WorkerCancellation) throws -> T) async throws -> T {
         try Task.checkCancellation()
-        let canceled = OSAllocatedUnfairLock(initialState: false)
+        let cancellation = WorkerCancellation()
         let result: T = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 Self.worker.async {
                     continuation.resume(with: Result {
-                        func checkCancelled() throws { if canceled.withLock({ $0 }) { throw CancellationError() } }
-                        try checkCancelled()
+                        try cancellation()
                         Self.workerBusy.withLock { $0 = true }
                         defer { Self.workerBusy.withLock { $0 = false } }
                         self.willRun?()
@@ -1884,11 +1937,11 @@ public final class GeometryService: Sendable {
                             try withPath(self.resources) { try Self.check(mcg_configure_resources($0)) }
                             Self.configuredResources.withLock { $0 = self.resources }
                         }
-                        return try body(checkCancelled)
+                        return try body(cancellation)
                     })
                 }
             }
-        } onCancel: { canceled.withLock { $0 = true } }
+        } onCancel: { cancellation.cancel() }
         try Task.checkCancellation()
         return result
     }

@@ -27,7 +27,9 @@ typedef enum {
     MCG_UNSUPPORTED_TOPOLOGY = 7,
     MCG_EMPTY_RESULT = 8,
     MCG_MULTIPLE_RESULTS = 9,
-    MCG_NO_MATERIAL_EFFECT = 10
+    MCG_NO_MATERIAL_EFFECT = 10,
+    MCG_MESH_BUDGET_EXCEEDED = 11,
+    MCG_CANCELLED = 12
 } MCGCode;
 
 typedef enum {
@@ -427,6 +429,12 @@ MCGStatus mcg_edge_projection_geometry(const MCGShape *shape, const char *key, u
 MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out);
 MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out);
 MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out);
+typedef int32_t (*MCGShouldCancel)(const void *context);
+// A positive triangle budget caps the packed display mesh. The optional thread-safe cancellation
+// callback and its context are borrowed only for this call. Budget refusal or cancellation returns no output.
+MCGStatus mcg_tessellate_with_budget(const MCGShape *shape, double linear, double angular,
+                                     size_t maximumTriangleCount, MCGShouldCancel shouldCancel,
+                                     const void *context, MCGMesh **out);
 // Returns only the planar intersection faces. A miss has area zero and no mesh.
 MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, MCGMesh **out);
 MCGMeshView mcg_mesh_view(const MCGMesh *mesh);

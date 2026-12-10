@@ -1595,6 +1595,14 @@ The hosted Metal checks rendered a 0.8 mm diagonal slot and a Ø2.7 mm pocket at
 
 Both focused Xcode tests passed in 0.288 seconds. The final warmed focused command took 36.806 seconds. The full suite used an isolated checkout of the Blueprint changes while separate MCP edits were in progress. It executed 649 tests in 122.830 seconds with 646 passes, three opt-in skips, and zero failures. The full command took 160.478 seconds including the build. The Blueprint test processes exited, and their disposable documents, build caches, logs, result bundles, and scratch files were removed.
 
+## Blueprint close-up geometry
+
+In the native app on the development Mac's 1× display, the magnified countersink rim stayed continuous and the bore measured exactly 4 mm. The hole callout followed the active rim from Top to Isometric. The rounded enclosure kept its smooth inner lip and outer wall at close zoom. At Fit, its XZ section at Y = 27 mm showed the hatched cap and its exact 468 mm² area. Starting and canceling a Shell edit after zooming returned the valid 34,611.734 mm³ enclosure without an undo entry. Native Retina playback and continuous pointer-drag orbit remain manual checks.
+
+The OCCT cylinder probe reduced the worst packed rim chord error from 0.049460 mm to 0.003115 mm and kept the original face and edge identities. An in-flight canceled refinement returned no mesh. The focused hosted tests also covered a tighter outer rim and bore, shared face and wire boundaries, a persistent pick at the improved silhouette, the exact triangle budget boundary, and reuse of a single refined mesh upload across an orbit. Recomputing the default mesh returned the same positions and indices. The serialized B-rep matched byte for byte.
+
+All three focused tests passed in 0.058 seconds. The final warmed focused command took 39.789 seconds. The full Xcode suite executed 652 tests in 123.556 seconds with 649 passes, three opt-in skips, and zero failures. The full command took 163.797 seconds including the build. All test processes exited, managed scratch was empty, and recovery matched its baseline. The disposable native fixtures, isolated build folders, and test results were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

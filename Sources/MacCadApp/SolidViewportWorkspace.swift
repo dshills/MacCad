@@ -63,6 +63,7 @@ struct SolidViewportWorkspace: View {
     @State private var blueprintResults: [BlueprintRequest: BlueprintResult] = [:]
     @State private var blueprintPins: [BlueprintPin] = []
     @State private var showBlueprintDimensions = false
+    @State private var viewportDetail = ViewportDetailCache()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
@@ -76,9 +77,6 @@ struct SolidViewportWorkspace: View {
         let currentPin = !document.editing ? selected.flatMap(pin(for:)) : nil
         let annotations = showsCallouts ? blueprintAnnotations(selected: selected, in: bodies) : []
         let blueprintRequests = annotations.map(\.request)
-        let labels = annotations.compactMap { annotation in
-            blueprintResults[annotation.request]?.anchors.flatMap { blueprintLabel(annotation.feature, anchors: $0, bodies: bodies) }
-        }
         let sampledBodies = activeSection.map { plane in bodies.filter { plane.intersects($0.scene.properties) } } ?? []
         let request = activeSection.map {
             SectionRequest(plane: $0.plane, offset: $0.offset,
@@ -87,9 +85,18 @@ struct SolidViewportWorkspace: View {
         let result = sectionResult.flatMap { $0.request == request ? $0 : nil }
         let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == sectionFocus }
         GeometryReader { geometry in
+            let density = blueprintDensity(in: geometry.size)
+            let detail = ViewportDetailCache.request(for: bodies, enabled: split != nil && activeSection == nil && !document.showsSketchCanvas,
+                                                     canRefine: !document.editing && !document.isWorking, pixelsPerMillimeter: density)
+            // Keep a cached mesh through small zoom changes around the first request threshold.
+            let refinements = detail.active && density >= 10 ? viewportDetail.meshes : [:]
+            let displayed = refinements.isEmpty ? bodies : bodies.map { $0.usingDisplayMesh(in: refinements) }
+            let labels = annotations.compactMap { annotation in
+                blueprintResults[annotation.request]?.anchors.flatMap { blueprintLabel(annotation.feature, anchors: $0, bodies: displayed) }
+            }
             ZStack(alignment: .topTrailing) {
                 MetalViewport(document: document, viewportCamera: viewportCamera, blueprintSplit: split, section: activeSection, sectionGeometry: result?.geometry,
-                              focusedSectionBody: focusedSlice?.body, changeSplit: { split = $0 },
+                              focusedSectionBody: focusedSlice?.body, refinements: refinements, changeSplit: { split = $0 },
                               toggleFeatureTrail: { showHistory.toggle() })
                 if !document.editing, let reading = viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
@@ -192,6 +199,7 @@ struct SolidViewportWorkspace: View {
                 if !trail.isEmpty, availableWidth >= 38 { featureRail(trail, maxWidth: min(availableWidth, 480)).padding(12) }
             }
             .coordinateSpace(name: "Solid viewport")
+            .task(id: detail) { await refineViewport(detail, bodies: bodies) }
         }
         .task(id: request) { guard let request, let activeSection else { return }; await sample(request, plane: activeSection, bodies: sampledBodies) }
         .task(id: sectionAlignment) {
@@ -212,6 +220,26 @@ struct SolidViewportWorkspace: View {
         .onChange(of: document.part.package.manifest.documentId) {
             blueprintPins.removeAll()
         }
+    }
+
+    private func blueprintDensity(in size: CGSize) -> Double {
+        let width = (size.width * displayScale).rounded()
+        let height = (size.height * displayScale).rounded()
+        guard width > 0, height > 0 else { return 0 }
+        return viewportCamera.value.orthographicPointsPerMillimeter(in: CGSize(width: width, height: height), aspect: Float(width / height))
+    }
+
+    private func refineViewport(_ request: ViewportDetailCache.Request, bodies: [EvaluatedBody]) async {
+        guard !Task.isCancelled else { return }
+        viewportDetail.retain(sources: request.sources)
+        guard let level = request.level else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(140))
+            if let refined = try await viewportDetail.refining(bodies, to: level, using: document.geometry) {
+                try Task.checkCancellation()
+                viewportDetail = refined
+            }
+        } catch { return }
     }
 
     private func toggleLabel(_ title: String, systemImage: String, active: Bool) -> some View {
@@ -1103,11 +1131,15 @@ fileprivate struct BlueprintEdgeAnchors: Sendable {
     let mesh: DisplayMesh; let edges: [DisplayMesh.Edge]
 
     func visiblePoint(in projection: BlueprintProjection, on version: BodyVersion, bodies: [EvaluatedBody]) -> CGPoint? {
+        guard let displayed = bodies.first(where: { $0.version == version })?.scene.mesh else { return nil }
+        let renderedEdges: [DisplayMesh.Edge]
+        if displayed.id == mesh.id { renderedEdges = edges }
+        else { renderedEdges = edges.compactMap { edge(withKey: $0.key, in: displayed.edges) } }
         let samplesPerEdge = 6
-        let projected = edges.compactMap { edge -> (edge: UInt32, points: [CGPoint])? in
-            let points = mesh.edgePoints[edge.points]
+        let projected = renderedEdges.compactMap { edge -> (edge: UInt32, points: [CGPoint])? in
+            let points = displayed.edgePoints[edge.points]
             let sampled = zip(points, points.dropFirst()).compactMap {
-                projection.clippedMidpoint(from: $0, to: $1, relativeTo: mesh.origin)
+                projection.clippedMidpoint(from: $0, to: $1, relativeTo: displayed.origin)
             }.evenlySampled(upTo: samplesPerEdge)
             return sampled.isEmpty ? nil : (edge.key, sampled)
         }
@@ -1119,6 +1151,18 @@ fileprivate struct BlueprintEdgeAnchors: Sendable {
             }
         }
         return nil
+    }
+
+    private func edge(withKey key: UInt32, in orderedEdges: [DisplayMesh.Edge]) -> DisplayMesh.Edge? {
+        // The bridge packs display edges in ascending B-rep ordinal order.
+        var start = 0, end = orderedEdges.count
+        while start < end {
+            let middle = start + (end - start) / 2
+            if orderedEdges[middle].key < key { start = middle + 1 }
+            else { end = middle }
+        }
+        guard start < orderedEdges.count, orderedEdges[start].key == key else { return nil }
+        return orderedEdges[start]
     }
 }
 

@@ -1173,6 +1173,132 @@ final class PhaseOneTests: XCTestCase {
         }
     }
 
+    @MainActor func testCloseUpDisplayMeshReducesPackedRimSagAndKeepsPersistentFacePicks() async throws {
+        let service = geometry
+        let outerRadius = 32.0, boreRadius = 4.0, thickness = 8.0
+        let profile = SketchDraft(entities: [
+            SketchEntity(.circle(center: .zero, radius: outerRadius)),
+            SketchEntity(.circle(center: .zero, radius: boreRadius))
+        ])
+        let results = try await service.extrude(profile, frame: SketchFrame(.xy), distance: thickness)
+        XCTAssertEqual(results.count, 1)
+        let solid = try XCTUnwrap(results.first?.solid)
+        let original = try await service.scene(for: solid)
+        let closeUp = try await service.refinedDisplayMesh(for: solid, linear: 0.00625, angular: 0.075,
+                                                          maximumTriangleCount: 50_000)
+        let mesh = try XCTUnwrap(closeUp)
+        let coarseMesh = original.mesh
+        XCTAssertGreaterThan(mesh.indices.count, coarseMesh.indices.count)
+        XCTAssertEqual(mesh.faceReferences, coarseMesh.faceReferences)
+        XCTAssertEqual(mesh.edgeReferences, coarseMesh.edgeReferences)
+        XCTAssertEqual(mesh.vertexReferences, coarseMesh.vertexReferences)
+        XCTAssertEqual(mesh.edges.map(\.key), coarseMesh.edges.map(\.key))
+        XCTAssertEqual(mesh.edges.map(\.role), coarseMesh.edges.map(\.role))
+
+        func topRim(in mesh: DisplayMesh, radius: Double) throws -> DisplayMesh.CircularEdge {
+            try XCTUnwrap(mesh.circularEdges.first { rim in
+                abs(rim.radius - radius) < 1e-8 && abs(mesh.worldPoint(rim.center).z - thickness) < 1e-8
+            })
+        }
+        func largestChordError(in mesh: DisplayMesh, rim: DisplayMesh.CircularEdge) throws -> (sag: Double, midpoint: SIMD3<Double>) {
+            let edge = try XCTUnwrap(mesh.edges.first { $0.key == rim.key })
+            XCTAssertGreaterThan(edge.displayIndices.count, 2)
+            var maximum: (Double, SIMD3<Double>)?
+            mesh.forEachDisplaySegment(of: edge) { a, b in
+                let midpoint = (a + b) / 2
+                let sag = rim.radius - simd_distance(midpoint, rim.center)
+                if sag > (maximum?.0 ?? 0) { maximum = (sag, midpoint) }
+            }
+            return try XCTUnwrap(maximum)
+        }
+
+        let coarseOuter = try topRim(in: coarseMesh, radius: outerRadius)
+        let coarseError = try largestChordError(in: coarseMesh, rim: coarseOuter)
+        let refinedOuter = try topRim(in: mesh, radius: outerRadius)
+        XCTAssertEqual(refinedOuter.key, coarseOuter.key)
+        let refinedError = try largestChordError(in: mesh, rim: refinedOuter)
+        XCTAssertLessThanOrEqual(refinedError.sag, 0.00625 + 1e-8)
+        XCTAssertLessThan(refinedError.sag, coarseError.sag / 4)
+
+        let coarseBore = try topRim(in: coarseMesh, radius: boreRadius)
+        let refinedBore = try topRim(in: mesh, radius: boreRadius)
+        XCTAssertEqual(refinedBore.key, coarseBore.key)
+        let coarseBoreSag = try largestChordError(in: coarseMesh, rim: coarseBore).sag
+        XCTAssertLessThan(try largestChordError(in: mesh, rim: refinedBore).sag, coarseBoreSag / 4)
+
+        func unordered(_ a: UInt32, _ b: UInt32) -> SIMD2<UInt32> { SIMD2(min(a, b), max(a, b)) }
+        var triangleSides: Set<SIMD2<UInt32>> = []
+        for i in stride(from: 0, to: mesh.indices.count, by: 3) {
+            let a = mesh.indices[i], b = mesh.indices[i + 1], c = mesh.indices[i + 2]
+            triangleSides.formUnion([unordered(a, b), unordered(b, c), unordered(c, a)])
+        }
+        for edge in mesh.edges where edge.role != .seam {
+            let outline = mesh.edgeDisplayIndices[edge.displayIndices]
+            XCTAssertGreaterThanOrEqual(outline.count, 2)
+            XCTAssertTrue(zip(outline, outline.dropFirst()).allSatisfy { pair in
+                triangleSides.contains(unordered(pair.0, pair.1))
+            },
+                          "Refined rim \(edge.key) must follow the same chords as its surface triangles.")
+        }
+
+        // Probe actual stock between the coarse chord and the improved silhouette.
+        let direction = simd_normalize(coarseError.midpoint - coarseOuter.center)
+        let targetRadius = outerRadius - (coarseError.sag + refinedError.sag) / 2
+        let target = coarseMesh.worldPoint(coarseOuter.center + direction * targetRadius)
+        let size = CGSize(width: 640, height: 640)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: target - SIMD3(repeating: 1), maximum: target + SIMD3(repeating: 1))
+        let centeredCursor = SIMD2<Float>(320, 320), version = BodyVersion(CADID(), CADID())
+        func pick(_ scene: SolidScene, cursor: SIMD2<Float>) -> ViewportPick.Selection? {
+            ViewportPick.findSelection(point: cursor, size: size, camera: camera,
+                                       bodies: [EvaluatedBody(version: version, scene: scene)], kind: .face,
+                                       split: 0.35, planarFacesOnly: true, persistentFacesOnly: true, radius: 0)
+        }
+        let refinedScene = original.replacingDisplayMesh(with: mesh)
+        XCTAssertTrue(refinedScene.solid === solid)
+        XCTAssertEqual(refinedScene.properties.volume, original.properties.volume)
+        XCTAssertNil(pick(original, cursor: centeredCursor))
+        guard case .solid(let hit)? = pick(refinedScene, cursor: centeredCursor) else {
+            return XCTFail("Expected the top face under the refined silhouette.")
+        }
+        let insidePoint = target - direction * (2 * coarseError.sag)
+        let insideCursor = camera.screenPoint(insidePoint, in: size)
+        guard case .solid(let originalHit)? = pick(original, cursor: insideCursor) else {
+            return XCTFail("Expected the same top face inside the default silhouette.")
+        }
+        XCTAssertEqual(hit.version, version)
+        XCTAssertEqual(hit.key, originalHit.key)
+        XCTAssertEqual(try XCTUnwrap(hit.location).z, thickness, accuracy: 1e-7)
+    }
+
+    func testCloseUpDisplayMeshHonorsTriangleBudgetAndPreservesDefaultMesh() async throws {
+        let service = geometry
+        let profile = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 8))])
+        let outputs = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 12)
+        let solid = try XCTUnwrap(outputs.first?.solid)
+        let originalBRep = try await service.encodeBRep(solid)
+        let originalMesh = try await service.mesh(for: solid)
+        let detailed = try await service.refinedDisplayMesh(for: solid, linear: 0.00625, angular: 0.075,
+                                                            maximumTriangleCount: 50_000)
+        let triangleCount = try XCTUnwrap(detailed).indices.count / 3
+        XCTAssertGreaterThan(triangleCount, originalMesh.indices.count / 3)
+
+        let declined = try await service.refinedDisplayMesh(for: solid, linear: 0.00625, angular: 0.075,
+                                                            maximumTriangleCount: triangleCount - 1)
+        XCTAssertNil(declined)
+        let fits = try await service.refinedDisplayMesh(for: solid, linear: 0.00625, angular: 0.075,
+                                                        maximumTriangleCount: triangleCount)
+        XCTAssertEqual(try XCTUnwrap(fits).indices.count / 3, triangleCount)
+
+        let laterDefault = try await service.mesh(for: solid)
+        XCTAssertEqual(laterDefault.indices, originalMesh.indices)
+        XCTAssertEqual(laterDefault.vertices.map(\.position), originalMesh.vertices.map(\.position))
+        XCTAssertEqual(laterDefault.edgeDisplayIndices, originalMesh.edgeDisplayIndices)
+        let laterBRep = try await service.encodeBRep(solid)
+        XCTAssertEqual(laterBRep, originalBRep)
+    }
+
     func testDisplayMeshRetainsTinySolidAndSectionAtLargeWorldOffsets() async throws {
         let service = geometry, dimensions = SIMD3<Double>(0.001, 0.02, 0.03), offset = SIMD3<Double>(repeating: 90_000)
         let stock = try await service.box(width: dimensions.x, depth: dimensions.y, height: dimensions.z)
@@ -1506,6 +1632,61 @@ final class PhaseOneTests: XCTestCase {
             viewport.update(increasedContrast: false, light: false)
             XCTAssertEqual(viewport.meshUploadCount, uploads)
         }
+    }
+
+    @MainActor func testCloseUpBlueprintReusesItsRefinementAcrossAnOrbit() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let sketch = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 16))]))
+        try await append([sketch, .extrude(sketch.id, distance: 8)], to: history)
+        let document = try await saveAndOpenDocument(history, named: "Blueprint cylinder.maccad")
+        let body = try XCTUnwrap(document.visibleGeometry.first)
+        let size = CGSize(width: 800, height: 800)
+        var camera = Camera()
+        camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+
+        func density() -> Double { camera.orthographicPointsPerMillimeter(in: size, aspect: 1) }
+        func request(canRefine: Bool = true) -> ViewportDetailCache.Request {
+            ViewportDetailCache.request(for: [body], enabled: true, canRefine: canRefine, pixelsPerMillimeter: density())
+        }
+        func zoom(toDensity target: Double) {
+            camera.zoom(Float(log(target / density())), anchoredAt: CGPoint(x: size.width / 2, y: size.height / 2), in: size)
+        }
+        XCTAssertEqual(request().level, .medium)
+        zoom(toDensity: 60)
+        let fineRequest = request()
+        XCTAssertEqual(fineRequest.level, .fine)
+        XCTAssertEqual(fineRequest.sources, [body.scene.mesh.id])
+        camera.orbit(horizontal: 42, vertical: -16)
+        XCTAssertEqual(request(), fineRequest)
+        XCTAssertNil(request(canRefine: false).level)
+
+        let initialCache = ViewportDetailCache()
+        let cached = try await initialCache.refining([body], to: .fine, using: service)
+        let fineCache = try XCTUnwrap(cached)
+        let refined = try XCTUnwrap(fineCache.meshes[body.scene.mesh.id])
+        XCTAssertNotEqual(refined.id, body.scene.mesh.id)
+        let duplicate = try await fineCache.refining([body], to: .fine, using: service)
+        XCTAssertNil(duplicate, "An unchanged detail request reuses the completed mesh.")
+
+        document.camera = camera
+        let revision = document.part.package.manifest.revision
+        let viewport = try DrawableViewport(document: document)
+        viewport.update(increasedContrast: false, light: false, blueprintSplit: 0.5)
+        let uploads = viewport.meshUploadCount
+        XCTAssertGreaterThan(uploads, 0)
+        viewport.update(increasedContrast: false, light: false, blueprintSplit: 0.5, refinements: fineCache.meshes)
+        XCTAssertEqual(viewport.meshUploadCount, uploads + 1)
+        camera.orbit(horizontal: -25, vertical: 12)
+        document.camera = camera
+        viewport.update(increasedContrast: false, light: false, blueprintSplit: 0.5, refinements: fineCache.meshes)
+        XCTAssertEqual(viewport.meshUploadCount, uploads + 1)
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+        XCTAssertEqual(document.visibleGeometry.first?.scene.mesh.id, body.scene.mesh.id)
+
+        zoom(toDensity: 180)
+        XCTAssertEqual(request().level, .extraFine)
+        zoom(toDensity: 8)
+        XCTAssertNil(request().level)
     }
 
     @MainActor func testMetalDrawProducesSolidPixels() async throws {
