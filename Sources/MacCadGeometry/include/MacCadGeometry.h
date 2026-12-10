@@ -32,7 +32,8 @@ typedef enum {
 typedef enum {
     MCG_INPUT_NONE, MCG_INPUT_PROFILE, MCG_INPUT_AXIS, MCG_INPUT_TARGET,
     MCG_INPUT_TOOL, MCG_INPUT_EDGES, MCG_INPUT_SUPPORT, MCG_INPUT_AMOUNT, MCG_INPUT_PATH, MCG_INPUT_FACES,
-    MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE, MCG_INPUT_FILLET_END_RADIUS, MCG_INPUT_DRILL_POINT_ANGLE
+    MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE, MCG_INPUT_FILLET_END_RADIUS, MCG_INPUT_DRILL_POINT_ANGLE,
+    MCG_INPUT_HOLE_END_FACE
 } MCGInputRole;
 
 typedef struct {
@@ -236,6 +237,15 @@ MCGStatus mcg_extrude_grid_to_plane(const MCGShape *target, const MCGCurve *curv
                                     MCGPlane end, double direction, MCGSweepMode mode, MCGCutGrid grid, MCGShape **out);
 MCGStatus mcg_extrude_circle_to_plane(const MCGShape *target, const MCGCurve *curves, size_t count, MCGFrame frame,
                                       MCGPlane end, double direction, MCGSweepMode mode, MCGCutCircle circle, MCGShape **out);
+// Hole tools travel along the inward frame normal. Length is supplied by the end plane.
+MCGStatus mcg_cut_hole_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
+                                const char *seed, MCGShape **out);
+MCGStatus mcg_cut_hole_grid_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
+                                     const char *seed, MCGCutGrid grid, const uint32_t *omissions,
+                                     size_t omissionCount, MCGShape **out);
+MCGStatus mcg_cut_hole_circle_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
+                                       const char *seed, MCGCutCircle circle, int32_t coincident,
+                                       const uint32_t *omissions, size_t omissionCount, MCGShape **out);
 // The caller has established that the Hole's rotation axis is exactly its shaft axis.
 MCGStatus mcg_cut_coincident_hole(const MCGShape *target, const MCGShape *tool,
                                   uint32_t positions, MCGShape **out);

@@ -48,6 +48,7 @@ public struct GeometryFailure: LocalizedError, Sendable {
         case MCG_INPUT_CHAMFER_ANGLE: [.chamferAngle]
         case MCG_INPUT_FILLET_END_RADIUS: [.filletEndRadius]
         case MCG_INPUT_DRILL_POINT_ANGLE: [.drillPointAngle]
+        case MCG_INPUT_HOLE_END_FACE: [.endFace]
         default: []
         }
         inputIndex = status.inputNumber > 0 ? status.inputNumber - 1 : nil
@@ -747,15 +748,7 @@ public final class GeometryService: Sendable {
     }
 
     func holeTool(_ parameters: HoleParameters, frame: SketchFrame, length: Double, id: CADID) async throws -> Solid {
-        let seat = parameters.seat
-        let entrance: MCGHoleEntrance = switch parameters.entrance {
-        case .standard: MCG_HOLE_STANDARD
-        case .counterbore: MCG_HOLE_COUNTERBORE
-        case .countersink: MCG_HOLE_COUNTERSINK
-        }
-        let tool = MCGHoleTool(center: MCGPoint2(x: 0, y: 0),
-                               diameter: parameters.diameter, length: length, entranceDiameter: seat?.diameter ?? 0,
-                               entranceDepth: seat?.depth ?? 0, entrance: entrance)
+        let tool = Self.holeToolDefinition(parameters, length: length)
         let pointDepth = parameters.drillPointDepth
         return try await run {
             try id.description.withCString { seed in
@@ -765,6 +758,47 @@ public final class GeometryService: Sendable {
                 }
             }
         }
+    }
+
+    func cutHole(_ target: Solid, parameters: HoleParameters, frame: SketchFrame, layout: SketchFrame,
+                 to end: (origin: SIMD3<Double>, normal: SIMD3<Double>), id: CADID) async throws -> Solid {
+        let plane = MCGPlane(origin: MCGPoint(end.origin), normal: MCGPoint(end.normal))
+        let tool = Self.holeToolDefinition(parameters, length: 0)
+        let pattern = parameters.pattern
+        let omissions = (pattern?.holePositions ?? []).enumerated().compactMap { index, position in
+            parameters.omittedPositions.contains(position) ? UInt32(index) : nil
+        }
+        let coincident: Int32 = parameters.coincidentCircularPattern == nil ? 0 : 1
+        return try await run {
+            try id.description.withCString { seed in
+                try self.makeSolid { output in
+                    omissions.withUnsafeBufferPointer { omitted in
+                        switch pattern {
+                        case .rectangular(let grid):
+                            return mcg_cut_hole_grid_to_plane(target.pointer, frame.native, tool, plane, seed,
+                                Self.patternGrid(grid, in: layout), omitted.baseAddress, omitted.count, output)
+                        case .circular(let circle):
+                            return mcg_cut_hole_circle_to_plane(target.pointer, frame.native, tool, plane, seed,
+                                Self.patternCircle(circle, in: layout), coincident, omitted.baseAddress, omitted.count, output)
+                        case nil:
+                            return mcg_cut_hole_to_plane(target.pointer, frame.native, tool, plane, seed, output)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func holeToolDefinition(_ parameters: HoleParameters, length: Double) -> MCGHoleTool {
+        let seat = parameters.seat
+        let entrance: MCGHoleEntrance = switch parameters.entrance {
+        case .standard: MCG_HOLE_STANDARD
+        case .counterbore: MCG_HOLE_COUNTERBORE
+        case .countersink: MCG_HOLE_COUNTERSINK
+        }
+        return MCGHoleTool(center: MCGPoint2(x: 0, y: 0),
+                           diameter: parameters.diameter, length: length, entranceDiameter: seat?.diameter ?? 0,
+                           entranceDepth: seat?.depth ?? 0, entrance: entrance)
     }
 
     public func cut(_ target: Solid, with tools: [Solid], joining: Bool = false) async throws -> Solid {

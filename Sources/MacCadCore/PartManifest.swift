@@ -293,10 +293,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
                         throw invalidRoles()
                     }
                 }
-            case .hole:
-                guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
-                      case .face(let support, _) = feature.inputs[1], support == target,
-                      validUpdate(feature.outputs, target) else { throw invalidRoles() }
+            case .hole(let parameters):
+                let inputs = try feature.validatedHoleInputs(depth: parameters.depth)
+                guard validUpdate(feature.outputs, inputs.target) else { throw invalidRoles() }
             case .shell:
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
                       case .face(let support, let key) = feature.inputs[1], support == target, key.isProvenanceKey,

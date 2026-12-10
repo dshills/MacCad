@@ -209,7 +209,7 @@ struct FeatureReferences {
         let bodyIDs = Set(part.package.manifest.bodies.map(\.id))
         let edgeInputs = feature.inputs.indices.filter { Role(feature.inputs[$0]) == .edge }
         let showsFaceOrdinals = switch feature.parameters {
-        case .draft, .twoDistanceChamfer, .distanceAngleChamfer: true
+        case .draft, .twoDistanceChamfer, .distanceAngleChamfer, .hole: true
         default: feature.isMidplaneSketch || feature.isAngledSketch
         }
         inputs = feature.inputs.enumerated().compactMap { index, input in
@@ -231,6 +231,7 @@ struct FeatureReferences {
             case (.profile, .loft), (.profile, .hollowLoft): "Section \(index + 1)"
             case (.profile, .sweep): index == 0 ? "Circle section" : "Path sketch"
             case (.face, .extrude(let parameters)) where parameters.extent == .toFace: "End face"
+            case (.face, .hole): index == 2 ? "End face" : "Entry face"
             case (.edge, _) where edgeInputs.count > 1: "\(edgeInputs.count) edge references"
             default: role.rawValue
             }
@@ -1421,6 +1422,12 @@ struct WorkspaceView: View {
                 } else if !blocked && feature.isMidplaneSketch {
                     Button("Replace Midplane Faces", action: document.replaceSketchMidplane)
                         .disabled(document.editing)
+                } else if !blocked, case .hole(let hole) = feature.parameters, hole.depth == .toFace {
+                    HStack {
+                        Button("Replace Entry Face", action: document.replaceSelectedFace)
+                        Button("Replace End Face", action: document.replaceSelectedHoleEndFace)
+                    }
+                    .disabled(document.editing)
                 } else if !blocked && feature.inputs.contains(where: { if case .face = $0 { true } else { false } }) {
                     Button("Replace Face", action: document.replaceSelectedFace)
                         .disabled(document.editing)
@@ -1753,6 +1760,9 @@ struct WorkspaceView: View {
                                FeatureValue("Total depth to tip", .length(total))]
                 }
             case .throughAll: values.append(FeatureValue("Depth", .text("Through All")))
+            case .toFace:
+                let face = document.sweepEndFaceLabel(feature.inputs.dropFirst(2).first, before: feature.id)
+                values += [FeatureValue("Depth", .text("To Face")), FeatureValue("End Face", .text(face))]
             }
             switch hole.entrance {
             case .standard:
@@ -2592,7 +2602,7 @@ struct WorkspaceView: View {
                 }
             }
             let pickingInput = document.preview == nil && !document.isPreviewing
-                && document.holePatternPick == nil && !document.isPickingHoleOmissions
+                && document.holePatternPick == nil && !document.isPickingHoleOmissions && !document.isPickingModelPlaneFace
             Text("Click the selected face to move the hole center.")
                 .font(.caption).foregroundStyle(.secondary)
                 .opacity(pickingInput ? 1 : 0)
@@ -2622,6 +2632,8 @@ struct WorkspaceView: View {
                             .font(.caption).monospacedDigit()
                     }
                 }
+            } else if hole.depthKind == .toFace {
+                sweepEndFaceFields(command)
             }
             Picker("Entrance", selection: holeField(hole, \.entrance)) {
                 ForEach(HoleCommandDraft.Entrance.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -3153,16 +3165,22 @@ struct WorkspaceView: View {
                        systemImage: document.isPickingModelPlaneFace ? "xmark" : "cursorarrow",
                        action: document.toggleModelPlaneFacePicking)
                     .disabled(!document.isPickingModelPlaneFace && !document.canPickSweepEndFaceInViewport)
-                namedPlanarFaceMenu(bodies, select: document.setSweepEndFace)
+                namedPlanarFaceMenu(bodies, title: command.kind == .hole ? "Choose End Face" : "Choose Face",
+                                    select: document.setSweepEndFace)
             }
-            Text(bodies.isEmpty ? "Create an earlier body with a planar face."
-                 : command.supportsExtrusionPattern && command.patternKind != .none
-                 ? "Each copy ends on the same plane. Choose a face that every copy can reach."
-                 : "The sweep ends at the plane of the selected face.")
+            let hint = if bodies.isEmpty { "Create an earlier body with a planar face." }
+                else if command.supportsPattern && command.patternKind != .none {
+                    "Each copy ends on the same plane. Choose a face that every copy can reach."
+                } else if command.kind == .hole {
+                    "The hole ends at the plane of the selected face."
+                } else {
+                    "The sweep ends at the plane of the selected face."
+                }
+            Text(hint)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
+        .modelInput(command.endFaceField, issue: document.inputIssue, tint: style.invalid)
     }
 
     private func namedPlanarFaceMenu(_ bodies: [EvaluatedBody], title: String = "Choose Face",

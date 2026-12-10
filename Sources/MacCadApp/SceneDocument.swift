@@ -158,7 +158,8 @@ final class SceneDocument: ObservableObject {
     @Published private var settledPreview: PartHistory.Candidate?
     @Published private var transientPreview: PartHistory.Candidate?
     var preview: PartHistory.Candidate? {
-        isPickingProfileContour || isPickingHoleOmissions ? nil : (transientPreview ?? settledPreview)
+        let pickingHoleEnd = isPickingModelPlaneFace && command?.kind == .hole
+        return isPickingProfileContour || isPickingHoleOmissions || pickingHoleEnd ? nil : (transientPreview ?? settledPreview)
     }
     @Published private(set) var confirmation: PartHistory.Candidate?
     @Published private(set) var reviewView = ReviewView.proposed
@@ -644,6 +645,9 @@ final class SceneDocument: ObservableObject {
         if command.kind == .transform && command.alignsFaces {
             return [command.alignmentMovingFace, command.alignmentFixedFace].compactMap(displayedSupport)
         }
+        if let hole = command.hole, command.isToFace {
+            return [hole.support, command.endFace].compactMap(displayedSupport)
+        }
         let support = [displayedSupport(command.modelFaceSupport)].compactMap { $0 }
         guard command.kind == .draft, let target = command.target else { return support }
         return support + command.draftWalls.compactMap { displayedSupport(.face(target, $0)) }
@@ -807,7 +811,10 @@ final class SceneDocument: ObservableObject {
             } else if command.picksModelFace && !isPickingModelPlaneFace {
                 displayedSupport(command.modelFaceSupport)?.version
             } else if command.kind.usesEdges || command.hole != nil { command.target } else { nil }
-            return available.filter { visible.contains($0.id) || (bodyPickRole == nil && $0.version == selectedSupport) }
+            return available.filter {
+                visible.contains($0.id) || (bodyPickRole == nil
+                    && ($0.version == selectedSupport || (command.hole != nil && $0.version == command.target)))
+            }
         }
         let displayed = displayPart
         if confirmation == nil, let command, preview != nil {
@@ -3700,6 +3707,14 @@ final class SceneDocument: ObservableObject {
               let support = feature.inputs.first(where: { if case .face = $0 { true } else { false } }),
               case .face(let previous, _) = support else { return }
         finishMeasurement()
+        if case .hole = feature.parameters {
+            if part.blockedInput(for: feature.id)?.fields.contains(.endFace) == true {
+                replaceSelectedHoleEndFace()
+            } else {
+                showFaceRepair(.feature(feature), before: feature.id, preferredBody: previous.bodyId)
+            }
+            return
+        }
         if let draft = modelDraft(for: feature), draft.picksModelFace {
             command = draft
             if draft.kind == .transform && draft.alignsFaces {
@@ -3713,8 +3728,19 @@ final class SceneDocument: ObservableObject {
         showFaceRepair(.feature(feature), before: feature.id, preferredBody: previous.bodyId)
     }
 
+    func replaceSelectedHoleEndFace() {
+        guard let feature = selectedRecord, !editing,
+              case .hole(let parameters) = feature.parameters, parameters.depth == .toFace,
+              let draft = modelDraft(for: feature) else { return }
+        finishMeasurement()
+        command = draft
+        inputIssue = part.blockedInput(for: feature.id)
+        if canPickSweepEndFaceInViewport { toggleModelPlaneFacePicking() }
+    }
+
     var canChangeHoleSupport: Bool {
-        command?.hole != nil && !isPickingHoleOmissions && confirmation == nil && !fileFinalizing && (!isWorking || isPreviewing)
+        command?.hole != nil && !isPickingHoleOmissions && !isPickingModelPlaneFace
+            && confirmation == nil && !fileFinalizing && (!isWorking || isPreviewing)
     }
 
     func changeHoleSupport() {
@@ -3959,7 +3985,7 @@ final class SceneDocument: ObservableObject {
         if let draft = modelDraft(for: feature) {
             command = draft
             if let issue = blockedInput,
-               issue.fields.contains(where: { [.profile, .path, .axis, .target, .tool, .support, .faces].contains($0) }) {
+               issue.fields.contains(where: { [.profile, .path, .axis, .target, .tool, .support, .faces, .endFace].contains($0) }) {
                 if draft.kind == .loft, let source = part.blockingReference(for: feature.id)?.featureID,
                    draft.loftProfiles.contains(source) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: source.description)
@@ -4192,6 +4218,7 @@ final class SceneDocument: ObservableObject {
         var editor = ModelCommand(id: feature.id, name: feature.name, enabled: feature.enabled, kind: .hole,
                                   target: target, amount: "")
         editor.hole = HoleCommandDraft(parameters, frame: frame, layoutFrame: layoutFrame, support: support, unit: unit)
+        if parameters.depth == .toFace { editor.endFace = feature.inputs.dropFirst(2).first }
         editor.loadPattern(parameters.pattern, unit: unit)
         return editor.usingParameters(parameterValues, expressions: feature.expressions)
     }
@@ -4825,7 +4852,9 @@ final class SceneDocument: ObservableObject {
     var canPickSweepEndFaceInViewport: Bool {
         guard let command, command.isToFace, canPickModelPlaneFace else { return false }
         let visible = Set(part.package.manifest.bodies.filter(\.visible).map(\.id))
-        return sweepEndFaceBodies(for: command).contains { visible.contains($0.id) }
+        return sweepEndFaceBodies(for: command).contains {
+            visible.contains($0.id) || (command.hole != nil && $0.version == command.target)
+        }
     }
 
     func toggleModelPlaneFacePicking() {
@@ -4837,8 +4866,15 @@ final class SceneDocument: ObservableObject {
             if command?.kind == .draft, isWorking, !isPreviewing { cancelLoad(keepingPreview: true) }
             if stopModelPlacement() { previewCommand() }
         } else if canPickModelPlaneFace, command?.isToFace != true || canPickSweepEndFaceInViewport {
-            let resumePreview = preview != nil || isPreviewing
-            showCommandInputs()
+            let resumePreview = preview != nil || isPreviewing || (command?.hole != nil && automaticPreview)
+            if command?.hole != nil {
+                _ = stopModelPlacement()
+                cancelHolePointPlacement()
+                if isPreviewing { cancelLoad(keepingPreview: true) }
+                viewportGeneration = UUID()
+            } else {
+                showCommandInputs()
+            }
             bodyPickRole = nil
             isPickingModelPlaneFace = true
             resumesPreviewAfterPlacement = resumePreview
@@ -5013,8 +5049,15 @@ final class SceneDocument: ObservableObject {
         guard let command, command.isToFace, canPickModelPlaneFace,
               let body = authoringPart.bodies(before: command.id).first(where: { $0.version == version }),
               let reference = modelPlaneFaceKey(key, on: body) else { return }
+        let chosen = FeatureInput.face(version, reference)
+        if let hole = command.hole, let entry = displayedSupport(hole.support), entry == displayedSupport(chosen) {
+            let issue = ModelInputError("Choose an end face beyond the hole entry.", fields: .endFace)
+            inputIssue = issue
+            error = issue.message
+            return
+        }
         let resumePreview = stopModelPlacement()
-        changeCommand { $0.endFace = .face(version, reference) }
+        changeCommand { $0.endFace = chosen }
         if resumePreview { previewCommand() }
     }
 
@@ -5190,10 +5233,10 @@ final class SceneDocument: ObservableObject {
                       modelPlaneFaceKey(key, on: body) != nil else {
                     throw ModelInputError("Choose a datum or replace the unavailable planar face.", fields: .support)
                 }
-            case .face(let version, let key) where command.isToFace:
+            case .face(let version, let key) where command.isToFace && (command.hole == nil || index == 2):
                 guard let body = available.first(where: { $0.version == version }),
                       modelPlaneFaceKey(key, on: body) != nil else {
-                    throw ModelInputError("Replace the unavailable end face.", fields: .support)
+                    throw ModelInputError("Replace the unavailable end face.", fields: command.endFaceField)
                 }
             case .face(let version, let key) where command.kind == .shell:
                 guard version == command.target, shellOpeningKey(key, on: version) != nil else {

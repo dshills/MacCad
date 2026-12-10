@@ -949,6 +949,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     public enum Depth: Equatable, Sendable {
         case blind(Double)
         case throughAll
+        case toFace
     }
 
     public enum Entrance: Equatable, Sendable {
@@ -1154,7 +1155,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         return result
     }
 
-    private enum DepthKind: String, Codable { case blind, throughAll }
+    private enum DepthKind: String, Codable { case blind, throughAll, toFace }
     private enum EntranceKind: String, Codable { case standard, counterbore, countersink }
 
     public init(from decoder: Decoder) throws {
@@ -1170,6 +1171,8 @@ public struct HoleParameters: Codable, Equatable, Sendable {
             depth = .blind(try object.decode(Double.self, forKey: "depth"))
         case .throughAll:
             depth = .throughAll
+        case .toFace:
+            depth = .toFace
         }
         let entrance: Entrance
         switch entranceKind {
@@ -1222,6 +1225,8 @@ public struct HoleParameters: Codable, Equatable, Sendable {
             try object.encodeIfPresent(drillPointAngle, forKey: "drillPointAngle")
         case .throughAll:
             try object.encode(DepthKind.throughAll, forKey: "depthKind")
+        case .toFace:
+            try object.encode(DepthKind.toFace, forKey: "depthKind")
         }
         switch entrance {
         case .standard:
@@ -1768,6 +1773,26 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 
     private var edgeKeys: Set<String> {
         Set(inputs.compactMap { if case .edge(_, let key) = $0 { key } else { nil } })
+    }
+
+    func validatedHoleInputs(depth: HoleParameters.Depth)
+        throws -> (target: BodyVersion, entry: String, end: (version: BodyVersion, key: String)?) {
+        guard case .target(let target)? = inputs.first else {
+            throw ModelInputError("Select a body for the hole.", fields: .target)
+        }
+        guard case .face(let owner, let entry)? = inputs.dropFirst().first, owner == target else {
+            throw ModelInputError("Select a planar face on the target body.", fields: .support)
+        }
+        if depth == .toFace {
+            guard inputs.count == 3, case .face(let version, let key) = inputs[2], key.isProvenanceKey else {
+                throw ModelInputError("Choose a persistent planar end face for the hole.", fields: .endFace)
+            }
+            return (target, entry, (version, key))
+        }
+        guard inputs.count == 2 else {
+            throw ModelInputError("An end face requires the To Face hole depth.", fields: .endFace)
+        }
+        return (target, entry, nil)
     }
 
     func validatedVariableFilletInputs() throws -> (target: BodyVersion, edge: String) {

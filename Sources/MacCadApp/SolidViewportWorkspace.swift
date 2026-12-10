@@ -999,6 +999,7 @@ private struct BlueprintHoleAnnotation {
         let depth = switch hole.depth {
         case .blind(let amount): hole.drillPointAngle == nil ? "\(length(amount)) deep" : "\(length(amount)) cylindrical"
         case .throughAll: "Through All"
+        case .toFace: "To Face"
         }
         let count: Int? = switch hole.pattern {
         case .rectangular(let grid): grid.columns * grid.rows

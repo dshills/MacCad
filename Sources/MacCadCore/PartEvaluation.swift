@@ -273,11 +273,13 @@ public struct PartEvaluation: Sendable {
 
     fileprivate enum Operand: String {
         case target, tool, source, support, termination
+        case holeEnd = "hole end face"
         var field: ModelInputError.Field {
             switch self {
             case .target, .source: .target
             case .tool: .tool
             case .support, .termination: .support
+            case .holeEnd: .endFace
             }
         }
     }
@@ -332,6 +334,8 @@ public struct PartEvaluation: Sendable {
                 case .transform(let transform) where transform.faceAlignment != nil:
                     guard active[version.bodyId] == version else { return false }
                 case .extrude(let parameters) where parameters.extent == .toFace:
+                    guard active[version.bodyId] == version else { return false }
+                case .hole(let parameters) where parameters.depth == .toFace:
                     guard active[version.bodyId] == version else { return false }
                 default: break
                 }
@@ -634,11 +638,13 @@ public struct PartEvaluator: Sendable {
             let body = GeometryService.ExtrudedBody(profileKey: feature.sweepOutputKey, solid: solid, sweepCaps: nil)
             try await publishSweep([body], mode: .newBody, target: nil, feature: feature, index: index, result: &result)
         case .hole(let parameters):
-            guard case .target(let version) = feature.inputs.first,
-                  case .face(let support, let key) = feature.inputs.dropFirst().first,
-                  support == version else {
-                throw GeometryFailure(.reference, "Select a planar face on the target body.")
+            let inputs: (target: BodyVersion, entry: String, end: (version: BodyVersion, key: String)?)
+            do {
+                inputs = try feature.validatedHoleInputs(depth: parameters.depth)
+            } catch let error as ModelInputError {
+                throw GeometryFailure(.reference, error.message, fields: error.fields.first ?? .support)
             }
+            let (version, key, endFace) = inputs
             let body = try result.targetBody(version)
             let target = body.scene.solid
             let frames = try await resolvingReference(from: version.featureId, role: .support) {
@@ -654,27 +660,41 @@ public struct PartEvaluator: Sendable {
                 }
                 throw GeometryFailure(.invalidInput, "Place the hole center on the selected face.", fields: .centerX, .centerY)
             }
-            let length: Double
-            switch parameters.depth {
-            case .blind(let depth):
-                length = depth
-            case .throughAll:
-                let through = ExtrudeParameters(distance: 1, direction: .reverse, mode: .cut, extent: .throughAll)
-                let inward = -through.sweepRange(frame: frames.cutter, target: body.scene.properties).distance
-                length = max(inward, (parameters.seat?.depth ?? 0) + 0.01)
-            }
-            let cutter = try await geometry.holeTool(parameters, frame: frames.cutter, length: length, id: feature.id)
             let omittedPositions: [UInt32] = (parameters.pattern?.holePositions ?? []).enumerated().compactMap { index, position in
                 parameters.omittedPositions.contains(position) ? UInt32(index) : nil
             }
             let solid: Solid
-            if let circle = parameters.coincidentCircularPattern {
-                solid = try await geometry.cut(target, coincidentHole: cutter, positions: circle.count)
-            } else if let pattern = parameters.pattern {
-                solid = try await geometry.cut(target, with: [cutter], pattern: pattern, frame: frames.layout,
-                                               omittingPositions: omittedPositions)
+            if let endFace {
+                let support = try result.targetBody(endFace.version, role: .holeEnd)
+                let plane: (origin: SIMD3<Double>, normal: SIMD3<Double>)
+                do {
+                    plane = try await geometry.plane(ofFace: endFace.key, on: support.scene.solid)
+                } catch let failure as GeometryFailure where failure.kind == .reference {
+                    throw GeometryFailure(.reference, "Replace the missing or non-planar end face for the hole.",
+                                          fields: .endFace,
+                                          blockingReference: .init(featureID: endFace.version.featureId, field: .endFace,
+                                                                   reason: .missingReference))
+                }
+                solid = try await geometry.cutHole(target, parameters: parameters, frame: frames.cutter,
+                                                   layout: frames.layout, to: plane, id: feature.id)
             } else {
-                solid = try await geometry.cut(target, with: [cutter])
+                let length: Double
+                if case .blind(let depth) = parameters.depth {
+                    length = depth
+                } else {
+                    let through = ExtrudeParameters(distance: 1, direction: .reverse, mode: .cut, extent: .throughAll)
+                    let inward = -through.sweepRange(frame: frames.cutter, target: body.scene.properties).distance
+                    length = max(inward, (parameters.seat?.depth ?? 0) + 0.01)
+                }
+                let cutter = try await geometry.holeTool(parameters, frame: frames.cutter, length: length, id: feature.id)
+                if let circle = parameters.coincidentCircularPattern {
+                    solid = try await geometry.cut(target, coincidentHole: cutter, positions: circle.count)
+                } else if let pattern = parameters.pattern {
+                    solid = try await geometry.cut(target, with: [cutter], pattern: pattern, frame: frames.layout,
+                                                   omittingPositions: omittedPositions)
+                } else {
+                    solid = try await geometry.cut(target, with: [cutter])
+                }
             }
             try await publishUpdate(solid, of: version, feature, index, &result)
             if parameters.pattern != nil {

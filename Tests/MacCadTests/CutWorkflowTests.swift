@@ -3270,6 +3270,149 @@ final class CutWorkflowTests: XCTestCase {
     }
 
     @MainActor
+    func testHoleToFaceFollowsAnIndependentParallelEndFaceThroughReopen() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (stock, _) = try await makeStock(in: history, thickness: 16)
+        let entry = try await Self.topFace(of: stock, at: 16, geometry: service)
+        var stopOutline = SketchDraft()
+        try stopOutline.rectangle(Point2(66, 9), Point2(82, 31))
+        let stopSketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: stopOutline)), inputs: [.datum(.xy)])
+        let stopExtrusion = Feature(.extrude(.init(distance: 6)), inputs: [.profile(stopSketch.id)])
+        try await append(stopSketch, to: history)
+        try await append(stopExtrusion, to: history)
+        let stop = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == stopExtrusion.id })
+        let end = try await Self.topFace(of: stop, at: 6, geometry: service)
+        let center = Point2(30, 20)
+        let opening: [FeatureInput] = [.target(stock.version), .face(stock.version, entry.key)]
+        let parameters = try HoleParameters(frame: entry.frame, center: center, diameter: 8, depth: .toFace,
+                                            entrance: .counterbore(diameter: 12, depth: 2))
+        let hole = Feature(.hole(parameters), inputs: opening + [.face(stop.version, end.key)])
+        try await append(hole, to: history)
+        let boreVersion = BodyVersion(stock.id, hole.id)
+        let active = [stock.id: boreVersion, stop.id: stop.version]
+        let original = try XCTUnwrap(history.current.versions[boreVersion])
+        let floor = try await Self.topFace(of: original, at: 6, geometry: service)
+        let rim = try holeRim(in: original, center: center, height: 16, radius: 6)
+        XCTAssertEqual(original.scene.properties.volume, 38_400 - 200 * .pi, accuracy: 1e-7)
+        XCTAssertEqual(history.current.active, active)
+        let retainedStop = try XCTUnwrap(history.current.versions[stop.version])
+        XCTAssertEqual(retainedStop.scene.properties.volume, stop.scene.properties.volume, accuracy: 1e-9)
+
+        var resized = history.current.package
+        let stopIndex = try XCTUnwrap(resized.manifest.features.firstIndex { $0.id == stopExtrusion.id })
+        resized.manifest.features[stopIndex].parameters = .extrude(.init(distance: 9))
+        let edit = try await history.prepare(resized, editing: stopExtrusion.id)
+        XCTAssertTrue(edit.downstreamProblems.isEmpty, edit.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(edit)
+        let rebuilt = try XCTUnwrap(history.current.versions[boreVersion])
+        let movedFloor = try await service.plane(ofFace: floor.key, on: rebuilt.scene.solid)
+        XCTAssertEqual(movedFloor.origin.z, 9, accuracy: 1e-8)
+        XCTAssertEqual(rebuilt.scene.properties.volume, 38_400 - 152 * .pi, accuracy: 1e-7)
+        XCTAssertEqual(try holeRim(in: rebuilt, center: center, height: 16, radius: 6), rim)
+        XCTAssertEqual(history.current.active, active)
+        history.undo()
+        XCTAssertEqual(history.current.versions[boreVersion]?.scene.properties.volume, original.scene.properties.volume)
+        history.redo()
+        XCTAssertEqual(history.current.versions[boreVersion]?.scene.properties.volume, rebuilt.scene.properties.volume)
+
+        let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("Hole End Face.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        XCTAssertEqual(reopened.active, active)
+        XCTAssertEqual(reopened.package.manifest.features.last?.inputs, hole.inputs)
+        XCTAssertEqual(reopened.package.manifest.features.last?.parameters, .hole(parameters))
+        XCTAssertEqual(try XCTUnwrap(reopened.versions[boreVersion]).scene.properties.volume,
+                       rebuilt.scene.properties.volume, accuracy: 1e-7)
+
+        var suppressed = history.current.package
+        suppressed.manifest.features[stopIndex].enabled = false
+        let blocked = try await history.prepare(suppressed, deletingOrSuppressing: stopExtrusion.id)
+        XCTAssertEqual(blocked.result.active[stock.id], stock.version)
+        XCTAssertEqual(blocked.result.geometryFailures[hole.id]?.kind, .reference)
+        XCTAssertEqual(blocked.result.blockedInput(for: hole.id)?.fields, [.endFace])
+        XCTAssertTrue(blocked.downstreamProblems.contains { $0.id == hole.id })
+    }
+
+    @MainActor
+    func testHolePatternTerminatesOnTheSameObliquePlaneAtEveryIncludedPosition() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (stock, _) = try await makeStock(in: history, thickness: 16)
+        let entry = try await Self.topFace(of: stock, at: 16, geometry: service)
+        var stopOutline = SketchDraft()
+        try stopOutline.rectangle(Point2(68, 10), Point2(74, 24))
+        let stopSketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: stopOutline)), inputs: [.datum(.xy)])
+        let stopExtrusion = Feature(.extrude(.init(distance: 2)), inputs: [.profile(stopSketch.id)])
+        try await append(stopSketch, to: history)
+        try await append(stopExtrusion, to: history)
+        let stopBlank = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == stopExtrusion.id })
+        let angle = -atan(0.2)
+        let tilt = RigidTransform(rotation: SIMD3(0, angle, 0), translation: SIMD3(0, 0, 4 - 2 / cos(angle)))
+        let moved = Feature(.transform(tilt), inputs: [.target(stopBlank.version)])
+        try await append(moved, to: history)
+        let stop = try XCTUnwrap(history.current.versions[BodyVersion(stopBlank.id, moved.id)])
+        let normal = SIMD3(sin(angle), 0, cos(angle))
+        let end = try await Self.planarFace(of: stop, geometry: service) { simd_distance($0.normal, normal) < 1e-8 }
+        let grid = try RectangularCutPattern(columns: 3, rows: 1, columnSpacing: 15, rowSpacing: 0)
+        let omitted = HolePatternPosition.rectangular(row: 1, column: 2)
+        func holeParameters(omissions: Set<HolePatternPosition>) throws -> HoleParameters {
+            try HoleParameters(frame: entry.frame, center: Point2(10, 20), diameter: 8, depth: .toFace,
+                               entrance: .counterbore(diameter: 12, depth: 2), pattern: .rectangular(grid),
+                               omittedPositions: omissions)
+        }
+        let hole = Feature(.hole(try holeParameters(omissions: [omitted])),
+                           inputs: [.target(stock.version), .face(stock.version, entry.key), .face(stop.version, end.key)])
+        try await append(hole, to: history)
+        let version = BodyVersion(stock.id, hole.id)
+        let bored = try XCTUnwrap(history.current.versions[version])
+        XCTAssertEqual(bored.scene.properties.volume, 38_400 - 304 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(history.current.active, [stock.id: version, stop.id: stop.version])
+        XCTAssertEqual(history.current.patternCutDiagnostics[hole.id]?.omittedPositions, [2])
+        XCTAssertEqual(history.current.patternCutDiagnostics[hole.id]?.positionsWithoutMaterial, [])
+        let mesh = bored.scene.mesh
+        var floors: [(area: Double, center: SIMD3<Double>)] = []
+        for key in mesh.planarFaceKeys.compactMap({ mesh.faceReferences[$0] }) {
+            let plane = try await service.plane(ofFace: key, on: bored.scene.solid)
+            if simd_distance(plane.normal, normal) < 1e-8 {
+                let (area, center) = try await service.measure(bored.scene.solid, key: key, kind: .area)
+                floors.append((area, center))
+            }
+        }
+        XCTAssertEqual(floors.count, 2)
+        for (x, floor) in zip([10.0, 40.0], floors.sorted { $0.center.x < $1.center.x }) {
+            XCTAssertEqual(simd_distance(floor.center, SIMD3(x, 20, 4 + 0.2 * x)), 0, accuracy: 1e-7)
+            XCTAssertEqual(floor.area, 16 * .pi * sqrt(1.04), accuracy: 1e-7)
+        }
+
+        var raised = history.current.package
+        let moveIndex = try XCTUnwrap(raised.manifest.features.firstIndex { $0.id == moved.id })
+        raised.manifest.features[moveIndex].parameters =
+            .transform(.init(rotation: tilt.rotation, translation: tilt.translation + SIMD3(0, 0, 2)))
+        let invalid = try await history.prepare(raised, editing: moved.id)
+        XCTAssertEqual(invalid.result.geometryFailures[hole.id]?.kind, .invalidInput)
+        XCTAssertEqual(invalid.result.geometryFailures[hole.id]?.fields, [.endFace])
+        XCTAssertEqual(invalid.result.geometryFailures[hole.id]?.inputIndex, 2)
+        let message = try XCTUnwrap(invalid.result.geometryFailures[hole.id]?.message)
+        XCTAssertTrue(message.hasPrefix("Column 3, Row 1:"), message)
+        XCTAssertTrue(invalid.downstreamProblems.contains { $0.id == hole.id })
+        XCTAssertTrue(history.current.versions[version]?.scene.solid === bored.scene.solid)
+
+        // The third position no longer has room for its counterbore, but the seed still reaches the face.
+        let holeIndex = try XCTUnwrap(raised.manifest.features.firstIndex { $0.id == hole.id })
+        let third = HolePatternPosition.rectangular(row: 1, column: 3)
+        raised.manifest.features[holeIndex].parameters = .hole(try holeParameters(omissions: [omitted, third]))
+        let repaired = try await history.prepare(raised, editing: moved.id)
+        XCTAssertTrue(repaired.downstreamProblems.isEmpty, repaired.downstreamProblems.map(\.message).joined(separator: "\n"))
+        XCTAssertEqual(try XCTUnwrap(repaired.result.versions[version]).scene.properties.volume,
+                       38_400 - 168 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(repaired.result.patternCutDiagnostics[hole.id]?.omittedPositions, [2, 3])
+    }
+
+    @MainActor
     func testHolePatternCopyOnExistingBoreReportsAMissAndKeepsTheChamfer() async throws {
         let service = geometry
         let radius = 2.0

@@ -4715,19 +4715,13 @@ void aliasRedundantHoleReferences(MCGShape &filtered, const MCGShape &original, 
     }
 }
 
-template <typename Place>
-MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_t count,
-                     uint32_t positions, Place place, MCGShape **out, const MCGCutCircle *circle = nullptr,
-                     const uint32_t *omissions = nullptr, size_t omissionCount = 0) {
-    if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
-    if (!tools || !count) { return status(MCG_MISSING_INPUT, "Select a profile for the cut.", MCG_INPUT_PROFILE); }
-    if (positions < 2 || positions > maximumPatternPositions || count > maximumPatternTools / positions) {
-        return status(MCG_INVALID_INPUT, "Reduce the pattern to at most 100 positions and 256 cut profiles.");
-    }
+using PatternOmissions = std::array<bool, maximumPatternPositions>;
+
+MCGStatus readPatternOmissions(uint32_t positions, const uint32_t *omissions, size_t omissionCount,
+                               PatternOmissions &omitted) {
     if (omissionCount > positions - 1 || (omissionCount > 0 && !omissions)) {
         return status(MCG_INVALID_INPUT, "Choose valid pattern positions to omit.");
     }
-    std::array<bool, maximumPatternPositions> omitted{};
     for (size_t i = 0; i < omissionCount; ++i) {
         const auto position = omissions[i];
         if (position == 0 || position >= positions || omitted[position]) {
@@ -4735,6 +4729,89 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
         }
         omitted[position] = true;
     }
+    return status();
+}
+
+struct HoleTermination {
+    gp_Pln plane;
+    gp_Pnt mouth;
+    gp_Vec inward;
+    double length;
+};
+
+MCGStatus trimHoleTool(MCGShape &cutter, const HoleTermination &termination, size_t position) {
+    const auto failure = status(MCG_INVALID_SHAPE, "The end face could not trim the entire hole.",
+                                MCG_INPUT_HOLE_END_FACE, position);
+    TopoDS_Shape mouth, bottom;
+    const auto far = termination.mouth.Translated(termination.inward * termination.length);
+    for (TopExp_Explorer faces(cutter.solid, TopAbs_FACE); faces.More(); faces.Next()) {
+        gp_Pln plane;
+        if (!supportPlane(TopoDS::Face(faces.Current()), plane)
+            || std::abs(gp_Vec(plane.Axis().Direction()).Dot(termination.inward)) < 1 - 1e-12) { continue; }
+        if (plane.Distance(termination.mouth) <= tolerance) { mouth = faces.Current(); }
+        if (plane.Distance(far) <= tolerance) { bottom = faces.Current(); }
+    }
+    if (mouth.IsNull() || bottom.IsNull()) { return failure; }
+
+    try {
+        BRepAlgoAPI_Splitter splitter;
+        const auto [solid, end] = trimSweep(splitter, cutter.solid, mouth, termination.plane);
+        const auto shapes = maps(solid), originalEnd = maps(bottom), trimmedEnd = maps(end);
+        const auto remap = [&](std::vector<ShapeTag> &tags) {
+            std::vector<ShapeTag> trimmed;
+            for (const auto &tag : tags) {
+                const auto type = std::find(selectable.begin(), selectable.end(), tag.shape.ShapeType());
+                if (type == selectable.end()) { continue; }
+                const auto slot = static_cast<size_t>(type - selectable.begin());
+                const auto &topology = shapes[slot];
+                int ordinal = topology.FindIndex(tag.shape);
+                if (!ordinal) {
+                    for (const auto &image : splitter.Modified(tag.shape)) {
+                        const int candidate = topology.FindIndex(image);
+                        if (!candidate) { continue; }
+                        if (ordinal && ordinal != candidate) { ordinal = 0; break; }
+                        ordinal = candidate;
+                    }
+                }
+                if (!ordinal && originalEnd[slot].Extent() == 1 && trimmedEnd[slot].Extent() == 1
+                    && originalEnd[slot].Contains(tag.shape)) {
+                    // The new cap (or its unique boundary) replaces the temporary flat bottom.
+                    ordinal = topology.FindIndex(trimmedEnd[slot](1));
+                }
+                if (ordinal) { trimmed.push_back({topology(ordinal), tag.key, static_cast<uint32_t>(ordinal)}); }
+            }
+            tags = std::move(trimmed);
+        };
+        remap(cutter.tags);
+        remap(cutter.stableTags);
+        cutter.solid = solid;
+        cutter.cutSideFaces.clear();
+        for (const auto &item : cutter.tags) {
+            if (item.shape.ShapeType() == TopAbs_FACE
+                && BRepAdaptor_Surface(TopoDS::Face(item.shape)).GetType() == GeomAbs_Cylinder) {
+                cutter.cutSideFaces.push_back(item.ordinal);
+            }
+        }
+        MCGProperties measured{};
+        return oneValidSolid(solid, measured, 800000).code == MCG_OK ? status() : failure;
+    } catch (const ProfileError &) {
+        return failure;
+    }
+}
+
+template <typename Place>
+MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_t count,
+                     uint32_t positions, Place place, MCGShape **out, const MCGCutCircle *circle = nullptr,
+                     const uint32_t *omissions = nullptr, size_t omissionCount = 0,
+                     const HoleTermination *termination = nullptr) {
+    if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
+    if (!tools || !count) { return status(MCG_MISSING_INPUT, "Select a profile for the cut.", MCG_INPUT_PROFILE); }
+    if (positions < 2 || positions > maximumPatternPositions || count > maximumPatternTools / positions) {
+        return status(MCG_INVALID_INPUT, "Reduce the pattern to at most 100 positions and 256 cut profiles.");
+    }
+    PatternOmissions omitted{};
+    const auto omit = readPatternOmissions(positions, omissions, omissionCount, omitted);
+    if (omit.code != MCG_OK) { return omit; }
 
     std::vector<bool> coincides(count);
     std::vector<const MCGShape *> coincident;
@@ -4761,13 +4838,17 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
                 if (position != 0 && coincides[seed]) { continue; }
                 cutterPositions.push_back(coincides[seed] ? positions : position);
                 const auto *seam = !seams.empty() && seams[seed] ? &*seams[seed] : nullptr;
-                if (position == 0 && !seam) {
+                if (position == 0 && !seam && !termination) {
                     cutterPointers.push_back(tools[seed]);
                     continue;
                 }
                 const auto &source = *tools[seed];
                 const auto location = seam ? seam->placedAt(placement.location) : placement.location;
                 placed.push_back(placePatternProfile(source, location, placement.key));
+                if (termination) {
+                    const auto check = trimHoleTool(placed.back(), *termination, position + 1);
+                    if (check.code != MCG_OK) { return check; }
+                }
                 cutterPointers.push_back(&placed.back());
             }
         }
@@ -5046,6 +5127,99 @@ MCGFrame placeSketchFrame(const MCGFrame &frame, const TopLoc_Location &location
 }
 
 template <typename Place, typename Label>
+MCGStatus cutHoleToPlane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
+                         const char *seed, uint32_t positions, Place place, Label label, MCGShape **out,
+                         const MCGCutCircle *circle = nullptr, bool coincident = false,
+                         const uint32_t *omissions = nullptr, size_t omissionCount = 0) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
+    if (positions < 1 || positions > maximumPatternPositions) {
+        return status(MCG_INVALID_INPUT, "Use at most 100 hole positions.");
+    }
+    PatternOmissions omitted{};
+    const auto omit = readPatternOmissions(positions, omissions, omissionCount, omitted);
+    if (omit.code != MCG_OK) { return omit; }
+
+    const std::array<double, 6> coordinates{end.origin.x, end.origin.y, end.origin.z,
+                                            end.normal.x, end.normal.y, end.normal.z};
+    const double scale = std::max({std::abs(end.normal.x), std::abs(end.normal.y), std::abs(end.normal.z)});
+    if (!(scale > 0) || !std::all_of(coordinates.begin(), coordinates.end(), [](double value) { return std::isfinite(value); })) {
+        return status(MCG_INVALID_INPUT, "Choose a valid planar end face.", MCG_INPUT_HOLE_END_FACE);
+    }
+    const auto annotate = [&](MCGStatus report) {
+        if (positions > 1 && report.input == MCG_INPUT_HOLE_END_FACE
+            && report.inputNumber > 0 && report.inputNumber <= positions) {
+            const auto detail = label(static_cast<uint32_t>(report.inputNumber - 1)) + ": " + report.message;
+            std::snprintf(report.message, sizeof(report.message), "%s", detail.c_str());
+        }
+        return report;
+    };
+    return guarded([&] {
+        SketchPlaneGeometry section;
+        if (!readSketchPlane(section, frame)) {
+            return status(MCG_INVALID_INPUT, "Choose a valid hole placement face.", MCG_INPUT_SUPPORT);
+        }
+        const auto mouth = section.pointAt(hole.center);
+        const auto inward = -section.normal;
+        const gp_Pln plane(gp_Pnt(end.origin.x, end.origin.y, end.origin.z),
+                           gp_Dir(end.normal.x / scale, end.normal.y / scale, end.normal.z / scale));
+        const gp_Vec planeNormal(plane.Axis().Direction());
+        const double incidence = inward.Dot(planeNormal);
+        if (std::abs(incidence) <= 1e-9) {
+            return status(MCG_INVALID_INPUT, "Choose a face that the hole direction reaches.", MCG_INPUT_HOLE_END_FACE);
+        }
+        const double gradient = inward.CrossMagnitude(planeNormal) / std::abs(incidence);
+        const bool parallel = gradient <= 1e-12;
+        const bool standard = hole.entrance == MCG_HOLE_STANDARD;
+        const auto shaft = hole.diameter / 2;
+        const auto entrance = standard ? shaft : hole.entranceDiameter / 2;
+        // The widest radius at the seat matters for a counterbore. The
+        // countersink's allowable depth varies linearly from mouth to shaft.
+        const auto seatRadius = hole.entrance == MCG_HOLE_COUNTERBORE ? entrance : shaft;
+        const auto seedDepth = gp_Vec(mouth, plane.Location()).Dot(planeNormal) / incidence;
+        double farthest = 0;
+        for (uint32_t position = 0; position < positions; ++position) {
+            if (omitted[position] || (position && coincident)) { continue; }
+            const auto center = position ? mouth.Transformed(place(position).location.Transformation()) : mouth;
+            const auto depth = gp_Vec(center, plane.Location()).Dot(planeNormal) / incidence;
+            if (depth - entrance * gradient < 0.001) {
+                return annotate(status(MCG_INVALID_INPUT, "The end face must lie ahead of the entire hole opening.",
+                                       MCG_INPUT_HOLE_END_FACE, position + 1));
+            }
+            if (!standard && depth - seatRadius * gradient < hole.entranceDepth + 0.001) {
+                return annotate(status(MCG_INVALID_INPUT, "The end face must leave at least 0.001 mm of shaft past the entrance.",
+                                       MCG_INPUT_HOLE_END_FACE, position + 1));
+            }
+            const auto maxTravel = depth + shaft * gradient;
+            if (maxTravel > 100000) {
+                return annotate(status(MCG_INVALID_INPUT, "The end face exceeds 100,000 mm of hole travel.",
+                                       MCG_INPUT_HOLE_END_FACE, position + 1));
+            }
+            farthest = std::max(farthest, maxTravel);
+        }
+        hole.length = parallel ? seedDepth : farthest + 0.01;
+        MCGShape *raw = nullptr;
+        const auto check = mcg_make_hole_tool(frame, hole, seed, &raw);
+        std::unique_ptr<MCGShape> tool(raw);
+        if (check.code != MCG_OK) { return check; }
+        const HoleTermination termination{plane, mouth, inward, hole.length};
+        if (positions == 1 || coincident) {
+            if (!parallel) {
+                const auto trim = trimHoleTool(*tool, termination, 1);
+                if (trim.code != MCG_OK) { return annotate(trim); }
+            }
+            if (coincident) { return mcg_cut_coincident_hole(target, tool.get(), positions, out); }
+            const auto *cutter = tool.get();
+            return mcg_cut(target, &cutter, 1, out);
+        }
+        const auto *cutter = tool.get();
+        return annotate(cutPattern(target, &cutter, 1, positions, place, out, circle, omissions, omissionCount,
+                                   parallel ? nullptr : &termination));
+    });
+}
+
+template <typename Place, typename Label>
 MCGStatus sweepPatternToPlane(const MCGShape *target, const TerminatedExtrusion &sweep, uint32_t positions,
                              Place place, Label label, MCGShape **out, const MCGCutCircle *circle = nullptr) {
     if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
@@ -5199,6 +5373,38 @@ MCGStatus mcg_extrude_circle_to_plane(const MCGShape *target, const MCGCurve *cu
     return circularPositions(circle, [&](uint32_t positions, auto place) {
         const auto label = [](uint32_t position) { return "Instance " + std::to_string(position + 1); };
         return sweepPatternToPlane(target, {curves, count, frame, end, direction, mode}, positions, place, label, out, &circle);
+    });
+}
+
+MCGStatus mcg_cut_hole_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
+                                const char *seed, MCGShape **out) {
+    return cutHoleToPlane(target, frame, hole, end, seed, 1, [](uint32_t) { return ProfilePlacement{}; },
+                          [](uint32_t) { return std::string{}; }, out);
+}
+
+MCGStatus mcg_cut_hole_grid_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
+                                     const char *seed, MCGCutGrid grid, const uint32_t *omissions,
+                                     size_t omissionCount, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    return gridPositions(grid, [&](uint32_t positions, auto place) {
+        const auto label = [&](uint32_t position) {
+            return "Column " + std::to_string(position % grid.columns + 1) + ", Row " + std::to_string(position / grid.columns + 1);
+        };
+        return cutHoleToPlane(target, frame, hole, end, seed, positions, place, label, out, nullptr, false,
+                              omissions, omissionCount);
+    });
+}
+
+MCGStatus mcg_cut_hole_circle_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
+                                       const char *seed, MCGCutCircle circle, int32_t coincident,
+                                       const uint32_t *omissions, size_t omissionCount, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    return circularPositions(circle, [&](uint32_t positions, auto place) {
+        const auto label = [](uint32_t position) { return "Instance " + std::to_string(position + 1); };
+        return cutHoleToPlane(target, frame, hole, end, seed, positions, place, label, out, &circle,
+                              coincident != 0, omissions, omissionCount);
     });
 }
 

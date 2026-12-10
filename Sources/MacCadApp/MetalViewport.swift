@@ -440,7 +440,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                              circularEdgesOnly: document.measuresCircularEdgesOnly,
                                              persistentFacesOnly: choosingMidplane || choosingAngledPlane != nil
                                                 || choosingDraftWalls || projectingSketchFace
-                                                || (choosingModelPlaneFace && (command?.kind == .draft || command?.kind == .shell)),
+                                                || (choosingModelPlaneFace
+                                                    && (command?.kind == .draft || command?.kind == .shell || command?.isToFace == true)),
                                              allowedFaceKeys: allowedFaces,
                                              allowedEdgeKeys: choosingAngledPlane == nil
                                                 ? document.variableFilletEdgeKeys : document.angledPlaneEdgeKeys,

@@ -865,7 +865,8 @@ struct ModelCommand: Equatable {
     var supportsExtrusionPattern: Bool { kind == .cut || (kind == .extrude && mode != .newBody) }
     var sweepExtent: ExtrudeParameters.Extent { extent == .throughAll && !isExtrudedCut ? .distance : extent }
     var isThroughCut: Bool { sweepExtent == .throughAll }
-    var isToFace: Bool { acceptsSweepExtent && sweepExtent == .toFace }
+    var isToFace: Bool { (acceptsSweepExtent && sweepExtent == .toFace) || hole?.depthKind == .toFace }
+    var endFaceField: ModelInputError.Field { kind == .hole ? .endFace : .support }
     var picksModelFace: Bool {
         kind.usesSolidPlane || kind == .bodyPattern || kind == .shell || kind == .draft || isToFace
             || (kind == .transform && alignsFaces)
@@ -979,6 +980,12 @@ struct ModelCommand: Equatable {
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)
+            if isToFace {
+                guard case .face? = endFace, let endFace, endFace != hole.support else {
+                    throw ModelInputError("Choose a planar end face distinct from the hole entry.", fields: .endFace)
+                }
+                inputs.append(endFace)
+            }
             parameters = .hole(try hole.parameters(unit: unit, pattern: repetitionPattern(unit: unit)))
         case .revolve:
             guard let axis else { throw ModelInputError("Select a construction line as the axis.", fields: .axis) }
@@ -1639,6 +1646,7 @@ struct HoleCommandDraft: Equatable {
     enum Depth: String, CaseIterable {
         case blind = "Blind"
         case throughAll = "Through All"
+        case toFace = "To Face"
     }
 
     enum Entrance: String, CaseIterable {
@@ -1700,6 +1708,7 @@ struct HoleCommandDraft: Equatable {
         switch parameters.depth {
         case .blind(let depth): self.depth = Dimensions.format(depth, unit: unit)
         case .throughAll: depthKind = .throughAll
+        case .toFace: depthKind = .toFace
         }
         if let angle = parameters.drillPointAngle {
             usesDrillPoint = true
@@ -1806,7 +1815,11 @@ struct HoleCommandDraft: Equatable {
     }
 
     func parameters(unit: LengthUnit, pattern: CutPattern?) throws -> HoleParameters {
-        let depth: HoleParameters.Depth = depthKind == .blind ? .blind(try dimensionValue(.blindDepth, unit: unit)) : .throughAll
+        let depth: HoleParameters.Depth = switch depthKind {
+        case .blind: .blind(try dimensionValue(.blindDepth, unit: unit))
+        case .throughAll: .throughAll
+        case .toFace: .toFace
+        }
         let entrance: HoleParameters.Entrance
         switch self.entrance {
         case .standard:

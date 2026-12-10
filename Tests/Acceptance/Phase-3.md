@@ -855,6 +855,22 @@ The OCCT probe checked standard, counterbored, and countersunk entrances on a Ø
 
 The hosted regression verified analytic cross sections and material volume for a counterbored grid with one omission, and preserved the mouth reference through a named angle change and a stock thickness edit. The full Xcode suite passed 483 tests in 92.2 seconds with three opt-in skips and zero failures. All native test instances exited, hosted scratch was empty, and the recovery and system temporary inventories matched their baselines.
 
+## Hole termination to a face
+
+### Native workflow
+
+**Hole → Depth → To Face** stopped a counterbored hole on the top face of a separate End Block. Picking the block's vertical side marked End Face and disabled Apply while keeping the 37,771.681 mm³ plate preview. Choosing Face 6 from the named menu restored the valid result. An XZ section through both bodies measured 968 mm².
+
+Increasing the End Block height from 6 to 9 mm reduced the hole depth from 10 to 7 mm. The section measured 1,040 mm², and a cold reopen showed two valid solids at 41,090.478 mm³ total. The target plate measured 37,922.478 mm³. **Replace End Face** reopened the end picker with the entry face retained.
+
+### Xcode and geometry checks
+
+The parallel-face regression changes the height of a separate end body from 6 to 9 mm and checks the moved counterbore floor, original body and rim, retained end body, Undo, Redo, and cold reopen. Suppressing the end body's producer identifies the end reference for repair. A second regression checks the exact areas and centers of two oblique elliptical floors while the intervening hole is omitted. Moving the end plane too close identifies Column 3, Row 1. Omitting that copy recovers the cut.
+
+The standalone OCCT probe checked standard, counterbored, and countersunk cutters, stable shaft and copy references, circular patterns, and the distinction between coincident, omitted, and missed positions.
+
+The full Xcode suite passed 485 tests in 92.4 seconds with three opt-in skips and zero failures. All native test instances exited, hosted scratch was empty, and the recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -643,9 +643,10 @@ extension Feature.Parameters {
             }
             return .transform(p)
         case .hole(let p):
-            let depth: HoleParameters.Depth = if case .blind(let old) = p.depth {
-                .blind(value(.blindDepth, old))
-            } else { .throughAll }
+            let depth: HoleParameters.Depth = switch p.depth {
+            case .blind(let old): .blind(value(.blindDepth, old))
+            case .throughAll, .toFace: p.depth
+            }
             let entrance: HoleParameters.Entrance = switch p.entrance {
             case .standard: .standard
             case .counterbore(let diameter, let depth):
