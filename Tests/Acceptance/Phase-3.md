@@ -1699,6 +1699,14 @@ Seven focused tests passed across two isolated Xcode runs. The countersink align
 
 The full Xcode suite finished in 145.83 seconds with 677 passes, three opt-in skips, and zero failures. The walkthrough app and hosted test instances exited. Managed scratch was empty, recovery matched its baseline, and both disposable models, isolated builds, result bundles, logs, and temporary directories were removed.
 
+## Blueprint close-up occlusion
+
+In a disposable native flange fixture, a 0.002 mm thick cover sat 0.008 mm in front of a countersink. At close zoom, the exposed Ø8 mm rim could be selected and pinned. Showing the cover hid the stroke and the pinned leader. A click at the covered rim selected the plate. Hiding the plate restored the same Ø8 mm leader with the pin still active.
+
+The hosted Metal regression covered an analytic pocket rim with a face 0.009 mm in front of the edge. At 1× and 2×, the covered location rendered paper and gave no rim pick. Removing the cover restored both the ink and the same persistent rim pick. A separate hosted check exercised the Hole and exact-diameter leaders at both scales with a 0.010 mm front-face gap. Eight focused tests passed across the two final runs, including the existing flange, enclosure, and divider cases.
+
+The full Xcode run finished in 155.28 seconds with 679 passes, three opt-in skips, and zero failures. Verification instances exited, managed scratch was empty, and recovery matched its baseline. The disposable fixture, isolated builds, results, logs, and verified temporary directories were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

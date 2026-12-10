@@ -275,6 +275,28 @@ enum ViewportClip {
     }
 }
 
+struct BlueprintWireStyle {
+    static let featureHalfWidth: Float = 0.48
+    static let tangentHalfWidth: Float = 0.35
+
+    let backingScale: Float
+    private let depthPerPoint: Float
+
+    init(camera: Camera, drawableSize: CGSize, aspect: Float, backingScale: CGFloat) {
+        let scale = min(4, max(1, backingScale.rounded()))
+        self.backingScale = Float(scale)
+        let size = CGSize(width: drawableSize.width / scale, height: drawableSize.height / scale)
+        let density = camera.orthographicPointsPerMillimeter(in: size, aspect: aspect)
+        depthPerPoint = 1 / (5 * camera.radius * Float(density))
+    }
+
+    func depthLift(halfWidth: Float) -> Float {
+        // Give the stroke clearance over adjacent triangles on a slope.
+        // Keep that clearance tied to the size of the stroke on screen.
+        max(1e-6, halfWidth * depthPerPoint)
+    }
+}
+
 struct ViewportDivider {
     let column: Int
     let fraction: Double

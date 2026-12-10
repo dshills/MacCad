@@ -89,8 +89,7 @@ final class ViewportRenderer {
     private struct BlueprintStroke {
         let pipeline: MTLRenderPipelineState
         let pixels: SIMD2<Float>
-        let backingScale: Float
-        let depthPerPoint: Float
+        let style: BlueprintWireStyle
     }
 
     private struct SurfaceFinish {
@@ -523,7 +522,6 @@ final class ViewportRenderer {
             let ink: SIMD4<Float> = light ? SIMD4(0.13, 0.31, 0.53, 1) : SIMD4(0.48, 0.75, 0.90, 1)
             if let targets, let blueprintPipelines {
                 encoder.endEncoding()
-                let backingScale = Float(min(4, max(1, contourWidth)))
                 let blueprintPass = blueprintGeometryPass(targets, clear: pass.colorAttachments[0].clearColor,
                                                           followsWithContour: section == nil)
                 guard let blueprintEncoder = command.makeRenderCommandEncoder(descriptor: blueprintPass) else { return false }
@@ -531,17 +529,15 @@ final class ViewportRenderer {
                 setOrigins(on: blueprintEncoder)
                 setProjection(on: blueprintEncoder, projection: .orthographic)
                 let pixels = SIMD2(Float(texture.width), Float(texture.height))
-                let points = pixels / backingScale
-                let density = camera.orthographicPointsPerMillimeter(in: CGSize(width: CGFloat(points.x), height: CGFloat(points.y)), aspect: aspect)
-                let depthPerPoint = 1 / (5 * camera.radius * Float(density))
-                let stroke = BlueprintStroke(pipeline: blueprintPipelines.stroke, pixels: pixels,
-                                             backingScale: backingScale, depthPerPoint: depthPerPoint)
+                let wire = BlueprintWireStyle(camera: camera, drawableSize: CGSize(width: texture.width, height: texture.height),
+                                              aspect: aspect, backingScale: CGFloat(contourWidth))
+                let stroke = BlueprintStroke(pipeline: blueprintPipelines.stroke, pixels: pixels, style: wire)
                 var featureInk = simd_mix(paper, ink, SIMD4(repeating: 0.85)); featureInk.w = 1
                 draw(with: blueprintEncoder, originStarts: frame.starts, pipelines: blueprintPipelines.geometry,
                      faceColor: paper, edgeColor: featureInk, section: sectionEquation, stroke: stroke)
                 blueprintEncoder.endEncoding()
                 if section == nil, !encodeAntialiasedContour(on: command, targets: targets, scissor: scissor,
-                                                             pipeline: blueprintPipelines.contour, scale: backingScale, ink: ink) { return false }
+                                                             pipeline: blueprintPipelines.contour, scale: wire.backingScale, ink: ink) { return false }
                 return compositeBlueprint(on: command, resolved: targets.resolved, drawable: texture,
                                           scissor: scissor, pipeline: blueprintPipelines.composite)
             }
@@ -682,18 +678,16 @@ final class ViewportRenderer {
             encoder.drawPrimitives(type: overlay.primitive, vertexStart: 0, vertexCount: overlay.count)
         }
         func drawBodyLines(_ keyPath: KeyPath<CachedMesh, Overlay?>, bias: Float = 0, depthOffset: Float = 0,
-                           halfWidth: Float = 0.48,
+                           halfWidth: Float = BlueprintWireStyle.featureHalfWidth,
                            tint: (Int) -> SIMD4<Float>?) {
             encoder.setDepthStencilState(edgeDepth)
             let offset: Float
             if let stroke {
                 encoder.setRenderPipelineState(stroke.pipeline)
                 encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
-                var metrics = SIMD4(stroke.pixels.x, stroke.pixels.y, halfWidth * stroke.backingScale, 0)
+                var metrics = SIMD4(stroke.pixels.x, stroke.pixels.y, halfWidth * stroke.style.backingScale, 0)
                 encoder.setVertexBytes(&metrics, length: MemoryLayout<SIMD4<Float>>.stride, index: 5)
-                // Give the stroke clearance over adjacent triangles on a slope.
-                // Reduce the model-space clearance as the camera zooms in.
-                offset = max(1e-6, halfWidth * stroke.depthPerPoint)
+                offset = stroke.style.depthLift(halfWidth: halfWidth)
             } else {
                 encoder.setDepthBias(bias, slopeScale: 0, clamp: 0)
                 offset = depthOffset
@@ -748,7 +742,7 @@ final class ViewportRenderer {
                 let tangentColor: SIMD4<Float> = edgeColor.w > 0
                     ? (style.light ? SIMD4(0.38, 0.52, 0.66, 1) : SIMD4(0.29, 0.46, 0.57, 1))
                     : (style.light ? SIMD4(0.44, 0.52, 0.58, 1) : SIMD4(0.24, 0.33, 0.39, 1))
-                drawBodyLines(\.tangentEdges, depthOffset: 0.0005, halfWidth: 0.35) { _ in tangentColor }
+                drawBodyLines(\.tangentEdges, depthOffset: 0.0005, halfWidth: BlueprintWireStyle.tangentHalfWidth) { _ in tangentColor }
             }
             let outline = edgeColor.w > 0 ? edgeColor
                 : (style.increasedContrast ? SIMD4(0.015, 0.015, 0.015, 1) : SIMD4(0.07, 0.17, 0.22, 1))

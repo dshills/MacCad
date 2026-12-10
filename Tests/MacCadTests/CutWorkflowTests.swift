@@ -3928,6 +3928,57 @@ final class CutWorkflowTests: XCTestCase {
         }
     }
 
+    @MainActor func testBlueprintCloseUpHidesHoleLeadersBehindAThinCover() async throws {
+        let service = geometry, stockThickness = 10.0
+        let (history, stock, _) = try await makeStockHistory(thickness: stockThickness, geometry: service)
+        let frame = SketchFrame(.xy).offsetAlongNormal(by: stockThickness)
+        let support = try await Self.topFace(of: stock, at: stockThickness, geometry: service)
+        let parameters = try HoleParameters(frame: frame, center: Point2(35, 20), diameter: 4, depth: .blind(5),
+                                            entrance: .countersink(diameter: 8, angle: .pi / 2))
+        let (body, feature) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, support.key)], to: history)
+        let mesh = body.scene.mesh, center = frame.world(parameters.center)
+        let rim = try XCTUnwrap(mesh.circularEdges.first {
+            abs($0.radius - 4) < 1e-7 && simd_distance(mesh.worldPoint($0.center), center) < 1e-7
+        })
+        let rimKey = try XCTUnwrap(mesh.edgeReferences[rim.key])
+        let placement = try XCTUnwrap(history.current.holeLayoutFrames[feature.id])
+        let anchors = BlueprintHoleAnchors(parameters: parameters, frame: placement, mesh: mesh)
+        let pick = SceneDocument.Pick(kind: .edge, version: body.version, key: rimKey)
+        let selection = try XCTUnwrap(BlueprintDiameterSelection(pick: pick, body: body))
+        let diameterCallout = await selection.callout(using: service)
+        let callout = try XCTUnwrap(diameterCallout)
+        XCTAssertEqual(callout.diameter, 8, accuracy: 1e-7)
+
+        let cap = try await service.box(width: 10, depth: 10, height: 0.002)
+        let raised = try await service.transform(cap, by: .init(translation: center + SIMD3(-5, -5, 0.008)))
+        let cover = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: try await service.scene(for: raised))
+        let refined = try await service.refinedDisplayMesh(for: body.scene.solid, linear: 0.00625, angular: 0.075,
+                                                           maximumTriangleCount: 160_000)
+        let displayed = body.usingDisplayMesh(in: [mesh.id: try XCTUnwrap(refined)])
+        let size = CGSize(width: 800, height: 600), extent = SIMD3<Double>(42, 24, 4)
+        var camera = Camera()
+        camera.fit(minimum: center - extent, maximum: center + extent)
+        camera.angles = Camera.Orientation.top.angles
+        camera.zoom(3, anchoredAt: CGPoint(x: size.width / 2, y: size.height / 2), in: size)
+        let frontSeparation = cover.scene.properties.maximum.z - center.z
+        // The cover clears the drawn stroke at this zoom but falls within the old fixed pick allowance.
+        XCTAssertGreaterThan(frontSeparation * camera.orthographicPointsPerMillimeter(in: size, aspect: 4.0 / 3.0), 0.48)
+        XCTAssertLessThan(frontSeparation / (5 * Double(camera.radius)), 0.00008)
+
+        for scale: CGFloat in [1, 2] {
+            let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.1, size: size, displayScale: scale))
+            let covered = [displayed, cover], exposed = [displayed]
+            XCTAssertNil(anchors.visiblePoint(in: projection, on: body.version, bodies: covered))
+            XCTAssertNil(callout.visiblePoint(in: projection, on: body.version, bodies: covered))
+
+            let holeAnchor = try XCTUnwrap(anchors.visiblePoint(in: projection, on: body.version, bodies: exposed))
+            let diameterAnchor = try XCTUnwrap(callout.visiblePoint(in: projection, on: body.version, bodies: exposed))
+            for anchor in [holeAnchor, diameterAnchor] {
+                XCTAssertEqual(projection.pick(at: anchor, kind: .edge, in: exposed, radius: 0.05)?.key, rimKey)
+            }
+        }
+    }
+
     @MainActor func testBlueprintHoleCalloutChecksTheReusedSeatOfAPatternPosition() async throws {
         let service = geometry
         let (history, blank, _) = try await makeStockHistory(thickness: 10, geometry: service)

@@ -2326,6 +2326,75 @@ final class PhaseOneTests: XCTestCase {
         }
     }
 
+    @MainActor func testBlueprintCloseUpPicksRespectTheDepthOfRenderedRims() async throws {
+        let service = geometry
+        let stock = try await service.box(width: 60, depth: 40, height: 6)
+        let pocket = SketchDraft(entities: [.init(.circle(center: Point2(38, 20), radius: 1.35))])
+        let frame = SketchFrame(.xy).offsetAlongNormal(by: 4)
+        let tools = try await service.extrude(pocket, frame: frame, distance: 3)
+        let solid = try await service.cut(stock, with: tools.map(\.solid))
+        let original = try await service.scene(for: solid)
+        let refinement = try await service.refinedDisplayMesh(for: solid, linear: 0.00625, angular: 0.075,
+                                                              maximumTriangleCount: 50_000)
+        let mesh = try XCTUnwrap(refinement)
+        let body = EvaluatedBody(version: .init(CADID(), CADID()), scene: original.replacingDisplayMesh(with: mesh))
+        let rim = try XCTUnwrap(mesh.circularEdges.first { abs(mesh.worldPoint($0.center).z - 6) < 1e-8 })
+        let edge = try XCTUnwrap(mesh.edges.first { $0.key == rim.key })
+        let key = try XCTUnwrap(mesh.edgeReferences[rim.key])
+        XCTAssertGreaterThan(edge.displayIndices.count, 2)
+        var rimMidpoint: SIMD3<Double>?
+        mesh.forEachDisplaySegment(of: edge) { a, b in
+            if rimMidpoint == nil, simd_distance(a, b) > 1e-8 { rimMidpoint = mesh.worldPoint((a + b) / 2) }
+        }
+        let probe = try XCTUnwrap(rimMidpoint)
+
+        let plate = try await service.box(width: 6, depth: 6, height: 0.0015)
+        let cover = try await service.transform(plate, by: .init(translation: probe + SIMD3(-3, -3, 0.0075)))
+        let coverScene = try await service.scene(for: cover)
+        let blocker = EvaluatedBody(version: .init(CADID(), CADID()), scene: coverScene)
+        let gap = coverScene.properties.maximum.z - probe.z
+        XCTAssertEqual(gap, 0.009, accuracy: 1e-8)
+
+        let points = 512, size = CGSize(width: points, height: points), split = 0.38
+        let focus = probe - SIMD3<Double>(0.5, 0, 0), framing = SIMD3<Double>(30, 20, 3)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: focus - framing, maximum: focus + framing)
+        let density = camera.orthographicPointsPerMillimeter(in: size, aspect: 1)
+        camera.zoom(Float(log(70 / density)), anchoredAt: CGPoint(x: size.width / 2, y: size.height / 2), in: size)
+        XCTAssertEqual(camera.orthographicPointsPerMillimeter(in: size, aspect: 1), 70, accuracy: 0.001)
+        XCTAssertLessThan(gap / (5 * Double(camera.radius)), 0.00008,
+                          "The cover must fall inside the legacy fixed normalized pick tolerance.")
+
+        let renderer = try ViewportRenderer()
+        for scale in [1, 2] {
+            let pixels = points * scale
+            let target = try ViewportPixelTarget(device: renderer.device, size: pixels)
+            let lens = try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: CGFloat(scale)))
+            let point = try XCTUnwrap(lens.projectedPoint(probe))
+            XCTAssertTrue(lens.pane.insetBy(dx: 8, dy: 8).contains(point))
+            func greenNear(_ image: [UInt8]) -> Set<UInt8> {
+                let x = Int(point.x * CGFloat(scale)), y = Int(point.y * CGFloat(scale))
+                return Set((y - 2...y + 2).flatMap { row in
+                    (x - 2...x + 2).map { column in image[(row * pixels + column) * 4 + 1] }
+                })
+            }
+
+            try renderer.setMeshes([mesh, coverScene.mesh])
+            let covered = try await target.render(renderer, camera: camera, split: split, scale: scale)
+            XCTAssertEqual(greenNear(covered), [36], "The covering face hides the rim ink at \(scale)×.")
+            XCTAssertNil(lens.pick(at: point, kind: .edge, in: [body, blocker], radius: 0.1),
+                         "The picker must reject the covered rim at \(scale)×.")
+
+            try renderer.setMesh(mesh)
+            let exposed = try await target.render(renderer, camera: camera, split: split, scale: scale)
+            XCTAssertGreaterThan(greenNear(exposed).max() ?? 0, 80, "Removing the cover reveals rim ink at \(scale)×.")
+            let hit = try XCTUnwrap(lens.pick(at: point, kind: .edge, in: [body], radius: 0.1))
+            XCTAssertEqual(hit.version, body.version)
+            XCTAssertEqual(hit.key, key)
+        }
+    }
+
     @MainActor func testComparisonPicksUseTheVisibleLensAndDrawableDivider() async throws {
         let box = try await geometry.box(width: 60, depth: 40, height: 25)
         let scene = try await geometry.scene(for: box)

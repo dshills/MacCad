@@ -608,6 +608,8 @@ enum ViewportPick {
                 appendLineHit(from: first, to: last, selection: selection, ordinal: ordinal, planes: planes, tolerance: tolerance)
             }
         }
+        let blueprintWire = isBlueprint ? BlueprintWireStyle(camera: camera, drawableSize: projectionSize,
+                                                             aspect: aspect, backingScale: projectionSize.width / size.width) : nil
         for (body, transform, boundsPlanes) in selectableMeshes {
             let mesh = body.scene.mesh
             if kind != .edge {
@@ -633,10 +635,12 @@ enum ViewportPick {
                       edge.role == .feature || kind == .edge || showsTangentEdges else { return }
                 let selection = Selection.solid(.init(kind: .edge, version: body.version, key: key))
                 let ordinal = Int(edge.key)
-                if isBlueprint {
+                if let blueprintWire {
+                    let halfWidth = edge.role == .tangent ? BlueprintWireStyle.tangentHalfWidth : BlueprintWireStyle.featureHalfWidth
+                    let tolerance = Double(blueprintWire.depthLift(halfWidth: halfWidth)) + surfaceTolerance
                     mesh.forEachDisplaySegment(of: edge) { start, end in
                         appendLineHit(from: transform * SIMD4(start, 1), to: transform * SIMD4(end, 1),
-                                      selection: selection, ordinal: ordinal, planes: modelPlanes, tolerance: lineTolerance)
+                                      selection: selection, ordinal: ordinal, planes: modelPlanes, tolerance: tolerance)
                     }
                 } else {
                     let edgePoints = mesh.edgePoints[edge.points]
