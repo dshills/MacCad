@@ -1414,6 +1414,23 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["box.step"])
     }
 
+    @MainActor func testBodyAppearanceUpdatesViewportWithoutUploadingMeshes() async throws {
+        let history = makeHistory()
+        let sketch = try Feature.rectSketch(.zero, Point2(60, 40))
+        try await append([sketch, .extrude(sketch.id, distance: 8)], to: history)
+        let body = try firstBody(in: history)
+        let document = try await saveAndOpenDocument(history, named: "Preset Plate.maccad")
+        let viewport = try DrawableViewport(document: document)
+        viewport.update(increasedContrast: false, light: false)
+        let uploads = viewport.meshUploadCount
+        XCTAssertGreaterThan(uploads, 0)
+        for preset in [BodyAppearancePreset.plastic, .steel, .aluminum, .default] {
+            document.setBodyAppearance(preset, for: body.id)
+            viewport.update(increasedContrast: false, light: false)
+            XCTAssertEqual(viewport.meshUploadCount, uploads)
+        }
+    }
+
     @MainActor func testMetalDrawProducesSolidPixels() async throws {
         let box = try await geometry.box(width: 60, depth: 40, height: 25)
         let scene = try await geometry.scene(for: box)
@@ -1489,6 +1506,36 @@ final class PhaseOneTests: XCTestCase {
         let changed = stride(from: 0, to: pixels.count, by: 4).filter { blueprint[$0] != pixels[$0] }
         XCTAssertGreaterThan(changed.count, 1_000)
         XCTAssertTrue(changed.allSatisfy { ($0 / 4) % size >= size / 2 })
+
+        try renderer.setMeshes([scene.mesh], colors: [SIMD3(0.72, 0.20, 0.25)])
+        let imported = try await render()
+        let importedBlueprint = try await render(split: 0.5)
+        XCTAssertGreaterThan(imported[center + 2], imported[center])
+        var materialSamples: Set<[UInt8]> = []
+        for preset in [BodyAppearancePreset.plastic, .steel, .aluminum] {
+            renderer.bodyAppearance.presets = [0: preset]
+            let material = try await render()
+            let materialSplit = try await render(split: 0.5)
+            let sample = Array(material[center..<center + 4])
+            XCTAssertNotEqual(sample, Array(imported[center..<center + 4]))
+            materialSamples.insert(sample)
+            assertLenses(materialSplit, shaded: material, blueprint: importedBlueprint)
+        }
+        XCTAssertEqual(materialSamples.count, 3)
+        let originalAngles = camera.angles
+        camera.angles = SIMD2(1, 1)
+        renderer.bodyAppearance.presets = [0: .steel]
+        let brightSteel = try await render()
+        camera.angles.x += .pi
+        let matteAngle = try await render()
+        XCTAssertGreaterThan(Int(brightSteel[center + 2]), Int(matteAngle[center + 2]) + 25)
+        renderer.bodyAppearance.presets = [0: .default]
+        camera.angles = originalAngles
+        let restored = try await render()
+        XCTAssertEqual(restored, imported)
+        renderer.bodyAppearance = .init()
+        try renderer.setMesh(scene.mesh)
+
         renderer.bodyAppearance = .init(tools: IndexSet(integer: 0), showingRoles: true)
         let toolPixels = try await render()
         XCTAssertGreaterThan(toolPixels[center + 2], toolPixels[center])

@@ -261,6 +261,13 @@ public final class PartHistory {
         return true
     }
 
+    public func setBodyAppearance(_ appearance: BodyAppearancePreset, for id: CADID) throws -> Bool {
+        var result = current
+        guard result.setBodyAppearance(appearance, for: id) else { return false }
+        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
+        return true
+    }
+
     public func undo() {
         guard canUndo, let preceding = past.popLast() else { return }
         future.append(current); advance(to: preceding)

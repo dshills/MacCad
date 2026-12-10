@@ -112,6 +112,12 @@ public struct PartEvaluation: Sendable {
         }
         return changed
     }
+    mutating func setBodyAppearance(_ appearance: BodyAppearancePreset, for id: CADID) -> Bool {
+        guard active[id] != nil, let index = package.manifest.bodies.firstIndex(where: { $0.id == id }),
+              package.manifest.bodies[index].appearance != appearance else { return false }
+        package.manifest.bodies[index].appearance = appearance
+        return true
+    }
     private func feature(id: CADID) -> Feature? { featureIndices[id].map { package.manifest.features[$0] } }
 
     public var bodies: [EvaluatedBody] {

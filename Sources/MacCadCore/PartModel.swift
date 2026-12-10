@@ -2335,14 +2335,32 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+public enum BodyAppearancePreset: String, CaseIterable, Codable, Sendable {
+    case `default`, plastic, steel, aluminum
+}
+
 public struct BodyRecord: Identifiable, Codable, Equatable, Sendable {
     public let id: CADID
     public var name: String
     public var visible: Bool
-    public init(id: CADID, name: String, visible: Bool = true) { self.id = id; self.name = name; self.visible = visible }
+    public var appearance: BodyAppearancePreset
+
+    public init(id: CADID, name: String, visible: Bool = true, appearance: BodyAppearancePreset = .default) {
+        self.id = id; self.name = name; self.visible = visible; self.appearance = appearance
+    }
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "name", "visible"])
-        self.init(id: try object.get("id"), name: try object.get("name"), visible: try object.get("visible"))
+        let object = try decoder.wireContainer(requiring: ["id", "name", "visible", "appearance"])
+        self.init(id: try object.get("id"), name: try object.get("name"), visible: try object.get("visible"),
+                  appearance: try object.getPresent("appearance") ?? .default)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        try object.encode(id, forKey: "id")
+        try object.encode(name, forKey: "name")
+        try object.encode(visible, forKey: "visible")
+        if appearance != .default { try object.encode(appearance, forKey: "appearance") }
     }
 }
 

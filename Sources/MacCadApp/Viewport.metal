@@ -15,6 +15,11 @@ struct Varying {
     float3 cameraRelative;
 };
 
+struct SurfaceStyle {
+    float4 tint;
+    float4 response;
+};
+
 vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
                               constant float4x4 &camera [[buffer(1)]],
                               const device float4 *origins [[buffer(2)]],
@@ -28,22 +33,35 @@ vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
     return {position, 7.0, v.normal.xyz, v.color, relative};
 }
 
-fragment float4 viewportFragment(Varying v [[stage_in]], constant float4 &overrideColor [[buffer(0)]],
-                                 constant float4 &section [[buffer(1)]]) {
+fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
+                                 constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]]) {
     if (dot(section, float4(v.cameraRelative, 1.0)) < 0.0) { discard_fragment(); }
+    float4 overrideColor = style.tint;
     if (overrideColor.a == 2.0) {
         float stripe = fract((v.position.x + v.position.y) / 10.0);
         return float4(overrideColor.rgb * mix(0.68, 1.0, smoothstep(0.09, 0.22, stripe)), 1.0);
     }
     if (overrideColor.a > 0.0) { return overrideColor; }
-    float light = 1.0;
-    if (dot(v.normal, v.normal) > 0.0) {
-        light = 0.38 + 0.62 * saturate(dot(normalize(v.normal), normalize(float3(-0.35, -0.55, 1.0))));
-    }
     // Negative alpha <= -1 replaces with shaded overrideColor.rgb; (-1, 0) blends into v.color.rgb.
     float3 color = overrideColor.a <= -1.0 ? overrideColor.rgb
         : (overrideColor.a < 0.0 ? mix(v.color.rgb, overrideColor.rgb, -overrideColor.a) : v.color.rgb);
-    return float4(color * light, v.color.a);
+    if (dot(v.normal, v.normal) == 0.0) { return float4(color, v.color.a); }
+
+    float3 normal = normalize(v.normal);
+    float3 lightDirection = normalize(float3(-0.35, -0.55, 1.0));
+    float diffuse = saturate(dot(normal, lightDirection));
+    float metallic = style.response.x, roughness = style.response.y;
+    if (roughness == 0.0) { return float4(color * (0.38 + 0.62 * diffuse), v.color.a); }
+
+    float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
+    float3 halfDirection = lightDirection + towardEye;
+    halfDirection *= rsqrt(max(1e-6, dot(halfDirection, halfDirection)));
+    float highlight = powr(saturate(dot(normal, halfDirection)), mix(100.0, 7.0, roughness));
+    float grazing = 1.0 - saturate(dot(normal, towardEye));
+    float3 reflectance = mix(float3(0.055), color, metallic);
+    float3 shaded = color * (0.42 + mix(0.55, 0.34, metallic) * diffuse)
+        + reflectance * (0.55 * highlight + 0.20 * grazing * grazing);
+    return float4(saturate(shaded), v.color.a);
 }
 
 vertex float4 blueprintContourVertex(uint index [[vertex_id]]) {

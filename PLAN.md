@@ -29,10 +29,6 @@ The owner column names a responsibility. One implementer can carry several respo
 
 The first integration path is P01 → P02 → P04 → P05 → P06 → P08. P03 and P07 can finish while the sketch or modeling work proceeds. After P08, keep P09 and P10 independently testable. P11 starts after both are accepted because export uses the coordinated replacement path delivered by P10. P14 measures the optimized build and P16 repeats the required timing and correctness gates on the exact signed candidate before release.
 
-## Feature backlog
-
-- **Solid appearance presets.** Choose Plastic, Steel, or Aluminum in the body inspector. Each preset sets the solid's color, metallic response, and roughness in the shaded viewport. Save the choice with the body so it survives feature edits and reopening. A Default option restores the body's model or imported color.
-
 ## UI and UX workstream
 
 UI/UX is a major implementation workstream owned by the macOS interface responsibility. Budget it separately from kernel and persistence work. Review the interaction design before wiring each milestone's UI, then exercise the implemented flow in the native app. Include viewport space, window resizing, menus, focus and keyboard navigation, visible progress and recovery, and accessibility in the review. Track usability findings with a reproduction and the task that owns the fix.
@@ -368,6 +364,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 | Edge-to-face clearance | Measure a finite edge against a trimmed face on another body. Verify the exact witnesses and signed differences in both pick orders, and verify zero when the edge crosses the face. Keep model history intact. |
 | Vertex-to-edge clearance | Measure from a solid corner to a finite edge past its endpoint, then to the interior of a curved edge. Verify the closest points, contact, both pick orders, and unchanged model history. |
 | Vertex-to-face clearance | Measure a solid corner to a planar face past its outer boundary and over a bore. Check that the closest point lands on the appropriate trim. Verify imported curved faces, contact, signed differences in each pick order, and unchanged history. |
+| Solid body appearance | Apply Plastic, Steel, and Aluminum to one body and compare the shaded finishes. Verify Default restores the original or imported color, Undo and Redo change the finish, an upstream edit keeps it, and reopening restores it. Check that geometry, mass properties, STEP color, and other bodies stay intact. |
 | Bulk body visibility | Hide one filtered carrier in a STEP assembly group, then hide the whole group. Verify other occurrences, the visible export scope, unchanged solids, and one undo step per action. Show all bodies from the View menu and reopen a saved mixed-visibility document. |
 | Section inspection | Move a cut plane through a patterned bracket and verify its hole interiors open through the hatched section. Shift the divider to compare with the uncut side, flip the section, and enter an exact offset. Check the B-rep section area for a bored plate and confirm view changes preserve the saved revision and picking matches the visible side. On a rotated STEP part, align the cut to a planar face, enter an exact depth from that face, and check the bore, area, straight-on view, and cap selection. |
 | Command and feature navigation | Open Command-K and press Return with an empty query. The palette stays open until a command is selected explicitly or matched by a query. Search for “bevel” and press Return to open Chamfer. Escape dismisses the palette or cancels the command. Select a contributing feature from the viewport trail and verify that the inspector opens that feature. |

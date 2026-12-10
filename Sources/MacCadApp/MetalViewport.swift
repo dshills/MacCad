@@ -131,10 +131,14 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 let tools: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.second } }
                     else if showingRoles { indices { Set(document.command?.booleanTools ?? []).contains($0.version) } }
                     else { IndexSet() }
+                let presets = document.viewportAppearancePresets
+                let visiblePresets = presets.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: parts.enumerated().compactMap { index, body in
+                    presets[body.id].map { (index, $0) }
+                })
                 renderer.bodyAppearance = .init(selectedBodies: selection, tools: tools, showingRoles: showingRoles,
                                                 checkingInterference: checkingInterference,
                                                 changedBodies: document.changedBodyIndices(in: parts),
-                                                increasedContrast: increasedContrast, light: light)
+                                                increasedContrast: increasedContrast, light: light, presets: visiblePresets)
                 sketches = document.viewportSketches; sketchProjection = nil
                 try updateSketchPaths(for: document)
                 renderingFailed = false

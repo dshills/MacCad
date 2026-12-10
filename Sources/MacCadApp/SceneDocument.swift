@@ -697,6 +697,11 @@ final class SceneDocument: ObservableObject {
         if let confirmation { return reviewView == .proposed ? confirmation.result : part }
         return showsUncommittedGeometry ? preview?.result ?? authoringPart : authoringPart
     }
+    var viewportAppearancePresets: [CADID: BodyAppearancePreset] {
+        Dictionary(uniqueKeysWithValues: displayPart.package.manifest.bodies.compactMap { body in
+            body.appearance == .default ? nil : (body.id, body.appearance)
+        })
+    }
     var legacyViewportScene: SolidScene? { featureInsertion == nil && showsModelInputs && part.bodies.isEmpty ? entry?.scene : nil }
     var selectedRecord: Feature? { authoringPart.package.manifest.features.first { $0.id == selectedFeature } }
     var canSketchOnFace: Bool { planarSupport != nil }
@@ -5385,6 +5390,20 @@ final class SceneDocument: ObservableObject {
         guard canSetBodyVisibility(shown, for: ids) else { return }
         do {
             if try history.setBodyVisibility(shown, for: ids) {
+                error = nil
+                refresh()
+            }
+        } catch { report(error) }
+    }
+
+    func bodyAppearance(for id: CADID) -> BodyAppearancePreset {
+        part.package.manifest.bodies.first(where: { $0.id == id })?.appearance ?? .default
+    }
+
+    func setBodyAppearance(_ appearance: BodyAppearancePreset, for id: CADID) {
+        guard canStartFeature else { return }
+        do {
+            if try history.setBodyAppearance(appearance, for: id) {
                 error = nil
                 refresh()
             }

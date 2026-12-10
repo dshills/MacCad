@@ -68,6 +68,30 @@ final class ViewportRenderer {
 
     private struct ActiveBody { let mesh: CachedMesh; let color: SIMD3<Float>?; let originOffset: Int }
 
+    private struct SurfaceFinish {
+        let color: SIMD3<Float>
+        let response: SIMD4<Float>
+
+        init?(_ preset: BodyAppearancePreset) {
+            let metallic: Float, roughness: Float
+            switch preset {
+            case .default: return nil
+            case .plastic:
+                color = SIMD3(0.19, 0.53, 0.60); metallic = 0; roughness = 0.61
+            case .steel:
+                color = SIMD3(0.51, 0.60, 0.69); metallic = 0.92; roughness = 0.24
+            case .aluminum:
+                color = SIMD3(0.80, 0.79, 0.75); metallic = 0.75; roughness = 0.43
+            }
+            response = SIMD4(metallic, roughness, 0, 0)
+        }
+    }
+
+    private struct SurfaceStyle {
+        let tint: SIMD4<Float>
+        let response: SIMD4<Float>
+    }
+
     struct BodyAppearance {
         var selectedBodies = IndexSet()
         var tools = IndexSet()
@@ -77,6 +101,7 @@ final class ViewportRenderer {
         var increasedContrast = false
         var light = false
         var showsTangentEdges = false
+        var presets: [Int: BodyAppearancePreset] = [:]
     }
 
     let device: MTLDevice
@@ -446,6 +471,11 @@ final class ViewportRenderer {
         var transform = camera.matrix(aspect: aspect, relativeTo: camera.center)
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBytes(&transform, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+        // The perspective matrix's w row encodes the inverse distance to the eye. At zero it is orthographic.
+        let eyeDirection = camera.eyeDirection
+        let perspectiveRow = SIMD3(transform.columns.0.w, transform.columns.1.w, transform.columns.2.w)
+        var eye = SIMD4(eyeDirection, -simd_dot(perspectiveRow, eyeDirection))
+        encoder.setFragmentBytes(&eye, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
         if let texture = colorTexture, let divider {
             encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: divider, height: texture.height))
             draw(with: encoder, originStarts: originStarts)
@@ -491,7 +521,10 @@ final class ViewportRenderer {
         let reviewColor: SIMD4<Float> = faceColor.w == 0 ? SIMD4(0.89, 0.67, 0.36, -1)
             : (style.light ? SIMD4(0.98, 0.86, 0.65, 1) : SIMD4(0.37, 0.26, 0.14, 1))
         let bodiesOriginBase = originStarts[OriginBatch.bodies.rawValue]
-        func color(_ v: SIMD4<Float>) { var v = v; encoder.setFragmentBytes(&v, length: MemoryLayout<SIMD4<Float>>.stride, index: 0) }
+        func color(_ tint: SIMD4<Float>, finish: SurfaceFinish? = nil) {
+            var surface = SurfaceStyle(tint: tint, response: finish?.response ?? .zero)
+            encoder.setFragmentBytes(&surface, length: MemoryLayout<SurfaceStyle>.stride, index: 0)
+        }
         func sectionPlane(_ e: SIMD4<Float>) { var e = e; encoder.setFragmentBytes(&e, length: MemoryLayout<SIMD4<Float>>.stride, index: 1) }
         func setOriginStart(_ s: UInt32) { var s = s; encoder.setVertexBytes(&s, length: MemoryLayout<UInt32>.stride, index: 3) }
         func lineDepthOffset(_ a: Float) { var a = a; encoder.setVertexBytes(&a, length: MemoryLayout<Float>.stride, index: 4) }
@@ -519,9 +552,12 @@ final class ViewportRenderer {
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0); encoder.setDepthStencilState(faceDepth)
         if !activeBodies.isEmpty {
             for (index, body) in activeBodies.enumerated() {
-                let mesh = body.mesh, base = body.color ?? neutral
+                let mesh = body.mesh, isChanged = style.changedBodies.contains(index)
+                let finish = usesVertexColor || isChanged || faceColor.w > 0 || style.checkingInterference
+                    ? nil : style.presets[index].flatMap(SurfaceFinish.init)
+                let base = finish?.color ?? body.color ?? neutral
                 let tint: SIMD4<Float> = if usesVertexColor { faceColor }
-                    else if style.changedBodies.contains(index) { reviewColor }
+                    else if isChanged { reviewColor }
                     else if faceColor.w > 0 { faceColor }
                     else if style.checkingInterference { SIMD4(neutral, -1) }
                     else if style.showingRoles, style.tools.contains(index) { SIMD4(simd_mix(base, toolTint, SIMD3(repeating: 0.35)), -1) }
@@ -529,19 +565,19 @@ final class ViewportRenderer {
                     else { SIMD4(base, -1) }
                 setOriginStart(bodiesOriginBase + UInt32(body.originOffset))
                 encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
-                func triangles(_ range: Range<Int>, color surfaceTint: SIMD4<Float>) {
+                func triangles(_ range: Range<Int>, color surfaceTint: SIMD4<Float>, finish: SurfaceFinish? = nil) {
                     guard !range.isEmpty else { return }
-                    color(surfaceTint)
+                    color(surfaceTint, finish: finish)
                     encoder.drawIndexedPrimitives(type: .triangle, indexCount: range.count, indexType: .uint32,
                                                   indexBuffer: mesh.indices, indexBufferOffset: range.lowerBound * MemoryLayout<UInt32>.stride)
                 }
                 var start = 0
                 for selected in selectedFaces[index] ?? [] {
-                    triangles(start..<selected.lowerBound, color: tint)
+                    triangles(start..<selected.lowerBound, color: tint, finish: finish)
                     triangles(selected, color: SIMD4(selectionTint, -1))
                     start = selected.upperBound
                 }
-                triangles(start..<mesh.indexCount, color: tint)
+                triangles(start..<mesh.indexCount, color: tint, finish: finish)
             }
             if style.showsTangentEdges {
                 let tangentColor: SIMD4<Float> = edgeColor.w > 0

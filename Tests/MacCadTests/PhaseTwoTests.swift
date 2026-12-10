@@ -204,6 +204,44 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(saved.part.package.manifest.features, baseline.features)
     }
 
+    @MainActor func testAppearancePresetUpdatesImportedBodyWithoutChangingExportColor() async throws {
+        let source = fixtures.appendingPathComponent("Exchange/colored-nested-occurrences.step")
+        let document = try await openSTEPDocument(at: source)
+        let body = try XCTUnwrap(document.part.bodies.first { $0.rgba != nil })
+        let id = body.id
+        let baseline = document.part.package.manifest
+        let camera = document.camera
+
+        XCTAssertEqual(document.bodyAppearance(for: id), .default)
+        XCTAssertTrue(document.viewportAppearancePresets.isEmpty)
+        document.selectBody(id)
+        document.setBodyAppearance(.steel, for: id)
+        XCTAssertEqual(document.viewportAppearancePresets, [id: .steel])
+        XCTAssertEqual(document.focusedBody?.id, id)
+        XCTAssertEqual(document.camera, camera)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        document.setBodyAppearance(.steel, for: id)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+
+        let current = try XCTUnwrap(document.part.versions[body.version])
+        XCTAssertTrue(current.scene.solid === body.scene.solid)
+        XCTAssertEqual(current.scene.mesh.id, body.scene.mesh.id)
+        XCTAssertEqual(current.scene.properties.volume, body.scene.properties.volume)
+        XCTAssertEqual(document.exportScope().bodies.first(where: { $0.id == id })?.item.rgba, body.rgba)
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+
+        document.setBodyAppearance(.default, for: id)
+        XCTAssertTrue(document.viewportAppearancePresets.isEmpty)
+        document.undo()
+        XCTAssertEqual(document.bodyAppearance(for: id), .steel)
+        document.redo()
+        XCTAssertEqual(document.bodyAppearance(for: id), .default)
+        document.setBodyAppearance(.aluminum, for: id)
+        let reopened = try await saveAndReopenDocument(document, named: "Colored Assembly.maccad").document
+        XCTAssertEqual(reopened.viewportAppearancePresets, [id: .aluminum])
+        XCTAssertEqual(reopened.exportScope().bodies.first(where: { $0.id == id })?.item.rgba, body.rgba)
+    }
+
     @MainActor func testVertexToEdgeDistanceUsesCompatibleSelectionAndSignedWitnesses() async throws {
         let service = geometry
         let (history, _, stock) = try await makeStockHistory(size: Point2(12, 8), thickness: 6, geometry: service)

@@ -1526,6 +1526,15 @@ struct WorkspaceView: View {
             if document.canStartFeature, let source = FeatureReferences.links(in: document.authoringPart)[body.version.featureId] {
                 VStack(alignment: .leading, spacing: 2) { Text("Latest feature").foregroundStyle(.secondary); featureLink(source) }.font(.caption)
             }
+            Picker("Appearance", selection: Binding(get: { document.bodyAppearance(for: body.id) },
+                                                       set: { document.setBodyAppearance($0, for: body.id) })) {
+                Text("Default").tag(BodyAppearancePreset.default)
+                Text("Plastic").tag(BodyAppearancePreset.plastic)
+                Text("Steel").tag(BodyAppearancePreset.steel)
+                Text("Aluminum").tag(BodyAppearancePreset.aluminum)
+            }
+            .disabled(!document.canStartFeature)
+            .help("Set the finish shown in the shaded viewport")
             subshapeSelection(body, kind: subshape)
             HStack {
                 Button("Measure", action: document.measure).disabled(document.editing)

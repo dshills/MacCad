@@ -1531,6 +1531,14 @@ In **Hole Dimensions**, clicking the opposite Top-view centers of instances 4 an
 
 The isolated builds overlapped for 67 seconds. The warmed focused runs overlapped for three seconds and passed all six selected checks. The shared Xcode suite ran 620 tests in 116.325 seconds with 617 passes, three opt-in skips, and zero failures. The command took 176 seconds including the build. All test instances exited. The disposable builds, documents, PDF, and abandoned Interface Builder pipes were removed. Managed scratch was empty and recovery entries matched the baseline.
 
+## Solid body appearance presets
+
+In the native flange model, the **Appearance** menu showed Default, Plastic, Steel, and Aluminum. Plastic shaded the flange teal, Steel gave it cool highlights, and Aluminum gave it a brighter finish. Each selection reported the same 40,218.669 mm³ volume. Undo after choosing Default restored Aluminum, and Redo restored Default. On an isolated red STEP instance, Plastic changed the shaded finish and Default restored red. The imported solid stayed at 160 mm³.
+
+After selecting Steel on the flange, changing the upstream Extrude from 14 mm to 16 mm rebuilt the six-hole pattern on the same body. Saving, closing, and reopening the part kept Steel, the 16 mm height, and the 45,992.916 mm³ volume. Hosted tests checked strict decoding, body identity, undoable appearance edits, and preservation of the original STEP color. Metal pixel checks verified distinct finishes, view-dependent Steel highlights, exact Default restoration, and consistent Blueprint rendering. Changing appearance reused the existing Metal mesh buffers.
+
+The isolated builds overlapped for 64 seconds. The warmed focused runs overlapped for two seconds and passed all five selected checks. The shared Xcode suite executed 624 tests in 113.207 seconds with 621 passes, three opt-in skips, and zero failures. The command took 170 seconds including the build. All app instances exited. The disposable builds, fixtures, inactive Interface Builder pipes, and empty recovery lock were removed. Managed scratch was empty and recovery entries matched the baseline.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

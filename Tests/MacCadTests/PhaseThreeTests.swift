@@ -16005,6 +16005,74 @@ final class PhaseThreeTests: XCTestCase {
         } catch { XCTAssertTrue(error.localizedDescription.contains("256 MiB")) }
     }
 
+    func testBodyAppearanceWireIsOptionalAndStrict() throws {
+        let record = BodyRecord(id: CADID(), name: "Stock", visible: false)
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let oldData = try encoder.encode(record)
+        let oldWire = try XCTUnwrap(JSONSerialization.jsonObject(with: oldData) as? [String: Any])
+        XCTAssertEqual(Set(oldWire.keys), ["id", "name", "visible"])
+        XCTAssertEqual(try decoder.decode(BodyRecord.self, from: oldData), record)
+        for preset in BodyAppearancePreset.allCases where preset != .default {
+            var finished = record
+            finished.appearance = preset
+            let data = try encoder.encode(finished)
+            let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(wire["appearance"] as? String, preset.rawValue)
+            XCTAssertEqual(try decoder.decode(BodyRecord.self, from: data), finished)
+        }
+        for invalid in ["chrome", "Steel", 2, NSNull()] as [Any] {
+            var wire = oldWire
+            wire["appearance"] = invalid
+            let data = try JSONSerialization.data(withJSONObject: wire)
+            XCTAssertThrowsError(try decoder.decode(BodyRecord.self, from: data))
+        }
+    }
+
+    @MainActor func testBodyAppearanceHistoryReusesGeometryAndSurvivesReplay() async throws {
+        let (history, stock, extrusion) = try await makeStockHistory(thickness: 8)
+        let color = [0.2, 0.4, 0.8, 1.0]
+        let box = try await geometry.box(width: 4, depth: 6, height: 10)
+        let (importedVersion, _) = try await addImportedBody(box, name: "Colored Import", rgba: color, to: history)
+        let before = history.current
+        let revision = before.package.manifest.revision
+        let originalStock = try XCTUnwrap(before.versions[stock.version])
+        let originalImport = try XCTUnwrap(before.versions[importedVersion])
+        func appearance(of id: CADID, in evaluation: PartEvaluation) -> BodyAppearancePreset? {
+            evaluation.package.manifest.bodies.first(where: { $0.id == id })?.appearance
+        }
+
+        XCTAssertFalse(try history.setBodyAppearance(.steel, for: CADID()))
+        XCTAssertFalse(try history.setBodyAppearance(.default, for: stock.id))
+        XCTAssertEqual(history.current.package.manifest.revision, revision)
+        XCTAssertTrue(try history.setBodyAppearance(.steel, for: stock.id))
+        XCTAssertFalse(try history.setBodyAppearance(.steel, for: stock.id))
+        XCTAssertEqual(history.current.package.manifest.revision, revision + 1)
+        XCTAssertEqual(history.current.package.manifest.features, before.package.manifest.features)
+        let finishedStock = try XCTUnwrap(history.current.versions[stock.version])
+        XCTAssertTrue(finishedStock.scene.solid === originalStock.scene.solid)
+        XCTAssertEqual(finishedStock.scene.mesh.id, originalStock.scene.mesh.id)
+        XCTAssertEqual(finishedStock.scene.properties.volume, originalStock.scene.properties.volume)
+        XCTAssertEqual(appearance(of: originalImport.id, in: history.current), .default)
+        history.undo()
+        XCTAssertEqual(appearance(of: stock.id, in: history.current), .default)
+        history.redo()
+        XCTAssertEqual(appearance(of: stock.id, in: history.current), .steel)
+
+        XCTAssertTrue(try history.setBodyAppearance(.aluminum, for: originalImport.id))
+        XCTAssertEqual(history.current.versions[importedVersion]?.rgba, color)
+        XCTAssertTrue(history.current.versions[importedVersion]?.scene.solid === originalImport.scene.solid)
+        try await editFeature(extrusion.id, in: history) { $0.parameters = .extrude(.init(distance: 12)) }
+        let replayed = try await roundTrip(history)
+        XCTAssertEqual(replayed.active[stock.id], stock.version)
+        XCTAssertEqual(replayed.versions[stock.version]?.scene.properties.maximum.z, 12)
+        XCTAssertEqual(appearance(of: stock.id, in: replayed), .steel)
+        XCTAssertEqual(appearance(of: originalImport.id, in: replayed), .aluminum)
+        XCTAssertEqual(replayed.versions[importedVersion]?.rgba, color)
+        XCTAssertTrue(try history.setBodyAppearance(.default, for: originalImport.id))
+        XCTAssertEqual(appearance(of: originalImport.id, in: history.current), .default)
+        XCTAssertEqual(history.current.versions[importedVersion]?.rgba, color)
+    }
+
     @MainActor func testBodyIsolationPreservesSavedVisibilityAndExportScope() async throws {
         let directory = try temporaryFolder(), input = directory.appendingPathComponent("Isolation Source.step")
         let box = try await geometry.box(width: 3, depth: 4, height: 5)
