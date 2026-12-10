@@ -12,183 +12,104 @@ struct CommandSearch: View {
         case vertexPlaneSketch
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, regularPolygon, roundedRectangle
 
-        var title: String {
-            switch self {
-            case .modeling(let kind): kind.rawValue
-            case .sketchTool(let tool): tool.rawValue
-            case .sketch: "New Sketch"
-            case .sketchPlane: "Pick Sketch Plane"
-            case .faceSketch: "Sketch on Face"
-            case .pathSketch: "Sketch Normal to Path"
-            case .midplaneSketch: "Sketch on Midplane"
-            case .angledSketch: "Sketch at Angle"
-            case .vertexPlaneSketch: "Sketch Through Three Vertices"
-            case .edit: "Edit Feature"
-            case .measure: "Measure"
-            case .measureAngle: "Measure Angle"
-            case .measureFaceDistance: "Measure Face Distance"
-            case .measureCenterDistance: "Measure Center Distance"
-            case .measurePitchCircle: "Measure Pitch Circle"
-            case .measureWallThickness: "Measure Wall Thickness"
-            case .massProperties: "Mass Properties"
-            case .clearance: "Check Interference"
-            case .fit: "Fit All"
-            case .fitSelection: "Fit Selection"
-            case .tangentEdges: "Toggle Tangent Edges"
-            case .projectEdge: "Project Edge"
-            case .projectFaceBoundary: "Project Face Boundary"
-            case .sketchMirror: "Mirror Sketch"
-            case .sketchMove: "Move Sketch Curves"
-            case .sketchPattern: "Rectangular Sketch Pattern"
-            case .sketchCircularPattern: "Circular Sketch Pattern"
-            case .sketchOutline: "Offset Outline"
-            case .sketchFillet: "Sketch Fillet"
-            case .sketchChamfer: "Sketch Chamfer"
-            case .dimensionedRectangle: "Dimensioned Rectangle"
-            case .regularPolygon: "Regular Polygon"
-            case .roundedRectangle: "Rounded Rectangle"
-            case .featureMove: "Move Feature in History"
-            case .featureInsert: "Insert Before…"
-            case .alignFaces: "Align Faces"
-            case .alignCircularEdges: "Align Circular Edges"
-            case .thinExtrude: "Thin Extrude"
+        private struct Spec {
+            let title: String, keywords: String
+            let prerequisite: @MainActor (SceneDocument) -> String?
+            let run: @MainActor (SceneDocument) -> Void
+            init(_ title: String, _ keywords: String, _ prerequisite: @escaping @MainActor (SceneDocument) -> String? = { _ in nil },
+                 _ run: @escaping @MainActor (SceneDocument) -> Void) {
+                self.title = title; self.keywords = keywords; self.prerequisite = prerequisite; self.run = run
             }
         }
 
-        var keywords: String {
-            switch self {
-            case .modeling(.hole): "drill blind through countersink counterbore bolt circle layout sketch centers"
-            case .modeling(.cut): "pocket rectangular circular pattern array through face"
-            case .modeling(.fillet): "round roundover radius edge variable radius taper blend"
-            case .modeling(.chamfer): "bevel edge two distances unequal asymmetric setback distance and angle slope"
-            case .modeling(.boolean): "join union cut subtract intersect intersection overlap common keep tool bodies"
-            case .modeling(.transform): "translate move rotate body"
-            case .modeling(.bodyPattern): "rectangular circular polar array duplicate repeat solid join connected tile"
-            case .modeling(.bodyMirror): "reflect opposite handed duplicate solid plane symmetric join half merge"
-            case .modeling(.bodySplit): "slice partition divide separate solid plane halves"
-            case .modeling(.shell): "hollow enclosure housing wall thickness floor cavity cap"
-            case .modeling(.draft): "taper mold mould casting neutral face pull"
-            case .modeling(.loft): "transition reducer eccentric offset circle rectangle rounded corner adapter taper profiles sections hollow duct"
-            case .modeling(.sweep): "tube pipe routing tangent path hollow elbow torus circle rectangle rounded corners duct spline closed loop gasket channel groove rib"
-            case .modeling(.extrude): "raise protrusion thickness face"
-            case .modeling(.revolve): "turn spin lathe axis reference edge groove radial port rectangular circular pattern"
-            case .sketchTool(.select): "cursor point"
-            case .sketchTool(.line): "draw segment"
-            case .sketchTool(.rectangle): "draw box corners"
-            case .sketchTool(.circle): "draw round center radius"
-            case .sketchTool(.arc): "draw curve three points"
-            case .sketchTool(.spline): "draw cubic Bezier control points"
-            case .sketchTool(.trim): "remove span"
-            case .sketchTool(.extend): "lengthen line arc endpoint close gap boundary"
-            case .sketch, .faceSketch: "draw plane profile"
-            case .sketchPlane: "datum xy xz yz support"
-            case .pathSketch: "plane perpendicular tangent endpoint sweep circle spline"
-            case .midplaneSketch: "construction halfway center centre between parallel faces symmetric"
-            case .angledSketch: "construction plane angled hinge straight edge tilt rotate"
-            case .vertexPlaneSketch: "construction plane 3 point corner datum tilted"
-            case .edit: "change dimensions parameters history"
-            case .measure: "distance length area volume"
-            case .measureAngle: "degrees normals chamfer bevel planar faces straight edges"
-            case .measureFaceDistance: "minimum gap separation closest points"
-            case .measureCenterDistance: "hole spacing pitch chord between centers centre to centre rim arc"
-            case .measurePitchCircle: "bolt circle diameter PCD fit hole pattern center circle rim inspect"
-            case .measureWallThickness: "shell enclosure bore floor material thickness inspect"
-            case .massProperties: "measure center centre centroid gravity balance weight density inertia surface area volume"
-            case .clearance: "overlap collision clash clearance minimum gap"
-            case .fit: "zoom view all"
-            case .fitSelection: "zoom selected detail focus"
-            case .tangentEdges: "show hide smooth joins viewport"
-            case .projectEdge: "linked profile construction reference solid spline"
-            case .projectFaceBoundary: "linked face profile solid outline holes openings reuse copy"
-            case .sketchMirror: "reflect duplicate copy linked symmetric geometry axis construction line"
-            case .sketchMove: "translate reposition shift offset selected profile geometry"
-            case .sketchPattern: "array repeat grid rows columns selected profile curves"
-            case .sketchCircularPattern: "array repeat polar radial bolt sweep selected profile curves"
-            case .sketchOutline: "sketch profile contour inset outset inward outward wall rim"
-            case .sketchFillet: "round radius corner tangent sketch profile"
-            case .sketchChamfer: "bevel straight corner setbacks equal two distances sketch profile"
-            case .dimensionedRectangle: "centered rectangle centre box anchor width height precision sketch"
-            case .regularPolygon: "hexagon triangle pentagon octagon precision sketch across flats diameter"
-            case .roundedRectangle: "box enclosure panel housing round rectangle corner radius center anchor precision sketch"
-            case .featureMove: "reorder timeline earlier later dependency"
-            case .featureInsert: "add feature earlier in history timeline rollback marker"
-            case .alignFaces: "position move rotate mating planar faces contact gap centroids"
-            case .alignCircularEdges: "position move rotate coaxial axis shaft bore hole rim concentric center offset twist"
-            case .thinExtrude: "thin wall rib open path sketch profile thickness extrusion"
+        private static func modelingSpec(_ kind: ModelCommand.Kind) -> Spec {
+            let solid = "Create or import a solid"
+            let (keywords, missing): (String, String) = switch kind {
+            case .hole: ("drill blind through countersink counterbore bolt circle layout sketch centers", "Select one planar face")
+            case .cut: ("pocket rectangular circular pattern array through face", "Finish a closed sketch and create a body")
+            case .fillet: ("round roundover radius edge variable radius taper blend", solid)
+            case .chamfer: ("bevel edge two distances unequal asymmetric setback distance and angle slope", solid)
+            case .boolean: ("join union cut subtract intersect intersection overlap common keep tool bodies", "Create or import two bodies")
+            case .transform: ("translate move rotate body", solid)
+            case .bodyPattern: ("rectangular circular polar array duplicate repeat solid join connected tile", solid)
+            case .bodyMirror: ("reflect opposite handed duplicate solid plane symmetric join half merge", solid)
+            case .bodySplit: ("slice partition divide separate solid plane halves", solid)
+            case .shell: ("hollow enclosure housing wall thickness floor cavity cap", "Create or import a solid with a planar face")
+            case .draft: ("taper mold mould casting neutral face pull", solid)
+            case .loft: ("transition reducer eccentric offset circle rectangle rounded corner adapter taper profiles sections hollow duct", "Finish two sections on separate parallel planes")
+            case .sweep: ("tube pipe routing tangent path hollow elbow torus circle rectangle rounded corners duct spline closed loop gasket channel groove rib", "Finish a section sketch and a path sketch")
+            case .extrude: ("raise protrusion thickness face", "Finish a closed sketch")
+            case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern", "Finish a profile sketch")
             }
+            return Spec(kind.rawValue, keywords, { $0.canBegin(kind) ? nil : missing }) { $0.beginCommand(kind) }
         }
 
-        @MainActor func prerequisite(in document: SceneDocument) -> String? {
-            switch self {
-            case .sketchTool:
-                return document.canChooseSketchTool ? nil : "Finish the current sketch interaction"
-            case .modeling(let kind):
-                if document.canBegin(kind) { return nil }
-                switch kind {
-                case .hole: return "Select one planar face"
-                case .extrude: return "Finish a closed sketch"
-                case .cut: return "Finish a closed sketch and create a body"
-                case .revolve: return "Finish a profile sketch"
-                case .boolean: return "Create or import two bodies"
-                case .shell: return "Create or import a solid with a planar face"
-                case .loft: return "Finish two sections on separate parallel planes"
-                case .sweep: return "Finish a section sketch and a path sketch"
-                case .chamfer, .fillet, .transform, .bodyPattern, .bodyMirror, .bodySplit, .draft: return "Create or import a solid"
-                }
-            case .faceSketch:
-                return document.canSketchOnFace ? nil : "Select one planar face"
-            case .pathSketch:
-                return document.canChoosePathPlane ? nil : "Finish a sketch with a line, arc, or spline"
-            case .midplaneSketch:
-                return document.canChooseMidplane ? nil : "Create two planar faces"
-            case .angledSketch:
-                return document.canChooseAngledPlane ? nil : "Create a planar face with a straight edge"
-            case .vertexPlaneSketch:
-                return document.canChooseVertexPlane ? nil : "Create or import a solid with three vertices"
-            case .projectEdge:
-                return document.canProjectSketchEdge ? nil : "Finish the current interaction and choose an earlier solid with a projectable edge"
-            case .projectFaceBoundary:
-                return document.canProjectSketchFaceBoundary ? nil : "Finish the current interaction and choose an earlier solid with a planar face"
-            case .sketchMirror:
-                return document.canBeginSketchMirror ? nil : "Select sketch geometry and use a line as the mirror axis"
-            case .sketchMove:
-                return document.canBeginSketchMove ? nil : "Select whole curves in Sketch Select"
-            case .sketchPattern, .sketchCircularPattern:
-                return document.canBeginSketchPattern ? nil : "Select whole source curves in Sketch Select"
-            case .sketchOutline:
-                return document.canBeginSketchOutline ? nil : "Draw a closed boundary in the sketch"
-            case .sketchFillet:
-                return document.canBeginSketchFillet ? nil : "Finish the current interaction and draw two connected profile lines"
-            case .sketchChamfer:
-                return document.canBeginSketchChamfer ? nil : "Finish the current interaction and draw two connected profile lines"
-            case .dimensionedRectangle, .regularPolygon, .roundedRectangle:
-                return document.canChooseSketchTool ? nil : "Finish the current sketch interaction"
-            case .edit:
-                guard let selected = document.selectedRecord else { return "Select a feature" }
+        private static let toolKeywords: [SketchTools.Tool: String] = [
+            .select: "cursor point", .line: "draw segment", .rectangle: "draw box corners",
+            .circle: "draw round center radius", .arc: "draw curve three points",
+            .spline: "draw cubic Bezier control points", .trim: "remove span",
+            .extend: "lengthen line arc endpoint close gap boundary",
+        ]
+
+        private var spec: Spec {
+            let needSolid: @MainActor (SceneDocument) -> String? = { $0.part.bodies.isEmpty ? "Create or import a solid" : nil }
+            let needTool: @MainActor (SceneDocument) -> String? = { $0.canChooseSketchTool ? nil : "Finish the current sketch interaction" }
+            let needPattern: @MainActor (SceneDocument) -> String? = { $0.canBeginSketchPattern ? nil : "Select whole source curves in Sketch Select" }
+            return switch self {
+            case .modeling(let kind): Self.modelingSpec(kind)
+            case .sketchTool(let tool): Spec(tool.rawValue, Self.toolKeywords[tool]!, needTool) { $0.sketchTools.choose(tool) }
+            case .sketch: Spec("New Sketch", "draw plane profile") { $0.beginSketch(plane: $0.sketchDatum) }
+            case .sketchPlane: Spec("Pick Sketch Plane", "datum xy xz yz support") { $0.chooseSketchPlane() }
+            case .faceSketch: Spec("Sketch on Face", "draw plane profile", { $0.canSketchOnFace ? nil : "Select one planar face" }) { $0.beginSketch(onFace: true) }
+            case .pathSketch: Spec("Sketch Normal to Path", "plane perpendicular tangent endpoint sweep circle spline", { $0.canChoosePathPlane ? nil : "Finish a sketch with a line, arc, or spline" }) { $0.choosePathPlane() }
+            case .midplaneSketch: Spec("Sketch on Midplane", "construction halfway center centre between parallel faces symmetric", { $0.canChooseMidplane ? nil : "Create two planar faces" }) { $0.chooseMidplane() }
+            case .angledSketch: Spec("Sketch at Angle", "construction plane angled hinge straight edge tilt rotate", { $0.canChooseAngledPlane ? nil : "Create a planar face with a straight edge" }) { $0.chooseAngledPlane() }
+            case .vertexPlaneSketch: Spec("Sketch Through Three Vertices", "construction plane 3 point corner datum tilted", { $0.canChooseVertexPlane ? nil : "Create or import a solid with three vertices" }) { $0.chooseVertexPlane() }
+            case .edit: Spec("Edit Feature", "change dimensions parameters history", {
+                guard let selected = $0.selectedRecord else { return "Select a feature" }
                 if case .importSTEP = selected.parameters { return "Choose an editable modeling feature" }
                 return nil
-            case .featureMove:
-                guard document.selectedRecord != nil else { return "Select a feature" }
-                return document.canMoveSelectedFeature ? nil : "The selected feature has no other positions allowed by its references"
-            case .featureInsert:
-                guard document.selectedRecord != nil else { return "Select a feature" }
-                return document.canInsertBeforeSelectedFeature ? nil : "Choose where to insert a feature in history"
-            case .alignFaces:
-                return document.canBeginAlignment(.faces) ? nil : "Create two active bodies with planar faces"
-            case .alignCircularEdges:
-                return document.canBeginAlignment(.circularEdges) ? nil : "Create two active bodies with circular edges"
-            case .thinExtrude:
-                return document.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path"
-            case .fitSelection:
-                return document.canFitSelection ? nil : "Select a visible sketch, body, or subshape"
-            case .clearance:
-                return document.part.bodies.count >= 2 ? nil : "Create or import two bodies"
-            case .measureAngle, .measureFaceDistance, .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties:
-                return document.part.bodies.isEmpty ? "Create or import a solid" : nil
-            case .sketch, .sketchPlane, .measure, .fit, .tangentEdges:
-                return nil
+            }) { $0.editSelected() }
+            case .measure: Spec("Measure", "distance length area volume") { $0.measure() }
+            case .measureAngle: Spec("Measure Angle", "degrees normals chamfer bevel planar faces straight edges", needSolid) { $0.measure(); $0.setMeasurementMode(.angle) }
+            case .measureFaceDistance: Spec("Measure Face Distance", "minimum gap separation closest points", needSolid) { $0.measureFaceDistance() }
+            case .measureCenterDistance: Spec("Measure Center Distance", "hole spacing pitch chord between centers centre to centre rim arc", needSolid) { $0.measureCenterDistance() }
+            case .measurePitchCircle: Spec("Measure Pitch Circle", "bolt circle diameter PCD fit hole pattern center circle rim inspect", needSolid) { $0.measurePitchCircle() }
+            case .measureWallThickness: Spec("Measure Wall Thickness", "shell enclosure bore floor material thickness inspect", needSolid) { $0.measureWallThickness() }
+            case .massProperties: Spec("Mass Properties", "measure center centre centroid gravity balance weight density inertia surface area volume", needSolid) { $0.measureMassProperties() }
+            case .clearance: Spec("Check Interference", "overlap collision clash clearance minimum gap", { $0.part.bodies.count >= 2 ? nil : "Create or import two bodies" }) { $0.measure(); $0.setMeasurementMode(.clearance) }
+            case .fit: Spec("Fit All", "zoom view all") { $0.fit() }
+            case .fitSelection: Spec("Fit Selection", "zoom selected detail focus", { $0.canFitSelection ? nil : "Select a visible sketch, body, or subshape" }) { $0.fitSelection() }
+            case .tangentEdges: Spec("Toggle Tangent Edges", "show hide smooth joins viewport") { $0.toggleTangentEdges() }
+            case .projectEdge: Spec("Project Edge", "linked profile construction reference solid spline", { $0.canProjectSketchEdge ? nil : "Finish the current interaction and choose an earlier solid with a projectable edge" }) { $0.beginSketchProjection() }
+            case .projectFaceBoundary: Spec("Project Face Boundary", "linked face profile solid outline holes openings reuse copy", { $0.canProjectSketchFaceBoundary ? nil : "Finish the current interaction and choose an earlier solid with a planar face" }) { $0.beginSketchProjection(faceBoundary: true) }
+            case .sketchMirror: Spec("Mirror Sketch", "reflect duplicate copy linked symmetric geometry axis construction line", { $0.canBeginSketchMirror ? nil : "Select sketch geometry and use a line as the mirror axis" }) { $0.beginSketchMirror() }
+            case .sketchMove: Spec("Move Sketch Curves", "translate reposition shift offset selected profile geometry", { $0.canBeginSketchMove ? nil : "Select whole curves in Sketch Select" }) { $0.beginSketchMove() }
+            case .sketchPattern: Spec("Rectangular Sketch Pattern", "array repeat grid rows columns selected profile curves", needPattern) { $0.beginSketchPattern() }
+            case .sketchCircularPattern: Spec("Circular Sketch Pattern", "array repeat polar radial bolt sweep selected profile curves", needPattern) { $0.beginSketchCircularPattern() }
+            case .sketchOutline: Spec("Offset Outline", "sketch profile contour inset outset inward outward wall rim", { $0.canBeginSketchOutline ? nil : "Draw a closed boundary in the sketch" }) { $0.beginSketchOutline() }
+            case .sketchFillet: Spec("Sketch Fillet", "round radius corner tangent sketch profile", { $0.canBeginSketchFillet ? nil : "Finish the current interaction and draw two connected profile lines" }) { $0.beginSketchFillet() }
+            case .sketchChamfer: Spec("Sketch Chamfer", "bevel straight corner setbacks equal two distances sketch profile", { $0.canBeginSketchChamfer ? nil : "Finish the current interaction and draw two connected profile lines" }) { $0.beginSketchChamfer() }
+            case .dimensionedRectangle: Spec("Dimensioned Rectangle", "centered rectangle centre box anchor width height precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedRectangle) }
+            case .regularPolygon: Spec("Regular Polygon", "hexagon triangle pentagon octagon precision sketch across flats diameter", needTool) { $0.sketchTools.openPrecisionInput(.regularPolygon) }
+            case .roundedRectangle: Spec("Rounded Rectangle", "box enclosure panel housing round rectangle corner radius center anchor precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.roundedRectangle) }
+            case .featureMove: Spec("Move Feature in History", "reorder timeline earlier later dependency", {
+                guard $0.selectedRecord != nil else { return "Select a feature" }
+                return $0.canMoveSelectedFeature ? nil : "The selected feature has no other positions allowed by its references"
+            }) { $0.beginFeatureMove() }
+            case .featureInsert: Spec("Insert Before…", "add feature earlier in history timeline rollback marker", {
+                guard $0.selectedRecord != nil else { return "Select a feature" }
+                return $0.canInsertBeforeSelectedFeature ? nil : "Choose where to insert a feature in history"
+            }) { $0.beginFeatureInsertion() }
+            case .alignFaces: Spec("Align Faces", "position move rotate mating planar faces contact gap centroids", { $0.canBeginAlignment(.faces) ? nil : "Create two active bodies with planar faces" }) { $0.beginAlignment(.faces) }
+            case .alignCircularEdges: Spec("Align Circular Edges", "position move rotate coaxial axis shaft bore hole rim concentric center offset twist", { $0.canBeginAlignment(.circularEdges) ? nil : "Create two active bodies with circular edges" }) { $0.beginAlignment(.circularEdges) }
+            case .thinExtrude: Spec("Thin Extrude", "thin wall rib open path sketch profile thickness extrusion", { $0.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinExtrude() }
             }
         }
+
+        var title: String { spec.title }
+        var keywords: String { spec.keywords }
+        @MainActor func prerequisite(in document: SceneDocument) -> String? { spec.prerequisite(document) }
 
         @MainActor static func matching(_ query: String, in document: SceneDocument) -> [Self] {
             let entries: [Self]
@@ -199,82 +120,31 @@ struct CommandSearch: View {
                     .dimensionedRectangle, .regularPolygon, .roundedRectangle
                 ]
             } else if document.canStartFeature {
-                let modeling = ModelCommand.Kind.allCases.map(Self.modeling)
-                let sketching: [Self] = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                 let historyAndInspection: [Self] = document.featureInsertion == nil
                     ? [.edit, .featureMove, .featureInsert, .measure, .measureAngle, .measureFaceDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance] : []
-                entries = sketching + modeling + historyAndInspection
+                entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
+                    + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
                     + [.thinExtrude, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
-            } else {
-                return []
-            }
+            } else { return [] }
             let words = query.split(whereSeparator: \.isWhitespace)
             let titleQuery = words.joined(separator: " ")
             return entries.enumerated().compactMap { index, command -> (command: Self, order: (Int, Int, Int))? in
-                let text = "\(command.title) \(command.keywords)"
+                let spec = command.spec
+                let text = "\(spec.title) \(spec.keywords)"
                 guard words.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { return nil }
                 // A command's actual title outranks other commands that only use it as a search keyword.
-                let relevance: Int
-                if titleQuery.isEmpty || command.title.localizedCaseInsensitiveCompare(titleQuery) == .orderedSame {
-                    relevance = 0
-                } else if words.allSatisfy({ command.title.localizedCaseInsensitiveContains($0) }) {
-                    relevance = 1
-                } else {
-                    relevance = 2
-                }
-                let available = command.prerequisite(in: document) == nil
-                return (command, (available ? 0 : 1, relevance, index))
+                let relevance = titleQuery.isEmpty || spec.title.localizedCaseInsensitiveCompare(titleQuery) == .orderedSame ? 0
+                    : (words.allSatisfy { spec.title.localizedCaseInsensitiveContains($0) } ? 1 : 2)
+                return (command, (spec.prerequisite(document) == nil ? 0 : 1, relevance, index))
             }.sorted { $0.order < $1.order }.map(\.command)
         }
 
         @MainActor func run(in document: SceneDocument) {
-            guard prerequisite(in: document) == nil else { return }
+            let spec = self.spec
+            guard spec.prerequisite(document) == nil else { return }
             document.commandSearch = false
-            switch self {
-            case .modeling(let kind): document.beginCommand(kind)
-            case .sketchTool(let tool): document.sketchTools.choose(tool)
-            case .sketch: document.beginSketch(plane: document.sketchDatum)
-            case .sketchPlane: document.chooseSketchPlane()
-            case .faceSketch: document.beginSketch(onFace: true)
-            case .pathSketch: document.choosePathPlane()
-            case .midplaneSketch: document.chooseMidplane()
-            case .angledSketch: document.chooseAngledPlane()
-            case .vertexPlaneSketch: document.chooseVertexPlane()
-            case .edit: document.editSelected()
-            case .measure: document.measure()
-            case .measureAngle:
-                document.measure()
-                document.setMeasurementMode(.angle)
-            case .measureFaceDistance: document.measureFaceDistance()
-            case .measureCenterDistance: document.measureCenterDistance()
-            case .measurePitchCircle: document.measurePitchCircle()
-            case .measureWallThickness: document.measureWallThickness()
-            case .massProperties: document.measureMassProperties()
-            case .clearance:
-                document.measure()
-                document.setMeasurementMode(.clearance)
-            case .fit: document.fit()
-            case .fitSelection: document.fitSelection()
-            case .tangentEdges: document.toggleTangentEdges()
-            case .projectEdge: document.beginSketchProjection()
-            case .projectFaceBoundary: document.beginSketchProjection(faceBoundary: true)
-            case .sketchMirror: document.beginSketchMirror()
-            case .sketchMove: document.beginSketchMove()
-            case .sketchPattern: document.beginSketchPattern()
-            case .sketchCircularPattern: document.beginSketchCircularPattern()
-            case .sketchOutline: document.beginSketchOutline()
-            case .sketchFillet: document.beginSketchFillet()
-            case .sketchChamfer: document.beginSketchChamfer()
-            case .dimensionedRectangle: document.sketchTools.openPrecisionInput(.dimensionedRectangle)
-            case .regularPolygon: document.sketchTools.openPrecisionInput(.regularPolygon)
-            case .roundedRectangle: document.sketchTools.openPrecisionInput(.roundedRectangle)
-            case .featureMove: document.beginFeatureMove()
-            case .featureInsert: document.beginFeatureInsertion()
-            case .alignFaces: document.beginAlignment(.faces)
-            case .alignCircularEdges: document.beginAlignment(.circularEdges)
-            case .thinExtrude: document.beginThinExtrude()
-            }
+            spec.run(document)
         }
     }
 
@@ -284,9 +154,7 @@ struct CommandSearch: View {
     @FocusState private var searchFocused: Bool
 
     private var hasQuery: Bool { query.contains { !$0.isWhitespace } }
-
     private var matches: [Command] { Command.matching(query, in: document) }
-
     private var runnable: [Command] { matches.filter { $0.prerequisite(in: document) == nil } }
 
     var body: some View {
@@ -320,9 +188,7 @@ struct CommandSearch: View {
                                     HStack(spacing: 10) {
                                         Text(command.title)
                                         Spacer()
-                                        if let prerequisite {
-                                            Text(prerequisite).font(.caption).foregroundStyle(.secondary)
-                                        }
+                                        if let prerequisite { Text(prerequisite).font(.caption).foregroundStyle(.secondary) }
                                     }
                                     .padding(.vertical, 7).padding(.horizontal, 9)
                                     .background(selection == command ? Color.accentColor.opacity(0.16) : .clear,
@@ -331,8 +197,7 @@ struct CommandSearch: View {
                                 }
                                 .buttonStyle(.plain).disabled(prerequisite != nil).id(command)
                             }
-                        }
-                        .padding(8)
+                        }.padding(8)
                     }
                 }
                 .onChange(of: selection) { _, command in if let command { scroll.scrollTo(command) } }
@@ -347,8 +212,7 @@ struct CommandSearch: View {
         let enabled = runnable
         guard !enabled.isEmpty else { return }
         guard let current = selection.flatMap({ enabled.firstIndex(of: $0) }) else {
-            selection = offset > 0 ? enabled.first : enabled.last
-            return
+            selection = offset > 0 ? enabled.first : enabled.last; return
         }
         selection = enabled[min(enabled.count - 1, max(0, current + offset))]
     }

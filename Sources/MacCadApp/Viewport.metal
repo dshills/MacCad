@@ -30,24 +30,19 @@ vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
 
 fragment float4 viewportFragment(Varying v [[stage_in]], constant float4 &overrideColor [[buffer(0)]],
                                  constant float4 &section [[buffer(1)]]) {
-    if (dot(section, float4(v.cameraRelative, 1.0)) < 0.0) {
-        discard_fragment();
-    }
+    if (dot(section, float4(v.cameraRelative, 1.0)) < 0.0) { discard_fragment(); }
     if (overrideColor.a == 2.0) {
         float stripe = fract((v.position.x + v.position.y) / 10.0);
         return float4(overrideColor.rgb * mix(0.68, 1.0, smoothstep(0.09, 0.22, stripe)), 1.0);
     }
-    if (overrideColor.a > 0.0) {
-        return overrideColor;
-    }
+    if (overrideColor.a > 0.0) { return overrideColor; }
     float light = 1.0;
     if (dot(v.normal, v.normal) > 0.0) {
-        float3 direction = normalize(float3(-0.35, -0.55, 1.0));
-        light = 0.38 + 0.62 * saturate(dot(normalize(v.normal), direction));
+        light = 0.38 + 0.62 * saturate(dot(normalize(v.normal), normalize(float3(-0.35, -0.55, 1.0))));
     }
-    // A negative alpha blends a tint into the shaded material. The positive
-    // overrides above are reserved for the flat Blueprint and section colors.
-    float3 color = overrideColor.a < 0.0 ? mix(v.color.rgb, overrideColor.rgb, -overrideColor.a) : v.color.rgb;
+    // Negative alpha <= -1 replaces with shaded overrideColor.rgb; (-1, 0) blends into v.color.rgb.
+    float3 color = overrideColor.a <= -1.0 ? overrideColor.rgb
+        : (overrideColor.a < 0.0 ? mix(v.color.rgb, overrideColor.rgb, -overrideColor.a) : v.color.rgb);
     return float4(color * light, v.color.a);
 }
 
@@ -62,9 +57,7 @@ fragment float4 blueprintContourFragment(float4 position [[position]],
                                          constant int2 &dividerAndWidth [[buffer(1)]]) {
     const int2 pixel = int2(position.xy);
     if (depth.read(uint2(pixel)) == 1) { discard_fragment(); }
-
-    // Follow the inside of the visible silhouette. A viewport border or
-    // comparison divider is a crop, so never treat it as part background.
+    // Follow the inside of the visible silhouette without treating a viewport border or divider as background.
     const int radius = dividerAndWidth.y;
     const int2 neighbors[] = {int2(-radius, 0), int2(radius, 0), int2(0, -radius), int2(0, radius)};
     const int2 limit = int2(depth.get_width(), depth.get_height());

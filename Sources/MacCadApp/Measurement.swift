@@ -3,18 +3,31 @@ import MacCadSketch
 import SwiftUI
 import simd
 
+extension LengthUnit {
+    func formatLength(_ value: Double, fractionDigits: Int = 6, grouped: Bool = true, locale: Locale = .current) -> String {
+        formatQuantity(value, power: 1, suffix: "", fractionDigits: fractionDigits, grouped: grouped, locale: locale)
+    }
+    func formatArea(_ value: Double, fractionDigits: Int = 6, grouped: Bool = true, locale: Locale = .current) -> String {
+        formatQuantity(value, power: 2, suffix: "²", fractionDigits: fractionDigits, grouped: grouped, locale: locale)
+    }
+    func formatVolume(_ value: Double, fractionDigits: Int = 3, grouped: Bool = true, locale: Locale = .current) -> String {
+        formatQuantity(value, power: 3, suffix: "³", fractionDigits: fractionDigits, grouped: grouped, locale: locale)
+    }
+    static func formatAngle(_ radians: Double, fractionDigits: Int = 6, grouped: Bool = false, locale: Locale = .current) -> String {
+        "\(Dimensions.formatMeasurement(radians * 180 / .pi, fractionDigits: fractionDigits, grouped: grouped, locale: locale))°"
+    }
+    private func formatQuantity(_ value: Double, power: Int, suffix: String, fractionDigits: Int,
+                                grouped: Bool, locale: Locale) -> String {
+        let formatted = Dimensions.formatMeasurement(value / pow(multiplier, Double(power)),
+                                                     fractionDigits: fractionDigits, grouped: grouped, locale: locale)
+        return "\(formatted) \(rawValue)\(suffix)"
+    }
+}
+
 enum MeasurementMode: String, CaseIterable {
-    case automatic = "Automatic"
-    case length = "Length"
-    case diameter = "Diameter"
-    case area = "Area"
-    case volume = "Volume"
-    case massProperties = "Mass Properties"
-    case distance = "Distance"
-    case wallThickness = "Wall Thickness"
-    case pitchCircle = "Pitch Circle"
-    case angle = "Angle"
-    case clearance = "Interference"
+    case automatic = "Automatic", length = "Length", diameter = "Diameter", area = "Area"
+    case volume = "Volume", massProperties = "Mass Properties", distance = "Distance"
+    case wallThickness = "Wall Thickness", pitchCircle = "Pitch Circle", angle = "Angle", clearance = "Interference"
 
     var pickKind: SceneDocument.Pick.Kind? {
         switch self {
@@ -44,26 +57,10 @@ enum MeasurementMode: String, CaseIterable {
 }
 
 enum DistanceMeasurementSource: String, CaseIterable {
-    case vertices = "Vertices"
-    case faces = "Faces"
-    case circleCenters = "Circle Centers"
+    case vertices = "Vertices", faces = "Faces", circleCenters = "Circle Centers"
 
-    var pickKind: SceneDocument.Pick.Kind {
-        switch self {
-        case .vertices: .vertex
-        case .faces: .face
-        case .circleCenters: .edge
-        }
-    }
-
-    var resultTitle: String? {
-        switch self {
-        case .vertices: nil
-        case .faces: "Minimum Face Distance"
-        case .circleCenters: "Center-to-Center Distance"
-        }
-    }
-
+    var pickKind: SceneDocument.Pick.Kind { self == .vertices ? .vertex : (self == .faces ? .face : .edge) }
+    var resultTitle: String? { self == .vertices ? nil : (self == .faces ? "Minimum Face Distance" : "Center-to-Center Distance") }
     var requiredSelection: String {
         switch self {
         case .vertices: "Select two vertices."
@@ -73,31 +70,24 @@ enum DistanceMeasurementSource: String, CaseIterable {
     }
 
     func hint(selectingSecond: Bool) -> String {
-        let element = switch self {
-        case .vertices: "vertex"
-        case .faces: "face"
-        case .circleCenters: "circular edge"
-        }
+        let element = self == .vertices ? "vertex" : (self == .faces ? "face" : "circular edge")
         if selectingSecond { return "Shift-click a second \(element)." }
-        if self == .circleCenters { return "Select a hole rim or circular arc, then Shift-click a second one." }
-        return "Select a \(element), then Shift-click a second one."
+        return self == .circleCenters
+            ? "Select a hole rim or circular arc, then Shift-click a second one."
+            : "Select a \(element), then Shift-click a second one."
     }
 }
 
 enum AngleMeasurementSource: String, CaseIterable {
-    case faces = "Planar Faces"
-    case edges = "Straight Edges"
+    case faces = "Planar Faces", edges = "Straight Edges"
 
     var pickKind: SceneDocument.Pick.Kind { self == .faces ? .face : .edge }
-
     var resultTitle: String { self == .faces ? "Angle between normals" : "Smaller angle between edges" }
-
     var requiredSelection: String { self == .faces ? "Select two planar faces." : "Select two straight edges." }
 
     func hint(selectingSecond: Bool) -> String {
         let element = self == .faces ? "planar face" : "straight edge"
-        if selectingSecond { return "Shift-click a second \(element)." }
-        return "Select a \(element), then Shift-click a second one."
+        return selectingSecond ? "Shift-click a second \(element)." : "Select a \(element), then Shift-click a second one."
     }
 
     func angle(between first: SIMD3<Double>, and second: SIMD3<Double>) -> Double {
@@ -107,76 +97,49 @@ enum AngleMeasurementSource: String, CaseIterable {
 }
 
 struct ClearanceBodyPair: Equatable {
-    enum Role: String, CaseIterable {
-        case first = "First Body"
-        case second = "Second Body"
-    }
-
-    var first: CADID?
-    var second: CADID?
-
+    enum Role: String, CaseIterable { case first = "First Body", second = "Second Body" }
+    var first: CADID?, second: CADID?
     subscript(role: Role) -> CADID? {
         get { role == .first ? first : second }
-        set {
-            if role == .first { first = newValue }
-            else { second = newValue }
-        }
+        set { if role == .first { first = newValue } else { second = newValue } }
     }
 }
 
 extension GeometryService.DiameterSource {
     var pickKind: SceneDocument.Pick.Kind { self == .edge ? .edge : .face }
-
     var hint: String {
-        switch self {
-        case .edge: "Select a circular edge. An arc reports the diameter of its full circle."
-        case .face: "Select a cylindrical face, such as the wall of a bore."
-        }
+        self == .edge
+            ? "Select a circular edge. An arc reports the diameter of its full circle."
+            : "Select a cylindrical face, such as the wall of a bore."
     }
 }
 
 struct MeasurementReading: Equatable {
     struct Span: Equatable {
-        let first: SIMD3<Double>
-        let second: SIMD3<Double>
+        let first: SIMD3<Double>, second: SIMD3<Double>
         var delta: SIMD3<Double> { second - first }
 
         struct Projection {
-            let start: CGPoint
-            let end: CGPoint
+            let start: CGPoint, end: CGPoint
             let visibleVertices: [CGPoint]
             let isSectionClipped: Bool
         }
 
-        func projected(camera: Camera, matrix: simd_float4x4, size: CGSize,
-                       section: ViewportSection? = nil) -> Projection? {
+        func projected(camera: Camera, matrix: simd_float4x4, size: CGSize, section: ViewportSection? = nil) -> Projection? {
             let retainsFirst = section?.retains(first, relativeTo: .zero) ?? true
             let retainsSecond = section?.retains(second, relativeTo: .zero) ?? true
             guard retainsFirst || retainsSecond else { return nil }
-            var startPoint = first
-            var endPoint = second
-            if retainsFirst != retainsSecond {
-                let crossing = section?.intersection(from: first, to: second)
-                if !retainsFirst { startPoint = crossing ?? second }
-                if !retainsSecond { endPoint = crossing ?? first }
-            }
+            let clipped = retainsFirst != retainsSecond
+            let crossing = clipped ? section?.intersection(from: first, to: second) : nil
             let transform = ViewportClip.preciseTransform(matrix)
-            let a = transform * SIMD4(startPoint - camera.center, 1)
-            let b = transform * SIMD4(endPoint - camera.center, 1)
-            // Clip before perspective division so a vertex beyond the near
-            // plane cannot hide the visible part of the measurement line.
+            let a = transform * SIMD4((retainsFirst ? first : (crossing ?? second)) - camera.center, 1)
+            let b = transform * SIMD4((retainsSecond ? second : (crossing ?? first)) - camera.center, 1)
+            // Clip before perspective division so a vertex beyond the near plane cannot hide the visible part.
             guard let (start, end) = ViewportClip.segment(a, b, against: ViewportClip.frustum),
                   start.w > 0, end.w > 0 else { return nil }
-            func screen(_ clip: SIMD4<Double>) -> CGPoint {
-                CGPoint(x: (clip.x / clip.w + 1) * size.width / 2, y: (1 - clip.y / clip.w) * size.height / 2)
-            }
-            let screenStart = screen(start)
-            let screenEnd = screen(end)
-            var vertices: [CGPoint] = []
-            if retainsFirst, start == a { vertices.append(screenStart) }
-            if retainsSecond, end == b { vertices.append(screenEnd) }
-            return Projection(start: screenStart, end: screenEnd, visibleVertices: vertices,
-                              isSectionClipped: retainsFirst != retainsSecond)
+            let screenStart = screenPoint(start, size: size), screenEnd = screenPoint(end, size: size)
+            let vertices = (retainsFirst && start == a ? [screenStart] : []) + (retainsSecond && end == b ? [screenEnd] : [])
+            return Projection(start: screenStart, end: screenEnd, visibleVertices: vertices, isSectionClipped: clipped)
         }
     }
 
@@ -185,31 +148,18 @@ struct MeasurementReading: Equatable {
     var span: Span? = nil
 
     func formatted(in unit: LengthUnit, locale: Locale = .current) -> String {
-        if mode == .angle {
-            let value = Dimensions.formatMeasurement(magnitude * 180 / .pi, fractionDigits: 6, grouped: false, locale: locale)
-            return "\(value)°"
-        }
-        let power: Int
-        let superscript: String
         switch mode {
-        case .area: (power, superscript) = (2, "²")
-        case .volume: (power, superscript) = (3, "³")
-        default: (power, superscript) = (1, "")
+        case .angle: LengthUnit.formatAngle(magnitude, locale: locale)
+        case .area: unit.formatArea(magnitude, grouped: false, locale: locale)
+        case .volume: unit.formatVolume(magnitude, fractionDigits: 6, grouped: false, locale: locale)
+        default: unit.formatLength(magnitude, grouped: false, locale: locale)
         }
-        let converted = magnitude / pow(unit.multiplier, Double(power))
-        let value = Dimensions.formatMeasurement(converted, fractionDigits: 6, grouped: false, locale: locale)
-        return "\(value) \(unit.rawValue)\(superscript)"
     }
 }
 
 enum MeasurementState: Equatable {
-    case ready
-    case working
-    case reading(MeasurementReading)
-    case pitchCircle(PitchCircleMeasurement)
-    case massProperties(BodyMassProperties)
-    case clearance(BodyClearance)
-    case failed(String)
+    case ready, working, reading(MeasurementReading), pitchCircle(PitchCircleMeasurement)
+    case massProperties(BodyMassProperties), clearance(BodyClearance), failed(String)
 }
 
 struct MassPropertiesInspector: View {
@@ -218,9 +168,9 @@ struct MassPropertiesInspector: View {
     let style: WorkspaceStyle
     @Binding var densityText: String
 
-    private let axes = ["X", "Y", "Z"]
-    private let diagonalLabels = ["Ixx", "Iyy", "Izz"]
-    private let offDiagonalLabels = ["Ixy", "Ixz", "Iyz"]
+    private static let axes = ["X", "Y", "Z"]
+    private static let diagonalLabels = ["Ixx", "Iyy", "Izz"]
+    private static let offDiagonalLabels = ["Ixy", "Ixz", "Iyz"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -230,18 +180,13 @@ struct MassPropertiesInspector: View {
                 Divider()
                 Text("Center of Mass").font(.subheadline.weight(.semibold))
                     .help("World coordinates for a body with uniform density.")
-                ForEach(axes.indices, id: \.self) { index in
-                    geometryRow(axes[index], .length, properties.centroid[index])
-                }
+                ForEach(0..<3, id: \.self) { geometryRow(Self.axes[$0], .length, properties.centroid[$0]) }
             }
-            .padding(10)
-            .background(style.window, in: RoundedRectangle(cornerRadius: 7))
+            .padding(10).background(style.window, in: RoundedRectangle(cornerRadius: 7))
 
             LabeledContent("Density (kg/m³)") {
-                TextField("Optional", text: $densityText)
-                    .labelsHidden()
-                    .font(.system(.body, design: .monospaced))
-                    .frame(width: 110)
+                TextField("Optional", text: $densityText).labelsHidden()
+                    .font(.system(.body, design: .monospaced)).frame(width: 110)
                     .accessibilityLabel("Uniform density in kilograms per cubic meter")
             }
             .help("Enter a uniform density to calculate mass and inertia.")
@@ -251,22 +196,15 @@ struct MassPropertiesInspector: View {
                     valueRow("Mass", "\(format(values.mass)) kg")
                     DisclosureGroup("Centroidal Inertia (kg·m²)") {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("Axes parallel to world X, Y, and Z.")
-                                .font(.caption).foregroundStyle(style.secondary)
-                            ForEach(axes.indices, id: \.self) { index in
-                                valueRow(diagonalLabels[index], format(values.diagonal[index]))
-                            }
-                            ForEach(axes.indices, id: \.self) { index in
-                                valueRow(offDiagonalLabels[index], format(values.offDiagonal[index]))
-                            }
-                        }
-                        .padding(.top, 5)
+                            Text("Axes parallel to world X, Y, and Z.").font(.caption).foregroundStyle(style.secondary)
+                            ForEach(0..<3, id: \.self) { valueRow(Self.diagonalLabels[$0], format(values.diagonal[$0])) }
+                            ForEach(0..<3, id: \.self) { valueRow(Self.offDiagonalLabels[$0], format(values.offDiagonal[$0])) }
+                        }.padding(.top, 5)
                     }
                 } else {
                     Label("Enter a positive density in kg/m³ that gives finite mass and inertia.",
                           systemImage: "exclamationmark.circle")
-                        .font(.caption).foregroundStyle(style.invalid)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .font(.caption).foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -280,8 +218,8 @@ struct MassPropertiesInspector: View {
         let mass = (properties.volume / 1e9) * density
         let diagonal = (properties.inertiaDiagonal / 1e15) * density
         let offDiagonal = (properties.inertiaOffDiagonal / 1e15) * density
-        guard mass.isFinite, mass > 0, axes.indices.allSatisfy({ index in
-            diagonal[index].isFinite && diagonal[index] > 0 && offDiagonal[index].isFinite
+        guard mass.isFinite, mass > 0, (0..<3).allSatisfy({
+            diagonal[$0].isFinite && diagonal[$0] > 0 && offDiagonal[$0].isFinite
         }) else { return nil }
         return (mass, diagonal, offDiagonal)
     }
@@ -291,12 +229,7 @@ struct MassPropertiesInspector: View {
     }
 
     private func valueRow(_ label: String, _ value: String) -> some View {
-        LabeledContent {
-            Text(value).monospacedDigit().textSelection(.enabled)
-        } label: {
-            Text(label)
-        }
-        .font(.callout)
+        LabeledContent { Text(value).monospacedDigit().textSelection(.enabled) } label: { Text(label) }.font(.callout)
     }
 
     private func format(_ value: Double) -> String {
@@ -310,9 +243,26 @@ struct MassPropertiesInspector: View {
 
 extension BodyClearance {
     var distanceReading: MeasurementReading {
-        MeasurementReading(mode: .distance, magnitude: distance,
-                           span: .init(first: firstPoint, second: secondPoint))
+        MeasurementReading(mode: .distance, magnitude: distance, span: .init(first: firstPoint, second: secondPoint))
     }
+}
+
+private func screenPoint(_ clip: SIMD4<Double>, size: CGSize) -> CGPoint {
+    CGPoint(x: (clip.x / clip.w + 1) * size.width / 2, y: (1 - clip.y / clip.w) * size.height / 2)
+}
+
+private func strokeCrosshair(in context: GraphicsContext, at point: CGPoint, halfSize: CGFloat, color: Color) {
+    let cross = Path {
+        $0.move(to: CGPoint(x: point.x - halfSize, y: point.y)); $0.addLine(to: CGPoint(x: point.x + halfSize, y: point.y))
+        $0.move(to: CGPoint(x: point.x, y: point.y - halfSize)); $0.addLine(to: CGPoint(x: point.x, y: point.y + halfSize))
+    }
+    context.stroke(cross, with: .color(color), lineWidth: 1)
+}
+
+private func drawMarker(in context: GraphicsContext, at point: CGPoint, radius: CGFloat, fill: Color, stroke: Color) {
+    let dot = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
+    context.fill(dot, with: .color(fill))
+    context.stroke(dot, with: .color(stroke), lineWidth: 1.5)
 }
 
 struct MeasurementSpanOverlay: View {
@@ -331,44 +281,27 @@ struct MeasurementSpanOverlay: View {
         }
     }
 
-    private func draw(_ canvas: GraphicsContext, size: CGSize, matrix: simd_float4x4, in pane: CGRect,
-                      section: ViewportSection?) {
+    private func draw(_ canvas: GraphicsContext, size: CGSize, matrix: simd_float4x4, in pane: CGRect, section: ViewportSection?) {
         guard let projection = span.projected(camera: camera, matrix: matrix, size: size, section: section) else { return }
-        let first = projection.start, second = projection.end
-        let accent = tint ?? style.count
+        let first = projection.start, second = projection.end, accent = tint ?? style.count
         var context = canvas
         context.clip(to: Path(pane))
-        var line = Path()
-        line.move(to: first)
-        line.addLine(to: second)
+        let line = Path { $0.move(to: first); $0.addLine(to: second) }
         context.stroke(line, with: .color(style.paper.opacity(0.9)), lineWidth: 3)
         context.stroke(line, with: .color(accent), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
         for point in projection.visibleVertices {
-            let path = Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
-            context.fill(path, with: .color(style.paper))
-            context.stroke(path, with: .color(accent), lineWidth: 1.5)
-            if marksCenters {
-                var cross = Path()
-                cross.move(to: CGPoint(x: point.x - 6, y: point.y))
-                cross.addLine(to: CGPoint(x: point.x + 6, y: point.y))
-                cross.move(to: CGPoint(x: point.x, y: point.y - 6))
-                cross.addLine(to: CGPoint(x: point.x, y: point.y + 6))
-                context.stroke(cross, with: .color(accent), lineWidth: 1)
-            }
+            drawMarker(in: context, at: point, radius: 4, fill: style.paper, stroke: accent)
+            if marksCenters { strokeCrosshair(in: context, at: point, halfSize: 6, color: accent) }
         }
         let center = CGPoint(x: (first.x + second.x) / 2, y: (first.y + second.y) / 2)
-        // The numeric annotation describes the full reading, which remains in the inspector.
         guard !projection.isSectionClipped, pane.contains(center),
               CGRect(origin: .zero, size: size).insetBy(dx: 48, dy: 32).contains(center) else { return }
-        let text = context.resolve(Text(annotation).font(.system(.caption, design: .monospaced).weight(.semibold))
-            .foregroundStyle(accent))
+        let text = context.resolve(Text(annotation).font(.system(.caption, design: .monospaced).weight(.semibold)).foregroundStyle(accent))
         let labelSize = text.measure(in: size)
-        let labelWidth = labelSize.width + 10
-        let margin: CGFloat = 4
+        let labelWidth = labelSize.width + 10, margin: CGFloat = 4
         guard pane.width >= labelWidth + 2 * margin else { return }
         let labelX = min(pane.maxX - labelWidth - margin, max(pane.minX + margin, center.x - labelWidth / 2))
-        let label = CGRect(x: labelX, y: center.y - labelSize.height - 17,
-                           width: labelWidth, height: labelSize.height + 6)
+        let label = CGRect(x: labelX, y: center.y - labelSize.height - 17, width: labelWidth, height: labelSize.height + 6)
         context.fill(Path(roundedRect: label, cornerRadius: 4), with: .color(style.paper.opacity(0.96)))
         context.draw(text, at: CGPoint(x: label.midX, y: label.midY))
     }
@@ -386,9 +319,8 @@ struct PitchCircleOverlay: View {
         let offset = measurement.centers[0] - measurement.center
         let radial = simd_normalize(offset - simd_dot(offset, measurement.normal) * measurement.normal)
         let tangent = simd_cross(measurement.normal, radial)
-        let segmentCount = 96
-        let rim = (0..<segmentCount).map { index in
-            let angle = 2 * Double.pi * Double(index) / Double(segmentCount)
+        let rim = (0..<96).map { index -> SIMD3<Double> in
+            let angle = 2 * Double.pi * Double(index) / 96
             return measurement.center + measurement.radius * (cos(angle) * radial + sin(angle) * tangent)
         }
         return ViewportGuideCanvas(camera: camera, split: split, section: section) { context, size, matrix, pane, section in
@@ -399,39 +331,29 @@ struct PitchCircleOverlay: View {
     private func draw(_ rim: [SIMD3<Double>], in canvas: GraphicsContext, size: CGSize, matrix: simd_float4x4,
                       pane: CGRect, section: ViewportSection?) {
         let transform = ViewportClip.preciseTransform(matrix)
-        func project(_ clip: SIMD4<Double>) -> CGPoint {
-            CGPoint(x: (clip.x / clip.w + 1) * size.width / 2, y: (1 - clip.y / clip.w) * size.height / 2)
-        }
         func projectSegment(from first: SIMD3<Double>, to second: SIMD3<Double>) -> (CGPoint, CGPoint)? {
             var a = first, b = second
             if let section {
-                let retainsFirst = section.retains(first, relativeTo: .zero)
-                let retainsSecond = section.retains(second, relativeTo: .zero)
-                guard retainsFirst || retainsSecond else { return nil }
-                if retainsFirst != retainsSecond {
+                let r1 = section.retains(first, relativeTo: .zero), r2 = section.retains(second, relativeTo: .zero)
+                guard r1 || r2 else { return nil }
+                if r1 != r2 {
                     guard let crossing = section.intersection(from: first, to: second) else { return nil }
-                    if retainsFirst { b = crossing } else { a = crossing }
+                    if r1 { b = crossing } else { a = crossing }
                 }
             }
             guard let (start, end) = ViewportClip.segment(transform * SIMD4(a - camera.center, 1),
                                                          transform * SIMD4(b - camera.center, 1),
                                                          against: ViewportClip.frustum),
                   start.w > 0, end.w > 0 else { return nil }
-            return (project(start), project(end))
+            return (screenPoint(start, size: size), screenPoint(end, size: size))
         }
-
         var context = canvas
         context.clip(to: Path(pane))
-        var ring = Path()
-        var tail: CGPoint?
+        var ring = Path(), tail: CGPoint?
         for index in rim.indices {
-            guard let (first, last) = projectSegment(from: rim[index], to: rim[(index + 1) % rim.count]) else {
-                tail = nil
-                continue
-            }
+            guard let (first, last) = projectSegment(from: rim[index], to: rim[(index + 1) % rim.count]) else { tail = nil; continue }
             if tail != first { ring.move(to: first) }
-            ring.addLine(to: last)
-            tail = last
+            ring.addLine(to: last); tail = last
         }
         context.stroke(ring, with: .color(style.paper), lineWidth: 3)
         context.stroke(ring, with: .color(style.count), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
@@ -439,26 +361,17 @@ struct PitchCircleOverlay: View {
         func marker(at world: SIMD3<Double>, radius: CGFloat) -> CGPoint? {
             guard section?.retains(world, relativeTo: .zero) != false,
                   let point = camera.screenPoint(world, matrix: matrix, size: size), pane.contains(point) else { return nil }
-            let symbol = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
-            context.fill(symbol, with: .color(style.paper))
-            context.stroke(symbol, with: .color(style.count), lineWidth: 1.5)
+            drawMarker(in: context, at: point, radius: radius, fill: style.paper, stroke: style.count)
             return point
         }
         for world in measurement.centers { _ = marker(at: world, radius: 3) }
         guard let center = marker(at: measurement.center, radius: 6) else { return }
-        var cross = Path()
-        cross.move(to: CGPoint(x: center.x - 9, y: center.y))
-        cross.addLine(to: CGPoint(x: center.x + 9, y: center.y))
-        cross.move(to: CGPoint(x: center.x, y: center.y - 9))
-        cross.addLine(to: CGPoint(x: center.x, y: center.y + 9))
-        context.stroke(cross, with: .color(style.count), lineWidth: 1)
-
-        let diameter = MeasurementReading(mode: .diameter, magnitude: measurement.diameter).formatted(in: unit)
-        let label = context.resolve(Text("PCD \(diameter)").font(.caption.monospaced().bold()).foregroundStyle(style.count))
+        strokeCrosshair(in: context, at: center, halfSize: 9, color: style.count)
+        let label = context.resolve(Text("PCD \(unit.formatLength(measurement.diameter, grouped: false))").font(.caption.monospaced().bold()).foregroundStyle(style.count))
         let labelSize = label.measure(in: size)
         let width = labelSize.width + 12, height = labelSize.height + 6
-        let x = center.x + 14 + width < pane.maxX ? center.x + 14 : center.x - 14 - width
-        let box = CGRect(x: x, y: center.y - height / 2, width: width, height: height)
+        let box = CGRect(x: center.x + 14 + width < pane.maxX ? center.x + 14 : center.x - 14 - width,
+                         y: center.y - height / 2, width: width, height: height)
         guard pane.contains(box) else { return }
         context.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(style.paper))
         context.draw(label, at: CGPoint(x: box.midX, y: box.midY))
@@ -475,8 +388,7 @@ struct ViewportGuideCanvas: View {
 
     var body: some View {
         Canvas { context, size in
-            let pixelWidth = Int((size.width * displayScale).rounded())
-            let pixelHeight = Int((size.height * displayScale).rounded())
+            let pixelWidth = Int((size.width * displayScale).rounded()), pixelHeight = Int((size.height * displayScale).rounded())
             guard pixelWidth > 0, pixelHeight > 0 else { return }
             let aspect = Float(pixelWidth) / Float(pixelHeight)
             let matrix = camera.matrix(aspect: aspect, relativeTo: camera.center)
@@ -484,14 +396,11 @@ struct ViewportGuideCanvas: View {
             if let divider = ViewportDivider(split, drawableWidth: pixelWidth) {
                 let (shaded, blueprint) = viewport.divided(atDistance: divider.fraction * size.width, from: .minXEdge)
                 draw(context, size, matrix, shaded, nil)
-                let orthographic = camera.matrix(aspect: aspect, projection: .orthographic, relativeTo: camera.center)
-                draw(context, size, orthographic, blueprint, section)
+                draw(context, size, camera.matrix(aspect: aspect, projection: .orthographic, relativeTo: camera.center), blueprint, section)
             } else {
                 draw(context, size, matrix, viewport, section)
             }
         }
-        .clipped()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .clipped().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
