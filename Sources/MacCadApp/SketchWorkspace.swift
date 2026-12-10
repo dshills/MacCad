@@ -535,7 +535,7 @@ struct SketchMoveInspector: View {
 
 @MainActor
 final class SketchTools: ObservableObject {
-    private struct PendingSplineSpan {
+    private struct PendingCurveSpan {
         let id: CADID
         let continuesFromEnd: Bool
     }
@@ -617,9 +617,10 @@ final class SketchTools: ObservableObject {
     @Published private(set) var precisionInputRequest: PrecisionInputRequest?
     @Published private(set) var marquee: Marquee?
     @Published var usesTangentSplineJoin = false
-    @Published private var pendingSplineSpan: PendingSplineSpan?
+    @Published var usesTangentArcJoin = false
+    @Published private var pendingCurveSpan: PendingCurveSpan?
     var guideSnaps: [SketchSnap?] = []
-    var placingSplineSpan: Bool { pendingSplineSpan != nil }
+    var placingCurveSpan: Bool { pendingCurveSpan != nil }
 
     func choose(_ tool: Tool) {
         cancelMarquee(); self.tool = tool; pendingTrim = nil; pendingExtend = nil; usesTangentSplineJoin = false
@@ -627,7 +628,7 @@ final class SketchTools: ObservableObject {
     }
 
     func resetDrawingPoints() {
-        guides = []; guideSnaps = []; pendingSplineSpan = nil; toolActivation = UUID()
+        guides = []; guideSnaps = []; pendingCurveSpan = nil; usesTangentArcJoin = false; toolActivation = UUID()
     }
 
     func cancelInteraction() {
@@ -673,13 +674,80 @@ final class SketchTools: ObservableObject {
 
     func splineJoin(in draft: SketchDraft) -> (anchor: Point2, direction: Point2)? {
         guard tool == .spline, case .point(let start)? = guideSnaps.first.flatMap({ $0 }) else { return nil }
-        return Self.splineJoin(from: start, in: draft)
+        return Self.endpointContinuation(from: start, in: draft)
     }
 
-    private static func splineJoin(from start: SketchRef, in draft: SketchDraft) -> (anchor: Point2, direction: Point2)? {
+    private static func endpointContinuation(from start: SketchRef, in draft: SketchDraft) -> (anchor: Point2, direction: Point2)? {
         guard let curve = draft.entities.first(where: { $0.id == start.entityId })?.curve,
               let anchor = curve.point(start.role), let tangent = curve.tangentAwayFromEndpoint(start.role) else { return nil }
         return (anchor, -tangent)
+    }
+
+    func arcJoin(in draft: SketchDraft) -> (anchor: Point2, direction: Point2)? {
+        guard tool == .arc, case .point(let start)? = guideSnaps.first ?? nil else { return nil }
+        return Self.endpointContinuation(from: start, in: draft)
+    }
+
+    func startTangentArc(at reference: SketchRef, in document: SceneDocument) {
+        guard guides.isEmpty, let draft = document.sketch?.draft,
+              let join = Self.endpointContinuation(from: reference, in: draft) else { return }
+        placeArcPoint(join.anchor, snap: .point(reference), in: document)
+        if !guides.isEmpty { usesTangentArcJoin = true }
+    }
+
+    func placeArcPoint(_ point: Point2, snap: SketchSnap?, in document: SceneDocument) {
+        guard tool == .arc, document.canChooseSketchTool, !document.isSolvingSketchDraft,
+              let draft = document.sketch?.draft else { return }
+        resolveCurveSpan(in: draft)
+        guard guides.count < Tool.arc.pointCount else { return }
+        if usesTangentArcJoin, guides.count == 1, case .point(let start)? = guideSnaps.first ?? nil {
+            do { _ = try Self.tangentArc(from: start, to: point, in: draft) }
+            catch { document.report(error); return }
+            let id = CADID()
+            guides.append(point); guideSnaps.append(snap)
+            pendingCurveSpan = PendingCurveSpan(id: id, continuesFromEnd: snap == nil)
+            document.editSketch { draft in
+                let end: Point2
+                if let snap {
+                    guard let position = snap.position(in: draft) else {
+                        throw SketchError.invalid("The arc endpoint snap is no longer available.")
+                    }
+                    end = position
+                } else { end = point }
+                let curve = try Self.tangentArc(from: start, to: end, in: draft)
+                Self.add(curve, id: id, attachments: [(.start, .point(start)), (.end, snap)], to: &draft)
+                draft.constraints.append(.init(.tangentAtJoin, [start, SketchRef(id, .start)]))
+            }
+            return
+        }
+        guides.append(point); guideSnaps.append(snap)
+        guard guides.count == Tool.arc.pointCount else { return }
+        let id = CADID(), points = guides, snaps = guideSnaps
+        pendingCurveSpan = PendingCurveSpan(id: id, continuesFromEnd: false)
+        document.editSketch { try Self.draw(.arc, guides: points, snaps: snaps, in: &$0, curveID: id) }
+    }
+
+    func tangentArcPreview(to point: Point2, in draft: SketchDraft) -> Curve? {
+        guard usesTangentArcJoin, case .point(let start)? = guideSnaps.first ?? nil else { return nil }
+        let end = placingCurveSpan && guides.count == 2 ? guides[1] : point
+        return try? Self.tangentArc(from: start, to: end, in: draft)
+    }
+
+    private static func tangentArc(from start: SketchRef, to end: Point2, in draft: SketchDraft) throws -> Curve {
+        guard let join = endpointContinuation(from: start, in: draft) else {
+            throw SketchError.invalid("Choose a start endpoint with a defined tangent.")
+        }
+        let arc = try Curve.tangentArc(from: join.anchor, toward: join.direction, to: end)
+        guard draft.coordinateSpace.contains(end), arc.isValid(in: draft.coordinateSpace) else {
+            throw SketchError.invalid("Keep the tangent arc endpoint and center within the sketch bounds.")
+        }
+        return arc
+    }
+
+    func refreshArcStart(in draft: SketchDraft) {
+        guard tool == .arc, !placingCurveSpan, case .point(let start)? = guideSnaps.first ?? nil else { return }
+        guard let position = draft.point(start) else { resetDrawingPoints(); return }
+        if guides[0] != position { guides[0] = position }
     }
 
     func constrainedSplineHandle(_ point: Point2, in draft: SketchDraft) -> Point2? {
@@ -689,8 +757,8 @@ final class SketchTools: ObservableObject {
 
     func placeSplinePoint(_ point: Point2, snap: SketchSnap?, in document: SceneDocument) {
         guard tool == .spline, document.canChooseSketchTool, let draft = document.sketch?.draft else { return }
-        if !document.isSolvingSketchDraft { resolveSplineSpan(in: draft) }
-        guard !placingSplineSpan, guides.count < Tool.spline.pointCount else { return }
+        if !document.isSolvingSketchDraft { resolveCurveSpan(in: draft) }
+        guard !placingCurveSpan, guides.count < Tool.spline.pointCount else { return }
         if let handle = constrainedSplineHandle(point, in: draft), let start = guides.first {
             guard Curve.line(start, handle).isValid(in: draft.coordinateSpace) else {
                 document.report(SketchError.invalid("Place the first handle forward along the tangent guide.")); return
@@ -702,26 +770,26 @@ final class SketchTools: ObservableObject {
         guard guides.count == Tool.spline.pointCount else { return }
         let id = CADID(), points = guides, snaps = guideSnaps
         let tangent = usesTangentSplineJoin && splineJoin(in: draft) != nil
-        pendingSplineSpan = PendingSplineSpan(id: id, continuesFromEnd: snap == nil)
-        document.editSketch { try Self.draw(.spline, guides: points, snaps: snaps, in: &$0, splineID: id, tangentAtStart: tangent) }
+        pendingCurveSpan = PendingCurveSpan(id: id, continuesFromEnd: snap == nil)
+        document.editSketch { try Self.draw(.spline, guides: points, snaps: snaps, in: &$0, curveID: id, tangentAtStart: tangent) }
     }
 
-    func resolveSplineSpan(in draft: SketchDraft) {
-        guard let pending = pendingSplineSpan else { return }
-        pendingSplineSpan = nil
+    func resolveCurveSpan(in draft: SketchDraft) {
+        guard let pending = pendingCurveSpan else { return }
+        pendingCurveSpan = nil
         let end = SketchRef(pending.id, .end)
         if let position = draft.point(end) {
             guides = pending.continuesFromEnd ? [position] : []
             guideSnaps = pending.continuesFromEnd ? [.point(end)] : []
+            if !pending.continuesFromEnd { usesTangentArcJoin = false }
         } else {
-            // Keep the placed handles so the end of a rejected span can be tried again.
-            guides = Array(guides.prefix(3)); guideSnaps = Array(guideSnaps.prefix(3))
+            guides.removeLast(); guideSnaps.removeLast()
         }
         toolActivation = UUID()
     }
 
     static func draw(_ tool: Tool, guides: [Point2], snaps: [SketchSnap?], in draft: inout SketchDraft,
-                     splineID: CADID? = nil, tangentAtStart: Bool = false) throws {
+                     curveID: CADID = CADID(), tangentAtStart: Bool = false) throws {
         guard tool.pointCount > 0, guides.count == tool.pointCount, guides.count == snaps.count else { return }
         let points = try zip(guides, snaps).map { point, snap in
             guard let snap else { return point }
@@ -734,17 +802,16 @@ final class SketchTools: ObservableObject {
         case .rectangle: try draft.rectangle(first, second, attachingFirst: snaps[0], attachingOpposite: snaps[1])
         case .line: add(.line(first, second), attachments: [(.start, snaps[0]), (.end, snaps[1])], to: &draft)
         case .circle: add(.circle(center: first, radius: simd_distance(first, second)), attachments: [(.center, snaps[0])], to: &draft)
-        case .arc: add(try Curve.through(first, second, points[2]), attachments: [(.start, snaps[0]), (.end, snaps[2])], to: &draft)
+        case .arc: add(try Curve.through(first, second, points[2]), id: curveID, attachments: [(.start, snaps[0]), (.end, snaps[2])], to: &draft)
         case .spline:
-            let id = splineID ?? CADID()
             var firstHandle = second
             var tangent: SketchConstraint?
             if tangentAtStart {
-                guard case .point(let start)? = snaps[0], let join = splineJoin(from: start, in: draft) else {
+                guard case .point(let start)? = snaps[0], let join = endpointContinuation(from: start, in: draft) else {
                     throw SketchError.invalid("Choose a start endpoint with a defined tangent.")
                 }
                 firstHandle = first + max(0, simd_dot(second - first, join.direction)) * join.direction
-                tangent = SketchConstraint(.tangentAtJoin, [start, SketchRef(id, .start)])
+                tangent = SketchConstraint(.tangentAtJoin, [start, SketchRef(curveID, .start)])
             }
             let curve = Curve.spline(start: first, control1: firstHandle, control2: points[2], end: points[3])
             guard curve.isValid(in: draft.coordinateSpace) else {
@@ -754,7 +821,7 @@ final class SketchTools: ObservableObject {
                   Curve.line(points[2], points[3]).isValid(in: draft.coordinateSpace) else {
                 throw SketchError.invalid("Keep each spline handle at least 0.001 mm from its endpoint.")
             }
-            add(curve, id: id, attachments: [(.start, snaps[0]), (.control1, tangent == nil ? snaps[1] : nil),
+            add(curve, id: curveID, attachments: [(.start, snaps[0]), (.control1, tangent == nil ? snaps[1] : nil),
                                             (.control2, snaps[2]), (.end, snaps[3])], to: &draft)
             if let tangent { draft.constraints.append(tangent) }
         }
@@ -946,6 +1013,8 @@ struct SketchCanvas: View {
                         Button("Preview Selected Endpoint") { stageExtension(at: endpoint) }.disabled(document.isSolvingSketchDraft)
                     } else if tools.tool == .spline {
                         splineControls
+                    } else if tools.tool == .arc {
+                        arcControls
                     } else if tools.tool != .select {
                         Text(trimPrompt(trim) ?? tools.tool.prompts[min(tools.guides.count, tools.tool.prompts.count - 1)])
                             .foregroundStyle(style.ink).allowsHitTesting(false)
@@ -990,10 +1059,13 @@ struct SketchCanvas: View {
         .onAppear(perform: fitAll)
         .onChange(of: tools.toolActivation) { _, _ in interaction.clearHover(); cancelCanvasDrag() }
         .onChange(of: tools.cancellation) { _, _ in interaction.clearHover(); cancelCanvasDrag() }
-        .onChange(of: tools.placingSplineSpan && !document.isSolvingSketchDraft, initial: true) { _, ready in
-            if ready, let draft = document.sketch?.draft { tools.resolveSplineSpan(in: draft) }
+        .onChange(of: tools.placingCurveSpan && !document.isSolvingSketchDraft, initial: true) { _, ready in
+            if ready, let draft = document.sketch?.draft { tools.resolveCurveSpan(in: draft) }
         }
-        .onChange(of: session.draft) { _, _ in interaction.extend = nil; tools.pendingExtend = nil; cancelMarqueeDrag() }
+        .onChange(of: session.draft) { _, draft in
+            interaction.extend = nil; tools.pendingExtend = nil; cancelMarqueeDrag()
+            tools.refreshArcStart(in: draft)
+        }
         .onChange(of: document.hasSketchPreviewCommand) { _, previewing in if previewing { cancelMarqueeDrag() } }
         .onChange(of: document.sketchPaste != nil || document.sketchMove != nil) { _, _ in interaction.clearTransientPointers() }
         .onChange(of: document.sketchPattern?.pickingCenter) { _, _ in interaction.patternCenterPointer = nil; interaction.hover = nil }
@@ -1013,7 +1085,7 @@ struct SketchCanvas: View {
     private var splineControls: some View {
         let canJoin = tools.splineJoin(in: session.draft) != nil
         let tangentHandle = canJoin && tools.usesTangentSplineJoin && tools.guides.count == 1
-        let prompt = tools.placingSplineSpan ? "Solving spline span…" : tangentHandle ? "Place the first handle along the tangent guide"
+        let prompt = tools.placingCurveSpan ? "Solving spline span…" : tangentHandle ? "Place the first handle along the tangent guide"
             : SketchTools.Tool.spline.prompts[min(tools.guides.count, 3)]
         return VStack(alignment: .leading, spacing: 6) {
             Text(prompt).foregroundStyle(style.ink)
@@ -1024,11 +1096,41 @@ struct SketchCanvas: View {
                             .disabled(tools.guides.count != 1)
                             .help("Match the tangent of the curve at the shared start point")
                     }
-                    Button("New Start", action: tools.resetDrawingPoints).disabled(tools.placingSplineSpan)
+                    Button("New Start", action: tools.resetDrawingPoints).disabled(tools.placingCurveSpan)
                         .help("Start a separate spline")
                 }
             }
         }.controlSize(.small)
+    }
+
+    private var arcControls: some View {
+        let step = tools.guides.count
+        let canJoin = tools.arcJoin(in: session.draft) != nil
+        let prompt = tools.placingCurveSpan ? "Solving arc…" : canJoin && tools.usesTangentArcJoin ? "Place the tangent arc endpoint"
+            : SketchTools.Tool.arc.prompts[min(step, 2)]
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(prompt).foregroundStyle(style.ink).allowsHitTesting(false)
+            if step == 0 {
+                if let reference = selectedArcEndpoint {
+                    Button("Start Tangent Arc at Selection") { tools.startTangentArc(at: reference, in: document) }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    if canJoin && step == 1 {
+                        Toggle("Tangent Join", isOn: $tools.usesTangentArcJoin).toggleStyle(.checkbox)
+                            .help("Set the arc from the start tangent and the new endpoint")
+                    }
+                    Button("New Start", action: tools.resetDrawingPoints).help("Choose a different arc start point")
+                }.disabled(tools.placingCurveSpan)
+            }
+        }.controlSize(.small)
+    }
+
+    private var selectedArcEndpoint: SketchRef? {
+        guard tools.selection.count == 1, let ref = tools.selection.first,
+              authoredSketchEntities.contains(where: { $0.id == ref.entityId && $0.curve.tangentAwayFromEndpoint(ref.role) != nil })
+        else { return nil }
+        return ref
     }
 
     private func screenRect(_ bounds: Paper.Bounds, in plane: Paper) -> CGRect {
@@ -1221,7 +1323,10 @@ struct SketchCanvas: View {
                     context.stroke(mark.path, with: .color(color.opacity(active ? 1 : 0.68)), lineWidth: active ? 1.5 : 1)
                 }
             }
-            if tools.usesTangentSplineJoin, tools.guides.count == 1, let join = tools.splineJoin(in: session.draft) {
+            let tangentGuide: (anchor: Point2, direction: Point2)? = if tools.usesTangentArcJoin { tools.arcJoin(in: session.draft) }
+                else if tools.usesTangentSplineJoin { tools.splineJoin(in: session.draft) }
+                else { nil }
+            if tools.guides.count == 1, let join = tangentGuide {
                 let directionMark = Path {
                     $0.move(to: plane.screen(join.anchor))
                     $0.addLine(to: plane.screen(join.anchor + (40 / plane.scale) * join.direction))
@@ -1360,6 +1465,9 @@ struct SketchCanvas: View {
         case .rectangle: points = [anchor, Point2(guidePoint.x, anchor.y), guidePoint, Point2(anchor.x, guidePoint.y), anchor]
         case .circle: return plane.path(for: .circle(center: anchor, radius: simd_distance(anchor, guidePoint)))
         case .arc:
+            if tools.usesTangentArcJoin {
+                return tools.tangentArcPreview(to: guidePoint, in: session.draft).map(plane.path) ?? Path()
+            }
             if points.count == 2, let arc = try? Curve.through(anchor, points[1], guidePoint),
                arc.isValid(in: session.draft.coordinateSpace) { return plane.path(for: arc) }
             points.append(guidePoint)
@@ -1504,6 +1612,10 @@ struct SketchCanvas: View {
             let world = plane.world(location)
             let snap = tools.constrainedSplineHandle(world, in: session.draft) == nil ? nearest : nil
             tools.placeSplinePoint(snap?.point ?? world, snap: snap?.anchor, in: document)
+            return
+        }
+        if tools.tool == .arc {
+            tools.placeArcPoint(nearest?.point ?? plane.world(location), snap: nearest?.anchor, in: document)
             return
         }
         tools.guides.append(nearest?.point ?? plane.world(location))

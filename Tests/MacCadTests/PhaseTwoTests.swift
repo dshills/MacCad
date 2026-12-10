@@ -2736,7 +2736,7 @@ final class PhaseTwoTests: XCTestCase {
         place(start, snap: .point(baseEnd)); place(Point2(5, 12)); place(Point2(10, 15)); place(joint)
         try await waitUntil { !document.isSolvingSketchDraft }
         let firstDraft = try XCTUnwrap(document.sketch?.draft)
-        tools.resolveSplineSpan(in: firstDraft)
+        tools.resolveCurveSpan(in: firstDraft)
         let first = try XCTUnwrap(firstDraft.entities.first(where: { $0.curve.kind == .spline }))
         let firstEnd = SketchRef(first.id, .end)
         XCTAssertEqual(tools.tool, .spline)
@@ -2751,7 +2751,7 @@ final class PhaseTwoTests: XCTestCase {
         place(Point2(20, 19)); place(Point2(25, 12)); place(end, snap: .point(baseStart))
         try await waitUntil { !document.isSolvingSketchDraft }
         let closed = try XCTUnwrap(document.sketch?.draft)
-        tools.resolveSplineSpan(in: closed)
+        tools.resolveCurveSpan(in: closed)
         let second = try XCTUnwrap(closed.entities.last), secondStart = SketchRef(second.id, .start)
         let junction = closed.constraints.first { $0.kind == .tangentAtJoin }
         XCTAssertEqual(closed.entities.count, 3)
@@ -2858,6 +2858,151 @@ final class PhaseTwoTests: XCTestCase {
                 XCTAssertTrue($0.localizedDescription.contains("defined tangent"), $0.localizedDescription)
             }
         }
+    }
+
+    func testTangentArcConstructionPreservesDirectedMinorAndMajorSweeps() throws {
+        let start = Point2(17, -23), direction = Point2(0.6, 0.8), left = Point2(-0.8, 0.6)
+        for forward in [4.0, -4.0] {
+            for side in [3.0, -3.0] {
+                let end = start + forward * direction + side * left
+                let curve = try Curve.tangentArc(from: start, toward: 5 * direction, to: end)
+                guard case .arc(let center, let radius, _, let sweep) = curve else { return XCTFail("Expected a circular arc.") }
+                XCTAssertTrue(curve.isValid)
+                XCTAssertEqual(radius, 25.0 / 6, accuracy: 1e-12)
+                XCTAssertEqual(sweep, 2 * atan2(side, forward), accuracy: 1e-12)
+                assertDistance(center, start + (25 / (2 * side)) * left)
+                assertDistance(try XCTUnwrap(curve.point(.start)), start)
+                assertDistance(try XCTUnwrap(curve.point(.end)), end)
+                assertDistance(try XCTUnwrap(curve.tangentAwayFromEndpoint(.start)), direction)
+            }
+        }
+        XCTAssertThrowsError(try Curve.tangentArc(from: .zero, toward: Point2(1, 0), to: .zero))
+        XCTAssertThrowsError(try Curve.tangentArc(from: .zero, toward: Point2(1, 0), to: Point2(-4, 0)))
+        XCTAssertThrowsError(try Curve.tangentArc(from: .zero, toward: Point2(1, 0), to: Point2(10, 0.000001)))
+    }
+
+    func testTangentArcJoinChoiceAndRadiusReplayPreserveSignedBranch() throws {
+        let first = SketchEntity(.arc(center: Point2(0, -6), radius: 10, startAngle: 3 * .pi / 2, sweep: .pi / 2))
+        let second = SketchEntity(.arc(center: Point2(18, -6), radius: 8, startAngle: .pi, sweep: -asin(6.0 / 8)))
+        let supports = [SketchRef(first.id, .entity), SketchRef(second.id, .entity)]
+        let endpoints = [SketchRef(first.id, .end), SketchRef(second.id, .start)]
+        let end = SketchRef(second.id, .end)
+        let radius = SketchConstraint(.radius, [supports[1]], .scalar(8))
+        var draft = SketchDraft(entities: [first, second], constraints: [
+            .init(.lockCurve, [supports[0]]), radius, .init(.horizontalAlignment, [end, .origin])
+        ])
+        XCTAssertFalse(draft.constraintChoices(for: endpoints).contains { $0.kind == .tangentAtJoin })
+        draft.constraints.append(.init(.coincident, endpoints))
+        let choice = try XCTUnwrap(draft.constraintChoices(for: supports).first { $0.kind == .tangentAtJoin })
+        XCTAssertEqual(choice.references, endpoints)
+        let reversed = try XCTUnwrap(draft.constraintChoices(for: Array(endpoints.reversed())).first { $0.kind == .tangentAtJoin })
+        XCTAssertEqual(reversed.references, Array(endpoints.reversed()))
+        let join = SketchConstraint(choice.kind, choice.references)
+        draft.constraints.append(join)
+        XCTAssertFalse(draft.constraintChoices(for: supports).contains { $0.kind == .tangentAtJoin })
+        let solver = SketchSolver(), solved = try solver.solve(draft)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+
+        var radiusEdit = radius
+        radiusEdit.value = .scalar(10)
+        var edited = solved.sketch
+        edited.constraints[1] = radiusEdit
+        let replayed = try solver.solve(edited)
+        XCTAssertEqual(replayed.status, .fullyConstrained)
+        XCTAssertEqual(replayed.sketch.constraints.last, join)
+        let curves = replayed.sketch.entities.map(\.curve)
+        guard case .arc(let center, let changedRadius, _, let sweep) = curves[1] else { return XCTFail("Expected an editable circular arc.") }
+        XCTAssertEqual(changedRadius, 10, accuracy: SketchSolver.linearTolerance)
+        XCTAssertEqual(sweep, -asin(0.6), accuracy: SketchSolver.angularTolerance)
+        assertDistance(center, Point2(20, -6), accuracy: SketchSolver.linearTolerance)
+        assertDistance(try XCTUnwrap(curves[1].point(.end)), Point2(12, 0), accuracy: SketchSolver.linearTolerance)
+        assertDistance(try XCTUnwrap(curves[0].point(.end)), try XCTUnwrap(curves[1].point(.start)), accuracy: SketchSolver.linearTolerance)
+        let outOfFirst = try XCTUnwrap(curves[0].tangentAwayFromEndpoint(.end))
+        let intoSecond = try XCTUnwrap(curves[1].tangentAwayFromEndpoint(.start))
+        XCTAssertEqual(simd_dot(outOfFirst, intoSecond), -1, accuracy: 1e-10)
+    }
+
+    @MainActor func testTangentArcToolRetriesAnInvalidEndAndClosesAnExtrudableChain() async throws {
+        let document = try makeDocument(), tools = document.sketchTools
+        let first = SketchEntity(.arc(center: .zero, radius: 10, startAngle: 0, sweep: .pi))
+        let firstStart = SketchRef(first.id, .start), firstEnd = SketchRef(first.id, .end)
+        let start = try XCTUnwrap(first.curve.point(.end)), close = try XCTUnwrap(first.curve.point(.start))
+        let draft = SketchDraft(entities: [first]), session = document.showSketch(draft: draft)
+        tools.choose(.arc)
+        XCTAssertFalse(tools.usesTangentArcJoin)
+        tools.placeArcPoint(start, snap: .point(firstEnd), in: document)
+        tools.usesTangentArcJoin = true
+        let continuation = -(try XCTUnwrap(first.curve.tangentAwayFromEndpoint(.end)))
+        tools.placeArcPoint(start + 5 * continuation, snap: nil, in: document)
+        try await waitUntil { !document.isSolvingSketchDraft }
+        tools.resolveCurveSpan(in: draft)
+        XCTAssertNotNil(document.error)
+        XCTAssertEqual(document.sketch?.draft, draft)
+        XCTAssertEqual(tools.guides, [start])
+        XCTAssertTrue(tools.usesTangentArcJoin)
+
+        let freeEnd = Point2(0, -10)
+        let preview = try XCTUnwrap(tools.tangentArcPreview(to: freeEnd, in: draft))
+        assertDistance(try XCTUnwrap(preview.point(.end)), freeEnd)
+        tools.placeArcPoint(freeEnd, snap: nil, in: document)
+        try await waitUntil { !document.isSolvingSketchDraft }
+        let open = try XCTUnwrap(document.sketch?.draft)
+        tools.resolveCurveSpan(in: open)
+        XCTAssertEqual(open.entities.count, 2)
+        let second = try XCTUnwrap(open.entities.last)
+        let secondStart = SketchRef(second.id, .start), secondEnd = SketchRef(second.id, .end)
+        let firstJoin = try XCTUnwrap(open.constraints.first { $0.kind == .tangentAtJoin })
+        XCTAssertEqual(firstJoin.refs, [firstEnd, secondStart])
+        XCTAssertEqual(tools.guideSnaps, [.point(secondEnd)])
+        assertDistance(try XCTUnwrap(open.point(secondEnd)), freeEnd)
+        XCTAssertEqual(try XCTUnwrap(second.curve.radius), try XCTUnwrap(preview.radius), accuracy: 1e-10)
+
+        tools.placeArcPoint(close, snap: .point(firstStart), in: document)
+        try await waitUntil { !document.isSolvingSketchDraft }
+        let closed = try XCTUnwrap(document.sketch?.draft)
+        tools.resolveCurveSpan(in: closed)
+        XCTAssertEqual(closed.entities.count, 3)
+        XCTAssertEqual(closed.constraints.filter { $0.kind == .coincident }.count, 3)
+        XCTAssertEqual(closed.constraints.filter { $0.kind == .tangentAtJoin }.count, 2)
+        XCTAssertTrue(tools.guides.isEmpty)
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, open)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, closed)
+        await document.finishSketchAndWait()
+        document.selectFeature(session.id)
+        document.beginCommand(.extrude) { $0.amount = "8 mm" }
+        await document.applyAndWait()
+        let solid = try document.firstBody()
+        XCTAssertEqual(solid.scene.properties.volume, 800 * .pi, accuracy: 1e-6)
+        let reopened = try await saveAndReopenDocument(document, named: "Tangent Arc Profile.maccad").document
+        XCTAssertEqual(try reopened.firstBody().version, solid.version)
+        let restored = try XCTUnwrap(reopened.part.sketches[session.id]?.solution.sketch)
+        XCTAssertEqual(restored.entities.map(\.id), closed.entities.map(\.id))
+        XCTAssertEqual(restored.constraints, closed.constraints)
+    }
+
+    @MainActor func testArcToolKeepsThreePointPlacementWithoutTangentMode() async throws {
+        let document = try makeDocument(), tools = document.sketchTools
+        let start = Point2(0, 0), through = Point2(5, 5), end = Point2(10, 0)
+        document.showSketch()
+        tools.choose(.arc)
+        tools.placeArcPoint(start, snap: nil, in: document)
+        tools.placeArcPoint(through, snap: nil, in: document)
+        XCTAssertEqual(document.sketch?.draft.entities.count, 0)
+        XCTAssertEqual(tools.guides, [start, through])
+        tools.placeArcPoint(end, snap: nil, in: document)
+        try await waitUntil { !document.isSolvingSketchDraft }
+        let result = try XCTUnwrap(document.sketch?.draft)
+        tools.resolveCurveSpan(in: result)
+        XCTAssertEqual(result.entities.count, 1)
+        XCTAssertTrue(result.constraints.isEmpty)
+        XCTAssertTrue(tools.guides.isEmpty)
+        let arc = try XCTUnwrap(result.entities.first?.curve)
+        guard case .arc(let center, let radius, _, let sweep) = arc else { return XCTFail("Expected a three-point arc.") }
+        assertDistance(center, Point2(5, 0))
+        XCTAssertEqual(radius, 5, accuracy: 1e-10)
+        XCTAssertEqual(sweep, -.pi, accuracy: 1e-10)
     }
 
     @MainActor func testSplineHandleEditPreservesTheClosedProfileThroughUndoAndReopen() async throws {

@@ -100,6 +100,38 @@ public enum Curve: Equatable, Sendable {
                     startAngle: Self.positiveAngle(startAngle), sweep: sweep)
     }
 
+    /// An arc from `start` toward the directed tangent, terminating at `end`.
+    public static func tangentArc(from start: Point2, toward direction: Point2, to end: Point2) throws -> Curve {
+        let directionLength = hypot(direction.x, direction.y)
+        guard directionLength.isFinite, directionLength > 0 else {
+            throw SketchError.invalid("Choose a start endpoint with a defined tangent.")
+        }
+        let chord = end - start, chordLength = hypot(chord.x, chord.y)
+        guard chordLength.isFinite, chordLength > 0 else {
+            throw SketchError.invalid("Place the arc end at a different point from its start.")
+        }
+        let tangent = direction / directionLength, unitChord = chord / chordLength
+        let left = tangent.x * unitChord.y, right = tangent.y * unitChord.x
+        let sine = left - right
+        let roundoff = 8 * Double.ulpOfOne * (abs(left) + abs(right))
+        guard abs(sine) > roundoff else {
+            throw SketchError.invalid("Place the arc end off the tangent guide.")
+        }
+        let radius = chordLength / (2 * abs(sine))
+        guard Self.supportedRadiusRange.contains(radius) else {
+            throw SketchError.invalid("Use a tangent arc radius between 0.001 and 100,000 mm.")
+        }
+        // The signed angle from the tangent to the chord is half the sweep.
+        let sweep = 2 * atan2(sine, simd_dot(tangent, unitChord))
+        guard abs(sweep) > 0, abs(sweep) < 2 * .pi else {
+            throw SketchError.invalid("The tangent arc must turn less than a full circle.")
+        }
+        let outward = (sine > 0 ? 1.0 : -1.0) * Point2(tangent.y, -tangent.x)
+        let center = start - radius * outward
+        let startAngle = Self.positiveAngle(atan2(outward.y, outward.x))
+        return .arc(center: center, radius: radius, startAngle: startAngle, sweep: sweep)
+    }
+
     public static func positiveAngle(_ radians: Double) -> Double {
         let turn = 2 * Double.pi
         let angle = radians.truncatingRemainder(dividingBy: turn)
@@ -387,8 +419,7 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
     }
 
     static func supportsTangentJoin(_ first: Curve.Kind, _ second: Curve.Kind) -> Bool {
-        guard first != .circle, second != .circle else { return false }
-        return first != .arc || second != .arc
+        first != .circle && second != .circle
     }
 
     private static let baseKeys: Set<String> = ["id", "kind", "refs"]

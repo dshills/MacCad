@@ -1669,6 +1669,16 @@ Four focused hosted Xcode tests passed. They covered both selection orders and i
 
 The full Xcode suite finished in 142.19 seconds with 666 passes, three opt-in skips, and zero failures. All test instances exited, managed scratch was empty, and recovery matched its baseline. The disposable model, focused build, result bundles, logs, and temporary build directories were removed.
 
+## Tangent arcs and arc-to-arc joins
+
+In the native sketch editor, Arc snapped to a semicircle endpoint and exposed **Tangent Join**. Clicking the same endpoint again showed an error and kept the start and tangent mode. A free end created the next arc and continued from its endpoint. Snapping a second tangent arc to the semicircle's other endpoint closed the profile and ended placement. Sketch Undo and Redo removed and restored the last arc separately. The closed sketch extruded 8 mm to 2,511.307 mm³ and reopened with a Valid extrusion and both saved tangent joins.
+
+Selecting the two arcs at the closing join offered **Tangent at Join**. Applying it added the third tangent relation and reduced the remaining degrees of freedom from eight to seven. Changing the original arc's driving radius from 10 to 12 mm rebuilt the extrusion at 3,619.115 mm³ with bounds of 24 × 24 × 8 mm.
+
+Six focused hosted Xcode tests passed in 64.26 seconds including the cold build. They covered signed minor and major arcs, manual arc-to-arc tangency and driving radius replay, invalid-end retry, chain closure and document replay, unchanged three-point Arc placement, and both existing spline workflows.
+
+The full hosted Xcode suite finished in 142.61 seconds with 670 passes, three opt-in skips, and zero failures. All verification app instances exited. Managed scratch was empty, recovery matched its baseline, and the temporary document, focused build, result bundles, logs, and temporary directories were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

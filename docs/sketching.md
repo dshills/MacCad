@@ -30,6 +30,14 @@ Press **Command-C** to copy selected curves in Sketch Select. Open the destinati
 
 To reposition existing geometry, select whole curves and choose **Move**. Enter signed X and Y displacements and preview the move. The inspector reports any changes in solid volume before you choose **Apply Move**. The curves keep their identities and internal constraints. Select every curve in an attached group or linked offset boundary so it can move together. A projection must be made independent before it can move.
 
+## Draw a tangent arc
+
+1. Choose **Arc** and snap the start to a line, arc, or spline endpoint. If it overlaps the origin or another handle, select the endpoint in **Entities** first. Then choose **Arc** and click **Start Tangent Arc at Selection**.
+2. Turn on **Tangent Join** and move the pointer to preview the arc. Click the new endpoint off the tangent guide. The arc and its source share an endpoint and stay tangent during edits. Leave **Tangent Join** unchecked to place an ordinary three-point arc.
+3. Click another endpoint position to continue with a tangent arc from the last accepted end. Snapping an end to existing geometry stops the chain. Choose **New Start** or press Escape to exit the current chain and keep its arcs.
+
+For existing arcs with a Coincident join, select both arcs or their shared endpoints in **Select**, then choose **Constrain → Tangent at Join**.
+
 ## Draw and edit a spline
 
 1. In Sketch, choose **Spline** from the floating toolbar or find it with **Command-K**. Click the start, the two control points, then the end. Snap the endpoints to existing curves to close a profile.
