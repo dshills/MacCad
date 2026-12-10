@@ -892,15 +892,18 @@ final class SceneDocument: ObservableObject {
 
     var previewAddedVolume: Double? {
         guard let command, (command.kind == .extrude && command.mode == .join && command.patternKind != .none)
-            || (command.kind == .boolean && command.operation == .union) || command.joinsMirrorSource else { return nil }
+            || (command.kind == .boolean && command.operation == .union) || command.joinsCopySource else { return nil }
         return previewTargetVolumeChange(for: command)
     }
 
-    var previewJoinsMirrorSource: Bool {
-        guard let command, command.kind == .bodyMirror,
-              let feature = preview?.result.package.manifest.features.first(where: { $0.id == command.id }),
-              case .bodyMirror(let parameters) = feature.parameters else { return false }
-        return parameters.result == .joinSource
+    var previewJoinsCopySource: Bool {
+        guard let command, command.kind.createsCopies,
+              let feature = preview?.result.package.manifest.features.first(where: { $0.id == command.id }) else { return false }
+        return switch feature.parameters {
+        case .bodyPattern(let parameters): parameters.result == .joinSource
+        case .bodyMirror(let parameters): parameters.result == .joinSource
+        default: false
+        }
     }
 
     private func previewTargetVolumeChange(for command: ModelCommand) -> Double? {
@@ -1388,7 +1391,7 @@ final class SceneDocument: ObservableObject {
         }
         if picks.isEmpty, confirmation == nil, preview != nil {
             let copies = previewViewportBodies
-            if let command, command.kind.createsCopies, !previewJoinsMirrorSource,
+            if let command, command.kind.createsCopies, !previewJoinsCopySource,
                let source = visibleGeometry.first(where: { $0.version == command.target }) {
                 return [source] + copies
             }
@@ -4705,6 +4708,7 @@ final class SceneDocument: ObservableObject {
             return ready(draft)
         case .bodyPattern(let parameters):
             var draft = editor(.bodyPattern)
+            draft.patternResult = parameters.result
             draft.patternPlane = parameters.plane ?? .xy
             draft.patternFace = feature.inputs.dropFirst().first
             if draft.patternFace != nil {
@@ -7197,8 +7201,11 @@ final class SceneDocument: ObservableObject {
         var edited = feature
         if let index = package.manifest.features.firstIndex(where: { $0.id == feature.id }) {
             let target = feature.inputs.compactMap { if case .target(let body) = $0 { body.bodyId } else { nil } }.first
-            let retainsUpdate = if case .bodyMirror(let mirror) = feature.parameters { mirror.result == .joinSource }
-                else { true }
+            let retainsUpdate: Bool = switch feature.parameters {
+            case .bodyMirror(let mirror): mirror.result == .joinSource
+            case .bodyPattern(let pattern): pattern.result == .joinSource
+            default: true
+            }
             edited.outputs = package.manifest.features[index].outputs.filter {
                 $0.disposition != .update || (retainsUpdate && $0.bodyId == target)
             }

@@ -1411,6 +1411,208 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testJoinedTilePatternPreservesCapAndBoresThroughPitchEditsAndExchange() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        var draft = SketchDraft()
+        try draft.rectangle(.zero, Point2(20, 16), dimensioned: true)
+        try draft.positionedCircle(center: Point2(10, 8), radius: 3)
+        let profile = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)])
+        func pitchParameter(_ pitch: Int) throws -> DocumentParameter {
+            .init(name: "tile_pitch", kind: .length, formula: try .init("\(pitch) mm", unit: .mm))
+        }
+        var setup = history.current.package
+        setup.manifest.features = [profile, stock]
+        setup.manifest.setParameters(try [pitchParameter(20)])
+        try history.commit(try await history.prepare(setup))
+        let tile = try XCTUnwrap(history.current.bodies.first)
+        let top = try await planarFace(on: tile, normal: SIMD3(0, 0, 1), offset: 8, with: service)
+        let layout = try RectangularCutPattern(columns: 4, rows: 1, columnSpacing: 20, rowSpacing: 0)
+        let pitch = FeatureExpression(field: .columnSpacing, formula: try .init("tile_pitch", unit: .mm))
+        let feature = Feature(.bodyPattern(try .init(plane: .xy, pattern: .rectangular(layout), result: .joinSource)),
+                              inputs: [.target(tile.version)], expressions: [pitch])
+        try await append(feature, to: history)
+        let joinedVersion = BodyVersion(tile.id, feature.id)
+
+        func rimKeys(on body: EvaluatedBody, pitch: Double) throws -> [String] {
+            let mesh = body.scene.mesh
+            return try (0..<4).map { position in
+                let center = SIMD3(10 + Double(position) * pitch, 8, 8)
+                let rim = try XCTUnwrap(mesh.circularEdges.first {
+                    abs($0.radius - 3) < 1e-8 && simd_distance(mesh.worldPoint($0.center), center) < 1e-8
+                })
+                return try XCTUnwrap(mesh.edgeReferences[rim.key])
+            }
+        }
+
+        func check(_ evaluation: PartEvaluation, pitch: Double) async throws -> EvaluatedBody {
+            XCTAssertEqual(evaluation.active, [tile.id: joinedVersion])
+            XCTAssertEqual(evaluation.states[feature.id], .valid)
+            let joined = try XCTUnwrap(evaluation.versions[joinedVersion])
+            let length = 20 + 3 * pitch
+            let area = 16 * length - 36 * .pi
+            XCTAssertEqual(joined.scene.properties.solidCount, 1)
+            XCTAssertEqual(joined.scene.properties.volume, area * 8, accuracy: 1e-6)
+            XCTAssertEqual(joined.scene.properties.maximum.x, length, accuracy: 1e-8)
+            XCTAssertEqual(joined.scene.mesh.planarFaceKeys.count, 6)
+            XCTAssertEqual(joined.scene.mesh.circularEdges.count, 8)
+            let (capArea, _) = try await service.measure(joined.scene.solid, key: top, kind: .area)
+            XCTAssertEqual(capArea, area, accuracy: 1e-6)
+            return joined
+        }
+
+        let flush = try await check(history.current, pitch: 20)
+        let originalRim = try XCTUnwrap(tile.scene.mesh.circularEdges.first {
+            abs(tile.scene.mesh.worldPoint($0.center).z - 8) < 1e-8
+        })
+        let originalRimKey = try XCTUnwrap(tile.scene.mesh.edgeReferences[originalRim.key])
+        let retainedCenter = try await service.circularEdgeCenter(flush.scene.solid, key: originalRimKey)
+        XCTAssertEqual(simd_distance(retainedCenter, SIMD3(10, 8, 8)), 0, accuracy: 1e-8)
+        let rims = try rimKeys(on: flush, pitch: 20)
+        XCTAssertEqual(Set(rims).count, 4)
+        let capFrame = try await service.frame(of: top, on: flush.scene.solid)
+        let witness = Feature(.sketch(.init(frame: capFrame, draft: try rectangle(.zero, Point2(2, 2)))),
+                              inputs: [.face(joinedVersion, top)], name: "Joined cap reference")
+        try await append(witness, to: history)
+
+        var edited = history.current.package
+        edited.manifest.setParameters(try [pitchParameter(18)])
+        let candidate = try await history.prepare(edited)
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+        try history.commit(candidate)
+        let overlap = try await check(history.current, pitch: 18)
+        XCTAssertEqual(history.current.states[witness.id], .valid)
+        XCTAssertEqual(try rimKeys(on: overlap, pitch: 18), rims)
+        history.undo()
+        let undone = try await check(history.current, pitch: 20)
+        XCTAssertEqual(try rimKeys(on: undone, pitch: 20), rims)
+        history.redo()
+        _ = try await check(history.current, pitch: 18)
+
+        let directory = try folder()
+        let file = directory.appendingPathComponent("Joined Tile Pattern.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        let replay = try await check(reopened, pitch: 18)
+        XCTAssertEqual(reopened.states[witness.id], .valid)
+        XCTAssertEqual(try rimKeys(on: replay, pitch: 18), rims)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == feature.id })
+        let editedLayout = try RectangularCutPattern(columns: 4, rows: 1, columnSpacing: 18, rowSpacing: 0)
+        XCTAssertEqual(saved.parameters, .bodyPattern(try .init(plane: .xy, pattern: .rectangular(editedLayout), result: .joinSource)))
+        XCTAssertEqual(saved.outputs, [FeatureOutput(tile.id, .update, "target/\(tile.id)")])
+        XCTAssertEqual(saved.expressions, [pitch])
+        let step = directory.appendingPathComponent("Joined Tile Pattern.step")
+        try await service.writeSTEP([.init(solid: replay.scene.solid, name: "Perforated strip")], to: step)
+        let imported = try await service.readSTEP(step)
+        let exchanged = try await service.scene(for: imported)
+        XCTAssertEqual(exchanged.properties.volume, replay.scene.properties.volume, accuracy: 1e-6)
+        XCTAssertEqual(exchanged.mesh.planarFaceKeys.count, 6)
+        XCTAssertEqual(exchanged.mesh.circularEdges.count, 8)
+    }
+
+    @MainActor
+    func testJoinedCircularBodyPatternConnectsQuadrantsAndRetainsItsFaceSupport() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        var quarter = try rectangle(.zero, Point2(8, 8))
+        try quarter.positionedCircle(center: Point2(4, 4), radius: 1)
+        let profile = Feature(.sketch(.init(frame: frame, draft: quarter)), inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 4)), inputs: [.profile(profile.id)])
+        let guideProfile = Feature(.sketch(.init(frame: frame, draft: try rectangle(Point2(-1, -1), Point2(1, 1)))),
+                                   inputs: [.datum(.xy)])
+        let guide = Feature(.extrude(.init(distance: 2, direction: .reverse)), inputs: [.profile(guideProfile.id)])
+        for feature in [profile, stock, guideProfile, guide] { try await append(feature, to: history) }
+        let seed = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == stock.id })
+        let guideBody = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == guide.id })
+        let guideTop = try await planarFace(on: guideBody, normal: SIMD3(0, 0, 1), offset: 0, with: service)
+        let supportFrame = try await service.patternFaceFrame(of: guideTop, on: guideBody.scene.solid)
+        let ring = try CircularCutPattern(count: 4, center: .zero, sweep: -2 * .pi)
+        let feature = Feature(.bodyPattern(try .init(faceFrame: supportFrame, pattern: .circular(ring), result: .joinSource)),
+                              inputs: [.target(seed.version), .face(guideBody.version, guideTop)])
+        try await append(feature, to: history)
+        let version = BodyVersion(seed.id, feature.id)
+        XCTAssertEqual(history.current.active, [seed.id: version, guideBody.id: guideBody.version])
+        let joined = try XCTUnwrap(history.current.versions[version])
+        XCTAssertEqual(joined.scene.properties.solidCount, 1)
+        XCTAssertEqual(joined.scene.properties.volume, (16 * 16 - 4 * .pi) * 4, accuracy: 1e-7)
+        XCTAssertEqual(simd_distance(joined.scene.properties.minimum, SIMD3(-8, -8, 0)), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(joined.scene.properties.maximum, SIMD3(8, 8, 4)), 0, accuracy: 1e-8)
+        XCTAssertEqual(joined.scene.mesh.planarFaceKeys.count, 6)
+        let mesh = joined.scene.mesh
+        let centers = mesh.circularEdges.map { mesh.worldPoint($0.center) }
+        for expected in [SIMD3<Double>(4, 4, 4), SIMD3(4, -4, 4), SIMD3(-4, -4, 4), SIMD3(-4, 4, 4)] {
+            XCTAssertTrue(centers.contains { simd_distance($0, expected) < 1e-8 })
+        }
+    }
+
+    @MainActor
+    func testBodyPatternResultModeRetainsPreviousPreviewAndRestoresNamedCopy() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(20, 16)))),
+                              inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)])
+        for feature in [profile, stock] { try await append(feature, to: history) }
+        let tile = try XCTUnwrap(history.current.bodies.first)
+        let layout = try RectangularCutPattern(columns: 3, rows: 1, columnSpacing: 20, rowSpacing: 0)
+        let pattern = Feature(.bodyPattern(try .init(plane: .xy, pattern: .rectangular(layout))), inputs: [.target(tile.version)])
+        try await append(pattern, to: history)
+        let copies = history.current.bodies.filter { $0.version.featureId == pattern.id }
+        let copy = try XCTUnwrap(copies.last)
+        var named = history.current.package
+        let index = try XCTUnwrap(named.manifest.bodies.firstIndex { $0.id == copy.id })
+        let record = BodyRecord(id: copy.id, name: "Spare tile", visible: false)
+        named.manifest.bodies[index] = record
+        let independent = history.current.active
+
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(named).value
+        document.selectFeature(pattern.id)
+        document.editSelected()
+        XCTAssertEqual(document.command?.patternResult, .newBody)
+        document.changeCommand { $0.patternResult = .joinSource }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let version = BodyVersion(tile.id, pattern.id)
+        let valid = try XCTUnwrap(document.previewBodies.first { $0.version == version })
+        XCTAssertEqual(valid.scene.properties.volume, 7680, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(document.previewAddedVolume), 5120, accuracy: 1e-7)
+
+        document.changeCommand { $0.columnSpacing = "22 mm" }
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertNotNil(document.error)
+        XCTAssertTrue(document.previewBodies.first { $0.version == version }?.scene.solid === valid.scene.solid)
+        document.changeCommand { $0.columnSpacing = "20 mm" }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        await waitForWorker(document)
+        XCTAssertEqual(document.part.active, [tile.id: version])
+        XCTAssertTrue(document.part.package.manifest.bodies.contains(record))
+        document.undo()
+        XCTAssertEqual(document.part.active, independent)
+        document.redo()
+        XCTAssertEqual(document.part.active, [tile.id: version])
+
+        document.selectFeature(pattern.id)
+        document.editSelected()
+        XCTAssertEqual(document.command?.patternResult, .joinSource)
+        document.changeCommand { $0.patternResult = .newBody }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        await waitForWorker(document)
+        XCTAssertEqual(document.part.active, independent)
+        XCTAssertTrue(document.part.package.manifest.bodies.contains(record))
+        XCTAssertFalse(document.part.visibleBodies.contains { $0.id == copy.id })
+    }
+
+    @MainActor
     func testCutToFacePatternFollowsTheIndependentSupport() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

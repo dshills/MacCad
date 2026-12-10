@@ -131,7 +131,8 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 
 1. Select a body and choose **Model → Body Pattern**. Choose **XY**, **XZ**, or **YZ**, or use **Pick Planar Face**. A face can belong to the source or a separate body. **Choose Face** also lists earlier faces on hidden bodies.
 2. For **Rectangular**, set the counts and signed steps along the displayed axes. For **Circular**, enter the instance count, center, and signed sweep. The center uses world datum coordinates or face coordinates measured from the face centroid. **Look at Pattern Plane** faces the plane so you can pick and snap to its origin. A full turn spaces the bodies evenly, and a partial sweep places the last body at the entered angle.
-3. Choose **Preview** and **Fit Pattern** to frame the source and copies. **Apply** creates independent bodies. The array follows edits to the source or the selected face. Counts include the source.
+3. Choose **New Bodies** for independent copies or **Join Source** to make one connected solid. Joined copies can meet along faces or overlap, including in a chain where each copy meets its neighbor. The count includes the source.
+4. Choose **Preview** and **Fit Pattern**. **Join Source** reports the material added and keeps the source body’s name. If the layout leaves a gap or adds no material, the last valid preview stays visible while you adjust the pattern. The result follows edits to the source or selected face.
 
 ## Mirror a solid
 

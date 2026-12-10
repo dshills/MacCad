@@ -3678,7 +3678,7 @@ MCGStatus checkPatternAddition(const MCGProperties &before, const MCGProperties 
 
 // Match only retained shapes and same-type OCCT modifications. A source that
 // splits into several descendants cannot keep its old selection key.
-void aliasMirrorSource(MCGShape &output, BRepAlgoAPI_Fuse &operation, const MCGShape &source) {
+void aliasJoinedSource(MCGShape &output, BRepAlgoAPI_Fuse &operation, const MCGShape &source) {
     const auto original = maps(source.solid);
     const auto joined = maps(output.solid);
     using Names = std::array<std::map<std::string, int>, 3>;
@@ -3735,7 +3735,7 @@ void aliasMirrorSource(MCGShape &output, BRepAlgoAPI_Fuse &operation, const MCGS
     }
 }
 
-enum class BooleanPolicy { standard, addingPattern, mirrorJoin };
+enum class BooleanPolicy { standard, addingPattern, mirrorJoin, bodyPatternJoin };
 
 template <typename Algorithm, BooleanPolicy policy = BooleanPolicy::standard>
 MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out,
@@ -3744,6 +3744,8 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
     constexpr bool intersect = std::is_same_v<Algorithm, BRepAlgoAPI_Common> || allMembers;
     constexpr bool cut = std::is_same_v<Algorithm, BRepAlgoAPI_Cut>;
     constexpr bool mirrorJoin = policy == BooleanPolicy::mirrorJoin;
+    constexpr bool bodyPatternJoin = policy == BooleanPolicy::bodyPatternJoin;
+    constexpr bool joinsCopies = mirrorJoin || bodyPatternJoin;
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
@@ -3758,6 +3760,16 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
         auto check = oneValidSolid(target->solid, before);
         if (check.code != MCG_OK) { return check; }
         double referenceVolume = before.volume;
+        double combinedVolume = 2 * before.volume;
+        if constexpr (bodyPatternJoin) {
+            combinedVolume = before.volume;
+            for (size_t index = 1; index < inputs.size(); ++index) {
+                MCGProperties copy{};
+                check = oneValidSolid(inputs[index]->solid, copy);
+                if (check.code != MCG_OK) { return check; }
+                combinedVolume += copy.volume;
+            }
+        }
         if constexpr (intersect) {
             for (size_t index = 1; index < inputs.size(); ++index) {
                 MCGProperties tool{};
@@ -3785,7 +3797,7 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                     operation.Build();
                     return operation.IsDone() && !operation.HasErrors();
                 };
-                if constexpr (std::is_same_v<Algorithm, BRepAlgoAPI_Fuse> && !mirrorJoin) {
+                if constexpr (std::is_same_v<Algorithm, BRepAlgoAPI_Fuse> && !joinsCopies) {
                     BRepAlgoAPI_Common common;
                     if (!build(common)) { return status(MCG_KERNEL_ERROR, "OCCT could not compute the overlap."); }
                     GProp_GProps overlap;
@@ -3813,20 +3825,27 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                     return status(MCG_KERNEL_ERROR, "OCCT could not combine the solids.");
                 }
                 double joinedVolume = 0;
-                if constexpr (mirrorJoin) {
+                if constexpr (joinsCopies) {
                     MCGProperties joined{};
                     const auto valid = oneValidSolid(operation.Shape().Moved(toWorld), joined);
                     if (valid.code == MCG_MULTIPLE_RESULTS || valid.code == MCG_EMPTY_RESULT) {
-                        return status(MCG_MULTIPLE_RESULTS, "Choose a mirror plane where the halves share a face or overlap.",
-                                      MCG_INPUT_AMOUNT);
+                        return status(MCG_MULTIPLE_RESULTS,
+                                      mirrorJoin ? "Choose a mirror plane where the halves share a face or overlap."
+                                                 : "The source and pattern copies must form one connected solid through face contact or overlap.",
+                                      mirrorJoin ? MCG_INPUT_AMOUNT : MCG_INPUT_NONE);
                     }
                     if (valid.code != MCG_OK) { return valid; }
                     if (joined.volume - before.volume <= minimum) {
-                        return status(MCG_NO_MATERIAL_EFFECT, "The reflection adds no measurable material to the source.",
-                                      MCG_INPUT_AMOUNT);
+                        return status(MCG_NO_MATERIAL_EFFECT,
+                                      mirrorJoin ? "The reflection adds no measurable material to the source."
+                                                 : "The pattern does not add measurable material to the source.",
+                                      mirrorJoin ? MCG_INPUT_AMOUNT : MCG_INPUT_NONE);
                     }
-                    if (joined.volume > 2 * before.volume + std::max(minimum, before.volume * 1e-7)) {
-                        return status(MCG_INVALID_SHAPE, "The joined mirror exceeds the combined volume of the halves.");
+                    const double volumeTolerance = std::max(minimum, (mirrorJoin ? before.volume : combinedVolume) * 1e-7);
+                    if (joined.volume - combinedVolume > volumeTolerance) {
+                        return status(MCG_INVALID_SHAPE,
+                                      mirrorJoin ? "The joined mirror exceeds the combined volume of the halves."
+                                                 : "The joined pattern exceeds the combined volume of its bodies.");
                     }
                     joinedVolume = joined.volume;
                     if (simplify) { operation.SimplifyResult(); }
@@ -3845,9 +3864,11 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                     }
                 }
                 if (resultCheck.code != MCG_OK) { return resultCheck; }
-                if constexpr (mirrorJoin) {
+                if constexpr (joinsCopies) {
                     if (std::abs(after.volume - joinedVolume) > std::max(minimum, joinedVolume * 1e-7)) {
-                        return status(MCG_INVALID_SHAPE, "Removing the mirror seam changed the joined volume.");
+                        return status(MCG_INVALID_SHAPE,
+                                      mirrorJoin ? "Removing the mirror seam changed the joined volume."
+                                                 : "Removing the pattern seams changed the joined volume.");
                     }
                 }
                 if constexpr (policy == BooleanPolicy::addingPattern) {
@@ -3876,7 +3897,7 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                 }
                 result->bodyKey = target->bodyKey;
                 mapHistory(*result, operation, placedInputs);
-                if constexpr (mirrorJoin) { aliasMirrorSource(*result, operation, *placedInputs.front()); }
+                if constexpr (joinsCopies) { aliasJoinedSource(*result, operation, *placedInputs.front()); }
                 if constexpr (cut) {
                     if (pattern) {
                         // A diagnostic with insufficient evidence must not reject a valid cut.
@@ -3900,8 +3921,8 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
         };
 
         const auto atPlacement = [&](const std::vector<const MCGShape *> &placedInputs, const TopLoc_Location &toWorld) {
-            const auto result = attempt(placedInputs, toWorld, mirrorJoin);
-            if constexpr (mirrorJoin) {
+            const auto result = attempt(placedInputs, toWorld, joinsCopies);
+            if constexpr (joinsCopies) {
                 if (result.code == MCG_INVALID_SHAPE || result.code == MCG_KERNEL_ERROR) {
                     // Keep the exact joined B-rep if simplification is not valid.
                     return attempt(placedInputs, toWorld, false);
@@ -5923,6 +5944,32 @@ MCGCutPatternDiagnostics mcg_cut_pattern_diagnostics(const MCGShape *shape) {
 
 MCGStatus mcg_join(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out) {
     return booleanResult<BRepAlgoAPI_Fuse>(target, tools, count, out);
+}
+
+MCGStatus mcg_join_body_copies(const MCGShape *source, const MCGBodyCopy *copies, size_t count, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    if (!source) { return status(MCG_MISSING_INPUT, "Select a source body to pattern.", MCG_INPUT_TARGET); }
+    if (!copies || count == 0 || count >= maximumPatternPositions) {
+        return status(MCG_INVALID_INPUT, "A joined body pattern requires 2 to 100 positions including the source.");
+    }
+    return guarded([&] {
+        Strings keys;
+        std::vector<MCGShape> placed;
+        placed.reserve(count);
+        for (size_t index = 0; index < count; ++index) {
+            const auto &copy = copies[index];
+            if (!copy.shape) { return status(MCG_MISSING_INPUT, "A pattern copy is missing."); }
+            if (!copy.key || !*copy.key || !keys.emplace(copy.key).second) {
+                return status(MCG_INVALID_INPUT, "Each pattern copy requires a distinct position identifier.");
+            }
+            placed.push_back(placePatternProfile(*copy.shape, {}, "joined-pattern/" + std::string(copy.key)));
+        }
+        std::vector<const MCGShape *> tools;
+        tools.reserve(count);
+        for (const auto &copy : placed) { tools.push_back(&copy); }
+        return booleanResult<BRepAlgoAPI_Fuse, BooleanPolicy::bodyPatternJoin>(source, tools.data(), tools.size(), out);
+    });
 }
 
 namespace {

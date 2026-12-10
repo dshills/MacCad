@@ -340,8 +340,14 @@ public struct PartManifest: Codable, Equatable, Sendable {
                           validUpdate(feature.outputs, target) else { throw invalidRoles() }
                 }
             case .bodyPattern(let parameters):
-                guard case .target? = feature.inputs.first,
-                      feature.outputs.allSatisfy({ $0.disposition == .create && $0.sweepCaps == nil }) else { throw invalidRoles() }
+                guard case .target(let target)? = feature.inputs.first,
+                      feature.outputs.filter({ $0.disposition == .create }).allSatisfy({ $0.sweepCaps == nil }) else {
+                    throw invalidRoles()
+                }
+                let updates = feature.outputs.filter { $0.disposition == .update }
+                guard parameters.result == .newBody ? updates.isEmpty : validUpdate(updates, target) else {
+                    throw invalidRoles()
+                }
                 if parameters.plane != nil {
                     guard feature.inputs.count == 1 else { throw invalidRoles() }
                 } else {

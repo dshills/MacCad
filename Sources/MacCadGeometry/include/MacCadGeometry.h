@@ -280,6 +280,9 @@ MCGStatus mcg_variable_fillet_endpoints(const MCGShape *target, const char *edge
 MCGStatus mcg_variable_fillet(const MCGShape *target, const char *edge, const char *startVertex, const char *endVertex,
                              double startRadius, double endRadius, MCGShape **out);
 MCGStatus mcg_join(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
+typedef struct { const MCGShape *shape; const char *key; } MCGBodyCopy;
+// Join 1 to 99 keyed copies and their source as one solid, including face contact.
+MCGStatus mcg_join_body_copies(const MCGShape *source, const MCGBodyCopy *copies, size_t count, MCGShape **out);
 MCGStatus mcg_chamfer(const MCGShape *target, const char *const *edges, size_t count, double distance,
                       int32_t explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys);
 // Pass NULL and zero capacity to query how many persistent planar faces

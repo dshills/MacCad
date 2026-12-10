@@ -1007,6 +1007,20 @@ Hosted tests verify exact volumes, six planar exterior faces, distinct persisten
 
 The full Xcode suite executed 517 tests in 95.521 seconds with three opt-in skips and zero failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Body Pattern Join Source
+
+### Native walkthrough
+
+**Body Pattern → Join Source** used `tile_count = 4` and `tile_pitch = 20 mm` to join four face-contact tiles in the XY plane. **Fit Pattern** showed one 80 × 16 × 8 mm strip with four through bores and continuous exterior faces. The inspector measured 9,335.221 mm³ and reported 7,001.416 mm³ of added material. A 22 mm pitch marked Column spacing, retained the valid strip, and disabled Apply.
+
+After restoring the named pitch and applying, changing `tile_pitch` to 18 mm rebuilt the same **Perforated Tile** body at 8,567.221 mm³ and 74 mm long. A cold reopen restored one valid body and the editable Join Source mode, XY datum, named pitch, and named count.
+
+### Xcode and geometry checks
+
+Hosted tests verify analytic rectangular and circular unions, a downstream sketch on the original cap reference, distinct bore keys through pitch edits, and a non-consuming planar support for the circular pattern. They also check stale preview retention, Undo, Redo, native reopening, STEP exchange, and restoration of a named hidden copy after switching back to New Bodies. Standalone OCCT checks rejected disconnected, edge-only, point-only, and coincident placements.
+
+The full Xcode suite executed 520 tests in 95.674 seconds with three opt-in skips and zero failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

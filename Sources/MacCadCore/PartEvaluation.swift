@@ -315,6 +315,7 @@ public struct PartEvaluation: Sendable {
         let mode: String? = switch producer.parameters {
         case .extrude(let parameters) where parameters.mode != .newBody: parameters.mode.title
         case .revolve(let parameters) where parameters.mode != .newBody: parameters.mode.title
+        case .bodyPattern(let parameters) where parameters.result == .joinSource: parameters.result.title
         case .bodyMirror(let parameters) where parameters.result == .joinSource: parameters.result.title
         default: nil
         }
@@ -1118,7 +1119,8 @@ public struct PartEvaluator: Sendable {
     private func publishPattern(_ parameters: BodyPatternParameters, in frame: SketchFrame,
                                 source: EvaluatedBody, feature: Feature,
                                 index: Int, result: inout PartEvaluation) async throws {
-        var copies: [(key: String, scene: SolidScene)] = []
+        var bodies: [(key: String, scene: SolidScene)] = []
+        var copies: [(key: String, solid: Solid)] = []
         for copy in parameters.copies(of: source.id, in: frame) {
             do {
                 let solid: Solid
@@ -1128,12 +1130,36 @@ public struct PartEvaluator: Sendable {
                 case .rotate(let origin, let normal, let angle):
                     solid = try await geometry.rotate(source.scene.solid, origin: origin, normal: normal, angle: angle)
                 }
-                copies.append((copy.provenanceKey, try await geometry.scene(for: solid)))
+                if parameters.result == .joinSource {
+                    copies.append((copy.provenanceKey, solid))
+                } else {
+                    bodies.append((copy.provenanceKey, try await geometry.scene(for: solid)))
+                }
             } catch let failure as GeometryFailure {
                 throw GeometryFailure(failure.kind, "\(copy.label): \(failure.message)")
             }
         }
-        try publishDerivedBodies(copies, from: source, for: feature, at: index, result: &result)
+        guard parameters.result == .joinSource else {
+            try publishDerivedBodies(bodies, from: source, for: feature, at: index, result: &result)
+            return
+        }
+        let joined: Solid
+        do {
+            joined = try await geometry.joinBodyCopies(source.scene.solid, copies: copies, id: feature.id)
+        } catch let failure as GeometryFailure
+            where [.emptyResult, .multipleResults, .noMaterialEffect, .invalidShape].contains(failure.kind) {
+            switch parameters.pattern {
+            case .rectangular(let grid) where grid.rows == 1:
+                throw GeometryFailure(failure.kind, failure.message, fields: .columnSpacing)
+            case .rectangular(let grid) where grid.columns == 1:
+                throw GeometryFailure(failure.kind, failure.message, fields: .rowSpacing)
+            case .rectangular:
+                throw GeometryFailure(failure.kind, failure.message, fields: .columnSpacing, .rowSpacing)
+            case .circular:
+                throw GeometryFailure(failure.kind, failure.message, fields: .patternCenterX, .patternCenterY, .sweep)
+            }
+        }
+        try await publishUpdate(joined, of: source.version, feature, index, &result)
     }
 
     private func publishDerivedBodies(_ added: [(key: String, scene: SolidScene)], from source: EvaluatedBody,

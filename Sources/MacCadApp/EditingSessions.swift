@@ -962,6 +962,8 @@ struct ModelCommand: Equatable {
     var bodyPatternFrame: SketchFrame? { patternFace == nil ? SketchFrame(patternPlane) : patternFaceFrame }
     var bodyPatternCoordinateSpace: SketchCoordinateSpace { patternFace == nil ? .datum : .planarFace }
     var storedPattern: CutPattern?
+    var patternResult = BodyCopyResult.newBody
+    var joinsPatternSource: Bool { kind == .bodyPattern && patternResult == .joinSource }
     private var dimensionEdits = DimensionEdits()
     private var parameterContext = ModelParameterContext()
     var axis: CADID?
@@ -996,8 +998,9 @@ struct ModelCommand: Equatable {
     var draftWalls: [String] = []
     var draftWallChoices: [String] = []
     var solidPlane: FeatureInput = .datum(.yz)
-    var mirrorResult = BodyMirrorParameters.Result.newBody
+    var mirrorResult = BodyCopyResult.newBody
     var joinsMirrorSource: Bool { kind == .bodyMirror && mirrorResult == .joinSource }
+    var joinsCopySource: Bool { joinsMirrorSource || joinsPatternSource }
     var solidPlaneDatum: DatumPlane? {
         if case .datum(let plane) = solidPlane { return plane }
         return nil
@@ -1231,9 +1234,10 @@ struct ModelCommand: Equatable {
                     throw ModelInputError("Replace the unavailable pattern face.", fields: .support)
                 }
                 inputs.append(patternFace)
-                parameters = .bodyPattern(try .init(faceFrame: authoredPatternFaceFrame ?? patternFaceFrame, pattern: pattern))
+                parameters = .bodyPattern(try .init(faceFrame: authoredPatternFaceFrame ?? patternFaceFrame, pattern: pattern,
+                                                     result: patternResult))
             } else {
-                parameters = .bodyPattern(try .init(plane: patternPlane, pattern: pattern))
+                parameters = .bodyPattern(try .init(plane: patternPlane, pattern: pattern, result: patternResult))
             }
         case .bodyMirror:
             inputs.append(solidPlane)

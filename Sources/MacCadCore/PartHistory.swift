@@ -85,6 +85,7 @@ public final class PartHistory {
         switch feature.parameters {
         case .extrude(let parameters) where parameters.mode != .newBody: break
         case .revolve(let parameters) where parameters.mode != .newBody: break
+        case .bodyPattern(let parameters) where parameters.result == .joinSource: break
         case .bodyMirror(let parameters) where parameters.result == .joinSource: break
         case .hole, .shell, .draft, .boolean, .transform, .bodySplit, .fillet, .variableFillet, .chamfer,
              .twoDistanceChamfer, .distanceAngleChamfer: break

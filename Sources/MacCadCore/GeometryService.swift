@@ -1104,6 +1104,24 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func joinBodyCopies(_ source: Solid, copies: [(key: String, solid: Solid)], id: CADID) async throws -> Solid {
+        try await run {
+            let keys = copies.map { strdup("\(id)/\($0.key)") }
+            defer { keys.forEach { free($0) } }
+            guard keys.allSatisfy({ $0 != nil }) else {
+                throw GeometryFailure(.kernel, "Could not allocate body pattern references.")
+            }
+            let tools = zip(copies, keys).map { copy, key in
+                MCGBodyCopy(shape: copy.solid.pointer, key: key.map { UnsafePointer($0) })
+            }
+            return try withExtendedLifetime((source, copies)) {
+                try tools.withUnsafeBufferPointer { buffer in
+                    try self.makeSolid { mcg_join_body_copies(source.pointer, buffer.baseAddress, buffer.count, $0) }
+                }
+            }
+        }
+    }
+
     public func split(_ solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>, id: CADID) async throws
         -> (negative: Solid, positive: Solid) {
         try await run {

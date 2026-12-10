@@ -721,35 +721,52 @@ public enum CutPattern: Codable, Equatable, Sendable {
     }
 }
 
+public enum BodyCopyResult: String, CaseIterable, Codable, Sendable {
+    case newBody, joinSource
+
+    public var title: String {
+        switch self {
+        case .newBody: "New Body"
+        case .joinSource: "Join Source"
+        }
+    }
+}
+
 public struct BodyPatternParameters: Codable, Equatable, Sendable {
+    public typealias Result = BodyCopyResult
+
     public let plane: DatumPlane?
     public let faceFrame: SketchFrame?
     public let pattern: CutPattern
+    public let result: Result
 
-    public init(plane: DatumPlane, pattern: CutPattern) throws {
+    public init(plane: DatumPlane, pattern: CutPattern, result: Result = .newBody) throws {
         if case .circular(let circular) = pattern { try circular.validateCenter(in: .datum) }
         self.plane = plane
         faceFrame = nil
         self.pattern = pattern
+        self.result = result
     }
 
-    public init(faceFrame: SketchFrame, pattern: CutPattern) throws {
+    public init(faceFrame: SketchFrame, pattern: CutPattern, result: Result = .newBody) throws {
         guard faceFrame.isValid else { throw SketchError.invalid("Invalid body pattern face frame.") }
         if case .circular(let circular) = pattern { try circular.validateCenter(in: .planarFace) }
         plane = nil
         self.faceFrame = faceFrame
         self.pattern = pattern
+        self.result = result
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["plane", "faceFrame", "pattern"])
+        try object.requireKeys(["plane", "faceFrame", "pattern", "result"])
         let pattern = try object.decode(CutPattern.self, forKey: "pattern")
+        let result = try object.contains("result") ? object.decode(Result.self, forKey: "result") : .newBody
         switch (object.contains("plane"), object.contains("faceFrame")) {
         case (true, false):
-            try self.init(plane: object.decode(DatumPlane.self, forKey: "plane"), pattern: pattern)
+            try self.init(plane: object.decode(DatumPlane.self, forKey: "plane"), pattern: pattern, result: result)
         case (false, true):
-            try self.init(faceFrame: object.decode(SketchFrame.self, forKey: "faceFrame"), pattern: pattern)
+            try self.init(faceFrame: object.decode(SketchFrame.self, forKey: "faceFrame"), pattern: pattern, result: result)
         default:
             throw SketchError.invalid("A body pattern requires one datum plane or face frame.")
         }
@@ -760,6 +777,7 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
         try object.encodeIfPresent(plane, forKey: "plane")
         try object.encodeIfPresent(faceFrame, forKey: "faceFrame")
         try object.encode(pattern, forKey: "pattern")
+        if result != .newBody { try object.encode(result, forKey: "result") }
     }
 
     struct Placement {
@@ -823,16 +841,7 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
 }
 
 public struct BodyMirrorParameters: Codable, Equatable, Sendable {
-    public enum Result: String, CaseIterable, Codable, Sendable {
-        case newBody, joinSource
-
-        public var title: String {
-            switch self {
-            case .newBody: "New Body"
-            case .joinSource: "Join Source"
-            }
-        }
-    }
+    public typealias Result = BodyCopyResult
 
     public static let offsetRange = -100_000.0...100_000.0
     public let offset: Double

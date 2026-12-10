@@ -1924,7 +1924,8 @@ struct WorkspaceView: View {
             }
         case .bodyPattern(let parameters):
             let plane = parameters.plane?.rawValue ?? feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
-            return [FeatureValue("Plane", .text(plane))]
+            let result = parameters.result == .newBody ? "New Bodies" : parameters.result.title
+            return [FeatureValue("Result", .text(result)), FeatureValue("Plane", .text(plane))]
                 + patternValues(parameters.pattern, axes: parameters.plane.map(patternAxes) ?? ("X", "Y"))
         case .bodyMirror, .bodySplit:
             guard let offset = feature.parameters.solidPlaneCommand?.offset else { return [] }
@@ -3325,11 +3326,7 @@ struct WorkspaceView: View {
         }
         return VStack(alignment: .leading, spacing: 8) {
             if command.kind == .bodyMirror {
-                Picker("Result", selection: field(command, \.mirrorResult)) {
-                    Text(BodyMirrorParameters.Result.newBody.title).tag(BodyMirrorParameters.Result.newBody)
-                    Text(BodyMirrorParameters.Result.joinSource.title).tag(BodyMirrorParameters.Result.joinSource)
-                }
-                .pickerStyle(.segmented)
+                copyResultPicker(field(command, \.mirrorResult), newBodyLabel: "New Body")
                 if command.joinsMirrorSource {
                     Text("The reflected solid must share a face or overlap the source.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -3373,12 +3370,25 @@ struct WorkspaceView: View {
         }
     }
 
+    private func copyResultPicker(_ selection: Binding<BodyCopyResult>, newBodyLabel: String) -> some View {
+        Picker("Result", selection: selection) {
+            Text(newBodyLabel).tag(BodyCopyResult.newBody)
+            Text(BodyCopyResult.joinSource.title).tag(BodyCopyResult.joinSource)
+        }
+        .pickerStyle(.segmented)
+    }
+
     private func bodyPatternPlaneFields(_ command: ModelCommand) -> some View {
         let datum = Binding(get: { command.patternFace == nil ? command.patternPlane : nil }, set: { value in
             if let value { document.setModelPlaneDatum(value) }
         })
         let bodies = document.midplaneBodies(before: command.id)
         return VStack(alignment: .leading, spacing: 8) {
+            copyResultPicker(field(command, \.patternResult), newBodyLabel: "New Bodies")
+            if command.joinsPatternSource {
+                Text("The source and copies must form one connected solid.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Picker(command.kind.solidPlaneTitle, selection: datum) {
                 if let face = command.patternFace {
                     Text(document.modelPlaneLabel(face)).tag(nil as DatumPlane?)
@@ -4000,8 +4010,10 @@ struct WorkspaceView: View {
                     .font(.caption).foregroundStyle(style.secondary)
             }
             let names = BodyDisplayNames(document.displayPart.package.manifest.bodies)
-            let title = if command.kind == .bodyPattern, !includesDownstream { "Pattern Copies" }
-                else if command.kind == .bodyMirror, !includesDownstream, document.previewJoinsMirrorSource { "Joined Body" }
+            let title = if command.kind == .bodyPattern, !includesDownstream {
+                    document.previewJoinsCopySource ? "Joined Pattern" : "Pattern Copies"
+                }
+                else if command.kind == .bodyMirror, !includesDownstream, document.previewJoinsCopySource { "Joined Body" }
                 else if command.kind == .bodyMirror, !includesDownstream { "Mirrored Body" }
                 else if includesDownstream && bodies.count == 1 { "Preview · \(names.label(for: bodies[0].id))" }
                 else { "Preview Geometry" }
