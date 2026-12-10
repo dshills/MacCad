@@ -450,6 +450,17 @@ final class SceneDocument: ObservableObject {
     var canChooseSketchTool: Bool {
         showsSketchCanvas && !isWorking && !fileFinalizing && sketchTools.dimensionRequest == nil && !hasSketchPreviewCommand
     }
+    var canSelectAllSketchCurves: Bool {
+        canChooseSketchTool && !commandSearch && !isSolvingSketchDraft && sketchTools.tool == .select
+            && sketch?.draft.entities.isEmpty == false
+    }
+
+    func selectAllSketchCurves() {
+        guard canSelectAllSketchCurves, let sketch else { return }
+        sketchTools.cancelGesture()
+        sketchTools.replaceSelection(sketch.draft.entities.map { SketchRef($0.id, .entity) })
+    }
+
     var canFindCommand: Bool { !commandSearch && (canStartFeature || canChooseSketchTool) }
     var canFindInNavigator: Bool { hasNavigatorEntries && canStartFeature && !commandSearch && exportRequest == nil }
 

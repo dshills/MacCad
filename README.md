@@ -48,6 +48,8 @@ Use **Command-Z** and **Shift-Command-Z** or the Sketch toolbar to undo and redo
 
 In Sketch **Select**, hover highlights the point or curve that a click will select. Grab a highlighted endpoint or center to move it. The point keeps its offset from the cursor throughout the drag.
 
+Drag from empty sketch space to select whole curves. A left-to-right box takes curves fully inside it. A right-to-left box also takes curves that touch or cross it. Command-drag toggles the matching curves in the existing selection. Escape cancels the box. **Command-A** selects every curve when the canvas has focus.
+
 Use **Pick Sketch Plane** beside New Sketch to choose the support directly from the Solid viewport. Click an origin datum or a planar face. If the datum is edge-on or outside the view, choose **XY**, **XZ**, or **YZ** in the Sketch Plane inspector. A new face-supported sketch fits the selected face and shows its outline as a drawing reference, including any openings.
 
 In Solid, drag with or without Space held, or swipe with two fingers to orbit. Shift-drag or right-drag pans in either workspace. In Sketch, Space-drag and two-finger scrolling also pan. Pinch or use the mouse wheel to zoom around the pointer. Pick a face of the orientation cube for a standard view. Use **Projection** to transition between orthographic and perspective around the current view center. **Command-0** fits the visible workspace. **View → Fit Selection** (**Shift-Command-0**) frames selected curves and points in Sketch, or the selected sketch, body, or subshape in Solid. A single sketch point is centered at the current zoom. In a single-pane Section, Fit Selection frames the portion kept by the cut.

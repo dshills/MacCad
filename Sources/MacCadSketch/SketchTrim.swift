@@ -1608,3 +1608,210 @@ private struct BernsteinPolynomial {
         return roots.sorted()
     }
 }
+
+public struct SketchSelectionBox: Sendable {
+    public enum Mode: Sendable { case window, crossing }
+
+    private let minimum: Point2
+    private let maximum: Point2
+
+    public init(minimum: Point2, maximum: Point2) {
+        if Self.isFinite(minimum), Self.isFinite(maximum) {
+            self.minimum = simd_min(minimum, maximum)
+            self.maximum = simd_max(minimum, maximum)
+        } else {
+            self.minimum = minimum
+            self.maximum = maximum
+        }
+    }
+
+    /// Selects whole curves in sketch order. The rectangle includes its boundary.
+    public func hits(in entities: [SketchEntity], mode: Mode) -> [SketchRef] {
+        guard Self.isFinite(minimum), Self.isFinite(maximum) else { return [] }
+        return entities.compactMap { entity in
+            contains(entity.curve, mode: mode) ? SketchRef(entity.id, .entity) : nil
+        }
+    }
+
+    private static func isFinite(_ point: Point2) -> Bool { point.x.isFinite && point.y.isFinite }
+
+    fileprivate func contains(_ point: Point2) -> Bool {
+        contains(point.x, on: 0) && contains(point.y, on: 1)
+    }
+
+    fileprivate func contains(_ value: Double, on axis: Int, roundoff: Double = 0) -> Bool {
+        minimum[axis] - roundoff <= value && value <= maximum[axis] + roundoff
+    }
+
+    private func contains(_ box: Self, roundoff: Point2 = .zero) -> Bool {
+        (0..<2).allSatisfy { axis in
+            contains(box.minimum[axis], on: axis, roundoff: roundoff[axis])
+                && contains(box.maximum[axis], on: axis, roundoff: roundoff[axis])
+        }
+    }
+
+    private func overlaps(_ box: Self, roundoff: Point2 = .zero) -> Bool {
+        (0..<2).allSatisfy { axis in
+            minimum[axis] - roundoff[axis] <= box.maximum[axis] && box.minimum[axis] <= maximum[axis] + roundoff[axis]
+        }
+    }
+
+    fileprivate func sides(on axis: Int) -> [Double] { [minimum[axis], maximum[axis]] }
+
+    private func matches(_ bounds: Self, mode: Mode, roundoff: Point2 = .zero, crosses: () -> Bool) -> Bool {
+        contains(bounds, roundoff: roundoff) || (mode == .crossing && overlaps(bounds, roundoff: roundoff) && crosses())
+    }
+
+    private func contains(_ curve: Curve, mode: Mode) -> Bool {
+        switch curve {
+        case .line(let start, let end):
+            guard Self.isFinite(start), Self.isFinite(end) else { return false }
+            return matches(Self(minimum: start, maximum: end), mode: mode) { intersectsLine(from: start, to: end) }
+        case .circle(let center, let radius):
+            guard Self.isFinite(center), radius.isFinite, radius >= 0 else { return false }
+            let bounds = Self(minimum: center - radius, maximum: center + radius)
+            return matches(bounds, mode: mode) { intersectsCircle(center: center, radius: radius) }
+        case .arc(let center, let radius, let start, let sweep):
+            guard Self.isFinite(center), radius.isFinite, radius >= 0, start.isFinite, sweep.isFinite else { return false }
+            let arc = SelectionArc(center: center, radius: radius, start: Curve.positiveAngle(start), sweep: sweep)
+            return matches(arc.bounds, mode: mode, roundoff: arc.roundoff) { arc.intersects(self) }
+        case .spline(let a, let b, let c, let d):
+            guard [a, b, c, d].allSatisfy(Self.isFinite) else { return false }
+            let spline = TrimSpline(a, b, c, d)
+            let hull = spline.selectionHull
+            if contains(hull) { return true }
+            guard overlaps(hull) else { return false }
+            let extrema = spline.selectionBounds
+            let roundoff = spline.selectionRoundoff
+            return matches(extrema, mode: mode, roundoff: roundoff) { spline.intersects(self, roundoff: roundoff) }
+        }
+    }
+
+    private func intersectsLine(from start: Point2, to end: Point2) -> Bool {
+        var entry = 0.0, exit = 1.0
+        for axis in 0..<2 {
+            let span = end[axis] - start[axis]
+            if span == 0 {
+                guard contains(start[axis], on: axis) else { return false }
+                continue
+            }
+            let first = (minimum[axis] - start[axis]) / span, last = (maximum[axis] - start[axis]) / span
+            entry = max(entry, min(first, last))
+            exit = min(exit, max(first, last))
+        }
+        return entry <= exit
+    }
+
+    private func intersectsCircle(center: Point2, radius: Double) -> Bool {
+        let nearest = simd_clamp(center, minimum, maximum)
+        let farthest = Point2(abs(center.x - minimum.x) > abs(center.x - maximum.x) ? minimum.x : maximum.x,
+                              abs(center.y - minimum.y) > abs(center.y - maximum.y) ? minimum.y : maximum.y)
+        func distance(_ point: Point2) -> (value: Double, roundoff: Double) {
+            let delta = point - center
+            let distance = hypot(delta.x, delta.y)
+            let roundoff = 2 * max(radius.ulp, distance.ulp, point.x.ulp, point.y.ulp, center.x.ulp, center.y.ulp)
+            return (distance, roundoff)
+        }
+        let near = distance(nearest), far = distance(farthest)
+        // The distances from the center over a connected rectangle form one interval.
+        return near.value <= radius + near.roundoff && radius <= far.value + far.roundoff
+    }
+}
+
+private struct SelectionArc {
+    private static let turn = 2 * Double.pi
+    private static let cardinals: [(angle: Double, direction: Point2)] = [
+        (0, Point2(1, 0)), (.pi / 2, Point2(0, 1)), (.pi, Point2(-1, 0)), (3 * .pi / 2, Point2(0, -1))
+    ]
+
+    let center: Point2
+    let radius: Double
+    let start: Double
+    let sweep: Double
+
+    var roundoff: Point2 { 4 * Point2(max(center.x.ulp, radius.ulp), max(center.y.ulp, radius.ulp)) }
+
+    private func contains(_ angle: Double) -> Bool {
+        let progress = Curve.positiveAngle(sweep >= 0 ? angle - start : start - angle)
+        let roundoff = 8 * Double.pi.ulp
+        return progress <= abs(sweep) + roundoff || Self.turn - progress <= roundoff
+    }
+
+    private func point(at angle: Double) -> Point2 {
+        let bearing = Curve.positiveAngle(angle)
+        let direction = Self.cardinals.first { $0.angle == bearing }?.direction
+            ?? Point2(cos(angle), sin(angle))
+        return center + radius * direction
+    }
+
+    var bounds: SketchSelectionBox {
+        let first = point(at: start), last = point(at: start + sweep)
+        var minimum = simd_min(first, last), maximum = simd_max(first, last)
+        for cardinal in Self.cardinals where contains(cardinal.angle) {
+            let point = center + radius * cardinal.direction
+            minimum = simd_min(minimum, point)
+            maximum = simd_max(maximum, point)
+        }
+        return SketchSelectionBox(minimum: minimum, maximum: maximum)
+    }
+
+    func intersects(_ box: SketchSelectionBox) -> Bool {
+        if box.contains(point(at: start)) || box.contains(point(at: start + sweep)) { return true }
+        for axis in 0..<2 {
+            let transverse = 1 - axis
+            for side in box.sides(on: axis) {
+                let offset = side - center[axis]
+                let gap = radius - abs(offset)
+                guard gap >= -roundoff[axis] else { continue }
+                let step = sqrt(max(0, gap) * (radius + abs(offset)))
+                for other in [-step, step] where box.contains(center[transverse] + other, on: transverse,
+                                                              roundoff: roundoff[transverse]) {
+                    let angle = axis == 0 ? atan2(other, offset) : atan2(offset, other)
+                    if contains(angle) { return true }
+                }
+            }
+        }
+        return false
+    }
+}
+
+private extension TrimSpline {
+    var selectionHull: SketchSelectionBox { SketchSelectionBox(minimum: bounds.low, maximum: bounds.high) }
+
+    var selectionRoundoff: Point2 {
+        let (low, high) = bounds
+        return 8 * Point2(max(low.x.ulp, high.x.ulp), max(low.y.ulp, high.y.ulp))
+    }
+
+    var selectionBounds: SketchSelectionBox {
+        let points = poles
+        var lower = simd_min(a, d), upper = simd_max(a, d)
+        for axis in 0..<2 {
+            let derivative = BernsteinPolynomial(points.map { $0[axis] }).derivative
+            for t in derivative.roots where t > 0 && t < 1 {
+                let coordinate = point(at: t)[axis]
+                lower[axis] = min(lower[axis], coordinate)
+                upper[axis] = max(upper[axis], coordinate)
+            }
+        }
+        return SketchSelectionBox(minimum: lower, maximum: upper)
+    }
+
+    func intersects(_ box: SketchSelectionBox, roundoff: Point2) -> Bool {
+        if box.contains(a) || box.contains(d) { return true }
+        let points = poles
+        for axis in 0..<2 {
+            let transverse = 1 - axis
+            for side in box.sides(on: axis) {
+                let offsets = points.map { $0[axis] - side }
+                // A spline coincident with this side already overlaps its span by the tight bounds test.
+                if offsets.allSatisfy({ $0 == 0 }) { return true }
+                let contacts = BernsteinPolynomial(offsets).roots
+                if contacts.contains(where: { box.contains(point(at: $0)[transverse], on: transverse, roundoff: roundoff[transverse]) }) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+}

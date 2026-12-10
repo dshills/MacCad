@@ -501,6 +501,18 @@ In Front, **Main Plate** showed X 60 mm and Z 8 mm. **Spacer** showed X 20 mm an
 
 Hosted tests checked exact B-rep extents at translated positions, all standard axis orders, witness placement, clipped and isometric behavior, and hidden-body selection. The full suite passed 433 tests in 77.2 seconds with three opt-in skips and zero failures. All test app instances exited. Hosted scratch was empty and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Sketch marquee selection
+
+### Native workflow
+
+In **Select**, a left-to-right box took the rectangle's four lines and left the partly enclosed circle unselected. Dragging the same box right to left selected the circle and all four lines. Command-A then selected all six curves, including the construction axis. With the Rectangle Width field focused, Command-A selected its text and preserved the curve selection.
+
+The four lines from the window selection opened **Mirror Sketch** with the construction axis. Preview offered Apply Mirror, and Cancel returned to the unchanged sketch with Undo still disabled. The native package stayed unchanged.
+
+### Xcode and cleanup
+
+Hosted tests covered real curve contact, including signed arcs and a cubic tangent, whole-curve selection versus control-handle bounds, Command-drag toggle and Escape cancellation in the selection state, and Select All without a document or sketch edit. The full suite passed 436 tests in 77.5 seconds with three opt-in skips and zero failures. All test app instances exited. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -5564,6 +5564,32 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testSelectAllSketchCurvesReplacesPointsWithoutEditingTheDraft() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        var draft = try rectangle(.zero, Point2(40, 20))
+        draft.entities.append(SketchEntity(.line(Point2(60, -4), Point2(60, 24)), construction: true))
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let committed = document.part.package.manifest
+        XCTAssertFalse(document.canSelectAllSketchCurves)
+        document.selectFeature(profile.id)
+        document.editSelected()
+        let opened = try XCTUnwrap(document.sketch?.draft)
+        document.sketchTools.select(SketchRef(opened.entities[0].id, .start), additive: false)
+        XCTAssertTrue(document.canSelectAllSketchCurves)
+        document.selectAllSketchCurves()
+        XCTAssertEqual(document.sketchTools.selection, opened.entities.map { SketchRef($0.id, .entity) })
+        XCTAssertTrue(document.canBeginSketchMirror)
+        XCTAssertEqual(document.sketch?.draft, opened)
+        XCTAssertEqual(document.part.package.manifest, committed)
+        XCTAssertFalse(document.canUndo)
+        document.sketchTools.choose(.line)
+        XCTAssertFalse(document.canSelectAllSketchCurves)
+    }
+
+    @MainActor
     func testBlueprintOverallDimensionsUseVisibleSelectionAndExactStandardViewBounds() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

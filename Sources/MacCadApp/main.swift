@@ -413,9 +413,18 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let editor = textUndoEditor { editor.undoManager?.redo() }
         else { current?.sceneDocument.redo() }
     }
+    @objc private func selectAllInWorkspace(_ sender: NSMenuItem) {
+        if let editor = NSApp.keyWindow?.firstResponder as? NSText {
+            editor.selectAll(sender)
+        } else if let document = current?.sceneDocument, document.showsSketchCanvas, current?.window?.attachedSheet == nil {
+            document.selectAllSketchCurves()
+        } else {
+            NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: sender)
+        }
+    }
     @objc private func cancelCommand() {
         guard let current else { return }
-        if !current.sceneDocument.isRebuildingSketch,
+        if !current.sceneDocument.isRebuildingSketch, current.sceneDocument.sketchTools.marquee == nil,
            let window = current.window, ModelDimensionField.cancelFocusedValue(in: window) { return }
         current.sceneDocument.cancelCommand()
     }
@@ -583,6 +592,15 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             menuItem.title = editor == nil && current?.sceneDocument.showsSketchCanvas == true ? "Redo Sketch Edit" : "Redo"
             if let editor { return editor.undoManager?.canRedo == true }
             return current?.sceneDocument.canRedo == true
+        case #selector(selectAllInWorkspace):
+            let inSketch = current?.sceneDocument.showsSketchCanvas == true && current?.window?.attachedSheet == nil
+            if NSApp.keyWindow?.firstResponder is NSText {
+                menuItem.title = "Select All"
+                return true
+            }
+            menuItem.title = inSketch ? "Select All Sketch Curves" : "Select All"
+            if inSketch { return current?.sceneDocument.canSelectAllSketchCurves == true }
+            return NSApp.target(forAction: #selector(NSText.selectAll(_:)), to: nil, from: menuItem) != nil
         case #selector(cancelCommand): return current != nil
         case #selector(exportCurrent), #selector(exportSTL):
             return current?.sceneDocument.canChooseExport == true && current?.window?.attachedSheet == nil
@@ -664,7 +682,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        _ = add("Select All", #selector(selectAllInWorkspace(_:)), key: "a", to: edit)
         _ = add("Find in Navigator", #selector(findInNavigator), key: "f", to: edit)
         add("Cancel Command", #selector(cancelCommand), key: "\u{1b}", to: edit).keyEquivalentModifierMask = []
 

@@ -313,6 +313,26 @@ final class SketchTools: ObservableObject {
         let id = UUID()
     }
 
+    struct Marquee {
+        let start: Point2
+        var end: Point2
+        let toggling: Bool
+        let baseSelection: [SketchRef]
+        var hits: [SketchRef] = []
+
+        var mode: SketchSelectionBox.Mode { end.x < start.x ? .crossing : .window }
+
+        var prospectiveSelection: [SketchRef] {
+            guard toggling else { return hits }
+            let hitCurves = Set(hits.compactMap(\.entityId))
+            let selected = Set(baseSelection)
+            let untouched = baseSelection.filter { reference in
+                reference.entityId.map { !hitCurves.contains($0) } ?? true
+            }
+            return untouched + hits.filter { !selected.contains($0) }
+        }
+    }
+
     enum Tool: String, CaseIterable {
         case select = "Select", line = "Line", rectangle = "Rectangle", circle = "Circle"
         case arc = "Arc", spline = "Spline", trim = "Trim", extend = "Extend"
@@ -364,9 +384,11 @@ final class SketchTools: ObservableObject {
     @Published private(set) var focusRequest = UUID()
     @Published private(set) var toolActivation = UUID()
     @Published private(set) var cancellation = UUID()
+    @Published private(set) var marquee: Marquee?
     var guideSnaps: [SketchSnap?] = []
 
     func choose(_ tool: Tool) {
+        cancelMarquee()
         self.tool = tool
         guides = []
         guideSnaps = []
@@ -376,7 +398,10 @@ final class SketchTools: ObservableObject {
     }
 
     func cancelInteraction() {
-        if dimensionRequest != nil {
+        if marquee != nil {
+            cancelGesture()
+            return
+        } else if dimensionRequest != nil {
             dimensionRequest = nil
         } else if pendingTrim != nil {
             pendingTrim = nil
@@ -390,7 +415,32 @@ final class SketchTools: ObservableObject {
         cancelGesture()
     }
 
-    func cancelGesture() { cancellation = UUID() }
+    func cancelGesture() {
+        cancelMarquee()
+        cancellation = UUID()
+    }
+
+    func beginMarquee(at start: Point2, toggling: Bool) {
+        marquee = Marquee(start: start, end: start, toggling: toggling, baseSelection: selection)
+    }
+
+    func updateMarquee(to end: Point2, in entities: [SketchEntity]) {
+        guard var updated = marquee else { return }
+        updated.end = end
+        let box = SketchSelectionBox(minimum: simd_min(updated.start, end), maximum: simd_max(updated.start, end))
+        updated.hits = box.hits(in: entities, mode: updated.mode)
+        marquee = updated
+    }
+
+    func finishMarquee() {
+        guard let marquee else { return }
+        replaceSelection(marquee.prospectiveSelection)
+        cancelMarquee()
+    }
+
+    func cancelMarquee() {
+        if marquee != nil { marquee = nil }
+    }
 
     func reset() {
         choose(.select)
@@ -399,7 +449,11 @@ final class SketchTools: ObservableObject {
     }
 
     func clearSelection() {
-        selection = []
+        replaceSelection([])
+    }
+
+    func replaceSelection(_ references: [SketchRef]) {
+        selection = references
         focusedConstraint = nil
         highlightedConstraint = nil
         highlightedReference = nil
@@ -461,6 +515,13 @@ final class SketchTools: ObservableObject {
 }
 
 struct SketchCanvas: View {
+    private enum CanvasDrag {
+        case pan(Point2)
+        case point(Paper.PointDrag)
+        case marquee
+        case ignored
+    }
+
     private struct TrimHover {
         let draft: SketchDraft
         let curve: CADID
@@ -483,9 +544,8 @@ struct SketchCanvas: View {
     @State private var extendHover: ExtendHover?
     @State private var guidePoint: Point2?
     @State private var snapHit: Paper.SnapHit?
-    @State private var pointDrag: Paper.PointDrag?
-    @State private var panStart: Point2?
-    @State private var didDrag = false
+    @State private var canvasDrag: CanvasDrag?
+    @GestureState private var trackingDrag = false
     @State private var framing = Paper.Framing.initial
     @Environment(\.colorScheme) private var colorScheme
     private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
@@ -554,6 +614,8 @@ struct SketchCanvas: View {
                         trimReview(pendingTrim)
                     } else if let pendingExtend = tools.pendingExtend {
                         extendReview(pendingExtend)
+                    } else if let marquee = tools.marquee {
+                        marqueeReadout(marquee)
                     } else if tools.tool == .extend, let endpoint = selectedExtendEndpoint {
                         Button("Preview Selected Endpoint") { stageExtension(at: endpoint) }
                             .disabled(document.isSolvingSketchDraft)
@@ -601,6 +663,7 @@ struct SketchCanvas: View {
             snapHit = nil
             trimHover = nil
             extendHover = nil
+            cancelCanvasDrag()
         }
         .onChange(of: tools.cancellation) { _, _ in
             hover = nil
@@ -608,12 +671,21 @@ struct SketchCanvas: View {
             snapHit = nil
             trimHover = nil
             extendHover = nil
-            pointDrag = nil
-            panStart = nil
+            cancelCanvasDrag()
         }
         .onChange(of: session.draft) { _, _ in
             extendHover = nil
             tools.pendingExtend = nil
+            cancelMarqueeDrag()
+        }
+        .onChange(of: document.hasSketchPreviewCommand) { _, previewing in
+            if previewing { cancelMarqueeDrag() }
+        }
+        .onChange(of: trackingDrag) { _, dragging in
+            if !dragging {
+                canvasDrag = nil
+                tools.cancelMarquee()
+            }
         }
         .onChange(of: active) { _, active in
             if !active {
@@ -624,9 +696,7 @@ struct SketchCanvas: View {
                 extendHover = nil
                 tools.pendingTrim = nil
                 tools.pendingExtend = nil
-                pointDrag = nil
-                panStart = nil
-                didDrag = false
+                cancelCanvasDrag()
                 tools.highlightedConstraint = nil
                 tools.highlightedReference = nil
             }
@@ -634,6 +704,21 @@ struct SketchCanvas: View {
     }
 
     private var activeConstraint: CADID? { tools.highlightedConstraint ?? tools.focusedConstraint }
+
+    private func marqueeReadout(_ marquee: SketchTools.Marquee) -> some View {
+        let mode = marquee.mode == .window ? "Window" : "Crossing"
+        let count = marquee.hits.count
+        let action = marquee.toggling ? "Toggle " : ""
+        return Text("\(mode) · \(action)\(count) \(count == 1 ? "curve" : "curves")")
+            .foregroundStyle(marqueeColor(marquee))
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .background(style.paper, in: RoundedRectangle(cornerRadius: 4))
+            .allowsHitTesting(false)
+    }
+
+    private func marqueeColor(_ marquee: SketchTools.Marquee) -> Color {
+        marquee.mode == .window ? style.linear : style.valid
+    }
 
     private func toolPill(showsLabels: Bool) -> some View {
         HStack(spacing: 3) {
@@ -652,7 +737,9 @@ struct SketchCanvas: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!document.canChooseSketchTool)
-                .help(tool.rawValue)
+                .help(tool == .select
+                      ? "Drag a point to move it. Drag empty space left to right to select enclosed curves, or right to left to include curves the box touches. Hold Command to toggle."
+                      : tool.rawValue)
                 .accessibilityLabel(tool.rawValue)
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
             }
@@ -708,10 +795,15 @@ struct SketchCanvas: View {
     private func drawing(_ plane: Paper, marks: [SketchDimensionMark], trim: SketchTrim?,
                          extensionPreview: SketchExtend?, rejection: RejectedSketchEdit?) -> some View {
         let style = style
-        let related = session.draft.constraints.first { $0.id == activeConstraint }?.refs ?? []
+        let marquee = tools.marquee
+        let selection = marquee?.prospectiveSelection ?? tools.selection
+        let marqueeHits = Set(marquee?.hits.compactMap(\.entityId) ?? [])
+        let marqueeInk = marquee.map(marqueeColor)
+        let selectedEntities = Set(selection.compactMap(\.entityId))
+        let related = marquee == nil ? session.draft.constraints.first { $0.id == activeConstraint }?.refs ?? [] : []
         let hoveredHandle = hover?.role == .entity ? nil : hover
         let drawingToolActive = tools.tool != .select
-        let emphasized = Set(tools.selection + related + [tools.highlightedReference, hoveredHandle].compactMap { $0 })
+        let emphasized = Set(selection + related + [tools.highlightedReference, hoveredHandle].compactMap { $0 })
         let relatedEntities = Set(related.compactMap(\.entityId))
         let projected = session.projectedEntities
         let linked = session.outlineOffsetEntities
@@ -724,6 +816,15 @@ struct SketchCanvas: View {
         let editingOffset = outline?.editingLink == nil ? nil : outline?.preview
         return Canvas { context, _ in
             drawGrid(context, plane)
+            if let marquee, let marqueeInk {
+                let start = plane.screen(marquee.start)
+                let end = plane.screen(marquee.end)
+                let box = Path(CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
+                                      width: abs(start.x - end.x), height: abs(start.y - end.y)))
+                context.fill(box, with: .color(marqueeInk.opacity(0.13)))
+                context.stroke(box, with: .color(marqueeInk),
+                               style: StrokeStyle(lineWidth: 1.25, dash: marquee.mode == .crossing ? [5, 3] : []))
+            }
             if let outline = session.supportOutline {
                 var path = Path()
                 for segment in outline.segments {
@@ -734,7 +835,7 @@ struct SketchCanvas: View {
             }
             let previewDraft = filletReview?.preview.session.draft ?? editingOffset?.session.draft
             for entity in previewDraft?.entities ?? session.draft.entities where editingOffset?.created.contains(entity.id) != true {
-                let chosen = tools.selection.contains { $0.entityId == entity.id }
+                let chosen = selectedEntities.contains(entity.id)
                     || tools.highlightedReference?.entityId == entity.id || relatedEntities.contains(entity.id)
                     || hover == SketchRef(entity.id, .entity)
                 let invalid = document.profileIssues.contains(entity.id.description)
@@ -748,7 +849,7 @@ struct SketchCanvas: View {
                     else if isFilletArc { style.count }
                     else if isFilletLine { style.linear }
                     else if isOutline { style.linear.opacity(0.75) }
-                    else if chosen { style.linear }
+                    else if chosen { marqueeHits.contains(entity.id) ? marqueeInk ?? style.linear : style.linear }
                     else if projected.contains(entity.id) || linked.contains(entity.id) { style.linear.opacity(0.75) }
                     else { style.ink }
                 context.stroke(plane.path(for: entity.curve), with: .color(ink),
@@ -831,32 +932,24 @@ struct SketchCanvas: View {
         }
             .contentShape(Rectangle())
             .background(style.paper)
-            .gesture(SpatialTapGesture().onEnded {
-                if !ViewportNavigation.spaceHeld { click($0.location, plane: plane) }
-            })
-            .simultaneousGesture(DragGesture(minimumDistance: 3).onChanged { value in
-                if !didDrag {
-                    didDrag = true
-                    if ViewportNavigation.spaceHeld || NSEvent.modifierFlags.contains(.shift) {
-                        panStart = plane.center
-                    } else if tools.tool == .select && !document.hasSketchPreviewCommand {
-                        let editable = authoredSketchEntities
-                        pointDrag = plane.pointDrag(at: value.startLocation, handles: handles(in: editable), entities: editable)
-                    }
+            .gesture(DragGesture(minimumDistance: 3)
+                .updating($trackingDrag) { _, tracking, _ in tracking = true }
+                .onChanged { value in
+                    guard active, document.showsSketchCanvas else { return }
+                    if canvasDrag == nil { beginCanvasDrag(at: value.startLocation, plane: plane) }
+                    updateCanvasDrag(value, plane: plane)
                 }
-                if let panStart {
-                    let start = Paper(size: plane.size, center: panStart, zoom: plane.zoom)
-                    updateViewport(start.panned(by: value.translation))
-                } else {
-                    updateDraggedPoint(at: value.location, plane: plane)
+                .onEnded { value in
+                    defer { canvasDrag = nil }
+                    guard active, document.showsSketchCanvas else { tools.cancelMarquee(); return }
+                    updateCanvasDrag(value, plane: plane)
+                    if case .marquee? = canvasDrag { tools.finishMarquee() }
                 }
-            }.onEnded { value in
-                updateDraggedPoint(at: value.location, plane: plane)
-                didDrag = false
-                pointDrag = nil
-                panStart = nil
-            })
+                .exclusively(before: SpatialTapGesture().onEnded {
+                    if active, document.showsSketchCanvas, !ViewportNavigation.spaceHeld { click($0.location, plane: plane) }
+                }))
             .onContinuousHover { phase in
+                guard tools.marquee == nil else { return }
                 switch phase {
                 case .active(let location):
                     if document.sketchMirror != nil {
@@ -976,6 +1069,7 @@ struct SketchCanvas: View {
     }
 
     private func setFraming(_ value: Paper.Framing) {
+        cancelMarqueeDrag()
         framing = value
         hover = nil
         guidePoint = nil
@@ -984,11 +1078,51 @@ struct SketchCanvas: View {
         extendHover = nil
     }
 
-    private func updateDraggedPoint(at location: CGPoint, plane: Paper) {
-        guard let pointDrag else { return }
-        // Allow one macOS point of cursor quantization at any sketch zoom.
-        document.dragSketchPoint(pointDrag.reference, to: pointDrag.target(at: location, in: plane),
-                                 cursorTolerance: 1 / plane.scale, gesture: pointDrag.id)
+    private func beginCanvasDrag(at location: CGPoint, plane: Paper) {
+        let modifiers = (NSApp.currentEvent?.modifierFlags ?? []).union(NSEvent.modifierFlags)
+        if ViewportNavigation.spaceHeld || modifiers.contains(.shift) {
+            canvasDrag = .pan(plane.center)
+        } else if tools.tool == .select, !document.hasSketchPreviewCommand {
+            let editable = authoredSketchEntities
+            if let point = plane.pointDrag(at: location, handles: handles(in: editable), entities: editable) {
+                canvasDrag = .point(point)
+            } else if document.canChooseSketchTool, !document.isSolvingSketchDraft,
+                      plane.selectionHit(at: location, handles: handles, entities: session.draft.entities) == nil {
+                hover = nil
+                tools.beginMarquee(at: plane.world(location), toggling: modifiers.contains(.command))
+                canvasDrag = .marquee
+            } else {
+                canvasDrag = .ignored
+            }
+        } else {
+            canvasDrag = .ignored
+        }
+    }
+
+    private func updateCanvasDrag(_ value: DragGesture.Value, plane: Paper) {
+        switch canvasDrag {
+        case .pan(let center):
+            let start = Paper(size: plane.size, center: center, zoom: plane.zoom)
+            updateViewport(start.panned(by: value.translation))
+        case .point(let point):
+            // Allow one macOS point of cursor quantization at any sketch zoom.
+            document.dragSketchPoint(point.reference, to: point.target(at: value.location, in: plane),
+                                     cursorTolerance: 1 / plane.scale, gesture: point.id)
+        case .marquee:
+            guard tools.tool == .select, !document.hasSketchPreviewCommand else { cancelMarqueeDrag(); return }
+            tools.updateMarquee(to: plane.world(value.location), in: session.draft.entities)
+        case .ignored, nil:
+            break
+        }
+    }
+
+    private func cancelCanvasDrag() {
+        if canvasDrag != nil { canvasDrag = .ignored }
+        tools.cancelMarquee()
+    }
+
+    private func cancelMarqueeDrag() {
+        if case .marquee? = canvasDrag { cancelCanvasDrag() }
     }
 
     private func click(_ location: CGPoint, plane: Paper) {

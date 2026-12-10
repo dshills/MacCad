@@ -798,6 +798,83 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(choice.references, [circleRef, .origin])
     }
 
+    func testSketchMarqueeHitsActualCurveInDraftOrder() {
+        let box = SketchSelectionBox(minimum: Point2(-1, -1), maximum: Point2(1, 1))
+        let crossed = SketchEntity(.line(Point2(-2, 0), Point2(2, 0)))
+        let remoteSegment = SketchEntity(.line(Point2(-4, 0), Point2(-2, 0)))
+        let cornerTouch = SketchEntity(.line(Point2(-2, 0), Point2(0, 2)))
+        let guide = SketchEntity(.line(Point2(-1, -1), Point2(1, 1)), construction: true)
+        let surroundingRim = SketchEntity(.circle(center: .zero, radius: 2))
+        let tangentRim = SketchEntity(.circle(center: Point2(2, 0), radius: 1))
+        let clockwise = SketchEntity(.arc(center: Point2(-2, 0), radius: 2, startAngle: .pi / 2, sweep: -.pi))
+        let counterclockwise = SketchEntity(.arc(center: Point2(-2, 0), radius: 2, startAngle: .pi / 2, sweep: .pi))
+        let containedArc = SketchEntity(.arc(center: Point2(-2, 0), radius: 2, startAngle: .pi / 8, sweep: -.pi / 4))
+        let overhangingArc = SketchEntity(.arc(center: .zero, radius: 1.1, startAngle: .pi / 6, sweep: -.pi / 3))
+        let containedSpline = SketchEntity(.spline(start: Point2(-0.9, 0), control1: Point2(-0.3, 1.25),
+                                                  control2: Point2(0.3, 1.25), end: Point2(0.9, 0)))
+        let tangentSpline = SketchEntity(.spline(start: Point2(-2, 4), control1: Point2(-1, 0),
+                                                control2: Point2(1, 0), end: Point2(2, 4)))
+        let remoteSpline = SketchEntity(.spline(start: Point2(-2, 4), control1: Point2(-1, 0.1),
+                                               control2: Point2(1, 0.1), end: Point2(2, 4)))
+        let entities = [crossed, surroundingRim, containedSpline, remoteSegment, tangentSpline, counterclockwise,
+                        clockwise, cornerTouch, remoteSpline, containedArc, overhangingArc, tangentRim, guide]
+
+        func refs(_ curves: [SketchEntity]) -> [SketchRef] { curves.map { SketchRef($0.id, .entity) } }
+
+        XCTAssertEqual(box.hits(in: entities, mode: .window), refs([containedSpline, containedArc, guide]))
+        let crossing = refs([crossed, containedSpline, tangentSpline, clockwise, cornerTouch,
+                             containedArc, overhangingArc, tangentRim, guide])
+        XCTAssertEqual(box.hits(in: entities, mode: .crossing), crossing)
+        let reversed = SketchSelectionBox(minimum: Point2(1, 1), maximum: Point2(-1, -1))
+        XCTAssertEqual(reversed.hits(in: entities, mode: .crossing), crossing)
+    }
+
+    @MainActor
+    func testSketchMarqueeReplacesAndTogglesSelectionWithoutEditingSketch() throws {
+        let fullyInside = SketchEntity(.line(Point2(-0.5, -0.5), Point2(0.5, 0.5)))
+        let crossesBox = SketchEntity(.line(Point2(-4, 0), Point2(4, 0)))
+        let outside = SketchEntity(.line(Point2(5, 0), Point2(6, 0)))
+        let entities = [crossesBox, fullyInside, outside]
+        let draft = SketchDraft(entities: entities)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        document.showSketch(.init(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft))
+        let tools = document.sketchTools
+        let baseline = document.part.package.manifest
+        let insideCurve = SketchRef(fullyInside.id, .entity)
+        let insidePoint = SketchRef(fullyInside.id, .start)
+        let crossingCurve = SketchRef(crossesBox.id, .entity)
+        let outsidePoint = SketchRef(outside.id, .end)
+        let lowerLeft = Point2(-1, -1), upperRight = Point2(1, 1)
+        XCTAssertFalse(document.canUndo)
+
+        tools.select(outsidePoint, additive: false)
+        tools.beginMarquee(at: lowerLeft, toggling: false)
+        tools.updateMarquee(to: upperRight, in: entities)
+        XCTAssertEqual(tools.marquee?.prospectiveSelection, [insideCurve])
+        XCTAssertEqual(tools.selection, [outsidePoint])
+        tools.finishMarquee()
+        XCTAssertEqual(tools.selection, [insideCurve])
+
+        tools.select(outsidePoint, additive: false)
+        tools.select(insidePoint, additive: true)
+        tools.select(crossingCurve, additive: true)
+        tools.beginMarquee(at: upperRight, toggling: true)
+        tools.updateMarquee(to: lowerLeft, in: entities)
+        XCTAssertEqual(tools.marquee?.prospectiveSelection, [outsidePoint, insideCurve])
+        XCTAssertEqual(tools.selection, [outsidePoint, insidePoint, crossingCurve])
+        tools.finishMarquee()
+        XCTAssertEqual(tools.selection, [outsidePoint, insideCurve])
+
+        tools.beginMarquee(at: lowerLeft, toggling: false)
+        tools.updateMarquee(to: upperRight, in: entities)
+        tools.cancelInteraction()
+        XCTAssertNil(tools.marquee)
+        XCTAssertEqual(tools.selection, [outsidePoint, insideCurve])
+        XCTAssertEqual(document.sketch?.draft, draft)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
+    }
+
     func testSketchDragUsesTheSelectionHitAndPreservesTheGrabOffset() throws {
         let paper = Paper(size: CGSize(width: 90, height: 90), center: .zero, zoom: 1)
         let center = Point2(0, 5)
