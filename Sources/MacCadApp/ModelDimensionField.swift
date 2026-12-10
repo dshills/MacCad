@@ -146,7 +146,9 @@ struct ModelDimensionField: NSViewRepresentable {
             guard monitor == nil else { return }
             // Intercept the press before AppKit's shared text editor can consume later drag events.
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .keyDown]) {
-                [weak self] event in self?.handlePointer(event) ?? event
+                [weak self] event in
+                guard let self else { return event }
+                return self.handlePointer(event)
             }
             for name in [NSWindow.didResignKeyNotification, NSWindow.willBeginSheetNotification] {
                 NotificationCenter.default.addObserver(self, selector: #selector(windowInterruptedPointer(_:)), name: name, object: nil)

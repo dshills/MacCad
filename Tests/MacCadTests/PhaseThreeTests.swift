@@ -11905,6 +11905,9 @@ final class PhaseThreeTests: XCTestCase {
         scrubbed.value = .scalar(80)
         document.replaceSketchConstraint(width.id, with: scrubbed, scrubbing: true)
         for _ in 0..<200 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(document.sketch?.draft.constraints.first { $0.id == width.id }?.value, .scalar(80))
+        XCTAssertEqual(document.sketch?.dimensionFormulas[widthField], try input("stock_width + 20 mm").formula)
+        document.undo()
         XCTAssertEqual(document.sketch?.draft.constraints.first { $0.id == width.id }?.value, .scalar(60))
         XCTAssertEqual(document.sketch?.dimensionFormulas[widthField], widthInput.formula)
         let radiusInput = try input("bore").asRadius(), centerInput = try input("bore_x")

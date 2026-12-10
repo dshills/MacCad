@@ -453,6 +453,11 @@ struct SketchDraftHistory {
     var canUndo: Bool { !past.isEmpty }
     var canRedo: Bool { !future.isEmpty }
 
+    func start(of gesture: UUID?) -> SketchSession? {
+        guard let gesture, gesture == lastGesture else { return nil }
+        return past.last
+    }
+
     mutating func record(_ previous: SketchSession, gesture: UUID?) {
         if gesture == nil || gesture != lastGesture { past.append(previous) }
         future.removeAll(); lastGesture = gesture

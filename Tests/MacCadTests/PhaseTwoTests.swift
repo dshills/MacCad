@@ -870,6 +870,140 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertTrue(document.part.package.manifest.features.isEmpty)
     }
 
+    @MainActor func testLinkedSketchScrubsKeepTheirFormulasThroughUndoAndReplay() async throws {
+        let history = makeHistory()
+        func parameters(width: Int, x: Int, y: Int) throws -> [DocumentParameter] {
+            try [DocumentParameter(name: "stock_width", kind: .length, formula: .init("\(width) mm", unit: .mm)),
+                 DocumentParameter(name: "anchor_x", kind: .length, formula: .init("\(x) mm", unit: .mm)),
+                 DocumentParameter(name: "anchor_y", kind: .length, formula: .init("\(y) mm", unit: .mm))]
+        }
+        try await setParameters(parameters(width: 100, x: 6, y: 4), in: history)
+        var draft = SketchDraft()
+        let rectangle = try draft.positionedRectangle(anchor: Point2(6, -4), placement: .lowerLeft, width: 60, height: 40)
+        let width = try XCTUnwrap(draft.constraints.first { $0.id == rectangle.width })
+        let widthField = SketchDimensionField.scalar(rectangle.width)
+        let xField = SketchDimensionField.coordinate(rectangle.anchor, 0)
+        let yField = SketchDimensionField.coordinate(rectangle.anchor, 1)
+        let widthFormula = try ParameterFormula("stock_width / 2 + 1", unit: .cm)
+        let xFormula = try ParameterFormula("anchor_x", unit: .inch)
+        let yFormula = try ParameterFormula("-anchor_y", unit: .mm)
+        let adjustedWidth = try ParameterFormula("stock_width / 2 + 1 + 5 mm", unit: .cm)
+        let adjustedX = try ParameterFormula("anchor_x - 5 mm", unit: .inch)
+        let originalFormulas = [widthField: widthFormula, xField: xFormula, yField: yFormula]
+        let profile = Feature.sketch(draft, expressions: originalFormulas.map { .init(field: .sketchDimension($0.key), formula: $0.value) })
+        let stock = Feature.extrude(profile.id, distance: 8)
+        try await append([profile, stock], to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        let original = try document.firstBody()
+        let committed = document.part.package.manifest
+        document.editFeature(profile.id)
+        XCTAssertFalse(document.canUndo)
+
+        func checkDraft(width amount: Double, x: Double, widthBinding: ParameterFormula, xBinding: ParameterFormula,
+                        file: StaticString = #filePath, line: UInt = #line) throws {
+            let session = try XCTUnwrap(document.sketch, file: file, line: line)
+            XCTAssertEqual(session.draft.constraints.first { $0.id == rectangle.width }?.value, .scalar(amount), file: file, line: line)
+            XCTAssertEqual(session.draft.constraints.first { $0.id == rectangle.anchor }?.value, .point(Point2(x, -4)), file: file, line: line)
+            XCTAssertEqual(session.dimensionFormulas, [widthField: widthBinding, xField: xBinding, yField: yFormula], file: file, line: line)
+        }
+
+        let widthGesture = UUID()
+        for (amount, binding) in [(62.0, try ParameterFormula("stock_width / 2 + 1 + 2 mm", unit: .cm)),
+                                  (65, adjustedWidth), (60, widthFormula), (65, adjustedWidth)] {
+            var replacement = width
+            replacement.value = .scalar(amount)
+            document.replaceSketchConstraint(width.id, with: replacement, scrubbing: true, gesture: widthGesture)
+            try await waitUntil { !document.isSolvingSketchDraft }
+            try checkDraft(width: amount, x: 6, widthBinding: binding, xBinding: xFormula)
+        }
+        let anchorGesture = UUID()
+        for (x, binding) in [(3.0, try ParameterFormula("anchor_x - 3 mm", unit: .inch)), (1, adjustedX)] {
+            document.scrubSketchCoordinate(rectangle.anchor, axis: 0, to: x, gesture: anchorGesture)
+            try await waitUntil { !document.isSolvingSketchDraft }
+            try checkDraft(width: 65, x: x, widthBinding: adjustedWidth, xBinding: binding)
+        }
+        XCTAssertEqual(document.part.package.manifest, committed)
+        document.undo()
+        try checkDraft(width: 65, x: 6, widthBinding: adjustedWidth, xBinding: xFormula)
+        document.undo()
+        try checkDraft(width: 60, x: 6, widthBinding: widthFormula, xBinding: xFormula)
+        XCTAssertFalse(document.canUndo)
+        document.redo()
+        try checkDraft(width: 65, x: 6, widthBinding: adjustedWidth, xBinding: xFormula)
+        document.redo()
+        try checkDraft(width: 65, x: 1, widthBinding: adjustedWidth, xBinding: adjustedX)
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.sketch, document.error ?? "")
+
+        func checkBody(_ document: SceneDocument, width: Double, x: Double, y: Double) throws {
+            let feature = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == profile.id })
+            let bindings = Dictionary(uniqueKeysWithValues: feature.expressions.map { ($0.field, $0.formula) })
+            XCTAssertEqual(bindings, [.sketchDimension(widthField): adjustedWidth, .sketchDimension(xField): adjustedX,
+                                      .sketchDimension(yField): yFormula])
+            let body = try document.firstBody()
+            XCTAssertEqual(body.version, original.version)
+            XCTAssertEqual(body.scene.properties.volume, width * 40 * 8, accuracy: 1e-4)
+            assertDistance(body.scene.properties.minimum, SIMD3(x, y, 0), accuracy: 1e-6)
+            assertDistance(body.scene.properties.maximum, SIMD3(x + width, y + 40, 8), accuracy: 1e-6)
+        }
+        try checkBody(document, width: 65, x: 1, y: -4)
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Linked Sketch Scrubs.maccad")
+        try checkBody(reopened, width: 65, x: 1, y: -4)
+        var change = reopened.part.package.manifest
+        change.setParameters(try parameters(width: 120, x: 12, y: 9))
+        reopened.beginParameterEditing()
+        await reopened.previewParametersAndWait(change)
+        XCTAssertTrue(reopened.canApplyParameterPreview(change), reopened.error ?? "")
+        reopened.applyParameterPreview(change)
+        try checkBody(reopened, width: 75, x: 7, y: -9)
+    }
+
+    @MainActor func testRejectedLinkedSketchScrubKeepsTheAcceptedFormulaAndGeometry() async throws {
+        let history = makeHistory(), vertices = [Point2.zero, Point2(30, 0), Point2(15, 20)]
+        let lines = vertices.indices.map { SketchEntity(.line(vertices[$0], vertices[($0 + 1) % vertices.count])) }
+        let dimensions = zip(lines, [30.0, 25, 25]).map { line, length in
+            SketchConstraint(.length, [SketchRef(line.id, .entity)], .scalar(length))
+        }
+        let joints = lines.indices.map { index in
+            SketchConstraint(.coincident, [SketchRef(lines[index].id, .end), SketchRef(lines[(index + 1) % lines.count].id, .start)])
+        }
+        let start = SketchRef(lines[0].id, .start)
+        let constraints = dimensions + joints + [.init(.horizontal, [.init(lines[0].id, .entity)]), .init(.fixPoint, [start], .point(.zero))]
+        let width = dimensions[0], field = SketchDimensionField.scalar(width.id)
+        let formula = try ParameterFormula("triangle_width", unit: .mm)
+        let parameter = try DocumentParameter(name: "triangle_width", kind: .length, formula: .init("30 mm", unit: .mm))
+        try await setParameters([parameter], in: history)
+        let profile = Feature.sketch(.init(entities: lines, constraints: constraints), expressions: [.init(field: .sketchDimension(field), formula: formula)])
+        try await append(profile, to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        document.editFeature(profile.id)
+        let initialDraft = try XCTUnwrap(document.sketch?.draft)
+        let gesture = UUID()
+        func scrub(_ amount: Double) async throws {
+            var replacement = width
+            replacement.value = .scalar(amount)
+            document.replaceSketchConstraint(width.id, with: replacement, scrubbing: true, gesture: gesture)
+            try await waitUntil(iterations: 500) { !document.isSolvingSketchDraft }
+        }
+        try await scrub(32)
+        let lastAccepted = try XCTUnwrap(document.sketch)
+        XCTAssertEqual(lastAccepted.draft.constraints.first { $0.id == width.id }?.value, .scalar(32))
+        XCTAssertEqual(lastAccepted.dimensionFormulas[field], try ParameterFormula("triangle_width + 2 mm", unit: .mm))
+        try await scrub(55)
+        XCTAssertNotNil(document.sketchEditFeedback.message(for: field))
+        XCTAssertEqual(document.sketch?.draft, lastAccepted.draft)
+        XCTAssertEqual(document.sketch?.dimensionFormulas, lastAccepted.dimensionFormulas)
+
+        try await scrub(34)
+        XCTAssertNil(document.sketchEditFeedback.message(for: field))
+        XCTAssertEqual(document.sketch?.draft.constraints.first { $0.id == width.id }?.value, .scalar(34))
+        XCTAssertEqual(document.sketch?.dimensionFormulas[field], try ParameterFormula("triangle_width + 4 mm", unit: .mm))
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, initialDraft)
+        XCTAssertEqual(document.sketch?.dimensionFormulas[field], formula)
+        XCTAssertFalse(document.canUndo)
+    }
+
     @MainActor func testSketchUndoRestoresDraggedGeometryAndRejectedEditsPreserveRedo() async throws {
         let document = try makeDocument()
         let line = SketchEntity(.line(.zero, Point2(20, 5))), draft = SketchDraft(entities: [line])

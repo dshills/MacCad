@@ -2836,16 +2836,14 @@ private struct ConstraintLine: View {
                 var proposed = constraint; proposed.value = .scalar(amount); apply(proposed, true, gesture)
             }
             ModelDimensionField(label: label, value: text(.first, amount: value), submit: { commit(.first) }, cancel: cancel,
-                                scrub: formula == nil ? scrub : nil, textColor: color, focusRequest: focused ? focusRequest : nil,
+                                scrub: scrub, textColor: color, focusRequest: focused ? focusRequest : nil,
                                 restoredValueOnEscape: fieldText(.first, value))
                 .accessibilityIdentifier("dimension-\(label.lowercased())")
                 .frame(width: isLinked ? nil : 68, height: 21).frame(maxWidth: isLinked ? .infinity : nil)
                 .inputFeedback(failure?.message ?? rejection(.first), tint: invalidColor)
             if let formula { formulaIndicator(formula, value: value) }
-            else {
-                DimensionScrubber(label: label, value: scrub.value, step: scrub.step, bounds: scrub.bounds,
-                                  color: color, change: scrub.change)
-            }
+            DimensionScrubber(label: label, value: scrub.value, step: scrub.step, bounds: scrub.bounds,
+                              color: color, change: scrub.change)
         } else if case .point(let point) = constraint.value {
             coordinate("X", field: .first, amount: point.x)
             coordinate("Y", field: .second, amount: point.y)
@@ -2864,7 +2862,7 @@ private struct ConstraintLine: View {
             }
             let focusedField = failure?.field ?? .first
             ModelDimensionField(label: "\(label) \(name)", value: text(field, amount: amount), submit: { commit(field) }, cancel: cancel,
-                                scrub: formula == nil ? scrub : nil, textColor: color,
+                                scrub: scrub, textColor: color,
                                 focusRequest: focused && field == focusedField ? focusRequest : nil,
                                 restoredValueOnEscape: fieldText(field, amount))
                 .frame(width: isLinked ? nil : 62, height: 21).frame(maxWidth: isLinked ? .infinity : nil)

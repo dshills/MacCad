@@ -3163,6 +3163,10 @@ final class SceneDocument: ObservableObject {
 
     func replaceSketchConstraint(_ id: CADID, with replacement: SketchConstraint?, scrubbing: Bool, gesture: UUID? = nil) {
         let field = SketchDimensionField.scalar(id)
+        if scrubbing, case .scalar(let value) = replacement?.value {
+            scrubSketchDimension(field, to: value, gesture: gesture)
+            return
+        }
         let editedFields: Set<SketchDimensionField> = switch replacement?.value {
         case .scalar: [field]; case .point: [.coordinate(id, 0), .coordinate(id, 1)]; case nil: []
         }
@@ -3179,11 +3183,39 @@ final class SceneDocument: ObservableObject {
 
     func scrubSketchCoordinate(_ id: CADID, axis: Int, to value: Double, gesture: UUID? = nil) {
         guard (0..<2).contains(axis) else { return }
-        let field = SketchDimensionField.coordinate(id, axis)
-        enqueueSketchEdit(SketchEdit(key: .dimension(field), gesture: gesture, dimensionFields: [field]) { draft, formulas in
-            guard formulas[field] == nil, let index = draft.constraints.firstIndex(where: { $0.id == id }),
-                  case .point(var point) = draft.constraints[index].value else { return [] }
-            point[axis] = value; draft.constraints[index].value = .point(point); return []
+        scrubSketchDimension(.coordinate(id, axis), to: value, gesture: gesture)
+    }
+
+    private func scrubSketchDimension(_ field: SketchDimensionField, to value: Double, gesture: UUID?) {
+        enqueueSketchEdit(SketchEdit(key: .dimension(field), gesture: gesture, dimensionFields: [field]) { [weak self] draft, formulas in
+            guard let self, let index = draft.constraints.firstIndex(where: { $0.id == field.constraint }) else { return [] }
+            let constraint = draft.constraints[index]
+            let start = self.sketchHistory.start(of: gesture)
+            let startingValue = start?.draft.constraints.first(where: { $0.id == constraint.id })?.value ?? constraint.value
+
+            @MainActor func adjustedValue(from original: Double) throws -> Double {
+                guard let current = formulas[field] else { return value }
+                let source = start?.dimensionFormulas[field] ?? current
+                let tolerance = 4 * max(1, abs(value), abs(original)).ulp
+                let target = abs(value - original) <= tolerance ? original : value
+                let kind = constraint.kind.dimensionKind
+                let adjusted = try source.adjusted(from: original, to: target, as: kind)
+                let evaluated = try SketchDimensionInput(adjusted.localized(), kind: kind, unit: adjusted.lengthUnit,
+                                                         parameters: self.parameterValues)
+                formulas[field] = adjusted
+                return evaluated.value
+            }
+
+            switch (field, startingValue, constraint.value) {
+            case (.scalar, .scalar(let original), .scalar):
+                draft.constraints[index].value = .scalar(try adjustedValue(from: original))
+            case (.coordinate(_, let axis), .point(let original), .point(var point)):
+                point[axis] = try adjustedValue(from: original[axis])
+                draft.constraints[index].value = .point(point)
+            default:
+                break
+            }
+            return []
         })
     }
 
@@ -3216,7 +3248,11 @@ final class SceneDocument: ObservableObject {
         var proposed = old, formulas = session.dimensionFormulas
         let suggestedJoints: [SketchConstraint]
         do { suggestedJoints = try edit.change(&proposed, &formulas) }
-        catch { report(error); return false }
+        catch {
+            if edit.dimensionFields.isEmpty { report(error) }
+            else { rejectSketchEdit(edit, from: old, to: proposed, message: error.localizedDescription) }
+            return false
+        }
         let remainingEntities = Set(proposed.entities.map(\.id))
         let projections = session.projectedEdges.filter {
             if case .projectedEdge(_, _, let entity) = $0 { entity != edit.unlinkProjection && remainingEntities.contains(entity) } else { false }
