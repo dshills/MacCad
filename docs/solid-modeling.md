@@ -1,0 +1,206 @@
+# Solid modeling
+
+[MacCad README](../README.md)
+
+## Preview and apply
+
+- Use **Model** to revolve a sketch around a construction line, combine active bodies, finish edges, or move and rotate a body. Choose the result mode and target in the inspector, then preview and apply. Drag across a numeric modeling value or its adjacent arrows to scrub it. Click the value to type. Option makes fine steps on dimensions and angles. Shift makes coarse steps on dimensions, angles, and counts. Once a preview is active, later edits update it automatically. Use **Show Inputs** in hole and edge commands to return to picking the original geometry.
+- A feature with several output bodies reports their total volume in Preview and after Apply. Expand **Result bodies** to see each volume. Select a body in the navigator to inspect its dimensions. A command that edits one body asks you to choose a target when the selected feature has several outputs.
+- New and changed bodies appear amber in shaded and Blueprint previews. If a command changes a hidden body, its result appears temporarily in Preview. The inspector reports how many bodies the command removes.
+- Click a visible sketch outline to select it. In **Extrude**, **Cut**, or **Revolve**, click an outline to choose that profile. In **Revolve**, the selected profile's amber construction lines can also be picked as the axis.
+- Choose **Edit Profile** beside the profile selector to revise a sketch while drafting an **Extrude**, **Cut**, or **Revolve**. **Cancel Sketch** restores the operation and its valid preview. **Finish Sketch** saves the sketch and returns to the same operation settings. Choose **Preview** to evaluate the revised geometry.
+- Click the cursor button beside **Target** to pick the body to modify. In Boolean, **Pick Tools** selects the other bodies. The target is blue and the tools are amber. The menus can also assign named hidden bodies. In Section view, clicking a cut surface in body-picking mode selects the body it came from.
+- An invalid number or selection is marked in the inspector. If a new input or solid fails, MacCad keeps the last successful preview visible and labels it **Previous preview**. **Apply** becomes available again after the current inputs produce a valid solid. A rejected sketch constraint highlights its dimension and affected geometry while keeping the last solved shape.
+
+## Dimensions and parameters
+
+- Select a committed feature to see its modeling parameters in the inspector. Drag a highlighted value to preview a change, or click the value to edit it directly. Apply records one feature edit, and Escape cancels the preview. To change the result mode of an Extrude, Revolve, or Sweep, choose **Edit Feature** and change **Result**. Join and Cut update the selected target. The downstream review identifies any later feature that uses a body made unavailable by the change. Switching back to **New Body** restores matching bodies and their references, including after reopening.
+- Type arithmetic directly into sketch and modeling dimensions. For example, `1 in / 2 - 4 mm` gives 8.7 mm, `360 deg / 8` gives 45°, and `(6 + 2) / 2` gives a pattern count of 4. A length with no unit uses the document units. To give a fraction its own unit, type `(1 / 8) in`. A committed feature stores the evaluated value.
+- Choose **Model → Parameters…** to define a named length, angle, or number. Use a name in a driving sketch dimension or modeling field. For example, define `stock_width` as `60 mm`, use it for the width of a dimensioned rectangle, and enter `stock_width / 6` as the extrusion distance. Drag a value in the parameter ledger to start a live preview, or click it to edit the exact expression. Option makes fine steps and Shift makes coarse steps. Adjusting a computed value adds an offset while keeping its named references. After typing an expression, choose **Preview**, then switch between **Current** and **Proposed** to compare the solid. **Apply** commits the changes in one undo step, and **Cancel** restores the committed geometry.
+- Click a parameter name to rename it. **Apply** updates its references throughout the document in one undo step. Click the link count beside a parameter to see dependent parameters, features with linked formulas, and later features that use their results.
+
+## Solid appearance
+
+Select a body and use **Appearance** in its inspector to choose **Plastic**, **Steel**, or **Aluminum**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.
+
+## Drill a hole or bolt circle
+
+1. Click a planar face where you want the hole and choose **Hole**. You can also choose a face from **Subshape Selection**. Refine **Center X**, **Center Y**, and **Diameter** in the inspector, or click the same face again before previewing. MacCad resolves these clicks against the exact face and its rim, including on thin rings.
+2. Choose **Blind** for a fixed depth or **Through All** to follow the stock thickness. For a blind hole, choose **Flat** or **Drill Point** under **Bottom**. Drill Point starts at the cylindrical depth and defaults to an included angle of 118°. The angle accepts a named parameter, and the inspector shows **Total depth to tip**. Choose **Counterbore** for a flat seat or **Countersink** for a tapered seat. Enter the entrance diameter and either the counterbore depth or the countersink included angle.
+3. Use **Rectangular** or **Circular** in **Pattern** to repeat the hole and its entrance. Use **Pick X Step** or **Pick Y Step** to set signed rectangular spacing from the seed hole. For a circular pattern, use **Pick Center on Face** to place the orbit center independently of the seed. The guide shows the shaft and entrance outlines at each position. The count includes the seed hole.
+4. For a dimensioned bolt circle, set **Seed Placement** to **Pitch Circle**. Enter **Pitch Diameter** and **Seed Angle** as values or named parameters. The angle starts at the face's local +X and turns toward +Y. Changing **Orbit Center X** or **Orbit Center Y** moves the entire ring. Switching placement modes initializes the new fields from the current solved position.
+5. Choose **Preview**. In **Blueprint**, the leader on a visible entrance rim gives the shaft, depth, entrance dimensions, and the number of pattern positions that cut material. A circular pattern also shows pitch diameter and angular spacing. A rectangular pattern shows its grid and signed steps along the face’s local axes. The callout lists planned positions and exclusions when they change the cut count. It follows rigid moves and later cuts or edge finishes that preserve the hole cavity. Choose **Apply** to keep the result. Select the Hole in the feature list and choose **Edit Feature** to change its dimensions or pattern.
+
+For an irregular hole layout, finish a sketch with circles or arcs whose centers locate the holes. The sketch plane can be offset from the entry face and must be parallel to it. Select that face, start **Hole**, and choose **Placement → Sketch Centers**. Choose the **Layout Sketch**, then check the centers you want. **Look at Layout** faces the entry plane and **Edit Layout** opens the linked sketch. The Hole's Diameter and Entrance fields size every opening. Changing the sketch later moves the holes with their selected centers.
+
+Set **Depth** to **To Face** to stop at a planar face on the target or another earlier body. Use **Pick End Face** in the viewport or **Choose End Face** for a face on a hidden body. Every included copy stops on that same plane, so a sloped face can give different depths across a pattern. The hole follows the end face when its source changes. Use **Replace End Face** if the reference changes.
+
+Set **Placement Origin** to **Face Centroid** when the hole or bolt circle should follow the face as the stock moves or changes size. Switching origins keeps the current positions. Use **Center Hole on Face** for a single hole or **Center Pattern on Face** for a circular pattern, or enter offsets from the centroid. The blue cross marks the reference origin. On a ring, the centroid can lie in the opening. A centered bolt circle still places its seed at the pitch radius.
+
+To leave individual positions undrilled, choose **Pick Positions** and click the hole centers in the viewport, or uncheck them in **Pattern Positions**. An × marks each omitted position. Choose **Done Picking** to keep the selection changes, or press Escape to restore the previous selection. The seed stays included. Omissions follow their row and column or circular instance number when the dimensions change. If a smaller pattern hides an omitted position, growing it again restores that omission.
+
+![MacCad showing a flange with six countersunk holes and its editable circular pattern parameters](screenshots/bolt-circle.jpg)
+
+## Pattern a sketch cut
+
+1. Start a sketch on a datum or planar face. In **Precision tools**, use **Positioned Circle** for a round opening or **Dimensioned Slot** for a straight slot with semicircular ends. For a slot, choose the direction, first cap center, distance between cap centers, and width. Its overall length is the center distance plus the width. The slot's anchor, construction length, and cap radius remain editable driving dimensions and accept named parameters.
+2. Finish the sketch. Choose **Model → Cut**, select the target body, and use **Through All** for holes that should stay open when the stock thickness changes. Use **Reverse** to cut into stock from its outward-facing top plane, or **Both Directions** to cut through both sides of a sketch plane. Use **Fixed Depth** for blind pockets.
+3. In **Pattern**, choose **Rectangular** for rows and columns along the sketch axes, or **Circular** for a bolt circle or radial slots. Amber outlines show the layout before Preview. For a circular pattern, enter the center coordinates or use **Pick Center on Sketch Plane** and click in the viewport. The pick snaps to nearby sketch points, including the origin. Use a 360° sweep for a full ring or a smaller signed sweep for an arc whose last position lands at the entered angle. The count includes the original.
+4. Preview and apply the cut. You can edit the pattern and depth as one feature, undo it as one action, or build later operations on its resulting edges.
+
+## Reuse contours from one sketch
+
+1. Open **Extrude**, **Cut**, or **Revolve**, choose your sketch, and set **Profile Geometry** to **Selected Contours**. Use the contour checkboxes or choose **Pick Contours** and click their outlines in the viewport. Choose **Done Picking** to return to the preview controls.
+2. Select an outer contour and any enclosed contours that should become holes. Separate open geometry can stay in the sketch. Use Preview to check the result, then Apply.
+3. Start another feature from the same sketch to use a different set of contours. Each feature follows edits to its chosen curves. If a source curve is deleted or changed to construction, edit the affected feature and choose its current contours again.
+
+For a turned shaft, draw the blank and groove sections in one sketch with a straight construction axis. Use the blank contour in **Revolve → New Body**, then use the groove contour in **Revolve → Cut** with the same axis.
+
+## Choose an axis for Revolve
+
+1. Finish a closed profile and open **Model → Revolve**. Choose **Sketch X** or **Sketch Y** to turn about a local axis through the sketch origin. Choose **Construction Line** to use a straight line in the sketch instead.
+2. To follow an existing solid edge, choose **Reference Edge** and pick a straight edge in the profile's plane from the **Edge** menu or with the viewport picker. If an upstream edit moves the edge, the revolve follows it. If the edge leaves the profile plane, use **Edit Feature** to choose an eligible replacement.
+3. Use a negative angle to turn in the opposite direction. **Preview** and **Apply** use the same axis for New Body, Join, or Cut.
+
+## Pattern a revolved cut or join
+
+1. Draw a closed section. In **Revolve**, select the sketch and axis, set the revolve angle, and choose **Cut** or **Join** with the target body.
+2. Choose **Rectangular** to copy the profile and axis along the sketch axes, or **Circular** to rotate both about a center in the sketch plane. Use **Pick Center on Sketch Plane** or enter its coordinates for a circular layout. A full turn spaces copies evenly. A partial signed sweep places the last copy at the entered angle. The count includes the original.
+3. Check the profile and axis guides, then **Preview** the material added or removed. **Apply** saves the layout, revolve angle, and target as one feature. Counts, spacings, center, and angles accept named parameters.
+
+## Pattern an additive extrusion
+
+1. Finish a boss or rib sketch, open **Extrude**, and choose **Join** and its target body. Set a start and direction that overlap the stock and extend beyond it. For a sketch on the top face, a small negative **Start Offset** brings the profile inside the stock before an outward extrusion.
+2. Choose **Rectangular** or **Circular** in **Pattern**. Set the signed spacings or circular center and sweep. The viewport shows all positions before Preview. Use **To Face** on a sloped face to give each copy the height it needs to reach the same plane.
+3. Check **Material added**, then choose **Apply**. The same target body contains the complete array. Edit the extrusion to change the layout, pitch, or depth together.
+
+## Pattern a solid
+
+1. Select a body and choose **Model → Body Pattern**. Choose **XY**, **XZ**, or **YZ**, or use **Pick Planar Face**. A face can belong to the source or a separate body. **Choose Face** also lists earlier faces on hidden bodies.
+2. For **Rectangular**, set the counts and signed steps along the displayed axes. For **Circular**, enter the instance count, center, and signed sweep. The center uses world datum coordinates or face coordinates measured from the face centroid. **Look at Pattern Plane** faces the plane so you can pick and snap to its origin. A full turn spaces the bodies evenly, and a partial sweep places the last body at the entered angle.
+3. Choose **New Bodies** for independent copies or **Join Source** to make one connected solid. Joined copies can meet along faces or overlap, including in a chain where each copy meets its neighbor. The count includes the source.
+4. Choose **Preview** and **Fit Pattern**. **Join Source** reports the material added and keeps the source body’s name. If the layout leaves a gap or adds no material, the last valid preview stays visible while you adjust the pattern. The result follows edits to the source or selected face.
+
+## Mirror a solid
+
+1. Select a body and choose **Model → Mirror Body**. Choose **XY**, **XZ**, or **YZ**, or pick a planar face from the model.
+2. Use **Plane Offset** to shift the mirror plane along its normal. A face uses its outward normal. The offset accepts arithmetic and named parameters.
+3. Choose **New Body** for a separate mirrored copy or **Join Source** to make one symmetric solid. A joined mirror can meet the source along a shared face or overlap it. For a half model, choose the face at the symmetry boundary or the datum it lies on.
+4. Choose **Preview** and **Fit Mirror**. **Join Source** reports the material added. The result follows edits to the source, support plane, and offset. If an offset separates the halves or adds no material, the last valid preview stays visible while you correct it.
+
+## Split a solid
+
+1. Select a body and choose **Model → Split Body**. The YZ datum starts centered on the target bounds. Choose another datum or **Pick Planar Face**. Use **Center on Target** to center the chosen datum on the current target.
+2. Use **Plane offset** to place the split along the displayed normal. A picked face uses its outward normal, so a negative offset moves inward from that face.
+3. Choose **Keep Both**, **Keep Positive**, or **Keep Negative** under **Sides to keep**. The positive side follows the plane normal. Use **Preview** to check the retained volumes and **Fit Split** to frame the result, then choose **Apply**. The negative side keeps the target's name and history. The positive side keeps its own body identity. If a later edit discards a side, restore it or replace the affected downstream references.
+
+## Combine or intersect solids
+
+1. Select the body you want to update and choose **Model → Boolean**. Add one or more tool bodies by name with **Add Tool**, including hidden bodies. With **Pick Tools**, click visible bodies to include or remove them, then choose **Done Picking**. Escape restores the previous picks.
+2. Choose **Union** to combine the bodies, **Cut** to remove all the tool volumes from the target, or **Intersect** to keep the material shared by the target and every tool. Turn on **Keep Tools** to reuse the tools in later features.
+3. Choose **Preview** to see the result with the tools hidden. **Show Inputs** brings back the operands. **Apply** keeps the target's identity and consumes the tools unless you chose to keep them. To edit a saved operation, select its Boolean feature. You can replace a tool in its named menu or remove its row.
+
+## Rotate a solid around a pivot
+
+1. Select a body and choose **Model → Move / Rotate**. In **By Axes**, choose **World Origin**, **Body Centroid**, or **World Point** for **Rotation Pivot**.
+2. For **World Point**, enter the X, Y, and Z coordinates or named length expressions. **Body Centroid** follows the body’s center of mass before the move, including upstream size changes.
+3. Enter the rotations and any translation, then choose **Preview** and check the pivot marker. Rotation runs in world X, Y, and Z order before translation. **Apply** keeps the same body and replays its downstream features.
+
+## Align two planar faces
+
+1. Choose **Move / Rotate → Align Faces**, or search for **Align Faces** with Command-K. Choose the body to move and pick its **Moving Face**. Pick the **Fixed Face** on a second body in the viewport or through the face menu.
+2. Choose **Opposed** to face the surfaces toward each other, or **Same Direction** to align their outward normals. The face centroids line up. A positive **Gap** moves the body along the fixed face’s outward normal. **Twist** rotates the body about that normal through the aligned face centers. Both inputs accept named parameters.
+3. Choose **Preview**, then **Apply**. The bodies remain separate. The alignment follows both face references when their upstream geometry changes.
+
+## Align a shaft with a bore
+
+1. Search for **Align Circular Edges** with Command-K, or open that mode in **Move / Rotate**. Choose the moving body, then pick one of its circular rims and a fixed rim on another body. The rim menus show diameters and include eligible rims on hidden bodies.
+2. Check the arrows for both axes. Use **Same Direction** or **Opposed** to orient the moving body. **Axial Offset** moves its rim center along the fixed arrow. **Twist** rotates it around that axis. Both fields accept named parameters.
+3. **Preview** and **Apply**. The feature keeps both rim references and rebuilds the moving body when either input changes.
+
+## Shell an enclosure
+
+1. Choose **Model → Shell** on a rectangular, rounded rectangular, circular, or obround prism without internal openings. Shell also accepts tapered rectangular or rounded rectangular blanks and circular tapers with coaxial caps. To make a tapered enclosure with rounded corners, use **Draft Faces → Select All Walls** on a rounded rectangle extrusion. A two-section **Loft** works when each corresponding rounded corner keeps the same axis. Moved and imported STEP bodies can supply these shapes.
+2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. **Wall Thickness** is measured perpendicular to the exterior wall, even on a taper. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters.
+3. Choose **Preview**, then **Look at Opening** to face the cavity. Check **Stock Depth**, **Cavity Depth**, and the remaining material volume before **Apply**. The shell keeps the outside dimensions and target body identity. You can use the cavity floor as the support for a later feature such as Hole.
+
+## Extrude or cut to a face
+
+1. Choose **To Face** in Extrude's **Extent** or Cut's **Depth**. Set the sweep direction to **Normal** or **Reverse**.
+2. Choose **Pick End Face** and click a planar face. Use **Choose Face** to select a face by body, including a hidden body. The sweep ends on the full plane of that face, including beyond its trimmed edges.
+3. Preview and apply the feature. Moving the end face through an upstream edit changes the sweep automatically. For rectangular and circular patterns, each copy ends on that same plane. If a copy cannot reach the plane across its whole profile, MacCad identifies its column and row or circular instance and keeps the last valid preview.
+
+## Start an extrusion or cut on an offset plane
+
+1. In **Extrude** or **Cut**, set **Start** to **Offset Plane**. Enter a signed **Start Offset** or a named parameter. Positive values follow the sketch normal. The amber outline shows the shifted start.
+2. Choose **Direction** and set the extent. A fixed **Symmetric** extrusion centers its total depth on the shifted plane. **To Face** measures travel from that plane. A one-direction **Through All** cut starts there and continues through the target on the selected side.
+3. **Preview** and **Apply**. Edit the extrusion to move its start while keeping the sketch available to other features.
+
+## Extrude a thin wall from a sketch path
+
+1. Finish a sketch with one connected path of lines and tangent arcs, or a single circle. The path can be open or closed. Mark guides as construction.
+2. Open **Extrude** or **Cut** and choose **Thin Wall** in **Cross Section**. You can also search for **Thin Extrude** from Command Search. Set **Wall Thickness** to the total width centered on the path. It accepts a length or a named parameter. Line corners are mitered.
+3. Set the direction and extent, then choose **Preview** and **Apply**. Use **Edit Feature** to change the thickness or **Edit Path** to revise the sketch. A thickness that collapses the section keeps the previous preview visible.
+
+## Fillet with two endpoint radii
+
+1. Open **Fillet**, choose **Variable Radius** in **Method**, and select a straight edge or arc. The blend follows the entire open tangent chain of straight edges and arcs.
+2. Enter **Start Radius** and **End Radius**. Both accept named length parameters. The radius changes with distance along the chain. Check the **Start** and **End** labels on the input solid, then use **Swap Ends** to reverse the taper.
+3. **Preview** and **Apply**. Use **Show Inputs** to see the original geometry or **Edit Feature** to revise the saved radii. If an edit changes the endpoints, inspect the current ends before accepting a replacement.
+
+Open **Blueprint** to see the radius callout on the blend during Preview or when the saved Fillet is selected. This works for both constant-radius and variable-radius fillets.
+
+## Chamfer with two distances or an angle
+
+1. Open **Chamfer** and select one or more edges on the same planar face. Choose **Two Distances** or **Distance and Angle** and pick from the eligible reference faces.
+2. Enter the setback on the reference face. Then enter either the setback on the other side of each edge or the bevel angle measured from the reference face. The values accept named parameters.
+3. Choose **Preview** to check the bevel, then **Apply**. The feature retains the edges and reference face for later editing and replay.
+
+In **Blueprint**, the callout shows the chamfer dimensions on a visible bevel face during Preview or when the saved feature is selected. When there are two setbacks, the first is on the reference face. The angle in **Distance and Angle** mode is measured from that same face.
+
+## Draft solid walls
+
+1. Select a body and choose **Model → Draft Faces**. Use **Pick Neutral Face** to click the planar face that stays fixed, or select it from **Choose Face**.
+2. Choose **Pick Walls**, click the walls you want to taper, then choose **Done Picking Walls**. Open **Choose Walls** to select individual faces by name. Use **Select All Walls** beside the selection count to taper the whole perimeter, including the tangent sides and corners of a rounded enclosure. A wall must meet the neutral face and be planar or cylindrical along the pull direction.
+3. Enter a signed **Draft angle** in degrees or use a named angle parameter. A positive angle narrows the body away from the neutral face, and a negative angle widens it. **Preview** the taper, then **Apply**. Edit **Draft Faces** in the feature history to revisit the angle and face selections.
+
+## Loft between sketches
+
+1. Draw one rectangle, rounded rectangle, or circle on each of two to eight separate parallel sketch planes. Align rectangle sides and use the same corner style for every rectangular section. Circles can connect to either corner style, including a round inlet on a rounded rectangular duct. The size, center, and corner radius can change at each plane.
+2. Choose **Model → Loft**. Pick the sketches in spatial order from either end. Use **Add Section** to insert a station. The inspector shows each section's dimensions and signed distance from the first plane. **Look at Section** faces the focused sketch. Use **Sort by Plane** to correct the order or **Reverse Order** to swap the ends.
+3. Choose **New Body** for a separate solid, **Join** to add a tapered feature, or **Cut** to remove a tapered volume. For Join and Cut, choose a **Target** with material overlapping the loft. **Preview** shows the added or removed volume. **Apply** keeps the target’s identity. To revise the result, edit the source sketches or choose **Edit Feature** on the Loft. A New Body loft also supports sketches on either end face.
+
+Turn on **Hollow Loft** for an open transition or duct. Enter a **Wall Thickness** or a named length parameter. The thickness is measured inward in each sketch plane. For rounded sections, the inset also reduces the inside corner radius. If an opening or inside corner collapses, the inspector identifies that section and keeps the last valid preview while you adjust the thickness.
+
+## Sweep a solid, tube, or duct
+
+1. Draw an open route or closed loop from lines, arcs, or splines. Select the path sketch and choose **Sketch Normal to Path**. Pick the first segment and its **Start** or **End**, then choose **Open Sketch**. Draw one circle, rectangle, or rounded rectangle centered at the sketch origin and finish the sketch. Leave room around the inside of each bend. Each circular path arc must turn less than 180°.
+2. Choose **Model → Sweep**. A section created with **Sketch Normal to Path** fills in its path and starting segment. For other section sketches, choose the **Path sketch** and **Start segment**. **Connected Path** traces up to 16 tangent segments and identifies a closed loop. **Look at Section** faces the cross-section at the start.
+3. Choose **New Body** for a separate solid, **Join** to add material along the route, or **Cut** to mill a groove or channel. For Join and Cut, choose the **Target** body by name or pick it in the viewport. The preview reports the added or removed volume. Apply keeps the target's identity, and the result follows edits to both sketches.
+4. For a hollow section, turn on **Hollow tube** or **Hollow duct** and enter a wall thickness or named length parameter. A rounded duct also needs room for its inside corner radius. An open route has open ends. A closed route has a continuous enclosed passage that you can inspect in **Section** view. Use **Retrace** in **Edit Feature** to include newly connected segments.
+
+If a section loses its endpoint, select it in the navigator and choose **Replace Reference**. Pick another earlier path segment, then use **Open Sketch** and **Finish Sketch** to keep the existing section geometry on the new plane.
+
+In a path-normal sketch, **Dimensioned Rectangle** and **Rounded Rectangle** default to **Center** at the origin. Bind width, height, and corner radius to their own parameters. Resizing keeps the section on the route.
+
+On a line, arc, or spline, choose **From Start** or **From End** in **Position** to place the sketch a measured distance along the curve. Enter a length or named length expression. Use **Edit Path Position** on the feature to change it later. **Single Segment** sweeps from the station to the opposite endpoint. **Connected Path** follows the rest of an open route or returns to the station around a complete closed loop. The Sweep inspector shows whether the route is closed. If a source edit breaks a saved loop, use **Retrace** after repairing the path or choose the new route explicitly.
+
+For a circular route, draw one circle and choose **Sketch Normal to Path**. In **Position**, choose a quarter-turn preset or **Custom**. Enter a signed angle from −360° to 360° or a named angle expression. Positive angles run counterclockwise from the path sketch’s local +X axis. The section follows the circle as its center and radius change. Use **Edit Path Position** on the section sketch to change its bearing. In **Sweep**, the circle uses the entire loop automatically.
+
+## Select edges for finishing
+
+- If Fillet or Chamfer needs more edges from a tangent contour, Preview marks the missing edges in the list. Choose **Add Tangent Edges** to add the exact continuation to your selection, then review the preview before applying.
+- For a constant-radius Fillet or any Chamfer, choose **Add Face Edges → Outer Perimeter** to select a planar face’s outer edges in one step. **All Boundary Loops** also includes hole rims and other openings. Click the face in the viewport or choose it by name. MacCad adds the edges to your current selection so you can review or remove individual edges before Preview.
+
+## Edit feature history and repair references
+
+- If an edit, suppression, or deletion affects later features, use **Current** and **Proposed** to compare the geometry. The review lists the affected features and reasons. Choose **Back to Sketch**, **Back to Command**, or **Back to Parameters** to revise an open draft, **Keep Edit** to commit, or **Cancel Change** to discard it.
+- Expand **References** in a feature inspector to follow its sketch, target, tool or support, or to open a feature that uses its result. A missing producer is shown as **Deleted feature**. In a body inspector, **Latest feature** opens the feature that produced the active body version.
+- Use **Replace Reference** on a blocked face sketch or Hole. Choose an earlier body and pick a planar face in the viewport or inspector. Compare the saved plane with the candidate’s plane, area, and centroid. **Look at Face** frames the selection from its outward side. A face sketch can also move to a datum. The replacement keeps the existing local dimensions and can be undone as one edit.
+- Use **Replace Reference** on a blocked Fillet or Chamfer. Inspect a candidate with the scope button in the edge list or Option-click it in the viewport. MacCad highlights it and shows its exact length and centroid. Use **Fit Edge** to frame it, then **Use as Replacement** to fill the active slot. Preview and apply the repair as one edit.
+- When a chain of features is blocked, use **Why Blocked** to follow the affected input to an earlier feature. The trail can lead to a suppressed sketch or the operation that consumed a required body version. **Downstream Features** shows the direct causes you would get by keeping a proposed edit.
+- Select a feature and choose **Move in History…** to change its position. The destination list respects its inputs and dependents. **Preview Move** lets you compare Current and Proposed and see any new conflicts before applying the move as one undoable edit.
+- Select a feature and choose **Insert Before…** to sketch or model using the part at that point in history. **Continue Body History** passes an updated body to its next consuming feature. Use **Fit Continued Geometry** to frame that feature in Current and Proposed before committing the insertion. A rigid Move / Rotate carries the original edge and face references with the body.
+- When a body shows its last valid geometry after a failed operation, the navigator shows **Upstream of** with the feature name. Click the label to open that feature’s inspector.
+
+**Replace Reference** keeps the edge slots of a Fillet or Chamfer. Pick replacements in order or choose the slot to repair. If you change the target body, the slots stay visible so you can assign edges on the new target.

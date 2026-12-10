@@ -5,3 +5,7 @@ Use Xcode or `Scripts/test-maccad.sh` for hosted tests, and reuse `.build/Derive
 For parallel focused hosted tests, run `Scripts/build-occt.sh --ensure` once before starting the runs. Each agent can use `python3 Scripts/with-maccad-scratch.py xcodebuild test` with `-only-testing`, its own absolute temporary `-derivedDataPath` under `.build`, and its own result bundle and log. Reuse each agent's directory for focused retries and remove the temporary directories after verification. Use `Scripts/test-maccad.sh` and the shared `.build/DerivedData` for the integrated full suite.
 
 Reuse one development app bundle for native walkthroughs and use a disposable copy of the document. Quit the instances you start for testing. Keep new scratch builds temporary and run `python3 Scripts/prune-build-cache.py` after a batch of ad hoc probes.
+
+## MacCad documentation
+
+Keep `README.md` short with the project overview, quick start, guide links, and representative screenshots. Put feature instructions and details in the appropriate guide under `docs/`. Link any new guide from the README.

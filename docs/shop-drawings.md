@@ -1,0 +1,23 @@
+# Shop drawings
+
+[MacCad README](../README.md)
+
+## Create a shop drawing
+
+1. Select a solid and choose **Shop Drawing…** in its inspector, or use **File → Shop Drawing…**. Choose the source in the **Body** menu.
+2. Choose the **Section plane** (**XY**, **XZ**, or **YZ**). Use **Percentage** to follow the body bounds or **World Coordinate** to hold the cut at an exact X, Y, or Z position. Enter the coordinate in document units and press Return. **Reverse View** flips the looking direction. The sheet shows Top, Front, Right, and Section A–A at one scale. The cut-line arrows in Front or Right mark the chosen direction. Extension lines on Top and Right show the overall sizes in the document’s display units.
+3. Turn on **Center Marks** to mark each verified opening that faces an orthographic view and has a visible rim. Turn on **Bolt Circles** to draw a pitch centerline for circular patterns with at least two visible openings in that view. Use **Hole Dimensions… → Add Dimension** to locate a center from the left or bottom body bound or to measure straight-line, horizontal, or vertical spacing between two centers. Pick Top, Front, or Right and click the centers on the preview. A spacing dimension marks the first and second centers and draws their span. Use the named menus when centers overlap. **Done** returns to the sheet with numbered marks and the current dimensions.
+4. Choose **Save Layout**, then save the MacCad part to keep the body-specific settings. Reopen **Shop Drawing…** to restore the layout. After you commit a model edit, the window refreshes the views, section, and dimensions.
+5. Choose **Export PDF…**. If a body or required Hole result is unavailable, repair the feature or choose a different body. If a referenced center is missing or fully covered, open **Hole Dimensions…** to repair or remove its dimension. Uncovering a rim also restores its saved dimension.
+
+Choose **Horizontal Spacing** or **Vertical Spacing** for the distance along one axis of the selected view. **Center Spacing** measures the straight-line span in that view. All three dimensions can use the same pair of centers and will update when the part changes.
+
+Use **Cancel Export** while MacCad is preparing the PDF. An earlier file stays intact until the new sheet is installed. MacCad reports the destination when the export finishes.
+
+Use **Paper** to choose A3 or A4 landscape, and **Scale** to choose **Automatic** fit or a fixed print ratio. MacCad shows a fit preview and disables export if the selected ratio exceeds the page. Print at actual size to preserve the PDF ratio.
+
+Use **Title Block…** to add the part number, drawing revision, or material. Choose **Apply** to update the sheet and **Save Layout** to keep the entries with that body. The model revision shown in the header continues to track the geometry.
+
+Turn on **Hidden Edges** to show concealed edges as dashed lines in Top, Front, and Right. This can show the floor of a blind hole in a side view. **Save Layout** keeps the setting with the selected body.
+
+![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](screenshots/bolt-circle-shop-drawing.jpg)
