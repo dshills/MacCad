@@ -558,7 +558,7 @@ final class SketchTools: ObservableObject {
         }
     }
 
-    enum PrecisionInput: Hashable { case dimensionedRectangle, regularPolygon, roundedRectangle }
+    enum PrecisionInput: Hashable { case dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle }
 
     struct PrecisionInputRequest: Equatable {
         let input: PrecisionInput
@@ -1697,13 +1697,16 @@ struct SketchInspector: View {
     private enum Input {
         case rectangleX, rectangleY, width, height
         case centeredDiameter, centerX, centerY, positionedDiameter
-        case slotX, slotY, slotDistance, slotWidth
+        case slotX, slotY, slotDistance, slotWidth, slotAngle
         case polygonX, polygonY, polygonDiameter
         case roundedX, roundedY, roundedWidth, roundedHeight, roundedRadius
     }
     private enum PolygonSize: String, CaseIterable {
         case inscribed = "Inscribed diameter", circumscribed = "Circumscribed diameter"
         func diameterFactor(sides: Int) -> Double { self == .inscribed ? 2 * cos(.pi / Double(sides)) : 2 }
+    }
+    private enum SlotDirection: String, CaseIterable {
+        case horizontal = "Horizontal", vertical = "Vertical", atAngle = "At Angle"
     }
     private struct InputIssue: LocalizedError {
         let field: Input, message: String
@@ -1714,7 +1717,8 @@ struct SketchInspector: View {
         var rectanglePlacement: SketchDraft.RectanglePlacement
         var rectangleX = "0", rectangleY = "0", width = "60", height = "40"
         var diameter = "10", circleX = "10", circleY = "10", positionedDiameter = "6"
-        var slotAxis = SketchDraft.SlotAxis.horizontal
+        var slotDirection = SlotDirection.horizontal
+        var slotAngle = "45"
         var slotX: String, slotY: String, slotDistance: String, slotWidth: String
         var polygonSides = 6, polygonOrientation = SketchDraft.PolygonOrientation.flatBottom, polygonSize = PolygonSize.inscribed
         var polygonX = "0", polygonY = "0", polygonDiameter: String
@@ -1736,6 +1740,7 @@ struct SketchInspector: View {
     let session: SketchSession
     let planeOffsetFocus: UUID?
     @State private var inputs: PrecisionInputs
+    @State private var slotInputsExpanded = false
     @State private var polygonInputsExpanded = false
     @State private var roundedInputsExpanded = false
     @State private var inputIssue: InputIssue?
@@ -1783,6 +1788,7 @@ struct SketchInspector: View {
                 }
                 .onChange(of: tools.precisionInputRequest) { _, request in
                     guard let request else { return }
+                    if request.input == .dimensionedSlot { slotInputsExpanded = true }
                     if request.input == .regularPolygon { polygonInputsExpanded = true }
                     if request.input == .roundedRectangle { roundedInputsExpanded = true }
                     Task { @MainActor in await Task.yield(); scroll.scrollTo(request.input, anchor: .top) }
@@ -1937,11 +1943,19 @@ struct SketchInspector: View {
                 }
                 Button("Add Positioned Circle", action: positionedCircle)
             }
-            DisclosureGroup("Dimensioned Slot") {
+            DisclosureGroup("Dimensioned Slot", isExpanded: $slotInputsExpanded) {
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                     GridRow {
                         Text("Direction")
-                        enumPicker("Slot direction", selection: $inputs.slotAxis).labelsHidden().pickerStyle(.segmented)
+                        enumPicker("Slot direction", selection: $inputs.slotDirection).labelsHidden()
+                    }
+                    if inputs.slotDirection == .atAngle {
+                        GridRow {
+                            Text("Angle from +X")
+                            numericField("Angle (°)", value: $inputs.slotAngle, input: .slotAngle)
+                                .accessibilityLabel("Slot angle")
+                                .help("Counterclockwise from sketch +X. Accepts angle expressions.")
+                        }
                     }
                     precisionRow("First center X", label: "Slot first center X", value: $inputs.slotX, input: .slotX)
                     precisionRow("First center Y", label: "Slot first center Y", value: $inputs.slotY, input: .slotY)
@@ -1949,7 +1963,7 @@ struct SketchInspector: View {
                     precisionRow("Width", label: "Slot width", value: $inputs.slotWidth, input: .slotWidth)
                 }
                 Button("Add Dimensioned Slot", action: positionedSlot)
-            }
+            }.id(SketchTools.PrecisionInput.dimensionedSlot)
             DisclosureGroup("Regular Polygon", isExpanded: $polygonInputsExpanded) {
                 let diameterLabel = inputs.polygonSize == .inscribed && inputs.polygonSides.isMultiple(of: 2) ? "Across flats" : "Diameter"
                 VStack(alignment: .leading, spacing: 7) {
@@ -2393,11 +2407,28 @@ struct SketchInspector: View {
             let r = Curve.supportedRadiusRange
             let radius = try length(inputs.slotWidth, field: .slotWidth, label: "slot width", range: (2 * r.lowerBound)...(2 * r.upperBound)).asRadius()
             var addition = SketchDraft(coordinateSpace: space)
-            let dims = try addition.positionedSlot(firstCenter: Point2(x.value, y.value), centerDistance: distance.value,
-                                                   radius: radius.value, axis: inputs.slotAxis)
+            let center = Point2(x.value, y.value)
+            let angle: SketchDimensionInput?
+            let dims: SketchDraft.SlotDimensions
+            if inputs.slotDirection == .atAngle {
+                let input: SketchDimensionInput
+                do { input = try SketchDimensionInput(inputs.slotAngle, kind: .angle, unit: document.unit, parameters: document.parameterValues) }
+                catch { throw InputIssue(field: .slotAngle, message: error.localizedDescription) }
+                guard SketchConstraint.Kind.angle.acceptsScalar(input.value) else {
+                    throw InputIssue(field: .slotAngle, message: SketchConstraint.Kind.angle.scalarRangeMessage)
+                }
+                angle = input
+                dims = try addition.positionedSlot(firstCenter: center, centerDistance: distance.value, radius: radius.value,
+                                                   angle: input.value)
+            } else {
+                angle = nil
+                dims = try addition.positionedSlot(firstCenter: center, centerDistance: distance.value, radius: radius.value,
+                                                   axis: inputs.slotDirection == .horizontal ? .horizontal : .vertical)
+            }
             appendDraft(addition) { formulas in
                 formulas[.coordinate(dims.anchor, 0)] = x.formula; formulas[.coordinate(dims.anchor, 1)] = y.formula
                 formulas[.scalar(dims.centerDistance)] = distance.formula; formulas[.scalar(dims.radius)] = radius.formula
+                if let id = dims.angle, let angle { formulas[.scalar(id)] = angle.formula }
             }
         }
     }

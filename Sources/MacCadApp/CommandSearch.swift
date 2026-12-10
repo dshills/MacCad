@@ -11,7 +11,7 @@ struct CommandSearch: View {
         case alignFaces, alignCircularEdges
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch
-        case sketchPattern, sketchCircularPattern, dimensionedRectangle, regularPolygon, roundedRectangle
+        case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
 
         private struct Spec {
             let title: String, keywords: String
@@ -99,6 +99,7 @@ struct CommandSearch: View {
             case .sketchFillet: Spec("Sketch Fillet", "round radius corner tangent sketch profile", { $0.canBeginSketchFillet ? nil : "Finish the current interaction and draw two connected profile lines" }) { $0.beginSketchFillet() }
             case .sketchChamfer: Spec("Sketch Chamfer", "bevel straight corner setbacks equal two distances sketch profile", { $0.canBeginSketchChamfer ? nil : "Finish the current interaction and draw two connected profile lines" }) { $0.beginSketchChamfer() }
             case .dimensionedRectangle: Spec("Dimensioned Rectangle", "centered rectangle centre box anchor width height precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedRectangle) }
+            case .dimensionedSlot: Spec("Dimensioned Slot", "slotted hole obround capsule angle anchor center distance sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedSlot) }
             case .regularPolygon: Spec("Regular Polygon", "hexagon triangle pentagon octagon precision sketch across flats diameter", needTool) { $0.sketchTools.openPrecisionInput(.regularPolygon) }
             case .roundedRectangle: Spec("Rounded Rectangle", "box enclosure panel housing round rectangle corner radius center anchor precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.roundedRectangle) }
             case .featureMove: Spec("Move Feature in History", "reorder timeline earlier later dependency", {
@@ -125,7 +126,7 @@ struct CommandSearch: View {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
                     .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
-                    .dimensionedRectangle, .regularPolygon, .roundedRectangle
+                    .dimensionedRectangle, .dimensionedSlot, .regularPolygon, .roundedRectangle
                 ]
             } else if document.canStartFeature {
                 let historyAndInspection: [Self] = document.featureInsertion == nil

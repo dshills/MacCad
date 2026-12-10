@@ -849,20 +849,39 @@ public struct SketchDraft: Equatable, Sendable {
 
     public struct SlotDimensions: Sendable {
         public let anchor: CADID, centerDistance: CADID, radius: CADID
+        public let angle: CADID?
     }
 
     /// Adds an analytic capsule profile whose origin and dimensions remain editable.
     @discardableResult
     public mutating func positionedSlot(firstCenter: Point2, centerDistance: Double, radius: Double,
                                         axis: SlotAxis) throws -> SlotDimensions {
+        let direction = axis == .horizontal ? Point2(1, 0) : Point2(0, 1)
+        return try positionedSlot(firstCenter: firstCenter, centerDistance: centerDistance, radius: radius,
+                                  direction: direction, bearing: axis == .horizontal ? 0 : .pi / 2, axis: axis)
+    }
+
+    /// The bearing is measured counterclockwise from local positive X.
+    @discardableResult
+    public mutating func positionedSlot(firstCenter: Point2, centerDistance: Double, radius: Double,
+                                        angle: Double) throws -> SlotDimensions {
+        guard angle > 0, angle < 2 * .pi else {
+            throw SketchError.invalid("Enter an angle greater than 0° and less than 360°.")
+        }
+        let rotation = SketchRotation(angle: angle, pivot: .zero)
+        return try positionedSlot(firstCenter: firstCenter, centerDistance: centerDistance, radius: radius,
+                                  direction: rotation.x, bearing: angle, axis: nil)
+    }
+
+    private mutating func positionedSlot(firstCenter: Point2, centerDistance: Double, radius: Double,
+                                         direction: Point2, bearing: Double, axis: SlotAxis?) throws -> SlotDimensions {
         guard SketchConstraint.linearDimensionRange.contains(centerDistance),
               Curve.supportedRadiusRange.contains(radius) else {
             throw SketchError.invalid("Enter a center distance from 0.001 to 200,000 mm and a width from 0.002 to 200,000 mm.")
         }
-        let direction = axis == .horizontal ? Point2(1, 0) : Point2(0, 1)
         let across = radius * Point2(-direction.y, direction.x)
         let secondCenter = firstCenter + centerDistance * direction, margin = Point2(repeating: radius)
-        guard coordinateSpace.contains(firstCenter - margin), coordinateSpace.contains(secondCenter + margin) else {
+        guard [firstCenter, secondCenter].allSatisfy({ coordinateSpace.contains($0 - margin) && coordinateSpace.contains($0 + margin) }) else {
             throw SketchError.invalid("Place the entire slot within the sketch coordinate range.")
         }
 
@@ -870,9 +889,9 @@ public struct SketchDraft: Equatable, Sendable {
         let incoming = SketchEntity(.line(firstCenter - across, secondCenter - across))
         let outgoing = SketchEntity(.line(secondCenter + across, firstCenter + across))
         let farCap = SketchEntity(.arc(center: secondCenter, radius: radius,
-                                      startAngle: axis == .horizontal ? 3 * .pi / 2 : 0, sweep: .pi))
+                                      startAngle: Curve.positiveAngle(bearing - .pi / 2), sweep: .pi))
         let nearCap = SketchEntity(.arc(center: firstCenter, radius: radius,
-                                       startAngle: axis == .horizontal ? .pi / 2 : .pi, sweep: .pi))
+                                       startAngle: Curve.positiveAngle(bearing + .pi / 2), sweep: .pi))
         let profile = [incoming, farCap, outgoing, nearCap]
         guard centerline.curve.isValid(in: coordinateSpace),
               profile.allSatisfy({ $0.curve.isValid(in: coordinateSpace) }) else {
@@ -880,28 +899,51 @@ public struct SketchDraft: Equatable, Sendable {
         }
 
         let first = SketchRef(centerline.id, .start), second = SketchRef(centerline.id, .end)
+        let line = SketchRef(centerline.id, .entity)
         let anchor = SketchConstraint(.fixPoint, [first], .point(firstCenter))
-        let span = SketchConstraint(.length, [SketchRef(centerline.id, .entity)], .scalar(centerDistance))
+        let span = SketchConstraint(.length, [line], .scalar(centerDistance))
         let drivingRadius = SketchConstraint(.radius, [SketchRef(nearCap.id, .entity)], .scalar(radius))
-        let alignment: SketchConstraint.Kind = axis == .horizontal ? .verticalAlignment : .horizontalAlignment
-        entities += profile + [centerline]
-        constraints += [
+        let joins = Self.closedLoopCoincidences(profile.map(\.id))
+        var additions = [
             anchor, span, drivingRadius,
-            SketchConstraint(axis == .horizontal ? .horizontal : .vertical, [SketchRef(centerline.id, .entity)]),
             SketchConstraint(.coincident, [first, SketchRef(nearCap.id, .center)]),
             SketchConstraint(.coincident, [second, SketchRef(farCap.id, .center)]),
             SketchConstraint(.equalRadius, [SketchRef(nearCap.id, .entity), SketchRef(farCap.id, .entity)])
-        ] + Self.closedLoopCoincidences(profile.map(\.id))
-        // Each endpoint lies on the diameter across the centerline. The arc's
-        // initial sweep selects which side of that diameter closes the slot.
-        for cap in [nearCap, farCap] {
-            let center = SketchRef(cap.id, .center)
-            constraints += [
-                SketchConstraint(alignment, [center, SketchRef(cap.id, .start)]),
-                SketchConstraint(alignment, [center, SketchRef(cap.id, .end)])
+        ] + joins
+        var guides = [centerline]
+        var angleID: CADID?
+        if let axis {
+            additions.append(SketchConstraint(axis == .horizontal ? .horizontal : .vertical, [line]))
+            let alignment: SketchConstraint.Kind = axis == .horizontal ? .verticalAlignment : .horizontalAlignment
+            for cap in [nearCap, farCap] {
+                let center = SketchRef(cap.id, .center)
+                additions += [
+                    SketchConstraint(alignment, [center, SketchRef(cap.id, .start)]),
+                    SketchConstraint(alignment, [center, SketchRef(cap.id, .end)])
+                ]
+            }
+        } else {
+            // A local +X leg keeps the regular driving Angle editable in the sketch ledger.
+            let referenceLength = min(radius, 10)
+            let reference = SketchEntity(.line(firstCenter, firstCenter + Point2(referenceLength, 0)), construction: true)
+            guard reference.curve.isValid(in: coordinateSpace) else {
+                throw SketchError.invalid("The slot angle guide is too small for its sketch coordinates.")
+            }
+            guides.append(reference)
+            let base = SketchRef(reference.id, .entity)
+            let angle = SketchConstraint(.angle, [base, line], .scalar(bearing))
+            angleID = angle.id
+            additions += [
+                SketchConstraint(.coincident, [first, SketchRef(reference.id, .start)]),
+                SketchConstraint(.horizontal, [base]),
+                SketchConstraint(.length, [base], .scalar(referenceLength)),
+                angle
             ]
+            additions += joins.map { SketchConstraint(.tangentAtJoin, $0.refs) }
         }
-        return SlotDimensions(anchor: anchor.id, centerDistance: span.id, radius: drivingRadius.id)
+        entities += profile + guides
+        constraints += additions
+        return SlotDimensions(anchor: anchor.id, centerDistance: span.id, radius: drivingRadius.id, angle: angleID)
     }
 
     public mutating func centeredCircle(between first: SketchRef, and second: SketchRef, radius: Double) throws {

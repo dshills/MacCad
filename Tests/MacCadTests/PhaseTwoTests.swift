@@ -419,6 +419,73 @@ final class PhaseTwoTests: XCTestCase {
         try checkSolid(reopened, y: 10)
     }
 
+    @MainActor func testAngledDimensionedSlotReplaysNamedBearingAndPreservesItsSolid() async throws {
+        let history = makeHistory(), center = Point2(10, 12), span = 25.0, radius = 4.0, depth = 6.0
+        func bearing(_ degrees: Int) throws -> DocumentParameter {
+            try DocumentParameter(name: "slot_bearing", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))
+        }
+        var draft = SketchDraft()
+        XCTAssertThrowsError(try draft.positionedSlot(firstCenter: center, centerDistance: span, radius: radius, angle: 0))
+        XCTAssertTrue(draft.entities.isEmpty)
+        let dimensions = try draft.positionedSlot(firstCenter: center, centerDistance: span, radius: radius, angle: 35 * .pi / 180)
+        let angle = try XCTUnwrap(dimensions.angle)
+        let sketch = try Feature(.sketch(.init(frame: .init(.xy), draft: draft)), inputs: [.datum(.xy)],
+                                 expressions: [.init(field: .sketchDimension(.scalar(angle)), formula: .init("slot_bearing", unit: .mm))])
+        let extrude = Feature.extrude(sketch.id, distance: depth)
+        try await setParameters([bearing(35)], in: history)
+        try await append([sketch, extrude], to: history)
+        let original = try firstBody(in: history)
+        let document = try await openDocument(copyOf: history.current.package)
+
+        func check(_ document: SceneDocument, degrees: Double) throws {
+            let solved = try XCTUnwrap(document.part.sketches[sketch.id]?.solution)
+            XCTAssertEqual(solved.status, .fullyConstrained)
+            XCTAssertEqual(solved.degreesOfFreedom, 0)
+            XCTAssertEqual(solved.sketch.entities.map(\.id), draft.entities.map(\.id))
+            let radians = degrees * .pi / 180
+            let axis = Point2(cos(radians), sin(radians)), far = center + span * axis
+            let outline = solved.sketch.entities.filter { !$0.construction }.map(\.curve)
+            XCTAssertEqual(outline.count, 4)
+            for (index, expected) in [(1, far), (3, center)] {
+                guard case .arc(let cap, let r, _, let sweep) = outline[index] else { return XCTFail("Expected a slot cap") }
+                XCTAssertLessThan(simd_distance(cap, expected), 1e-6)
+                XCTAssertEqual(r, radius, accuracy: 1e-6)
+                XCTAssertEqual(sweep, .pi, accuracy: 1e-6)
+                let side = outline[index - 1]
+                guard case .line(let start, let end) = side else { return XCTFail("Expected a straight slot side") }
+                XCTAssertEqual(simd_length(end - start), span, accuracy: 1e-6)
+                XCTAssertEqual(simd_dot(end - start, end - cap), 0, accuracy: 1e-5)
+            }
+            let solid = try document.firstBody()
+            XCTAssertEqual(solid.version, original.version)
+            XCTAssertEqual(solid.scene.properties.volume, (2 * radius * span + .pi * radius * radius) * depth, accuracy: 1e-5)
+            assertDistance(solid.scene.properties.minimum,
+                           SIMD3(min(center.x, far.x) - radius, min(center.y, far.y) - radius, 0), accuracy: 1e-6)
+            assertDistance(solid.scene.properties.maximum,
+                           SIMD3(max(center.x, far.x) + radius, max(center.y, far.y) + radius, depth), accuracy: 1e-6)
+        }
+
+        document.editFeature(sketch.id)
+        XCTAssertEqual(CommandSearch.Command.matching("Dimensioned Slot", in: document).first, .dimensionedSlot)
+        document.cancelSketchEditing()
+        try check(document, degrees: 35)
+        var changed = document.part.package.manifest
+        changed.setParameters([try bearing(115)])
+        document.beginParameterEditing()
+        document.previewParameterChanges(changed)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyParameterPreview(changed), document.error ?? "")
+        document.applyParameterPreview(changed)
+        try check(document, degrees: 115)
+        document.undo()
+        try check(document, degrees: 35)
+        document.redo()
+        try check(document, degrees: 115)
+        let reopened = try await saveAndReopenDocument(document, named: "Angled Slot.maccad").document
+        try check(reopened, degrees: 115)
+        XCTAssertEqual(reopened.part.package.manifest.features.first { $0.id == sketch.id }?.expressions, sketch.expressions)
+    }
+
     @MainActor func testScaleSketchCurvesPreservesNamedDimensionsAndReplaysSameBody() async throws {
         let history = makeHistory()
         let stockX = try DocumentParameter(name: "stock_x", kind: .length, formula: .init("7 mm", unit: .mm))

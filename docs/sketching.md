@@ -53,6 +53,12 @@ Use **Trim** to remove a spline span where it meets a line, circle, arc, or anot
 2. Set **Anchor** to **Lower left** or **Center**. Enter its X and Y coordinates, the overall width and height, and one radius for all four corners. Each field accepts a named length expression.
 3. Choose **Add Rounded Rectangle**. The four straight sides and four tangent quarter-circle arcs form a fully constrained profile. Finish the sketch and use **Extrude** to make a panel or blank for **Shell**. To change the outline later, edit its driving dimensions or their named parameters.
 
+## Sketch a dimensioned slot
+
+1. Find **Dimensioned Slot** with Command-K or open it under **Precision tools**. Choose **Horizontal**, **Vertical**, or **At Angle**. An angled slot measures counterclockwise from sketch +X and accepts angles greater than 0° and less than 360°.
+2. Enter the first cap center, center-to-center distance, and overall width. The angle and lengths accept named parameters. Choose **Add Dimensioned Slot** to add two straight sides and two tangent semicircular caps as a fully constrained profile.
+3. Edit an angled slot using the **Angle** driving dimension in the sketch ledger or the named parameter. The first center stays fixed while the second center rotates about it. Use **Cut** for a slot in stock or **Extrude** to make a slot-shaped solid.
+
 ## Offset a sketch plane
 
 1. Start a sketch on a datum, planar face, or construction plane, or edit an existing sketch. In **Plane offset**, enter a signed length or a named parameter expression. Positive offsets follow the displayed normal.
