@@ -6,6 +6,7 @@ import Foundation
 @testable import MacCadPersistence
 import MacCadSketch
 import os
+import PDFKit
 import QuartzCore
 import simd
 import XCTest
@@ -913,6 +914,26 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(thread.inputs, [.target(shaft.version), .face(shaft.version, request.wall), .edge(shaft.version, start.key)])
         XCTAssertEqual(thread.expressions.map(\.field), [.threadLength])
         let initial = try document.firstBody()
+        func checkDrawing(_ body: EvaluatedBody, in part: PartEvaluation, length: String,
+                          file: StaticString = #filePath, line: UInt = #line) async throws {
+            let drawing = try await ShopDrawingSheet.prepare(for: body, named: "Threaded Shaft", sectionFraction: 0.5,
+                                                            in: part, geometry: service)
+            XCTAssertEqual(drawing.threads.map(\.id), [thread.id], file: file, line: line)
+            let note = try XCTUnwrap(drawing.threads.first, file: file, line: line)
+            XCTAssertNil(note.issue, file: file, line: line)
+            let entry = try XCTUnwrap(note.entry, file: file, line: line)
+            assertDistance(entry.center, SIMD3(0, 0, 8), accuracy: 1e-7, file: file, line: line)
+            let output = try ShopDrawingPDF.render(drawing)
+            XCTAssertTrue(output.issues.isEmpty, output.issues.joined(separator: "\n"), file: file, line: line)
+            let pdf = try XCTUnwrap(PDFDocument(data: output.data), file: file, line: line)
+            XCTAssertEqual(pdf.pageCount, 1, file: file, line: line)
+            let text = try XCTUnwrap(pdf.page(at: 0)?.string, file: file, line: line)
+            for label in ["Thread callouts", "M10 × 1.5", "External", "Right-hand", "Threaded length \(length) mm", "Start X 0 mm"] {
+                XCTAssertTrue(text.contains(label), label, file: file, line: line)
+            }
+        }
+
+        try await checkDrawing(initial, in: document.part, length: "4.5")
         var manifest = document.part.package.manifest
         manifest.setParameters([try engagement(6)])
         document.beginParameterEditing()
@@ -930,6 +951,7 @@ final class PhaseThreeTests: XCTestCase {
         let reopened = try await saveAndReopenDocument(document, named: "Threaded Shaft.maccad").document
         XCTAssertEqual(try reopened.firstBody().version, longer.version)
         XCTAssertEqual(try reopened.firstBody().scene.properties.volume, longer.scene.properties.volume, accuracy: 1e-4)
+        try await checkDrawing(reopened.firstBody(), in: reopened.part, length: "6")
         reopened.selectFeature(thread.id)
         reopened.replaceSelectedFace()
         XCTAssertEqual(reopened.threadReferencePick, .wall)

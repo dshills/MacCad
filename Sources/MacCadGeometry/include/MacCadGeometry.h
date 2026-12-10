@@ -170,11 +170,18 @@ MCGStatus mcg_make_hole_tool(MCGFrame frame, MCGHoleTool hole, const char *seed,
 /* Point depth extends past the full-diameter cylinder length. */
 MCGStatus mcg_make_pointed_hole_tool(MCGFrame frame, MCGHoleTool hole, double pointDepth,
                                     const char *seed, MCGShape **out);
-typedef struct { int32_t isInternal; double stockDiameter, availableLength; } MCGThreadSupport;
+typedef struct {
+    int32_t isInternal;
+    double stockDiameter, availableLength;
+    MCGPoint startCenter, inward;
+} MCGThreadSupport;
 MCGStatus mcg_thread_rims(const MCGShape *target, const char *wall, uint32_t *ordinals, size_t capacity, size_t *count);
 MCGStatus mcg_thread_support(const MCGShape *target, const char *wall, const char *start, MCGThreadSupport *out);
 MCGStatus mcg_thread(const MCGShape *target, const char *wall, const char *start, double nominalDiameter, double pitch,
                      double length, const char *seed, MCGShape **out);
+MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                      const char *wall, const char *start, double nominalDiameter, double pitch, double length,
+                                      MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged);
 typedef struct { const char *start, *end; } MCGSweepCapKeys;
 size_t mcg_solid_count(const MCGSolids *solids);
 const char *mcg_profile_key(const MCGSolids *solids, size_t index);
@@ -461,9 +468,10 @@ typedef struct {
 // Visible orthographic linework in millimeters relative to origin. Up is towardViewer crossed with right.
 // Circular sharp-edge fragments carry their world-space circle and one point inside the visible arc.
 // If requested, hidden sharp edges and outlines use separate projected spans.
+// Faceted visibility avoids exact hidden-line intersection on complex curves.
 // The view borrows the drawing handle.
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
-                            MCGPoint towardViewer, int32_t includesHiddenEdges, MCGDrawing **out);
+                            MCGPoint towardViewer, int32_t includesHiddenEdges, int32_t usesFacetedVisibility, MCGDrawing **out);
 MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing);
 void mcg_release_drawing(MCGDrawing *drawing);
 typedef struct { float x, y, z; } MCGSTLPoint;

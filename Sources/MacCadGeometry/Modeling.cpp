@@ -4738,6 +4738,12 @@ MCGStatus resolveThreadSupport(const MCGShape *target, const char *wallKey, cons
     return status(MCG_INVALID_INPUT, "The start rim must be one of the selected wall’s two end circles.", MCG_INPUT_EDGES);
 }
 
+gp_Ax3 threadFrame(const ThreadWall &wall, size_t start) {
+    const auto direction = wall.cylinder.Axis().Direction();
+    const bool forward = gp_Vec(wall.centers[start], wall.centers[1 - start]).Dot(gp_Vec(direction)) > 0;
+    return gp_Ax3(wall.centers[start], forward ? direction : direction.Reversed(), wall.cylinder.XAxis().Direction());
+}
+
 struct ThreadGroove {
     double guideRadius, outerRadius, innerRadius, outerHalfWidth, innerHalfWidth, phase;
 };
@@ -4883,6 +4889,68 @@ MCGStatus cutThread(const MCGShape &target, const MCGShape &tool, const MCGPrope
     *out = result.release();
     return status();
 }
+
+bool threadRegionDifferenceIsNegligible(const TopoDS_Shape &a, const TopoDS_Shape &b, double volumeLimit) {
+    BRepAlgoAPI_Cut difference;
+    if (!runBoolean(difference, a, b) || difference.HasWarnings() || difference.Shape().IsNull()) { return false; }
+    double volume = 0;
+    for (const auto &component : mapShapes(difference.Shape(), TopAbs_SOLID)) {
+        MCGProperties measured{};
+        if (oneValidSolid(component, measured).code != MCG_OK) { return false; }
+        volume += measured.volume;
+        if (volume > volumeLimit) { return false; }
+    }
+    return true;
+}
+
+bool orientedThreadFaceMatches(const TopoDS_Face &a, const TopoDS_Face &b) {
+    if (!a.IsPartner(b) || a.Orientation() != b.Orientation()) { return false; }
+    const auto &first = a.Location().Transformation();
+    const auto &second = b.Location().Transformation();
+    for (int row = 1; row <= 3; ++row) {
+        for (int column = 1; column <= 4; ++column) {
+            const double limit = column == 4 ? Precision::Confusion() : Precision::Angular();
+            if (!(std::abs(first.Value(row, column) - second.Value(row, column)) <= limit)) { return false; }
+        }
+    }
+    return true;
+}
+
+bool threadRegionBoundaryUnchanged(const TopoDS_Shape &original, const TopoDS_Shape &final,
+                                   const Bnd_Box &region, const Bnd_Box &inside) {
+    const auto regionalFaces = [&](const TopoDS_Shape &solid) {
+        std::vector<TopoDS_Face> faces;
+        for (TopExp_Explorer explorer(solid, TopAbs_FACE); explorer.More(); explorer.Next()) {
+            const auto face = TopoDS::Face(explorer.Current());
+            Bnd_Box bounds;
+            BRepBndLib::Add(face, bounds, false);
+            if (bounds.IsVoid() || bounds.IsOpen() || !region.IsOut(bounds)) { faces.push_back(face); }
+        }
+        return faces;
+    };
+    const auto before = regionalFaces(original), after = regionalFaces(final);
+    if (before.empty() || before.size() != after.size()) { return false; }
+    std::vector<bool> matched(after.size(), false);
+    bool witnessed = false;
+    for (const auto &face : before) {
+        size_t index = 0;
+        for (; index < after.size(); ++index) {
+            if (!matched[index] && orientedThreadFaceMatches(face, after[index])) { break; }
+        }
+        if (index == after.size()) { return false; }
+        matched[index] = true;
+        if (witnessed || !isOriented(face)) { continue; }
+        // Conservative bounds alone can overlap the region even if the face
+        // misses it. Require a shared boundary point inside the region.
+        for (TopExp_Explorer explorer(face, TopAbs_VERTEX); explorer.More(); explorer.Next()) {
+            if (!inside.IsOut(BRep_Tool::Pnt(TopoDS::Vertex(explorer.Current())))) {
+                witnessed = true;
+                break;
+            }
+        }
+    }
+    return witnessed;
+}
 }
 
 MCGStatus mcg_thread_rims(const MCGShape *target, const char *wallKey,
@@ -4909,7 +4977,81 @@ MCGStatus mcg_thread_support(const MCGShape *target, const char *wallKey, const 
         ThreadWall wall;
         size_t start = 0;
         if (auto result = resolveThreadSupport(target, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
-        *out = {wall.internal ? 1 : 0, 2 * wall.cylinder.Radius(), wall.length};
+        const auto frame = threadFrame(wall, start);
+        *out = {wall.internal ? 1 : 0, 2 * wall.cylinder.Radius(), wall.length,
+                toPoint(frame.Location()), toPoint(gp_Vec(frame.Direction()))};
+        return status();
+    });
+}
+
+MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                      const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
+                                      double length, MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged) {
+    if (!unchanged) { return status(MCG_INVALID_INPUT, "A thread inspection result is required."); }
+    *unchanged = 0;
+    const auto quaternionScale = std::max({std::abs(rotation.x), std::abs(rotation.y), std::abs(rotation.z), std::abs(rotation.w)});
+    if (!stock || !threaded || !current || !wallKey || !startKey || !(nominalDiameter > 0 && pitch > 0 && length > 0)
+        || !std::isfinite(nominalDiameter) || !std::isfinite(pitch) || !std::isfinite(length)
+        || !isFinite(translation) || quaternionScale == 0
+        || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z) || !std::isfinite(rotation.w)) {
+        return status(MCG_INVALID_INPUT, "A valid thread and finite placement are required.");
+    }
+    return guarded([&] {
+        ThreadWall wall;
+        size_t start = 0;
+        if (auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
+        if (length > wall.length + tolerance) { return status(); }
+        const double stockRadius = wall.cylinder.Radius(), depth = std::min(length, wall.length);
+        const auto groove = metricGroove(wall.internal, nominalDiameter / 2, pitch, stockRadius);
+        // Inspect the groove and some backing material. Extend the end planes by a
+        // modeling tolerance margin to keep the probe from sharing a thread end face.
+        const double endMargin = 2 * tolerance, radialMargin = std::max(endMargin, 0.01 * pitch);
+        const double inner = std::min(groove.innerRadius, stockRadius) - radialMargin;
+        const double outer = std::max(groove.outerRadius, stockRadius) + radialMargin;
+        gp_Trsf toLocal;
+        toLocal.SetDisplacement(threadFrame(wall, start), gp_Ax3());
+        gp_Quaternion unit(rotation.x / quaternionScale, rotation.y / quaternionScale,
+                           rotation.z / quaternionScale, rotation.w / quaternionScale);
+        unit.Normalize();
+        gp_Trsf move;
+        move.SetRotation(unit);
+        move.SetTranslationPart(toVec(translation));
+        const TopLoc_Location localization(toLocal * move.Inverted());
+        const auto original = threaded->solid.Moved(localization);
+        const auto final = current->solid.Moved(localization);
+
+        Bnd_Box region, inside;
+        const double positionTolerance = Precision::Confusion();
+        region.Update(-outer, -outer, -endMargin, outer, outer, depth + endMargin);
+        region.Enlarge(positionTolerance);
+        inside.Update(-outer + positionTolerance, -outer + positionTolerance, -endMargin + positionTolerance,
+                      outer - positionTolerance, outer - positionTolerance, depth + endMargin - positionTolerance);
+        if (threadRegionBoundaryUnchanged(original, final, region, inside)) {
+            *unchanged = 1;
+            return status();
+        }
+
+        const gp_Ax2 probeFrame(gp_Pnt(0, 0, -endMargin), gp_Dir(0, 0, 1));
+        const double probeDepth = depth + 2 * endMargin;
+        auto probe = BRepPrimAPI_MakeCylinder(probeFrame, outer, probeDepth).Shape();
+        if (inner > tolerance) {
+            const auto bore = BRepPrimAPI_MakeCylinder(probeFrame, inner, probeDepth).Shape();
+            BRepAlgoAPI_Cut sleeve;
+            if (!runBoolean(sleeve, probe, bore) || sleeve.HasWarnings() || sleeve.Shape().IsNull()) { return status(); }
+            probe = sleeve.Shape();
+        }
+        BRepAlgoAPI_Common originalRegion, finalRegion;
+        if (!runBoolean(originalRegion, original, probe) || originalRegion.HasWarnings() || originalRegion.Shape().IsNull()
+            || !TopExp_Explorer(originalRegion.Shape(), TopAbs_SOLID).More()
+            || !runBoolean(finalRegion, final, probe) || finalRegion.HasWarnings() || finalRegion.Shape().IsNull()
+            || !TopExp_Explorer(finalRegion.Shape(), TopAbs_SOLID).More()) { return status(); }
+
+        const double innerRadius = std::max(0.0, inner);
+        const double volumeLimit = std::max(1e-6, kPi * (outer * outer - innerRadius * innerRadius) * probeDepth * 1e-9);
+        // A fill and a trim can cancel in an ordinary volume comparison. Test
+        // both directional differences so each type of change is visible.
+        *unchanged = threadRegionDifferenceIsNegligible(originalRegion.Shape(), finalRegion.Shape(), volumeLimit)
+            && threadRegionDifferenceIsNegligible(finalRegion.Shape(), originalRegion.Shape(), volumeLimit);
         return status();
     });
 }
@@ -4943,11 +5085,8 @@ MCGStatus mcg_thread(const MCGShape *target, const char *wallKey, const char *st
         if (!wall.internal && !(inset >= -tolerance && inset <= 0.125 * pitch + tolerance)) {
             return status(MCG_INVALID_INPUT, "Use a shaft at or just below the thread diameter.", MCG_INPUT_THREAD_DIAMETER);
         }
-        const auto direction = wall.cylinder.Axis().Direction();
-        const bool forward = gp_Vec(wall.centers[start], wall.centers[1 - start]).Dot(gp_Vec(direction)) > 0;
-        const gp_Ax3 frame(wall.centers[start], forward ? direction : direction.Reversed(), wall.cylinder.XAxis().Direction());
         gp_Trsf place;
-        place.SetDisplacement(gp_Ax3(), frame);
+        place.SetDisplacement(gp_Ax3(), threadFrame(wall, start));
         const TopLoc_Location placement(place);
         const double depth = std::min(length, wall.length);
         const auto groove = metricGroove(wall.internal, nominalRadius, pitch, radius);

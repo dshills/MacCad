@@ -785,11 +785,11 @@ struct SolidViewportWorkspace: View {
     }
 }
 
-private extension Feature {
+extension Feature {
     var isRigidTransform: Bool { if case .transform = parameters { return true }; return false }
 }
 
-private extension PartEvaluation {
+extension PartEvaluation {
     func targetChain(from source: BodyVersion, to body: EvaluatedBody) -> [(feature: Feature, body: EvaluatedBody)]? {
         guard source.bodyId == body.id, versions[source] != nil else { return nil }
         var current = body, steps: [(Feature, EvaluatedBody)] = []
@@ -807,8 +807,14 @@ private extension PartEvaluation {
 }
 
 struct BlueprintRigidPlacement: Sendable {
-    fileprivate let rotation: simd_quatd
-    fileprivate let translation: SIMD3<Double>
+    let rotation: simd_quatd
+    let translation: SIMD3<Double>
+
+    static let identity = Self(rotation: simd_quatd(real: 1, imag: .zero), translation: .zero)
+
+    private init(rotation: simd_quatd, translation: SIMD3<Double>) {
+        self.rotation = rotation; self.translation = translation
+    }
 
     init?(from source: BodyVersion, to destination: BodyVersion, in part: PartEvaluation) {
         guard let body = part.versions[destination], let steps = part.targetChain(from: source, to: body),
@@ -816,7 +822,7 @@ struct BlueprintRigidPlacement: Sendable {
         self.init(movesAlong: steps, in: part)
     }
 
-    fileprivate init?(movesAlong steps: [(feature: Feature, body: EvaluatedBody)], in part: PartEvaluation) {
+    init?(movesAlong steps: [(feature: Feature, body: EvaluatedBody)], in part: PartEvaluation) {
         var rotation = simd_quatd(real: 1, imag: .zero), translation = SIMD3<Double>.zero
         for step in steps.reversed() {
             guard case .transform(let move) = step.feature.parameters else { continue }
@@ -839,9 +845,14 @@ struct BlueprintRigidPlacement: Sendable {
     }
 
     func direction(_ vector: SIMD3<Double>) -> SIMD3<Double> { rotation.act(vector) }
+    func point(_ position: SIMD3<Double>) -> SIMD3<Double> { direction(position) + translation }
+
+    func followed(by move: Self) -> Self {
+        Self(rotation: simd_normalize(move.rotation * rotation), translation: move.point(translation))
+    }
 
     func frame(_ sketch: SketchFrame) -> SketchFrame {
-        SketchFrame(origin: direction(sketch.origin) + translation,
+        SketchFrame(origin: point(sketch.origin),
                     xDirection: direction(sketch.xDirection), yDirection: direction(sketch.yDirection))
     }
 }

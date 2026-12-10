@@ -572,8 +572,9 @@ public final class GeometryService: Sendable {
 
     /// Visible orthographic linework in millimeters. Positive Y is towardViewer crossed with right.
     public func drawingLines(of solid: Solid, origin: SIMD3<Double>, right: SIMD3<Double>,
-                             towardViewer: SIMD3<Double>) async throws -> [[SIMD2<Double>]] {
-        try await drawingProjection(of: solid, origin: origin, right: right, towardViewer: towardViewer).lines
+                             towardViewer: SIMD3<Double>, usesFacetedVisibility: Bool = false) async throws -> [[SIMD2<Double>]] {
+        try await drawingProjection(of: solid, origin: origin, right: right, towardViewer: towardViewer,
+                                    usesFacetedVisibility: usesFacetedVisibility).lines
     }
 
     public struct DrawingCircularArc: Sendable {
@@ -587,13 +588,15 @@ public final class GeometryService: Sendable {
         public let visibleCircularArcs: [DrawingCircularArc]
     }
 
-    /// Exact hidden-line removal with sampled display lines and analytic circular sharp-edge fragments.
+    /// Orthographic vector linework and verified analytic circular sharp-edge fragments.
     public func drawingProjection(of solid: Solid, origin: SIMD3<Double>, right: SIMD3<Double>,
-                                  towardViewer: SIMD3<Double>, includesHiddenEdges: Bool = false) async throws -> DrawingProjection {
+                                  towardViewer: SIMD3<Double>, includesHiddenEdges: Bool = false,
+                                  usesFacetedVisibility: Bool = false) async throws -> DrawingProjection {
         try await runCancellable { checkCancellation in
             var output: OpaquePointer?
             try Self.check(mcg_drawing_lines(solid.pointer, MCGPoint(origin), MCGPoint(right),
-                                             MCGPoint(towardViewer), includesHiddenEdges ? 1 : 0, &output))
+                                             MCGPoint(towardViewer), includesHiddenEdges ? 1 : 0,
+                                             usesFacetedVisibility ? 1 : 0, &output))
             guard let output else { throw GeometryFailure(.kernel, "OCCT returned no drawing linework.") }
             defer { mcg_release_drawing(output) }
             try checkCancellation()
@@ -1243,12 +1246,13 @@ public final class GeometryService: Sendable {
     }
 
     public func threadSupport(_ solid: Solid, wall: String, start: String) async throws
-        -> (isInternal: Bool, stockDiameter: Double, availableLength: Double) {
+        -> (isInternal: Bool, stockDiameter: Double, availableLength: Double, startCenter: SIMD3<Double>, inward: SIMD3<Double>) {
         try await runWithCString(wall) { wallKey in
             try start.withCString { rimKey in
                 var support = MCGThreadSupport()
                 try Self.check(mcg_thread_support(solid.pointer, wallKey, rimKey, &support))
-                return (support.isInternal != 0, support.stockDiameter, support.availableLength)
+                return (support.isInternal != 0, support.stockDiameter, support.availableLength,
+                        support.startCenter.vector, support.inward.vector)
             }
         }
     }
@@ -1262,6 +1266,22 @@ public final class GeometryService: Sendable {
                         mcg_thread(solid.pointer, wallKey, rimKey, nominalDiameter, pitch, length, seed, $0)
                     }
                 }
+            }
+        }
+    }
+
+    /// Checks consecutive body versions in the same pose against the authored thread envelope.
+    public func threadRegionUnchanged(stock: Solid, previous: Solid, current: Solid, wall: String, start: String,
+                                      parameters: ThreadParameters, rotation: simd_quatd, translation: SIMD3<Double>) async throws -> Bool {
+        let q = rotation.vector
+        let placement = MCGQuaternion(x: q.x, y: q.y, z: q.z, w: q.w)
+        return try await runWithCString(wall) { wallKey in
+            try start.withCString { rimKey in
+                var unchanged: Int32 = 0
+                try Self.check(mcg_thread_region_unchanged(stock.pointer, previous.pointer, current.pointer, wallKey, rimKey,
+                                                           parameters.nominalDiameter, parameters.pitch, parameters.length,
+                                                           placement, MCGPoint(translation), &unchanged))
+                return unchanged != 0
             }
         }
     }

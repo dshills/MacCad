@@ -16,6 +16,8 @@ Turn on **Hole Dimension Guides** to show dashed dimension spans and matching D 
 
 Hole callouts include a nonzero **End Offset** for To Face depth. The signed value is measured perpendicular to the selected end face.
 
+Authored Thread features add a **Thread callouts** section. For example, an M10 × 1.5 note identifies the internal or external form, right-hand direction, threaded length, and world position of the start. The metric designation uses millimeters. Length and position use the document units. A leader attaches when the start rim is visible and identifiable. Views of a threaded body use sampled vector linework, as marked on the sheet. The section and note values come from the exact solid. If later modeling changes the threaded region or MacCad cannot verify it, inspect the identified Thread before exporting.
+
 The coordinate field keeps a saved expression’s original units and shows its evaluated position in the current document units. Committing a parameter edit moves the cut to the new position. A literal world coordinate stays fixed. If a result falls outside the body or a parameter is unavailable, correct the expression or position to restore the drawing and PDF export.
 
 Use **Cancel Export** while MacCad is preparing the PDF. An earlier file stays intact until the new sheet is installed. MacCad reports the destination when the export finishes.

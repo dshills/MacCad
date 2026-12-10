@@ -2304,7 +2304,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         return (target, neutral, walls)
     }
 
-    func validatedThreadInputs() throws -> (target: BodyVersion, wall: String, rim: String) {
+    public func validatedThreadInputs() throws -> (target: BodyVersion, wall: String, rim: String) {
         guard case .target(let target)? = inputs.first else {
             throw GeometryFailure(.invalidInput, "Select a body for Thread.", fields: .target)
         }

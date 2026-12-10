@@ -26,6 +26,7 @@
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <DESTEP_Parameters.hxx>
+#include <ElCLib.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
@@ -39,10 +40,14 @@
 #include <Geom_Plane.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <GProp_GProps.hxx>
+#include <HLRAlgo_EdgeIterator.hxx>
+#include <HLRAlgo_EdgeStatus.hxx>
 #include <HLRAlgo_Projector.hxx>
 #include <HLRBRep_Algo.hxx>
 #include <HLRBRep_HLRToShape.hxx>
+#include <HLRBRep_PolyAlgo.hxx>
 #include <IMeshData_Status.hxx>
+#include <IntCurvesFace_ShapeIntersector.hxx>
 #include <Interface_EntityIterator.hxx>
 #include <Interface_Graph.hxx>
 #include <Message.hxx>
@@ -1904,8 +1909,157 @@ MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, 
 
 void mcg_release_mesh(MCGMesh *mesh) { delete mesh; }
 
+namespace {
+constexpr size_t maxDrawingSpans = 30000;
+constexpr size_t maxDrawingPoints = 400000;
+
+MCGStatus drawingDetailLimit() {
+    return status(MCG_UNSUPPORTED_TOPOLOGY, "This drawing view exceeds the vector detail limit.");
+}
+
+MCGStatus appendFacetedSpan(const gp_XY &start, const gp_XY &end, std::vector<MCGPoint2> &points,
+                            std::vector<MCGDrawingSpan> &spans) {
+    if (!std::isfinite(start.X()) || !std::isfinite(start.Y()) || !std::isfinite(end.X()) || !std::isfinite(end.Y())) {
+        return status(MCG_INVALID_SHAPE, "A drawing curve produced nonfinite coordinates.");
+    }
+    if ((end - start).SquareModulus() <= 1e-20) { return status(); }
+    if (spans.size() >= maxDrawingSpans || points.size() > maxDrawingPoints - 2) { return drawingDetailLimit(); }
+    spans.push_back({points.size(), 2});
+    points.push_back({start.X(), start.Y()});
+    points.push_back({end.X(), end.Y()});
+    return status();
+}
+
+std::optional<MCGDrawingCircularArc> proveFacetedRim(const TopoDS_Edge &edge, const BRepAdaptor_Curve &curve,
+                                                   const gp_Circ &circle, const gp_Pnt &midpoint, const gp_Dir &normal,
+                                                   const EdgeFaces &incidence, IntCurvesFace_ShapeIntersector &intersector,
+                                                   double reach, double chordTolerance) {
+    const auto radius = circle.Radius();
+    const auto first = curve.FirstParameter(), last = curve.LastParameter();
+    if (!std::isfinite(first) || !std::isfinite(last) || !std::isfinite(radius)
+        || radius <= Precision::Confusion() || (last - first) * radius <= Precision::Confusion()) { return std::nullopt; }
+    // The candidate comes from a visible interval of this very edge. Put it
+    // back on the analytic curve before checking its depth against the B-rep.
+    const auto parameter = ElCLib::InPeriod(ElCLib::Parameter(circle, midpoint), first, first + kTwoPi);
+    if (!(parameter > first && parameter < last)) { return std::nullopt; }
+    const auto point = curve.Value(parameter);
+    if (point.Distance(midpoint) > chordTolerance) { return std::nullopt; }
+    const auto *incident = incidence.Seek(edge);
+    if (!incident) { return std::nullopt; }
+    const double selfTolerance = 2 * std::max(Precision::Confusion(), BRep_Tool::Tolerance(edge));
+    intersector.Perform(gp_Lin(point, normal), -selfTolerance, reach);
+    if (!intersector.IsDone()) { return std::nullopt; }
+    for (int index = 1; index <= intersector.NbPnt(); ++index) {
+        const auto distance = intersector.WParameter(index);
+        const auto &hitFace = intersector.Face(index);
+        if (!std::isfinite(distance) || distance > selfTolerance
+            || std::none_of(incident->begin(), incident->end(), [&](const auto &face) { return face.IsSame(hitFace); })) {
+            return std::nullopt;
+        }
+    }
+    const auto center = toPoint(circle.Location()), axis = toPoint(circle.Axis().Direction()), anchor = toPoint(point);
+    if (!isFinite(center) || !isFinite(axis) || !isFinite(anchor)) { return std::nullopt; }
+    return MCGDrawingCircularArc{center, axis, anchor, radius};
+}
+
+MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double diagonal, bool includesHiddenEdges,
+                         MCGDrawing **out) {
+    if (!std::isfinite(diagonal) || diagonal <= Precision::Confusion()) {
+        return status(MCG_INVALID_SHAPE, "The drawing body needs finite bounds.");
+    }
+    // Work on a private triangulation. The drawing neither replaces the display
+    // mesh nor changes the exact B-rep used for modeling and export.
+    BRepBuilderAPI_Copy copy(shape, true, false);
+    auto input = copy.Shape();
+    const double deflection = std::max(0.005, diagonal * 0.00005);
+    BRepMesh_IncrementalMesh mesh(input, deflection, false, 0.18);
+    if (!mesh.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not tessellate the drawing body."); }
+    size_t remainingTriangles = 150000;
+    for (const auto &item : mapShapes(input, TopAbs_FACE)) {
+        TopLoc_Location location;
+        const auto &triangulation = BRep_Tool::Triangulation(TopoDS::Face(item), location);
+        if (triangulation.IsNull() || triangulation->NbTriangles() <= 0) {
+            return status(MCG_INVALID_SHAPE, "A face has no drawing triangulation.");
+        }
+        const auto count = static_cast<size_t>(triangulation->NbTriangles());
+        if (count > remainingTriangles) { return drawingDetailLimit(); }
+        remainingTriangles -= count;
+    }
+
+    HLRBRep_PolyAlgo algorithm;
+    algorithm.Projector(HLRAlgo_Projector(frame));
+    algorithm.Load(input);
+    algorithm.Update();
+    const auto origin = frame.Location().XYZ();
+    const auto right = frame.XDirection().XYZ(), up = frame.YDirection().XYZ();
+    auto drawing = std::make_unique<MCGDrawing>();
+    const auto sourceEdges = mapShapes(input, TopAbs_EDGE);
+    const auto incidence = edgeFaceMap(input);
+    std::vector<unsigned char> attempts(sourceEdges.Extent() + 1, 0);
+    constexpr unsigned char maxSamplesPerRim = 6;
+    IntCurvesFace_ShapeIntersector intersector;
+    bool hasIntersector = false;
+    size_t remainingRays = 192;
+    HLRAlgo_EdgeIterator iterator;
+    HLRAlgo_EdgeStatus edgeStatus;
+    for (algorithm.InitHide(); algorithm.MoreHide(); algorithm.NextHide()) {
+        TopoDS_Shape source;
+        bool smooth, sewn, outline, internalOutline;
+        const auto &vertices = algorithm.Hide(edgeStatus, source, smooth, sewn, outline, internalOutline);
+        if (!internalOutline && smooth && !outline) { continue; }
+        // The polygon HLR projector may normalize away the view translation.
+        // Project the original segment in the requested drawing frame.
+        const auto point = vertices.Pnt1 - origin;
+        const auto vector = vertices.Pnt2 - vertices.Pnt1;
+        const gp_XY start(point.Dot(right), point.Dot(up)), delta(vector.Dot(right), vector.Dot(up));
+        for (iterator.InitVisible(edgeStatus); iterator.MoreVisible(); iterator.NextVisible()) {
+            double first, last;
+            float firstTolerance, lastTolerance;
+            iterator.Visible(first, firstTolerance, last, lastTolerance);
+            auto result = appendFacetedSpan(start + first * delta, start + last * delta, drawing->points, drawing->spans);
+            if (result.code != MCG_OK) { return result; }
+            if (!remainingRays || smooth || internalOutline || source.IsNull() || source.ShapeType() != TopAbs_EDGE
+                || std::abs(last - first) * delta.Modulus() <= Precision::Confusion()) { continue; }
+            const auto index = sourceEdges.FindIndex(source);
+            if (index == 0 || attempts[index] >= maxSamplesPerRim) { continue; }
+            const auto edge = TopoDS::Edge(source);
+            if (BRep_Tool::Degenerated(edge)) { continue; }
+            const BRepAdaptor_Curve curve(edge);
+            if (curve.GetType() != GeomAbs_Circle) { continue; }
+            const auto circle = curve.Circle();
+            if (std::abs(circle.Axis().Direction().Dot(frame.Direction())) < 0.65) { continue; }
+            if (!hasIntersector) {
+                intersector.Load(input, Precision::Confusion());
+                hasIntersector = true;
+            }
+            ++attempts[index];
+            --remainingRays;
+            const double middle = (first + last) * 0.5;
+            const gp_Pnt point(vertices.Pnt1 + middle * (vertices.Pnt2 - vertices.Pnt1));
+            if (const auto rim = proveFacetedRim(edge, curve, circle, point, frame.Direction(), incidence, intersector,
+                                                diagonal + 1, 1.5 * deflection)) {
+                drawing->visibleCircularArcs.push_back(*rim);
+                attempts[index] = maxSamplesPerRim;
+            }
+        }
+        if (!includesHiddenEdges) { continue; }
+        for (iterator.InitHidden(edgeStatus); iterator.MoreHidden(); iterator.NextHidden()) {
+            double first, last;
+            float firstTolerance, lastTolerance;
+            iterator.Hidden(first, firstTolerance, last, lastTolerance);
+            const auto result = appendFacetedSpan(start + first * delta, start + last * delta,
+                                                  drawing->hiddenPoints, drawing->hiddenSpans);
+            if (result.code != MCG_OK) { return result; }
+        }
+    }
+    if (drawing->spans.empty()) { return status(MCG_EMPTY_RESULT, "The drawing view has no visible outlines."); }
+    *out = drawing.release();
+    return status();
+}
+}
+
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
-                            MCGPoint towardViewer, int32_t includesHiddenEdges, MCGDrawing **out) {
+                            MCGPoint towardViewer, int32_t includesHiddenEdges, int32_t usesFacetedVisibility, MCGDrawing **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A drawing output is required."); }
     *out = nullptr;
     const auto rightLength = std::hypot(right.x, right.y, right.z);
@@ -1925,8 +2079,6 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
         // Exact hidden-line removal compares edges with faces. Bound that work
         // before constructing visibility data on the shared geometry worker.
         constexpr size_t maxFaceEdgePairs = 2000000;
-        constexpr size_t maxDrawingSpans = 30000;
-        constexpr size_t maxDrawingPoints = 400000;
         const auto faceCount = static_cast<size_t>(shapeCount(shape->solid, TopAbs_FACE));
         const auto edgeCount = static_cast<size_t>(shapeCount(shape->solid, TopAbs_EDGE));
         if (edgeCount == 0 || faceCount == 0 || faceCount > maxFaceEdgePairs / edgeCount) {
@@ -1937,9 +2089,11 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
         BRepBndLib::Add(shape->solid, bounds);
         const auto span = bounds.CornerMin().Distance(bounds.CornerMax());
         const auto deflection = std::max(Precision::Confusion(), span * 0.00005);
+        const gp_Ax2 frame(toPnt(origin), normal, x);
+        if (usesFacetedVisibility) { return facetedDrawing(shape->solid, frame, span, includesHiddenEdges != 0, out); }
 
         occ::handle<HLRBRep_Algo> algorithm = new HLRBRep_Algo();
-        algorithm->Projector(HLRAlgo_Projector(gp_Ax2(toPnt(origin), normal, x)));
+        algorithm->Projector(HLRAlgo_Projector(frame));
         algorithm->Add(shape->solid);
         algorithm->Update();
         algorithm->Hide();

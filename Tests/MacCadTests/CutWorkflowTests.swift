@@ -4912,6 +4912,121 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(suppressed.isEmpty)
     }
 
+    @MainActor func testShopDrawingThreadCalloutSurvivesPlacementAndDisjointCutButRejectsTrim() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let profile = try Feature.sketch(.circle(center: .zero, radius: 5, positioned: true))
+        try await append([profile, Feature.extrude(profile.id, distance: 8)], to: history)
+        let shaft = try firstBody(in: history), mesh = shaft.scene.mesh
+        let wall = try XCTUnwrap(mesh.cylindricalFaceKeys.sorted().first.flatMap { mesh.faceReferences[$0] })
+        let rims = Set(try await service.threadRims(shaft.scene.solid, wall: wall))
+        let start = try XCTUnwrap(mesh.circularEdges.first {
+            rims.contains($0.key) && abs(mesh.worldPoint($0.center).z - 8) < 1e-7
+        })
+        let rim = try XCTUnwrap(mesh.edgeReferences[start.key])
+        let thread = try await add(.thread(.init(nominalDiameter: 10, pitch: 1.5, length: 6)),
+                                   inputs: [.target(shaft.version), .face(shaft.version, wall), .edge(shaft.version, rim)],
+                                   name: "Shaft Thread", to: history)
+        let authored = history.current
+        let threaded = try firstBody(in: history)
+        let (moved, _) = try await addBody(.transform(.init(rotation: SIMD3(0, 0, .pi / 4), translation: SIMD3(30, -5, 3))),
+                                           inputs: [.target(threaded.version)], to: history)
+
+        func drawing(for body: EvaluatedBody) async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: body, named: "Threaded Shaft", sectionFraction: 0.5,
+                                               in: history.current, geometry: service)
+        }
+        func checkThread(on sheet: ShopDrawingSheet, file: StaticString = #filePath, line: UInt = #line) throws {
+            XCTAssertEqual(sheet.threads.map(\.id), [thread.id], file: file, line: line)
+            let note = try XCTUnwrap(sheet.threads.first, file: file, line: line)
+            XCTAssertNil(note.issue, file: file, line: line)
+            let entry = try XCTUnwrap(note.entry, file: file, line: line)
+            assertDistance(entry.center, SIMD3(30, -5, 11), accuracy: 1e-7, file: file, line: line)
+            assertDistance(entry.outward, SIMD3(0, 0, 1), accuracy: 1e-7, file: file, line: line)
+            XCTAssertTrue(note.lines.joined(separator: " ").contains("M10 × 1.5"), file: file, line: line)
+            XCTAssertTrue(sheet.usesFacetedVisibility, file: file, line: line)
+            for view in ShopDrawingSheet.View.orthographic {
+                let points = try XCTUnwrap(sheet.outlines[view], file: file, line: line).flatMap { $0 }
+                let half = view.extents(of: sheet.size) / 2
+                XCTAssertEqual(try XCTUnwrap(points.map(\.x).min(), file: file, line: line), -half.x, accuracy: 0.015, file: file, line: line)
+                XCTAssertEqual(try XCTUnwrap(points.map(\.x).max(), file: file, line: line), half.x, accuracy: 0.015, file: file, line: line)
+                XCTAssertEqual(try XCTUnwrap(points.map(\.y).min(), file: file, line: line), -half.y, accuracy: 0.015, file: file, line: line)
+                XCTAssertEqual(try XCTUnwrap(points.map(\.y).max(), file: file, line: line), half.y, accuracy: 0.015, file: file, line: line)
+            }
+            let pdf = try ShopDrawingPDF.render(sheet)
+            XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"), file: file, line: line)
+        }
+
+        try checkThread(on: await drawing(for: moved))
+        let relief = try await add(Feature.sketch(.circle(center: Point2(30, -5), radius: 1, positioned: true), offset: 3), to: history)
+        let pocket = Feature.extrude(relief.id, distance: 1, mode: .cut, extraInputs: [.target(moved.version)])
+        try await append(pocket, to: history)
+        let relieved = try firstBody(in: history)
+        XCTAssertEqual(history.current.states[pocket.id], .valid)
+        XCTAssertEqual(relieved.id, shaft.id)
+        XCTAssertEqual(moved.scene.properties.volume - relieved.scene.properties.volume, .pi, accuracy: 1e-4)
+        try checkThread(on: await drawing(for: relieved))
+
+        let trimProfile = try await add(Feature.rectSketch(Point2(24, -11), Point2(36, 1), offset: 4.5), to: history)
+        let trim = Feature.extrude(trimProfile.id, distance: 8, mode: .cut, extraInputs: [.target(relieved.version)])
+        try await append(trim, to: history)
+        let trimmed = try firstBody(in: history)
+        XCTAssertEqual(history.current.states[trim.id], .valid)
+        XCTAssertEqual(trimmed.id, shaft.id)
+        XCTAssertEqual(trimmed.scene.properties.maximum.z, 4.5, accuracy: 1e-7)
+        let changed = try await drawing(for: trimmed)
+        XCTAssertEqual(changed.threads.map(\.id), [thread.id])
+        XCTAssertNotNil(changed.threads.first?.issue)
+        XCTAssertEqual(changed.threads.first?.lines, [])
+        let blockedPDF = try ShopDrawingPDF.render(changed)
+        XCTAssertTrue(blockedPDF.issues.contains { $0.contains("Shaft Thread") })
+        let blockedText = try XCTUnwrap(PDFDocument(data: blockedPDF.data)?.page(at: 0)?.string)
+        XCTAssertFalse(blockedText.contains("M10 × 1.5"))
+        XCTAssertFalse(blockedText.contains("Threaded length 6 mm"))
+
+        history.open(authored)
+        let suppression = try await prepareFeatureEdit(thread.id, in: history, deletingOrSuppressing: thread.id) { $0.enabled = false }
+        try history.commit(suppression)
+        let suppressed = try await drawing(for: firstBody(in: history))
+        XCTAssertTrue(suppressed.threads.isEmpty)
+        XCTAssertTrue(try ShopDrawingPDF.render(suppressed).issues.isEmpty)
+    }
+
+    @MainActor func testShopDrawingInternalThreadKeepsItsMetricDesignationInAnInchDrawing() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        var nutSketch = try SketchDraft.circle(center: .zero, radius: 9, positioned: true)
+        nutSketch.entities.append(SketchEntity(.circle(center: .zero, radius: 4.25)))
+        let profile = Feature.sketch(nutSketch)
+        try await append([profile, Feature.extrude(profile.id, distance: 6)], to: history)
+        let nut = try firstBody(in: history), mesh = nut.scene.mesh
+        var wallKey: String?
+        for ordinal in mesh.cylindricalFaceKeys.sorted() {
+            guard let key = mesh.faceReferences[ordinal] else { continue }
+            let diameter = try await service.diameter(of: nut.scene.solid, key: key, source: .face)
+            if abs(diameter - 8.5) < 1e-7 { wallKey = key; break }
+        }
+        let wall = try XCTUnwrap(wallKey)
+        let rims = Set(try await service.threadRims(nut.scene.solid, wall: wall))
+        let entry = try XCTUnwrap(mesh.circularEdges.first {
+            rims.contains($0.key) && abs(mesh.worldPoint($0.center).z) < 1e-7
+        })
+        let rim = try XCTUnwrap(mesh.edgeReferences[entry.key])
+        let thread = try await add(.thread(.init(nominalDiameter: 10, pitch: 1.5, length: 6)),
+                                   inputs: [.target(nut.version), .face(nut.version, wall), .edge(nut.version, rim)],
+                                   name: "Nut Thread", to: history)
+        try await edit(history) { $0.manifest.displayLengthUnit = .inch }
+        let drawing = try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Threaded Nut", sectionFraction: 0.5,
+                                                        in: history.current, geometry: service)
+        XCTAssertEqual(drawing.threads.map(\.id), [thread.id])
+        XCTAssertNil(drawing.threads.first?.issue)
+        XCTAssertNil(drawing.visibleThreadEntries[.top]?[thread.id], "The opposite rim must not identify a thread started from below.")
+        let output = try ShopDrawingPDF.render(drawing)
+        XCTAssertTrue(output.issues.isEmpty, output.issues.joined(separator: "\n"))
+        let text = try XCTUnwrap(PDFDocument(data: output.data)?.page(at: 0)?.string)
+        for label in ["Thread callouts", "M10 × 1.5", "Internal", "Right-hand", "Threaded length \(Dimensions.format(6, unit: .inch)) in"] {
+            XCTAssertTrue(text.contains(label), label)
+        }
+    }
+
     func testShopDrawingVisualCenterPickingKeepsProjectionAndRepairsStableReferences() throws {
         let feature = CADID()
         func center(_ column: Int, at world: SIMD3<Double>) -> ShopDrawingCenter {

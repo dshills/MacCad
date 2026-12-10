@@ -1775,6 +1775,16 @@ Hosted checks cover the enabled and default-off drawing layouts, wire validation
 
 The full Xcode suite ran on an isolated snapshot based on `682b49a` during separate onboarding work. It finished in 187.66 seconds with 694 passes, three opt-in skips, and zero failures. The verification apps exited, managed scratch was empty, and recovery matched its baseline. The disposable model, PDF, rendered preview, isolated build, results, logs, and test temporary files were removed.
 
+## Associative thread callouts
+
+The native metric thread pair initially showed 4.5 mm of engagement on both sheets. The stud showed an external right-hand M10 × 1.5 from X 0, Y 0, Z 0 mm. The nut showed the internal form from X 26, Y 0, Z 0 mm. Changing the shared `engagement` parameter to 6 mm kept both features Valid and updated both notes. The saved stud drawing reopened at 6 mm with the XZ section through Y 0 mm.
+
+The exported stud PDF rendered as a single A3 landscape sheet. The Front and Right views aligned with each other and with the overall Z dimension. The axial section showed the thread profile and the callout retained the metric designation and exact start position. The footer identified the sampled vector linework.
+
+Process samples during development located a stall in OCCT's exact hidden-line pass on both the native 6 mm stud and the hosted rotated fixture. The bounded sampled path made both views available. Hosted regressions verified the orthographic bounds of the translated and rotated result, an unchanged threaded region after a disjoint pocket, blocked stale dimensions after trimming through the thread, note removal on suppression, and the metric designation on an inch drawing.
+
+The full Xcode suite ran on an isolated snapshot based on `9c91eab` during separate onboarding work. It finished in 151.09 seconds with 696 passes, three opt-in skips, and zero failures. The verification apps exited, managed test scratch was empty, and recovery matched its baseline. The disposable model, PDF, rendered preview, isolated build, results, and diagnostics were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

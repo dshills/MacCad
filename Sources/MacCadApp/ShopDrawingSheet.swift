@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreText
 import Foundation
 import MacCadCore
+import MacCadSketch
 import simd
 
 struct ShopDrawingSheet: Sendable {
@@ -79,11 +80,14 @@ struct ShopDrawingSheet: Sendable {
     let sectionReversed: Bool
     let sectionCoordinate: Double
     let outlines: [View: [[SIMD2<Double>]]]
+    let usesFacetedVisibility: Bool
     private(set) var hiddenOutlines: [View: [[SIMD2<Double>]]]? = nil
     private(set) var isometricOutlines: [[SIMD2<Double>]]? = nil
     let visibleEntries: [View: [ShopDrawingHoleCenter: SIMD3<Double>]]
+    let visibleThreadEntries: [View: [CADID: SIMD3<Double>]]
     let sectionMesh: DisplayMesh?
     let holes: [ShopDrawingHole]
+    let threads: [ShopDrawingThread]
     let sourceIssues: [String]
 
     var sectionView: View { .section(axis: sectionAxis, reversed: sectionReversed) }
@@ -116,12 +120,16 @@ struct ShopDrawingSheet: Sendable {
         var sectionOrigin = origin
         sectionOrigin[sectionAxis.index] = coordinate
         let sectionView = View.section(axis: sectionAxis, reversed: sectionReversed)
+        let threads = try await ShopDrawingThread.resolve(for: body, in: part, using: geometry)
+        // OCCT's exact hidden-line pass can stall on modelled helical sidewalls.
+        let usesFacetedVisibility = threads.contains { part.states[$0.id] == .valid }
         var projections: [View: GeometryService.DrawingProjection] = [:]
         for view in View.orthographic {
             try Task.checkCancellation()
             let projection = try await geometry.drawingProjection(of: body.scene.solid, origin: origin,
                                                                    right: view.right, towardViewer: view.towardViewer,
-                                                                   includesHiddenEdges: includesHiddenEdges)
+                                                                   includesHiddenEdges: includesHiddenEdges,
+                                                                   usesFacetedVisibility: usesFacetedVisibility)
             guard !projection.lines.isEmpty else {
                 throw ShopDrawingError.message("The \(view.title.lowercased()) view has no drawable outline.")
             }
@@ -133,17 +141,21 @@ struct ShopDrawingSheet: Sendable {
         let visibleEntries = Dictionary(uniqueKeysWithValues: projections.map { view, projection in
             (view, ShopDrawingHoles.visibleEntries(of: holes, in: view, arcs: projection.visibleCircularArcs))
         })
-        let holeIDs = Set(holes.map(\.id))
+        let visibleThreadEntries = Dictionary(uniqueKeysWithValues: projections.map { view, projection in
+            (view, ShopDrawingThread.visibleEntries(of: threads, in: view, arcs: projection.visibleCircularArcs))
+        })
+        let calloutIDs = Set(holes.map(\.id) + threads.map(\.id))
         let sourceIssues = (part.upstreamFailures[body.version] ?? []).compactMap { feature -> String? in
-            guard !holeIDs.contains(feature.id) else { return nil }
+            guard !calloutIDs.contains(feature.id) else { return nil }
             return "\(feature.name) — \(part.states[feature.id]?.message ?? "The result is unavailable.")"
         }
         let sheet = Self(bodyName: name, unit: unit,
                          revision: part.package.manifest.revision, origin: origin, size: size,
                          sectionAxis: sectionAxis, sectionReversed: sectionReversed, sectionCoordinate: coordinate,
-                         outlines: projections.mapValues(\.lines),
+                         outlines: projections.mapValues(\.lines), usesFacetedVisibility: usesFacetedVisibility,
                          hiddenOutlines: includesHiddenEdges ? projections.mapValues(\.hiddenLines) : nil,
-                         visibleEntries: visibleEntries, sectionMesh: section?.mesh, holes: holes,
+                         visibleEntries: visibleEntries, visibleThreadEntries: visibleThreadEntries,
+                         sectionMesh: section?.mesh, holes: holes, threads: threads,
                          sourceIssues: sourceIssues)
         if includesIsometricView { return try await sheet.addingIsometricView(of: body.scene.solid, geometry: geometry) }
         return sheet
@@ -155,7 +167,8 @@ struct ShopDrawingSheet: Sendable {
         for view in View.orthographic {
             try Task.checkCancellation()
             let projection = try await geometry.drawingProjection(of: solid, origin: origin, right: view.right,
-                                                                   towardViewer: view.towardViewer, includesHiddenEdges: true)
+                                                                   towardViewer: view.towardViewer, includesHiddenEdges: true,
+                                                                   usesFacetedVisibility: usesFacetedVisibility)
             traces[view] = projection.hiddenLines
         }
         var sheet = self
@@ -167,7 +180,8 @@ struct ShopDrawingSheet: Sendable {
         guard isometricOutlines == nil else { return self }
         try Task.checkCancellation()
         let view = View.isometric
-        let lines = try await geometry.drawingLines(of: solid, origin: origin, right: view.right, towardViewer: view.towardViewer)
+        let lines = try await geometry.drawingLines(of: solid, origin: origin, right: view.right, towardViewer: view.towardViewer,
+                                                   usesFacetedVisibility: usesFacetedVisibility)
         guard !lines.isEmpty else { throw ShopDrawingError.message("The isometric view has no drawable outline.") }
         var sheet = self
         sheet.isometricOutlines = lines
@@ -442,6 +456,7 @@ struct ShopDrawingPDF {
                 issues.append("Scale \(printScale.title) does not fit the \(paperSize.rawValue) sheet. Preview uses \(scaleLabel). Choose Automatic or a smaller scale.")
             }
             issues += sheet.sourceIssues + sheet.holes.compactMap { hole in hole.issue.map { "\(hole.title) — \($0)" } }
+            issues += sheet.threads.compactMap { thread in thread.issue.map { "\(thread.title) — \($0)" } }
             issues += dimensions.issues
             if sheet.sectionMesh == nil { issues.append("The section plane misses the body. Change the section position.") }
             let titleBlockLimit = drawTitleBlock(titleBlock, x: noteX, top: top + panelHeight, bottom: bottom, width: notesWidth)
@@ -451,9 +466,11 @@ struct ShopDrawingPDF {
                                   width: notesWidth, bottom: notesBottom)
             if shown.holes < sheet.holes.count { issues.append("The verified hole callouts exceed the space on one sheet.") }
             if shown.dimensions < dimensions.rows.count { issues.append("The hole dimensions exceed the space on the \(paperSize.rawValue) sheet.") }
+            if shown.threads < sheet.threads.count { issues.append("The thread callouts exceed the space on the \(paperSize.rawValue) sheet.") }
             if isometricView, let outlines = sheet.isometricOutlines {
                 let insetHeight = min(170, shown.nextY - notesBottom)
-                if titleBlockLimit != nil, shown.holes == sheet.holes.count, shown.dimensions == dimensions.rows.count, insetHeight >= 80 {
+                if titleBlockLimit != nil, shown.holes == sheet.holes.count, shown.dimensions == dimensions.rows.count,
+                   shown.threads == sheet.threads.count, insetHeight >= 80 {
                     let frame = CGRect(x: noteX, y: notesBottom, width: notesWidth, height: insetHeight)
                     if !drawIsometricView(outlines, in: frame) { issues.append("The isometric view has no drawable outline.") }
                 } else {
@@ -466,7 +483,8 @@ struct ShopDrawingPDF {
                 }
             }
             issues += drawCenterMarks(dimensions.marks, sheet: sheet, panels: panels, scale: scale, avoiding: &dimensionAreas)
-            let leaderAreas = drawLeaders(sheet, count: shown.holes, panels: panels, scale: scale, avoiding: dimensionAreas)
+            let leaderAreas = drawLeaders(sheet, holeCount: shown.holes, threadCount: shown.threads,
+                                          panels: panels, scale: scale, avoiding: dimensionAreas)
             if holeDimensionGuides {
                 dimensionAreas[sheet.cutView, default: []] += cutAreas
                 for (view, areas) in leaderAreas { dimensionAreas[view, default: []] += areas }
@@ -479,6 +497,9 @@ struct ShopDrawingPDF {
             text("Third-angle projection · \(scaleCaption) \(scaleLabel) at full size",
                  x: margin, y: layout.footerRule - 24, size: 12, color: secondary)
             text("Dimensions in \(sheet.unit.rawValue)", x: margin, y: layout.footerRule - 44, size: 11, color: secondary)
+            if sheet.usesFacetedVisibility {
+                text("Threaded body views use sampled linework", x: noteX, y: layout.footerRule - 44, size: 10, color: secondary)
+            }
             text(issues.isEmpty ? "MacCad" : "PREVIEW · Export unavailable",
                  x: noteX, y: layout.footerRule - 27, size: 12, bold: true, color: issues.isEmpty ? secondary : accent)
             return issues
@@ -671,8 +692,34 @@ struct ShopDrawingPDF {
             return upper + 10
         }
 
+        private struct CalloutRow {
+            let label: String
+            let title: [String]
+            let details: [String]
+            var titleHeight: Double { Double(max(0, title.count - 1)) * 15 }
+            var height: Double { 32 + titleHeight + Double(details.count) * 15 }
+        }
+
+        private func calloutRow(_ label: String, title: String, details: [String], width: Double) -> CalloutRow {
+            CalloutRow(label: label, title: wrap(title, width: width - 24, size: 12, bold: true),
+                       details: details.flatMap { wrap($0, width: width - 24, size: 11) })
+        }
+
+        private func drawCalloutRow(_ row: CalloutRow, x: Double, y: Double, width: Double) {
+            text(row.label, x: x, y: y, size: 11, bold: true, color: accent)
+            for (line, name) in row.title.enumerated() {
+                text(name, x: x + 22, y: y - Double(line) * 15, size: 12, bold: true)
+            }
+            for (line, detail) in row.details.enumerated() {
+                text(detail, x: x + 22, y: y - 18 - row.titleHeight - Double(line) * 15, size: 11)
+            }
+            let divider = y - row.height + 19
+            line([CGPoint(x: x, y: divider), CGPoint(x: x + width, y: divider)], color: rule, width: 0.45)
+        }
+
         private func drawNotes(_ sheet: ShopDrawingSheet, dimensions: [HoleDimensions.Row],
-                               x: Double, top: Double, width: Double, bottom: Double) -> (holes: Int, dimensions: Int, nextY: Double) {
+                               x: Double, top: Double, width: Double, bottom: Double)
+            -> (holes: Int, dimensions: Int, threads: Int, nextY: Double) {
             text("Overall dimensions", x: x, y: top - 25, size: 15, bold: true)
             let overall = [("X", sheet.size.x), ("Y", sheet.size.y), ("Z", sheet.size.z)]
             var dimensionDepth = 0.0
@@ -689,8 +736,10 @@ struct ShopDrawingPDF {
             let sectionCoordinate = "\(sheet.sectionAxis.rawValue.uppercased()) \(sheet.length(sheet.sectionCoordinate))"
             text("Section plane · \(sectionCoordinate)", x: x, y: notesTop - 93, size: 12, color: secondary)
             line([CGPoint(x: x, y: notesTop - 108), CGPoint(x: x + width, y: notesTop - 108)], color: rule)
-            text("Hole callouts", x: x, y: notesTop - 134, size: 15, bold: true)
-            if sheet.holes.isEmpty {
+            if !sheet.holes.isEmpty || sheet.threads.isEmpty {
+                text("Hole callouts", x: x, y: notesTop - 134, size: 15, bold: true)
+            }
+            if sheet.holes.isEmpty && sheet.threads.isEmpty {
                 text("No authored Hole features", x: x, y: notesTop - 156, size: 12, color: secondary)
             }
 
@@ -701,34 +750,30 @@ struct ShopDrawingPDF {
                 return (lines: lines, value: value, valueWidth: valueWidth, height: 21 + Double(lines.count - 1) * 14)
             }
             let dimensionSpace = rows.isEmpty ? 0 : 30 + rows.reduce(0.0) { $0 + $1.height }
-            var y = notesTop - (sheet.holes.isEmpty ? 174 : 160)
+            let threadRows = sheet.threads.enumerated().map { index, thread in
+                let details = thread.issue == nil ? thread.lines : ["Unavailable · review this Thread in MacCad"]
+                return calloutRow("T\(index + 1)", title: thread.title, details: details, width: width)
+            }
+            let threadSpace = threadRows.isEmpty ? 0 : 32 + threadRows.reduce(0.0) { $0 + $1.height }
+            var y = if !sheet.holes.isEmpty { notesTop - 160 }
+                else if threadRows.isEmpty { notesTop - 174 }
+                else { notesTop - 124 }
             var shown = 0
             for (index, hole) in sheet.holes.enumerated() {
                 let details = hole.issue == nil ? hole.lines : ["Unavailable · review this Hole in MacCad"]
-                let title = wrap(hole.title, width: width - 24, size: 12, bold: true)
-                let lines = details.flatMap { wrap($0, width: width - 24, size: 11) }
-                let titleHeight = Double(title.count - 1) * 15
-                guard y - 21 - titleHeight - Double(lines.count) * 15 > bottom + dimensionSpace else { break }
-                text(String(index + 1), x: x, y: y, size: 11, bold: true, color: accent)
-                for (line, name) in title.enumerated() {
-                    text(name, x: x + 22, y: y - Double(line) * 15, size: 12, bold: true)
-                }
-                y -= 18 + titleHeight
-                for detail in lines {
-                    text(detail, x: x + 22, y: y, size: 11)
-                    y -= 15
-                }
-                line([CGPoint(x: x, y: y + 5), CGPoint(x: x + width, y: y + 5)], color: rule, width: 0.45)
-                y -= 14
+                let row = calloutRow(String(index + 1), title: hole.title, details: details, width: width)
+                guard y - row.height + 11 > bottom + dimensionSpace + threadSpace else { break }
+                drawCalloutRow(row, x: x, y: y, width: width)
+                y -= row.height
                 shown += 1
             }
             var shownDimensions = 0
-            if !rows.isEmpty, y - 10 >= bottom {
+            if !rows.isEmpty, y - 10 >= bottom + threadSpace {
                 text("Hole dimensions", x: x, y: y - 10, size: 15, bold: true)
                 y -= 32
                 for (index, row) in rows.enumerated() {
                     let ruleY = y - row.height + 15
-                    guard ruleY >= bottom else { break }
+                    guard ruleY >= bottom + threadSpace else { break }
                     text("D\(index + 1)", x: x, y: y, size: 10, bold: true, color: accent)
                     for (line, description) in row.lines.enumerated() {
                         text(description, x: x + 22, y: y - Double(line) * 14, size: 11)
@@ -741,7 +786,18 @@ struct ShopDrawingPDF {
                     shownDimensions += 1
                 }
             }
-            return (shown, shownDimensions, y)
+            var shownThreads = 0
+            if !threadRows.isEmpty, y - 10 >= bottom {
+                text("Thread callouts", x: x, y: y - 10, size: 15, bold: true)
+                y -= 32
+                for row in threadRows {
+                    guard y - row.height + 11 > bottom else { break }
+                    drawCalloutRow(row, x: x, y: y, width: width)
+                    y -= row.height
+                    shownThreads += 1
+                }
+            }
+            return (shown, shownDimensions, shownThreads, y)
         }
 
         private func drawCenterMarks(_ marks: [HoleDimensions.Mark], sheet: ShopDrawingSheet,
@@ -896,10 +952,11 @@ struct ShopDrawingPDF {
             }
         }
 
-        private func drawLeaders(_ sheet: ShopDrawingSheet, count: Int, panels: [ShopDrawingSheet.View: Panel], scale: Double,
+        private func drawLeaders(_ sheet: ShopDrawingSheet, holeCount: Int, threadCount: Int,
+                                 panels: [ShopDrawingSheet.View: Panel], scale: Double,
                                  avoiding dimensions: [ShopDrawingSheet.View: [CGRect]]) -> [ShopDrawingSheet.View: [CGRect]] {
             var placed: [ShopDrawingSheet.View: [CGRect]] = [:]
-            for (index, hole) in sheet.holes.prefix(count).enumerated() where hole.issue == nil {
+            for (index, hole) in sheet.holes.prefix(holeCount).enumerated() where hole.issue == nil {
                 let choices = ShopDrawingSheet.View.orthographic.filter { view in
                     guard let visible = sheet.visibleEntries[view] else { return false }
                     return hole.centers.contains { visible[$0.id] != nil }
@@ -907,38 +964,56 @@ struct ShopDrawingPDF {
                 guard let view = choices.max(by: {
                     simd_dot($0.towardViewer, hole.outward) < simd_dot($1.towardViewer, hole.outward)
                 }), let panel = panels[view], let visible = sheet.visibleEntries[view] else { continue }
-                let anchors = hole.centers.compactMap { visible[$0.id] }.map {
-                    panel.point(view.project($0 - sheet.origin), scale: scale)
-                }
-                let span = view.project(sheet.size)
-                let radius = max(abs(span.x), abs(span.y)) * scale / 2
-                let keepClear = dimensions[view] ?? []
-                let candidates: [CGPoint] = [CGPoint(x: 0.9, y: 0.42), CGPoint(x: -0.9, y: 0.42),
-                                             CGPoint(x: 0.9, y: -0.42), CGPoint(x: -0.9, y: -0.42),
-                                             CGPoint(x: 0, y: 0.92), CGPoint(x: 0, y: -0.92)]
-                for offset in candidates {
-                    let label = CGPoint(x: panel.drawingCenter.x + offset.x * (radius + 25),
-                                        y: panel.drawingCenter.y + offset.y * (radius + 25))
-                    let width = index < 9 ? 16.0 : 21.0
-                    let box = CGRect(x: label.x - width / 2, y: label.y - 8, width: width, height: 16)
-                    guard panel.frame.insetBy(dx: 6, dy: 32).contains(box),
-                          !keepClear.contains(where: { $0.intersects(box) }),
-                          !placed[view, default: []].contains(where: { $0.insetBy(dx: -4, dy: -4).intersects(box) }) else { continue }
-                    guard let anchor = anchors.min(by: { distance($0, label) < distance($1, label) }) else { break }
-                    let leader = CGRect(x: min(anchor.x, label.x), y: min(anchor.y, label.y),
-                                        width: abs(anchor.x - label.x), height: abs(anchor.y - label.y))
-                    guard !keepClear.contains(where: { $0.intersects(leader.insetBy(dx: -1, dy: -1)) }) else { continue }
-                    line([anchor, label], color: accent, width: 0.65)
-                    context.setFillColor(accent)
-                    context.fillEllipse(in: CGRect(x: anchor.x - 1.5, y: anchor.y - 1.5, width: 3, height: 3))
-                    context.setFillColor(CGColor(gray: 1, alpha: 1)); context.fillEllipse(in: box)
-                    context.setStrokeColor(accent); context.setLineWidth(0.7); context.strokeEllipse(in: box)
-                    text(String(index + 1), x: box.minX + 5, y: box.minY + 4, size: 9, bold: true, color: accent)
+                let anchors = hole.centers.compactMap { visible[$0.id] }
+                if let box = drawLeader(String(index + 1), anchors: anchors, sheet: sheet, view: view, panel: panel, scale: scale,
+                                        avoiding: dimensions[view, default: []], badges: placed[view, default: []]) {
                     placed[view, default: []].append(box)
-                    break
+                }
+            }
+            for (index, thread) in sheet.threads.prefix(threadCount).enumerated() {
+                guard let entry = thread.entry else { continue }
+                let choices = ShopDrawingSheet.View.orthographic.filter { sheet.visibleThreadEntries[$0]?[thread.id] != nil }
+                guard let view = choices.max(by: { simd_dot($0.towardViewer, entry.outward) < simd_dot($1.towardViewer, entry.outward) }),
+                      let panel = panels[view], let anchor = sheet.visibleThreadEntries[view]?[thread.id] else { continue }
+                let reserved = dimensions[view, default: []] + placed[view, default: []]
+                if let box = drawLeader("T\(index + 1)", anchors: [anchor], sheet: sheet, view: view, panel: panel, scale: scale,
+                                        avoiding: reserved, badges: []) {
+                    placed[view, default: []].append(box)
                 }
             }
             return placed
+        }
+
+        private func drawLeader(_ label: String, anchors: [SIMD3<Double>], sheet: ShopDrawingSheet,
+                                view: ShopDrawingSheet.View, panel: Panel, scale: Double,
+                                avoiding reserved: [CGRect], badges: [CGRect]) -> CGRect? {
+            let points = anchors.map { panel.point(view.project($0 - sheet.origin), scale: scale) }
+            let span = view.project(sheet.size)
+            let radius = max(abs(span.x), abs(span.y)) * scale / 2
+            let tag = textLine(label, size: 9, bold: true, color: accent)
+            let labelWidth = CTLineGetTypographicBounds(tag, nil, nil, nil)
+            let width = max(label.count == 1 ? 16 : 21, labelWidth + 10)
+            let candidates: [SIMD2<Double>] = [SIMD2(0.9, 0.42), SIMD2(-0.9, 0.42), SIMD2(0.9, -0.42), SIMD2(-0.9, -0.42),
+                                               SIMD2(0, 0.92), SIMD2(0, -0.92)]
+            for offset in candidates {
+                let mark = translated(panel.drawingCenter, by: offset * (radius + 25))
+                let box = CGRect(x: mark.x - width / 2, y: mark.y - 8, width: width, height: 16)
+                guard panel.frame.insetBy(dx: 6, dy: 32).contains(box),
+                      !reserved.contains(where: { $0.intersects(box) }),
+                      !badges.contains(where: { $0.insetBy(dx: -4, dy: -4).intersects(box) }) else { continue }
+                guard let anchor = points.min(by: { distance($0, mark) < distance($1, mark) }) else { return nil }
+                let leader = CGRect(x: min(anchor.x, mark.x), y: min(anchor.y, mark.y),
+                                    width: abs(anchor.x - mark.x), height: abs(anchor.y - mark.y))
+                guard !reserved.contains(where: { $0.intersects(leader.insetBy(dx: -1, dy: -1)) }) else { continue }
+                line([anchor, mark], color: accent, width: 0.65)
+                context.setFillColor(accent)
+                context.fillEllipse(in: CGRect(x: anchor.x - 1.5, y: anchor.y - 1.5, width: 3, height: 3))
+                context.setFillColor(CGColor(gray: 1, alpha: 1)); context.fillEllipse(in: box)
+                context.setStrokeColor(accent); context.setLineWidth(0.7); context.strokeEllipse(in: box)
+                drawText(tag, x: mark.x - labelWidth / 2, y: box.minY + 4)
+                return box
+            }
+            return nil
         }
 
         private func distance(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x - b.x, a.y - b.y) }

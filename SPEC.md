@@ -353,6 +353,8 @@ A `spline` stores `start`, `control1`, `control2`, and `end` as two-component lo
 
 **DRAW-12.** Fit the sheet in the preview when opening a drawing or switching its body. Provide Zoom In, Zoom Out, and Fit Page with the current preview magnification. Retain manual magnification while regenerating the same body's sheet, and let the user scroll the enlarged preview. Preview navigation shall leave the print scale, exported PDF, saved settings, and document history intact.
 
+**DRAW-13.** Show each verified authored Thread on the selected body with a numbered metric designation, internal or external form, handedness, threaded length, and world start coordinates. Use millimeters for the metric designation and document units for length and position. Attach a matching leader when a visible circular arc of the start rim can be verified at the correct model depth. For modeled threaded bodies, use bounded sampled hidden-line projection for the vector outlines and identify the sampled linework on the sheet. Continue deriving the section and note values from the B-rep. After a rigid move, use the current position. After material edits, verify that the local thread geometry was retained before publishing the note. Suppression shall remove the callout. If an enabled Thread is unavailable or its geometry cannot be verified, identify the feature, omit the stale specification, and block PDF export.
+
 ## 9. Implementation constraints
 
 The product behavior contract is in Sections 1–8 and 10. The implementation constraints here are project engineering decisions, inspected separately in the build dependency manifest, app target settings, and geometry worker tests. The release gates require both reviews.
