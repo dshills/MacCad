@@ -985,10 +985,34 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Resolves the current face plane for hole dimensions and pattern coordinates.
+    public func holeLayoutFrame(of face: String, on solid: Solid, preserving frame: SketchFrame,
+                                origin: HoleParameters.PlacementOrigin) async throws -> SketchFrame {
+        let plane = try await facePlane(face, on: solid)
+        return try await holeLayoutFrame(of: face, on: solid, plane: plane, preserving: frame, origin: origin)
+    }
+
+    private func holeLayoutFrame(of face: String, on solid: Solid, plane: MCGPlane, preserving frame: SketchFrame,
+                                 origin: HoleParameters.PlacementOrigin) async throws -> SketchFrame {
+        let reference: SketchFrame
+        switch origin {
+        case .authoredFrame:
+            reference = frame
+        case .faceCentroid:
+            let (area, centroid) = try await measure(solid, key: face, kind: .area)
+            guard area.isFinite, area > 0, [centroid.x, centroid.y, centroid.z].allSatisfy(\.isFinite) else {
+                throw GeometryFailure(.reference, "The hole face has no usable centroid.", fields: .support)
+            }
+            reference = SketchFrame(origin: centroid, xDirection: frame.xDirection, yDirection: frame.yDirection)
+        }
+        return try SketchFrame.planar(origin: plane.origin.vector, normal: plane.normal.vector, preserving: reference)
+    }
+
     func holeFrames(of face: String, on solid: Solid, preserving parameters: HoleParameters) async throws
         -> (layout: SketchFrame, cutter: SketchFrame) {
         let plane = try await facePlane(face, on: solid)
-        let layout = try SketchFrame.planar(origin: plane.origin.vector, normal: plane.normal.vector, preserving: parameters.frame)
+        let layout = try await holeLayoutFrame(of: face, on: solid, plane: plane, preserving: parameters.frame,
+                                               origin: parameters.placementOrigin)
         let outward = simd_dot(layout.normal, plane.normal.vector) >= 0
         let cutter = SketchFrame(origin: layout.world(parameters.center), xDirection: layout.xDirection,
                                  yDirection: outward ? layout.yDirection : -layout.yDirection)

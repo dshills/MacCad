@@ -2167,6 +2167,168 @@ final class CutWorkflowTests: XCTestCase {
         try check(reopened, orbit: Point2(26, 22), diameter: 28, angle: .pi / 2, sweep: -2 * .pi, centers: editedCenters)
     }
 
+    @MainActor
+    func testFaceCentroidBoltCircleFollowsTheTrimmedStockThroughUndoAndReopen() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let thickness = 8.0
+        let openingRadius = 5.0
+        let initialOpening = Point2(8, 8)
+        var draft = SketchDraft()
+        try draft.rectangle(.zero, Point2(60, 40))
+        draft.entities.append(SketchEntity(.circle(center: initialOpening, radius: openingRadius)))
+        let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        try await append(sketch, to: history)
+        let extrusion = Feature(.extrude(.init(distance: thickness)), inputs: [.profile(sketch.id)])
+        try await append(extrusion, to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let top = try await Self.topFace(of: stock, at: thickness, geometry: service)
+        let pitch = try HoleParameters.PitchCircle(diameter: 20, seedAngle: 0)
+        let pattern = try CircularCutPattern(count: 4, center: Point2(2, -1), sweep: 2 * .pi)
+        let parameters = try HoleParameters(frame: top.frame, pitchCircle: pitch, diameter: 4,
+                                            depth: .throughAll, entrance: .counterbore(diameter: 6, depth: 2),
+                                            circularPattern: pattern, placementOrigin: .faceCentroid)
+        let offsetExpression = try FeatureExpression(field: .patternCenterX, formula: ParameterFormula("bolt_offset", unit: .mm))
+        let hole = Feature(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)],
+                           expressions: [offsetExpression])
+        let version = BodyVersion(stock.id, hole.id)
+
+        func offsetParameter(_ value: Int) throws -> DocumentParameter {
+            try .init(name: "bolt_offset", kind: .length, formula: ParameterFormula("\(value) mm", unit: .mm))
+        }
+
+        func check(_ part: PartEvaluation, lower: Point2, width: Double, offset: Double) throws {
+            let outerArea = width * 40
+            let openingArea = Double.pi * openingRadius * openingRadius
+            let outerCenter = lower + Point2(width / 2, 20)
+            let opening = lower + initialOpening
+            let centroid = (outerCenter * outerArea - opening * openingArea) / (outerArea - openingArea)
+            let layout = try XCTUnwrap(part.holeLayoutFrames[hole.id])
+            XCTAssertEqual(simd_distance(layout.origin, SIMD3(centroid.x, centroid.y, thickness)), 0, accuracy: 1e-8)
+            XCTAssertEqual(layout.xDirection, top.frame.xDirection)
+            XCTAssertEqual(layout.yDirection, top.frame.yDirection)
+            XCTAssertEqual(part.active, [stock.id: version])
+            XCTAssertEqual(part.states[hole.id], .valid)
+            XCTAssertEqual(part.patternCutDiagnostics[hole.id]?.positionsWithoutMaterial, [])
+
+            let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == hole.id })
+            XCTAssertEqual(saved.inputs, hole.inputs)
+            XCTAssertEqual(saved.expressions, [offsetExpression])
+            guard case .hole(let value) = saved.parameters, case .circular(let pattern)? = value.pattern else {
+                return XCTFail("Expected a circular Hole pattern.")
+            }
+            XCTAssertEqual(value.placementOrigin, .faceCentroid)
+            XCTAssertEqual(pattern.center, Point2(offset, -1))
+
+            let body = try XCTUnwrap(part.versions[version])
+            let holeVolume = Double.pi * (4 * thickness + (9 - 4) * 2)
+            XCTAssertEqual(body.scene.properties.volume, (outerArea - openingArea) * thickness - 4 * holeVolume, accuracy: 1e-7)
+            let mesh = body.scene.mesh
+            let counterboreRims = mesh.circularEdges.filter {
+                abs($0.radius - 3) < 1e-8 && abs(mesh.worldPoint($0.center).z - thickness) < 1e-8
+            }
+            XCTAssertEqual(counterboreRims.count, 4)
+            for radial in [Point2(10, 0), Point2(0, 10), Point2(-10, 0), Point2(0, -10)] {
+                let center = centroid + Point2(offset, -1) + radial
+                let point = SIMD3(center.x, center.y, thickness)
+                XCTAssertTrue(counterboreRims.contains { simd_distance(mesh.worldPoint($0.center), point) < 1e-8 },
+                              "No counterbore rim at \(point).")
+            }
+        }
+
+        var setup = history.current.package
+        setup.manifest.setParameters([try offsetParameter(2)])
+        setup.manifest.features.append(hole)
+        try history.commit(try await history.prepare(setup, editing: hole.id))
+        try check(history.current, lower: .zero, width: 60, offset: 2)
+
+        let displacement = Point2(12, -7)
+        var resized = draft
+        func moved(_ point: Point2) -> Point2 {
+            point + displacement + Point2(point.x == 60 ? 10 : 0, 0)
+        }
+        for index in resized.entities.indices {
+            switch resized.entities[index].curve {
+            case .line(let first, let second):
+                resized.entities[index].curve = .line(moved(first), moved(second))
+            case .circle(let center, let radius):
+                resized.entities[index].curve = .circle(center: center + displacement, radius: radius)
+            default: return XCTFail("Expected the stock rectangle and its round cutout.")
+            }
+        }
+        var edit = history.current.package
+        edit.manifest.features[0].parameters = .sketch(.init(frame: SketchFrame(.xy), draft: resized))
+        edit.manifest.setParameters([try offsetParameter(5)])
+        let candidate = try await history.prepare(edit, editing: sketch.id)
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+        try history.commit(candidate)
+        try check(history.current, lower: displacement, width: 70, offset: 5)
+
+        history.undo()
+        try check(history.current, lower: .zero, width: 60, offset: 2)
+        history.redo()
+        let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("Centroid Bolt Circle.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        try check(try await history.prepareOpen(NativePackage.open(file)), lower: displacement, width: 70, offset: 5)
+    }
+
+    func testRebasingAHoleLayoutRetainsTheSeedOrbitAndTheirFormulas() throws {
+        let frame = SketchFrame(.xy)
+        let centroid = SketchFrame(origin: SIMD3(30, 20, 0), xDirection: frame.xDirection, yDirection: frame.yDirection)
+        let body = BodyVersion(CADID(), CADID())
+        let support = FeatureInput.face(body, "top")
+        let pattern = try CircularCutPattern(count: 4, center: Point2(32, 20), sweep: 2 * .pi)
+        let hole = try HoleParameters(frame: frame, center: Point2(42, 20), diameter: 4, depth: .throughAll,
+                                      pattern: .circular(pattern))
+        let seed = try FeatureExpression(field: .centerX, formula: ParameterFormula("seed_x", unit: .mm))
+        let orbit = try FeatureExpression(field: .patternCenterX, formula: ParameterFormula("orbit_x", unit: .mm))
+        let values: [String: ParameterValue] = ["seed_x": .init(kind: .length, value: 42), "orbit_x": .init(kind: .length, value: 32)]
+        var command = ModelCommand(kind: .hole, target: body, amount: "")
+        command.hole = HoleCommandDraft(hole, support: support, unit: .mm)
+        command.loadPattern(.circular(pattern), unit: .mm)
+        command = command.usingParameters(values, expressions: [seed, orbit])
+
+        try command.setHolePlacementOrigin(.faceCentroid, layoutFrame: centroid, unit: .mm)
+        let rebased = try command.feature(unit: .mm)
+        guard case .hole(let relative) = rebased.parameters, case .circular(let relativePattern)? = relative.pattern else {
+            return XCTFail("Expected the circular Hole after changing origins.")
+        }
+        XCTAssertEqual(relative.placementOrigin, .faceCentroid)
+        XCTAssertEqual(relative.center, Point2(12, 0))
+        XCTAssertEqual(relativePattern.center, Point2(2, 0))
+        let layout = try XCTUnwrap(command.hole?.layoutFrame)
+        XCTAssertEqual(layout.world(relative.center), frame.world(hole.center))
+        XCTAssertEqual(layout.world(relativePattern.center), frame.world(pattern.center))
+        for source in [seed, orbit] {
+            let formula = try XCTUnwrap(rebased.expressions.first { $0.field == source.field }?.formula)
+            XCTAssertEqual(try formula.references(), try source.formula.references())
+        }
+
+        try command.centerHoleOnPlacementOrigin(unit: .mm)
+        let centered = try command.feature(unit: .mm)
+        guard case .hole(let centeredHole) = centered.parameters, case .circular(let centeredPattern)? = centeredHole.pattern else {
+            return XCTFail("Expected the circular Hole after centering the orbit.")
+        }
+        XCTAssertEqual(centeredPattern.center, .zero)
+        XCTAssertEqual(centeredHole.center, Point2(10, 0))
+        XCTAssertNil(centered.expressions.first { $0.field == .patternCenterX })
+        XCTAssertEqual(try XCTUnwrap(centered.expressions.first { $0.field == .centerX }).formula.references(), ["seed_x"])
+
+        command.setHoleSeedPlacement(.pitchCircle, unit: .mm)
+        try command.setHolePlacementOrigin(.authoredFrame, layoutFrame: frame, unit: .mm)
+        guard case .hole(let restored) = try command.feature(unit: .mm).parameters,
+              case .circular(let restoredPattern)? = restored.pattern else {
+            return XCTFail("Expected the circular Hole after restoring the authored origin.")
+        }
+        XCTAssertEqual(restored.placementOrigin, .authoredFrame)
+        XCTAssertEqual(restoredPattern.center, Point2(30, 20))
+        XCTAssertEqual(restored.center, Point2(40, 20))
+        XCTAssertEqual(restored.pitchCircle, try .init(diameter: 20, seedAngle: 0))
+    }
+
     func testPitchCircleRejectsInvalidDimensions() {
         let invalid: [(diameter: Double, angle: Double, field: ModelInputError.Field)] = [
             (0, 0, .pitchDiameter), (100_001, 0, .pitchDiameter), (.infinity, 0, .pitchDiameter),
@@ -3592,6 +3754,18 @@ final class CutWorkflowTests: XCTestCase {
         let encoded = try JSONEncoder().encode(hole)
         XCTAssertEqual(try JSONDecoder().decode(HoleParameters.self, from: encoded), hole)
         var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertNil(fields["placementOrigin"])
+        XCTAssertEqual(hole.placementOrigin, .authoredFrame)
+        fields["placementOrigin"] = "faceCentroid"
+        let centroid = try JSONDecoder().decode(HoleParameters.self, from: JSONSerialization.data(withJSONObject: fields))
+        XCTAssertEqual(centroid.placementOrigin, .faceCentroid)
+        XCTAssertEqual(try JSONDecoder().decode(HoleParameters.self, from: JSONEncoder().encode(centroid)), centroid)
+        fields.removeValue(forKey: "centerOnFace")
+        let current = try JSONDecoder().decode(HoleParameters.self, from: JSONSerialization.data(withJSONObject: fields))
+        XCTAssertTrue(current.requiresCenterOnFace)
+        fields["placementOrigin"] = "unknownReference"
+        XCTAssertThrowsError(try JSONDecoder().decode(HoleParameters.self, from: JSONSerialization.data(withJSONObject: fields)))
+        fields.removeValue(forKey: "placementOrigin")
         fields["entranceAngle"] = 90
         let invalid = try JSONSerialization.data(withJSONObject: fields)
         XCTAssertThrowsError(try JSONDecoder().decode(HoleParameters.self, from: invalid))

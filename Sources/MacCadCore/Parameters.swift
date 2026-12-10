@@ -622,7 +622,7 @@ extension Feature.Parameters {
             return .hole(try HoleParameters(frame: p.frame,
                 center: Point2(value(.centerX, p.center.x), value(.centerY, p.center.y)),
                 diameter: value(.diameter, p.diameter), depth: depth, entrance: entrance,
-                pattern: p.pattern.map(resolvedPattern), pitchCircle: pitchCircle)
+                pattern: p.pattern.map(resolvedPattern), pitchCircle: pitchCircle, placementOrigin: p.placementOrigin)
                 .preservingLegacyPlacement(from: p))
         case .loft, .boolean, .importSTEP: return self
         }

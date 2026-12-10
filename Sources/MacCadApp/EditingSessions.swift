@@ -525,6 +525,7 @@ struct FaceReferenceRepair {
     var support: Support?
     var faceKey: String?
     var frame: SketchFrame?
+    var holeLayoutFrame: SketchFrame? = nil
     var faceDetails: FaceDetails?
 
     var allowsDatum: Bool {
@@ -1011,6 +1012,74 @@ struct ModelCommand: Equatable {
         Point2(try dimensionValue(.patternCenterX, unit: unit), try dimensionValue(.patternCenterY, unit: unit))
     }
 
+    mutating func setHolePlacementOrigin(_ origin: HoleParameters.PlacementOrigin, layoutFrame: SketchFrame,
+                                         unit: LengthUnit) throws {
+        guard let hole, hole.placementOrigin != origin else { return }
+        let shift = hole.placementCoordinates(at: layoutFrame.origin)
+        try translateHoleCenters(by: -shift, unit: unit)
+        self.hole?.setPlacementOrigin(origin, layoutFrame: layoutFrame)
+    }
+
+    mutating func centerHoleOnPlacementOrigin(unit: LengthUnit) throws {
+        guard let hole, hole.placementOrigin == .faceCentroid else { return }
+        let anchor = try (patternKind == .circular ? patternCenter(unit: unit) : hole.cartesianCenter(unit: unit))
+        try translateHoleCenters(by: -anchor, unit: unit, centering: true)
+    }
+
+    private mutating func translateHoleCenters(by shift: Point2, unit: LengthUnit, centering: Bool = false) throws {
+        guard let hole else { return }
+        var updated = self
+        let circular = patternKind == .circular
+        if !usesPitchCircle {
+            let seed = try hole.cartesianCenter(unit: unit)
+            try updateHoleCenterCoordinate(.centerX, original: seed.x, value: seed.x + shift.x,
+                                           unit: unit, resetting: centering && !circular, in: &updated)
+            try updateHoleCenterCoordinate(.centerY, original: seed.y, value: seed.y + shift.y,
+                                           unit: unit, resetting: centering && !circular, in: &updated)
+        }
+        if circular {
+            let center = try patternCenter(unit: unit)
+            let next = center + shift
+            try updateHoleCenterCoordinate(.patternCenterX, original: center.x, value: next.x,
+                                           unit: unit, resetting: centering, in: &updated)
+            try updateHoleCenterCoordinate(.patternCenterY, original: center.y, value: next.y,
+                                           unit: unit, resetting: centering, in: &updated)
+            if usesPitchCircle {
+                let seed = try hole.pitchCircle(unit: unit).center(around: next)
+                guard SketchCoordinateSpace.planarFace.contains(seed) else {
+                    throw ModelInputError("The seed center would fall outside the supported coordinates.",
+                                          fields: .pitchDiameter, .seedAngle)
+                }
+            }
+        }
+        updated.hole?.parameterContext = updated.parameterContext
+        self = updated
+    }
+
+    private func updateHoleCenterCoordinate(_ field: ModelInputError.Field, original: Double, value: Double,
+                                            unit: LengthUnit, resetting: Bool, in updated: inout ModelCommand) throws {
+        guard let input = ModelNumericInput(field, for: self, sketchSpace: .planarFace),
+              input.bounds(at: value).contains(value), let text = input.text(in: self) else {
+            throw ModelInputError("The center would fall outside the supported coordinates.", fields: field)
+        }
+        if resetting {
+            updated.parameterContext.formulas[field] = nil
+            input.setExact(value, unit: unit, in: &updated)
+        } else if original != value {
+            var formula = parameterContext.formula(for: text, field: field)
+            if formula == nil, linksParameter(text, field: field, kind: .length, unit: unit) {
+                formula = try ParameterFormula(text, unit: unit)
+            }
+            let adjusted = try formula?.adjusted(from: original, to: value, as: .length)
+            updated.parameterContext.formulas[field] = adjusted
+            if let adjusted {
+                input.setText(adjusted.localized(), in: &updated)
+            } else {
+                input.setExact(value, unit: unit, in: &updated)
+            }
+        }
+    }
+
     mutating func setHoleSeedPlacement(_ placement: HoleCommandDraft.SeedPlacement, unit: LengthUnit) {
         guard var hole, hole.seedPlacement != placement else { return }
         if let orbit = try? patternCenter(unit: unit) {
@@ -1089,7 +1158,8 @@ struct ModelCommand: Equatable {
         }
         // Depth and included angle do not change the openings on the support plane.
         return HolePlacementGuide(center: center, diameter: shaft, entranceDiameter: entrance,
-                                  pattern: try? repetitionPattern(unit: unit), frame: hole.layoutFrame)
+                                  pattern: try? repetitionPattern(unit: unit), frame: hole.layoutFrame,
+                                  placementOrigin: hole.placementOrigin)
     }
 
     func dimensionValue(_ field: ModelInputError.Field, unit: LengthUnit) throws -> Double {
@@ -1328,6 +1398,7 @@ struct HoleCommandDraft: Equatable {
     private(set) var frame: SketchFrame
     private(set) var layoutFrame: SketchFrame
     private(set) var support: FeatureInput
+    private(set) var placementOrigin = HoleParameters.PlacementOrigin.authoredFrame
     private var stored: HoleParameters?
     private var preservesLegacyPlacement = false
     private var dimensionEdits = DimensionEdits()
@@ -1360,6 +1431,7 @@ struct HoleCommandDraft: Equatable {
         self.init(frame: frame ?? parameters.frame, layoutFrame: layoutFrame, support: support, unit: unit)
         stored = parameters
         preservesLegacyPlacement = frame == nil
+        placementOrigin = parameters.placementOrigin
         centerX = Dimensions.format(parameters.center.x, unit: unit)
         centerY = Dimensions.format(parameters.center.y, unit: unit)
         if let pitch = parameters.pitchCircle {
@@ -1391,12 +1463,17 @@ struct HoleCommandDraft: Equatable {
         return Point2(simd_dot(offset, layoutFrame.xDirection), simd_dot(offset, layoutFrame.yDirection))
     }
 
-    mutating func reattach(to frame: SketchFrame, support: FeatureInput) {
+    mutating func reattach(to frame: SketchFrame, layoutFrame: SketchFrame? = nil, support: FeatureInput) {
         guard support != self.support else { return }
         self.frame = frame
-        layoutFrame = frame
+        self.layoutFrame = layoutFrame ?? frame
         self.support = support
         preservesLegacyPlacement = false
+    }
+
+    mutating func setPlacementOrigin(_ origin: HoleParameters.PlacementOrigin, layoutFrame: SketchFrame) {
+        placementOrigin = origin
+        self.layoutFrame = layoutFrame
     }
 
     mutating func setCartesianCenter(_ center: Point2, unit: LengthUnit) {
@@ -1469,11 +1546,11 @@ struct HoleCommandDraft: Equatable {
         let diameter = try dimensionValue(.diameter, unit: unit)
         if seedPlacement == .pitchCircle, case .circular(let circular)? = pattern {
             return try HoleParameters(frame: frame, pitchCircle: pitchCircle(unit: unit), diameter: diameter,
-                                      depth: depth, entrance: entrance, circularPattern: circular)
+                                      depth: depth, entrance: entrance, circularPattern: circular, placementOrigin: placementOrigin)
         }
         return try HoleParameters(frame: frame, center: cartesianCenter(unit: unit), diameter: diameter,
-                                  depth: depth, entrance: entrance, pattern: pattern)
-            .preservingLegacyPlacement(from: preservesLegacyPlacement ? stored : nil)
+                                  depth: depth, entrance: entrance, pattern: pattern, placementOrigin: placementOrigin)
+            .preservingLegacyPlacement(from: preservesLegacyPlacement && stored?.placementOrigin == placementOrigin ? stored : nil)
     }
 }
 
@@ -1481,6 +1558,7 @@ struct HolePlacementGuide: Equatable {
     let centers: [Point2]
     let radii: [Double]
     let frame: SketchFrame
+    let placementOrigin: HoleParameters.PlacementOrigin
     private let patternCenter: Point2?
     private let orbit: Curve?
 
@@ -1490,10 +1568,11 @@ struct HolePlacementGuide: Equatable {
         case .counterbore(let diameter, _), .countersink(let diameter, _): diameter
         }
         self.init(center: parameters.center, diameter: parameters.diameter, entranceDiameter: entrance,
-                  pattern: parameters.pattern, frame: frame)
+                  pattern: parameters.pattern, frame: frame, placementOrigin: parameters.placementOrigin)
     }
 
-    fileprivate init(center: Point2, diameter: Double, entranceDiameter: Double?, pattern: CutPattern?, frame: SketchFrame) {
+    fileprivate init(center: Point2, diameter: Double, entranceDiameter: Double?, pattern: CutPattern?, frame: SketchFrame,
+                     placementOrigin: HoleParameters.PlacementOrigin) {
         switch pattern {
         case .rectangular(let grid):
             patternCenter = nil
@@ -1521,6 +1600,15 @@ struct HolePlacementGuide: Equatable {
         }
         radii = [diameter / 2] + (entranceDiameter.map { [$0 / 2] } ?? [])
         self.frame = frame
+        self.placementOrigin = placementOrigin
+    }
+
+    var referenceOriginLines: [SIMD3<Double>] {
+        guard placementOrigin == .faceCentroid else { return [] }
+        let size = radii[0] * 0.65
+        let rising = Point2(size, size)
+        let falling = Point2(size, -size)
+        return [frame.world(-rising), frame.world(rising), frame.world(-falling), frame.world(falling)]
     }
 
     var orbitLines: [SIMD3<Double>] {

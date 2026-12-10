@@ -2221,6 +2221,13 @@ struct WorkspaceView: View {
         let placement = Binding(get: { hole.seedPlacement }, set: { selection in
             document.changeCommand { $0.setHoleSeedPlacement(selection, unit: unit) }
         })
+        let origin = Binding(get: { hole.placementOrigin }, set: { document.setHolePlacementOrigin($0) })
+        let followsCentroid = hole.placementOrigin == .faceCentroid
+        let centerAction = switch command.patternKind {
+        case .circular: "Center Pattern on Face"
+        case .rectangular: "Center Seed on Face"
+        case .none: "Center Hole on Face"
+        }
         return VStack(alignment: .leading, spacing: 8) {
             if let target = command.target,
                let body = document.authoringPart.package.manifest.bodies.first(where: { $0.id == target.bodyId }) {
@@ -2230,6 +2237,17 @@ struct WorkspaceView: View {
             }
             Button("Change Support…", systemImage: "link", action: document.changeHoleSupport)
                 .disabled(!document.canChangeHoleSupport)
+            Picker("Placement Origin", selection: origin) {
+                Text("Authored Frame").tag(HoleParameters.PlacementOrigin.authoredFrame)
+                Text("Face Centroid").tag(HoleParameters.PlacementOrigin.faceCentroid)
+            }
+            .disabled(!document.canChangeHolePlacementOrigin)
+            if followsCentroid {
+                Text("Offsets follow the face’s area center as the part changes.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button(centerAction, systemImage: "scope", action: document.centerHoleOnFace)
+                    .disabled(!document.canChangeHolePlacementOrigin)
+            }
             if command.patternKind == .circular {
                 Picker("Seed Placement", selection: placement) {
                     ForEach(HoleCommandDraft.SeedPlacement.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -2247,12 +2265,12 @@ struct WorkspaceView: View {
                     }
                 } else {
                     GridRow {
-                        Text("Center X (\(unit.rawValue))")
-                        commandDimension("Hole center X", command, input: .centerX)
+                        Text("\(followsCentroid ? "Offset X" : "Center X") (\(unit.rawValue))")
+                        commandDimension(followsCentroid ? "Hole offset X" : "Hole center X", command, input: .centerX)
                     }
                     GridRow {
-                        Text("Center Y (\(unit.rawValue))")
-                        commandDimension("Hole center Y", command, input: .centerY)
+                        Text("\(followsCentroid ? "Offset Y" : "Center Y") (\(unit.rawValue))")
+                        commandDimension(followsCentroid ? "Hole offset Y" : "Hole center Y", command, input: .centerY)
                     }
                 }
                 GridRow {
@@ -2370,7 +2388,9 @@ struct WorkspaceView: View {
 
     private func circularPatternFields(_ command: ModelCommand) -> some View {
         let axes = command.kind == .bodyPattern && command.patternFace == nil ? patternAxes(command.patternPlane) : ("X", "Y")
-        let centerTitle = command.kind == .hole ? "Orbit Center" : "Center"
+        let centerTitle = if let hole = command.hole {
+            hole.placementOrigin == .faceCentroid ? "Orbit Offset" : "Orbit Center"
+        } else { "Center" }
         let hint: String = switch command.kind {
         case .bodyPattern where command.patternFace != nil:
             "Center coordinates start at the face centroid. A positive sweep turns about its outward normal."

@@ -3469,6 +3469,42 @@ final class SceneDocument: ObservableObject {
         showFaceRepair(.hole(parked), before: command.id, preferredBody: command.target?.bodyId)
     }
 
+    var canChangeHolePlacementOrigin: Bool {
+        canChangeHoleSupport && !hasActiveModelPlacement && !isPlacingHolePoint
+    }
+
+    func setHolePlacementOrigin(_ origin: HoleParameters.PlacementOrigin) {
+        guard canChangeHolePlacementOrigin, let previous = command, let hole = previous.hole,
+              hole.placementOrigin != origin, case .face(let version, let key) = hole.support,
+              let body = authoringPart.versions[version] else { return }
+        let repreview = automaticPreview || preview != nil
+        if isPreviewing { cancelLoad(keepingPreview: true) }
+        run { document in
+            let layout = try await document.geometry.holeLayoutFrame(of: key, on: body.scene.solid,
+                                                                     preserving: hole.frame, origin: origin)
+            var updated = previous
+            try updated.setHolePlacementOrigin(origin, layoutFrame: layout, unit: document.unit)
+            try Task.checkCancellation()
+            guard document.command == previous else { return }
+            document.command = updated
+            document.previewMatchesInputs = false
+            document.inputIssue = nil
+            document.viewportGeneration = UUID()
+            if repreview { document.requestPreview(updated) }
+        }
+    }
+
+    func centerHoleOnFace() {
+        guard canChangeHolePlacementOrigin, var updated = command,
+              updated.hole?.placementOrigin == .faceCentroid else { return }
+        do {
+            try updated.centerHoleOnPlacementOrigin(unit: unit)
+            changeCommand { $0 = updated }
+        } catch {
+            report(error)
+        }
+    }
+
     private func showFaceRepair(_ source: FaceReferenceRepair.Source, before feature: CADID, preferredBody: CADID?) {
         let bodies = authoringPart.bodies(before: feature).filter { body in
             let mesh = body.scene.mesh
@@ -3505,6 +3541,7 @@ final class SceneDocument: ObservableObject {
         repair.support = support
         repair.faceKey = nil
         repair.faceDetails = nil
+        repair.holeLayoutFrame = nil
         faceRepair = repair
         picks = []
         error = nil
@@ -3523,17 +3560,29 @@ final class SceneDocument: ObservableObject {
         repair.faceKey = key
         repair.frame = nil
         repair.faceDetails = nil
+        repair.holeLayoutFrame = nil
         faceRepair = repair
         picks = []
         error = nil
         viewportGeneration = UUID()
         guard let key = key, let original = repair.originalFrame else { return }
+        let followsCentroid: Bool = switch repair.source {
+        case .feature(let feature):
+            if case .hole(let parameters) = feature.parameters { parameters.placementOrigin == .faceCentroid }
+            else { false }
+        case .hole(let parked): parked.command.hole?.placementOrigin == .faceCentroid
+        }
         run { document in
             let plane = try await document.geometry.frame(of: key, on: body.scene.solid)
             let frame = try original.reattached(to: plane)
             let properties = try? await document.geometry.measure(body.scene.solid, key: key, kind: .area)
+            let holeLayout = if followsCentroid {
+                try await document.geometry.holeLayoutFrame(of: key, on: body.scene.solid,
+                                                            preserving: frame, origin: .faceCentroid)
+            } else { Optional<SketchFrame>.none }
             try Task.checkCancellation()
             document.faceRepair?.frame = frame
+            document.faceRepair?.holeLayoutFrame = holeLayout
             document.faceRepair?.faceDetails = .init(plane: plane, properties: properties)
             document.picks = [Pick(kind: .face, version: body.version, key: key)]
             document.viewportGeneration = UUID()
@@ -3566,7 +3615,8 @@ final class SceneDocument: ObservableObject {
             case .hole(let parameters):
                 guard case .face(let version, _) = support else { return }
                 faceRepair = nil
-                openHoleEditor(feature, parameters, frame: frame, support: support, target: version)
+                openHoleEditor(feature, parameters, frame: frame, layoutFrame: repair.holeLayoutFrame,
+                               support: support, target: version)
                 previewCommand()
             default: return
             }
@@ -3574,7 +3624,7 @@ final class SceneDocument: ObservableObject {
             guard case .face(let version, _) = support else { return }
             var draft = parked.command
             draft.target = version
-            draft.hole?.reattach(to: frame, support: support)
+            draft.hole?.reattach(to: frame, layoutFrame: repair.holeLayoutFrame, support: support)
             faceRepair = nil
             command = draft
             error = nil
@@ -3668,8 +3718,9 @@ final class SceneDocument: ObservableObject {
                 // A suppressed feature has no evaluated frame. Resolve it on the
                 // current support before allowing click placement in the editor.
                 run { document in
-                    let layout = try await document.geometry.frame(of: key, on: body.scene.solid,
-                                                                  preserving: parameters.frame)
+                    let layout = try await document.geometry.holeLayoutFrame(of: key, on: body.scene.solid,
+                                                                             preserving: parameters.frame,
+                                                                             origin: parameters.placementOrigin)
                     try Task.checkCancellation()
                     document.openHoleEditor(feature, parameters, layoutFrame: layout, support: support, target: target)
                     document.viewportGeneration = UUID()

@@ -553,6 +553,20 @@ Hosted coverage translates a parameter-driven rectangle and its linked inward of
 
 The downstream Hole regression computes the expected change from the area of a circular cap and checks the reported volumes before Apply. The full hosted suite passed 441 tests in 76.8 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Associative Hole placement
+
+### Native workflow
+
+Switching an existing blind Hole from **Authored Frame** to **Face Centroid** converted the original (30, 25) mm coordinates to (0, 4.25) mm offsets on the filleted plate. **Center Hole on Face** set both offsets to zero. After changing to a circular pattern, **Center Pattern on Face** cleared a 3 mm orbit offset and kept a 20 mm pitch diameter. The guide displayed the four openings and the centroid reference.
+
+The four-hole pattern preview showed 18,366.781 mm³. Translating the stock sketch by (+18, −12) mm left the fillet and Hole valid and produced the same volume. The saved package retained all feature IDs, the Hole support reference, and the body identity. Cold reopening showed the same volume, Face Centroid mode, four instances, and zero orbit offsets. Both native test instances were quit.
+
+### Xcode and geometry checks
+
+The bolt circle regression uses a rectangular plate with an off-center through opening. It derives the trimmed planar face centroid analytically, checks four counterbore rim centers and the exact removed volume, and verifies that the ring follows a stock translation and width change with a named orbit offset. It checks the original body and support references through Undo, Redo, and cold package replay. Separate checks exercise the omitted legacy placement key and the formula-preserving conversion between placement origins.
+
+The full hosted suite passed 443 tests in 77.1 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

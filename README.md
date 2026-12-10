@@ -92,6 +92,8 @@ Use **Trim** to remove a spline span where it meets a line, circle, arc, or anot
 4. For a dimensioned bolt circle, set **Seed Placement** to **Pitch Circle**. Enter **Pitch Diameter** and **Seed Angle** as values or named parameters. The angle starts at the face's local +X and turns toward +Y. Changing **Orbit Center X** or **Orbit Center Y** moves the entire ring. Switching placement modes initializes the new fields from the current solved position.
 5. Choose **Preview**. Expand any pattern notice to see the positions that miss the stock or coincide with the seed. In **Blueprint**, look for the pitch diameter beside a visible hole rim. Choose **Apply** to keep the result. Select the Hole in the feature list and choose **Edit Feature** to change its dimensions or pattern.
 
+Set **Placement Origin** to **Face Centroid** when the hole or bolt circle should follow the face as the stock moves or changes size. Switching origins keeps the current positions. Use **Center Hole on Face** for a single hole or **Center Pattern on Face** for a circular pattern, or enter offsets from the centroid. The blue cross marks the reference origin. On a ring, the centroid can lie in the opening. A centered bolt circle still places its seed at the pitch radius.
+
 ## Pattern a sketch cut
 
 1. Start a sketch on a datum or planar face. In **Precision tools**, use **Positioned Circle** for a round opening or **Dimensioned Slot** for a straight slot with semicircular ends. For a slot, choose the direction, first cap center, distance between cap centers, and width. Its overall length is the center distance plus the width. The slot's anchor, construction length, and cap radius remain editable driving dimensions and accept named parameters.
