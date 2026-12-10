@@ -15442,6 +15442,76 @@ final class PhaseThreeTests: XCTestCase {
                        Set([step.lastPathComponent, stl.lastPathComponent]))
     }
 
+    func testShopDrawingPDFExportValidatesAtCoordinatedReplacement() async throws {
+        let folder = try temporaryFolder()
+        let destination = folder.appendingPathComponent("Drawing.pdf")
+
+        func makePDF(_ side: CGFloat) throws -> Data {
+            let bytes = NSMutableData()
+            let consumer = try XCTUnwrap(CGDataConsumer(data: bytes as CFMutableData))
+            var rect = CGRect(x: 0, y: 0, width: side, height: side)
+            let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &rect, nil))
+            context.beginPDFPage(nil)
+            context.endPDFPage()
+            context.closePDF()
+            return bytes as Data
+        }
+
+        let earlier = try makePDF(80), updated = try makePDF(100), external = try makePDF(120)
+        try earlier.write(to: destination)
+        for reason in [ShopDrawingExportTicket.Interruption.drawingChanged, .closed] {
+            let ticket = ShopDrawingExportTicket()
+            do {
+                try await STEPDestination.write(to: destination, beforeReplacement: { try ticket.validate() }) { stage in
+                    try updated.write(to: stage)
+                    ticket.stop(reason)
+                }
+                XCTFail("An obsolete drawing was written to the destination.")
+            } catch let error as ShopDrawingExportTicket.Interruption {
+                XCTAssertEqual(error, reason)
+            }
+            XCTAssertEqual(try Data(contentsOf: destination), earlier)
+        }
+
+        let ticket = ShopDrawingExportTicket()
+        let staged = AsyncStream<Void>.makeStream()
+        let writing = Task {
+            defer { staged.continuation.finish() }
+            try await STEPDestination.write(to: destination, beforeReplacement: { try ticket.validate() }) { stage in
+                try updated.write(to: stage)
+                staged.continuation.yield()
+                try await Task.sleep(for: .seconds(5))
+            }
+        }
+        for await _ in staged.stream {
+            ticket.stop(.canceled)
+            writing.cancel()
+            break
+        }
+        do {
+            try await writing.value
+            XCTFail("Cancel must preserve the earlier drawing.")
+        } catch is CancellationError {}
+        XCTAssertEqual(try Data(contentsOf: destination), earlier)
+
+        let replacement = ShopDrawingExportTicket()
+        do {
+            try await STEPDestination.write(to: destination, beforeReplacement: { try replacement.validate() }) { stage in
+                try updated.write(to: stage)
+                try external.write(to: destination, options: .atomic)
+            }
+            XCTFail("PDF export must not overwrite an externally changed destination.")
+        } catch is STEPDestination.DestinationChanged {}
+        XCTAssertEqual(try Data(contentsOf: destination), external)
+
+        try await STEPDestination.write(to: destination, beforeReplacement: { try replacement.validate() },
+                                        afterReplacement: { replacement.stop(.canceled) }) { stage in
+            try updated.write(to: stage)
+        }
+        XCTAssertEqual(try Data(contentsOf: destination), updated)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [destination.lastPathComponent])
+    }
+
     func testCancelSTLReplacementPreservesPreviousBytes() async throws {
         let service = geometry, file = try temporaryFolder().appendingPathComponent("Existing.stl")
         let previous = Data("previous STL bytes".utf8)

@@ -1451,6 +1451,14 @@ Both exported PDFs rendered as single A3 landscape sheets. In the repaired drawi
 
 The full Xcode suite executed 578 tests in 111.024 seconds with 575 passes, three opt-in skips, and zero failures. All native and hosted test processes exited. The disposable model, PDFs, renders, Xcode results, and test recovery marker were removed, and managed scratch was empty.
 
+## Face-terminated bores and coordinated PDF export
+
+The native drawing of a reinforced plate showed two Ø4 mm counterbored holes terminating on a sloped face. Its saved seed location was 15 mm from the left edge. Suppressing the underside rib changed the cut profile in Section A–A while retaining both callouts and the location. The hosted case also moved the end plane from Z 7.8 mm to Z 8.3 mm at the seed and verified Undo, Redo, and native package replay.
+
+The native save panel canceled a replacement with the existing PDF's SHA-256 unchanged. Confirming Replace installed the revised drawing and showed its destination in the window. Both PDFs rendered as single A3 landscape sheets and the revised sheet showed the new model revision. Hosted coverage also preserved the existing bytes on an in-progress cancellation, a drawing change, a window close, and an external write during staging. Cancellation after installation retained the new PDF.
+
+The geometry and PDF agents each passed two focused tests in separate temporary DerivedData directories. Their Xcode commands ran from 13:21:07 to 13:22:22 UTC and from 13:21:13 to 13:22:26 UTC, overlapping for 69 seconds. The test cases themselves ran a few seconds apart. Neither build reported a database lock. The integrated Xcode suite used the shared development build and executed 580 tests in 111.523 seconds with 577 passes, three opt-in skips, and zero failures. All test processes exited. Both isolated builds, the fixture, PDF and page renders, results, and the test recovery marker were removed. Managed scratch was empty.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

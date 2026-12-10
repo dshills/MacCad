@@ -350,6 +350,8 @@ For a circular route, draw one circle and choose **Sketch Normal to Path**. In *
 4. Choose **Save Layout**, then save the MacCad part to keep the body-specific settings. Reopen **Shop Drawing…** to restore the layout. After you commit a model edit, the window refreshes the views, section, and dimensions.
 5. Choose **Export PDF…**. If a body or required Hole result is unavailable, repair the feature or choose a different body. If a referenced center is missing or fully covered, open **Hole Dimensions…** to repair or remove its dimension. Uncovering a rim also restores its saved dimension.
 
+Use **Cancel Export** while MacCad is preparing the PDF. An earlier file stays intact until the new sheet is installed. MacCad reports the destination when the export finishes.
+
 ![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](docs/screenshots/bolt-circle-shop-drawing.jpg)
 
 ## Release qualification

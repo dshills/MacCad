@@ -1,6 +1,8 @@
 import AppKit
 import MacCadCore
+import MacCadPersistence
 import MacCadSketch
+import os
 import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -8,6 +10,22 @@ import UniformTypeIdentifiers
 extension SceneDocument {
     var canShowShopDrawing: Bool {
         !editing && (!part.active.isEmpty || !part.package.manifest.shopDrawings.isEmpty)
+    }
+}
+
+struct ShopDrawingExportTicket: Sendable {
+    enum Interruption: Error, Equatable { case canceled, drawingChanged, closed }
+
+    private let interruption = OSAllocatedUnfairLock<Interruption?>(initialState: nil)
+
+    var reason: Interruption? { interruption.withLock { $0 } }
+
+    func stop(_ reason: Interruption) {
+        interruption.withLock { if $0 == nil { $0 = reason } }
+    }
+
+    func validate() throws {
+        if let reason { throw reason }
     }
 }
 
@@ -50,6 +68,14 @@ struct ShopDrawingPanel: View {
         let document: PDFDocument
     }
 
+    private struct Export {
+        let request: Request
+        let window: ObjectIdentifier?
+        let ticket: ShopDrawingExportTicket
+        let task: Task<Void, Never>
+        var isStopping = false
+    }
+
     @ObservedObject var document: SceneDocument
     @State private var selectedBody: CADID?
     @State private var section: Section
@@ -58,6 +84,7 @@ struct ShopDrawingPanel: View {
     @State private var preview: Preview?
     @State private var failure: (Request, String)?
     @State private var feedback: (request: Request, message: String)?
+    @State private var export: Export?
 
     init(document: SceneDocument) {
         self.document = document
@@ -79,10 +106,12 @@ struct ShopDrawingPanel: View {
         return ids
     }
 
-    private var request: Request? {
+    private var request: Request? { drawingRequest(for: document.part) }
+
+    private func drawingRequest(for part: PartEvaluation) -> Request? {
         guard let selectedBody else { return nil }
-        let manifest = document.part.package.manifest
-        let meshID = document.part.active[selectedBody].flatMap { document.part.versions[$0]?.scene.mesh.id }
+        let manifest = part.package.manifest
+        let meshID = part.active[selectedBody].flatMap { part.versions[$0]?.scene.mesh.id }
         return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, meshID: meshID,
                        section: section, dimensions: dimensions)
     }
@@ -136,8 +165,18 @@ struct ShopDrawingPanel: View {
             loadLayout(layout)
         }
         .onChange(of: request) { _, key in
+            if let export, export.request != key { stopExport(.drawingChanged) }
             if feedback?.request != key { feedback = nil }
         }
+        .onReceive(document.$part) { part in
+            if let export, export.request != drawingRequest(for: part) { stopExport(.drawingChanged) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
+            if let export, let window = notification.object as? NSWindow, export.window == ObjectIdentifier(window) {
+                stopExport(.closed)
+            }
+        }
+        .onDisappear { stopExport(.closed) }
         .task(id: request) { await generate(request) }
         .sheet(isPresented: $showsDimensionEditor) {
             if let editorSheet {
@@ -165,18 +204,24 @@ struct ShopDrawingPanel: View {
                         let available = document.part.active[id] != nil
                         Text(available ? name : "\(name) · Unavailable").tag(Optional(id))
                     }
-                }.frame(maxWidth: 260)
+                }.frame(maxWidth: 260).disabled(export != nil)
                 Spacer()
                 if document.editing {
                     Text("Showing committed geometry").font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Button("Hole Dimensions…") { showsDimensionEditor = true }
-                    .disabled(document.editing || editorSheet == nil)
+                    .disabled(export != nil || document.editing || editorSheet == nil)
                 Button("Save Layout", action: saveLayout)
-                    .disabled(!canSaveLayout)
-                Button("Export PDF…", action: exportPDF)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(document.editing || current?.pdf.issues.isEmpty != true)
+                    .disabled(export != nil || !canSaveLayout)
+                if let export {
+                    ProgressView().controlSize(.small)
+                    Button(export.isStopping ? "Canceling…" : "Cancel Export") { stopExport(.canceled) }
+                        .disabled(export.isStopping)
+                } else {
+                    Button("Export PDF…", action: exportPDF)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(document.editing || current?.pdf.issues.isEmpty != true)
+                }
             }
             HStack(spacing: 10) {
                 Text("Section plane")
@@ -207,7 +252,7 @@ struct ShopDrawingPanel: View {
                 Spacer(minLength: 5)
             }
             .font(.callout)
-            .disabled(selectedBody.flatMap { document.part.active[$0] } == nil)
+            .disabled(export != nil || selectedBody.flatMap { document.part.active[$0] } == nil)
         }.padding(12)
     }
 
@@ -277,19 +322,49 @@ struct ShopDrawingPanel: View {
     }
 
     private func exportPDF() {
-        guard !document.editing, let current, current.pdf.issues.isEmpty else { return }
+        guard export == nil, !document.editing, let current, current.pdf.issues.isEmpty else { return }
+        let window = NSApp.keyWindow
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = current.sheet.bodyName.replacingOccurrences(of: "/", with: "-") + " Drawing.pdf"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard !document.editing, request == current.request else {
+        guard window?.isVisible != false, !document.editing, request == current.request else {
             report("The part changed. Export the refreshed drawing.")
             return
         }
-        do {
-            try current.pdf.data.write(to: url, options: .atomic)
-            report("Exported \(url.lastPathComponent)")
-        } catch { report(error.localizedDescription) }
+
+        feedback = nil
+        let key = current.request, data = current.pdf.data
+        let ticket = ShopDrawingExportTicket()
+        let task = Task {
+            defer { export = nil }
+            do {
+                try await STEPDestination.write(to: url, beforeReplacement: { try ticket.validate() }) { stagedFile in
+                    try Task.checkCancellation()
+                    try data.write(to: stagedFile)
+                }
+                if request == key { report("Exported \(url.path)") }
+                else { report("Exported revision \(key.revision) to \(url.path)") }
+            } catch {
+                if error is CancellationError || error is ShopDrawingExportTicket.Interruption {
+                    switch ticket.reason {
+                    case .drawingChanged: report("The part changed. Export the refreshed drawing.")
+                    case .canceled: report("PDF export canceled.")
+                    case .closed, nil: break
+                    }
+                } else {
+                    report(error.localizedDescription)
+                }
+            }
+        }
+        export = Export(request: key, window: window.map(ObjectIdentifier.init), ticket: ticket, task: task)
+    }
+
+    private func stopExport(_ reason: ShopDrawingExportTicket.Interruption) {
+        guard let export, !export.isStopping else { return }
+        export.ticket.stop(reason)
+        export.task.cancel()
+        self.export?.isStopping = true
     }
 }
 

@@ -6,7 +6,8 @@ public enum STEPDestination {
         var errorDescription: String? { "The export destination changed while the file was being prepared. Choose a destination again." }
     }
 
-    public static func write(to destination: URL, afterReplacement: (@Sendable () async -> Void)? = nil,
+    public static func write(to destination: URL, beforeReplacement: (@Sendable () throws -> Void)? = nil,
+                             afterReplacement: (@Sendable () async -> Void)? = nil,
                              using writer: @Sendable (URL) async throws -> Void) async throws {
         let expected = try destination.withUnsafeFileSystemRepresentation { path in
             guard let path else { throw CocoaError(.fileWriteInvalidFileName) }
@@ -17,17 +18,19 @@ public enum STEPDestination {
         let stagedFile = staging.appendingPathComponent(destination.lastPathComponent)
         try await writer(stagedFile)
         try Task.checkCancellation()
-        try replace(destination, with: stagedFile, expecting: expected)
+        try replace(destination, with: stagedFile, expecting: expected, beforeReplacement: beforeReplacement)
         if let afterReplacement { await afterReplacement() }
     }
 
-    private static func replace(_ destination: URL, with stagedFile: URL, expecting expected: FileVersion?) throws {
+    private static func replace(_ destination: URL, with stagedFile: URL, expecting expected: FileVersion?,
+                                beforeReplacement: (@Sendable () throws -> Void)?) throws {
         try coordinate(destination, writing: true) { url in
-            try Task.checkCancellation()
             try stagedFile.withUnsafeFileSystemRepresentation { source in
                 try url.withUnsafeFileSystemRepresentation { target in
                     guard let source, let target else { throw CocoaError(.fileWriteInvalidFileName) }
                     guard try FileVersion.atPath(target) == expected else { throw DestinationChanged() }
+                    try Task.checkCancellation()
+                    try beforeReplacement?()
                     // An absent destination must stay absent through installation,
                     // even for callers that do not participate in file coordination.
                     let code = expected == nil
