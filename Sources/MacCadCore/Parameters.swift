@@ -659,7 +659,7 @@ extension Feature.Parameters {
             if let plane = p.plane { return .bodyPattern(try BodyPatternParameters(plane: plane, pattern: pattern)) }
             guard let frame = p.faceFrame else { throw SketchError.invalid("The body pattern plane is missing.") }
             return .bodyPattern(try BodyPatternParameters(faceFrame: frame, pattern: pattern))
-        case .bodyMirror(let p): return .bodyMirror(try BodyMirrorParameters(offset: value(.amount, p.offset)))
+        case .bodyMirror(let p): return .bodyMirror(try BodyMirrorParameters(offset: value(.amount, p.offset), result: p.result))
         case .bodySplit(let p): return .bodySplit(try BodySplitParameters(offset: value(.amount, p.offset)))
         case .shell(let p):
             return .shell(try ShellParameters(thickness: value(.amount, p.thickness),

@@ -823,20 +823,40 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
 }
 
 public struct BodyMirrorParameters: Codable, Equatable, Sendable {
+    public enum Result: String, CaseIterable, Codable, Sendable {
+        case newBody, joinSource
+
+        public var title: String {
+            switch self {
+            case .newBody: "New Body"
+            case .joinSource: "Join Source"
+            }
+        }
+    }
+
     public static let offsetRange = -100_000.0...100_000.0
     public let offset: Double
+    public let result: Result
 
-    public init(offset: Double) throws {
+    public init(offset: Double, result: Result = .newBody) throws {
         guard Self.offsetRange.contains(offset) else {
             throw ModelInputError("Enter a mirror plane offset from −100,000 to 100,000 mm.", fields: .amount)
         }
         self.offset = offset
+        self.result = result
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["offset"])
-        try self.init(offset: object.decode(Double.self, forKey: "offset"))
+        try object.requireKeys(["offset", "result"])
+        let result = try object.contains("result") ? object.decode(Result.self, forKey: "result") : .newBody
+        try self.init(offset: object.decode(Double.self, forKey: "offset"), result: result)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        try object.encode(offset, forKey: "offset")
+        if result != .newBody { try object.encode(result, forKey: "result") }
     }
 }
 

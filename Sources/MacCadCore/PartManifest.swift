@@ -348,10 +348,16 @@ public struct PartManifest: Codable, Equatable, Sendable {
                     guard feature.inputs.count == 2, case .face(_, let key) = feature.inputs[1],
                           key.isProvenanceKey else { throw invalidRoles() }
                 }
-            case .bodyMirror:
-                guard feature.inputs.count == 2, case .target = feature.inputs[0],
-                      feature.outputs.allSatisfy(Self.validMirrorOutput) else { throw invalidRoles() }
-                guard Self.validModelPlane(feature.inputs[1]) else { throw invalidRoles() }
+            case .bodyMirror(let parameters):
+                guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
+                      Self.validModelPlane(feature.inputs[1]),
+                      feature.outputs.filter({ $0.disposition == .create }).allSatisfy(Self.validMirrorOutput) else {
+                    throw invalidRoles()
+                }
+                let updates = feature.outputs.filter { $0.disposition == .update }
+                guard parameters.result == .newBody ? updates.isEmpty : validUpdate(updates, target) else {
+                    throw invalidRoles()
+                }
             case .bodySplit:
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
                       Self.validModelPlane(feature.inputs[1]),

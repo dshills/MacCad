@@ -300,6 +300,9 @@ MCGStatus mcg_transform_quaternion(const MCGShape *target, MCGQuaternion rotatio
 // Rotate by a signed angle in radians around the directed world axis through origin.
 MCGStatus mcg_rotate_about(const MCGShape *target, MCGPoint origin, MCGPoint normal, double angle, MCGShape **out);
 MCGStatus mcg_reflect(const MCGShape *target, MCGPoint origin, MCGPoint normal, MCGShape **out);
+// Fuse the reflection to the source at a shared face or through solid overlap.
+// The feature seed distinguishes mirrored subshape ancestry from the source.
+MCGStatus mcg_reflect_join(const MCGShape *target, MCGPoint origin, MCGPoint normal, const char *seed, MCGShape **out);
 // Split one solid by a plane, with the outputs ordered along the supplied normal.
 // The feature seed distinguishes new face references in successive splits.
 // Both output handles are owned by the caller on success and null on failure.

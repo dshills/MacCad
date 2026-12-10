@@ -137,7 +137,8 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 
 1. Select a body and choose **Model → Mirror Body**. Choose **XY**, **XZ**, or **YZ**, or pick a planar face from the model.
 2. Use **Plane Offset** to shift the mirror plane along its normal. A face uses its outward normal. The offset accepts arithmetic and named parameters.
-3. Choose **Preview** and **Fit Mirror** to frame the original and the copy. **Apply** adds the mirrored body and keeps the original. The copy recomputes when the original or the referenced plane changes.
+3. Choose **New Body** for a separate mirrored copy or **Join Source** to make one symmetric solid. A joined mirror can meet the source along a shared face or overlap it. For a half model, choose the face at the symmetry boundary or the datum it lies on.
+4. Choose **Preview** and **Fit Mirror**. **Join Source** reports the material added. The result follows edits to the source, support plane, and offset. If an offset separates the halves or adds no material, the last valid preview stays visible while you correct it.
 
 ## Split a solid
 

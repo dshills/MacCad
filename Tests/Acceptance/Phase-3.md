@@ -993,6 +993,20 @@ The hosted regressions checked both setback modes, ordered selection, retained f
 
 The final full Xcode suite executed 515 tests in 94.550 seconds with three opt-in skips and zero failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Mirror Body Join Source
+
+### Native walkthrough
+
+**Join Source** mirrored the drilled 36 × 26 × 12 mm half across the YZ datum. **Fit Mirror** showed one 72 × 26 × 12 mm body at 21,785.416 mm³, with two bores and a continuous top face. The inspector reported 10,892.708 mm³ of added material. A 3 mm offset produced one overlapping 66 mm wide result at 19,913.416 mm³. A −2 mm offset marked the input, kept that preview, and disabled Apply.
+
+Restoring `mirror_offset` applied the flush join to the original **Machined Half** body. Changing `half_width` from 36 to 40 mm rebuilt it at 24,281.416 mm³ and 80 mm wide. A cold reopen restored the valid solid, YZ datum, Join Source mode, and named offset in Edit Feature.
+
+### Xcode and geometry checks
+
+Hosted tests verify exact volumes, six planar exterior faces, distinct persistent bore rims, and a downstream sketch that continues to resolve the original top face through a named width and offset edit. The mirror keeps an independent support body active. Undo, Redo, native reopen, and STEP round-trip reproduce the joined result. Switching back to New Body restores the earlier mirrored copy with its saved name and visibility. Standalone checks also cover edge-only and point-only contact, a coincident reflection, and the ordinary Join overlap requirement.
+
+The full Xcode suite executed 517 tests in 95.521 seconds with three opt-in skips and zero failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

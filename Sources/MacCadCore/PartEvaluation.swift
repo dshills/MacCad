@@ -312,14 +312,15 @@ public struct PartEvaluation: Sendable {
         guard states[version.featureId] == .valid,
               let producer = package.manifest.features.first(where: { $0.id == version.featureId }),
               producer.outputs.contains(where: { $0.disposition == .create && $0.bodyId == version.bodyId }) else { return fallback }
-        let mode: ExtrudeParameters.Mode? = switch producer.parameters {
-        case .extrude(let parameters): parameters.mode
-        case .revolve(let parameters): parameters.mode
+        let mode: String? = switch producer.parameters {
+        case .extrude(let parameters) where parameters.mode != .newBody: parameters.mode.title
+        case .revolve(let parameters) where parameters.mode != .newBody: parameters.mode.title
+        case .bodyMirror(let parameters) where parameters.result == .joinSource: parameters.result.title
         default: nil
         }
-        guard let mode, mode != .newBody else { return fallback }
+        guard let mode else { return fallback }
         let name = package.manifest.bodies.first(where: { $0.id == version.bodyId })?.name ?? "The created body"
-        return "\(name) is unavailable while \(producer.name) uses \(mode.title)."
+        return "\(name) is unavailable while \(producer.name) uses \(mode)."
     }
 
     fileprivate mutating func publish(_ produced: [EvaluatedBody], replacing target: BodyVersion?,
@@ -847,10 +848,16 @@ public struct PartEvaluator: Sendable {
             let source = try result.targetBody(version, role: .source)
             let plane = try await modelPlane(for: feature, in: result,
                                              missing: "Select a datum or a persistent planar face to mirror about.")
-            let solid = try await geometry.reflect(source.scene.solid, origin: plane.origin + parameters.offset * plane.normal,
-                                                   normal: plane.normal)
-            let scene = try await geometry.scene(for: solid)
-            try publishDerivedBodies([("mirror/\(source.id)", scene)], from: source, for: feature, at: index, result: &result)
+            let origin = plane.origin + parameters.offset * plane.normal
+            switch parameters.result {
+            case .newBody:
+                let solid = try await geometry.reflect(source.scene.solid, origin: origin, normal: plane.normal)
+                let scene = try await geometry.scene(for: solid)
+                try publishDerivedBodies([("mirror/\(source.id)", scene)], from: source, for: feature, at: index, result: &result)
+            case .joinSource:
+                let solid = try await geometry.reflectJoining(source.scene.solid, origin: origin, normal: plane.normal, id: feature.id)
+                try await publishUpdate(solid, of: source.version, feature, index, &result)
+            }
         case .bodySplit(let parameters):
             guard case .target(let version) = feature.inputs.first else {
                 throw GeometryFailure(.reference, "Select a body to split.", fields: .target)

@@ -58,7 +58,7 @@ struct CommandSearch: View {
             case .modeling(.boolean): "join union cut subtract intersect intersection overlap common keep tool bodies"
             case .modeling(.transform): "translate move rotate body"
             case .modeling(.bodyPattern): "rectangular circular polar array duplicate repeat solid"
-            case .modeling(.bodyMirror): "reflect opposite handed duplicate solid plane symmetric"
+            case .modeling(.bodyMirror): "reflect opposite handed duplicate solid plane symmetric join half merge"
             case .modeling(.bodySplit): "slice partition divide separate solid plane halves"
             case .modeling(.shell): "hollow enclosure housing wall thickness floor cavity cap"
             case .modeling(.draft): "taper mold mould casting neutral face pull"

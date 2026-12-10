@@ -996,6 +996,8 @@ struct ModelCommand: Equatable {
     var draftWalls: [String] = []
     var draftWallChoices: [String] = []
     var solidPlane: FeatureInput = .datum(.yz)
+    var mirrorResult = BodyMirrorParameters.Result.newBody
+    var joinsMirrorSource: Bool { kind == .bodyMirror && mirrorResult == .joinSource }
     var solidPlaneDatum: DatumPlane? {
         if case .datum(let plane) = solidPlane { return plane }
         return nil
@@ -1235,7 +1237,7 @@ struct ModelCommand: Equatable {
             }
         case .bodyMirror:
             inputs.append(solidPlane)
-            parameters = .bodyMirror(try .init(offset: dimensionValue(.amount, unit: unit)))
+            parameters = .bodyMirror(try .init(offset: dimensionValue(.amount, unit: unit), result: mirrorResult))
         case .bodySplit:
             inputs.append(solidPlane)
             parameters = .bodySplit(try .init(offset: dimensionValue(.amount, unit: unit)))

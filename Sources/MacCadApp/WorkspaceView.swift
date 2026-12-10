@@ -1929,8 +1929,11 @@ struct WorkspaceView: View {
         case .bodyMirror, .bodySplit:
             guard let offset = feature.parameters.solidPlaneCommand?.offset else { return [] }
             let plane = feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable plane"
-            return [FeatureValue("Plane", .text(plane)),
-                    FeatureValue("Plane offset", .length(offset), input: .amount)]
+            let result = if case .bodyMirror(let mirror) = feature.parameters {
+                [FeatureValue("Result", .text(mirror.result.title))]
+            } else { [FeatureValue]() }
+            return result + [FeatureValue("Plane", .text(plane)),
+                             FeatureValue("Plane offset", .length(offset), input: .amount)]
         case .shell(let parameters):
             let opening: String
             if case .face(let version, let key)? = feature.inputs.dropFirst().first {
@@ -3321,6 +3324,17 @@ struct WorkspaceView: View {
         case nil: "the selected face’s outward normal"
         }
         return VStack(alignment: .leading, spacing: 8) {
+            if command.kind == .bodyMirror {
+                Picker("Result", selection: field(command, \.mirrorResult)) {
+                    Text(BodyMirrorParameters.Result.newBody.title).tag(BodyMirrorParameters.Result.newBody)
+                    Text(BodyMirrorParameters.Result.joinSource.title).tag(BodyMirrorParameters.Result.joinSource)
+                }
+                .pickerStyle(.segmented)
+                if command.joinsMirrorSource {
+                    Text("The reflected solid must share a face or overlap the source.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Picker(command.kind.solidPlaneTitle, selection: datum) {
                 if command.solidPlaneDatum == nil {
                     Text(document.modelPlaneLabel(command.solidPlane)).tag(nil as DatumPlane?)
@@ -3329,12 +3343,17 @@ struct WorkspaceView: View {
                     Text(plane.rawValue + " datum").tag(Optional(plane))
                 }
             }
-            Button(document.isPickingModelPlaneFace ? "Cancel Face Pick" : "Pick Planar Face",
-                   systemImage: document.isPickingModelPlaneFace ? "xmark" : "cursorarrow",
-                   action: document.toggleModelPlaneFacePicking)
-                .disabled(!document.canPickModelPlaneFace)
-                .help("Choose a planar face on a visible body.")
-                .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
+            HStack(spacing: 8) {
+                Button(document.isPickingModelPlaneFace ? "Cancel Face Pick" : "Pick Planar Face",
+                       systemImage: document.isPickingModelPlaneFace ? "xmark" : "cursorarrow",
+                       action: document.toggleModelPlaneFacePicking)
+                    .disabled(!document.canPickModelPlaneFace)
+                    .help("Choose a planar face on a visible body.")
+                if command.kind == .bodyMirror {
+                    namedPlanarFaceMenu(document.midplaneBodies(before: command.id), select: document.setModelPlaneFace)
+                }
+            }
+            .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
             LabeledContent("Plane offset (\(document.unit.rawValue))") {
                 commandDimension("Plane offset", command, input: .amount).frame(maxWidth: 130)
             }
@@ -3982,6 +4001,7 @@ struct WorkspaceView: View {
             }
             let names = BodyDisplayNames(document.displayPart.package.manifest.bodies)
             let title = if command.kind == .bodyPattern, !includesDownstream { "Pattern Copies" }
+                else if command.kind == .bodyMirror, !includesDownstream, document.previewJoinsMirrorSource { "Joined Body" }
                 else if command.kind == .bodyMirror, !includesDownstream { "Mirrored Body" }
                 else if includesDownstream && bodies.count == 1 { "Preview · \(names.label(for: bodies[0].id))" }
                 else { "Preview Geometry" }

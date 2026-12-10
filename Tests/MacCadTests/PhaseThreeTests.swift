@@ -1224,6 +1224,193 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testJoinedMirrorKeepsSourceReferencesAndAnIndependentSupportThroughNamedEdits() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        var draft = SketchDraft()
+        let sides = try draft.rectangle(.zero, Point2(36, 26), dimensioned: true)
+        try draft.positionedCircle(center: Point2(13, 8), radius: 3)
+        let widthDimension = try XCTUnwrap(draft.constraints.first {
+            $0.kind == .length && $0.refs == [SketchRef(sides[0], .entity)]
+        })
+        let width = FeatureExpression(field: .sketchDimension(.scalar(widthDimension.id)),
+                                      formula: try .init("half_width", unit: .mm))
+        let outline = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)], expressions: [width])
+        let stock = Feature(.extrude(.init(distance: 12)), inputs: [.profile(outline.id)])
+        let supportOutline = Feature(.sketch(.init(frame: frame, draft: try rectangle(Point2(-2, 38), Point2(0, 44)))),
+                                     inputs: [.datum(.xy)])
+        let support = Feature(.extrude(.init(distance: 3)), inputs: [.profile(supportOutline.id)])
+        func parameters(width: Int, offset: Int) throws -> [DocumentParameter] {
+            try [("half_width", width), ("mirror_offset", offset)].map { name, value in
+                .init(name: name, kind: .length, formula: try .init("\(value) mm", unit: .mm))
+            }
+        }
+        var setup = history.current.package
+        setup.manifest.features = [outline, stock, supportOutline, support]
+        setup.manifest.setParameters(try parameters(width: 36, offset: 0))
+        try history.commit(try await history.prepare(setup))
+        let half = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == stock.id })
+        let guide = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == support.id })
+        let plane = try await planarFace(on: guide, normal: SIMD3(1, 0, 0), offset: 0, with: service)
+        let outside = try await planarFace(on: half, normal: SIMD3(1, 0, 0), offset: 36, with: service)
+        let top = try await planarFace(on: half, normal: SIMD3(0, 0, 1), offset: 12, with: service)
+        let offset = FeatureExpression(field: .amount, formula: try .init("mirror_offset", unit: .mm))
+        let mirror = Feature(.bodyMirror(try .init(offset: 0, result: .joinSource)),
+                             inputs: [.target(half.version), .face(guide.version, plane)], expressions: [offset])
+        try await append(mirror, to: history)
+        let joinedVersion = BodyVersion(half.id, mirror.id)
+
+        func rim(on body: EvaluatedBody, x: Double) throws -> String {
+            let mesh = body.scene.mesh
+            let rim = try XCTUnwrap(mesh.circularEdges.first {
+                abs($0.radius - 3) < 1e-8 && simd_distance(mesh.worldPoint($0.center), SIMD3(x, 8, 12)) < 1e-8
+            })
+            return try XCTUnwrap(mesh.edgeReferences[rim.key])
+        }
+
+        func check(_ evaluation: PartEvaluation, width: Double, offset: Double) async throws -> EvaluatedBody {
+            XCTAssertEqual(evaluation.active, [half.id: joinedVersion, guide.id: guide.version])
+            XCTAssertEqual(evaluation.states[mirror.id], .valid)
+            let body = try XCTUnwrap(evaluation.versions[joinedVersion])
+            let solid = body.scene.solid
+            let span = 2 * (width - offset)
+            let capArea = span * 26 - 18 * .pi
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            XCTAssertEqual(body.scene.properties.volume, capArea * 12, accuracy: 1e-5)
+            XCTAssertEqual(body.scene.properties.minimum.x, 2 * offset - width, accuracy: 1e-7)
+            XCTAssertEqual(body.scene.properties.maximum.x, width, accuracy: 1e-7)
+            XCTAssertEqual(body.scene.mesh.planarFaceKeys.count, 6)
+            let originalEnd = try await service.plane(ofFace: outside, on: solid)
+            XCTAssertEqual(originalEnd.normal, SIMD3(1, 0, 0))
+            XCTAssertEqual(originalEnd.origin.x, width, accuracy: 1e-7)
+            let (mergedArea, _) = try await service.measure(solid, key: top, kind: .area)
+            XCTAssertEqual(mergedArea, capArea, accuracy: 1e-6)
+            return body
+        }
+
+        let flush = try await check(history.current, width: 36, offset: 0)
+        XCTAssertEqual(flush.scene.properties.volume, half.scene.properties.volume * 2, accuracy: 1e-7)
+        let sourceRim = try rim(on: half, x: 13)
+        let joinedSourceRim = try rim(on: flush, x: 13)
+        let reflectedRim = try rim(on: flush, x: -13)
+        let originalCenter = try await service.circularEdgeCenter(flush.scene.solid, key: sourceRim)
+        XCTAssertEqual(simd_distance(originalCenter, SIMD3(13, 8, 12)), 0, accuracy: 1e-8)
+        XCTAssertNotEqual(reflectedRim, joinedSourceRim)
+        let capFrame = try await service.frame(of: top, on: flush.scene.solid)
+        let witness = Feature(.sketch(.init(frame: capFrame, draft: try rectangle(.zero, Point2(2, 2)))),
+                              inputs: [.face(joinedVersion, top)], name: "Joined cap reference")
+        try await append(witness, to: history)
+
+        var edited = history.current.package
+        edited.manifest.setParameters(try parameters(width: 40, offset: 3))
+        let candidate = try await history.prepare(edited)
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+        try history.commit(candidate)
+        let overlap = try await check(history.current, width: 40, offset: 3)
+        XCTAssertEqual(history.current.states[witness.id], .valid)
+        XCTAssertEqual(try rim(on: overlap, x: 13), joinedSourceRim)
+        XCTAssertEqual(try rim(on: overlap, x: -7), reflectedRim)
+        history.undo()
+        let undone = try await check(history.current, width: 36, offset: 0)
+        XCTAssertEqual(try rim(on: undone, x: -13), reflectedRim)
+        history.redo()
+        _ = try await check(history.current, width: 40, offset: 3)
+
+        let directory = try folder()
+        let file = directory.appendingPathComponent("Joined Mirror.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        let replay = try await check(reopened, width: 40, offset: 3)
+        XCTAssertEqual(reopened.states[witness.id], .valid)
+        XCTAssertEqual(try rim(on: replay, x: -7), reflectedRim)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == mirror.id })
+        XCTAssertEqual(saved.parameters, .bodyMirror(try .init(offset: 3, result: .joinSource)))
+        XCTAssertEqual(saved.outputs, [FeatureOutput(half.id, .update, "target/\(half.id)")])
+        XCTAssertEqual(saved.expressions, [offset])
+
+        let step = directory.appendingPathComponent("Joined Mirror.step")
+        try await service.writeSTEP([.init(solid: replay.scene.solid, name: "Joined Mirror")], to: step)
+        let imported = try await service.readSTEP(step)
+        let exchanged = try await service.scene(for: imported)
+        XCTAssertEqual(exchanged.properties.volume, replay.scene.properties.volume, accuracy: 1e-5)
+        XCTAssertEqual(exchanged.mesh.planarFaceKeys.count, 6)
+    }
+
+    @MainActor
+    func testMirrorResultModeRestoresCopyAndKeepsPreviousPreviewForInvalidJoin() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let frame = SketchFrame(.xy)
+        let outline = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(36, 26)))), inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 12)), inputs: [.profile(outline.id)])
+        for feature in [outline, stock] { try await append(feature, to: history) }
+        let half = try XCTUnwrap(history.current.bodies.first)
+        let mirror = Feature(.bodyMirror(try .init(offset: 0)), inputs: [.target(half.version), .datum(.yz)])
+        try await append(mirror, to: history)
+        let copy = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == mirror.id })
+        var named = history.current.package
+        let copyIndex = try XCTUnwrap(named.manifest.bodies.firstIndex { $0.id == copy.id })
+        let namedCopy = BodyRecord(id: copy.id, name: "Spare reflected half", visible: false)
+        named.manifest.bodies[copyIndex] = namedCopy
+        var sourceRecord = try XCTUnwrap(named.manifest.bodies.first { $0.id == half.id })
+        sourceRecord.name = "Original stock"
+        let sourceIndex = try XCTUnwrap(named.manifest.bodies.firstIndex { $0.id == half.id })
+        named.manifest.bodies[sourceIndex] = sourceRecord
+
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        await document.openCopy(named).value
+        document.selectFeature(mirror.id)
+        document.editSelected()
+        XCTAssertEqual(document.command?.mirrorResult, .newBody)
+        document.changeCommand { $0.mirrorResult = .joinSource }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let version = BodyVersion(half.id, mirror.id)
+        let valid = try XCTUnwrap(document.previewBodies.first { $0.version == version })
+        let fullVolume = 2 * 36.0 * 26.0 * 12.0
+        XCTAssertEqual(valid.scene.properties.volume, fullVolume, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(document.previewAddedVolume), fullVolume / 2, accuracy: 1e-7)
+
+        for bad in ["-2 mm", "18 mm"] {
+            document.changeCommand { $0.amount = bad }
+            await waitForWorker(document)
+            XCTAssertFalse(document.canApplyPreview)
+            XCTAssertNotNil(document.error)
+            XCTAssertTrue(document.previewBodies.first { $0.version == version }?.scene.solid === valid.scene.solid)
+        }
+        document.changeCommand { $0.amount = "0 mm" }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        await waitForWorker(document)
+        XCTAssertEqual(document.part.active, [half.id: version])
+        XCTAssertTrue(document.part.package.manifest.bodies.contains(sourceRecord))
+        XCTAssertTrue(document.part.package.manifest.bodies.contains(namedCopy))
+        XCTAssertEqual(document.part.package.manifest.features.first { $0.id == mirror.id }?.outputs, [
+            FeatureOutput(copy.id, .create, "mirror/\(half.id)"),
+            FeatureOutput(half.id, .update, "target/\(half.id)")
+        ])
+        document.undo()
+        XCTAssertEqual(document.part.active, [half.id: half.version, copy.id: copy.version])
+        document.redo()
+        XCTAssertEqual(document.part.active, [half.id: version])
+
+        document.selectFeature(mirror.id)
+        document.editSelected()
+        XCTAssertEqual(document.command?.mirrorResult, .joinSource)
+        document.changeCommand { $0.mirrorResult = .newBody }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        await waitForWorker(document)
+        XCTAssertEqual(document.part.active, [half.id: half.version, copy.id: copy.version])
+        XCTAssertEqual(document.part.visibleBodies.map(\.id), [half.id])
+        XCTAssertTrue(document.part.package.manifest.bodies.contains(namedCopy))
+    }
+
+    @MainActor
     func testCutToFacePatternFollowsTheIndependentSupport() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

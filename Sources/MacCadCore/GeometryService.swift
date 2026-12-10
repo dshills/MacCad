@@ -1096,6 +1096,14 @@ public final class GeometryService: Sendable {
         }
     }
 
+    public func reflectJoining(_ solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>, id: CADID) async throws -> Solid {
+        try await run {
+            try id.description.withCString { seed in
+                try self.makeSolid { mcg_reflect_join(solid.pointer, MCGPoint(origin), MCGPoint(normal), seed, $0) }
+            }
+        }
+    }
+
     public func split(_ solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>, id: CADID) async throws
         -> (negative: Solid, positive: Solid) {
         try await run {
