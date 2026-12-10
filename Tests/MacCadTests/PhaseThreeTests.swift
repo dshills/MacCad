@@ -2627,6 +2627,141 @@ final class PhaseThreeTests: XCTestCase {
         assertDistance(reopenedCap.normal, normal, accuracy: 1e-8)
     }
 
+    @MainActor func testObliqueExtrudeToFaceKeepsAParameterLinkedPerpendicularEndOffset() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let stop = try await makeObliquePatternStop(intercept: 14, in: history, using: service)
+        let normal = simd_normalize(SIMD3<Double>(0.5, 0, 1)), incline = sqrt(1.25)
+        // The underside has an outward normal opposed to the sweep direction.
+        let face = try await stop.body.planarFace(normal: -normal, geometry: service)
+        let intercept = 14 - 2 * incline
+        let profile = try await add(Feature.rectSketch(Point2(4, 2), Point2(10, 6)), to: history)
+        func allowance(_ value: Double) throws -> DocumentParameter {
+            try DocumentParameter(name: "allowance", kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        try await setParameters([allowance(1.5)], in: history)
+        let expression = FeatureExpression(field: .endOffset, formula: try .init("allowance", unit: .mm))
+        let sweep = try await add(.extrude(.init(distance: 8, extent: .toFace, endOffset: 1.5)),
+                                  inputs: [.profile(profile.id), .face(stop.body.version, face)],
+                                  expressions: [expression], to: history)
+        let initial = try bodyFor(sweep.id, in: history)
+        let cap = try await initial.planarFace(normal: normal, offset: intercept / incline - 1.5, geometry: service)
+        let frame = try await service.frame(of: cap, on: initial.scene.solid)
+        let attached = try await add(.sketch(.init(frame: frame, draft: try SketchDraft.rectangle(.zero, Point2(1, 1)))),
+                                     inputs: [.face(initial.version, cap)], to: history)
+
+        func check(_ part: PartEvaluation, raised: Double, offset: Double) async throws {
+            assertValid(part, sweep.id, attached.id)
+            XCTAssertEqual(part.active[initial.id], initial.version)
+            let body = try XCTUnwrap(part.versions[initial.version])
+            let meanHeight = intercept + raised - 7 / 2.0 - offset * incline
+            XCTAssertEqual(body.scene.properties.volume, 24 * meanHeight, accuracy: 1e-7)
+            let planeOffset = (intercept + raised) / incline - offset
+            let plane = try await service.plane(ofFace: cap, on: body.scene.solid)
+            assertDistance(plane.normal, normal, accuracy: 1e-8)
+            XCTAssertEqual(simd_dot(plane.origin, normal), planeOffset, accuracy: 1e-8)
+            let attachment = try XCTUnwrap(part.sketches[attached.id]?.frame)
+            XCTAssertEqual(simd_dot(attachment.origin, normal), planeOffset, accuracy: 1e-8)
+            let record = try XCTUnwrap(part.package.manifest.features.first { $0.id == sweep.id })
+            XCTAssertEqual(record.inputs, sweep.inputs)
+            XCTAssertEqual(record.expressions, [expression])
+            guard case .extrude(let parameters) = record.parameters else { return XCTFail("Expected an extrusion.") }
+            XCTAssertEqual(parameters.endOffset, offset)
+        }
+
+        try await check(history.current, raised: 0, offset: 1.5)
+        try await editFeature(stop.move.id, in: history, checkDownstream: true) { feature in
+            guard case .transform(let original) = feature.parameters else { return XCTFail("Expected a transformed support.") }
+            feature.parameters = .transform(.init(rotation: original.rotation, translation: original.translation + SIMD3(0, 0, 2)))
+        }
+        try await check(history.current, raised: 2, offset: 1.5)
+        try await setParameters([allowance(-1.25)], in: history, checkDownstream: true)
+        try await check(history.current, raised: 2, offset: -1.25)
+        try await setParameters([allowance(0)], in: history, checkDownstream: true)
+        try await check(history.current, raised: 2, offset: 0)
+        history.undo()
+        try await check(history.current, raised: 2, offset: -1.25)
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Oblique End Offset.maccad")
+        try await check(reopened, raised: 2, offset: 0)
+    }
+
+    @MainActor func testReverseCutToFaceEndOffsetKeepsTheLastValidPatternPreview() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let (stock, _) = try await makeStock(in: history, size: Point2(30, 20), thickness: 10)
+        let bottom = try await stock.planarFace(normal: SIMD3(0, 0, -1), geometry: service)
+        let profile = try await add(Feature.sketch(try SketchDraft.rectangle(Point2(5, 5), Point2(8, 8)), offset: 10), to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        let committed = document.part.package.manifest
+        document.selectFeature(profile.id)
+        document.beginCommand(.cut)
+        document.setSweepDirection(.reverse)
+        document.setCommandBody(stock.version, for: .target)
+        document.setSweepExtent(.toFace)
+        document.setSweepEndFace(stock.version, key: bottom)
+        let command = try XCTUnwrap(document.command)
+        let offset = try XCTUnwrap(ModelNumericInput(.endOffset, for: command, sketchSpace: .datum))
+
+        func check(_ body: EvaluatedBody, floorZ: Double) async throws {
+            XCTAssertEqual(body.id, stock.id)
+            XCTAssertEqual(body.scene.properties.volume, 6000 - 18 * (10 - floorZ), accuracy: 1e-7)
+            let floors = try await patternCaps(on: body, normal: SIMD3(0, 0, 1), using: service)
+                .filter { abs($0.center.z - floorZ) < 1e-8 }
+            XCTAssertEqual(floors.count, 2)
+            for (floor, x) in zip(floors, [6.5, 16.5]) {
+                assertDistance(floor.center, SIMD3(x, 6.5, floorZ), accuracy: 1e-8)
+                XCTAssertEqual(floor.area, 9, accuracy: 1e-8)
+            }
+        }
+
+        await document.previewCommand {
+            offset.setText("2 mm", in: &$0)
+            $0.setPatternKind(.rectangular, unit: .mm)
+            $0.patternColumns = "2"
+            $0.patternRows = "1"
+            $0.columnSpacing = "10 mm"
+        }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let valid = try document.firstPreviewBody()
+        try await check(valid, floorZ: 2)
+        await document.changeAndWait { offset.setText("11 mm", in: &$0) }
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.support, .endOffset])
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === valid.scene.solid)
+        XCTAssertEqual(document.part.package.manifest, committed)
+
+        await document.changeAndApply { offset.setText("3 mm", in: &$0) }
+        let cut = try XCTUnwrap(document.selectedRecord)
+        let applied = try document.firstBody()
+        XCTAssertEqual(applied.version, BodyVersion(stock.id, cut.id))
+        XCTAssertEqual(cut.inputs, [.profile(profile.id), .target(stock.version), .face(stock.version, bottom)])
+        try await check(applied, floorZ: 3)
+        document.undo()
+        XCTAssertEqual(try document.firstBody().scene.properties.volume, 6000, accuracy: 1e-7)
+        document.redo()
+        let reopened = try await saveAndReopenDocument(document, named: "Pocket Floor Offset.maccad", geometry: service).document
+        try await check(reopened.firstBody(), floorZ: 3)
+    }
+
+    func testExtrudeEndOffsetWireIsOptionalAndLimitedToFaceExtent() throws {
+        let legacy = Data(#"{"direction":"normal","distance":8,"extent":"toFace","mode":"newBody"}"#.utf8)
+        let decoder = JSONDecoder()
+        let withoutOffset = try decoder.decode(ExtrudeParameters.self, from: legacy)
+        XCTAssertNil(withoutOffset.endOffset)
+        for offset in [-100_000.0, -2.125, 0, 100_000] {
+            let parameters = ExtrudeParameters(distance: 8, extent: .toFace, endOffset: offset)
+            let encoded = try JSONEncoder().encode(parameters)
+            XCTAssertEqual(try decoder.decode(ExtrudeParameters.self, from: encoded), parameters)
+        }
+        for wire in [
+            #"{"direction":"normal","distance":8,"extent":"toFace","mode":"newBody","endOffset":null}"#,
+            #"{"direction":"normal","distance":8,"extent":"toFace","mode":"newBody","endOffset":100000.001}"#,
+            #"{"direction":"normal","distance":8,"mode":"newBody","endOffset":0}"#,
+            #"{"direction":"normal","distance":8,"extent":"throughAll","mode":"cut","endOffset":2}"#
+        ] {
+            XCTAssertThrowsError(try decoder.decode(ExtrudeParameters.self, from: Data(wire.utf8)))
+        }
+    }
+
     @MainActor func testExtrudeToFaceCommandRepairsAnUnavailableEndFace() async throws {
         let history = makeHistory()
         func profile(from start: Point2, to end: Point2) throws -> Feature {

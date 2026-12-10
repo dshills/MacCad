@@ -1360,7 +1360,8 @@ struct WorkspaceView: View {
             let thin: [FeatureValue] = e.thinWallThickness.map { [.init("Cross Section", .text("Thin Wall")), .init("Wall Thickness", .length($0), input: .thinWallThickness)] } ?? []
             let start: [FeatureValue] = e.startOffset.map { [.init("Start Offset", .length($0), input: .startOffset)] } ?? []
             let draft: [FeatureValue] = e.draftAngle.map { [.init("Draft Angle", .angle($0), input: .extrudeDraftAngle)] } ?? []
-            return thin + profileGeometryValues(e.profileCurveIDs) + start + depth + draft
+            let end: [FeatureValue] = e.endOffset.map { [.init("End Offset", .length($0), input: .endOffset)] } ?? []
+            return thin + profileGeometryValues(e.profileCurveIDs) + start + depth + end + draft
                 + [.init("Direction", .text(dir)), .init("Result", .text(e.mode.title))] + patternValues(e.pattern)
         case .revolve(let r):
             let axis = if r.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
@@ -2031,7 +2032,15 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .thread { threadFields }
                         else if command.kind == .chamfer { chamferFields }
                         else if command.variableFillet { variableFilletFields }
-                        else if command.isToFace { sweepEndFaceFields }
+                        else if command.isToFace {
+                            sweepEndFaceFields
+                            if command.acceptsEndOffset {
+                                labeledDimension("End Offset (\(document.unit.rawValue))", label: "End offset",
+                                                 input: .endOffset, maxWidth: 130)
+                                Text("Positive stops short of the face. Negative goes past it.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         else if command.usesTwoSidedDepth { twoSidedDepthFields }
                         else if command.kind != .loft && command.kind != .sweep && !command.isThroughCut { modelAmount }
                         if command.acceptsExtrudeDraftAngle {
@@ -3124,8 +3133,8 @@ private struct ModelingInspectorView: View {
     private var sweepEndFaceFields: some View {
         let bodies = document.sweepEndFaceBodies(for: command)
         let hint = bodies.isEmpty ? "Create an earlier body with a planar face."
-            : command.supportsPattern && command.patternKind != .none ? "Each copy ends on the same plane. Choose a face that every copy can reach."
-            : command.kind == .hole ? "The hole ends at the plane of the selected face." : "The sweep ends at the plane of the selected face."
+            : command.supportsPattern && command.patternKind != .none ? "Choose a plane that every copy can reach."
+            : command.kind == .hole ? "The hole ends at the plane of the selected face." : nil
         return VStack(alignment: .leading, spacing: 8) {
             LabeledContent("End Face", value: document.sweepEndFaceLabel(command.endFace, before: command.id))
             HStack(spacing: 8) {
@@ -3134,7 +3143,7 @@ private struct ModelingInspectorView: View {
                     .disabled(!document.isPickingModelPlaneFace && !document.canPickSweepEndFaceInViewport)
                 namedPlanarFaceMenu(bodies, title: command.kind == .hole ? "Choose End Face" : "Choose Face", select: document.setSweepEndFace)
             }
-            Text(hint).font(.caption).foregroundStyle(.secondary)
+            if let hint { Text(hint).font(.caption).foregroundStyle(.secondary) }
         }.modelInput(command.endFaceField, issue: document.inputIssue, tint: style.invalid)
     }
 

@@ -141,7 +141,8 @@ Blueprint scales its verified fillet and chamfer lengths with the solid. Shop dr
 
 1. Choose **To Face** in Extrude's **Extent** or Cut's **Depth**. Set the sweep direction to **Normal** or **Reverse**.
 2. Choose **Pick End Face** and click a planar face. Use **Choose Face** to select a face by body, including a hidden body. The sweep ends on the full plane of that face, including beyond its trimmed edges.
-3. Preview and apply the feature. Moving the end face through an upstream edit changes the sweep automatically. For rectangular and circular patterns, each copy ends on that same plane. If a copy cannot reach the plane across its whole profile, MacCad identifies its column and row or circular instance and keeps the last valid preview.
+3. Set **End Offset** to stop short of the face with a positive value or extend past it with a negative value. The offset is measured perpendicular to the face and can use a named length parameter. For a pocket, choose the far face of the stock and enter the floor thickness as a positive offset.
+4. Preview and apply the feature. Moving the end face through an upstream edit moves the offset plane with it. Rectangular and circular copies share that plane. If a copy cannot reach the plane across its whole profile, MacCad identifies its column and row or circular instance and keeps the last valid preview.
 
 ## Start an extrusion or cut on an offset plane
 

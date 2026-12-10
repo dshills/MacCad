@@ -4192,6 +4192,7 @@ final class SceneDocument: ObservableObject {
             var draft = editor(.extrude, amount: Dimensions.format(p.distance, unit: unit), value: p.distance)
             draft.mode = p.mode; draft.direction = p.direction; draft.extent = p.extent; draft.profileCurveIDs = p.profileCurveIDs
             if let offset = p.startOffset { draft.usesStartOffset = true; draft.startOffset = Dimensions.format(offset, unit: unit); draft.storedStartOffset = offset }
+            if let offset = p.endOffset { draft.loadEndOffset(offset, unit: unit) }
             if let reverse = p.reverseDistance { draft.reverseDistance = Dimensions.format(reverse, unit: unit); draft.storedReverseDistance = reverse }
             if let angle = p.draftAngle { draft.loadExtrudeDraftAngle(angle, unit: unit) }
             if let t = p.thinWallThickness { draft.usesThinWall = true; draft.thinWallThickness = Dimensions.format(t, unit: unit); draft.storedThinWallThickness = t }

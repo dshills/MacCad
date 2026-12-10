@@ -1641,6 +1641,16 @@ Five focused hosted tests passed in 0.108 seconds. The new tests checked the sec
 
 The full Xcode suite completed in 160.74 seconds with 657 passes, three opt-in skips, and zero failures. All test processes exited, managed scratch was empty, and recovery matched its baseline. The disposable model, PDFs, rendered pages, isolated build, result bundles, and logs were removed.
 
+## End offset for Extrude and Cut to Face
+
+In a native copy of the Machining Plate example, changing Hole 11 from Fixed Depth to To Face let the Cut pick the far face of the 10 mm plate and use `pocket_floor = 2 mm` as End Offset. Preview removed 100.531 mm³ and left the far surface closed over the pocket. An 11 mm offset put the end plane behind the profile. The inspector marked the End Offset and End Face inputs, disabled Apply, and kept the previous preview.
+
+After Apply, native Wall Thickness measured 2 mm across the floor. Changing the named parameter to 3 mm rebuilt the cut and produced a 3 mm measurement at the same point. The Cut and downstream Fillet stayed Valid. Saving and reopening restored the named offset and the rebuilt solid.
+
+Six focused tests passed in 0.878 seconds. They verified positive, negative, and zero offsets, exact perpendicular displacement on an oblique support, cap references after a supporting-body edit, and two equal floors in a reverse Cut pattern. They also covered invalid preview retention, Undo and Redo, saved replay, and legacy and invalid manifest records.
+
+The full Xcode suite completed in 161.99 seconds with 660 passes, three opt-in skips, and zero failures. All test instances exited, managed scratch was empty, and recovery matched its baseline. The disposable model, isolated build, result bundles, logs, and verification temporary directories were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

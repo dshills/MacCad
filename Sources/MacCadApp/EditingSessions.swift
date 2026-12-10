@@ -29,7 +29,7 @@ private extension ModelInputError.Field {
 
     var isCommandDimension: Bool {
         switch self {
-        case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
+        case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
              .threadDiameter, .threadPitch, .threadLength: true
@@ -818,7 +818,7 @@ struct ModelCommand: Equatable {
         var originals: [ModelInputError.Field: Double] = [.columnSpacing: Self.defaultPatternStep, .rowSpacing: Self.defaultPatternStep]
         if let storedAmount { originals[.amount] = storedAmount }
         self.fields = NumericFieldStore([
-            .amount: amount, .chamferAngle: "45", .extrudeDraftAngle: "0", .columns: "2", .rows: "1",
+            .amount: amount, .chamferAngle: "45", .extrudeDraftAngle: "0", .endOffset: "0", .columns: "2", .rows: "1",
             .columnSpacing: "15", .rowSpacing: "15", .instances: "6",
             .patternCenterX: "0", .patternCenterY: "0", .sweep: "360",
             .rotation(0): "0", .rotation(1): "0", .rotation(2): "0",
@@ -839,6 +839,9 @@ struct ModelCommand: Equatable {
     }
     var storedThinWallThickness: Double? { get { fields.originals[.thinWallThickness] } set { fields.originals[.thinWallThickness] = newValue } }
     var storedStartOffset: Double? { get { fields.originals[.startOffset] } set { fields.originals[.startOffset] = newValue } }
+    mutating func loadEndOffset(_ offset: Double, unit: LengthUnit) {
+        fields.setLoaded(offset, for: .endOffset, unit: unit)
+    }
     var storedReverseDistance: Double? { get { fields.originals[.reverseDistance] } set { fields.originals[.reverseDistance] = newValue } }
     mutating func loadExtrudeDraftAngle(_ angle: Double, unit: LengthUnit) {
         fields.setLoaded(angle, for: .extrudeDraftAngle, ofAngle: true, unit: unit)
@@ -849,6 +852,7 @@ struct ModelCommand: Equatable {
     var amount: String { get { fields[.amount] } set { fields[.amount] = newValue } }
     var thinWallThickness: String { get { fields[.thinWallThickness] } set { fields[.thinWallThickness] = newValue } }
     var startOffset: String { get { fields[.startOffset] } set { fields[.startOffset] = newValue } }
+    var endOffset: String { get { fields[.endOffset] } set { fields[.endOffset] = newValue } }
     var reverseDistance: String { get { fields[.reverseDistance] } set { fields[.reverseDistance] = newValue } }
     var filletEndRadius: String { get { fields[.filletEndRadius] } set { fields[.filletEndRadius] = newValue } }
     var otherChamferDistance: String { get { fields[.otherChamferDistance] } set { fields[.otherChamferDistance] = newValue } }
@@ -935,6 +939,7 @@ struct ModelCommand: Equatable {
     var hasInactiveExtrudeDraftAngle: Bool { acceptsSweepExtent && !acceptsExtrudeDraftAngle && fields[.extrudeDraftAngle] != "0" }
     var isThroughCut: Bool { sweepExtent == .throughAll }
     var isToFace: Bool { (acceptsSweepExtent && sweepExtent == .toFace) || hole?.depthKind == .toFace }
+    var acceptsEndOffset: Bool { acceptsSweepExtent && isToFace }
     var endFaceField: ModelInputError.Field { kind == .hole ? .endFace : .support }
     var picksModelFace: Bool {
         kind.usesSolidPlane || kind == .bodyPattern || kind == .shell || kind == .draft || isToFace
@@ -1037,7 +1042,8 @@ struct ModelCommand: Equatable {
             return .extrude(.init(distance: distance, direction: direction, mode: mode, extent: sweepExtent,
                                   pattern: try repetitionPattern(unit: unit), thinWallThickness: thickness,
                                   startOffset: try extrusionStartOffset(unit: unit), reverseDistance: reverse,
-                                  profileCurveIDs: selectedCurves, draftAngle: try extrusionDraftAngle(unit: unit)))
+                                  profileCurveIDs: selectedCurves, draftAngle: try extrusionDraftAngle(unit: unit),
+                                  endOffset: try extrusionEndOffset(unit: unit)))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)
@@ -1433,6 +1439,14 @@ struct ModelCommand: Equatable {
         return offset
     }
 
+    private func extrusionEndOffset(unit: LengthUnit) throws -> Double? {
+        guard acceptsEndOffset else { return nil }
+        let offset = try dimensionValue(.endOffset, unit: unit)
+        try ExtrudeParameters.validateEndOffset(offset)
+        if offset == 0, !fields.linksParameter(endOffset, field: .endOffset, kind: .length, unit: unit) { return nil }
+        return offset
+    }
+
     mutating func setSweepDirection(_ direction: ExtrudeParameters.Direction, unit: LengthUnit) {
         self.direction = direction
         guard direction == .twoSides, reverseDistance.isEmpty else { return }
@@ -1557,6 +1571,9 @@ struct ModelNumericInput {
         case .startOffset:
             guard command.acceptsSweepExtent, command.usesStartOffset else { return nil }
             self.init(field, .length, ExtrudeParameters.startOffsetRange)
+        case .endOffset:
+            guard command.acceptsEndOffset else { return nil }
+            self.init(field, .length, ExtrudeParameters.endOffsetRange)
         case .reverseDistance:
             guard command.usesTwoSidedDepth else { return nil }
             self.init(field, .length, length)

@@ -467,6 +467,7 @@ extension Feature.Parameters {
             var fields: [(ModelInputError.Field, ParameterKind)] = p.extent == .distance ? [(.amount, .length)] : []
             if p.thinWallThickness != nil { fields.append((.thinWallThickness, .length)) }
             if p.startOffset != nil { fields.append((.startOffset, .length)) }
+            if p.endOffset != nil { fields.append((.endOffset, .length)) }
             if p.reverseDistance != nil { fields.append((.reverseDistance, .length)) }
             if p.draftAngle != nil { fields.append((.extrudeDraftAngle, .angle)) }
             return fields + patternFields(p.pattern)
@@ -630,6 +631,7 @@ extension Feature.Parameters {
             p.distance = try length(p.distance); p.pattern = try p.pattern.map(resolvedPattern)
             p.thinWallThickness = try resolveOptional(p.thinWallThickness, .thinWallThickness, validate: ExtrudeParameters.validateThinWallThickness)
             p.startOffset = try resolveOptional(p.startOffset, .startOffset, validate: ExtrudeParameters.validateStartOffset)
+            p.endOffset = try resolveOptional(p.endOffset, .endOffset, validate: ExtrudeParameters.validateEndOffset)
             p.reverseDistance = try resolveOptional(p.reverseDistance, .reverseDistance) {
                 try ExtrudeParameters.validateTwoSides(forward: p.distance, reverse: $0)
             }

@@ -1509,6 +1509,7 @@ public struct ThreadParameters: Codable, Equatable, Sendable {
 
 public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public static let startOffsetRange = ModelLimits.signedOffset
+    public static let endOffsetRange = ModelLimits.signedOffset
     public static let draftAngleRange = (-Double.pi / 6)...(Double.pi / 6)
 
     public enum Direction: String, CaseIterable, Codable, Sendable {
@@ -1553,15 +1554,17 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public var reverseDistance: Double?
     public var profileCurveIDs: [CADID]?
     public var draftAngle: Double?
+    /// Signed perpendicular distance from the To Face support. Positive values stop short of the face.
+    public var endOffset: Double?
 
     public init(distance: Double, direction: Direction = .normal, mode: Mode = .newBody,
                 extent: Extent = .distance, pattern: CutPattern? = nil, thinWallThickness: Double? = nil,
                 startOffset: Double? = nil, reverseDistance: Double? = nil, profileCurveIDs: [CADID]? = nil,
-                draftAngle: Double? = nil) {
+                draftAngle: Double? = nil, endOffset: Double? = nil) {
         self.distance = distance; self.direction = direction; self.mode = mode; self.extent = extent
         self.pattern = pattern; self.thinWallThickness = thinWallThickness
         self.startOffset = startOffset; self.reverseDistance = reverseDistance; self.profileCurveIDs = profileCurveIDs
-        self.draftAngle = draftAngle
+        self.draftAngle = draftAngle; self.endOffset = endOffset
     }
 
     func validate() throws {
@@ -1582,6 +1585,10 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         }
         if let thinWallThickness { try Self.validateThinWallThickness(thinWallThickness) }
         if let startOffset { try Self.validateStartOffset(startOffset) }
+        if let endOffset {
+            guard extent == .toFace else { throw ModelInputError("End Offset requires To Face.", fields: .endOffset) }
+            try Self.validateEndOffset(endOffset)
+        }
         if let draftAngle {
             guard extent == .distance, direction.supportsDraftAngle, thinWallThickness == nil else {
                 throw ModelInputError("Draft Angle requires a Fixed Depth solid profile in the Normal or Reverse direction.", fields: .extrudeDraftAngle)
@@ -1602,6 +1609,10 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
 
     public static func validateStartOffset(_ offset: Double) throws {
         try requireInRange(offset, startOffsetRange, "Enter a start offset from −100,000 to 100,000 mm.", fields: .startOffset)
+    }
+
+    public static func validateEndOffset(_ offset: Double) throws {
+        try requireInRange(offset, endOffsetRange, "Enter an end offset from −100,000 to 100,000 mm.", fields: .endOffset)
     }
 
     public static func validateDraftAngle(_ angle: Double) throws {
@@ -1628,12 +1639,14 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["distance", "direction", "mode", "extent", "pattern",
-                                                           "thinWallThickness", "startOffset", "reverseDistance", "profileCurveIDs", "draftAngle"])
+                                                           "thinWallThickness", "startOffset", "reverseDistance", "profileCurveIDs", "draftAngle",
+                                                           "endOffset"])
         self.init(distance: try object.get("distance"), direction: try object.get("direction"),
                   mode: try object.get("mode"), extent: try object.getIfPresent("extent") ?? .distance,
                   pattern: try object.getIfPresent("pattern"), thinWallThickness: try object.getPresent("thinWallThickness"),
                   startOffset: try object.getPresent("startOffset"), reverseDistance: try object.getPresent("reverseDistance"),
-                  profileCurveIDs: try object.getPresent("profileCurveIDs"), draftAngle: try object.getPresent("draftAngle"))
+                  profileCurveIDs: try object.getPresent("profileCurveIDs"), draftAngle: try object.getPresent("draftAngle"),
+                  endOffset: try object.getPresent("endOffset"))
         try validate()
     }
 
@@ -1648,6 +1661,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         try object.encodeIfPresent(reverseDistance, forKey: "reverseDistance")
         try object.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs")
         try object.encodeIfPresent(draftAngle, forKey: "draftAngle")
+        try object.encodeIfPresent(endOffset, forKey: "endOffset")
     }
 
     func sweepRange(frame: SketchFrame, target: SolidProperties?) -> (start: Double, distance: Double) {

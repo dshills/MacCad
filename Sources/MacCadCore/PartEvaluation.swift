@@ -678,20 +678,26 @@ public struct PartEvaluator: Sendable {
             let pattern = parameters.pattern.map { ($0, frame) }
             let solids: [GeometryService.ExtrudedBody]
             if parameters.extent == .toFace {
-                let end = try await extrusionEndFace(for: feature, parameters: parameters, in: result)
                 let direction = parameters.direction == .reverse ? -1.0 : 1.0
-                if let target, let repetition = parameters.pattern {
-                    let solid = try await geometry.extrude(draft, frame: frame, to: end, direction: direction,
-                                                           pattern: repetition, target: target.scene.solid,
-                                                           joining: parameters.mode == .join)
-                    try await publishUpdate(solid, of: target.version, feature, index, &result)
-                    if parameters.mode == .cut {
-                        result.patternCutDiagnostics[feature.id] = geometry.cutPatternDiagnostics(of: solid)
+                let end = try await extrusionEndFace(for: feature, parameters: parameters, travel: frame.normal * direction, in: result)
+                do {
+                    if let target, let repetition = parameters.pattern {
+                        let solid = try await geometry.extrude(draft, frame: frame, to: end, direction: direction,
+                                                               pattern: repetition, target: target.scene.solid,
+                                                               joining: parameters.mode == .join)
+                        try await publishUpdate(solid, of: target.version, feature, index, &result)
+                        if parameters.mode == .cut {
+                            result.patternCutDiagnostics[feature.id] = geometry.cutPatternDiagnostics(of: solid)
+                        }
+                        return
                     }
-                    return
+                    solids = try await geometry.extrude(draft, frame: frame, to: end, direction: direction,
+                                                         mode: parameters.mode, outputs: outputs)
+                } catch let failure as GeometryFailure
+                    where (parameters.endOffset ?? 0) != 0 && failure.fields == [.support]
+                        && (failure.kind == .invalidInput || failure.kind == .invalidShape) {
+                    throw GeometryFailure(failure.kind, failure.message, fields: .support, .endOffset, inputIndex: failure.inputIndex)
                 }
-                solids = try await geometry.extrude(draft, frame: frame, to: end, direction: direction,
-                                                     mode: parameters.mode, outputs: outputs)
             } else {
                 let range = parameters.sweepRange(frame: frame, target: target?.scene.properties)
                 solids = try await geometry.extrude(draft, frame: frame,
@@ -1113,7 +1119,8 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private func extrusionEndFace(for feature: Feature, parameters: ExtrudeParameters, in result: PartEvaluation) async throws
+    private func extrusionEndFace(for feature: Feature, parameters: ExtrudeParameters, travel: SIMD3<Double>,
+                                  in result: PartEvaluation) async throws
         -> (origin: SIMD3<Double>, normal: SIMD3<Double>) {
         guard parameters.direction.supports(.toFace) else {
             throw GeometryFailure(.invalidInput, "To Face requires the Normal or Reverse direction.", fields: .support)
@@ -1123,9 +1130,12 @@ public struct PartEvaluator: Sendable {
             throw GeometryFailure(.reference, "Choose a persistent planar termination face.", fields: .support)
         }
         let body = try result.targetBody(version, role: .termination)
-        return try await resolvingReference(from: version.featureId, role: .support) {
+        let plane = try await resolvingReference(from: version.featureId, role: .support) {
             try await geometry.plane(ofFace: key, on: body.scene.solid)
         }
+        guard let offset = parameters.endOffset, offset != 0 else { return plane }
+        let towardStart = simd_dot(plane.normal, travel) > 0 ? -plane.normal : plane.normal
+        return (plane.origin + offset * towardStart, plane.normal)
     }
 
     private func profile(_ feature: Feature, in result: PartEvaluation) throws -> (CADID, EvaluatedSketch) {
