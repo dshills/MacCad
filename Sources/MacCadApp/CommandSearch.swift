@@ -61,7 +61,7 @@ struct CommandSearch: View {
             case .modeling(.bodySplit): "slice partition divide separate solid plane halves"
             case .modeling(.shell): "hollow enclosure housing wall thickness floor cavity cap"
             case .modeling(.draft): "taper mold mould casting neutral face pull"
-            case .modeling(.loft): "transition reducer eccentric offset circles taper profiles sections hollow duct"
+            case .modeling(.loft): "transition reducer eccentric offset circle rectangle round adapter taper profiles sections hollow duct"
             case .modeling(.sweep): "tube pipe routing tangent path hollow elbow torus circle spline"
             case .modeling(.extrude): "raise protrusion thickness face"
             case .modeling(.revolve): "turn spin lathe"
@@ -118,7 +118,7 @@ struct CommandSearch: View {
                 case .revolve: return "Finish a sketch with a construction axis"
                 case .boolean: return "Create or import two bodies"
                 case .shell: return "Create or import a solid with a planar face"
-                case .loft: return "Finish two matching sections on separate parallel planes"
+                case .loft: return "Finish two sections on separate parallel planes"
                 case .sweep: return "Finish a circle section and a path sketch"
                 case .chamfer, .fillet, .transform, .bodyPattern, .bodyMirror, .bodySplit, .draft: return "Create or import a solid"
                 }

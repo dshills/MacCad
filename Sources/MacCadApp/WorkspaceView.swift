@@ -2236,7 +2236,7 @@ struct WorkspaceView: View {
         let positions = document.loftPlanePositions(in: command)
         let issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 9) {
-            Text("Use matching rectangles or circles on two to eight parallel sketch planes. Rectangles must share the same side directions.")
+            Text("Use one rectangle or circle per section on two to eight parallel planes. Align the sides of any rectangles.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Toggle("Hollow Loft", isOn: Binding(get: { command.loftHollow }, set: document.setLoftHollow))
@@ -2244,16 +2244,15 @@ struct WorkspaceView: View {
                 LabeledContent("Wall Thickness (\(document.unit.rawValue))") {
                     commandDimension("Section wall thickness", command, input: .amount).frame(maxWidth: 130)
                 }
-                Text("Thickness is measured in each sketch plane.")
+                Text("Both ends stay open. The inset is measured in each sketch plane.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             ForEach(command.loftProfiles.indices, id: \.self) { index in
                 VStack(alignment: .trailing, spacing: 2) {
                     loftSectionRow(command, index: index)
-                    if index > 0, let position = positions[index] {
-                        let distance = (position > 0 ? "+" : "") + dimension(position)
-                        Text("\(distance) from Section 1")
+                    if let summary = loftSectionSummary(command.loftProfiles[index], position: positions[index], first: index == 0) {
+                        Text(summary)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
@@ -2278,8 +2277,27 @@ struct WorkspaceView: View {
                 Button("Reverse Order", action: document.reverseLoftSections)
                     .disabled(!document.canReverseLoftSections)
             }
+            Button("Look at Section", systemImage: "scope", action: document.lookAtLoftSection)
+                .disabled(!document.canLookAtLoftSection)
+                .help("Look along the normal of the focused sketch plane")
         }
         .modelInput(.profile, issue: issue?.subshapeKey == nil ? issue : nil, tint: style.invalid)
+    }
+
+    private func loftSectionSummary(_ id: CADID?, position: Double?, first: Bool) -> String? {
+        guard let id, let sketch = document.authoringPart.sketches[id] else { return nil }
+        let curves = sketch.solution.sketch.entities.lazy.filter { !$0.construction }.map(\.curve)
+        let profile: String
+        if curves.count == 1, case .circle(_, let radius)? = curves.first {
+            profile = "Circle Ø\(dimension(2 * radius))"
+        } else if curves.count == 4, curves.allSatisfy({ $0.kind == .line }) {
+            profile = "Four straight sides"
+        } else {
+            profile = "Choose one rectangle or circle"
+        }
+        guard !first, let position else { return profile }
+        let distance = (position > 0 ? "+" : "") + dimension(position)
+        return "\(profile) · \(distance) from Section 1"
     }
 
     private func loftSectionRow(_ command: ModelCommand, index: Int) -> some View {

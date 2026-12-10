@@ -5120,6 +5120,209 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(saved.expressions.first?.formula.text, "transition_wall")
     }
 
+    private func mixedLoftSpanVolume(width: Double, depth: Double, radius: Double, height: Double) -> Double {
+        // Area is quadratic along the straight generators. Integrating the
+        // quarter-circle and corresponding straight-side cross terms gives this coefficient.
+        let endAreas = width * depth + Double.pi * radius * radius
+        let crossTerm = sqrt(2.0) * radius * (width + depth) * (Double.pi / 4 + 0.5)
+        return height * (endAreas / 3 + crossTerm / 6)
+    }
+
+    func testMixedLoftKeepsExactRoundStationsAndStableWallsWhenReversed() async throws {
+        let service = geometry
+        let up = SIMD3<Double>(0, 0, 1)
+        let frame = SketchFrame(.xy)
+        let rectangle = alignedLoftRectangle(center: .zero, width: 60, depth: 40, angle: .pi / 7,
+                                             edgeIDs: (0..<4).map { _ in CADID() })
+        let circles: [(center: Point2, height: Double, radius: Double)] = [
+            (Point2(4, -2), 18, 15), (Point2(7, 4), 36, 9)
+        ]
+        var sections = [(id: CADID(), draft: rectangle, frame: frame)]
+        sections += circles.map { station in
+            (id: CADID(), draft: SketchDraft(entities: [SketchEntity(.circle(center: station.center, radius: station.radius))]),
+             frame: frame.offsetAlongNormal(by: station.height))
+        }
+        let id = CADID()
+        let forward = try await service.loft(sections, id: id)
+        let reverse = try await service.loft(Array(sections.reversed()), id: id)
+        let originalMesh = try await service.mesh(for: forward)
+        let originalKeys = Set(originalMesh.faceReferences.values)
+        XCTAssertEqual(originalKeys.count, 10)
+        let expectedVolume = mixedLoftSpanVolume(width: 60, depth: 40, radius: 15, height: 18)
+            + 18 * Double.pi * (15 * 15 + 15 * 9 + 9 * 9) / 3
+
+        for solid in [forward, reverse] {
+            let properties = try await service.properties(of: solid)
+            let mesh = try await service.mesh(for: solid)
+            XCTAssertEqual(properties.solidCount, 1)
+            XCTAssertEqual(properties.volume, expectedVolume, accuracy: 0.002)
+            XCTAssertEqual(Set(mesh.faceReferences.values), originalKeys)
+            XCTAssertEqual(mesh.planarFaceKeys.count, 2)
+            let caps = mesh.planarFaceKeys.compactMap { mesh.faceReferences[$0] }
+            for key in caps {
+                let plane = try await service.plane(ofFace: key, on: solid)
+                let (area, centroid) = try await service.measure(solid, key: key, kind: .area)
+                if plane.normal.z < 0 {
+                    XCTAssertEqual(area, 2_400, accuracy: 1e-6)
+                    XCTAssertEqual(simd_length(centroid), 0, accuracy: 1e-7)
+                } else {
+                    XCTAssertEqual(area, 81 * .pi, accuracy: 1e-6)
+                    XCTAssertEqual(simd_distance(centroid, SIMD3(7, 4, 36)), 0, accuracy: 1e-7)
+                }
+            }
+            for station in circles {
+                let center = SIMD3(station.center.x, station.center.y, station.height)
+                let arcs = mesh.circularEdges.filter { simd_distance(mesh.worldPoint($0.center), center) < 1e-7 }
+                XCTAssertEqual(arcs.count, 4)
+                for arc in arcs {
+                    XCTAssertEqual(arc.radius, station.radius, accuracy: 1e-7)
+                    let (length, _) = try await service.measure(solid, key: "", kind: .length, meshOrdinal: arc.key)
+                    XCTAssertEqual(length, station.radius * .pi / 2, accuracy: 1e-6)
+                }
+            }
+            let midCircle = try await service.section(of: solid, origin: SIMD3(0, 0, 27), normal: up)
+            XCTAssertEqual(try XCTUnwrap(midCircle).area, 144 * .pi, accuracy: 0.0001)
+            let midTransition = try await service.section(of: solid, origin: SIMD3(0, 0, 9), normal: up)
+            let mixedVolume = mixedLoftSpanVolume(width: 60, depth: 40, radius: 15, height: 18)
+            let exactMidArea = (mixedVolume / 3 - 2_400 - Double.pi * 225) / 4
+            XCTAssertEqual(try XCTUnwrap(midTransition).area, exactMidArea, accuracy: 0.0001)
+        }
+
+        let step = try folder().appendingPathComponent("Mixed Transition.step")
+        try await service.writeSTEP(reverse, to: step)
+        let imported = try await service.readSTEP(step)
+        let importedProperties = try await service.properties(of: imported)
+        XCTAssertEqual(importedProperties.solidCount, 1)
+        XCTAssertEqual(importedProperties.volume, expectedVolume, accuracy: 0.005)
+        let importedMesh = try await service.mesh(for: imported)
+        let outletRim = importedMesh.circularEdges.filter { simd_distance(importedMesh.worldPoint($0.center), SIMD3(7, 4, 36)) < 1e-6 }
+        XCTAssertFalse(outletRim.isEmpty)
+        var circumference = 0.0
+        for arc in outletRim {
+            XCTAssertEqual(arc.radius, 9, accuracy: 1e-6)
+            let (length, _) = try await service.measure(imported, key: "", kind: .length, meshOrdinal: arc.key)
+            circumference += length
+        }
+        XCTAssertEqual(circumference, 18 * .pi, accuracy: 1e-5)
+    }
+
+    @MainActor
+    func testHollowMixedLoftReplaysNamedDimensionsAndPreservesItsEditableOpenEnds() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let up = SIMD3<Double>(0, 0, 1)
+        let frame = SketchFrame(.xy)
+        let inlet = Feature(.sketch(.init(frame: frame, draft: try rectangle(Point2(-30, -20), Point2(30, 20)))),
+                            inputs: [.datum(.xy)], name: "Rectangular Inlet")
+        var outletDraft = SketchDraft()
+        let circle = try outletDraft.positionedCircle(center: Point2(4, -2), radius: 15)
+        let radius = try XCTUnwrap(outletDraft.constraints.first { $0.kind == .radius && $0.refs == [SketchRef(circle, .entity)] })
+        let outlet = try Feature(.sketch(.init(frame: frame, draft: outletDraft, planeOffset: 36)), inputs: [.datum(.xy)],
+                                 name: "Round Outlet", expressions: [
+                                    .init(field: .sketchDimension(.scalar(radius.id)), formula: .init("outlet_radius", unit: .mm)),
+                                    .init(field: .planeOffset, formula: .init("outlet_height", unit: .mm))
+                                 ])
+        func parameters(radius: Int, height: Int, wall: Int) throws -> [DocumentParameter] {
+            try [("outlet_radius", radius), ("outlet_height", height), ("duct_wall", wall)].map { name, length in
+                DocumentParameter(name: name, kind: .length, formula: try .init("\(length) mm", unit: .mm))
+            }
+        }
+        var setup = history.current.package
+        setup.manifest.features = [inlet, outlet]
+        setup.manifest.setParameters(try parameters(radius: 15, height: 36, wall: 2))
+        try history.commit(try await history.prepare(setup))
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        document.beginCommand(.loft)
+        document.setLoftProfile(inlet.id, at: 0)
+        document.setLoftProfile(outlet.id, at: 1)
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let filled = try XCTUnwrap(document.previewBodies.first)
+        let bottom = try await planarFace(on: filled, normal: -up, offset: 0, with: service)
+        let top = try await planarFace(on: filled, normal: up, offset: 36, with: service)
+        XCTAssertEqual(filled.scene.properties.volume, mixedLoftSpanVolume(width: 60, depth: 40, radius: 15, height: 36),
+                       accuracy: 0.002)
+
+        document.setLoftHollow(true)
+        document.changeCommand { $0.amount = "duct_wall" }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let settled = try XCTUnwrap(document.previewBodies.first)
+        document.changeCommand { $0.amount = "15 mm" }
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertEqual(document.inputIssue?.subshapeKey, outlet.id.description)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === settled.scene.solid)
+        XCTAssertTrue(document.part.bodies.isEmpty)
+
+        document.changeCommand { $0.amount = "duct_wall" }
+        await waitForWorker(document)
+        document.reverseLoftSections()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let loft = try XCTUnwrap(document.selectedRecord)
+        let original = try XCTUnwrap(document.part.bodies.first)
+        let wallKeys = Set(original.scene.mesh.faceReferences.values)
+        XCTAssertTrue(Set(filled.scene.mesh.faceReferences.values).isSubset(of: wallKeys))
+        XCTAssertEqual(wallKeys, Set(settled.scene.mesh.faceReferences.values))
+        XCTAssertEqual(loft.inputs, [.profile(outlet.id), .profile(inlet.id)])
+        XCTAssertEqual(loft.expressions.first?.formula.text, "duct_wall")
+
+        history.open(try await history.prepareOpen(document.part.package))
+        let capFrame = try await service.frame(of: top, on: original.scene.solid)
+        let witness = Feature(.sketch(.init(frame: capFrame, draft: try rectangle(.zero, Point2(1, 1)))),
+                              inputs: [.face(original.version, top)])
+        try await append(witness, to: history)
+
+        func check(_ result: PartEvaluation, radius: Double, height: Double, wall: Double) async throws {
+            XCTAssertEqual(result.active, [original.id: original.version])
+            XCTAssertEqual(result.states[loft.id], .valid)
+            XCTAssertEqual(result.states[witness.id], .valid)
+            XCTAssertEqual(try XCTUnwrap(result.sketches[witness.id]).frame.origin.z, height, accuracy: 1e-7)
+            let body = try XCTUnwrap(result.versions[original.version])
+            let solid = body.scene.solid
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            let outside = mixedLoftSpanVolume(width: 60, depth: 40, radius: radius, height: height)
+            let bore = mixedLoftSpanVolume(width: 60 - 2 * wall, depth: 40 - 2 * wall, radius: radius - wall, height: height)
+            XCTAssertEqual(body.scene.properties.volume, outside - bore, accuracy: 0.002)
+            XCTAssertEqual(Set(body.scene.mesh.faceReferences.values), wallKeys)
+            let inletArea = try await service.measure(solid, key: bottom, kind: .area).0
+            let outletArea = try await service.measure(solid, key: top, kind: .area).0
+            XCTAssertEqual(inletArea, 2 * wall * (100 - 2 * wall), accuracy: 1e-6)
+            XCTAssertEqual(outletArea, .pi * wall * (2 * radius - wall), accuracy: 1e-6)
+            let inletOpen = try await service.contains(.zero, onPlanarFace: bottom, of: solid)
+            let outletOpen = try await service.contains(SIMD3(4, -2, height), onPlanarFace: top, of: solid)
+            let outletWall = try await service.contains(SIMD3(4 + radius - wall / 2, -2, height), onPlanarFace: top, of: solid)
+            XCTAssertFalse(inletOpen)
+            XCTAssertFalse(outletOpen)
+            XCTAssertTrue(outletWall)
+        }
+
+        try await check(history.current, radius: 15, height: 36, wall: 2)
+        var revised = history.current.package
+        revised.manifest.setParameters(try parameters(radius: 12, height: 42, wall: 3))
+        let edit = try await history.prepare(revised)
+        XCTAssertTrue(edit.downstreamProblems.isEmpty)
+        try history.commit(edit)
+        try await check(history.current, radius: 12, height: 42, wall: 3)
+        history.undo()
+        try await check(history.current, radius: 15, height: 36, wall: 2)
+        history.redo()
+        try await check(history.current, radius: 12, height: 42, wall: 3)
+        let file = try folder().appendingPathComponent("Mixed Open Loft.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        try await check(reopened, radius: 12, height: 42, wall: 3)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == loft.id })
+        XCTAssertEqual(saved.parameters, .hollowLoft(wallThickness: 3))
+        XCTAssertEqual(saved.inputs, [.profile(outlet.id), .profile(inlet.id)])
+        XCTAssertEqual(saved.expressions.first?.formula.text, "duct_wall")
+    }
+
     @MainActor
     func testOffsetCircularLoftKeepsExactRimsAndSupportsThroughCenterEditAndExchange() async throws {
         struct Station {
@@ -5354,10 +5557,14 @@ final class PhaseThreeTests: XCTestCase {
         let top = circle(10)
         let coincident = circle(0)
         let tilted = circle(10, datum: .xz)
-        let rectangular = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(8, 5)),
-                                                planeOffset: 10)), inputs: [.datum(.xy)])
+        let corners = [Point2.zero, Point2(8, 0), Point2(4, 5)]
+        let triangle = SketchDraft(entities: corners.indices.map { index in
+            SketchEntity(.line(corners[index], corners[(index + 1) % corners.count]))
+        })
+        let unsupported = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: triangle, planeOffset: 10)),
+                                  inputs: [.datum(.xy)])
         let loft = Feature(.loft, inputs: [.profile(base.id), .profile(top.id)])
-        for feature in [base, middle, top, coincident, tilted, rectangular, loft] {
+        for feature in [base, middle, top, coincident, tilted, unsupported, loft] {
             try await append(feature, to: history)
         }
         let original = history.current.package.manifest
@@ -5369,7 +5576,7 @@ final class PhaseThreeTests: XCTestCase {
             ("duplicate section", [base, base]),
             ("coincident planes", [base, coincident]),
             ("nonparallel planes", [base, tilted]),
-            ("mixed profile types", [base, rectangular]),
+            ("unsupported triangle section", [base, unsupported]),
             ("backtracking section order", [base, top, middle])
         ]
         for test in invalidSections {

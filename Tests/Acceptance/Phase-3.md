@@ -949,6 +949,20 @@ The OCCT replay test moves the mirror line and changes the seed radius through n
 
 The full Xcode suite passed 504 tests in 92.859 seconds with three opt-in skips and zero failures. Both native test instances exited, hosted scratch was empty, and the recovery and system temporary inventories matched their baselines.
 
+## Mixed rectangular and circular lofts
+
+### Native walkthrough
+
+**Model → Loft** connected a 60 × 40 mm rectangular inlet to an offset Ø30 mm round outlet 36 mm above it. The solid preview measured 53,642.748 mm³. **Hollow Loft** with `duct_wall = 2 mm` produced one 10,034.868 mm³ solid with the same 60 × 40 × 36 mm outside bounds. **Look at Section** aligned the view to the outlet and showed the open bore.
+
+Entering a 15 mm wall kept the 10,034.868 mm³ preview and disabled Apply. Restoring the expression and reversing the sections kept the volume. The inspector put the inlet 36 mm below the outlet. After Apply, changing `outlet_radius` to 17 mm rebuilt the duct to 10,510.972 mm³. A cold reopen restored the valid body, the reversed order, the Ø34 mm outlet, and the linked wall expression in Edit Feature.
+
+### Xcode and geometry checks
+
+The hosted tests verify the volumes and intermediate section areas, exact circular rims and STEP round-trip, and stable references when reversing the sections. The Hollow Loft replay test checks both open end rings and a downstream sketch attached to the outlet cap through named dimension edits, Undo, Redo, and reopening. A standalone probe also confirmed that a mixed loft with an intermediate rectangular station remains valid and that rotating the rectangular sketch through 45° retains its exterior face keys.
+
+The full Xcode suite executed 509 tests in 93.857 seconds with three opt-in skips and zero failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

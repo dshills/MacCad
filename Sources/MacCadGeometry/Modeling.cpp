@@ -46,10 +46,12 @@
 #include <GeomFill_Generator.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_BezierCurve.hxx>
+#include <Geom_BezierSurface.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_SurfaceOfLinearExtrusion.hxx>
 #include <IntAna2d_AnaIntersection.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
 #include <NCollection_DataMap.hxx>
 #include <Precision.hxx>
 #include <TopExp.hxx>
@@ -1609,6 +1611,7 @@ struct SketchPlaneGeometry {
 struct LoftSection : SketchPlaneGeometry {
     const char *id;
     const MCGCurve *curves;
+    size_t count;
     double position = 0;
 };
 
@@ -1738,16 +1741,17 @@ TopoDS_Face roundSectionCap(const gp_Ax2 &frame, double outerRadius, double inne
     return cap.Face();
 }
 
-TopoDS_Face loftRoundWall(const gp_Ax2 &frame, double firstRadius, double lastRadius, double height) {
+TopoDS_Face loftRoundWall(const gp_Ax2 &frame, double firstRadius, double lastRadius, double height,
+                          double firstAngle = 0, double lastAngle = fullCircle) {
     const double change = lastRadius - firstRadius;
     const gp_Ax3 axes(frame);
     if (change == 0) {
-        return BRepBuilderAPI_MakeFace(gp_Cylinder(axes, firstRadius), 0, fullCircle, 0, height).Face();
+        return BRepBuilderAPI_MakeFace(gp_Cylinder(axes, firstRadius), firstAngle, lastAngle, 0, height).Face();
     }
     const gp_Cone cone(axes, std::atan2(change, height), firstRadius);
     // The cone's V coordinate follows the slant. This also keeps shallow
     // tapers analytic when the primitive solid builder considers the radii equal.
-    return BRepBuilderAPI_MakeFace(cone, 0, fullCircle, 0, std::hypot(change, height)).Face();
+    return BRepBuilderAPI_MakeFace(cone, firstAngle, lastAngle, 0, std::hypot(change, height)).Face();
 }
 
 TopoDS_Face loftEccentricWall(const gp_Ax2 &first, const gp_Ax2 &last, double firstRadius, double lastRadius) {
@@ -2033,6 +2037,283 @@ MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, double t
     return finishAnalyticBody(faces, volume, "loft", seed, out);
 }
 
+// Four consistently directed edges define each transition station. Circular
+// quarters are centered on the corresponding rectangle sides.
+struct LoftTransitionLoop {
+    std::optional<LoftRectangle> rectangle;
+    gp_Ax2 circle;
+    double radius = 0;
+
+    static double firstAngle(size_t side) { return (2 * static_cast<double>(side) - 3) * fullCircle / 8; }
+
+    std::array<gp_Pnt, 3> poles(size_t side) const {
+        if (rectangle) {
+            const auto &a = rectangle->corners[side], &b = rectangle->corners[(side + 1) % 4];
+            return {a, a.Translated(gp_Vec(a, b) / 2), b};
+        }
+        const auto pointAt = [&](double angle, double distance) {
+            return circle.Location().Translated(gp_Vec(circle.XDirection()) * (distance * std::cos(angle))
+                                                + gp_Vec(circle.YDirection()) * (distance * std::sin(angle)));
+        };
+        const double angle = firstAngle(side);
+        return {pointAt(angle, radius), pointAt(angle + fullCircle / 8, radius / std::sqrt(0.5)),
+                pointAt(angle + fullCircle / 4, radius)};
+    }
+
+    TopoDS_Edge edge(size_t side, const gp_Vec &offset = {}) const {
+        if (rectangle) {
+            return BRepBuilderAPI_MakeEdge(rectangle->corners[side].Translated(offset),
+                                           rectangle->corners[(side + 1) % 4].Translated(offset)).Edge();
+        }
+        const double angle = firstAngle(side);
+        return BRepBuilderAPI_MakeEdge(gp_Circ(circle.Translated(offset), radius), angle, angle + fullCircle / 4).Edge();
+    }
+
+    TopoDS_Wire wire() const {
+        BRepBuilderAPI_MakeWire boundary;
+        for (size_t side = 0; side < 4; ++side) { boundary.Add(edge(side)); }
+        return boundary.IsDone() ? boundary.Wire() : TopoDS_Wire{};
+    }
+
+    LoftTransitionLoop inset(double thickness) const {
+        auto result = *this;
+        if (result.rectangle) {
+            result.rectangle->corners = insetLoftCorners(result.rectangle->corners, thickness);
+            result.rectangle->width -= 2 * thickness;
+            result.rectangle->depth -= 2 * thickness;
+        } else {
+            result.radius -= thickness;
+        }
+        return result;
+    }
+};
+
+TopoDS_Face loftTransitionCap(const LoftTransitionLoop &outer, const LoftTransitionLoop *inner, const gp_Dir &normal) {
+    const auto perimeter = outer.wire();
+    if (perimeter.IsNull()) { return {}; }
+    BRepBuilderAPI_MakeFace cap(gp_Pln(outer.poles(0).front(), normal), perimeter, true);
+    if (!cap.IsDone()) { return {}; }
+    if (inner) {
+        auto bore = inner->wire();
+        if (bore.IsNull()) { return {}; }
+        bore.Reverse();
+        cap.Add(bore);
+    }
+    return cap.IsDone() ? cap.Face() : TopoDS_Face{};
+}
+
+TopoDS_Face loftTransitionWall(const LoftTransitionLoop &a, const LoftTransitionLoop &b,
+                               size_t side, double height, const gp_Dir &normal) {
+    if (a.rectangle && b.rectangle) {
+        const auto next = (side + 1) % 4;
+        return loftQuadrilateral({a.rectangle->corners[side], a.rectangle->corners[next],
+                                  b.rectangle->corners[next], b.rectangle->corners[side]});
+    }
+    if (!a.rectangle && !b.rectangle) {
+        const auto shift = gp_Vec(a.circle.Location(), b.circle.Location()) - gp_Vec(normal) * height;
+        if (shift.Magnitude() <= Precision::Confusion()) {
+            const double angle = LoftTransitionLoop::firstAngle(side);
+            return loftRoundWall(a.circle, a.radius, b.radius, height, angle, angle + fullCircle / 4);
+        }
+    }
+
+    const auto start = a.poles(side), end = b.poles(side);
+    const gp_Vec offset(start.front().XYZ());
+    NCollection_Array2<gp_Pnt> poles(1, 3, 1, 2);
+    NCollection_Array2<double> weights(1, 3, 1, 2);
+    for (int i = 1; i <= 3; ++i) {
+        poles.SetValue(i, 1, start[i - 1].Translated(-offset));
+        poles.SetValue(i, 2, end[i - 1].Translated(-offset));
+        // Equal rows of weights make V affine in physical section height.
+        const double weight = i == 2 ? std::sqrt(0.5) : 1;
+        weights.SetValue(i, 1, weight);
+        weights.SetValue(i, 2, weight);
+    }
+    const occ::handle<Geom_BezierSurface> surface = new Geom_BezierSurface(poles, weights);
+    BRepBuilderAPI_MakeFace wall(surface, 0, 1, 0, 1, Precision::Confusion());
+    if (!wall.IsDone()) { return {}; }
+    const auto face = wall.Face();
+    BRep_Builder builder;
+    for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
+        const auto edge = TopoDS::Edge(edges.Current());
+        double first, last;
+        const auto trim = BRep_Tool::CurveOnSurface(edge, face, first, last);
+        if (trim.IsNull()) { return {}; }
+        const auto middle = trim->Value((first + last) / 2);
+        // The bounded surface gives B-spline edge geometry. Restore the
+        // exact planar lines/circles to support analytic edge inspection.
+        TopoDS_Edge analytic;
+        if (middle.Y() < 0.25) { analytic = a.edge(side, -offset); }
+        else if (middle.Y() > 0.75) { analytic = b.edge(side, -offset); }
+        else {
+            const auto index = middle.X() < 0.5 ? 0 : 2;
+            analytic = BRepBuilderAPI_MakeEdge(start[index].Translated(-offset), end[index].Translated(-offset)).Edge();
+        }
+        auto curve = BRep_Tool::Curve(analytic, first, last);
+        if (curve.IsNull()) { return {}; }
+        // Keep the natural endpoint order of the original surface edge.
+        double oldFirst, oldLast;
+        const auto old = BRep_Tool::Curve(edge, oldFirst, oldLast);
+        if (old.IsNull()) { return {}; }
+        const auto oldStart = old->Value(oldFirst);
+        if (oldStart.Distance(curve->Value(last)) < oldStart.Distance(curve->Value(first))) {
+            const double reversedFirst = curve->ReversedParameter(last);
+            last = curve->ReversedParameter(first);
+            first = reversedFirst;
+            curve = curve->Reversed();
+        }
+        builder.UpdateEdge(edge, curve, Precision::Confusion());
+        builder.Range(edge, first, last, true);
+        builder.SameParameter(edge, false);
+        builder.SameRange(edge, false);
+        BRepLib::SameParameter(edge, Precision::Confusion());
+        if (!BRep_Tool::SameParameter(edge) || BRep_Tool::Tolerance(edge) > tolerance) { return {}; }
+    }
+    gp_Trsf placement;
+    placement.SetTranslation(offset);
+    return TopoDS::Face(face.Moved(TopLoc_Location(placement)));
+}
+
+double loftTransitionVolume(const LoftTransitionLoop &a, const LoftTransitionLoop &b, double height, double thickness) {
+    if (a.rectangle && b.rectangle) {
+        const auto &r = *a.rectangle, &s = *b.rectangle;
+        if (thickness > 0) { return height * thickness * (r.width + r.depth + s.width + s.depth - 4 * thickness); }
+        const double middle = (r.width + s.width) * (r.depth + s.depth) / 4;
+        return height * (r.width * r.depth + 4 * middle + s.width * s.depth) / 6;
+    }
+    if (!a.rectangle && !b.rectangle) {
+        const double r = a.radius, s = b.radius;
+        if (thickness > 0) { return (fullCircle / 2) * height * thickness * (r + s - thickness); }
+        return (fullCircle / 2) * height * (r * r + r * s + s * s) / 3;
+    }
+    const auto &rectangle = a.rectangle ? *a.rectangle : *b.rectangle;
+    const double radius = a.rectangle ? b.radius : a.radius;
+    const double sides = rectangle.width + rectangle.depth;
+    // The station area is quadratic in height. Integrating the mixed area
+    // term over four side-centered rational quarters gives this coefficient.
+    const double coefficient = std::sqrt(2.0) * (fullCircle / 8 + 0.5) / 6;
+    if (thickness > 0) {
+        // Evaluate the outside-minus-inside formula without cancellation.
+        const double areas = 2 * thickness * (sides - 2 * thickness)
+            + (fullCircle / 2) * thickness * (2 * radius - thickness);
+        const double mixed = thickness * (sides + 4 * (radius - thickness));
+        return height * (areas / 3 + coefficient * mixed);
+    }
+    return height * ((rectangle.width * rectangle.depth + (fullCircle / 2) * radius * radius) / 3
+                     + coefficient * radius * sides);
+}
+
+std::optional<SketchPlaneGeometry> loftTransitionBasis(const LoftSection &section) {
+    const auto fallback = loftRectangleBasis(section);
+    if (!fallback) { return std::nullopt; }
+    const MCGCurve *anchor = nullptr;
+    std::string anchorKey;
+    for (size_t i = 0; i < section.count; ++i) {
+        const auto key = profileKey(section.curves[i]);
+        if (!key.empty() && (!anchor || key < anchorKey)) {
+            anchor = &section.curves[i];
+            anchorKey = key;
+        }
+    }
+    if (!anchor) { return fallback; }
+    const double dx = anchor->end.x - anchor->start.x, dy = anchor->end.y - anchor->start.y;
+    if (std::hypot(dx, dy) < Precision::Confusion()) { return std::nullopt; }
+    const auto x = (section.x * dx + section.y * dy).Normalized();
+    return SketchPlaneGeometry{section.origin, x, section.normal.Crossed(x), section.normal};
+}
+
+MCGStatus loftMixedBody(const std::vector<LoftSection> &stations, double thickness, const char *seed, MCGShape **out) {
+    // Anchor the four side/quarter correspondences to persistent sketch and
+    // line IDs across section reversal, resizing and in-plane rotation.
+    const LoftSection *anchor = nullptr;
+    for (const auto &station : stations) {
+        if (station.count == 4 && (!anchor || std::strcmp(station.id, anchor->id) < 0)) { anchor = &station; }
+    }
+    const auto basis = loftTransitionBasis(*anchor);
+    if (!basis) {
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "Draw a closed rectangle with four straight sides.",
+                      MCG_INPUT_PROFILE, static_cast<size_t>(anchor - stations.data()) + 1);
+    }
+    struct Profile {
+        LoftTransitionLoop outer;
+        LoftTransitionLoop inner;
+        double position;
+    };
+    std::vector<Profile> profiles;
+    const gp_Dir normal(basis->normal), x(basis->x);
+    for (size_t i = 0; i < stations.size(); ++i) {
+        auto station = stations[i];
+        station.position = gp_Vec(basis->origin, station.origin).Dot(basis->normal);
+        LoftTransitionLoop outer;
+        if (station.count == 4) {
+            outer.rectangle = loftRectangle(station, *basis);
+            if (!outer.rectangle) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Draw a closed rectangle aligned with the other rectangular sections.",
+                              MCG_INPUT_PROFILE, i + 1);
+            }
+            if (thickness > 0 && !loftOpeningFits(std::min(outer.rectangle->width, outer.rectangle->depth) - 2 * thickness)) {
+                return collapsedLoftOpening(i);
+            }
+        } else {
+            const auto &circle = *station.curves;
+            if (circle.kind != MCG_CIRCLE || !localProfilePoint(circle.center)
+                || !(circle.radius >= 0.001 && circle.radius <= 100000)) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Draw one complete circle for this round loft section.",
+                              MCG_INPUT_PROFILE, i + 1);
+            }
+            if (thickness > 0 && !loftOpeningFits(circle.radius - thickness)) { return collapsedLoftOpening(i); }
+            const auto center = station.pointAt(circle.center);
+            const auto correction = station.position - gp_Vec(basis->origin, center).Dot(basis->normal);
+            outer.circle = gp_Ax2(center.Translated(basis->normal * correction), normal, x);
+            outer.radius = circle.radius;
+        }
+        profiles.push_back({outer, thickness > 0 ? outer.inset(thickness) : LoftTransitionLoop{}, station.position});
+    }
+    const auto start = loftTransitionCap(profiles.front().outer, thickness > 0 ? &profiles.front().inner : nullptr, normal);
+    const auto end = loftTransitionCap(profiles.back().outer, thickness > 0 ? &profiles.back().inner : nullptr, normal);
+    if (start.IsNull() || end.IsNull()) {
+        return status(MCG_INVALID_SHAPE, "OCCT could not build the cap at this loft section.",
+                      MCG_INPUT_PROFILE, start.IsNull() ? 1 : stations.size());
+    }
+    std::vector<AnalyticBoundaryFace> faces{{start, loftCapKey(seed, stations.front()), 0},
+                                            {end, loftCapKey(seed, stations.back()), 1}};
+    const auto sideSource = [&](size_t i, size_t side) {
+        const auto &profile = profiles[i].outer;
+        const auto &station = stations[i];
+        const std::string name = profile.rectangle ? profile.rectangle->edges[side]
+            : profileKey(*station.curves);
+        return subshapeKey("history", profile.rectangle ? "loft-section-edge" : "loft-section-quarter",
+                           {"section/" + std::string(station.id), "curve/" + name, "side/" + std::to_string(side)});
+    };
+    double volume = 0;
+    for (size_t i = 1; i < profiles.size(); ++i) {
+        const auto &previous = profiles[i - 1], &next = profiles[i];
+        const auto ascending = previous.position < next.position;
+        const auto &a = ascending ? previous : next, &b = ascending ? next : previous;
+        const double height = b.position - a.position;
+        for (size_t side = 0; side < 4; ++side) {
+            const auto outside = loftTransitionWall(a.outer, b.outer, side, height, normal);
+            if (outside.IsNull()) {
+                return status(MCG_INVALID_SHAPE, "OCCT could not build a ruled wall to this loft section.",
+                              MCG_INPUT_PROFILE, i + 1);
+            }
+            const auto key = subshapeKey("history", "loft-transition-wall", {seed, sideSource(i - 1, side), sideSource(i, side)});
+            faces.push_back({outside, key});
+            if (thickness > 0) {
+                auto inside = loftTransitionWall(a.inner, b.inner, side, height, normal);
+                if (inside.IsNull()) {
+                    return status(MCG_INVALID_SHAPE, "OCCT could not build the inner wall to this loft section.",
+                                  MCG_INPUT_PROFILE, i + 1);
+                }
+                inside.Reverse();
+                faces.push_back({inside, loftInsideWallKey(key)});
+            }
+        }
+        volume += loftTransitionVolume(a.outer, b.outer, height, thickness);
+    }
+    return finishAnalyticBody(faces, volume, "loft", seed, out, tolerance, 1e-6, true);
+}
+
 MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                        size_t sectionCount, std::optional<double> requestedThickness, const char *seed, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A solid output is required."); }
@@ -2045,12 +2326,7 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
     }
     if (!seed || !*seed) { return status(MCG_INVALID_INPUT, "A valid loft feature identifier is required."); }
     return guarded([&] {
-        const size_t perSection = sections[0].count;
-        const bool round = perSection == 1;
-        if (!round && perSection != 4) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose 2–8 aligned rectangles or 2–8 circles.",
-                          MCG_INPUT_PROFILE, 1);
-        }
+        bool hasRectangles = false, hasCircles = false;
         Strings ids;
         size_t consumed = 0;
         std::vector<LoftSection> stations;
@@ -2060,10 +2336,13 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
             if (!input.id || !*input.id || !ids.insert(input.id).second) {
                 return status(MCG_INVALID_INPUT, "Choose a distinct sketch for each loft section.", MCG_INPUT_PROFILE, i + 1);
             }
-            if (input.count != perSection || input.count > curveCount - consumed) {
-                return status(MCG_UNSUPPORTED_TOPOLOGY, "Use matching section shapes without holes.", MCG_INPUT_PROFILE, i + 1);
+            if ((input.count != 1 && input.count != 4) || input.count > curveCount - consumed) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Use one closed circle or one four-sided rectangle per section.",
+                              MCG_INPUT_PROFILE, i + 1);
             }
-            LoftSection station{{}, input.id, curves + consumed};
+            hasRectangles |= input.count == 4;
+            hasCircles |= input.count == 1;
+            LoftSection station{{}, input.id, curves + consumed, input.count};
             if (!readSketchPlane(station, input.frame)) {
                 return status(MCG_INVALID_INPUT, "Choose a valid sketch plane for the loft section.", MCG_INPUT_PROFILE, i + 1);
             }
@@ -2090,7 +2369,8 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
             return status(MCG_INVALID_INPUT, "Each loft profile must belong to a section.", MCG_INPUT_PROFILE);
         }
         const double thickness = requestedThickness.value_or(0);
-        if (!round) { return loftRectangularBody(stations, thickness, seed, out); }
+        if (hasRectangles && hasCircles) { return loftMixedBody(stations, thickness, seed, out); }
+        if (hasRectangles) { return loftRectangularBody(stations, thickness, seed, out); }
         const auto &first = stations.front(), &last = stations.back();
         const auto startKey = loftCapKey(seed, first);
         const auto endKey = loftCapKey(seed, last);

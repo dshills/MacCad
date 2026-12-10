@@ -4839,6 +4839,18 @@ final class SceneDocument: ObservableObject {
         viewportGeneration = UUID()
     }
 
+    private var focusedLoftSectionFrame: SketchFrame? {
+        guard let command, command.kind == .loft, confirmation == nil, let profile = command.editingProfile else { return nil }
+        return authoringPart.sketches[profile]?.frame
+    }
+
+    var canLookAtLoftSection: Bool { focusedLoftSectionFrame != nil }
+
+    func lookAtLoftSection() {
+        guard let frame = focusedLoftSectionFrame else { return }
+        orient(to: Camera.angles(facing: frame.normal), animated: true)
+    }
+
     func addLoftSection() {
         guard let command, command.kind == .loft, command.loftProfiles.count < Feature.loftSectionCount.upperBound else { return }
         changeCommand {
