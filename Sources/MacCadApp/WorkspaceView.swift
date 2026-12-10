@@ -1969,8 +1969,14 @@ struct WorkspaceView: View {
                     FeatureValue("Section wall thickness", .length(thickness), input: .amount)]
         case .sweep(let parameters):
             var values = [FeatureValue("Path segments", .count(parameters.pathEntityIds.count))]
-            if case .profile(let id)? = feature.inputs.first, let section = document.sweepSectionProfile(for: id) {
-                values.insert(FeatureValue("Cross Section", .text(sweepSectionText(section))), at: 0)
+            if case .profile(let id)? = feature.inputs.first {
+                if let section = document.sweepSectionProfile(for: id) {
+                    values.insert(FeatureValue("Cross Section", .text(sweepSectionText(section))), at: 0)
+                }
+                if case .profile(let path)? = feature.inputs.dropFirst().first,
+                   document.sweepPathIsClosed(section: id, path: path, entities: parameters.pathEntityIds) {
+                    values.append(FeatureValue("Path", .text("Closed loop")))
+                }
             }
             if let thickness = parameters.wallThickness {
                 values.append(FeatureValue("Wall thickness", .length(thickness), input: .amount))
@@ -2362,6 +2368,8 @@ struct WorkspaceView: View {
     private func sweepFields(_ command: ModelCommand) -> some View {
         let section = document.sweepSectionProfile(for: command.profile)
         let hollowLabel: String = if case .rectangle? = section { "Hollow duct" } else { "Hollow tube" }
+        let closed = document.sweepPathIsClosed(section: command.profile, path: command.sweep.pathSketch,
+                                              entities: command.sweep.pathEntities)
         return VStack(alignment: .leading, spacing: 9) {
             Text("Center one circle or rectangle at the path start. Its plane must be perpendicular to the first segment.")
                 .font(.caption)
@@ -2380,11 +2388,15 @@ struct WorkspaceView: View {
             .disabled(!document.canLookAtSweepSection)
             .help("Face the section at the start of the path")
 
-            sweepPathFields(command)
+            sweepPathFields(command, closed: closed)
 
             Toggle(hollowLabel, isOn: field(command, \.sweep.hollow))
             if command.sweep.hollow {
                 modelAmount(command)
+                if closed {
+                    Text("Use Section to inspect the enclosed passage.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Divider()
             HStack(alignment: .center) {
@@ -2410,9 +2422,11 @@ struct WorkspaceView: View {
         }
     }
 
-    private func sweepPathFields(_ command: ModelCommand) -> some View {
+    private func sweepPathFields(_ command: ModelCommand, closed: Bool) -> some View {
         let draft = command.sweep
         let options = document.sweepPathSegments(in: draft.pathSketch)
+        let count = draft.pathEntities.count
+        let routeTitle = closed ? "Closed loop · \(count) segments" : (count == 1 ? "1 segment in route" : "\(count) segments in route")
         let labels = Dictionary(uniqueKeysWithValues: options.enumerated().map { index, segment in
             let name = segment.curve.kind.rawValue.capitalized
             return (segment.id, "Segment \(index + 1) · \(name)")
@@ -2438,7 +2452,7 @@ struct WorkspaceView: View {
                 }
                 if draft.route == .connected, let start = draft.pathEntities.first {
                     HStack {
-                        DisclosureGroup(draft.pathEntities.count == 1 ? "1 segment in route" : "\(draft.pathEntities.count) segments in route") {
+                        DisclosureGroup(routeTitle) {
                             ForEach(Array(draft.pathEntities.enumerated()), id: \.element) { index, id in
                                 let invalid = labels[id] == nil || document.inputIssue?.subshapeKey == id.description
                                 Text("\(index + 1). \(labels[id] ?? "Missing segment")")

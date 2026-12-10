@@ -66,7 +66,7 @@ struct CommandSearch: View {
             case .modeling(.shell): "hollow enclosure housing wall thickness floor cavity cap"
             case .modeling(.draft): "taper mold mould casting neutral face pull"
             case .modeling(.loft): "transition reducer eccentric offset circle rectangle round adapter taper profiles sections hollow duct"
-            case .modeling(.sweep): "tube pipe routing tangent path hollow elbow torus circle rectangle duct spline"
+            case .modeling(.sweep): "tube pipe routing tangent path hollow elbow torus circle rectangle duct spline closed loop gasket"
             case .modeling(.extrude): "raise protrusion thickness face"
             case .modeling(.revolve): "turn spin lathe groove radial port rectangular circular pattern"
             case .sketchTool(.select): "cursor point"

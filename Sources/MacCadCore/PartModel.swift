@@ -1024,47 +1024,91 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         }
     }
 
-    /// Follow the unbranched route from the starting point in the path sketch's coordinates.
+    private struct PathSegment {
+        let id: CADID
+        let start: Point2
+        let end: Point2
+
+        init?(_ entity: SketchEntity) {
+            guard SweepParameters.isPathSegment(entity), let start = entity.curve.point(.start),
+                  let end = entity.curve.point(.end) else { return nil }
+            id = entity.id
+            self.start = start
+            self.end = end
+        }
+
+        func exit(from point: Point2) -> Point2? {
+            let atStart = SweepParameters.pathPointsMeet(point, start)
+            let atEnd = SweepParameters.pathPointsMeet(point, end)
+            guard atStart != atEnd else { return nil }
+            return atStart ? end : start
+        }
+    }
+
+    private static func pathPointsMeet(_ a: Point2, _ b: Point2) -> Bool {
+        simd_distance(a, b) <= SketchSolver.linearTolerance
+    }
+
+    /// Tests whether an ordered selection returns to its starting endpoint in the path sketch's coordinates.
+    /// The geometry kernel independently checks tangent continuity and clearance.
+    public static func pathIsClosed(in draft: SketchDraft, entities: [CADID], startingNear start: Point2) -> Bool {
+        let selected = Set(entities)
+        guard entities.count >= 2, pathCountRange.contains(entities.count), selected.count == entities.count else { return false }
+        let segments = draft.entities.compactMap { selected.contains($0.id) ? PathSegment($0) : nil }
+        guard segments.count == selected.count,
+              Set(segments.map(\.id)).count == selected.count else { return false }
+        let byID = Dictionary(uniqueKeysWithValues: segments.map { ($0.id, $0) })
+        guard let firstID = entities.first, let first = byID[firstID], let firstExit = first.exit(from: start) else { return false }
+        let entry = pathPointsMeet(start, first.start) ? first.start : first.end
+        var exit = firstExit
+        for id in entities.dropFirst() {
+            guard !pathPointsMeet(exit, entry), let next = byID[id]?.exit(from: exit) else { return false }
+            exit = next
+        }
+        return pathPointsMeet(exit, entry)
+    }
+
+    /// Follow the unbranched route from an open endpoint or around a closed loop in the path sketch's coordinates.
     /// Preview still verifies that the sections and path meet the kernel's geometric requirements.
     public static func connectedPath(in draft: SketchDraft, startingAt first: CADID, near start: Point2) throws -> [CADID] {
-        let segments = draft.entities.compactMap { entity -> (id: CADID, start: Point2, end: Point2)? in
-            guard isPathSegment(entity), let start = entity.curve.point(.start),
-                  let end = entity.curve.point(.end) else { return nil }
-            return (entity.id, start, end)
-        }
-        func near(_ a: Point2, _ b: Point2) -> Bool { simd_distance(a, b) <= SketchSolver.linearTolerance }
+        let segments = draft.entities.compactMap(PathSegment.init)
         func neighbors(at point: Point2, excluding id: CADID) -> [(id: CADID, next: Point2)] {
             segments.flatMap { segment -> [(id: CADID, next: Point2)] in
                 guard segment.id != id else { return [] }
                 var matches: [(id: CADID, next: Point2)] = []
-                if near(point, segment.start) { matches.append((segment.id, segment.end)) }
-                if near(point, segment.end) { matches.append((segment.id, segment.start)) }
+                if pathPointsMeet(point, segment.start) { matches.append((segment.id, segment.end)) }
+                if pathPointsMeet(point, segment.end) { matches.append((segment.id, segment.start)) }
                 return matches
             }
         }
+        let branch = ModelInputError("The connected path branches. Use one segment or remove the branch in the path sketch.",
+                                     fields: .path)
+        let invalidStart = ModelInputError("Start at an open endpoint or follow a complete closed loop.", fields: .path)
         guard let segment = segments.first(where: { $0.id == first }) else {
             throw ModelInputError("Select a line, arc, or spline to start the sweep path.", fields: .path)
         }
-        let atStart = near(start, segment.start), atEnd = near(start, segment.end)
-        guard atStart != atEnd else {
+        guard let firstExit = segment.exit(from: start) else {
             throw ModelInputError("Center the section at one endpoint of the first path segment.", fields: .path)
         }
         var route = [first]
-        let entry = atStart ? segment.start : segment.end
-        guard neighbors(at: entry, excluding: first).isEmpty else {
-            throw ModelInputError("Start at an open endpoint to follow the connected path.", fields: .path)
-        }
+        let entry = pathPointsMeet(start, segment.start) ? segment.start : segment.end
+        let predecessors = neighbors(at: entry, excluding: first)
+        guard predecessors.count <= 1 else { throw branch }
+        let predecessor = predecessors.first?.id
         var current = first
-        var exit = atStart ? segment.end : segment.start
+        var exit = firstExit
         while true {
             let matches = neighbors(at: exit, excluding: current)
-            guard matches.count < 2 else {
-                throw ModelInputError("The connected path branches. Use one segment or remove the branch in the path sketch.", fields: .path)
+            guard matches.count <= 1 else { throw branch }
+            if pathPointsMeet(exit, entry) {
+                guard current == predecessor, matches.first?.id == first else { throw invalidStart }
+                return route
             }
-            guard let match = matches.first else { return route }
-            guard !route.contains(match.id) else {
-                throw ModelInputError("The connected sweep path must be open.", fields: .path)
+            guard let match = matches.first else {
+                guard predecessor == nil else { throw invalidStart }
+                return route
             }
+            guard !route.contains(match.id) else { throw invalidStart }
             guard route.count < pathCountRange.upperBound else {
                 throw ModelInputError("A sweep path can contain up to 16 segments.", fields: .path)
             }

@@ -1083,6 +1083,20 @@ The saved Same Direction placement reopened with both bodies visible and the ali
 
 Hosted verification checks the exact transformed rim center and axis, the clocking mark, the moving body's volume and identity, the unchanged fixed body, and replay after moving the fixed body. It exercises both directions, signed parameter edits, Undo and Redo, save/reopen, and a missing fixed rim that blocks a dependent sketch. An initial assertion expected the downstream sketch normal to flip with the B-rep face. The corrected check verifies the exact attached plane and the actual face orientation separately. The final Xcode suite executed 527 tests in 96.327 seconds with three opt-in skips and no failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Closed Sweep
+
+### Native walkthrough
+
+Connected Path traced the gasket spine and reported a six-segment closed loop. The 8 × 6 mm rectangular section produced a solid preview of 6,883.115 mm³. Hollow duct with `gasket_wall = 1.2 mm` measured 3,992.207 mm³. A 3 mm wall closed the opening, flagged the thickness, kept the last valid preview, and disabled Apply.
+
+Restoring the named thickness enabled Apply. The YZ section at X = 17 mm showed two open cross-sections of the enclosed passage and a combined material area of 55.68 mm². Changing the named thickness to 1.5 mm rebuilt the same body at 4,732.141 mm³ and increased the Section area to 66 mm². Cold reopen restored the revised solid. Edit Feature retained the complete loop, Hollow duct, and its named thickness.
+
+### Xcode and geometry checks
+
+Hosted tests verify closed-route tracing in both directions, branch and closing-kink rejection, capless circular and rectangular solid and hollow geometry, analytic volumes and section areas, and stable wall references through upstream route and thickness edits, Undo, Redo, and native reopening. Standalone probes also cover closed cubic spline routes and a STEP round-trip of the hollow rectangular loop. Reimport retained one solid, its volume, and the 55.68 mm² section area.
+
+The full Xcode suite executed 530 tests in 97.305 seconds with three opt-in skips and no failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

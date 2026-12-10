@@ -5189,8 +5189,8 @@ final class SceneDocument: ObservableObject {
            let curve = sweepPathSegments(in: path).first(where: { $0.id == first })?.curve,
            let start = curve.point(.start), let end = curve.point(.end) {
             let endpoint: SketchPathEndpoint = simd_distance(start, center) < simd_distance(end, center) ? .start : .end
-            if let inlet = pathPlaneFrame(path: path, segment: first, endpoint: endpoint),
-               simd_dot(facing, inlet.normal) > 0 {
+            if let startPlane = pathPlaneFrame(path: path, segment: first, endpoint: endpoint),
+               simd_dot(facing, startPlane.normal) > 0 {
                 facing = -facing
             }
         }
@@ -5198,10 +5198,20 @@ final class SceneDocument: ObservableObject {
     }
 
     private func sweepCenterInPath(for command: ModelCommand) -> Point2? {
-        guard let center = sweepSectionCenter(for: command.profile), let path = command.sweep.pathSketch,
+        sweepCenterInPath(section: command.profile, path: command.sweep.pathSketch)
+    }
+
+    private func sweepCenterInPath(section: CADID?, path: CADID?) -> Point2? {
+        guard let center = sweepSectionCenter(for: section), let path,
               let frame = authoringPart.sketches[path]?.frame else { return nil }
         let offset = center - frame.origin
         return Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
+    }
+
+    func sweepPathIsClosed(section: CADID?, path: CADID?, entities: [CADID]) -> Bool {
+        guard let path, let draft = authoringPart.sketches[path]?.solution.sketch,
+              let start = sweepCenterInPath(section: section, path: path) else { return false }
+        return SweepParameters.pathIsClosed(in: draft, entities: entities, startingNear: start)
     }
 
     private func suggestedSweepStart(for command: ModelCommand) -> CADID? {
