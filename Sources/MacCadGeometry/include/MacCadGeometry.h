@@ -215,6 +215,15 @@ MCGStatus mcg_fillet(const MCGShape *target, const char *const *edges, size_t co
 MCGStatus mcg_join(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
 MCGStatus mcg_chamfer(const MCGShape *target, const char *const *edges, size_t count, double distance,
                       int32_t explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys);
+// Pass NULL and zero capacity to query how many persistent planar faces
+// border every selected edge.
+MCGStatus mcg_chamfer_reference_faces(const MCGShape *target, const char *const *edges, size_t edgeCount,
+                                      uint32_t *ordinals, size_t capacity, size_t *count);
+// distance is measured on referenceFace. Every member of a tangent contour
+// must be explicitly selected and border the same reference face.
+MCGStatus mcg_chamfer_two_distances(const MCGShape *target, const char *const *edges, size_t count,
+                                    const char *referenceFace, double distance, double otherDistance,
+                                    MCGShape **out, MCGBytes **missingKeys);
 MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGShape **out);
 MCGStatus mcg_transform_quaternion(const MCGShape *target, MCGQuaternion rotation, MCGPoint translation, MCGShape **out);
 // Rotate by a signed angle in radians around the directed world axis through origin.

@@ -42,7 +42,7 @@ struct CommandSearch: View {
             case .modeling(.hole): "drill blind through countersink counterbore bolt circle"
             case .modeling(.cut): "pocket rectangular circular pattern array through face"
             case .modeling(.fillet): "round roundover radius edge"
-            case .modeling(.chamfer): "bevel edge"
+            case .modeling(.chamfer): "bevel edge two distances unequal asymmetric setback"
             case .modeling(.boolean): "join union subtract bodies"
             case .modeling(.transform): "translate move rotate body"
             case .modeling(.bodyPattern): "rectangular circular polar array duplicate repeat solid"

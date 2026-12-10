@@ -635,20 +635,58 @@ public final class GeometryService: Sendable {
 
     func fillet(_ target: Solid, edges: [String], radius: Double, chamfer: Bool,
                 requiresExplicitTangentEdges: Bool) async throws -> Solid {
+        try await finishEdges(on: target, edges: edges, distance: radius,
+                              method: chamfer ? .chamfer : .fillet,
+                              requiresExplicitTangentEdges: requiresExplicitTangentEdges)
+    }
+
+    public func chamfer(_ target: Solid, edges: [String], referenceFace: String, distance: Double,
+                        otherDistance: Double) async throws -> Solid {
+        try await finishEdges(on: target, edges: edges, distance: distance,
+                              method: .twoDistanceChamfer(referenceFace: referenceFace, otherDistance: otherDistance),
+                              requiresExplicitTangentEdges: true)
+    }
+
+    /// Exact planar faces shared by every selected edge of this solid.
+    public func chamferReferenceFaces(on solid: Solid, edges: [String]) async throws -> [UInt32] {
         try await run {
-            let strings = edges.map { strdup($0) }
-            defer { strings.forEach { free($0) } }
-            guard strings.allSatisfy({ $0 != nil }) else { throw GeometryFailure(.kernel, "Could not allocate edge keys.") }
-            let keys = strings.map { $0.map { UnsafePointer($0) } }
-            return try keys.withUnsafeBufferPointer { buffer in
+            try Self.withEdgeKeys(edges) { keys in
+                var count = 0
+                // Each eligible edge has exactly two incident faces.
+                var ordinals = [UInt32](repeating: 0, count: 2)
+                try ordinals.withUnsafeMutableBufferPointer { ordinals in
+                    try Self.check(mcg_chamfer_reference_faces(solid.pointer, keys.baseAddress, keys.count,
+                                                               ordinals.baseAddress, ordinals.count, &count))
+                }
+                return Array(ordinals.prefix(count))
+            }
+        }
+    }
+
+    private enum EdgeFinishMethod: Sendable {
+        case fillet
+        case chamfer
+        case twoDistanceChamfer(referenceFace: String, otherDistance: Double)
+    }
+
+    private func finishEdges(on target: Solid, edges: [String], distance: Double, method: EdgeFinishMethod,
+                             requiresExplicitTangentEdges: Bool) async throws -> Solid {
+        try await run {
+            try Self.withEdgeKeys(edges) { keys in
                 var shape: OpaquePointer?
                 var missing: OpaquePointer?
                 defer { if let missing { mcg_release_bytes(missing) } }
                 let explicitEdges: Int32 = requiresExplicitTangentEdges ? 1 : 0
-                let status = if chamfer {
-                    mcg_chamfer(target.pointer, buffer.baseAddress, buffer.count, radius, explicitEdges, &shape, &missing)
-                } else {
-                    mcg_fillet(target.pointer, buffer.baseAddress, buffer.count, radius, explicitEdges, &shape, &missing)
+                let status = switch method {
+                case .fillet:
+                    mcg_fillet(target.pointer, keys.baseAddress, keys.count, distance, explicitEdges, &shape, &missing)
+                case .chamfer:
+                    mcg_chamfer(target.pointer, keys.baseAddress, keys.count, distance, explicitEdges, &shape, &missing)
+                case .twoDistanceChamfer(let referenceFace, let otherDistance):
+                    referenceFace.withCString { face in
+                        mcg_chamfer_two_distances(target.pointer, keys.baseAddress, keys.count, face,
+                                                  distance, otherDistance, &shape, &missing)
+                    }
                 }
                 if status.code != MCG_OK {
                     let bytes = mcg_byte_view(missing)
@@ -659,6 +697,17 @@ public final class GeometryService: Sendable {
                 return Solid(shape, didRelease: self.didRelease)
             }
         }
+    }
+
+    private static func withEdgeKeys<Value>(_ edges: [String],
+                                             _ use: (UnsafeBufferPointer<UnsafePointer<CChar>?>) throws -> Value) throws -> Value {
+        let strings = edges.map { strdup($0) }
+        defer { strings.forEach { free($0) } }
+        guard strings.allSatisfy({ $0 != nil }) else {
+            throw GeometryFailure(.kernel, "Could not allocate edge keys.")
+        }
+        let keys = strings.map { $0.map { UnsafePointer($0) } }
+        return try keys.withUnsafeBufferPointer(use)
     }
 
     public func transform(_ solid: Solid, by transform: RigidTransform) async throws -> Solid {

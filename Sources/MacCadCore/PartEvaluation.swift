@@ -774,6 +774,14 @@ public struct PartEvaluator: Sendable {
                                            requiresExplicitTangentEdges: feature.requiresExplicitTangentEdges)
             }
             try await publishUpdate(rounded, of: version, feature, index, &result)
+        case .twoDistanceChamfer(let parameters):
+            let inputs = try feature.validatedTwoDistanceChamferInputs()
+            let target = try result.target(inputs.target)
+            let beveled = try await resolvingReference(from: inputs.target.featureId, role: .support) {
+                try await geometry.chamfer(target, edges: inputs.edges, referenceFace: inputs.face,
+                                            distance: parameters.distance, otherDistance: parameters.otherDistance)
+            }
+            try await publishUpdate(beveled, of: inputs.target, feature, index, &result)
         case .importSTEP(_, let parts):
             var produced: [EvaluatedBody] = []
             for part in parts {
@@ -1039,7 +1047,7 @@ private extension Feature {
         case .sweep: return .sweep
         case .hole: return .hole
         case .boolean: return .boolean
-        case .chamfer: return .chamfer
+        case .chamfer, .twoDistanceChamfer: return .chamfer
         case .shell: return .shell
         case .draft: return .draft
         case .transform: return .transform

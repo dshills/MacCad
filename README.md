@@ -137,6 +137,12 @@ Set **Placement Origin** to **Face Centroid** when the hole or bolt circle shoul
 2. Choose **Pick End Face** and click a planar face. Use **Choose Face** to select a face by body, including a hidden body. The sweep ends on the full plane of that face, including beyond its trimmed edges.
 3. Preview and apply the feature. Moving the end face through an upstream edit changes the sweep automatically. Rectangular and circular cut patterns can use an end face parallel to the sketch.
 
+## Chamfer with two distances
+
+1. Open **Chamfer** and select one or more edges on the same planar face. Choose **Two Distances** and pick the reference face from the eligible faces.
+2. Enter the setback on the reference face and the setback on the other side of each edge. Both distances accept named parameters.
+3. Choose **Preview** to check the bevel, then **Apply**. The feature retains the edges and reference face for later editing and replay.
+
 ## Draft solid walls
 
 1. Select a body and choose **Model → Draft Faces**. Use **Pick Neutral Face** to click the planar face that stays fixed, or select it from **Choose Face**.

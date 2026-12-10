@@ -597,6 +597,22 @@ A standalone OCCT and Swift check verified an orthogonal alignment with a 90° t
 
 The full hosted suite passed 447 tests in 77.6 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Two-distance chamfer
+
+### Native workflow
+
+Command-K located **Chamfer** when searching for “two distances.” Selecting a 60 mm edge offered its two adjacent reference faces. Clicking the top face in the viewport selected it as the reference, and setbacks of 3 mm and 1 mm previewed a volume of 19,110 mm³. Entering a 100 mm other-side setback kept the previous solid visible and disabled Apply. Restoring 1 mm recovered the valid preview.
+
+The applied top face measured 2,220 mm². The saved package retained the target body ID and the exact edge and reference face. On cold reopen, the valid Chamfer showed both setbacks and the same 19,110 mm³ volume. Every native test instance was quit.
+
+### Xcode and geometry checks
+
+Hosted coverage checks reference faces for one edge and a pair of edges, rejects a nonadjacent reference, and verifies the exact setback vertices and removed volume. Switching the reference face reverses the setbacks. Changing a named expression preserves the original target body identity, and the updated result replays through Undo, Redo, and package reopen.
+
+The standalone OCCT check cut a 60 × 40 × 8 mm block with 3 mm and 1 mm setbacks along a 60 mm edge. Each reference choice removed 90 mm³. Using the top reference left 2,220 mm² of the top face and 420 mm² of the side. Using the side reference left 2,340 mm² of the top face and 300 mm² of the side.
+
+The full hosted suite passed 448 tests in 77.8 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

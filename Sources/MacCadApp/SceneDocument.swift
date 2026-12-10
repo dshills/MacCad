@@ -205,7 +205,21 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var measurement: MeasurementState = .ready
     @Published private(set) var clearanceBodies = ClearanceBodyPair()
     private var measurementTask: Task<Void, Never>?
-    @Published var command: ModelCommand?
+    @Published var command: ModelCommand? {
+        didSet {
+            if oldValue?.chamferTwoDistances == true || command?.chamferTwoDistances == true {
+                if oldValue?.id != command?.id || oldValue?.target != command?.target
+                    || oldValue?.edgeSlots != command?.edgeSlots
+                    || oldValue?.chamferTwoDistances != command?.chamferTwoDistances {
+                    resolveChamferReferenceFaces()
+                }
+            }
+        }
+    }
+    @Published private var chamferReferenceFaceOrdinals: [UInt32] = []
+    @Published private(set) var isCheckingChamferReferenceFaces = false
+    @Published private(set) var chamferReferenceIssue: String?
+    private var chamferReferenceTask: Task<Void, Never>?
     @Published var commandSearch = false
     @Published private(set) var url: URL?
     @Published private(set) var saving = false
@@ -576,9 +590,14 @@ final class SceneDocument: ObservableObject {
         guard let command else { return picks }
         if command.kind.usesEdges, let body = edgeTarget(for: command) {
             let mesh = body.scene.mesh
-            return command.resolvedEdgeKeys(in: body).map {
+            var highlight: [Pick] = command.resolvedEdgeKeys(in: body).map {
                 .init(kind: .edge, version: body.version, key: mesh.preferredEdgeReference($0))
             }
+            if command.chamferTwoDistances, let key = command.chamferReferenceFace,
+               let reference = displayedSupport(.face(body.version, key)) {
+                highlight.append(reference)
+            }
+            return highlight
         }
         if command.kind == .transform && command.alignsFaces {
             return [command.alignmentMovingFace, command.alignmentFixedFace].compactMap(displayedSupport)
@@ -3706,7 +3725,8 @@ final class SceneDocument: ObservableObject {
             return
         }
         let repairsFace: Bool = switch feature.parameters {
-        case .bodyPattern, .bodyMirror, .bodySplit, .shell, .draft: blockedInput?.fields.contains(.support) == true
+        case .bodyPattern, .bodyMirror, .bodySplit, .shell, .draft, .twoDistanceChamfer:
+            blockedInput?.fields.contains(.support) == true
         case .extrude(let parameters) where parameters.extent == .toFace: blockedInput?.fields.contains(.support) == true
         default: true
         }
@@ -3770,6 +3790,14 @@ final class SceneDocument: ObservableObject {
         func ready(_ draft: ModelCommand) -> ModelCommand {
             draft.usingParameters(values, expressions: feature.expressions)
         }
+        func edgeFinish(_ kind: ModelCommand.Kind, distance: Double) -> ModelCommand {
+            var draft = editor(kind, amount: Dimensions.format(distance, unit: unit), value: distance)
+            draft.edgeSlots = feature.inputs.compactMap {
+                if case .edge(let body, let key) = $0 { .init(body: body, key: key) } else { nil }
+            }
+            if let body = edgeTarget(for: draft) { draft.replacingEdgeIndex = draft.missingEdgeIndices(in: body).first }
+            return draft
+        }
         switch feature.parameters {
         case .extrude(let parameters):
             var draft = editor(.extrude, amount: Dimensions.format(parameters.distance, unit: unit), value: parameters.distance)
@@ -3790,11 +3818,13 @@ final class SceneDocument: ObservableObject {
             return ready(draft)
         case .fillet(let radius), .chamfer(let radius):
             let kind: ModelCommand.Kind = if case .fillet = feature.parameters { .fillet } else { .chamfer }
-            var draft = editor(kind, amount: Dimensions.format(radius, unit: unit), value: radius)
-            draft.edgeSlots = feature.inputs.compactMap {
-                if case .edge(let body, let key) = $0 { .init(body: body, key: key) } else { nil }
-            }
-            if let body = edgeTarget(for: draft) { draft.replacingEdgeIndex = draft.missingEdgeIndices(in: body).first }
+            return ready(edgeFinish(kind, distance: radius))
+        case .twoDistanceChamfer(let chamfer):
+            var draft = edgeFinish(.chamfer, distance: chamfer.distance)
+            draft.chamferTwoDistances = true
+            draft.otherChamferDistance = Dimensions.format(chamfer.otherDistance, unit: unit)
+            draft.storedOtherChamferDistance = chamfer.otherDistance
+            if case .face(_, let key)? = feature.inputs.dropFirst().first { draft.chamferReferenceFace = key }
             return ready(draft)
         case .boolean(let operation):
             var draft = editor(.boolean)
@@ -3925,9 +3955,12 @@ final class SceneDocument: ObservableObject {
             && (previous.profile != value.profile || previous.bodyPatternFrame != value.bodyPatternFrame || !canPickPatternCenter)
         let changedFaceTarget = (isPickingModelPlaneFace || isPickingDraftWalls)
             && (value.kind == .shell || value.kind == .draft) && previous.target != value.target
+        let changedChamferEdges = isPickingModelPlaneFace && value.kind == .chamfer
+            && (previous.target != value.target || previous.edgeSlots != value.edgeSlots)
         let endedFacePlacement = isPickingModelPlaneFace && !value.picksModelFace
         let unavailableHolePick = holePatternPick.map { !$0.isAvailable(in: value) } ?? false
-        if changedCenterPlane || changedFaceTarget || endedFacePlacement || unavailableHolePick, stopModelPlacement() {
+        if changedCenterPlane || changedFaceTarget || changedChamferEdges || endedFacePlacement || unavailableHolePick,
+           stopModelPlacement() {
             automaticPreview = true
         }
         if preview == nil && (!profileIssues.isEmpty || previous.needsTarget != value.needsTarget ||
@@ -3937,6 +3970,8 @@ final class SceneDocument: ObservableObject {
                              || previous.alignmentMovingFace != value.alignmentMovingFace
                              || previous.alignmentFixedFace != value.alignmentFixedFace
                              || previous.alignsFaces != value.alignsFaces
+                             || previous.chamferReferenceFace != value.chamferReferenceFace
+                             || previous.chamferTwoDistances != value.chamferTwoDistances
                              || previous.draftWalls != value.draftWalls
                              || previous.loftProfiles != value.loftProfiles || previous.sweep != value.sweep) {
             viewportGeneration = UUID()
@@ -4243,6 +4278,7 @@ final class SceneDocument: ObservableObject {
         guard let command, command.picksModelFace, confirmation == nil, !fileFinalizing,
               !isWorking || isPreviewing else { return false }
         if command.kind == .shell { return canShell(command.target) }
+        if command.kind == .chamfer { return !chamferReferenceFaces.isEmpty }
         if command.kind == .draft { return command.target != nil }
         if command.kind == .bodyPattern { return !midplaneBodies(before: command.id).isEmpty }
         if command.kind == .transform {
@@ -4251,6 +4287,55 @@ final class SceneDocument: ObservableObject {
         }
         if command.isToFace { return !sweepEndFaceBodies(for: command).isEmpty }
         return true
+    }
+
+    var chamferReferenceFaces: [(ordinal: UInt32, key: String)] {
+        guard let command, command.chamferTwoDistances, let body = edgeTarget(for: command) else { return [] }
+        return chamferReferenceFaceOrdinals.compactMap { ordinal in
+            body.scene.mesh.faceReferences[ordinal].map { (ordinal, $0) }
+        }
+    }
+
+    func setChamferTwoDistances(_ enabled: Bool) {
+        guard command?.kind == .chamfer else { return }
+        changeCommand { $0.setTwoDistanceChamfer(enabled, unit: unit) }
+    }
+
+    func setChamferReferenceFace(_ key: String) {
+        guard canPickModelPlaneFace, let command, command.kind == .chamfer,
+              chamferReferenceFaces.contains(where: { $0.key == key }) else { return }
+        let resumePreview = stopModelPlacement()
+        changeCommand { $0.chamferReferenceFace = key }
+        if resumePreview { previewCommand() }
+    }
+
+    private func resolveChamferReferenceFaces() {
+        chamferReferenceTask?.cancel()
+        chamferReferenceTask = nil
+        chamferReferenceFaceOrdinals = []
+        chamferReferenceIssue = nil
+        isCheckingChamferReferenceFaces = false
+        guard let command, command.kind == .chamfer, command.chamferTwoDistances,
+              !command.edgeSlots.isEmpty, let body = edgeTarget(for: command),
+              command.missingEdgeIndices(in: body).isEmpty else { return }
+        let edges = command.resolvedEdgeKeys(in: body)
+        isCheckingChamferReferenceFaces = true
+        chamferReferenceTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            do {
+                let faces = try await geometry.chamferReferenceFaces(on: body.scene.solid, edges: edges)
+                try Task.checkCancellation()
+                chamferReferenceFaceOrdinals = faces
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                chamferReferenceIssue = error.localizedDescription
+            }
+            isCheckingChamferReferenceFaces = false
+            chamferReferenceTask = nil
+            if isPickingModelPlaneFace { viewportGeneration = UUID() }
+        }
     }
 
     var canPickSweepEndFaceInViewport: Bool {
@@ -5192,6 +5277,7 @@ final class SceneDocument: ObservableObject {
                         value.alignmentFixedFace = nil
                     }
                 }
+                if value.kind == .chamfer { value.chamferReferenceFace = nil }
                 if !editingFinish { value.edgeSlots.removeAll() }
                 value.replacingEdgeIndex = edgeTarget(for: value).flatMap { value.missingEdgeIndices(in: $0).first }
                 if let version, value.tool?.bodyId == version.bodyId { value.tool = nil }
@@ -5390,6 +5476,15 @@ final class SceneDocument: ObservableObject {
                     return
                 }
                 setShellOpening(key)
+                return
+            }
+            if command?.kind == .chamfer {
+                guard let pick, pick.kind == .face, pick.version == command?.target,
+                      chamferReferenceFaces.contains(where: { $0.key == pick.key }) else {
+                    error = "Pick a planar face shared by all selected edges."
+                    return
+                }
+                setChamferReferenceFace(pick.key)
                 return
             }
             guard let pick, pick.kind == .face,

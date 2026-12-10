@@ -4565,9 +4565,27 @@ std::unique_ptr<MCGBytes> contourEdgeKeys(const MCGShape *target, const ShapeMap
     return result;
 }
 
+using FinishNeighbors = NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>;
+
+const NCollection_List<TopoDS_Shape> *finishNeighbors(const FinishNeighbors &incident, const TopoDS_Edge &edge) {
+    const auto *faces = incident.Seek(edge);
+    return faces && faces->Size() == 2 && !BRep_Tool::Degenerated(edge) ? faces : nullptr;
+}
+
+bool bordersFinishFace(const FinishNeighbors &incident, const TopoDS_Edge &edge, const TopoDS_Shape &face) {
+    const auto *faces = finishNeighbors(incident, edge);
+    return faces && (faces->First().IsSame(face) || faces->Last().IsSame(face));
+}
+
+struct UnequalChamfer {
+    const char *faceKey;
+    double otherDistance;
+};
+
 template <typename Algorithm>
 MCGStatus finishEdges(const MCGShape *target, const char *const *edges, size_t count, double radius,
-                      bool explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys) {
+                      bool explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys,
+                      std::optional<UnequalChamfer> unequal = std::nullopt) {
     if (missingKeys) { *missingKeys = nullptr; }
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
@@ -4576,7 +4594,25 @@ MCGStatus finishEdges(const MCGShape *target, const char *const *edges, size_t c
     if (!std::isfinite(radius) || radius < 0.001 || radius > 100000) {
         return status(MCG_INVALID_INPUT, "Enter a radius or distance between 0.001 and 100,000 mm.", MCG_INPUT_AMOUNT);
     }
+    if (unequal && (!std::isfinite(unequal->otherDistance)
+                    || unequal->otherDistance < 0.001 || unequal->otherDistance > 100000)) {
+        return status(MCG_INVALID_INPUT, "Enter the other distance between 0.001 and 100,000 mm.", MCG_INPUT_AMOUNT);
+    }
     return guarded([&] {
+        TopoDS_Face reference;
+        FinishNeighbors incident;
+        if (unequal) {
+            const auto *face = unequal->faceKey && *unequal->faceKey ? resolve(target, TopAbs_FACE, unequal->faceKey) : nullptr;
+            if (!face) {
+                return status(MCG_REFERENCE_ERROR, "Choose a persistent reference face on the chamfer body.", MCG_INPUT_SUPPORT);
+            }
+            gp_Pln plane;
+            reference = TopoDS::Face(*face);
+            if (!supportPlane(reference, plane)) {
+                return status(MCG_REFERENCE_ERROR, "The chamfer reference face must be planar.", MCG_INPUT_SUPPORT);
+            }
+            TopExp::MapShapesAndUniqueAncestors(target->solid, TopAbs_EDGE, TopAbs_FACE, incident);
+        }
         Algorithm fillet(target->solid);
         ShapeMap selection;
         std::vector<int> contours;
@@ -4587,7 +4623,19 @@ MCGStatus finishEdges(const MCGShape *target, const char *const *edges, size_t c
                 return status(MCG_REFERENCE_ERROR, "A selected edge is missing or ambiguous.", MCG_INPUT_EDGES, i + 1);
             }
             const auto &selected = TopoDS::Edge(*edge);
-            fillet.Add(radius, selected);
+            if constexpr (std::is_same_v<Algorithm, BRepFilletAPI_MakeChamfer>) {
+                if (unequal) {
+                    if (!bordersFinishFace(incident, selected, reference)) {
+                        return status(MCG_REFERENCE_ERROR, "The reference face must border every selected edge.",
+                                      MCG_INPUT_SUPPORT);
+                    }
+                    fillet.Add(radius, unequal->otherDistance, selected, reference);
+                } else {
+                    fillet.Add(radius, selected);
+                }
+            } else {
+                fillet.Add(radius, selected);
+            }
             const int contour = fillet.Contour(selected);
             if (contour == 0) {
                 return status(MCG_UNSUPPORTED_TOPOLOGY, "The marked edge cannot be rounded or beveled.", MCG_INPUT_EDGES, i + 1);
@@ -4607,6 +4655,10 @@ MCGStatus finishEdges(const MCGShape *target, const char *const *edges, size_t c
             if (!checkedContours.insert(contour).second) { continue; }
             for (int member = 1; member <= fillet.NbEdges(contour); ++member) {
                 const auto &edge = fillet.Edge(contour, member);
+                if (unequal && !bordersFinishFace(incident, edge, reference)) {
+                    return status(MCG_REFERENCE_ERROR, "The reference face must border the entire tangent contour.",
+                                  MCG_INPUT_SUPPORT);
+                }
                 if (!selection.Contains(edge)) {
                     if (!firstIncomplete) { firstIncomplete = i + 1; }
                     missing.Add(edge);
@@ -4659,6 +4711,62 @@ MCGStatus mcg_fillet(const MCGShape *target, const char *const *edges, size_t co
 MCGStatus mcg_chamfer(const MCGShape *target, const char *const *edges, size_t count, double distance,
                       int32_t explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys) {
     return finishEdges<BRepFilletAPI_MakeChamfer>(target, edges, count, distance, explicitTangentEdges != 0, out, missingKeys);
+}
+
+MCGStatus mcg_chamfer_reference_faces(const MCGShape *target, const char *const *edges, size_t edgeCount,
+                                      uint32_t *ordinals, size_t capacity, size_t *count) {
+    if (!count || (!ordinals && capacity)) {
+        return status(MCG_INVALID_INPUT, "A face count and a valid ordinal buffer are required.");
+    }
+    *count = 0;
+    if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
+    if (!edges || !edgeCount) { return status(MCG_MISSING_INPUT, "Select one or more edges.", MCG_INPUT_EDGES); }
+    return guarded([&] {
+        FinishNeighbors incident;
+        TopExp::MapShapesAndUniqueAncestors(target->solid, TopAbs_EDGE, TopAbs_FACE, incident);
+        ShapeMap common;
+        for (size_t i = 0; i < edgeCount; ++i) {
+            const auto *edge = resolve(target, TopAbs_EDGE, edges[i]);
+            if (!edge) {
+                return status(MCG_REFERENCE_ERROR, "A selected edge is missing or ambiguous.", MCG_INPUT_EDGES, i + 1);
+            }
+            const auto &selected = TopoDS::Edge(*edge);
+            ShapeMap next;
+            if (const auto *faces = finishNeighbors(incident, selected)) {
+                for (const auto &face : *faces) {
+                    if (i == 0 || common.Contains(face)) { next.Add(face); }
+                }
+            }
+            common = std::move(next);
+        }
+        ShapeMap faces;
+        TopExp::MapShapes(target->solid, TopAbs_FACE, faces);
+        std::vector<uint32_t> matches;
+        for (int index = 1; index <= faces.Extent(); ++index) {
+            const auto &face = faces(index);
+            gp_Pln plane;
+            if (!common.Contains(face) || !supportPlane(TopoDS::Face(face), plane)) { continue; }
+            const auto ordinal = static_cast<uint32_t>(index);
+            const char *key = mcg_subshape_key(target, MCG_FACE, ordinal);
+            const auto *resolved = key ? resolve(target, TopAbs_FACE, key) : nullptr;
+            if (resolved && resolved->IsSame(face)) { matches.push_back(ordinal); }
+        }
+        *count = matches.size();
+        if (ordinals) {
+            if (capacity < matches.size()) {
+                return status(MCG_INVALID_INPUT, "The face ordinal buffer is too small.");
+            }
+            std::copy(matches.begin(), matches.end(), ordinals);
+        }
+        return status();
+    });
+}
+
+MCGStatus mcg_chamfer_two_distances(const MCGShape *target, const char *const *edges, size_t count,
+                                    const char *referenceFace, double distance, double otherDistance,
+                                    MCGShape **out, MCGBytes **missingKeys) {
+    return finishEdges<BRepFilletAPI_MakeChamfer>(target, edges, count, distance, true, out, missingKeys,
+                                                UnequalChamfer{referenceFace, otherDistance});
 }
 
 namespace {

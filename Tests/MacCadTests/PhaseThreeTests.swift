@@ -2732,6 +2732,104 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(history.current.bodies.first?.id, body.id)
     }
 
+    @MainActor
+    func testTwoDistanceChamferResolvesItsReferenceSideAndReplaysNamedSetbacks() async throws {
+        let geometry = self.geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(.zero, Point2(20, 12)))),
+                             inputs: [.datum(.xy)])
+        try await append(sketch, to: history)
+        try await append(Feature(.extrude(.init(distance: 8)), inputs: [.profile(sketch.id)]), to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let top = try await planarFace(on: stock, normal: SIMD3(0, 0, 1), with: geometry)
+        let front = try await planarFace(on: stock, normal: SIMD3(0, -1, 0), with: geometry)
+        let bottom = try await planarFace(on: stock, normal: SIMD3(0, 0, -1), with: geometry)
+        let mesh = stock.scene.mesh
+        func topEdge(at y: Double) throws -> String {
+            let edge = try XCTUnwrap(mesh.edges.first { edge in
+                !edge.points.isEmpty && mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy {
+                    abs($0.y - y) < 1e-8 && abs($0.z - 8) < 1e-8
+                }
+            })
+            return try XCTUnwrap(mesh.edgeReferences[edge.key])
+        }
+        let edge = try topEdge(at: 0)
+        let backEdge = try topEdge(at: 12)
+        let single = try await geometry.chamferReferenceFaces(on: stock.scene.solid, edges: [edge])
+        XCTAssertEqual(Set(single.compactMap { mesh.faceReferences[$0] }), [top, front])
+        let common = try await geometry.chamferReferenceFaces(on: stock.scene.solid, edges: [edge, backEdge])
+        XCTAssertEqual(common.compactMap { mesh.faceReferences[$0] }, [top])
+
+        do {
+            _ = try await geometry.chamfer(stock.scene.solid, edges: [edge], referenceFace: bottom,
+                                           distance: 3, otherDistance: 1)
+            XCTFail("A face that does not touch the selected edge must be rejected.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.fields, [.support])
+        }
+
+        func check(_ body: EvaluatedBody, topDistance: Double, frontDistance: Double) {
+            let mesh = body.scene.mesh
+            let points = mesh.corners.map(mesh.worldPoint)
+            for x in [0.0, 20] {
+                let alongTop = SIMD3(x, topDistance, 8)
+                let alongFront = SIMD3(x, 0, 8 - frontDistance)
+                XCTAssertTrue(points.contains { simd_distance($0, alongTop) < 1e-8 })
+                XCTAssertTrue(points.contains { simd_distance($0, alongFront) < 1e-8 })
+            }
+            XCTAssertEqual(body.scene.properties.volume, 1920 - 10 * topDistance * frontDistance, accuracy: 1e-8)
+            XCTAssertEqual(body.id, stock.id)
+        }
+
+        let inputs: [FeatureInput] = [.target(stock.version), .face(stock.version, top), .edge(stock.version, edge)]
+        let expressions = [
+            FeatureExpression(field: .amount, formula: try ParameterFormula("top_setback", unit: .mm)),
+            FeatureExpression(field: .otherChamferDistance, formula: try ParameterFormula("side_setback", unit: .mm))
+        ]
+        let bevel = Feature(.twoDistanceChamfer(try .init(distance: 3, otherDistance: 1)),
+                            inputs: inputs, expressions: expressions)
+        let version = BodyVersion(stock.id, bevel.id)
+        func parameters(side: Int) throws -> [DocumentParameter] {
+            [try .init(name: "top_setback", kind: .length, formula: .init("3 mm", unit: .mm)),
+             try .init(name: "side_setback", kind: .length, formula: .init("\(side) mm", unit: .mm))]
+        }
+        var package = history.current.package
+        package.manifest.setParameters(try parameters(side: 1))
+        package.manifest.features.append(bevel)
+        try history.commit(try await history.prepare(package, editing: bevel.id))
+        check(try XCTUnwrap(history.current.versions[version]), topDistance: 3, frontDistance: 1)
+
+        var reversed = history.current.package
+        let index = try XCTUnwrap(reversed.manifest.features.firstIndex { $0.id == bevel.id })
+        reversed.manifest.features[index].inputs[1] = .face(stock.version, front)
+        let proposed = try await history.prepare(reversed, editing: bevel.id)
+        check(try XCTUnwrap(proposed.result.versions[version]), topDistance: 1, frontDistance: 3)
+
+        var unchecked = history.current.package
+        unchecked.manifest.features[index].inputs[1] = .face(stock.version, bottom)
+        let blocked = try await history.prepare(unchecked)
+        XCTAssertEqual(blocked.result.states[bevel.id]?.title, "Blocked")
+        XCTAssertEqual(blocked.result.blockedInput(for: bevel.id)?.fields, [.support])
+        XCTAssertEqual(blocked.result.blockingReference(for: bevel.id)?.featureID, stock.version.featureId)
+
+        var edited = history.current.package
+        edited.manifest.setParameters(try parameters(side: 2))
+        try history.commit(try await history.prepare(edited))
+        check(try XCTUnwrap(history.current.versions[version]), topDistance: 3, frontDistance: 2)
+        history.undo()
+        check(try XCTUnwrap(history.current.versions[version]), topDistance: 3, frontDistance: 1)
+        history.redo()
+        let file = try folder().appendingPathComponent("Two Distance Chamfer.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        check(try XCTUnwrap(reopened.versions[version]), topDistance: 3, frontDistance: 2)
+        let record = try XCTUnwrap(reopened.package.manifest.features.last)
+        XCTAssertEqual(record.inputs, inputs)
+        XCTAssertEqual(record.expressions, expressions)
+        XCTAssertTrue(record.requiresExplicitTangentEdges)
+        XCTAssertEqual(record.parameters, .twoDistanceChamfer(try .init(distance: 3, otherDistance: 2)))
+    }
+
     func testEdgeFinishRejectsAnUnsupportedSeamEvenWithAValidEdge() async throws {
         let service = geometry
         let profile = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 8))])

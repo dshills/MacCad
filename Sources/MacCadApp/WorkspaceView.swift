@@ -209,7 +209,7 @@ struct FeatureReferences {
         let bodyIDs = Set(part.package.manifest.bodies.map(\.id))
         let edgeInputs = feature.inputs.indices.filter { Role(feature.inputs[$0]) == .edge }
         let showsFaceOrdinals = switch feature.parameters {
-        case .draft: true
+        case .draft, .twoDistanceChamfer: true
         default: feature.isMidplaneSketch || feature.isAngledSketch
         }
         inputs = feature.inputs.enumerated().compactMap { index, input in
@@ -224,6 +224,7 @@ struct FeatureReferences {
             case (.face, .bodySplit): "Split face"
             case (.face, .shell): "Opening face"
             case (.face, .draft): index == 1 ? "Neutral face" : "Drafted wall"
+            case (.face, .twoDistanceChamfer): "Reference face"
             case (.face, .sketch) where feature.isMidplaneSketch: index == 0 ? "First midplane face" : "Second midplane face"
             case (.face, .sketch) where feature.isAngledSketch: "Reference face"
             case (.edge, .sketch) where feature.isAngledSketch: "Hinge edge"
@@ -1748,6 +1749,12 @@ struct WorkspaceView: View {
             return [FeatureValue("Radius", .length(radius), input: .amount)]
         case .chamfer(let distance):
             return [FeatureValue("Distance", .length(distance), input: .amount)]
+        case .twoDistanceChamfer(let chamfer):
+            let face = feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
+            return [FeatureValue("Method", .text("Two Distances")),
+                    FeatureValue("Reference Face", .text(face)),
+                    FeatureValue("Reference Distance", .length(chamfer.distance), input: .amount),
+                    FeatureValue("Other Distance", .length(chamfer.otherDistance), input: .otherChamferDistance)]
         case .transform(let transform):
             if let alignment = transform.faceAlignment {
                 let moving = feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
@@ -1978,6 +1985,8 @@ struct WorkspaceView: View {
                             shellFields(command)
                         } else if command.kind == .draft {
                             draftFields(command)
+                        } else if command.kind == .chamfer {
+                            chamferFields(command)
                         } else if command.isToFace {
                             sweepEndFaceFields(command)
                         } else if command.kind != .loft && command.kind != .sweep && !command.isThroughCut {
@@ -2224,6 +2233,78 @@ struct WorkspaceView: View {
             commandDimension(label, command, input: .amount, autofocus: true)
                 .id(command.id)
         }
+    }
+
+    private func chamferFields(_ command: ModelCommand) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Method", selection: Binding(get: { command.chamferTwoDistances },
+                                                set: { document.setChamferTwoDistances($0) })) {
+                Text("Symmetric").tag(false)
+                Text("Two Distances").tag(true)
+            }
+            if command.chamferTwoDistances {
+                chamferReferenceFields(command)
+                LabeledContent("Reference Distance (\(document.unit.rawValue))") {
+                    commandDimension("Reference face distance", command, input: .amount)
+                        .frame(maxWidth: 130)
+                }
+                LabeledContent("Other Distance (\(document.unit.rawValue))") {
+                    commandDimension("Other face distance", command, input: .otherChamferDistance)
+                        .frame(maxWidth: 130)
+                }
+            } else {
+                modelAmount(command)
+            }
+        }
+    }
+
+    private func chamferReferenceFields(_ command: ModelCommand) -> some View {
+        let faces = document.chamferReferenceFaces
+        let body = document.edgeTarget(for: command)
+        let current = command.chamferReferenceFace.map { key in
+            body?.scene.mesh.preferredFaceReference(key) ?? key
+        }
+        let selection = Binding(get: { current }, set: { key in
+            if let key { document.setChamferReferenceFace(key) }
+        })
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Picker("Reference Face", selection: selection) {
+                    if let current {
+                        if !faces.contains(where: { $0.key == current }) {
+                            Text("Unavailable face").tag(Optional(current)).disabled(true)
+                        }
+                    } else {
+                        Text("Select a face").tag(nil as String?).disabled(true)
+                    }
+                    ForEach(faces.map(\.key), id: \.self) { key in
+                        if let candidate = faces.first(where: { $0.key == key }) {
+                            Text("Face \(candidate.ordinal)").tag(Optional(key))
+                        }
+                    }
+                }
+                .disabled(faces.isEmpty || !document.canPickModelPlaneFace)
+                Button(document.isPickingModelPlaneFace ? "Cancel Face Pick" : "Pick Reference Face",
+                       systemImage: document.isPickingModelPlaneFace ? "xmark" : "cursorarrow",
+                       action: document.toggleModelPlaneFacePicking)
+                    .labelStyle(.iconOnly)
+                    .help(document.isPickingModelPlaneFace ? "Cancel Face Pick" : "Pick Reference Face")
+                    .disabled(!document.isPickingModelPlaneFace && !document.canPickModelPlaneFace)
+            }
+            if document.isCheckingChamferReferenceFaces {
+                ProgressView("Checking edge adjacency…").controlSize(.small)
+            } else if let issue = document.chamferReferenceIssue {
+                Label(issue, systemImage: "exclamationmark.circle")
+                    .font(.caption).foregroundStyle(style.invalid)
+            } else if command.edgeSlots.isEmpty {
+                Text("Select edges to find their shared planar faces.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if faces.isEmpty, let body, command.missingEdgeIndices(in: body).isEmpty {
+                Text("The selected edges have no shared planar face.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
     }
 
     private func holeFields(_ hole: HoleCommandDraft, command: ModelCommand) -> some View {

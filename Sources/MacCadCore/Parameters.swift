@@ -458,6 +458,7 @@ extension Feature.Parameters {
         case .revolve, .draft: return [(.amount, .angle)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
         case .fillet, .chamfer, .bodyMirror, .bodySplit: return [(.amount, .length)]
+        case .twoDistanceChamfer: return [(.amount, .length), (.otherChamferDistance, .length)]
         case .shell(let p):
             return p.floorThickness == nil ? [(.amount, .length)] : [(.amount, .length), (.floorThickness, .length)]
         case .transform(let p):
@@ -599,6 +600,9 @@ extension Feature.Parameters {
             return .revolve(p)
         case .fillet(let p): return .fillet(try length(p))
         case .chamfer(let p): return .chamfer(try length(p))
+        case .twoDistanceChamfer(let p):
+            return .twoDistanceChamfer(try .init(distance: value(.amount, p.distance),
+                                                 otherDistance: value(.otherChamferDistance, p.otherDistance)))
         case .transform(var p):
             if let alignment = p.faceAlignment {
                 let resolved = try RigidTransform.FaceAlignment(gap: value(.alignmentGap, alignment.gap),

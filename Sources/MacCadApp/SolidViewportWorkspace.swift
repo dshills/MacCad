@@ -187,6 +187,7 @@ struct SolidViewportWorkspace: View {
                     let prompt = if let alignment = document.alignmentFacePickPrompt { alignment }
                         else if command.kind == .shell { "Click the start or end cap to open." }
                         else if command.kind == .draft { "Click the planar face that stays fixed." }
+                        else if command.kind == .chamfer { "Click a planar face shared by the selected edges." }
                         else if command.isToFace { "Click a planar end face." }
                         else { "Click a planar face to define the \(command.kind.solidPlaneTitle.lowercased())." }
                     pickPrompt(prompt, icon: "cursorarrow", tint: style.linear)
@@ -976,7 +977,7 @@ extension Feature.Parameters {
         case .revolve: "arrow.trianglehead.clockwise.rotate.90"
         case .hole: "circle.dotted.circle"
         case .boolean: "square.on.square"
-        case .chamfer: "triangle"
+        case .chamfer, .twoDistanceChamfer: "triangle"
         case .transform: "move.3d"
         case .bodyPattern: "square.grid.2x2"
         case .bodyMirror: "rectangle.split.2x1"

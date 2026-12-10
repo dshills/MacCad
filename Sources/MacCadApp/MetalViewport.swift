@@ -371,7 +371,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         else { document.measurementPickKind }
         let target = if choosingAngledPlane?.picking == .edge { choosingAngledPlane?.body }
             else if choosingModelPlaneFace {
-                command?.kind == .shell || command?.kind == .draft || document.isPickingAlignmentFace(.moving)
+                command?.kind == .shell || command?.kind == .draft || command?.kind == .chamfer
+                    || document.isPickingAlignmentFace(.moving)
                     ? command?.target : nil
             }
             else { document.faceRepair?.body?.version ?? (selectionKind == .edge || selectionKind == .face ? command?.target : nil) }
@@ -379,6 +380,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if choosingModelPlaneFace, command?.kind == .shell, let target {
             let caps = document.part.shellOpenings(for: target)
             allowedFaces = Set([caps.start, caps.end].compactMap { $0 })
+        } else if choosingModelPlaneFace, command?.kind == .chamfer {
+            allowedFaces = Set(document.chamferReferenceFaces.map(\.key))
         } else if choosingDraftWalls, let command {
             allowedFaces = Set(command.draftWallChoices)
         } else {
