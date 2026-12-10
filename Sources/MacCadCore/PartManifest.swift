@@ -299,6 +299,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public let centerMarks: Bool
     public let boltCircles: Bool
     public let hiddenEdges: Bool
+    public let isometricView: Bool
     public let paperSize: PaperSize
     public let printScale: PrintScale
     public let dimensions: [ShopDrawingDimension]
@@ -307,21 +308,21 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case bodyID = "bodyId"
         case sectionFraction, sectionCoordinate, sectionAxis, sectionReversed, centerMarks, boltCircles, paperSize, printScale, dimensions
-        case hiddenEdges, titleBlock
+        case hiddenEdges, isometricView, titleBlock
     }
 
     public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, hiddenEdges: Bool = false,
-                paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
+                isometricView: Bool = false, paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init()) throws {
         try self.init(bodyID: bodyID, sectionPosition: .fraction(sectionFraction), sectionAxis: sectionAxis,
                       sectionReversed: sectionReversed, centerMarks: centerMarks, boltCircles: boltCircles, hiddenEdges: hiddenEdges,
-                      paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock)
+                      isometricView: isometricView, paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock)
     }
 
     public init(bodyID: CADID, sectionPosition: SectionPosition, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, hiddenEdges: Bool = false,
-                paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
+                isometricView: Bool = false, paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init()) throws {
         switch sectionPosition {
         case .fraction(let fraction):
@@ -346,6 +347,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         self.centerMarks = centerMarks
         self.boltCircles = boltCircles
         self.hiddenEdges = hiddenEdges
+        self.isometricView = isometricView
         self.paperSize = paperSize
         self.printScale = printScale
         self.dimensions = dimensions
@@ -355,7 +357,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate",
                                                           "sectionAxis", "sectionReversed", "centerMarks", "boltCircles",
-                                                          "hiddenEdges", "paperSize", "printScale", "dimensions", "titleBlock"])
+                                                          "hiddenEdges", "isometricView", "paperSize", "printScale", "dimensions", "titleBlock"])
         let fraction: Double? = try object.getPresent("sectionFraction")
         let coordinate: Double? = try object.getPresent("sectionCoordinate")
         let sectionPosition: SectionPosition
@@ -370,6 +372,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
                       centerMarks: object.getPresent("centerMarks") ?? false,
                       boltCircles: object.getPresent("boltCircles") ?? false,
                       hiddenEdges: object.getPresent("hiddenEdges") ?? false,
+                      isometricView: object.getPresent("isometricView") ?? false,
                       paperSize: object.getPresent("paperSize") ?? .a3,
                       printScale: object.getPresent("printScale") ?? .automatic,
                       dimensions: object.getPresent("dimensions") ?? [],
@@ -388,6 +391,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         if centerMarks { try object.encode(true, forKey: .centerMarks) }
         if boltCircles { try object.encode(true, forKey: .boltCircles) }
         if hiddenEdges { try object.encode(true, forKey: .hiddenEdges) }
+        if isometricView { try object.encode(true, forKey: .isometricView) }
         if paperSize != .a3 { try object.encode(paperSize, forKey: .paperSize) }
         if printScale != .automatic { try object.encode(printScale, forKey: .printScale) }
         if !dimensions.isEmpty { try object.encode(dimensions, forKey: .dimensions) }

@@ -4256,6 +4256,102 @@ final class CutWorkflowTests: XCTestCase {
         }
     }
 
+    @MainActor func testShopDrawingIsometricViewPersistsAndDefaultsOff() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)
+        let second = try bodyFor(secondExtrusion.id, in: history)
+        let original = try ShopDrawingSettings(bodyID: stock.id, paperSize: .a4, printScale: .halfSize)
+        let data = try JSONEncoder().encode(original)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(record["isometricView"])
+        XCTAssertFalse(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).isometricView)
+        var malformed = record
+        malformed["isometricView"] = "show"
+        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: malformed)))
+
+        let shown = try ShopDrawingSettings(bodyID: stock.id, isometricView: true, paperSize: .a4, printScale: .halfSize)
+        let other = try ShopDrawingSettings(bodyID: second.id)
+        XCTAssertTrue(try history.saveShopDrawing(original))
+        XCTAssertTrue(try history.saveShopDrawing(other))
+        XCTAssertTrue(try history.saveShopDrawing(shown))
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, original)
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Drawing With Isometric View.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, shown)
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
+    }
+
+    @MainActor func testShopDrawingIsometricVectorsPreservePrintScaleAndCompleteNotes() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(44, 30), thickness: 8, geometry: service)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let hole = try HoleParameters(frame: top.frame, center: Point2(16, 15), diameter: 4,
+                                      depth: .throughAll, entrance: .countersink(diameter: 8, angle: .pi / 2))
+        let holeFeature = try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+        let center = ShopDrawingHoleCenter(featureID: holeFeature.id, position: .seed)
+        let dimension = try ShopDrawingDimension(view: .top, kind: .fromBottom, first: center)
+        let titleBlock = try ShopDrawingSettings.TitleBlock(partNumber: "PLATE-44", drawingRevision: "B", material: "")
+        let body = try firstBody(in: history)
+        let base = try await ShopDrawingSheet.prepare(for: body, named: "Drive Flange", sectionFraction: 0.5,
+                                                      in: history.current, geometry: service)
+        XCTAssertNil(base.isometricOutlines)
+        XCTAssertThrowsError(try ShopDrawingPDF.render(base, isometricView: true))
+
+        let traced = try await base.addingIsometricView(of: body.scene.solid, geometry: service)
+        let loaded = try await ShopDrawingSheet.prepare(for: body, named: "Drive Flange", sectionFraction: 0.5,
+                                                        includesIsometricView: true, in: history.current, geometry: service)
+        let outlines = try XCTUnwrap(traced.isometricOutlines)
+        XCTAssertEqual(outlines, loaded.isometricOutlines)
+        XCTAssertEqual(traced.outlines, base.outlines)
+        XCTAssertEqual(traced.visibleEntries, base.visibleEntries)
+        let view = ShopDrawingSheet.View.isometric
+        XCTAssertLessThan(simd_distance(SIMD3<Double>(Camera().eyeDirection), view.towardViewer), 0.000001)
+        for axis in [SIMD3<Double>(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)] {
+            XCTAssertEqual(simd_length(view.project(axis)), sqrt(2.0 / 3.0), accuracy: 0.000001)
+        }
+        let points = outlines.flatMap { $0 }
+        let projectedWidth = try XCTUnwrap(points.map(\.x).max()) - XCTUnwrap(points.map(\.x).min())
+        let projectedHeight = try XCTUnwrap(points.map(\.y).max()) - XCTUnwrap(points.map(\.y).min())
+        XCTAssertEqual(projectedWidth, (44 + 30) / sqrt(2.0), accuracy: 0.000001)
+        XCTAssertEqual(projectedHeight, (44 + 30 + 2 * 8) / sqrt(6.0), accuracy: 0.000001)
+
+        for paperSize in ShopDrawingSettings.PaperSize.allCases {
+            for enabled in [false, true] {
+                let rendered = try ShopDrawingPDF.render(traced, dimensions: [dimension], isometricView: enabled,
+                                                         paperSize: paperSize, printScale: .actualSize, titleBlock: titleBlock)
+                XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: " "))
+                let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+                XCTAssertEqual(pdf.pageCount, 1)
+                let page = try XCTUnwrap(pdf.page(at: 0)), pageText = try XCTUnwrap(page.string)
+                for label in ["Top", "Front", "Right", "Section A", "PLATE-44", "Countersink Ø8 mm",
+                              "Hole dimensions", "from bottom", "Scale 1:1 at full size"] {
+                    XCTAssertTrue(pageText.contains(label), label)
+                }
+                XCTAssertEqual(pageText.contains("Isometric (NTS)"), enabled)
+                try withExtendedLifetime(pdf) {
+                    try assertDrawingHasHorizontalVectorSpan(44 * 72 / 25.4, on: page)
+                    let notesX = page.bounds(for: .mediaBox).maxX - (paperSize == .a4 ? 254 : 339)
+                    let diagonal = try drawingVectorSpans(on: page).contains { start, end in
+                        min(start.x, end.x) > notesX && abs(start.x - end.x) > 2 && abs(start.y - end.y) > 2
+                    }
+                    XCTAssertEqual(diagonal, enabled, "Expected isometric vector edges only with the inset enabled.")
+                }
+            }
+        }
+
+        let crowded = try (0..<6).map { _ in try ShopDrawingDimension(view: .top, kind: .fromBottom, first: center) }
+        let ordinary = try ShopDrawingPDF.render(traced, dimensions: crowded, paperSize: .a4)
+        XCTAssertTrue(ordinary.issues.isEmpty, ordinary.issues.joined(separator: " "))
+        let limited = try ShopDrawingPDF.render(traced, dimensions: crowded, isometricView: true, paperSize: .a4)
+        XCTAssertEqual(limited.issues.count, 1, limited.issues.joined(separator: " "))
+        XCTAssertTrue(limited.issues.first?.contains("Choose A3 or turn off Isometric View") == true)
+        let crowdedPDF = try XCTUnwrap(PDFDocument(data: limited.data))
+        let pageText = try XCTUnwrap(crowdedPDF.page(at: 0)?.string)
+        XCTAssertTrue(pageText.contains("D6"))
+        XCTAssertFalse(pageText.contains("Isometric (NTS)"))
+    }
+
     private func drawingHasHiddenDash(on page: PDFPage) throws -> Bool {
         final class DashState {
             var found = false
@@ -4390,9 +4486,17 @@ final class CutWorkflowTests: XCTestCase {
 
     private func assertDrawingHasHorizontalVectorSpan(_ expected: CGFloat, on page: PDFPage,
                                                       file: StaticString = #filePath, line: UInt = #line) throws {
+        let spans = try drawingVectorSpans(on: page, file: file, line: line)
+        XCTAssertTrue(spans.contains { start, end in
+            abs(start.y - end.y) < 0.001 && abs(abs(start.x - end.x) - expected) < 0.01
+        }, "Missing \(expected)-point span", file: file, line: line)
+    }
+
+    private func drawingVectorSpans(on page: PDFPage, file: StaticString = #filePath,
+                                    line: UInt = #line) throws -> [(CGPoint, CGPoint)] {
         final class PathSpans {
             var last: CGPoint?
-            var horizontal: [CGFloat] = []
+            var segments: [(CGPoint, CGPoint)] = []
         }
         let spans = PathSpans()
         let table = try XCTUnwrap(CGPDFOperatorTableCreate(), file: file, line: line)
@@ -4409,8 +4513,9 @@ final class CutWorkflowTests: XCTestCase {
             var x: CGPDFReal = 0, y: CGPDFReal = 0
             guard CGPDFScannerPopNumber(scanner, &y), CGPDFScannerPopNumber(scanner, &x) else { return }
             let spans = Unmanaged<PathSpans>.fromOpaque(info).takeUnretainedValue()
-            if let last = spans.last, abs(last.y - y) < 0.001 { spans.horizontal.append(abs(last.x - x)) }
-            spans.last = CGPoint(x: x, y: y)
+            let point = CGPoint(x: x, y: y)
+            if let last = spans.last { spans.segments.append((last, point)) }
+            spans.last = point
         }
         let pdfPage = try XCTUnwrap(page.pageRef, file: file, line: line)
         let stream = try XCTUnwrap(CGPDFContentStreamCreateWithPage(pdfPage), file: file, line: line)
@@ -4419,7 +4524,7 @@ final class CutWorkflowTests: XCTestCase {
                                     file: file, line: line)
         defer { CGPDFScannerRelease(scanner) }
         XCTAssertTrue(CGPDFScannerScan(scanner), file: file, line: line)
-        XCTAssertTrue(spans.horizontal.contains { abs($0 - expected) < 0.01 }, "Missing \(expected)-point span", file: file, line: line)
+        return spans.segments
     }
 
     @MainActor func testShopDrawingHoleCalloutTracksNamedSizeAndUnavailableFeatures() async throws {

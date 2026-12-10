@@ -1547,6 +1547,14 @@ In the bolt-circle drawing, **Horizontal Spacing**, **Vertical Spacing**, and **
 
 The isolated builds overlapped for 78 seconds. The final warmed focused runs overlapped for 36 seconds and passed all seven selected checks. The shared Xcode suite executed 629 tests in 113.670 seconds with 626 passes, three opt-in skips, and zero failures. The full command took 174 seconds including the build. All app instances exited. The disposable builds, documents, PDF, and inactive Interface Builder pipes were removed. Managed scratch was empty, and the native walkthrough created no recovery files.
 
+## Scale Body and isometric shop drawing views
+
+In the native app, **Scale Body** previewed an imported 25.4 × 10 × 2 mm STEP plate at half size about its centroid. The preview showed a 12.7 × 5 × 1 mm solid at 63.5 mm³ and marked the pivot. Entering a factor of 1 kept that preview and disabled Apply. Undo after applying the half scale restored the original 508 mm³ plate. Redo and reopening restored the half-size solid and its valid Scale Body feature. The saved feature updated the imported body's original ID. Hosted tests also verified named-factor replay, exact analytic STEP geometry, and downstream face and edge references.
+
+The native bolt-circle drawing opened on A3 at 1:1 with the isometric view off. Enabling it added the labeled **Isometric (NTS)** inset while preserving the 1:1 views. With A4 and Automatic print scale selected, the one-page landscape PDF rendered at 1:2 with the inset, hatched section, orthographic dimensions, and six-hole countersink callout intact. The document reopened on A4 with the inset enabled and recomputed the same 1:2 scale. Hosted checks verified layout persistence, exact vector projection, the orthographic print scale, and the explanation shown when a sheet has insufficient room.
+
+The isolated builds overlapped for 58 seconds. Their final warmed runs overlapped for 67 seconds and passed all seven selected checks. The shared Xcode suite executed 635 tests in 115.298 seconds with 632 passes, three opt-in skips, and zero failures. The full command took 192 seconds including the build. All test app instances exited. The disposable builds, documents, PDF, inactive Interface Builder pipes, and empty test recovery lock were removed. Managed scratch was empty and recovery entries matched the baseline.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

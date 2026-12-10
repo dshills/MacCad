@@ -63,6 +63,7 @@ struct ShopDrawingPanel: View {
         let centerMarks: Bool
         let boltCircles: Bool
         let hiddenEdges: Bool
+        let isometricView: Bool
         let paperSize: ShopDrawingSettings.PaperSize
         let printScale: ShopDrawingSettings.PrintScale
         let dimensions: [ShopDrawingDimension]
@@ -95,6 +96,7 @@ struct ShopDrawingPanel: View {
     @State private var centerMarks: Bool
     @State private var boltCircles: Bool
     @State private var hiddenEdges: Bool
+    @State private var isometricView: Bool
     @State private var paperSize: ShopDrawingSettings.PaperSize
     @State private var printScale: ShopDrawingSettings.PrintScale
     @State private var dimensions: [ShopDrawingDimension]
@@ -121,6 +123,7 @@ struct ShopDrawingPanel: View {
         _centerMarks = State(initialValue: layout?.centerMarks ?? false)
         _boltCircles = State(initialValue: layout?.boltCircles ?? false)
         _hiddenEdges = State(initialValue: layout?.hiddenEdges ?? false)
+        _isometricView = State(initialValue: layout?.isometricView ?? false)
         _paperSize = State(initialValue: layout?.paperSize ?? .a3)
         _printScale = State(initialValue: layout?.printScale ?? .automatic)
         _dimensions = State(initialValue: layout?.dimensions ?? [])
@@ -143,7 +146,8 @@ struct ShopDrawingPanel: View {
         let meshID = part.active[selectedBody].flatMap { part.versions[$0]?.scene.mesh.id }
         return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, meshID: meshID,
                        section: section, centerMarks: centerMarks, boltCircles: boltCircles, hiddenEdges: hiddenEdges,
-                       paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock)
+                       isometricView: isometricView, paperSize: paperSize, printScale: printScale,
+                       dimensions: dimensions, titleBlock: titleBlock)
     }
 
     private var current: Preview? { preview.flatMap { $0.request == request ? $0 : nil } }
@@ -170,7 +174,8 @@ struct ShopDrawingPanel: View {
     private var hasLayoutChanges: Bool {
         guard let savedLayout else { return true }
         return Section(layout: savedLayout) != section || savedLayout.centerMarks != centerMarks
-            || savedLayout.boltCircles != boltCircles || savedLayout.hiddenEdges != hiddenEdges || savedLayout.paperSize != paperSize
+            || savedLayout.boltCircles != boltCircles || savedLayout.hiddenEdges != hiddenEdges
+            || savedLayout.isometricView != isometricView || savedLayout.paperSize != paperSize
             || savedLayout.printScale != printScale || savedLayout.dimensions != dimensions || savedLayout.titleBlock != titleBlock
     }
     private var canSaveLayout: Bool {
@@ -323,6 +328,10 @@ struct ShopDrawingPanel: View {
 
     private var printControls: some View {
         HStack(spacing: 10) {
+            Toggle("Isometric View", isOn: $isometricView)
+                .toggleStyle(.checkbox)
+                .fixedSize()
+                .help("Add an isometric reference view without a print scale")
             Picker("Paper", selection: $paperSize) {
                 ForEach(ShopDrawingSettings.PaperSize.allCases, id: \.self) { size in
                     Text(size.rawValue).tag(size)
@@ -336,7 +345,7 @@ struct ShopDrawingPanel: View {
                 }
             }
             .fixedSize()
-            .help("Set the print scale for all views on the sheet")
+            .help("Set the print scale for the orthographic and section views")
         }
     }
 
@@ -464,22 +473,26 @@ struct ShopDrawingPanel: View {
             return
         }
         do {
-            let sheet: ShopDrawingSheet
+            var sheet: ShopDrawingSheet
             if let preview, preview.request.hasSameGeometry(as: key) {
-                sheet = if key.hiddenEdges {
-                    try await preview.sheet.addingHiddenEdges(of: body.scene.solid, geometry: document.geometry)
-                } else { preview.sheet }
+                sheet = preview.sheet
+                if key.hiddenEdges {
+                    sheet = try await sheet.addingHiddenEdges(of: body.scene.solid, geometry: document.geometry)
+                }
+                if key.isometricView {
+                    sheet = try await sheet.addingIsometricView(of: body.scene.solid, geometry: document.geometry)
+                }
             } else {
                 try await Task.sleep(for: .milliseconds(140))
                 let name = part.package.manifest.bodies.first { $0.id == body.id }?.name ?? "Body"
                 sheet = try await ShopDrawingSheet.prepare(for: body, named: name, sectionPosition: key.section.position,
                                                            sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
-                                                           includesHiddenEdges: key.hiddenEdges,
+                                                           includesHiddenEdges: key.hiddenEdges, includesIsometricView: key.isometricView,
                                                            in: part, geometry: document.geometry)
             }
             try Task.checkCancellation()
             let pdf = try ShopDrawingPDF.render(sheet, dimensions: key.dimensions, centerMarks: key.centerMarks,
-                                                boltCircles: key.boltCircles, hiddenEdges: key.hiddenEdges,
+                                                boltCircles: key.boltCircles, hiddenEdges: key.hiddenEdges, isometricView: key.isometricView,
                                                 paperSize: key.paperSize, printScale: key.printScale,
                                                 titleBlock: key.titleBlock)
             guard let rendered = PDFDocument(data: pdf.data), rendered.pageCount == 1 else {
@@ -502,7 +515,7 @@ struct ShopDrawingPanel: View {
             let layout = try ShopDrawingSettings(bodyID: key.bodyID, sectionPosition: key.section.position,
                                                  sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
                                                  centerMarks: key.centerMarks, boltCircles: key.boltCircles, hiddenEdges: key.hiddenEdges,
-                                                 paperSize: key.paperSize, printScale: key.printScale,
+                                                 isometricView: key.isometricView, paperSize: key.paperSize, printScale: key.printScale,
                                                  dimensions: key.dimensions, titleBlock: key.titleBlock)
             if document.saveShopDrawing(layout) { report("Layout saved in the part. Save the part to keep it on disk.") }
             else { report(document.error ?? "The layout couldn’t be saved.") }
@@ -515,6 +528,7 @@ struct ShopDrawingPanel: View {
         centerMarks = layout?.centerMarks ?? false
         boltCircles = layout?.boltCircles ?? false
         hiddenEdges = layout?.hiddenEdges ?? false
+        isometricView = layout?.isometricView ?? false
         paperSize = layout?.paperSize ?? .a3
         printScale = layout?.printScale ?? .automatic
         dimensions = layout?.dimensions ?? []

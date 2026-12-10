@@ -9,7 +9,7 @@ struct ShopDrawingSheet: Sendable {
     typealias SectionPosition = ShopDrawingSettings.SectionPosition
 
     enum View: Hashable, Sendable {
-        case top, front, right
+        case top, front, right, isometric
         case section(axis: SectionAxis, reversed: Bool)
 
         static let orthographic: [Self] = [.top, .front, .right]
@@ -27,6 +27,7 @@ struct ShopDrawingSheet: Sendable {
             case .top: "Top"
             case .front: "Front"
             case .right: "Right"
+            case .isometric: "Isometric (NTS)"
             case .section: "Section A-A"
             }
         }
@@ -36,6 +37,7 @@ struct ShopDrawingSheet: Sendable {
             case .top: SIMD3(0, 0, 1)
             case .front: SIMD3(0, -1, 0)
             case .right: SIMD3(1, 0, 0)
+            case .isometric: SIMD3(1, -1, 1) / sqrt(3.0)
             case .section(let axis, let reversed): Self.viewNormal(to: axis).towardViewer * (reversed ? -1 : 1)
             }
         }
@@ -44,6 +46,7 @@ struct ShopDrawingSheet: Sendable {
             switch self {
             case .top, .front: SIMD3(1, 0, 0)
             case .right: SIMD3(0, 1, 0)
+            case .isometric: SIMD3(1, 1, 0) / sqrt(2.0)
             case .section(let axis, let reversed): Self.viewNormal(to: axis).right * (reversed ? -1 : 1)
             }
         }
@@ -77,6 +80,7 @@ struct ShopDrawingSheet: Sendable {
     let sectionCoordinate: Double
     let outlines: [View: [[SIMD2<Double>]]]
     private(set) var hiddenOutlines: [View: [[SIMD2<Double>]]]? = nil
+    private(set) var isometricOutlines: [[SIMD2<Double>]]? = nil
     let visibleEntries: [View: [ShopDrawingHoleCenter: SIMD3<Double>]]
     let sectionMesh: DisplayMesh?
     let holes: [ShopDrawingHole]
@@ -88,15 +92,17 @@ struct ShopDrawingSheet: Sendable {
     @MainActor
     static func prepare(for body: EvaluatedBody, named name: String, sectionFraction: Double,
                         sectionAxis: SectionAxis = .z, sectionReversed: Bool = false, includesHiddenEdges: Bool = false,
+                        includesIsometricView: Bool = false,
                         in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
         try await prepare(for: body, named: name, sectionPosition: .fraction(sectionFraction),
                           sectionAxis: sectionAxis, sectionReversed: sectionReversed, includesHiddenEdges: includesHiddenEdges,
-                          in: part, geometry: geometry)
+                          includesIsometricView: includesIsometricView, in: part, geometry: geometry)
     }
 
     @MainActor
     static func prepare(for body: EvaluatedBody, named name: String, sectionPosition: SectionPosition,
                         sectionAxis: SectionAxis = .z, sectionReversed: Bool = false, includesHiddenEdges: Bool = false,
+                        includesIsometricView: Bool = false,
                         in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
         let properties = body.scene.properties
         let size = properties.maximum - properties.minimum
@@ -128,13 +134,15 @@ struct ShopDrawingSheet: Sendable {
             guard !holeIDs.contains(feature.id) else { return nil }
             return "\(feature.name) — \(part.states[feature.id]?.message ?? "The result is unavailable.")"
         }
-        return Self(bodyName: name, unit: unit,
-                    revision: part.package.manifest.revision, origin: origin, size: size,
-                    sectionAxis: sectionAxis, sectionReversed: sectionReversed, sectionCoordinate: coordinate,
-                    outlines: projections.mapValues(\.lines),
-                    hiddenOutlines: includesHiddenEdges ? projections.mapValues(\.hiddenLines) : nil,
-                    visibleEntries: visibleEntries, sectionMesh: section?.mesh, holes: holes,
-                    sourceIssues: sourceIssues)
+        let sheet = Self(bodyName: name, unit: unit,
+                         revision: part.package.manifest.revision, origin: origin, size: size,
+                         sectionAxis: sectionAxis, sectionReversed: sectionReversed, sectionCoordinate: coordinate,
+                         outlines: projections.mapValues(\.lines),
+                         hiddenOutlines: includesHiddenEdges ? projections.mapValues(\.hiddenLines) : nil,
+                         visibleEntries: visibleEntries, sectionMesh: section?.mesh, holes: holes,
+                         sourceIssues: sourceIssues)
+        if includesIsometricView { return try await sheet.addingIsometricView(of: body.scene.solid, geometry: geometry) }
+        return sheet
     }
 
     func addingHiddenEdges(of solid: Solid, geometry: GeometryService) async throws -> Self {
@@ -148,6 +156,17 @@ struct ShopDrawingSheet: Sendable {
         }
         var sheet = self
         sheet.hiddenOutlines = traces
+        return sheet
+    }
+
+    func addingIsometricView(of solid: Solid, geometry: GeometryService) async throws -> Self {
+        guard isometricOutlines == nil else { return self }
+        try Task.checkCancellation()
+        let view = View.isometric
+        let lines = try await geometry.drawingLines(of: solid, origin: origin, right: view.right, towardViewer: view.towardViewer)
+        guard !lines.isEmpty else { throw ShopDrawingError.message("The isometric view has no drawable outline.") }
+        var sheet = self
+        sheet.isometricOutlines = lines
         return sheet
     }
 
@@ -197,11 +216,15 @@ struct ShopDrawingPDF {
 
     static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = [],
                        centerMarks: Bool = false, boltCircles: Bool = false, hiddenEdges: Bool = false,
+                       isometricView: Bool = false,
                        paperSize: ShopDrawingSettings.PaperSize = .a3,
                        printScale: ShopDrawingSettings.PrintScale = .automatic,
                        titleBlock: ShopDrawingSettings.TitleBlock = .init()) throws -> Self {
         guard !hiddenEdges || sheet.hiddenOutlines != nil else {
             throw ShopDrawingError.message("The hidden drawing edges have not been prepared.")
+        }
+        guard !isometricView || sheet.isometricOutlines != nil else {
+            throw ShopDrawingError.message("The isometric linework has not been prepared.")
         }
         let pointsPerMillimeter = 72.0 / 25.4
         let millimeters = paperSize == .a3 ? CGSize(width: 420, height: 297) : CGSize(width: 297, height: 210)
@@ -216,7 +239,8 @@ struct ShopDrawingPDF {
         let designer = Designer(context: context)
         context.beginPDFPage(nil)
         let issues = designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions), centerMarks: centerMarks,
-                                   boltCircles: boltCircles, hiddenEdges: hiddenEdges, paperSize: paperSize, printScale: printScale,
+                                   boltCircles: boltCircles, hiddenEdges: hiddenEdges, isometricView: isometricView,
+                                   paperSize: paperSize, printScale: printScale,
                                    titleBlock: titleBlock, page: page, pointsPerMillimeter: pointsPerMillimeter)
         context.endPDFPage()
         context.closePDF()
@@ -314,6 +338,7 @@ struct ShopDrawingPDF {
         private let hatch = CGColor(red: 0.53, green: 0.64, blue: 0.74, alpha: 1)
 
         func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool, boltCircles: Bool, hiddenEdges: Bool,
+                  isometricView: Bool,
                   paperSize: ShopDrawingSettings.PaperSize, printScale: ShopDrawingSettings.PrintScale,
                   titleBlock: ShopDrawingSettings.TitleBlock, page: CGRect, pointsPerMillimeter: Double) -> [String] {
             let layout = Layout(paperSize: paperSize, pageHeight: page.height)
@@ -388,10 +413,21 @@ struct ShopDrawingPDF {
             if sheet.sectionMesh == nil { issues.append("The section plane misses the body. Change the section position.") }
             let titleBlockLimit = drawTitleBlock(titleBlock, x: noteX, top: top + panelHeight, bottom: bottom, width: notesWidth)
             if titleBlockLimit == nil { issues.append("The title block does not fit on the \(paperSize.rawValue) sheet. Shorten its fields.") }
+            let notesBottom = titleBlockLimit ?? bottom
             let shown = drawNotes(sheet, dimensions: dimensions.rows, x: noteX, top: top + panelHeight,
-                                  width: notesWidth, bottom: titleBlockLimit ?? bottom)
+                                  width: notesWidth, bottom: notesBottom)
             if shown.holes < sheet.holes.count { issues.append("The verified hole callouts exceed the space on one sheet.") }
             if shown.dimensions < dimensions.rows.count { issues.append("The hole dimensions exceed the space on the \(paperSize.rawValue) sheet.") }
+            if isometricView, let outlines = sheet.isometricOutlines {
+                let insetHeight = min(170, shown.nextY - notesBottom)
+                if titleBlockLimit != nil, shown.holes == sheet.holes.count, shown.dimensions == dimensions.rows.count, insetHeight >= 80 {
+                    let frame = CGRect(x: noteX, y: notesBottom, width: notesWidth, height: insetHeight)
+                    if !drawIsometricView(outlines, in: frame) { issues.append("The isometric view has no drawable outline.") }
+                } else {
+                    let suggestion = paperSize == .a4 ? "Choose A3 or turn off Isometric View." : "Turn off Isometric View."
+                    issues.append("There is not enough room for the isometric view on the \(paperSize.rawValue) sheet. \(suggestion)")
+                }
+            }
             issues += drawCenterMarks(dimensions.marks, sheet: sheet, panels: panels, scale: scale, avoiding: &dimensionAreas)
             drawLeaders(sheet, count: shown.holes, panels: panels, scale: scale, avoiding: dimensionAreas)
 
@@ -403,6 +439,35 @@ struct ShopDrawingPDF {
             text(issues.isEmpty ? "MacCad" : "PREVIEW · Export unavailable",
                  x: noteX, y: layout.footerRule - 27, size: 12, bold: true, color: issues.isEmpty ? secondary : accent)
             return issues
+        }
+
+        private func drawIsometricView(_ outlines: [[SIMD2<Double>]], in frame: CGRect) -> Bool {
+            var minimum = SIMD2<Double>(repeating: .infinity)
+            var maximum = SIMD2<Double>(repeating: -.infinity)
+            for outline in outlines {
+                for point in outline {
+                    minimum = simd_min(minimum, point)
+                    maximum = simd_max(maximum, point)
+                }
+            }
+            let extent = maximum - minimum
+            guard extent.x.isFinite, extent.y.isFinite, extent.x > 0, extent.y > 0 else { return false }
+            let drawingArea = CGRect(x: frame.minX + 12, y: frame.minY + 10,
+                                     width: frame.width - 24, height: frame.height - 40)
+            let scale = min(drawingArea.width / extent.x, drawingArea.height / extent.y)
+            let center = minimum + extent / 2
+            context.setStrokeColor(rule)
+            context.setLineWidth(0.6)
+            context.stroke(frame)
+            text(ShopDrawingSheet.View.isometric.title, x: frame.minX + 12, y: frame.maxY - 22, size: 13, bold: true)
+            for outline in outlines {
+                let points = outline.map { point in
+                    let p = (point - center) * scale
+                    return CGPoint(x: drawingArea.midX + p.x, y: drawingArea.midY + p.y)
+                }
+                line(points, color: ink, width: 0.9)
+            }
+            return true
         }
 
         private func drawCut(_ sheet: ShopDrawingSheet, in panel: Panel, scale: Double) {
@@ -442,7 +507,7 @@ struct ShopDrawingPDF {
             case .right:
                 return [dimension(sheet.length(sheet.size.z), from: CGPoint(x: upper.x, y: lower.y), to: upper,
                                   outward: SIMD2(1, 0))]
-            case .front, .section:
+            case .front, .section, .isometric:
                 return []
             }
         }
@@ -560,7 +625,7 @@ struct ShopDrawingPDF {
         }
 
         private func drawNotes(_ sheet: ShopDrawingSheet, dimensions: [HoleDimensions.Row],
-                               x: Double, top: Double, width: Double, bottom: Double) -> (holes: Int, dimensions: Int) {
+                               x: Double, top: Double, width: Double, bottom: Double) -> (holes: Int, dimensions: Int, nextY: Double) {
             text("Overall dimensions", x: x, y: top - 25, size: 15, bold: true)
             let overall = [("X", sheet.size.x), ("Y", sheet.size.y), ("Z", sheet.size.z)]
             var dimensionDepth = 0.0
@@ -629,7 +694,7 @@ struct ShopDrawingPDF {
                     shownDimensions += 1
                 }
             }
-            return (shown, shownDimensions)
+            return (shown, shownDimensions, y)
         }
 
         private func drawCenterMarks(_ marks: [HoleDimensions.Mark], sheet: ShopDrawingSheet,

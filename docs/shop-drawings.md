@@ -20,4 +20,6 @@ Use **Title Block…** to add the part number, drawing revision, or material. Ch
 
 Turn on **Hidden Edges** to show concealed edges as dashed lines in Top, Front, and Right. This can show the floor of a blind hole in a side view. **Save Layout** keeps the setting with the selected body.
 
+Turn on **Isometric View** to add a reference view of the part. The **Isometric (NTS)** inset fits the spare space beside the notes. Use the orthographic and section views for measurements and printing at the stated scale. **Save Layout** keeps the option with the body.
+
 ![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](screenshots/bolt-circle-shop-drawing.jpg)
