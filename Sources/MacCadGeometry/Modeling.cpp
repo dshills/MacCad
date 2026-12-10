@@ -5234,6 +5234,88 @@ MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, 
     });
 }
 
+MCGStatus mcg_face_distance(const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
+                            const MCGShape *second, const char *secondKey, uint32_t secondOrdinal,
+                            MCGFaceDistance *out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A face distance output is required."); }
+    *out = {};
+    return guarded([&] {
+        const auto a = inspectionSubshape(first, TopAbs_FACE, firstKey, firstOrdinal);
+        const auto b = inspectionSubshape(second, TopAbs_FACE, secondKey, secondOrdinal);
+        if (a.IsNull() || b.IsNull()) {
+            return status(MCG_REFERENCE_ERROR, "A selected face is missing or ambiguous.");
+        }
+        if (first == second && a.IsSame(b)) {
+            return status(MCG_INVALID_INPUT, "Select two different faces.");
+        }
+
+        Bnd_Box aBounds, bBounds;
+        BRepBndLib::AddOptimal(a, aBounds, false, true);
+        BRepBndLib::AddOptimal(b, bBounds, false, true);
+        if (aBounds.IsVoid() || aBounds.IsOpen() || bBounds.IsVoid() || bBounds.IsOpen()) {
+            return status(MCG_INVALID_SHAPE, "The selected faces need finite bounds.");
+        }
+        auto combined = aBounds;
+        combined.Add(bBounds);
+        const gp_Pnt minimum = combined.CornerMin(), maximum = combined.CornerMax();
+        const gp_Vec origin(std::round(minimum.X() + (maximum.X() - minimum.X()) / 2),
+                            std::round(minimum.Y() + (maximum.Y() - minimum.Y()) / 2),
+                            std::round(minimum.Z() + (maximum.Z() - minimum.Z()) / 2));
+        gp_Trsf shift;
+        shift.SetTranslation(-origin);
+        const TopLoc_Location local(shift);
+        const auto left = BRepBuilderAPI_Copy(a.Moved(local), false, false).Shape();
+        const auto right = BRepBuilderAPI_Copy(b.Moved(local), false, false).Shape();
+        const BRepExtrema_DistShapeShape extrema(left, right, Precision::Confusion());
+        double distance = std::numeric_limits<double>::infinity();
+        gp_Pnt firstPoint, secondPoint;
+        if (extrema.IsDone() && !extrema.InnerSolution()) {
+            for (int index = 1; index <= extrema.NbSolution(); ++index) {
+                const auto &start = extrema.PointOnShape1(index), &end = extrema.PointOnShape2(index);
+                const double candidate = start.Distance(end);
+                if (candidate < distance) {
+                    distance = candidate;
+                    firstPoint = start;
+                    secondPoint = end;
+                }
+            }
+        }
+        if (distance > Precision::Confusion() && !aBounds.IsOut(bBounds)) {
+            // A crossing can run entirely in the interiors of both trims. Check
+            // their intersection when boundary or stationary extrema didn't find it.
+            BRepAlgoAPI_Section section;
+            NCollection_List<TopoDS_Shape> arguments, tools;
+            arguments.Append(left);
+            tools.Append(right);
+            section.SetArguments(arguments);
+            section.SetTools(tools);
+            section.SetNonDestructive(true);
+            section.SetRunParallel(false);
+            section.Build();
+            if (!section.IsDone() || section.HasErrors()) {
+                return status(MCG_KERNEL_ERROR, "OCCT could not verify whether the faces intersect.");
+            }
+            const TopExp_Explorer vertex(section.Shape(), TopAbs_VERTEX);
+            if (vertex.More()) {
+                distance = 0;
+                firstPoint = secondPoint = BRep_Tool::Pnt(TopoDS::Vertex(vertex.Current()));
+            }
+        }
+        if (!std::isfinite(distance)) {
+            return status(MCG_KERNEL_ERROR, "OCCT could not measure the shortest distance between the faces.");
+        }
+        const auto firstWorld = point(firstPoint.Translated(origin));
+        const auto secondWorld = point(secondPoint.Translated(origin));
+        const std::array<double, 6> witnesses{firstWorld.x, firstWorld.y, firstWorld.z,
+                                              secondWorld.x, secondWorld.y, secondWorld.z};
+        if (!std::all_of(witnesses.begin(), witnesses.end(), [](double value) { return std::isfinite(value); })) {
+            return status(MCG_KERNEL_ERROR, "OCCT returned a nonfinite face distance point.");
+        }
+        *out = {distance <= Precision::Confusion() ? 0 : distance, firstWorld, secondWorld};
+        return status();
+    });
+}
+
 MCGStatus mcg_measure_diameter(const MCGShape *shape, MCGSubshape kind, const char *key, uint32_t meshOrdinal,
                                double *value) {
     return guarded([&] {

@@ -37,6 +37,23 @@ enum MeasurementMode: String, CaseIterable {
     }
 }
 
+enum DistanceMeasurementSource: String, CaseIterable {
+    case vertices = "Vertices"
+    case faces = "Faces"
+
+    var pickKind: SceneDocument.Pick.Kind { self == .vertices ? .vertex : .face }
+
+    var resultTitle: String? { self == .faces ? "Minimum Face Distance" : nil }
+
+    var requiredSelection: String { self == .vertices ? "Select two vertices." : "Select two different faces." }
+
+    func hint(selectingSecond: Bool) -> String {
+        let element = self == .vertices ? "vertex" : "face"
+        if selectingSecond { return "Shift-click a second \(element)." }
+        return "Select a \(element), then Shift-click a second one."
+    }
+}
+
 enum AngleMeasurementSource: String, CaseIterable {
     case faces = "Planar Faces"
     case edges = "Straight Edges"

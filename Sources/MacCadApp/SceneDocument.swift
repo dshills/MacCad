@@ -199,6 +199,7 @@ final class SceneDocument: ObservableObject {
     @Published var picks: [Pick] = [] { didSet { if oldValue != picks { queueMeasurement() } } }
     @Published private(set) var measurementMode: MeasurementMode?
     @Published private(set) var diameterSource: GeometryService.DiameterSource = .edge
+    @Published private(set) var distanceSource = DistanceMeasurementSource.vertices
     @Published private(set) var angleSource = AngleMeasurementSource.faces
     @Published private(set) var measurement: MeasurementState = .ready
     @Published private(set) var clearanceBodies = ClearanceBodyPair()
@@ -5399,9 +5400,21 @@ final class SceneDocument: ObservableObject {
         queueMeasurement()
     }
 
+    func measureFaceDistance() {
+        guard !editing else { return }
+        if measurementMode == .distance {
+            setDistanceSource(.faces)
+        } else {
+            distanceSource = .faces
+            if measurementMode == nil { measurementMode = .automatic }
+            setMeasurementMode(.distance)
+        }
+    }
+
     var measurementPickKind: Pick.Kind? {
         switch measurementMode {
         case .diameter: diameterSource.pickKind
+        case .distance: distanceSource.pickKind
         case .angle: angleSource.pickKind
         default: measurementMode?.pickKind
         }
@@ -5464,6 +5477,14 @@ final class SceneDocument: ObservableObject {
     func setDiameterSource(_ source: GeometryService.DiameterSource) {
         guard measurementMode == .diameter, source != diameterSource else { return }
         diameterSource = source
+        picks = picks.filter { $0.kind == source.pickKind }
+        queueMeasurement()
+    }
+
+    func setDistanceSource(_ source: DistanceMeasurementSource) {
+        guard measurementMode == .distance, source != distanceSource else { return }
+        distanceSource = source
+        viewportGeneration = UUID()
         picks = picks.filter { $0.kind == source.pickKind }
         queueMeasurement()
     }
@@ -5554,6 +5575,19 @@ final class SceneDocument: ObservableObject {
             let a = try await angleDirection(first, source: source, on: from)
             let b = try await angleDirection(second, source: source, on: to)
             return MeasurementReading(mode: .angle, magnitude: source.angle(between: a, and: b))
+        }
+        if mode == .distance, distanceSource == .faces {
+            if selection.count == 1, selection[0].kind == .face { return nil }
+            guard selection.count == 2, selection.allSatisfy({ $0.kind == .face }) else {
+                throw SketchError.invalid(distanceSource.requiredSelection)
+            }
+            let first = selection[0], second = selection[1]
+            let from = try solid(for: first), to = try solid(for: second)
+            measurement = .working
+            let result = try await geometry.faceDistance(from, key: first.key, meshOrdinal: first.meshOrdinal,
+                                                         to: to, targetKey: second.key, targetMeshOrdinal: second.meshOrdinal)
+            return MeasurementReading(mode: .distance, magnitude: result.distance,
+                                      span: .init(first: result.firstPoint, second: result.secondPoint))
         }
         if selection.count == 1, let pick = selection.first {
             if pick.kind == .vertex, mode == .automatic || mode == .distance { return nil }

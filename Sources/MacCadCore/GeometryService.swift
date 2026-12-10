@@ -823,6 +823,22 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Returns the shortest distance between two trimmed faces and its world points in selection order.
+    public func faceDistance(_ first: Solid, key firstKey: String, meshOrdinal firstOrdinal: UInt32? = nil,
+                             to second: Solid, targetKey secondKey: String, targetMeshOrdinal secondOrdinal: UInt32? = nil) async throws
+        -> (distance: Double, firstPoint: SIMD3<Double>, secondPoint: SIMD3<Double>) {
+        try await run {
+            var result = MCGFaceDistance()
+            try firstKey.withCString { firstName in
+                try secondKey.withCString { secondName in
+                    try Self.check(mcg_face_distance(first.pointer, firstName, firstOrdinal ?? 0,
+                                                     second.pointer, secondName, secondOrdinal ?? 0, &result))
+                }
+            }
+            return (result.distance, result.first.vector, result.second.vector)
+        }
+    }
+
     /// Returns the analytic diameter of a circular edge or cylindrical face in millimeters.
     public func diameter(of solid: Solid, key: String, source: DiameterSource, meshOrdinal: UInt32? = nil) async throws -> Double {
         try await run {

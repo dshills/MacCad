@@ -567,6 +567,20 @@ The bolt circle regression uses a rectangular plate with an off-center through o
 
 The full hosted suite passed 443 tests in 77.1 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Face distance
+
+### Native workflow
+
+Searching Command-K for “wall thickness” opened **Measure Face Distance**, with **Distance → Faces** selected. On the blind-pocket plate, clicking the pocket floor and choosing the stock top in **Subshape Selection** showed **Minimum Face Distance 4 mm** and signed differences of X = 0 mm, Y = 0 mm, and Z = +4 mm. The isometric viewport showed the labeled closest-point span beside the pocket. Switching to **Vertices** cleared the face picks and restored the vertex prompt. Undo stayed disabled and the saved manifest was byte-for-byte unchanged.
+
+### Xcode and geometry checks
+
+Hosted coverage measures 4 mm between opposite faces of one body, 4.690416 mm between the nearest corners of two trimmed faces, and 16 mm between a planar face and a cylindrical wall. It checks ordered witness points, zero at contact, and rejection of duplicate and missing references. The app regression preserves two preselected faces when opening **Measure Face Distance**, checks the face pick filter and inch formatting, and leaves the manifest and undo history intact.
+
+A standalone OCCT check exercised a trimmed oblique gap at a large world offset and two intersecting spherical face interiors. The crossing measured zero with a witness point on the intersection circle.
+
+The full hosted suite passed 445 tests in 77.4 seconds with three opt-in skips and zero failures. The native app and hosted test process exited. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

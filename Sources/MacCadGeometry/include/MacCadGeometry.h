@@ -235,6 +235,14 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second,
 // Persistent feature references use provenance keys.
 MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, uint32_t meshOrdinal,
                       double *value, MCGPoint *position);
+typedef struct {
+    double distance;
+    MCGPoint first, second;
+} MCGFaceDistance;
+// Measures the trimmed faces. The witnesses are world points in operand order.
+MCGStatus mcg_face_distance(const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
+                            const MCGShape *second, const char *secondKey, uint32_t secondOrdinal,
+                            MCGFaceDistance *out);
 // Measures the supporting circle of an edge or the supporting cylinder of a face.
 MCGStatus mcg_measure_diameter(const MCGShape *shape, MCGSubshape kind, const char *key, uint32_t meshOrdinal,
                                double *value);

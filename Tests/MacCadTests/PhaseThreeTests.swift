@@ -6356,6 +6356,122 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testFaceDistanceMeasuresTrimmedSupportsAndRejectsInvalidReferences() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        func extrude(_ draft: SketchDraft, height: Double) async throws -> EvaluatedBody {
+            let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+            let extrusion = Feature(.extrude(.init(distance: height)), inputs: [.profile(profile.id)])
+            try await append(profile, to: history)
+            try await append(extrusion, to: history)
+            return try XCTUnwrap(history.current.bodies.first { $0.version.featureId == extrusion.id })
+        }
+
+        let plate = try await extrude(rectangle(.zero, Point2(10, 10)), height: 4)
+        let offset = try await extrude(rectangle(Point2(13, 12), Point2(19, 18)), height: 7)
+        let cylinder = try await extrude(SketchDraft(entities: [SketchEntity(.circle(center: Point2(30, 5), radius: 4))]),
+                                        height: 8)
+        let plateSolid = plate.scene.solid, offsetSolid = offset.scene.solid
+        let top = try await planarFace(on: plate, normal: SIMD3(0, 0, 1), with: service)
+        let bottom = try await planarFace(on: plate, normal: SIMD3(0, 0, -1), with: service)
+        let right = try await planarFace(on: plate, normal: SIMD3(1, 0, 0), with: service)
+        let offsetTop = try await planarFace(on: offset, normal: SIMD3(0, 0, 1), with: service)
+        let offsetOrdinal = try XCTUnwrap(offset.scene.mesh.faceReferences.first { $0.value == offsetTop }?.key)
+        let curvedOrdinal = try XCTUnwrap(Set(cylinder.scene.mesh.faceKeys).subtracting(cylinder.scene.mesh.planarFaceKeys).first)
+
+        let thickness = try await service.faceDistance(plateSolid, key: bottom, to: plateSolid, targetKey: top)
+        XCTAssertEqual(thickness.distance, 4, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(thickness.secondPoint - thickness.firstPoint, SIMD3(0, 0, 4)), 0, accuracy: 1e-8)
+        let contact = try await service.faceDistance(plateSolid, key: top, to: plateSolid, targetKey: right)
+        XCTAssertEqual(contact.distance, 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(contact.firstPoint, contact.secondPoint), 0, accuracy: 1e-7)
+
+        let gap = try await service.faceDistance(plateSolid, key: top, to: offsetSolid, targetKey: "", targetMeshOrdinal: offsetOrdinal)
+        XCTAssertEqual(gap.distance, sqrt(22), accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(gap.firstPoint, SIMD3(10, 10, 4)), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(gap.secondPoint, SIMD3(13, 12, 7)), 0, accuracy: 1e-8)
+        let reversed = try await service.faceDistance(offsetSolid, key: offsetTop, to: plateSolid, targetKey: top)
+        XCTAssertEqual(reversed.distance, gap.distance, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(reversed.firstPoint, gap.secondPoint), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(reversed.secondPoint, gap.firstPoint), 0, accuracy: 1e-8)
+
+        let curvedGap = try await service.faceDistance(plateSolid, key: right,
+                                                        to: cylinder.scene.solid, targetKey: "", targetMeshOrdinal: curvedOrdinal)
+        XCTAssertEqual(curvedGap.distance, 16, accuracy: 1e-7)
+        XCTAssertEqual(simd_distance(curvedGap.secondPoint - curvedGap.firstPoint, SIMD3(16, 0, 0)), 0, accuracy: 1e-7)
+
+        let plateOrdinal = try XCTUnwrap(plate.scene.mesh.faceReferences.first { $0.value == top }?.key)
+        do {
+            _ = try await service.faceDistance(plateSolid, key: top, to: plateSolid, targetKey: "", targetMeshOrdinal: plateOrdinal)
+            XCTFail("Selecting the same face through a second reference should fail.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .invalidInput)
+        }
+        do {
+            _ = try await service.faceDistance(plateSolid, key: top, to: offsetSolid, targetKey: "unavailable-face")
+            XCTFail("A missing face must fail.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .reference)
+        }
+    }
+
+    @MainActor
+    func testFaceDistanceKeepsPreselectedFacesAndLeavesDocumentHistoryIntact() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let draft = try rectangle(.zero, Point2(12, 8))
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        try await append(Feature(.extrude(.init(distance: 6.35)), inputs: [.profile(profile.id)]), to: history)
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        let original = document.part.package.manifest
+        let body = try XCTUnwrap(document.part.bodies.first)
+        let bottom = try await planarFace(on: body, normal: SIMD3(0, 0, -1), with: service)
+        let top = try await planarFace(on: body, normal: SIMD3(0, 0, 1), with: service)
+        let first = SceneDocument.Pick(kind: .face, version: body.version, key: bottom)
+        let second = SceneDocument.Pick(kind: .face, version: body.version, key: top)
+        let vertex = SceneDocument.Pick(kind: .vertex, version: body.version, key: "", meshOrdinal: 1)
+
+        document.select(first, additive: false, generation: document.viewportGeneration)
+        document.select(second, additive: true, generation: document.viewportGeneration)
+        document.measureFaceDistance()
+        XCTAssertEqual(document.measurementMode, .distance)
+        XCTAssertEqual(document.distanceSource, .faces)
+        XCTAssertEqual(document.measurementPickKind, .face)
+        XCTAssertEqual(document.picks, [first, second])
+        document.select(vertex, additive: true, generation: document.viewportGeneration)
+        XCTAssertEqual(document.picks, [first, second])
+
+        for _ in 0..<200 {
+            switch document.measurement {
+            case .reading, .failed, .clearance: break
+            case .ready, .working:
+                try await Task.sleep(for: .milliseconds(5))
+                continue
+            }
+            break
+        }
+        guard case .reading(let reading) = document.measurement else {
+            return XCTFail("Expected a face distance, received \(document.measurement).")
+        }
+        XCTAssertEqual(reading.mode, .distance)
+        XCTAssertEqual(reading.magnitude, 6.35, accuracy: 1e-8)
+        XCTAssertEqual(reading.formatted(in: .inch, locale: Locale(identifier: "en_US_POSIX")), "0.25 in")
+        let span = try XCTUnwrap(reading.span)
+        XCTAssertEqual(simd_distance(span.delta, SIMD3(0, 0, 6.35)), 0, accuracy: 1e-8)
+
+        document.setDistanceSource(.vertices)
+        XCTAssertEqual(document.distanceSource, .vertices)
+        XCTAssertEqual(document.measurementPickKind, .vertex)
+        XCTAssertTrue(document.picks.isEmpty)
+        XCTAssertEqual(document.measurement, .ready)
+        XCTAssertEqual(document.part.package.manifest, original)
+        XCTAssertFalse(document.canUndo)
+    }
+
+    @MainActor
     func testAngleMeasuresFaceNormalsAndUndirectedEdgesAcrossRotatedBodies() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         var stock = try rectangle(.zero, Point2(60, 40))

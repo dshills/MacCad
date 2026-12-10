@@ -2968,6 +2968,12 @@ struct WorkspaceView: View {
                         }
                         .pickerStyle(.segmented)
                     }
+                    if mode == .distance {
+                        Picker("Pick", selection: Binding(get: { document.distanceSource }, set: { document.setDistanceSource($0) })) {
+                            ForEach(DistanceMeasurementSource.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                    }
                     if mode == .angle {
                         Picker("Pick", selection: Binding(get: { document.angleSource }, set: { document.setAngleSource($0) })) {
                             ForEach(AngleMeasurementSource.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -2984,6 +2990,7 @@ struct WorkspaceView: View {
                     case .ready:
                         let hint = switch mode {
                         case .diameter: document.diameterSource.hint
+                        case .distance: document.distanceSource.hint(selectingSecond: document.picks.count == 1)
                         case .angle: document.angleSource.hint(selectingSecond: document.picks.count == 1)
                         default: mode.hint
                         }
@@ -2995,8 +3002,12 @@ struct WorkspaceView: View {
                         Label(message, systemImage: "exclamationmark.circle")
                             .foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
                     case .reading(let reading):
-                        measurementValue(reading, showKind: mode == .automatic,
-                                         title: mode == .angle ? document.angleSource.resultTitle : nil)
+                        let title: String? = switch mode {
+                        case .distance: document.distanceSource.resultTitle
+                        case .angle: document.angleSource.resultTitle
+                        default: nil
+                        }
+                        measurementValue(reading, showKind: mode == .automatic, title: title)
                     case .clearance(let result):
                         if result.overlapVolume > 0 {
                             measurementValue(.init(mode: .volume, magnitude: result.overlapVolume), title: "Overlap Volume")
