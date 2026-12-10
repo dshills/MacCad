@@ -1727,8 +1727,9 @@ struct WorkspaceView: View {
                 [FeatureValue("Cross Section", .text("Thin Wall")),
                  FeatureValue("Wall Thickness", .length($0), input: .thinWallThickness)]
             } ?? []
-            return crossSection + depth + [FeatureValue("Direction", .text(direction)),
-                                           FeatureValue("Result", .text(extrusion.mode.title))] + patternValues(extrusion.pattern)
+            let start = extrusion.startOffset.map { [FeatureValue("Start Offset", .length($0), input: .startOffset)] } ?? []
+            return crossSection + start + depth + [FeatureValue("Direction", .text(direction)),
+                                                   FeatureValue("Result", .text(extrusion.mode.title))] + patternValues(extrusion.pattern)
         case .revolve(let revolve):
             return [FeatureValue("Angle", .angle(revolve.angle), input: .amount), FeatureValue("Result", .text(revolve.mode.title))]
         case .hole(let hole):
@@ -1959,6 +1960,7 @@ struct WorkspaceView: View {
                                 }
                                 .modelInput(.axis, issue: document.inputIssue, tint: style.invalid)
                             } else {
+                                if command.acceptsSweepExtent { extrusionStartFields(command) }
                                 Picker("Direction", selection: field(command, \.direction)) {
                                     ForEach(ExtrudeParameters.Direction.allCases.filter { !command.isToFace || $0 != .symmetric }, id: \.self) { direction in
                                         Text(command.isThroughCut && direction == .symmetric ? "Both Directions" : direction.rawValue.capitalized)
@@ -2272,6 +2274,23 @@ struct WorkspaceView: View {
         }
     }
 
+    private func extrusionStartFields(_ command: ModelCommand) -> some View {
+        Group {
+            Picker("Start", selection: Binding(get: { command.usesStartOffset }, set: document.setUsesStartOffset)) {
+                Text("Sketch Plane").tag(false)
+                Text("Offset Plane").tag(true)
+            }
+            .help("In Offset Plane mode, the amber outline in Show Inputs marks the start plane.")
+            if command.usesStartOffset {
+                LabeledContent("Start Offset (\(document.unit.rawValue))") {
+                    commandDimension("Start offset", command, input: .startOffset).frame(maxWidth: 130)
+                }
+                Text("Positive offset follows the sketch normal.")
+                    .font(.caption).foregroundStyle(style.secondary)
+            }
+        }
+    }
+
     private func modelAmount(_ command: ModelCommand) -> some View {
         let label = "\(command.kind.rawValue) \(command.amountLabel.lowercased())"
         return LabeledContent(command.amountLabel) {
@@ -2577,6 +2596,8 @@ struct WorkspaceView: View {
                 } else {
                     patternCenterPickButton("Pick Center on Pattern Plane", help: "Click the supporting plane. Nearby clicks snap to the face centroid.")
                 }
+            } else if command.isExtrudedCut && command.usesStartOffset {
+                patternCenterPickButton("Pick Center on Start Plane", help: "Click to place the center on the offset start plane. Nearby profile points and the origin snap.")
             } else if command.isExtrudedCut {
                 patternCenterPickButton("Pick Center on Sketch Plane", help: "Click to place the center on the sketch plane. Nearby sketch points and the origin snap.")
             }

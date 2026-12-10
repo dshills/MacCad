@@ -259,7 +259,8 @@ public struct PartEvaluation: Sendable {
               extrusion.mode == .newBody, extrusion.extent == .distance,
               extrusion.thinWallThickness == nil,
               case .profile(let profile)? = producer.inputs.first,
-              let frame = sketches[profile]?.frame,
+              let sketchFrame = sketches[profile]?.frame,
+              let frame = try? ExtrudeParameters.startFrame(from: sketchFrame, offset: extrusion.startOffset),
               let output = producer.outputs.first(where: { $0.bodyId == version.bodyId && $0.disposition == .create }) else {
             return nil
         }
@@ -546,7 +547,12 @@ public struct PartEvaluator: Sendable {
         case .extrude(let parameters):
             let target = try sweepTarget(feature, mode: parameters.mode, in: result)
             let (_, sketch) = try profile(feature, in: result)
-            let frame = sketch.frame
+            let frame: SketchFrame
+            do {
+                frame = try ExtrudeParameters.startFrame(from: sketch.frame, offset: parameters.startOffset)
+            } catch let issue as ModelInputError {
+                throw GeometryFailure(.invalidInput, issue.message, fields: .startOffset)
+            }
             let source = sketch.solution.sketch
             let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
             let outputs = parameters.mode == .newBody ? feature.outputs : []
@@ -893,7 +899,7 @@ public struct PartEvaluator: Sendable {
         let distance = simd_dot(end.origin - frame.origin, end.normal) / simd_dot(normal, end.normal)
         guard (0.001...100_000).contains(distance * sign) else {
             throw GeometryFailure(.invalidInput,
-                                  "The termination face must be 0.001 to 100,000 mm ahead of the sketch in the chosen direction.",
+                                  "The termination face must be 0.001 to 100,000 mm ahead of the start plane in the chosen direction.",
                                   fields: .support)
         }
         return try await geometry.extrude(draft, frame: frame, start: 0, distance: distance,

@@ -127,6 +127,94 @@ final class CutWorkflowTests: XCTestCase {
     }
 
     @MainActor
+    func testPatternedReverseThroughAllStartsAtTheOffsetInsideStock() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let (stock, _) = try await makeStock(in: history, thickness: 8)
+        let seed = Point2(14, 20)
+        let columnSpacing = 28.0
+        let copy = seed + Point2(columnSpacing, 0)
+        var draft = SketchDraft()
+        try draft.positionedCircle(center: seed, radius: 2)
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: columnSpacing, rowSpacing: 0)
+        func parameters(start: Double) -> Feature.Parameters {
+            .extrude(.init(distance: 8, direction: .reverse, mode: .cut, extent: .throughAll,
+                           pattern: .rectangular(grid), startOffset: start))
+        }
+        let cut = Feature(parameters(start: 4), inputs: [.profile(profile.id), .target(stock.version)])
+        try await append(cut, to: history)
+        let version = BodyVersion(stock.id, cut.id)
+
+        func checkPockets(_ result: PartEvaluation, start: Double) throws {
+            XCTAssertEqual(result.active[stock.id], version)
+            XCTAssertEqual(result.patternCutDiagnostics[cut.id]?.positionsWithoutMaterial, [])
+            let solid = try XCTUnwrap(result.versions[version])
+            XCTAssertEqual(solid.scene.properties.volume, 19_200 - 2 * 4 * .pi * start, accuracy: 1e-7)
+            for center in [seed, copy] {
+                let opening = try holeRim(in: solid, center: center, height: 0)
+                let floor = try holeRim(in: solid, center: center, height: start)
+                XCTAssertNotEqual(opening, floor)
+            }
+        }
+        try checkPockets(history.current, start: 4)
+
+        var revised = history.current.package
+        let index = try XCTUnwrap(revised.manifest.features.firstIndex { $0.id == cut.id })
+        revised.manifest.features[index].parameters = parameters(start: 6)
+        try history.commit(try await history.prepare(revised, editing: cut.id))
+        try checkPockets(history.current, start: 6)
+        let saved = try JSONEncoder().encode(history.current.package.manifest)
+        let reopened = try await history.prepareOpen(.init(manifest: JSONDecoder().decode(PartManifest.self, from: saved)))
+        XCTAssertEqual(reopened.package.manifest.features[index].parameters, parameters(start: 6))
+        try checkPockets(reopened, start: 6)
+    }
+
+    @MainActor
+    func testThinWallToFaceUsesOffsetForTheStartAndRejectsAReversedRange() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (support, _) = try await makeStock(in: history, thickness: 8)
+        let face = try await Self.topFace(of: support, at: 8, geometry: service)
+        var draft = SketchDraft()
+        try draft.positionedCircle(center: Point2(80, 20), radius: 4)
+        let path = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        try await append(path, to: history)
+        func parameters(start: Double) -> Feature.Parameters {
+            .extrude(.init(distance: 1, extent: .toFace, thinWallThickness: 2, startOffset: start))
+        }
+        let sweep = Feature(parameters(start: 3), inputs: [.profile(path.id), .face(support.version, face.key)])
+        try await append(sweep, to: history)
+        let spacer = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == sweep.id })
+        XCTAssertEqual(spacer.scene.properties.minimum.z, 3, accuracy: 1e-7)
+        XCTAssertEqual(spacer.scene.properties.maximum.z, 8, accuracy: 1e-7)
+        XCTAssertEqual(spacer.scene.properties.volume, 80 * .pi, accuracy: 1e-7)
+
+        var revised = history.current.package
+        let index = try XCTUnwrap(revised.manifest.features.firstIndex { $0.id == sweep.id })
+        revised.manifest.features[index].parameters = parameters(start: 6)
+        try history.commit(try await history.prepare(revised, editing: sweep.id))
+        let shorter = try XCTUnwrap(history.current.versions[spacer.version])
+        XCTAssertEqual(history.current.active[spacer.id], spacer.version)
+        XCTAssertEqual(history.current.active[support.id], support.version)
+        XCTAssertEqual(shorter.scene.properties.minimum.z, 6, accuracy: 1e-7)
+        XCTAssertEqual(shorter.scene.properties.maximum.z, 8, accuracy: 1e-7)
+        XCTAssertEqual(shorter.scene.properties.volume, 32 * .pi, accuracy: 1e-7)
+
+        let committed = history.current.package.manifest
+        revised = history.current.package
+        revised.manifest.features[index].parameters = parameters(start: 9)
+        do {
+            _ = try await history.prepare(revised, editing: sweep.id)
+            XCTFail("To Face should reject a start plane beyond the selected end face.")
+        } catch let failure as GeometryFailure {
+            XCTAssertTrue(failure.fields.contains(.support), failure.message)
+        }
+        XCTAssertEqual(history.current.package.manifest, committed)
+        XCTAssertTrue(history.current.versions[spacer.version]?.scene.solid === shorter.scene.solid)
+    }
+
+    @MainActor
     func testThroughGridReplaysAfterStockChangeAndKeepsPatternEdgeReferences() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))
@@ -1447,14 +1535,18 @@ final class CutWorkflowTests: XCTestCase {
             $0.patternKind = .circular
             $0.circularCount = "(6 + 2) / 2"
         }
-        document.orient(.top, animated: false)
+        document.setUsesStartOffset(true)
+        document.changeCommand { $0.startOffset = "5" }
+        let startFrame = top.frame.offsetAlongNormal(by: 5)
+        document.orient(.isometric, animated: false)
         let size = CGSize(width: 800, height: 600)
         let pane = CGRect(origin: .zero, size: size)
         let camera = document.camera
         let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
-        let exact = try XCTUnwrap(camera.screenPoint(top.frame.world(pivot), matrix: matrix, size: size))
+        let exact = try XCTUnwrap(camera.screenPoint(startFrame.world(pivot), matrix: matrix, size: size))
         let cursor = CGPoint(x: exact.x + 3, y: exact.y - 2)
         document.togglePatternCenterPicking()
+        XCTAssertEqual(document.patternCenterPickPrompt, "Click the start plane to place the center.")
         let oldGeneration = document.viewportGeneration
         document.cancelCommand()
         XCTAssertNotNil(document.command)
@@ -1473,6 +1565,7 @@ final class CutWorkflowTests: XCTestCase {
                                    generation: document.viewportGeneration)
         XCTAssertFalse(document.isPickingPatternCenter)
         let layout = try XCTUnwrap(document.viewportCutLayout)
+        XCTAssertEqual(layout.frame, startFrame)
         guard case .circular(let pattern) = layout.pattern else { return XCTFail("Expected a circular pattern.") }
         let solved = try XCTUnwrap(document.part.sketches[sketch.id]?.solution.sketch)
         let center = try XCTUnwrap(solved.point(SketchRef(draft.entities[1].id, .center)))
@@ -1481,7 +1574,7 @@ final class CutWorkflowTests: XCTestCase {
                                                 comparesBlueprint: false))
         XCTAssertEqual(outlines.count, 5) // Four cuts and a center marker. The construction circle is omitted.
         let rotatedStart = try XCTUnwrap(outlines[1].spans.first?.first)
-        XCTAssertLessThan(simd_distance(rotatedStart, top.frame.world(Point2(30, 37))), 1e-8)
+        XCTAssertLessThan(simd_distance(rotatedStart, startFrame.world(Point2(30, 37))), 1e-8)
 
         document.previewCommand()
         for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
@@ -1496,6 +1589,7 @@ final class CutWorkflowTests: XCTestCase {
         let cut = try XCTUnwrap(document.part.package.manifest.features.last)
         guard case .extrude(let params) = cut.parameters else { return XCTFail("Expected an editable patterned cut.") }
         XCTAssertEqual(params.pattern, layout.pattern)
+        XCTAssertEqual(params.startOffset, 5)
         let body = try XCTUnwrap(document.part.bodies.first)
         XCTAssertEqual(body.scene.properties.volume, (2400 - 16 * .pi) * 8, accuracy: 1e-6)
         XCTAssertEqual(body.id, stock.id)

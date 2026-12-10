@@ -455,6 +455,7 @@ extension Feature.Parameters {
         case .extrude(let p):
             var fields: [(ModelInputError.Field, ParameterKind)] = p.extent == .distance ? [(.amount, .length)] : []
             if p.thinWallThickness != nil { fields.append((.thinWallThickness, .length)) }
+            if p.startOffset != nil { fields.append((.startOffset, .length)) }
             return fields + patternFields(p.pattern)
         case .bodyPattern(let p): return patternFields(p.pattern)
         case .revolve, .draft: return [(.amount, .angle)]
@@ -584,6 +585,11 @@ extension Feature.Parameters {
                 let resolved = value(.thinWallThickness, thickness)
                 try ExtrudeParameters.validateThinWallThickness(resolved)
                 p.thinWallThickness = resolved
+            }
+            if let offset = p.startOffset {
+                let resolved = value(.startOffset, offset)
+                try ExtrudeParameters.validateStartOffset(resolved)
+                p.startOffset = resolved
             }
             return .extrude(p)
         case .bodyPattern(let p):

@@ -1113,6 +1113,8 @@ public struct HoleParameters: Codable, Equatable, Sendable {
 }
 
 public struct ExtrudeParameters: Codable, Equatable, Sendable {
+    public static let startOffsetRange = -100_000.0...100_000.0
+
     public enum Direction: String, CaseIterable, Codable, Sendable { case normal, reverse, symmetric }
     public enum Mode: String, CaseIterable, Codable, Sendable {
         case newBody, join, cut
@@ -1135,15 +1137,18 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public var extent: Extent
     public var pattern: CutPattern?
     public var thinWallThickness: Double?
+    public var startOffset: Double?
 
     public init(distance: Double, direction: Direction = .normal, mode: Mode = .newBody,
-                extent: Extent = .distance, pattern: CutPattern? = nil, thinWallThickness: Double? = nil) {
+                extent: Extent = .distance, pattern: CutPattern? = nil, thinWallThickness: Double? = nil,
+                startOffset: Double? = nil) {
         self.distance = distance
         self.direction = direction
         self.mode = mode
         self.extent = extent
         self.pattern = pattern
         self.thinWallThickness = thinWallThickness
+        self.startOffset = startOffset
     }
 
     func validate() throws {
@@ -1155,6 +1160,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
             throw SketchError.invalid("To Face requires the Normal or Reverse direction.")
         }
         if let thinWallThickness { try Self.validateThinWallThickness(thinWallThickness) }
+        if let startOffset { try Self.validateStartOffset(startOffset) }
     }
 
     static func validateThinWallThickness(_ thickness: Double) throws {
@@ -1163,17 +1169,35 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         }
     }
 
+    public static func validateStartOffset(_ offset: Double) throws {
+        guard startOffsetRange.contains(offset) else {
+            throw ModelInputError("Enter a start offset from −100,000 to 100,000 mm.", fields: .startOffset)
+        }
+    }
+
+    public static func startFrame(from sketch: SketchFrame, offset: Double?) throws -> SketchFrame {
+        guard let offset else { return sketch }
+        try validateStartOffset(offset)
+        let frame = sketch.offsetAlongNormal(by: offset)
+        guard SketchFrame.validOrigin(frame.origin) else {
+            throw ModelInputError("The extrusion start plane is outside the supported coordinate range.", fields: .startOffset)
+        }
+        return frame
+    }
+
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["distance", "direction", "mode", "extent", "pattern", "thinWallThickness"])
+        try object.requireKeys(["distance", "direction", "mode", "extent", "pattern", "thinWallThickness", "startOffset"])
         let thinWallThickness = object.contains("thinWallThickness")
             ? try object.decode(Double.self, forKey: "thinWallThickness") : nil
+        let startOffset = object.contains("startOffset")
+            ? try object.decode(Double.self, forKey: "startOffset") : nil
         self.init(distance: try object.decode(Double.self, forKey: "distance"),
                   direction: try object.decode(Direction.self, forKey: "direction"),
                   mode: try object.decode(Mode.self, forKey: "mode"),
                   extent: try object.decodeIfPresent(Extent.self, forKey: "extent") ?? .distance,
                   pattern: try object.decodeIfPresent(CutPattern.self, forKey: "pattern"),
-                  thinWallThickness: thinWallThickness)
+                  thinWallThickness: thinWallThickness, startOffset: startOffset)
         try validate()
     }
 
@@ -1185,6 +1209,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         if extent != .distance { try object.encode(extent, forKey: "extent") }
         try object.encodeIfPresent(pattern, forKey: "pattern")
         try object.encodeIfPresent(thinWallThickness, forKey: "thinWallThickness")
+        try object.encodeIfPresent(startOffset, forKey: "startOffset")
     }
 
     func sweepRange(frame: SketchFrame, target: SolidProperties?) -> (start: Double, distance: Double) {
@@ -1193,7 +1218,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
             return (start, direction == .reverse ? -distance : distance)
         }
 
-        // Project the target's world bounds onto the sketch normal. Using bounds
+        // Project the target's world bounds onto the start plane normal. Using bounds
         // can extend the temporary tool past the stock, but never short of it.
         let normal = frame.normal
         let center = (target.minimum + target.maximum) / 2

@@ -708,6 +708,9 @@ struct ModelCommand: Equatable {
     var usesThinWall = false
     var thinWallThickness = ""
     var storedThinWallThickness: Double?
+    var usesStartOffset = false
+    var startOffset = ""
+    var storedStartOffset: Double?
     var direction = ExtrudeParameters.Direction.normal
     var edgeSlots: [EdgeSlot] = []
     var replacingEdgeIndex: Int?
@@ -888,7 +891,7 @@ struct ModelCommand: Equatable {
             }
             parameters = .extrude(.init(distance: distance, direction: direction, mode: mode,
                                         extent: sweepExtent, pattern: try repetitionPattern(unit: unit),
-                                        thinWallThickness: thickness))
+                                        thinWallThickness: thickness, startOffset: try extrusionStartOffset(unit: unit)))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)
@@ -1262,6 +1265,7 @@ struct ModelCommand: Equatable {
         switch field {
         case .amount: (text, original) = (amount, storedAmount)
         case .thinWallThickness: (text, original) = (thinWallThickness, storedThinWallThickness)
+        case .startOffset: (text, original) = (startOffset, storedStartOffset)
         case .otherChamferDistance: (text, original) = (otherChamferDistance, storedOtherChamferDistance)
         case .chamferAngle: (text, original) = (chamferAngle, storedChamferAngle)
         case .floorThickness: (text, original) = (shellFloorThickness, nil)
@@ -1290,6 +1294,21 @@ struct ModelCommand: Equatable {
         let thickness = 2.0
         storedThinWallThickness = thickness
         thinWallThickness = exactDimensionText(thickness, for: .thinWallThickness, unit: unit)
+    }
+
+    mutating func setUsesStartOffset(_ enabled: Bool, unit: LengthUnit) {
+        usesStartOffset = enabled
+        guard enabled, storedStartOffset == nil, startOffset.isEmpty else { return }
+        let offset = 5.0
+        storedStartOffset = offset
+        startOffset = exactDimensionText(offset, for: .startOffset, unit: unit)
+    }
+
+    func extrusionStartOffset(unit: LengthUnit) throws -> Double? {
+        guard acceptsSweepExtent, usesStartOffset else { return nil }
+        let offset = try dimensionValue(.startOffset, unit: unit)
+        try ExtrudeParameters.validateStartOffset(offset)
+        return offset
     }
 
     mutating func setChamferMethod(_ method: ChamferMethod, unit: LengthUnit) {
@@ -1401,6 +1420,9 @@ struct ModelNumericInput {
         case .thinWallThickness:
             guard command.acceptsSweepExtent, command.usesThinWall else { return nil }
             self.init(field, .command(\.thinWallThickness), .length, SketchDraft.thinWallThicknessRange)
+        case .startOffset:
+            guard command.acceptsSweepExtent, command.usesStartOffset else { return nil }
+            self.init(field, .command(\.startOffset), .length, ExtrudeParameters.startOffsetRange)
         case .otherChamferDistance:
             guard command.kind == .chamfer, command.chamferMethod == .twoDistances else { return nil }
             self.init(field, .command(\.otherChamferDistance), .length, length)

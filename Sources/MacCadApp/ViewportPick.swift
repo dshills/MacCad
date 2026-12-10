@@ -80,7 +80,7 @@ struct SketchCutLayout: Equatable {
     }
 }
 
-struct ViewportSketch {
+struct ViewportSketch: Equatable {
     let reference: ViewportSketchPath.Reference
     let curve: Curve
     let frame: SketchFrame

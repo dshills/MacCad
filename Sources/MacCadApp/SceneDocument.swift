@@ -877,12 +877,27 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    var viewportExtrusionStartGuide: [ViewportSketch] {
+        guard showsModelInputs, let command, command.acceptsSweepExtent, command.usesStartOffset,
+              let profile = command.profile, let sketch = authoringPart.sketches[profile],
+              let frame = extrusionStartFrame(for: command, from: sketch.frame), frame != sketch.frame else { return [] }
+        return sketch.solution.sketch.entities.filter { !$0.construction }.map { entity in
+            ViewportSketch(reference: .init(profile: profile, entity: entity.id, isAxis: false),
+                           curve: entity.curve, frame: frame)
+        }
+    }
+
+    private func extrusionStartFrame(for command: ModelCommand, from frame: SketchFrame) -> SketchFrame? {
+        try? ExtrudeParameters.startFrame(from: frame, offset: command.extrusionStartOffset(unit: unit))
+    }
+
     var viewportCutLayout: SketchCutLayout? {
         guard showsModelInputs, let command, command.isExtrudedCut, let profile = command.profile,
-              let sketch = part.sketches[profile], let pattern = try? command.repetitionPattern(unit: unit) else { return nil }
+              let sketch = authoringPart.sketches[profile], let frame = extrusionStartFrame(for: command, from: sketch.frame),
+              let pattern = try? command.repetitionPattern(unit: unit) else { return nil }
         let draft = sketch.solution.sketch
         if case .circular(let circle) = pattern, (try? circle.validateCenter(in: draft.coordinateSpace)) == nil { return nil }
-        return SketchCutLayout(profile: profile, frame: sketch.frame, entities: draft.entities.filter { !$0.construction },
+        return SketchCutLayout(profile: profile, frame: frame, entities: draft.entities.filter { !$0.construction },
                                pattern: pattern, snapPoints: isPickingPatternCenter ? cutPatternSnapPoints(in: draft) : [])
     }
 
@@ -1222,7 +1237,7 @@ final class SceneDocument: ObservableObject {
         if let scene = legacyViewportScene {
             bounds.include(scene.properties)
         }
-        for sketch in viewportSketches {
+        for sketch in viewportSketches + viewportExtrusionStartGuide {
             for point in sketch.extentPoints(in: section) { bounds.include(point) }
         }
         for datum in sketchSupportDatums {
@@ -3886,6 +3901,11 @@ final class SceneDocument: ObservableObject {
             draft.mode = parameters.mode
             draft.direction = parameters.direction
             draft.extent = parameters.extent
+            if let offset = parameters.startOffset {
+                draft.usesStartOffset = true
+                draft.startOffset = Dimensions.format(offset, unit: unit)
+                draft.storedStartOffset = offset
+            }
             if let thickness = parameters.thinWallThickness {
                 draft.usesThinWall = true
                 draft.thinWallThickness = Dimensions.format(thickness, unit: unit)
@@ -4047,7 +4067,9 @@ final class SceneDocument: ObservableObject {
         command = value
         if let bodyPickRole, !value.accepts(bodyPickRole) { self.bodyPickRole = nil }
         let changedCenterPlane = isPickingPatternCenter
-            && (previous.profile != value.profile || previous.bodyPatternFrame != value.bodyPatternFrame || !canPickPatternCenter)
+            && (previous.profile != value.profile || previous.bodyPatternFrame != value.bodyPatternFrame
+                || previous.usesStartOffset != value.usesStartOffset || previous.startOffset != value.startOffset
+                || !canPickPatternCenter)
         let changedFaceTarget = (isPickingModelPlaneFace || isPickingDraftWalls)
             && (value.kind == .shell || value.kind == .draft) && previous.target != value.target
         let changedChamferEdges = isPickingModelPlaneFace && value.kind == .chamfer
@@ -4290,6 +4312,11 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    func setUsesStartOffset(_ enabled: Bool) {
+        guard let command, command.acceptsSweepExtent, command.usesStartOffset != enabled else { return }
+        changeCommand { $0.setUsesStartOffset(enabled, unit: unit) }
+    }
+
     func setUsesThinWall(_ enabled: Bool) {
         guard let command, command.kind == .extrude || command.kind == .cut,
               command.usesThinWall != enabled else { return }
@@ -4318,13 +4345,13 @@ final class SceneDocument: ObservableObject {
 
     private enum PatternCenterPlane {
         case datum(DatumPlane)
-        case sketch(EvaluatedSketch)
+        case sketch(SketchDraft, frame: SketchFrame, usesStartOffset: Bool)
         case face(SketchFrame)
 
         var frame: SketchFrame {
             switch self {
             case .datum(let plane): SketchFrame(plane)
-            case .sketch(let sketch): sketch.frame
+            case .sketch(_, let frame, _): frame
             case .face(let frame): frame
             }
         }
@@ -4332,7 +4359,7 @@ final class SceneDocument: ObservableObject {
         var coordinateSpace: SketchCoordinateSpace {
             switch self {
             case .datum: .datum
-            case .sketch(let sketch): sketch.solution.sketch.coordinateSpace
+            case .sketch(let draft, _, _): draft.coordinateSpace
             case .face: .planarFace
             }
         }
@@ -4340,7 +4367,7 @@ final class SceneDocument: ObservableObject {
         var label: String {
             switch self {
             case .datum(let plane): "\(plane.rawValue) datum"
-            case .sketch: "sketch plane"
+            case .sketch(_, _, let usesStartOffset): usesStartOffset ? "start plane" : "sketch plane"
             case .face: "pattern plane"
             }
         }
@@ -4352,8 +4379,9 @@ final class SceneDocument: ObservableObject {
         if command.kind == .bodyPattern {
             return command.patternFace != nil ? command.patternFaceFrame.map(PatternCenterPlane.face) : .datum(command.patternPlane)
         }
-        guard command.isExtrudedCut, let profile = command.profile, let sketch = part.sketches[profile] else { return nil }
-        return .sketch(sketch)
+        guard command.isExtrudedCut, let profile = command.profile, let sketch = authoringPart.sketches[profile],
+              let frame = extrusionStartFrame(for: command, from: sketch.frame) else { return nil }
+        return .sketch(sketch.solution.sketch, frame: frame, usesStartOffset: command.usesStartOffset)
     }
 
     var canPickPatternCenter: Bool { patternCenterPlane != nil }
@@ -4691,8 +4719,8 @@ final class SceneDocument: ObservableObject {
         case .datum, .face:
             guard projected != nil else { error = projectionError; return }
             snapPoints = [.zero]
-        case .sketch(let sketch):
-            snapPoints = cutPatternSnapPoints(in: sketch.solution.sketch)
+        case .sketch(let draft, _, _):
+            snapPoints = cutPatternSnapPoints(in: draft)
         }
         let snap = snapPoints.compactMap { local -> (Point2, CGFloat)? in
             let world = frame.world(local)

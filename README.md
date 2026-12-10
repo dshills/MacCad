@@ -145,6 +145,12 @@ Set **Placement Origin** to **Face Centroid** when the hole or bolt circle shoul
 2. Choose **Pick End Face** and click a planar face. Use **Choose Face** to select a face by body, including a hidden body. The sweep ends on the full plane of that face, including beyond its trimmed edges.
 3. Preview and apply the feature. Moving the end face through an upstream edit changes the sweep automatically. Rectangular and circular cut patterns can use an end face parallel to the sketch.
 
+## Start an extrusion or cut on an offset plane
+
+1. In **Extrude** or **Cut**, set **Start** to **Offset Plane**. Enter a signed **Start Offset** or a named parameter. Positive values follow the sketch normal. The amber outline shows the shifted start.
+2. Choose **Direction** and set the extent. A fixed **Symmetric** extrusion centers its total depth on the shifted plane. **To Face** measures travel from that plane. A one-direction **Through All** cut starts there and continues through the target on the selected side.
+3. **Preview** and **Apply**. Edit the extrusion to move its start while keeping the sketch available to other features.
+
 ## Extrude a thin wall from a sketch path
 
 1. Finish a sketch with one connected path of lines and tangent arcs, or a single circle. The path can be open or closed. Mark guides as construction.

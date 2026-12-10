@@ -669,6 +669,18 @@ The hosted check rejects perpendicular faces and duplicate links without modifyi
 
 The full hosted suite passed 455 tests in 77.6 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Offset start planes for Extrude and Cut
+
+### Native workflow
+
+The **Start** picker switched to **Offset Plane** and displayed a separate amber outline above the spacer sketch. The named parameter `lift` set a 15 mm offset. A 12 mm symmetric extrusion previewed one 60 × 40 × 12 mm solid at 28,800 mm³. Entering 100,001 mm kept the preceding preview visible and disabled Apply. Restoring `lift` enabled Apply. Cold reopen reproduced the valid solid, and **Edit Feature** restored the expression in the offset field. Both native test instances exited.
+
+### Xcode and geometry checks
+
+Hosted checks moved the midpoint of a symmetric extrusion from 5 mm to −7 mm and preserved its body, an end-cap sketch, and a downstream shell floor through Undo, Redo, and reopening. A patterned Reverse Through All cut started inside the stock and retained distinct entry and floor rims. A circular pattern snapped to its center on the shifted plane in an isometric view. Thin Wall To Face used the shifted start and preserved the committed body when an edit placed the start beyond the termination face.
+
+The full hosted suite passed 458 tests in 78.1 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

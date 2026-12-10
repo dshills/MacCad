@@ -59,6 +59,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var sketches: [ViewportSketch] = []
     private var sketchPaths: [ViewportSketchPath] = []
     private var cutLayout: SketchCutLayout?
+    private var extrusionStartGuide: [ViewportSketch] = []
     private var sketchProjection: ViewportSketchProjection?
     private var increasedContrast = false
     private var light = false
@@ -120,8 +121,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let rebuild = displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
             || lightChanged || measureSubshapes != displayedMeasurementSubshapes
         let layout = document.viewportCutLayout
-        if layout != cutLayout {
+        let startGuide = layout == nil ? document.viewportExtrusionStartGuide : []
+        if layout != cutLayout || startGuide != extrusionStartGuide {
             cutLayout = layout
+            extrusionStartGuide = startGuide
             sketchProjection = nil
         }
         if rebuild {
@@ -252,13 +255,14 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                                    comparesBlueprint: blueprintSplit != nil)
         guard projection != sketchProjection else { return }
         let paths = sketches.map { $0.tessellated(in: projection) }
+        let layout = cutLayout?.outlines(in: projection) ?? extrusionStartGuide.map { $0.tessellated(in: projection) }
         var selectedPath = document.viewportSweepPath
         if let segment = document.viewportPathPlaneSegment { selectedPath.insert(segment) }
         selectedPath.formUnion(document.viewportSketchProjections.map(\.reference))
         try renderer.setSketchPaths(paths, profile: document.viewportHighlightedProfile,
                                     axis: document.command?.axis, invalid: document.profileIssues,
                                     sweepPath: selectedPath,
-                                    layout: cutLayout?.outlines(in: projection) ?? [], light: light)
+                                    layout: layout, light: light)
         sketchPaths = paths
         sketchProjection = projection
     }

@@ -105,6 +105,104 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testExtrusionStartOffsetMovesSymmetricStockCapsAndShellTogether() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        let profile = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(40, 30)))),
+                              inputs: [.datum(.xy)])
+        func elevation(_ text: String) throws -> DocumentParameter {
+            .init(name: "elevation", kind: .length, formula: try ParameterFormula(text, unit: .mm))
+        }
+        var setup = history.current.package
+        setup.manifest.setParameters(try [elevation("5 mm")])
+        setup.manifest.features = [profile]
+        try history.commit(try await history.prepare(setup, editing: profile.id))
+        let directory = try folder()
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        await document.openCopy(history.current.package).value
+        document.selectFeature(profile.id)
+        document.beginCommand(.extrude)
+        XCTAssertTrue(document.viewportExtrusionStartGuide.isEmpty)
+        document.setUsesStartOffset(true)
+        document.changeCommand {
+            $0.startOffset = "elevation"
+            $0.direction = .symmetric
+            $0.amount = "12"
+        }
+        XCTAssertEqual(document.viewportExtrusionStartGuide.count, 4)
+        XCTAssertTrue(document.viewportExtrusionStartGuide.allSatisfy { $0.frame.origin.z == 5 })
+        document.setUsesStartOffset(false)
+        XCTAssertTrue(document.viewportExtrusionStartGuide.isEmpty)
+        document.setUsesStartOffset(true)
+        XCTAssertEqual(document.command?.startOffset, "elevation")
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let solid = try XCTUnwrap(document.previewBodies.first)
+        XCTAssertEqual(solid.scene.properties.minimum.z, -1, accuracy: 1e-7)
+        XCTAssertEqual(solid.scene.properties.maximum.z, 11, accuracy: 1e-7)
+        document.changeCommand { $0.startOffset = "100001" }
+        await waitForWorker(document)
+        XCTAssertEqual(document.inputIssue?.fields, [.startOffset])
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === solid.scene.solid)
+        document.changeCommand { $0.startOffset = "elevation" }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let extrusion = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(extrusion.expressions, [.init(field: .startOffset, formula: try ParameterFormula("elevation", unit: .mm))])
+        document.editSelected()
+        XCTAssertEqual(document.command?.usesStartOffset, true)
+        XCTAssertEqual(document.command?.startOffset, "elevation")
+        document.cancelEditing()
+
+        history.open(try await history.prepareOpen(document.part.package))
+        let stock = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == extrusion.id })
+        let cap = try XCTUnwrap(history.current.shellOpenings(for: stock.version).end)
+        let capFrame = try await service.frame(of: cap, on: stock.scene.solid)
+        let attached = Feature(.sketch(.init(frame: capFrame, draft: try rectangle(.zero, Point2(1, 1)))),
+                               inputs: [.face(stock.version, cap)])
+        let shell = try Feature(.shell(.init(thickness: 2)), inputs: [.target(stock.version), .face(stock.version, cap)])
+        try await append(attached, to: history)
+        try await append(shell, to: history)
+        let original = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(original.id, stock.id)
+        XCTAssertEqual(original.scene.properties.volume, 5_040, accuracy: 1e-6)
+        let floor = try await planarFace(on: original, normal: SIMD3(0, 0, 1), offset: 1, with: service)
+
+        var edited = history.current.package
+        edited.manifest.setParameters(try [elevation("-7 mm")])
+        let update = try await history.prepare(edited)
+        XCTAssertTrue(update.downstreamProblems.isEmpty, update.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(update)
+        let shifted = try XCTUnwrap(history.current.versions[original.version])
+        XCTAssertEqual(shifted.scene.properties.minimum.z, -13, accuracy: 1e-7)
+        XCTAssertEqual(shifted.scene.properties.maximum.z, -1, accuracy: 1e-7)
+        XCTAssertEqual(shifted.scene.properties.volume, original.scene.properties.volume, accuracy: 1e-6)
+        let shiftedFloor = try await service.plane(ofFace: floor, on: shifted.scene.solid)
+        XCTAssertEqual(shiftedFloor.origin.z, -11, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(history.current.sketches[attached.id]).frame.origin.z, -1, accuracy: 1e-7)
+        history.undo()
+        XCTAssertEqual(history.current.versions[original.version]?.scene.properties.minimum.z, original.scene.properties.minimum.z)
+        history.redo()
+        XCTAssertEqual(history.current.versions[original.version]?.scene.properties.minimum.z, shifted.scene.properties.minimum.z)
+
+        let native = directory.appendingPathComponent("Raised Enclosure.maccad")
+        try await NativePackage.save(history.current.package, to: native)
+        let reopened = try await history.prepareOpen(NativePackage.open(native))
+        XCTAssertEqual(reopened.active[original.id], original.version)
+        XCTAssertEqual(reopened.states[attached.id], .valid)
+        let restored = try XCTUnwrap(reopened.versions[original.version])
+        let restoredFloor = try await service.plane(ofFace: floor, on: restored.scene.solid)
+        XCTAssertEqual(restoredFloor.origin.z, -11, accuracy: 1e-7)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == extrusion.id })
+        XCTAssertEqual(saved.parameters, .extrude(.init(distance: 12, direction: .symmetric, startOffset: -7)))
+        XCTAssertEqual(saved.expressions, extrusion.expressions)
+    }
+
+    @MainActor
     func testProjectFaceBoundaryMakesAnEditableLinkedPlateWithItsOpening() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))
