@@ -103,6 +103,12 @@ Set **Placement Origin** to **Face Centroid** when the hole or bolt circle shoul
 3. In **Pattern**, choose **Rectangular** for rows and columns along the sketch axes, or **Circular** for a bolt circle or radial slots. Amber outlines show the layout before Preview. For a circular pattern, enter the center coordinates or use **Pick Center on Sketch Plane** and click in the viewport. The pick snaps to nearby sketch points, including the origin. Use a 360° sweep for a full ring or a smaller signed sweep for an arc whose last position lands at the entered angle. The count includes the original.
 4. Preview and apply the cut. You can edit the pattern and depth as one feature, undo it as one action, or build later operations on its resulting edges.
 
+## Pattern an additive extrusion
+
+1. Finish a boss or rib sketch, open **Extrude**, and choose **Join** and its target body. Set a start and direction that overlap the stock and extend beyond it. For a sketch on the top face, a small negative **Start Offset** brings the profile inside the stock before an outward extrusion.
+2. Choose **Rectangular** or **Circular** in **Pattern**. Set the signed spacings or circular center and sweep. The viewport shows all positions before Preview. A **To Face** end can drive the height of every copy when the face is parallel to the sketch.
+3. Check **Material added**, then choose **Apply**. The same target body contains the complete array. Edit the extrusion to change the layout, pitch, or depth together.
+
 ## Pattern a solid
 
 1. Select a body and choose **Model → Body Pattern**. Choose **XY**, **XZ**, or **YZ**, or use **Pick Planar Face**. A face can belong to the source or a separate body. **Choose Face** also lists earlier faces on hidden bodies.

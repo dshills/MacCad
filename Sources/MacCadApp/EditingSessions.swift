@@ -786,6 +786,7 @@ struct ModelCommand: Equatable {
 
     var acceptsSweepExtent: Bool { kind == .extrude || kind == .cut }
     var isExtrudedCut: Bool { kind == .cut || (kind == .extrude && mode == .cut) }
+    var supportsExtrusionPattern: Bool { kind == .cut || (kind == .extrude && mode != .newBody) }
     var sweepExtent: ExtrudeParameters.Extent { extent == .throughAll && !isExtrudedCut ? .distance : extent }
     var isThroughCut: Bool { sweepExtent == .throughAll }
     var isToFace: Bool { acceptsSweepExtent && sweepExtent == .toFace }
@@ -794,7 +795,7 @@ struct ModelCommand: Equatable {
             || (kind == .transform && alignsFaces)
             || usesChamferReferenceFace
     }
-    var supportsPattern: Bool { isExtrudedCut || kind == .hole || kind == .bodyPattern }
+    var supportsPattern: Bool { supportsExtrusionPattern || kind == .hole || kind == .bodyPattern }
     var usesPitchCircle: Bool { patternKind == .circular && hole?.seedPlacement == .pitchCircle }
 
     var needsTarget: Bool {

@@ -568,7 +568,7 @@ public enum CutPattern: Codable, Equatable, Sendable {
             return
         }
         guard try object.decode(String.self, forKey: "kind") == "circular" else {
-            throw SketchError.invalid("Unsupported cut pattern type.")
+            throw SketchError.invalid("Unsupported pattern type.")
         }
         try object.requireKeys(["kind", "count", "center", "sweep"])
         self = .circular(try CircularCutPattern(count: object.decode(Int.self, forKey: "count"),
@@ -1153,8 +1153,11 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
 
     func validate() throws {
         guard (0.001...100_000).contains(distance) else { throw SketchError.invalid("Invalid extrusion distance.") }
-        guard mode == .cut || (extent != .throughAll && pattern == nil) else {
-            throw SketchError.invalid("Through All and cut patterns require a cut.")
+        guard mode == .cut || extent != .throughAll else {
+            throw SketchError.invalid("Through All requires a cut.")
+        }
+        guard mode != .newBody || pattern == nil else {
+            throw SketchError.invalid("Extrusion patterns require Join or Cut.")
         }
         guard extent != .toFace || direction != .symmetric else {
             throw SketchError.invalid("To Face requires the Normal or Reverse direction.")

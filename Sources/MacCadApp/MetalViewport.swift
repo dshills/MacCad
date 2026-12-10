@@ -58,7 +58,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var displayedInterference: UUID?
     private var sketches: [ViewportSketch] = []
     private var sketchPaths: [ViewportSketchPath] = []
-    private var cutLayout: SketchCutLayout?
+    private var sketchPatternLayout: SketchPatternLayout?
     private var extrusionStartGuide: [ViewportSketch] = []
     private var sketchProjection: ViewportSketchProjection?
     private var increasedContrast = false
@@ -120,10 +120,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let lightChanged = light != self.light
         let rebuild = displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
             || lightChanged || measureSubshapes != displayedMeasurementSubshapes
-        let layout = document.viewportCutLayout
+        let layout = document.viewportSketchPatternLayout
         let startGuide = layout == nil ? document.viewportExtrusionStartGuide : []
-        if layout != cutLayout || startGuide != extrusionStartGuide {
-            cutLayout = layout
+        if layout != sketchPatternLayout || startGuide != extrusionStartGuide {
+            sketchPatternLayout = layout
             extrusionStartGuide = startGuide
             sketchProjection = nil
         }
@@ -255,7 +255,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                                    comparesBlueprint: blueprintSplit != nil)
         guard projection != sketchProjection else { return }
         let paths = sketches.map { $0.tessellated(in: projection) }
-        let layout = cutLayout?.outlines(in: projection) ?? extrusionStartGuide.map { $0.tessellated(in: projection) }
+        let layout = sketchPatternLayout?.outlines(in: projection) ?? extrusionStartGuide.map { $0.tessellated(in: projection) }
         var selectedPath = document.viewportSweepPath
         if let segment = document.viewportPathPlaneSegment { selectedPath.insert(segment) }
         selectedPath.formUnion(document.viewportSketchProjections.map(\.reference))

@@ -889,12 +889,12 @@ public struct PartEvaluator: Sendable {
                                               direction: sign, mode: parameters.mode, outputs: outputs)
         }
 
-        // A translated or rotated cutter only keeps the same termination plane
+        // A translated or rotated extrusion only keeps the same termination plane
         // if that plane is parallel to the sketch being patterned.
         let normal = frame.normal
         guard simd_length(simd_cross(normal, end.normal)) <= 1e-12 else {
             throw GeometryFailure(.unsupportedTopology,
-                                  "Choose a face parallel to the sketch or remove the cut pattern.", fields: .support)
+                                  "Choose a face parallel to the sketch or remove the pattern.", fields: .support)
         }
         let distance = simd_dot(end.origin - frame.origin, end.normal) / simd_dot(normal, end.normal)
         guard (0.001...100_000).contains(distance * sign) else {
@@ -930,13 +930,14 @@ public struct PartEvaluator: Sendable {
         if let target {
             let tools = solids.map(\.solid)
             let solid: Solid
-            if let (grid, frame) = pattern {
-                solid = try await geometry.cut(target.scene.solid, with: tools, pattern: grid, frame: frame)
+            if let (pattern, frame) = pattern {
+                solid = try await geometry.cut(target.scene.solid, with: tools, pattern: pattern, frame: frame,
+                                               joining: mode == .join)
             } else {
                 solid = try await geometry.cut(target.scene.solid, with: tools, joining: mode == .join)
             }
             try await publishUpdate(solid, of: target.version, feature, index, &result)
-            if pattern != nil {
+            if mode == .cut && pattern != nil {
                 result.patternCutDiagnostics[feature.id] = geometry.cutPatternDiagnostics(of: solid)
             }
         } else {

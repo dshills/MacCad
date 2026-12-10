@@ -199,6 +199,8 @@ typedef struct {
 } MCGCutGrid;
 MCGStatus mcg_cut_grid(const MCGShape *target, const MCGShape *const *tools,
                        size_t count, MCGCutGrid grid, MCGShape **out);
+MCGStatus mcg_join_grid(const MCGShape *target, const MCGShape *const *tools,
+                       size_t count, MCGCutGrid grid, MCGShape **out);
 typedef struct {
     uint32_t positions;
     MCGPoint center, normal;
@@ -207,6 +209,8 @@ typedef struct {
     MCGFrame sketchFrame;
 } MCGCutCircle;
 MCGStatus mcg_cut_circle(const MCGShape *target, const MCGShape *const *tools,
+                         size_t count, MCGCutCircle circle, MCGShape **out);
+MCGStatus mcg_join_circle(const MCGShape *target, const MCGShape *const *tools,
                          size_t count, MCGCutCircle circle, MCGShape **out);
 // The caller has established that the Hole's rotation axis is exactly its shaft axis.
 MCGStatus mcg_cut_coincident_hole(const MCGShape *target, const MCGShape *tool,

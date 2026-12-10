@@ -105,6 +105,128 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testRectangularJoinPatternKeepsARepeatedBossAndItsHoleEditable() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        let stockOutline = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(60, 40)))),
+                                   inputs: [.datum(.xy)])
+        let base = Feature(.extrude(.init(distance: 8)), inputs: [.profile(stockOutline.id)])
+        try await append(stockOutline, to: history)
+        try await append(base, to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        var profile = SketchDraft()
+        try profile.positionedCircle(center: Point2(12, 9), radius: 3)
+        let boss = Feature(.sketch(.init(frame: frame, draft: profile)), inputs: [.datum(.xy)], name: "Boss Profile")
+        try await append(boss, to: history)
+        func columnPitch(_ text: String) throws -> DocumentParameter {
+            .init(name: "boss_pitch", kind: .length, formula: try ParameterFormula(text, unit: .mm))
+        }
+
+        var setup = history.current.package
+        setup.manifest.setParameters(try [columnPitch("15 mm")])
+        let directory = try folder()
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        await document.openCopy(setup).value
+        document.selectFeature(boss.id)
+        document.beginCommand(.extrude)
+        XCTAssertEqual(document.command?.supportsExtrusionPattern, false)
+        document.changeCommand {
+            $0.mode = .join
+            $0.amount = "8"
+            $0.setUsesStartOffset(true, unit: .mm)
+            $0.startOffset = "6"
+            $0.setPatternKind(.rectangular, unit: .mm)
+            $0.patternColumns = "3"
+            $0.patternRows = "2"
+            $0.columnSpacing = "boss_pitch"
+            $0.rowSpacing = "12"
+        }
+        document.setCommandBody(stock.version, for: .target)
+        let layout = try XCTUnwrap(document.viewportSketchPatternLayout)
+        XCTAssertEqual(layout.frame.origin.z, 6, accuracy: 1e-8)
+        XCTAssertEqual(layout.pattern, .rectangular(try RectangularCutPattern(columns: 3, rows: 2,
+                                                                              columnSpacing: 15, rowSpacing: 12)))
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let preview = try XCTUnwrap(document.previewBodies.first)
+        let addition = 324 * Double.pi
+        XCTAssertEqual(preview.id, stock.id)
+        XCTAssertEqual(preview.scene.properties.volume, 19_200 + addition, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(document.previewAddedVolume), addition, accuracy: 1e-7)
+        XCTAssertNil(document.previewRemovedVolume)
+
+        document.changeCommand { $0.columnSpacing = "100" }
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === preview.scene.solid)
+        XCTAssertNil(document.previewAddedVolume)
+        document.changeCommand { $0.columnSpacing = "boss_pitch" }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let joined = try XCTUnwrap(document.selectedRecord)
+        let version = BodyVersion(stock.id, joined.id)
+        document.editSelected()
+        XCTAssertEqual(document.command?.mode, .join)
+        XCTAssertEqual(document.command?.columnSpacing, "boss_pitch")
+        document.cancelEditing()
+
+        history.open(try await history.prepareOpen(document.part.package))
+        let joinedBody = try XCTUnwrap(history.current.versions[version])
+        let mesh = joinedBody.scene.mesh
+        let center = SIMD3<Double>(27, 21, 14)
+        var cap: String?
+        for key in mesh.planarFaceKeys.compactMap({ mesh.faceReferences[$0] }) {
+            let (_, centroid) = try await service.measure(joinedBody.scene.solid, key: key, kind: .area)
+            if simd_distance(center, centroid) < 1e-7 {
+                cap = key
+                break
+            }
+        }
+        let capKey = try XCTUnwrap(cap, "Expected the cap of a non-seed boss.")
+        let capFrame = try await service.frame(of: capKey, on: joinedBody.scene.solid)
+        let hole = try Feature(.hole(.init(frame: capFrame, center: .zero, diameter: 2, depth: .blind(2),
+                                         placementOrigin: .faceCentroid)),
+                               inputs: [.target(version), .face(version, capKey)])
+        try await append(hole, to: history)
+        let drilledVersion = BodyVersion(stock.id, hole.id)
+        let original = try XCTUnwrap(history.current.versions[drilledVersion])
+        XCTAssertEqual(original.scene.properties.volume, 19_200 + 322 * .pi, accuracy: 1e-7)
+
+        var changed = history.current.package
+        changed.manifest.setParameters(try [columnPitch("16.5 mm")])
+        let index = try XCTUnwrap(changed.manifest.features.firstIndex { $0.id == joined.id })
+        guard case .extrude(var parameters) = changed.manifest.features[index].parameters else {
+            return XCTFail("Expected a patterned extrusion.")
+        }
+        parameters.pattern = .rectangular(try RectangularCutPattern(columns: 3, rows: 3, columnSpacing: 15, rowSpacing: 12))
+        changed.manifest.features[index].parameters = .extrude(parameters)
+        let expanded = try await history.prepare(changed, editing: joined.id)
+        XCTAssertTrue(expanded.downstreamProblems.isEmpty, expanded.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(expanded)
+        let updated = try XCTUnwrap(history.current.versions[drilledVersion])
+        XCTAssertEqual(updated.scene.properties.volume, 19_200 + 484 * .pi, accuracy: 1e-7)
+        let shiftedCenter = SIMD3<Double>(28.5, 21, 14)
+        let resolvedHole = try XCTUnwrap(history.current.holeLayoutFrames[hole.id])
+        XCTAssertEqual(simd_distance(resolvedHole.origin, shiftedCenter), 0, accuracy: 1e-7)
+        history.undo()
+        XCTAssertEqual(history.current.versions[drilledVersion]?.scene.properties.volume, original.scene.properties.volume)
+        history.redo()
+        XCTAssertEqual(history.current.versions[drilledVersion]?.scene.properties.volume, updated.scene.properties.volume)
+
+        let file = directory.appendingPathComponent("Drilled Boss Array.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        XCTAssertEqual(reopened.active[stock.id], drilledVersion)
+        XCTAssertEqual(reopened.states[hole.id], .valid)
+        XCTAssertEqual(reopened.package.manifest.features.last?.inputs, hole.inputs)
+        let restored = try XCTUnwrap(reopened.holeLayoutFrames[hole.id])
+        XCTAssertEqual(simd_distance(restored.origin, shiftedCenter), 0, accuracy: 1e-7)
+    }
+
+    @MainActor
     func testExtrusionStartOffsetMovesSymmetricStockCapsAndShellTogether() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

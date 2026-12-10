@@ -624,7 +624,8 @@ public final class GeometryService: Sendable {
         }
     }
 
-    func cut(_ target: Solid, with tools: [Solid], pattern: CutPattern, frame: SketchFrame) async throws -> Solid {
+    func cut(_ target: Solid, with tools: [Solid], pattern: CutPattern, frame: SketchFrame,
+             joining: Bool = false) async throws -> Solid {
         try await run {
             let pointers: [OpaquePointer?] = tools.map(\.pointer)
             return try withExtendedLifetime(tools) {
@@ -635,13 +636,15 @@ public final class GeometryService: Sendable {
                             let grid = MCGCutGrid(columns: UInt32(pattern.columns), rows: UInt32(pattern.rows),
                                                   columnStep: MCGPoint(frame.xDirection * pattern.columnSpacing),
                                                   rowStep: MCGPoint(frame.yDirection * pattern.rowSpacing))
-                            return mcg_cut_grid(target.pointer, buffer.baseAddress, buffer.count, grid, output)
+                            let combine = joining ? mcg_join_grid : mcg_cut_grid
+                            return combine(target.pointer, buffer.baseAddress, buffer.count, grid, output)
                         case .circular(let pattern):
                             let circle = MCGCutCircle(positions: UInt32(pattern.count), center: MCGPoint(frame.world(pattern.center)),
                                                       normal: MCGPoint(frame.normal), sweep: pattern.sweep,
                                                       sketchCenter: MCGPoint2(x: pattern.center.x, y: pattern.center.y),
                                                       sketchFrame: frame.native)
-                            return mcg_cut_circle(target.pointer, buffer.baseAddress, buffer.count, circle, output)
+                            let combine = joining ? mcg_join_circle : mcg_cut_circle
+                            return combine(target.pointer, buffer.baseAddress, buffer.count, circle, output)
                         }
                     }
                 }

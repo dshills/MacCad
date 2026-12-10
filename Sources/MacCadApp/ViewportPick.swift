@@ -30,7 +30,7 @@ struct BodyPatternGuide {
     let showsAxes: Bool
 }
 
-struct SketchCutLayout: Equatable {
+struct SketchPatternLayout: Equatable {
     let profile: CADID
     let frame: SketchFrame
     let entities: [SketchEntity]

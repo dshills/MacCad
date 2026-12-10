@@ -810,17 +810,28 @@ final class SceneDocument: ObservableObject {
     }
 
     var previewRemovedVolume: Double? {
-        guard canApplyPreview, let command, let target = command.target else { return nil }
+        guard let command else { return nil }
         let cutsMaterial = switch command.kind {
         case .hole, .cut, .shell: true
         case .extrude, .revolve: command.mode == .cut
         case .boolean: command.operation == .cut || command.operation == .intersect
         default: false
         }
+        guard cutsMaterial, let change = previewTargetVolumeChange(for: command) else { return nil }
+        return -change
+    }
+
+    var previewAddedVolume: Double? {
+        guard let command, command.kind == .extrude, command.mode == .join, command.patternKind != .none else { return nil }
+        return previewTargetVolumeChange(for: command)
+    }
+
+    private func previewTargetVolumeChange(for command: ModelCommand) -> Double? {
+        guard canApplyPreview, let target = command.target,
+              let before = part.versions[target]?.scene.properties.volume else { return nil }
         let output = BodyVersion(target.bodyId, command.id)
-        guard cutsMaterial, let before = part.versions[target]?.scene.properties.volume,
-              let after = preview?.result.versions[output]?.scene.properties.volume else { return nil }
-        return before - after
+        guard let after = preview?.result.versions[output]?.scene.properties.volume else { return nil }
+        return after - before
     }
 
     var removedBodyCount: Int {
@@ -892,14 +903,14 @@ final class SceneDocument: ObservableObject {
         try? ExtrudeParameters.startFrame(from: frame, offset: command.extrusionStartOffset(unit: unit))
     }
 
-    var viewportCutLayout: SketchCutLayout? {
-        guard showsModelInputs, let command, command.isExtrudedCut, let profile = command.profile,
+    var viewportSketchPatternLayout: SketchPatternLayout? {
+        guard showsModelInputs, let command, command.supportsExtrusionPattern, let profile = command.profile,
               let sketch = authoringPart.sketches[profile], let frame = extrusionStartFrame(for: command, from: sketch.frame),
               let pattern = try? command.repetitionPattern(unit: unit) else { return nil }
         let draft = sketch.solution.sketch
         if case .circular(let circle) = pattern, (try? circle.validateCenter(in: draft.coordinateSpace)) == nil { return nil }
-        return SketchCutLayout(profile: profile, frame: frame, entities: draft.entities.filter { !$0.construction },
-                               pattern: pattern, snapPoints: isPickingPatternCenter ? cutPatternSnapPoints(in: draft) : [])
+        return SketchPatternLayout(profile: profile, frame: frame, entities: draft.entities.filter { !$0.construction },
+                                   pattern: pattern, snapPoints: isPickingPatternCenter ? sketchPatternSnapPoints(in: draft) : [])
     }
 
     var viewportBodyPatternGuide: BodyPatternGuide? {
@@ -4380,7 +4391,7 @@ final class SceneDocument: ObservableObject {
         if command.kind == .bodyPattern {
             return command.patternFace != nil ? command.patternFaceFrame.map(PatternCenterPlane.face) : .datum(command.patternPlane)
         }
-        guard command.isExtrudedCut, let profile = command.profile, let sketch = authoringPart.sketches[profile],
+        guard command.supportsExtrusionPattern, let profile = command.profile, let sketch = authoringPart.sketches[profile],
               let frame = extrusionStartFrame(for: command, from: sketch.frame) else { return nil }
         return .sketch(sketch.solution.sketch, frame: frame, usesStartOffset: command.usesStartOffset)
     }
@@ -4702,7 +4713,7 @@ final class SceneDocument: ObservableObject {
         return resumePreview
     }
 
-    private func cutPatternSnapPoints(in draft: SketchDraft) -> [Point2] {
+    private func sketchPatternSnapPoints(in draft: SketchDraft) -> [Point2] {
         [.zero] + draft.entities.flatMap {
             $0.pointHandles.filter { $0.reference.role != .control1 && $0.reference.role != .control2 }.map(\.position)
         }
@@ -4721,7 +4732,7 @@ final class SceneDocument: ObservableObject {
             guard projected != nil else { error = projectionError; return }
             snapPoints = [.zero]
         case .sketch(let draft, _, _):
-            snapPoints = cutPatternSnapPoints(in: draft)
+            snapPoints = sketchPatternSnapPoints(in: draft)
         }
         let snap = snapPoints.compactMap { local -> (Point2, CGFloat)? in
             let world = frame.world(local)

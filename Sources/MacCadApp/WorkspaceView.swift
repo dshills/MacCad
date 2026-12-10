@@ -2066,6 +2066,10 @@ struct WorkspaceView: View {
                 LabeledContent("Material removed", value: volume(removed))
                     .font(.caption)
                     .monospacedDigit()
+            } else if let added = document.previewAddedVolume {
+                LabeledContent("Material added", value: volume(added))
+                    .font(.caption)
+                    .monospacedDigit()
             }
             HStack {
                 Button("Cancel", action: document.cancelEditing)
@@ -2596,9 +2600,9 @@ struct WorkspaceView: View {
                 } else {
                     patternCenterPickButton("Pick Center on Pattern Plane", help: "Click the supporting plane. Nearby clicks snap to the face centroid.")
                 }
-            } else if command.isExtrudedCut && command.usesStartOffset {
+            } else if command.supportsExtrusionPattern && command.usesStartOffset {
                 patternCenterPickButton("Pick Center on Start Plane", help: "Click to place the center on the offset start plane. Nearby profile points and the origin snap.")
-            } else if command.isExtrudedCut {
+            } else if command.supportsExtrusionPattern {
                 patternCenterPickButton("Pick Center on Sketch Plane", help: "Click to place the center on the sketch plane. Nearby sketch points and the origin snap.")
             }
             if case .circular(let pattern)? = try? command.repetitionPattern(unit: document.unit) {

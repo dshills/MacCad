@@ -1288,12 +1288,15 @@ MCGStatus checkRevolvedOverlap(const RevolvedSection &first, const RevolvedSecti
     return status();
 }
 
+enum class SweepProfileTracking { None, RoundSection, Cut };
+
 template <typename SweepForPlane, typename CheckLoop>
 MCGStatus sweepProfile(const MCGCurve *curves, size_t count, MCGFrame frame, double start,
                        SweepForPlane sweepForPlane, CheckLoop checkLoop, bool caps, MCGSolids **out,
                        double coordinateLimit = 100000, bool recoverRevolveFaces = false,
                        const std::optional<gp_Ax2d> &overlapAxis = std::nullopt,
-                       bool trackCutSides = false, const gp_Pln *termination = nullptr) {
+                       SweepProfileTracking tracking = SweepProfileTracking::None,
+                       const gp_Pln *termination = nullptr) {
     return guarded([&] {
         try {
             const gp_Vec x(frame.x.x, frame.x.y, frame.x.z), y(frame.y.x, frame.y.y, frame.y.z);
@@ -1335,10 +1338,12 @@ MCGStatus sweepProfile(const MCGCurve *curves, size_t count, MCGFrame frame, dou
                 MCGProperties measured{};
                 const auto check = oneValidSolid(body->solid, measured, coordinateLimit);
                 if (check.code != MCG_OK) { return check; }
-                if (trackCutSides) {
+                if (tracking != SweepProfileTracking::None) {
                     if (const auto center = concentricCenter(loops, i, analytic)) {
                         body->roundExtrusion = MCGShape::RoundExtrusion{*center, frame};
                     }
+                }
+                if (tracking == SweepProfileTracking::Cut) {
                     for (const auto &item : body->tags) {
                         if (item.shape.ShapeType() == TopAbs_FACE
                             && BRepAdaptor_Surface(TopoDS::Face(item.shape)).GetType() == GeomAbs_Cylinder) {
@@ -1475,6 +1480,11 @@ double sweepCoordinateLimit(MCGSweepMode mode) {
     return mode == MCG_SWEEP_CUT || mode == MCG_SWEEP_THROUGH_CUT ? 1'000'000 : 100'000;
 }
 
+SweepProfileTracking sweepProfileTracking(MCGSweepMode mode) {
+    if (mode == MCG_SWEEP_CUT || mode == MCG_SWEEP_THROUGH_CUT) { return SweepProfileTracking::Cut; }
+    return mode == MCG_SWEEP_JOIN ? SweepProfileTracking::RoundSection : SweepProfileTracking::None;
+}
+
 std::pair<double, double> terminationTravel(const MCGCurve *curves, size_t count, const gp_Ax3 &frame,
                                              const gp_Pln &termination, double incidence) {
     const gp_Vec normal(termination.Axis().Direction());
@@ -1535,7 +1545,7 @@ MCGStatus mcg_extrude(const MCGCurve *curves, size_t count, MCGFrame frame, doub
         const auto vector = gp_Vec(plane.Axis().Direction()) * distance;
         return [vector](const TopoDS_Face &face) { return BRepPrimAPI_MakePrism(face, vector); };
     }, [](const Loop &) { return false; }, true, out, sweepCoordinateLimit(mode), false, std::nullopt,
-        mode == MCG_SWEEP_CUT || mode == MCG_SWEEP_THROUGH_CUT);
+        sweepProfileTracking(mode));
 }
 
 MCGStatus mcg_extrude_to_plane(const MCGCurve *curves, size_t count, MCGFrame frame, MCGPlane end,
@@ -1579,7 +1589,7 @@ MCGStatus mcg_extrude_to_plane(const MCGCurve *curves, size_t count, MCGFrame fr
             return sweepProfile(curves, count, frame, 0, [vector](const gp_Pln &) {
                 return [vector](const TopoDS_Face &face) { return BRepPrimAPI_MakePrism(face, vector); };
             }, [](const Loop &) { return false; }, true, out, sweepCoordinateLimit(mode), false, std::nullopt,
-                mode == MCG_SWEEP_CUT || mode == MCG_SWEEP_THROUGH_CUT, &termination);
+                mode == MCG_SWEEP_JOIN ? SweepProfileTracking::None : sweepProfileTracking(mode), &termination);
         } catch (const ProfileError &error) {
             return error.diagnostic();
         }
@@ -3189,7 +3199,13 @@ bool cutExceedsToolBounds(const std::vector<const MCGShape *> &inputs, double re
     return remaining > 0;
 }
 
-template <typename Algorithm>
+MCGStatus checkPatternAddition(const MCGProperties &before, const MCGProperties &after) {
+    const double minimum = std::max(1e-6, before.volume * 1e-9);
+    return after.volume - before.volume > minimum ? status()
+        : status(MCG_NO_MATERIAL_EFFECT, "The pattern does not add measurable material to the target.");
+}
+
+template <typename Algorithm, bool requiresAddition = false>
 MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out,
                         const CutPositionInputs *pattern = nullptr) {
     constexpr bool intersect = std::is_same_v<Algorithm, BRepAlgoAPI_Common>;
@@ -3254,6 +3270,10 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                     }
                 }
                 if (resultCheck.code != MCG_OK) { return resultCheck; }
+                if constexpr (requiresAddition) {
+                    const auto addition = checkPatternAddition(before, after);
+                    if (addition.code != MCG_OK) { return addition; }
+                }
                 if constexpr (cut) {
                     const auto removed = before.volume - after.volume;
                     if (removed <= minimum) {
@@ -4138,7 +4158,7 @@ constexpr size_t maximumPatternTools = 256;
 
 std::string circularPositionKey(uint32_t position) { return "circular:" + std::to_string(position); }
 
-struct CutterPlacement {
+struct ProfilePlacement {
     TopLoc_Location location;
     std::string key;
 };
@@ -4146,6 +4166,28 @@ struct CutterPlacement {
 bool sameSketchFrame(const MCGFrame &frame, const MCGFrame &other) {
     const auto samePoint = [](MCGPoint a, MCGPoint b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
     return samePoint(frame.origin, other.origin) && samePoint(frame.x, other.x) && samePoint(frame.y, other.y);
+}
+
+bool isCoincidentRoundCopy(const MCGShape &source, const MCGCutCircle *circle) {
+    const auto &round = source.roundExtrusion;
+    return circle && round && sameSketchFrame(round->frame, circle->sketchFrame)
+        && round->center.x == circle->sketchCenter.x && round->center.y == circle->sketchCenter.y;
+}
+
+MCGShape placePatternProfile(const MCGShape &source, const TopLoc_Location &location, const std::string &key) {
+    MCGShape copy{source.solid.Moved(location)};
+    copy.cutSideFaces = source.cutSideFaces;
+    const auto placeTags = [&](const std::vector<ShapeTag> &tags, std::vector<ShapeTag> &result) {
+        result.reserve(tags.size());
+        for (const auto &tag : tags) {
+            auto name = key.empty() ? tag.key : subshapeKey("pattern", "position", {tag.key, key});
+            result.push_back({tag.shape.Moved(location), std::move(name), tag.ordinal});
+        }
+    };
+    // Legacy and endpoint-specific ancestry are independent for every instance.
+    placeTags(source.tags, copy.tags);
+    placeTags(source.stableTags, copy.stableTags);
+    return copy;
 }
 
 struct RoundCutterSeam {
@@ -4333,9 +4375,7 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
     std::vector<const MCGShape *> coincident;
     for (size_t seed = 0; seed < count; ++seed) {
         if (!tools[seed]) { return status(MCG_MISSING_INPUT, "A seed profile is missing.", MCG_INPUT_PROFILE); }
-        const auto &round = tools[seed]->roundExtrusion;
-        if (circle && round && sameSketchFrame(round->frame, circle->sketchFrame)
-            && round->center.x == circle->sketchCenter.x && round->center.y == circle->sketchCenter.y) {
+        if (isCoincidentRoundCopy(*tools[seed], circle)) {
             // The whole B-rep occupies the same region at every position. A
             // rotated parameter seam must not split the face or its rims.
             coincides[seed] = true;
@@ -4350,7 +4390,7 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
         std::vector<uint32_t> cutterPositions;
         cutterPositions.reserve(positions * count);
         for (uint32_t position = 0; position < positions; ++position) {
-            const auto placement = position == 0 ? CutterPlacement{} : place(position);
+            const auto placement = position == 0 ? ProfilePlacement{} : place(position);
             for (size_t seed = 0; seed < count; ++seed) {
                 if (position != 0 && coincides[seed]) { continue; }
                 cutterPositions.push_back(coincides[seed] ? positions : position);
@@ -4361,19 +4401,7 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
                 }
                 const auto &source = *tools[seed];
                 const auto location = seam ? seam->placedAt(placement.location) : placement.location;
-                MCGShape copy{source.solid.Moved(location)};
-                copy.cutSideFaces = source.cutSideFaces;
-                const auto placeTags = [&](const std::vector<ShapeTag> &tags, std::vector<ShapeTag> &result) {
-                    result.reserve(tags.size());
-                    for (const auto &tag : tags) {
-                        auto key = position == 0 ? tag.key : subshapeKey("pattern", "position", {tag.key, placement.key});
-                        result.push_back({tag.shape.Moved(location), std::move(key), tag.ordinal});
-                    }
-                };
-                // Keep legacy ancestry and endpoint-specific ancestry separate for every copy.
-                placeTags(source.tags, copy.tags);
-                placeTags(source.stableTags, copy.stableTags);
-                placed.push_back(std::move(copy));
+                placed.push_back(placePatternProfile(source, location, placement.key));
                 cutterPointers.push_back(&placed.back());
             }
         }
@@ -4471,10 +4499,87 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
     }
     return report;
 }
+
+MCGStatus joinPatternInOrder(const MCGShape *target, const std::vector<const MCGShape *> &profiles, MCGShape **out) {
+    std::unique_ptr<MCGShape> current;
+    for (const auto *profile : profiles) {
+        MCGShape *joined = nullptr;
+        const auto step = booleanResult<BRepAlgoAPI_Fuse>(current ? current.get() : target, &profile, 1, &joined);
+        if (step.code != MCG_OK) { return step; }
+        current.reset(joined);
+    }
+    MCGProperties before{}, after{};
+    const auto targetCheck = oneValidSolid(target->solid, before);
+    if (targetCheck.code != MCG_OK) { return targetCheck; }
+    const auto resultCheck = oneValidSolid(current->solid, after);
+    if (resultCheck.code != MCG_OK) { return resultCheck; }
+    const auto addition = checkPatternAddition(before, after);
+    if (addition.code != MCG_OK) { return addition; }
+    *out = current.release();
+    return status();
 }
 
-MCGStatus mcg_cut_grid(const MCGShape *target, const MCGShape *const *tools,
-                       size_t count, MCGCutGrid grid, MCGShape **out) {
+template <typename Place>
+MCGStatus joinPattern(const MCGShape *target, const MCGShape *const *tools, size_t count,
+                      uint32_t positions, Place place, MCGShape **out, const MCGCutCircle *circle = nullptr) {
+    if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
+    if (!tools || !count) { return status(MCG_MISSING_INPUT, "Select a profile to join.", MCG_INPUT_PROFILE); }
+    if (positions < 2 || positions > maximumPatternPositions || count > maximumPatternTools / positions) {
+        return status(MCG_INVALID_INPUT, "Reduce the pattern to at most 100 positions and 256 joined profiles.");
+    }
+    std::vector<bool> coincides(count);
+    std::vector<std::optional<RoundCutterSeam>> seams(count);
+    bool canShiftSeams = false;
+    for (size_t seed = 0; seed < count; ++seed) {
+        if (!tools[seed]) { return status(MCG_MISSING_INPUT, "A seed profile is missing.", MCG_INPUT_PROFILE); }
+        const auto &profile = *tools[seed];
+        coincides[seed] = isCoincidentRoundCopy(profile, circle);
+        if (circle && !coincides[seed] && profile.roundExtrusion
+            && sameSketchFrame(profile.roundExtrusion->frame, circle->sketchFrame)) {
+            seams[seed] = roundExtrusionSeam(*profile.roundExtrusion, *circle);
+            canShiftSeams = true;
+        }
+    }
+    const auto fuse = [&](bool shiftSeams, bool sequential = false) {
+        std::vector<MCGShape> placed;
+        std::vector<const MCGShape *> profiles;
+        placed.reserve(positions * count);
+        profiles.reserve(positions * count);
+        for (uint32_t position = 0; position < positions; ++position) {
+            const auto placement = position == 0 ? ProfilePlacement{} : place(position);
+            for (size_t seed = 0; seed < count; ++seed) {
+                if (position != 0 && coincides[seed]) { continue; }
+                const auto *seam = shiftSeams && seams[seed] ? &*seams[seed] : nullptr;
+                if (position == 0 && !seam) {
+                    profiles.push_back(tools[seed]);
+                } else {
+                    const auto location = seam ? seam->placedAt(placement.location) : placement.location;
+                    placed.push_back(placePatternProfile(*tools[seed], location, placement.key));
+                    profiles.push_back(&placed.back());
+                }
+            }
+        }
+        return sequential ? joinPatternInOrder(target, profiles, out)
+            : booleanResult<BRepAlgoAPI_Fuse, true>(target, profiles.data(), profiles.size(), out);
+    };
+    const auto report = fuse(false);
+    if (report.code != MCG_OK && canShiftSeams) {
+        const auto recovered = fuse(true);
+        if (recovered.code == MCG_OK) { return recovered; }
+        // OCCT can lose the stock intersection when many nearly coincident
+        // cylindrical walls participate in one Common and Fuse. Add poses
+        // in order to limit each intersection to the current outer boundary.
+        const auto sequential = fuse(false, true);
+        if (sequential.code == MCG_OK) { return sequential; }
+        const auto aligned = fuse(true, true);
+        if (aligned.code == MCG_OK) { return aligned; }
+    }
+    return report;
+}
+
+template <bool joining>
+MCGStatus sweepGrid(const MCGShape *target, const MCGShape *const *tools,
+                    size_t count, MCGCutGrid grid, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (grid.columns == 0 || grid.rows == 0
@@ -4490,18 +4595,21 @@ MCGStatus mcg_cut_grid(const MCGShape *target, const MCGShape *const *tools,
         if (!validStep(column.Magnitude(), grid.columns) || !validStep(row.Magnitude(), grid.rows)) {
             return status(MCG_INVALID_INPUT, "Enter a valid pattern spacing on each repeated axis.");
         }
-        return cutPattern(target, tools, count, grid.columns * grid.rows, [&](uint32_t position) {
+        const auto place = [&](uint32_t position) {
             const uint32_t x = position % grid.columns;
             const uint32_t y = position / grid.columns;
             gp_Trsf transform;
             transform.SetTranslation(column * x + row * y);
-            return CutterPlacement{TopLoc_Location(transform), std::to_string(x) + ":" + std::to_string(y)};
-        }, out);
+            return ProfilePlacement{TopLoc_Location(transform), std::to_string(x) + ":" + std::to_string(y)};
+        };
+        if constexpr (joining) { return joinPattern(target, tools, count, grid.columns * grid.rows, place, out); }
+        else { return cutPattern(target, tools, count, grid.columns * grid.rows, place, out); }
     });
 }
 
-MCGStatus mcg_cut_circle(const MCGShape *target, const MCGShape *const *tools,
-                         size_t count, MCGCutCircle circle, MCGShape **out) {
+template <bool joining>
+MCGStatus sweepCircle(const MCGShape *target, const MCGShape *const *tools,
+                      size_t count, MCGCutCircle circle, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (circle.positions < 2 || circle.positions > maximumPatternPositions) {
@@ -4521,13 +4629,36 @@ MCGStatus mcg_cut_circle(const MCGShape *target, const MCGShape *const *tools,
             return status(MCG_INVALID_INPUT, "The sketch does not define a pattern axis.");
         }
         const gp_Ax1 axis(gp_Pnt(circle.center.x, circle.center.y, circle.center.z), gp_Dir(normal));
-        return cutPattern(target, tools, count, circle.positions, [&](uint32_t position) {
+        const auto place = [&](uint32_t position) {
             gp_Trsf transform;
             const double angle = !fullTurn && position == circle.positions - 1 ? circle.sweep : step * position;
             transform.SetRotation(axis, angle);
-            return CutterPlacement{TopLoc_Location(transform), circularPositionKey(position)};
-        }, out, &circle);
+            return ProfilePlacement{TopLoc_Location(transform), circularPositionKey(position)};
+        };
+        if constexpr (joining) { return joinPattern(target, tools, count, circle.positions, place, out, &circle); }
+        else { return cutPattern(target, tools, count, circle.positions, place, out, &circle); }
     });
+}
+}
+
+MCGStatus mcg_cut_grid(const MCGShape *target, const MCGShape *const *tools,
+                       size_t count, MCGCutGrid grid, MCGShape **out) {
+    return sweepGrid<false>(target, tools, count, grid, out);
+}
+
+MCGStatus mcg_join_grid(const MCGShape *target, const MCGShape *const *tools,
+                        size_t count, MCGCutGrid grid, MCGShape **out) {
+    return sweepGrid<true>(target, tools, count, grid, out);
+}
+
+MCGStatus mcg_cut_circle(const MCGShape *target, const MCGShape *const *tools,
+                         size_t count, MCGCutCircle circle, MCGShape **out) {
+    return sweepCircle<false>(target, tools, count, circle, out);
+}
+
+MCGStatus mcg_join_circle(const MCGShape *target, const MCGShape *const *tools,
+                          size_t count, MCGCutCircle circle, MCGShape **out) {
+    return sweepCircle<true>(target, tools, count, circle, out);
 }
 
 MCGStatus mcg_cut_coincident_hole(const MCGShape *target, const MCGShape *tool,

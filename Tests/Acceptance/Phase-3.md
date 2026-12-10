@@ -693,6 +693,18 @@ Hosted checks compare the computed centroid and signed inertia tensor with analy
 
 The full hosted suite passed 462 tests in 77.8 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Patterned Extrude Join
+
+### Native workflow
+
+**Extrude → Join** showed six placement outlines on Stock Plate for a 3 × 2 grid with a named 15 mm column pitch and a 12 mm row pitch. The preview added 1,017.876 mm³ and reported one 20,217.876 mm³ solid. A 100 mm column step detached the copies, kept the last valid preview visible, and disabled Apply. Restoring `boss_pitch` enabled Apply. The saved part cold-reopened with one Valid stock body, six fused bosses, and the editable pitch expression. The final rebuilt app replayed that package at the same volume. Every native test instance exited.
+
+### Xcode and geometry checks
+
+Hosted checks grew the grid from six to nine bosses and changed the named pitch from 15 to 16.5 mm. A Hole on a non-seed boss followed its cap through the edit, Undo, Redo, and package reopen with the original stock identity. Circular To Face tests verified signed partial-sweep positions, exact added volume, and repeatable rim references as the end plane moved. Separate checks rejected detached and fully buried arrays. Standalone checks covered full turns and coalescing a round profile centered on its own orbit.
+
+At both signs of the minimum 0.000001 rad sweep, the seven nearly coincident bosses matched the expected joined volume within 0.0000001 mm³. Those two cases took 10.4 seconds combined and exercised the fallback for overlapping copies. The full hosted suite passed 465 tests in 88.4 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

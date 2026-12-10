@@ -215,6 +215,115 @@ final class CutWorkflowTests: XCTestCase {
     }
 
     @MainActor
+    func testCircularJoinPreservesTheAddedVolumeAtTheMinimumSweep() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let (stock, _) = try await makeStock(in: history, thickness: 8)
+        var sketch = SketchDraft()
+        try sketch.positionedCircle(center: Point2(35, 20), radius: 2)
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: sketch)), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+
+        let sweep = 0.000001
+        let chord = 20 * sin(sweep / 12)
+        let addedAreaPerStep = 8 * asin(chord / 4) + chord * sqrt(16 - chord * chord) / 2
+        // At this sweep, earlier discs change the adjacent-disc sum by less than the volume tolerance.
+        let expected = 19_200 + 3 * (4 * .pi + 6 * addedAreaPerStep)
+        for sign in [1.0, -1] {
+            let layout = try CircularCutPattern(count: 7, center: Point2(25, 20), sweep: sign * sweep)
+            let join = Feature(.extrude(.init(distance: 4, mode: .join, pattern: .circular(layout), startOffset: 7)),
+                               inputs: [.profile(profile.id), .target(stock.version)])
+            let version = BodyVersion(stock.id, join.id)
+            var package = history.current.package
+            package.manifest.features.append(join)
+            let proposed = try await history.prepare(package, editing: join.id)
+            let joined = try XCTUnwrap(proposed.result.versions[version])
+            XCTAssertEqual(proposed.result.active[stock.id], version)
+            XCTAssertEqual(joined.scene.properties.solidCount, 1)
+            XCTAssertEqual(joined.scene.properties.volume, expected, accuracy: 1e-7)
+        }
+    }
+
+    @MainActor
+    func testCircularJoinToFaceFollowsTheSignedSweepAndReplaysItsRims() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (stock, _) = try await makeStock(in: history, thickness: 8)
+        var stopDraft = SketchDraft()
+        try stopDraft.rectangle(Point2(70, 0), Point2(82, 12))
+        let stop = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: stopDraft)), inputs: [.datum(.xy)])
+        try await append(stop, to: history)
+        let stopSweep = Feature(.extrude(.init(distance: 15)), inputs: [.profile(stop.id)])
+        try await append(stopSweep, to: history)
+        let support = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == stopSweep.id })
+        let end = try await Self.topFace(of: support, at: 15, geometry: service)
+
+        let centers = [Point2(42, 20), Point2(30, 8), Point2(18, 20)]
+        var draft = SketchDraft()
+        try draft.positionedCircle(center: centers[0], radius: 2)
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        let pattern = try CircularCutPattern(count: 3, center: Point2(30, 20), sweep: -.pi)
+        let join = Feature(.extrude(.init(distance: 8, mode: .join, extent: .toFace,
+                                          pattern: .circular(pattern), startOffset: 6)),
+                           inputs: [.profile(profile.id), .target(stock.version), .face(support.version, end.key)])
+        try await append(join, to: history)
+        let version = BodyVersion(stock.id, join.id)
+
+        func verify(_ result: PartEvaluation, height: Double) throws -> [String] {
+            XCTAssertEqual(result.active[stock.id], version)
+            XCTAssertEqual(result.active[support.id], support.version)
+            XCTAssertNil(result.patternCutDiagnostics[join.id])
+            let body = try XCTUnwrap(result.versions[version])
+            XCTAssertEqual(body.scene.properties.volume, 19_200 + 12 * .pi * (height - 8), accuracy: 1e-7)
+            XCTAssertEqual(body.scene.properties.maximum.z, height, accuracy: 1e-7)
+            return try centers.map { try holeRim(in: body, center: $0, height: height) }
+        }
+
+        let rims = try verify(history.current, height: 15)
+        XCTAssertEqual(Set(rims).count, centers.count)
+        var taller = history.current.package
+        let stopIndex = try XCTUnwrap(taller.manifest.features.firstIndex { $0.id == stopSweep.id })
+        taller.manifest.features[stopIndex].parameters = .extrude(.init(distance: 17))
+        let replay = try await history.prepare(taller, editing: stopSweep.id)
+        XCTAssertTrue(replay.downstreamProblems.isEmpty)
+        try history.commit(replay)
+        XCTAssertEqual(try verify(history.current, height: 17), rims)
+
+        let saved = try JSONEncoder().encode(history.current.package.manifest)
+        let reopened = try await history.prepareOpen(.init(manifest: JSONDecoder().decode(PartManifest.self, from: saved)))
+        XCTAssertEqual(try verify(reopened, height: 17), rims)
+        XCTAssertEqual(reopened.package.manifest.features.last?.parameters, join.parameters)
+
+        let committed = history.current.package.manifest
+        let committedSolid = try XCTUnwrap(history.current.versions[version]?.scene.solid)
+        let detached = try CircularCutPattern(count: 3, center: Point2(15, 20), sweep: -.pi)
+        var rejected = history.current.package
+        let joinIndex = try XCTUnwrap(rejected.manifest.features.firstIndex { $0.id == join.id })
+        rejected.manifest.features[joinIndex].parameters = .extrude(.init(
+            distance: 8, mode: .join, extent: .toFace, pattern: .circular(detached), startOffset: 6))
+        do {
+            _ = try await history.prepare(rejected, editing: join.id)
+            XCTFail("Join should reject detached bosses.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .multipleResults)
+        }
+        XCTAssertEqual(history.current.package.manifest, committed)
+        XCTAssertTrue(history.current.versions[version]?.scene.solid === committedSolid)
+
+        rejected.manifest.features[joinIndex].inputs = [.profile(profile.id), .target(stock.version)]
+        rejected.manifest.features[joinIndex].parameters = .extrude(.init(
+            distance: 1, mode: .join, pattern: .circular(pattern), startOffset: 6))
+        do {
+            _ = try await history.prepare(rejected, editing: join.id)
+            XCTFail("Patterned Join should reject bosses that only occupy existing stock.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .noMaterialEffect)
+        }
+        XCTAssertEqual(history.current.package.manifest, committed)
+        XCTAssertTrue(history.current.versions[version]?.scene.solid === committedSolid)
+    }
+
+    @MainActor
     func testThroughGridReplaysAfterStockChangeAndKeepsPatternEdgeReferences() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))
@@ -1514,7 +1623,7 @@ final class CutWorkflowTests: XCTestCase {
     }
 
     @MainActor
-    func testSketchCutLayoutPicksTheSolvedCenterAndCommitsTheShownPattern() async throws {
+    func testSketchPatternLayoutPicksTheSolvedCenterAndCommitsTheShownPattern() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))
         let (stock, _) = try await makeStock(in: history, thickness: 8)
@@ -1564,7 +1673,7 @@ final class CutWorkflowTests: XCTestCase {
         document.pickPatternCenter(at: cursor, size: size, matrix: matrix, pane: pane, section: nil,
                                    generation: document.viewportGeneration)
         XCTAssertFalse(document.isPickingPatternCenter)
-        let layout = try XCTUnwrap(document.viewportCutLayout)
+        let layout = try XCTUnwrap(document.viewportSketchPatternLayout)
         XCTAssertEqual(layout.frame, startFrame)
         guard case .circular(let pattern) = layout.pattern else { return XCTFail("Expected a circular pattern.") }
         let solved = try XCTUnwrap(document.part.sketches[sketch.id]?.solution.sketch)
@@ -1579,7 +1688,7 @@ final class CutWorkflowTests: XCTestCase {
         document.previewCommand()
         for _ in 0..<300 where document.isWorking { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected the cuts shown in the layout.")
-        XCTAssertNil(document.viewportCutLayout)
+        XCTAssertNil(document.viewportSketchPatternLayout)
         document.togglePatternCenterPicking()
         XCTAssertNil(document.preview)
         document.cancelCommand()
@@ -1798,10 +1907,10 @@ final class CutWorkflowTests: XCTestCase {
         let entity = SketchEntity(.line(Point2(3, 4), Point2(7, 5)))
         let projection = ViewportSketchProjection(camera: camera, size: size, aspect: aspect, comparesBlueprint: true)
         let grid = try RectangularCutPattern(columns: 2, rows: 2, columnSpacing: -5, rowSpacing: 6)
-        let rect = SketchCutLayout(profile: CADID(), frame: frame, entities: [entity], pattern: .rectangular(grid))
+        let rect = SketchPatternLayout(profile: CADID(), frame: frame, entities: [entity], pattern: .rectangular(grid))
         XCTAssertEqual(rect.outlines(in: projection).last?.spans.first?.first, frame.world(Point2(-2, 10)))
         let circle = try CircularCutPattern(count: 3, center: .zero, sweep: -.pi / 2)
-        let circular = SketchCutLayout(profile: rect.profile, frame: frame, entities: [entity], pattern: .circular(circle))
+        let circular = SketchPatternLayout(profile: rect.profile, frame: frame, entities: [entity], pattern: .circular(circle))
         let finalCopy = try XCTUnwrap(circular.outlines(in: projection)[2].spans.first?.first)
         XCTAssertLessThan(simd_distance(finalCopy, frame.world(Point2(4, -3))), 1e-8)
         camera.angles = Camera.Orientation.front.angles
