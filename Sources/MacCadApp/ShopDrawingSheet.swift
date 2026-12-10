@@ -177,7 +177,8 @@ struct ShopDrawingPDF {
     let issues: [String]
 
     static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = [],
-                       centerMarks: Bool = false, printScale: ShopDrawingSettings.PrintScale = .automatic) throws -> Self {
+                       centerMarks: Bool = false, boltCircles: Bool = false,
+                       printScale: ShopDrawingSettings.PrintScale = .automatic) throws -> Self {
         let pointsPerMillimeter = 72.0 / 25.4
         var page = CGRect(x: 0, y: 0, width: 420 * pointsPerMillimeter, height: 297 * pointsPerMillimeter)
         let bytes = NSMutableData()
@@ -190,7 +191,7 @@ struct ShopDrawingPDF {
         let designer = Designer(context: context)
         context.beginPDFPage(nil)
         let issues = designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions), centerMarks: centerMarks,
-                                   printScale: printScale, page: page, pointsPerMillimeter: pointsPerMillimeter)
+                                   boltCircles: boltCircles, printScale: printScale, page: page, pointsPerMillimeter: pointsPerMillimeter)
         context.endPDFPage()
         context.closePDF()
         return Self(data: bytes as Data, issues: issues)
@@ -265,7 +266,7 @@ struct ShopDrawingPDF {
         private let accent = CGColor(red: 0.07, green: 0.30, blue: 0.50, alpha: 1)
         private let hatch = CGColor(red: 0.53, green: 0.64, blue: 0.74, alpha: 1)
 
-        func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool,
+        func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool, boltCircles: Bool,
                   printScale: ShopDrawingSettings.PrintScale, page: CGRect, pointsPerMillimeter: Double) -> [String] {
             let margin = 34.0
             let width = page.width - 2 * margin
@@ -314,6 +315,7 @@ struct ShopDrawingPDF {
                              size: 12, color: secondary)
                     }
                 } else {
+                    if boltCircles { drawBoltCircles(sheet, view: view, in: panel, scale: scale) }
                     for span in sheet.outlines[view] ?? [] { line(span.map { panel.point($0, scale: scale) }, color: ink, width: 0.9) }
                     if centerMarks {
                         let labeled = dimensions.marks.filter { $0.view == view }.map(\.center)
@@ -562,6 +564,23 @@ struct ShopDrawingPDF {
         private func drawCenterCross(at point: CGPoint, halfLength: Double, color: CGColor, width: Double) {
             line([translated(point, by: SIMD2(-halfLength, 0)), translated(point, by: SIMD2(halfLength, 0))], color: color, width: width)
             line([translated(point, by: SIMD2(0, -halfLength)), translated(point, by: SIMD2(0, halfLength))], color: color, width: width)
+        }
+
+        private func drawBoltCircles(_ sheet: ShopDrawingSheet, view: ShopDrawingSheet.View, in panel: Panel, scale: Double) {
+            let circles = sheet.boltCircles(in: view)
+            guard !circles.isEmpty else { return }
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.clip(to: panel.frame.insetBy(dx: 6, dy: 30))
+            context.setStrokeColor(hatch)
+            context.setLineWidth(0.5)
+            context.setLineDash(phase: 0, lengths: [6, 2, 1.5, 2])
+            for circle in circles {
+                let center = panel.point(view.project(circle.center - sheet.origin), scale: scale)
+                let radius = circle.radius * scale
+                context.strokeEllipse(in: CGRect(x: center.x - radius, y: center.y - radius,
+                                                 width: 2 * radius, height: 2 * radius))
+            }
         }
 
         private func drawLeaders(_ sheet: ShopDrawingSheet, count: Int, panels: [ShopDrawingSheet.View: Panel], scale: Double,

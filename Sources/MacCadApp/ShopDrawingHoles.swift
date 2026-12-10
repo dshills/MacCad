@@ -10,15 +10,26 @@ struct ShopDrawingCenter: Identifiable, Sendable {
 }
 
 struct ShopDrawingHole: Sendable {
+    struct BoltCircle: Sendable {
+        let center: SIMD3<Double>
+        let radius: Double
+    }
+
     let id: CADID
     let title: String
     let lines: [String]
     let centers: [ShopDrawingCenter]
     let outward: SIMD3<Double>
     let entranceRadius: Double
+    let boltCircle: BoltCircle?
     let issue: String?
 
     var anchors: [SIMD3<Double>] { centers.map(\.world) }
+
+    func isEndOn(in view: ShopDrawingSheet.View) -> Bool {
+        issue == nil && simd_dot(outward, view.towardViewer) > 0 &&
+            simd_length(simd_cross(outward, view.towardViewer)) <= sin(SketchSolver.angularTolerance)
+    }
 }
 
 struct ShopDrawingResolvedDimension: Sendable {
@@ -34,17 +45,29 @@ extension ShopDrawingSheet {
     }
 
     private func centers(in view: View) -> [ShopDrawingCenter] {
-        let normal = view.towardViewer
         let visible = visibleEntries[view, default: [:]]
-        return holes.filter { hole in
-            hole.issue == nil && simd_dot(hole.outward, normal) > 0 &&
-                simd_length(simd_cross(hole.outward, normal)) <= sin(SketchSolver.angularTolerance)
-        }.flatMap(\.centers).filter { visible[$0.id] != nil }
+        return holes.filter { $0.isEndOn(in: view) }.flatMap(\.centers).filter { visible[$0.id] != nil }
     }
 
     func standaloneCenterMarks(in view: View, excluding labeledCenters: [ShopDrawingCenter] = []) -> [ShopDrawingCenter] {
         var marked = Set(labeledCenters.map { view.project($0.world - origin) })
         return centers(in: view).filter { marked.insert(view.project($0.world - origin)).inserted }
+    }
+
+    func boltCircles(in view: View) -> [ShopDrawingHole.BoltCircle] {
+        guard let visible = visibleEntries[view] else { return [] }
+        let tolerance = SketchSolver.linearTolerance
+        var circles: [ShopDrawingHole.BoltCircle] = []
+        for hole in holes where hole.isEndOn(in: view) {
+            guard let circle = hole.boltCircle, hole.centers.filter({ visible[$0.id] != nil }).count >= 2 else { continue }
+            let center = view.project(circle.center - origin)
+            guard !circles.contains(where: {
+                abs($0.radius - circle.radius) <= tolerance &&
+                    simd_distance(view.project($0.center - origin), center) <= tolerance
+            }) else { continue }
+            circles.append(circle)
+        }
+        return circles
     }
 
     func resolve(_ dimension: ShopDrawingDimension) -> ShopDrawingResolvedDimension {
@@ -97,7 +120,7 @@ enum ShopDrawingHoles {
 
             func unavailable(_ message: String) -> ShopDrawingHole {
                 ShopDrawingHole(id: feature.id, title: feature.name, lines: [], centers: [],
-                                outward: .zero, entranceRadius: 0, issue: message)
+                                outward: .zero, entranceRadius: 0, boltCircle: nil, issue: message)
             }
 
             let state = part.states[feature.id]
@@ -161,9 +184,13 @@ enum ShopDrawingHoles {
                 continue
             }
             let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics)
+            let boltCircle: ShopDrawingHole.BoltCircle? = if case .circular(let pattern)? = hole.pattern {
+                .init(center: frame.world(pattern.center),
+                      radius: hole.pitchCircle.map { $0.diameter / 2 } ?? simd_distance(pattern.center, hole.center))
+            } else { nil }
             drawings.append(ShopDrawingHole(id: feature.id, title: feature.name, lines: labels.lines,
                                             centers: centers, outward: path.placement.direction(path.outward),
-                                            entranceRadius: entranceRadius, issue: nil))
+                                            entranceRadius: entranceRadius, boltCircle: boltCircle, issue: nil))
         }
         try Task.checkCancellation()
         return drawings

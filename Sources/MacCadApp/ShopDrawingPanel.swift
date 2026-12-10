@@ -61,6 +61,7 @@ struct ShopDrawingPanel: View {
         let meshID: UUID?
         let section: Section
         let centerMarks: Bool
+        let boltCircles: Bool
         let printScale: ShopDrawingSettings.PrintScale
         let dimensions: [ShopDrawingDimension]
 
@@ -89,6 +90,7 @@ struct ShopDrawingPanel: View {
     @State private var selectedBody: CADID?
     @State private var section: Section
     @State private var centerMarks: Bool
+    @State private var boltCircles: Bool
     @State private var printScale: ShopDrawingSettings.PrintScale
     @State private var dimensions: [ShopDrawingDimension]
     @State private var showsDimensionEditor = false
@@ -110,6 +112,7 @@ struct ShopDrawingPanel: View {
         _selectedBody = State(initialValue: body)
         _section = State(initialValue: Section(layout: layout))
         _centerMarks = State(initialValue: layout?.centerMarks ?? false)
+        _boltCircles = State(initialValue: layout?.boltCircles ?? false)
         _printScale = State(initialValue: layout?.printScale ?? .automatic)
         _dimensions = State(initialValue: layout?.dimensions ?? [])
     }
@@ -129,7 +132,8 @@ struct ShopDrawingPanel: View {
         let manifest = part.package.manifest
         let meshID = part.active[selectedBody].flatMap { part.versions[$0]?.scene.mesh.id }
         return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, meshID: meshID,
-                       section: section, centerMarks: centerMarks, printScale: printScale, dimensions: dimensions)
+                       section: section, centerMarks: centerMarks, boltCircles: boltCircles,
+                       printScale: printScale, dimensions: dimensions)
     }
 
     private var current: Preview? { preview.flatMap { $0.request == request ? $0 : nil } }
@@ -156,7 +160,7 @@ struct ShopDrawingPanel: View {
     private var hasLayoutChanges: Bool {
         guard let savedLayout else { return true }
         return Section(layout: savedLayout) != section || savedLayout.centerMarks != centerMarks
-            || savedLayout.printScale != printScale || savedLayout.dimensions != dimensions
+            || savedLayout.boltCircles != boltCircles || savedLayout.printScale != printScale || savedLayout.dimensions != dimensions
     }
     private var canSaveLayout: Bool {
         guard !document.editing, !coordinatePending, hasLayoutChanges, let current else { return false }
@@ -272,6 +276,10 @@ struct ShopDrawingPanel: View {
                         .toggleStyle(.checkbox)
                         .fixedSize()
                         .help("Mark the centers of verified hole openings viewed straight on")
+                    Toggle("Bolt Circles", isOn: $boltCircles)
+                        .toggleStyle(.checkbox)
+                        .fixedSize()
+                        .help("Draw pitch circles through visible openings of circular Hole patterns")
                     Picker("Scale", selection: $printScale) {
                         ForEach(ShopDrawingSettings.PrintScale.allCases, id: \.self) { scale in
                             Text(scale.title).tag(scale)
@@ -424,7 +432,7 @@ struct ShopDrawingPanel: View {
             }
             try Task.checkCancellation()
             let pdf = try ShopDrawingPDF.render(sheet, dimensions: key.dimensions, centerMarks: key.centerMarks,
-                                                printScale: key.printScale)
+                                                boltCircles: key.boltCircles, printScale: key.printScale)
             guard let rendered = PDFDocument(data: pdf.data), rendered.pageCount == 1 else {
                 throw ShopDrawingError.message("MacCad couldn’t open the generated sheet.")
             }
@@ -444,7 +452,7 @@ struct ShopDrawingPanel: View {
             let key = current.request
             let layout = try ShopDrawingSettings(bodyID: key.bodyID, sectionPosition: key.section.position,
                                                  sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
-                                                 centerMarks: key.centerMarks, printScale: key.printScale,
+                                                 centerMarks: key.centerMarks, boltCircles: key.boltCircles, printScale: key.printScale,
                                                  dimensions: key.dimensions)
             if document.saveShopDrawing(layout) { report("Layout saved in the part. Save the part to keep it on disk.") }
             else { report(document.error ?? "The layout couldn’t be saved.") }
@@ -455,6 +463,7 @@ struct ShopDrawingPanel: View {
         resetCoordinateInput()
         section = Section(layout: layout)
         centerMarks = layout?.centerMarks ?? false
+        boltCircles = layout?.boltCircles ?? false
         printScale = layout?.printScale ?? .automatic
         dimensions = layout?.dimensions ?? []
     }

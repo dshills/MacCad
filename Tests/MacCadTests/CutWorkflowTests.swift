@@ -3922,6 +3922,137 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
     }
 
+    @MainActor func testShopDrawingBoltCirclesPersistPerBodyAndDefaultOff() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 10)
+        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 10)
+        let second = try bodyFor(secondExtrusion.id, in: history)
+        let legacy = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.4)
+        let data = try JSONEncoder().encode(legacy)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(record["boltCircles"])
+        XCTAssertFalse(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).boltCircles)
+        var invalid = record
+        invalid["boltCircles"] = "on"
+        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: invalid)))
+
+        let enabled = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.4, boltCircles: true)
+        let other = try ShopDrawingSettings(bodyID: second.id)
+        XCTAssertTrue(try history.saveShopDrawing(other))
+        XCTAssertTrue(try history.saveShopDrawing(legacy))
+        XCTAssertTrue(try history.saveShopDrawing(enabled))
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, legacy)
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Bolt Circles.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, enabled)
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
+    }
+
+    @MainActor func testShopDrawingBoltCircleUpdatesPrintSpanAndRequiresVisibleRims() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 8, geometry: service)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let orbit = Point2(27, 18)
+        let circular = try CircularCutPattern(count: 4, center: orbit, sweep: 2 * .pi)
+        let pitchFormula = try ParameterFormula("drawing_pitch", unit: .mm)
+
+        func patternedHole(omitting omissions: Set<HolePatternPosition> = []) throws -> HoleParameters {
+            let pitch = try HoleParameters.PitchCircle(diameter: 20, seedAngle: 0)
+            return try HoleParameters(frame: top.frame, center: orbit + Point2(10, 0), diameter: 4,
+                                      depth: .throughAll, pattern: .circular(circular), pitchCircle: pitch,
+                                      omittedPositions: omissions)
+        }
+        func parameter(_ pitch: Double) throws -> DocumentParameter {
+            try DocumentParameter(name: "drawing_pitch", kind: .length, formula: ParameterFormula("\(pitch) mm", unit: .mm))
+        }
+        func prepare() async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Bolt Circle Plate",
+                                               sectionFraction: 0.5, in: history.current, geometry: service)
+        }
+        func circle(in drawing: ShopDrawingSheet) throws -> ShopDrawingHole.BoltCircle {
+            XCTAssertEqual(drawing.boltCircles(in: .top).count, 1)
+            XCTAssertTrue(drawing.boltCircles(in: .front).isEmpty)
+            XCTAssertTrue(drawing.boltCircles(in: .right).isEmpty)
+            XCTAssertTrue(drawing.boltCircles(in: drawing.sectionView).isEmpty)
+            return try XCTUnwrap(drawing.boltCircles(in: .top).first)
+        }
+
+        let hole = Feature(.hole(try patternedHole()), inputs: [.target(stock.version), .face(stock.version, top.key)],
+                           expressions: [FeatureExpression(field: .pitchDiameter, formula: pitchFormula)])
+        var package = history.current.package
+        package.manifest.setParameters([try parameter(20)])
+        package.manifest.features.append(hole)
+        try history.commit(try await history.prepare(package))
+        let initial = try await prepare()
+        let initialCircle = try circle(in: initial)
+        assertDistance(initialCircle.center, top.frame.world(orbit), accuracy: 1e-7)
+        XCTAssertEqual(initialCircle.radius, 10, accuracy: 1e-7)
+
+        let unmarked = try ShopDrawingPDF.render(initial, printScale: .actualSize)
+        let marked = try ShopDrawingPDF.render(initial, boltCircles: true, printScale: .actualSize)
+        XCTAssertEqual(unmarked.issues, marked.issues)
+        XCTAssertEqual(try drawingCircleCount(diameter: 20, in: unmarked), 0)
+        XCTAssertEqual(try drawingCircleCount(diameter: 20, in: marked), 1)
+
+        package = history.current.package
+        package.manifest.setParameters([try parameter(30)])
+        try history.commit(try await history.prepare(package))
+        let rebuilt = try await prepare()
+        XCTAssertEqual(try circle(in: rebuilt).radius, 15, accuracy: 1e-7)
+        let rebuiltPDF = try ShopDrawingPDF.render(rebuilt, boltCircles: true, printScale: .actualSize)
+        XCTAssertEqual(try drawingCircleCount(diameter: 20, in: rebuiltPDF), 0)
+        XCTAssertEqual(try drawingCircleCount(diameter: 30, in: rebuiltPDF), 1)
+
+        try await editFeature(hole.id, in: history) {
+            $0.parameters = .hole(try patternedHole(omitting: [.circular(instance: 2), .circular(instance: 3), .circular(instance: 4)]))
+        }
+        let afterOmission = try await prepare()
+        XCTAssertEqual(afterOmission.centers(for: .top).count, 1)
+        XCTAssertTrue(afterOmission.boltCircles(in: .top).isEmpty)
+        let omittedPDF = try ShopDrawingPDF.render(afterOmission, boltCircles: true, printScale: .actualSize)
+        XCTAssertTrue(omittedPDF.issues.isEmpty)
+        XCTAssertEqual(try drawingCircleCount(diameter: 30, in: omittedPDF), 0)
+    }
+
+    private func drawingCircleCount(diameter: Double, in drawing: ShopDrawingPDF) throws -> Int {
+        final class CirclePaths {
+            var current: [CGPDFReal] = []
+            var spans: [CGPDFReal] = []
+        }
+        let paths = CirclePaths()
+        let table = try XCTUnwrap(CGPDFOperatorTableCreate())
+        defer { CGPDFOperatorTableRelease(table) }
+        CGPDFOperatorTableSetCallback(table, "m") { scanner, info in
+            guard let info else { return }
+            let paths = Unmanaged<CirclePaths>.fromOpaque(info).takeUnretainedValue()
+            paths.current.removeAll()
+            var x: CGPDFReal = 0, y: CGPDFReal = 0
+            if CGPDFScannerPopNumber(scanner, &y), CGPDFScannerPopNumber(scanner, &x) { paths.current.append(x) }
+        }
+        CGPDFOperatorTableSetCallback(table, "c") { scanner, info in
+            guard let info else { return }
+            let paths = Unmanaged<CirclePaths>.fromOpaque(info).takeUnretainedValue()
+            var y: CGPDFReal = 0, x: CGPDFReal = 0
+            if CGPDFScannerPopNumber(scanner, &y), CGPDFScannerPopNumber(scanner, &x) { paths.current.append(x) }
+        }
+        CGPDFOperatorTableSetCallback(table, "S") { _, info in
+            guard let info else { return }
+            let paths = Unmanaged<CirclePaths>.fromOpaque(info).takeUnretainedValue()
+            if paths.current.count == 5, let min = paths.current.min(), let max = paths.current.max() {
+                paths.spans.append(max - min)
+            }
+            paths.current.removeAll()
+        }
+        let document = try XCTUnwrap(PDFDocument(data: drawing.data))
+        let page = try XCTUnwrap(document.page(at: 0)?.pageRef)
+        let stream = try XCTUnwrap(CGPDFContentStreamCreateWithPage(page))
+        defer { CGPDFContentStreamRelease(stream) }
+        let scanner = try XCTUnwrap(CGPDFScannerCreate(stream, table, Unmanaged.passUnretained(paths).toOpaque()))
+        defer { CGPDFScannerRelease(scanner) }
+        withExtendedLifetime(document) { XCTAssertTrue(CGPDFScannerScan(scanner)) }
+        return paths.spans.filter { abs($0 - diameter * 72 / 25.4) < 0.01 }.count
+    }
+
     @MainActor func testShopDrawingPrintScalePersistsAndDefaultsToAutomatic() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)
