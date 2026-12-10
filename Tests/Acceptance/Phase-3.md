@@ -1611,6 +1611,16 @@ The hosted AppKit checks covered position-only drag samples, reported deltas, Sh
 
 The full Xcode suite executed 654 tests in 121.718 seconds with 651 passes, three opt-in skips, and zero failures. The full command took 158.312 seconds including the build. The test apps exited, managed scratch was empty, and recovery matched its baseline. The disposable models, isolated builds, result bundles, logs, and two inactive Interface Builder pipe directories were removed.
 
+## Rounded rectangular tapers
+
+In a disposable copy of the Rounded Aluminum Enclosure example, editing Enclosure Blank to an 8° draft rebuilt the downstream Open-Top Shell as part of Preview and Apply. The result kept its 84 × 54 mm footprint and 26 mm height, with visibly tapered outer walls and rounded interior corners. Its volume was 33,593.205 mm³. Undo restored the straight shell at 34,611.734 mm³. Redo and reopening the saved package restored the 8° shell with both features Valid.
+
+During the native preview check, a 22° input would have collapsed the end corner radius. The inspector marked Draft Angle, disabled Apply, and retained the valid 8° preview. Returning to 8° re-enabled Apply.
+
+The hosted tests measured both caps, all eight quarter-circle rim arcs, the four conical walls, and the exact solid and cavity volumes. They verified unchanged cap, wall, and rim references, an end-face sketch, and Shell's floor reference through named depth and angle edits, Undo and Redo, and save and reopen. A two-instance reverse Cut retained both rounded pockets in the last valid preview after a corner collapsed. Seven focused Xcode tests passed in 2.051 seconds.
+
+The full Xcode suite completed in 157.82 seconds with 653 passes, three opt-in skips, and zero failures. Native and hosted test processes exited. Managed scratch was empty and the recovery directory matched its baseline. The disposable enclosure, isolated build, result bundles, logs, and empty temporary directories from the verification were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

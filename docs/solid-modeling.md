@@ -133,7 +133,7 @@ Blueprint scales its verified fillet and chamfer lengths with the solid. Shop dr
 
 ## Shell an enclosure
 
-1. Choose **Model → Shell** on a rectangular, rounded rectangular, circular, or obround prism without internal openings. Shell also accepts tapered rectangular or rounded rectangular blanks and circular tapers with coaxial caps. To make a tapered enclosure with rounded corners, use **Draft Faces → Select All Walls** on a rounded rectangle extrusion. A two-section **Loft** works when each corresponding rounded corner keeps the same axis. Moved and imported STEP bodies can supply these shapes.
+1. Choose **Model → Shell** on a rectangular, rounded rectangular, circular, or obround prism without internal openings. Shell also accepts tapered rectangular or rounded rectangular blanks and circular tapers with coaxial caps. For a tapered enclosure, set the **Draft Angle** when extruding the blank. You can also use **Draft Faces → Select All Walls** on an existing extrusion, or use a two-section **Loft** with corresponding rounded corners on the same axes. Moved and imported STEP bodies can supply these shapes.
 2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. **Wall Thickness** is measured perpendicular to the exterior wall, even on a taper. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters.
 3. Choose **Preview**, then **Look at Opening** to face the cavity. Check **Stock Depth**, **Cavity Depth**, and the remaining material volume before **Apply**. The shell keeps the outside dimensions and target body identity. You can use the cavity floor as the support for a later feature such as Hole.
 
@@ -157,9 +157,9 @@ Blueprint scales its verified fillet and chamfer lengths with the solid. Shop dr
 
 ## Taper an extrusion or cut
 
-1. Finish a sketch with one circle or one rectangle. If the sketch has other geometry, choose **Selected Contours** and select only that outline.
+1. Finish a sketch with one circle, rectangle, or rounded rectangle with four equal quarter-circle corners. If the sketch has other geometry, choose **Selected Contours** and select only that outline.
 2. Set **Cross Section** to **Solid Profile**, choose **Fixed Depth**, and use **Normal** or **Reverse**. Enter the distance and a **Draft Angle** from −30° to 30°. The start outline keeps the sketch dimensions, including when using **Offset Plane**. A positive angle narrows the profile toward the end, a negative angle widens it, and zero gives straight walls. You can use a named angle parameter.
-3. For a tapered pocket, choose **Cut** and the stock body. **Join** and **Cut** can repeat the tapered tool in a rectangular or circular pattern. Choose **Preview** to check the solid and the material added or removed, then **Apply**. If a positive angle collapses the end profile, reduce the angle or depth. The previous valid preview stays visible while you correct the inputs.
+3. For a tapered pocket, choose **Cut** and the stock body. **Join** and **Cut** can repeat the tapered tool in a rectangular or circular pattern. Choose **Preview** to check the solid and the material added or removed, then **Apply**. If a positive angle collapses the end profile or a rounded corner, reduce the angle or depth. The previous valid preview stays visible while you correct the inputs.
 
 ## Extrude a thin wall from a sketch path
 

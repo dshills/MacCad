@@ -1084,6 +1084,180 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(reopened.package.manifest.features.first { $0.id == extrusion.id }?.expressions, extrusion.expressions)
     }
 
+    @MainActor func testRoundedTaperedExtrusionReplaysNamedDepthAndAngleWithStableFaces() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let origin = Point2(-12, 5), width = 24.0, height = 16.0, radius = 4.0, start = 2.0
+        var draft = SketchDraft()
+        try draft.positionedRoundedRectangle(lowerLeft: origin, width: width, height: height, radius: radius)
+        let profile = Feature.sketch(draft)
+        func parameters(depth: Int, angle: Int) throws -> [DocumentParameter] {
+            [DocumentParameter(name: "height", kind: .length, formula: try .init("\(depth) mm", unit: .mm)),
+             DocumentParameter(name: "taper", kind: .angle, formula: try .init("\(angle) deg", unit: .mm))]
+        }
+        try await setParameters(parameters(depth: 8, angle: 0), in: history)
+        try await append(profile, to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        document.selectFeature(profile.id)
+        document.beginCommand(.extrude)
+        document.setUsesStartOffset(true)
+        let command = try XCTUnwrap(document.command)
+        let taper = try XCTUnwrap(ModelNumericInput(.extrudeDraftAngle, for: command, sketchSpace: .datum))
+        await document.applyCommand {
+            $0.amount = "height"
+            $0.startOffset = "2 mm"
+            taper.setText("taper", in: &$0)
+        }
+        let extrusion = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(Set(extrusion.expressions.map(\.field)), [.amount, .extrudeDraftAngle])
+
+        history.open(try await history.prepareOpen(document.part.package))
+        let original = try firstBody(in: history)
+        let up = SIMD3<Double>(0, 0, 1)
+        let startCap = try await original.planarFace(normal: -up, offset: -start, geometry: service)
+        let endCap = try await original.planarFace(normal: up, offset: start + 8, geometry: service)
+        let endFrame = try await service.frame(of: endCap, on: original.scene.solid)
+        let witness = try await add(.sketch(.init(frame: endFrame, draft: .rectangle(.zero, Point2(1, 1)))),
+                                    inputs: [.face(original.version, endCap)], to: history)
+        let wall = 1.25, floor = 1.5
+        let shell = try await add(.shell(try .init(thickness: wall, floorThickness: floor)),
+                                  inputs: [.target(original.version), .face(original.version, endCap)], to: history)
+        let shelledVersion = BodyVersion(original.id, shell.id)
+        let initialShell = try XCTUnwrap(history.current.versions[shelledVersion])
+        let floorKey = try await initialShell.planarFace(normal: up, offset: start + floor, geometry: service)
+        let mesh = original.scene.mesh
+        let wallKeys = Set(mesh.faceReferences.values).subtracting([startCap, endCap])
+        let cornerWalls = Set(mesh.faceReferences.filter { !mesh.planarFaceKeys.contains($0.key) }.values)
+        let rimKeys = Set(mesh.circularEdges.compactMap { mesh.edgeReferences[$0.key] })
+        XCTAssertEqual(wallKeys.count, 8)
+        XCTAssertEqual(cornerWalls.count, 4)
+        XCTAssertEqual(rimKeys.count, 8)
+
+        let centers = [origin + Point2(radius, radius), origin + Point2(width - radius, radius),
+                       origin + Point2(radius, height - radius), origin + Point2(width - radius, height - radius)]
+        func check(_ part: PartEvaluation, depth: Double, degrees: Double) async throws {
+            let body = try XCTUnwrap(part.versions[original.version])
+            let solid = body.scene.solid, mesh = body.scene.mesh
+            let angle = degrees * .pi / 180, slope = tan(angle)
+            let inset = depth * slope
+            let minInset = min(0, inset)
+            let expectedVolume = roundedTaperVolume(width: width, height: height, radius: radius, depth: depth, inset: inset)
+            assertValid(part, extrusion.id, witness.id, shell.id)
+            XCTAssertEqual(part.active, [original.id: shelledVersion])
+            XCTAssertEqual(Set(mesh.faceReferences.values).subtracting([startCap, endCap]), wallKeys)
+            XCTAssertEqual(Set(mesh.circularEdges.compactMap { mesh.edgeReferences[$0.key] }), rimKeys)
+            assertSolid(body.scene.properties, volume: expectedVolume,
+                        min: SIMD3(origin.x + minInset, origin.y + minInset, start),
+                        max: SIMD3(origin.x + width - minInset, origin.y + height - minInset, start + depth),
+                        volumeAccuracy: 1e-6, boundsAccuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(part.sketches[witness.id]?.frame.origin.z), start + depth, accuracy: 1e-7)
+            for (cap, z, signedInset) in [(startCap, start, 0.0), (endCap, start + depth, inset)] {
+                let plane = try await service.plane(ofFace: cap, on: solid)
+                let (area, _) = try await service.measure(solid, key: cap, kind: .area)
+                XCTAssertEqual(plane.origin.z, z, accuracy: 1e-7)
+                XCTAssertEqual(area, roundedTaperArea(width: width, height: height, radius: radius, inset: signedInset), accuracy: 1e-6)
+                for center in centers {
+                    let expected = SIMD3(center.x, center.y, z)
+                    let arc = try XCTUnwrap(mesh.circularEdges.first { simd_distance(mesh.worldPoint($0.center), expected) < 1e-7 })
+                    XCTAssertEqual(arc.radius, radius - signedInset, accuracy: 1e-7)
+                    let (length, _) = try await service.measure(solid, key: "", kind: .length, meshOrdinal: arc.key)
+                    XCTAssertEqual(length, (radius - signedInset) * .pi / 2, accuracy: 1e-7)
+                }
+            }
+            for key in cornerWalls {
+                let (area, _) = try await service.measure(solid, key: key, kind: .area)
+                XCTAssertEqual(area, .pi / 4 * (2 * radius - inset) * hypot(depth, inset), accuracy: 1e-6)
+            }
+            let shelled = try XCTUnwrap(part.versions[shelledVersion])
+            let floorInset = floor * slope + wall / cos(angle), cavityDepth = depth - floor
+            let cavity = roundedTaperVolume(width: width - 2 * floorInset, height: height - 2 * floorInset,
+                                            radius: radius - floorInset, depth: cavityDepth, inset: cavityDepth * slope)
+            assertSolid(shelled.scene.properties, volume: expectedVolume - cavity, volumeAccuracy: 1e-6)
+            let floorPlane = try await service.plane(ofFace: floorKey, on: shelled.scene.solid)
+            let (floorArea, _) = try await service.measure(shelled.scene.solid, key: floorKey, kind: .area)
+            XCTAssertEqual(floorPlane.origin.z, start + floor, accuracy: 1e-7)
+            XCTAssertEqual(floorArea, roundedTaperArea(width: width, height: height, radius: radius, inset: floorInset), accuracy: 1e-6)
+            let shellMesh = shelled.scene.mesh
+            XCTAssertEqual(Set(shellMesh.faceKeys).subtracting(shellMesh.planarFaceKeys).count, 8)
+        }
+        try await check(history.current, depth: 8, degrees: 0)
+        try await setParameters(parameters(depth: 12, angle: 7), in: history, checkDownstream: true)
+        try await check(history.current, depth: 12, degrees: 7)
+        try await setParameters(parameters(depth: 12, angle: -4), in: history, checkDownstream: true)
+        try await check(history.current, depth: 12, degrees: -4)
+        history.undo()
+        try await check(history.current, depth: 12, degrees: 7)
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Rounded Taper.maccad")
+        try await check(reopened, depth: 12, degrees: -4)
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == extrusion.id }?.expressions, extrusion.expressions)
+    }
+
+    @MainActor func testReverseRoundedTaperedCutKeepsLastValidPatternAfterCornerCollapse() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let (stock, _) = try await makeStock(in: history, size: Point2(48, 34), thickness: 14)
+        let width = 12.0, height = 10.0, radius = 2.0, depth = 8.0
+        var draft = SketchDraft()
+        try draft.positionedRoundedRectangle(lowerLeft: Point2(6, 9), width: width, height: height, radius: radius)
+        let profile = try await add(Feature.sketch(draft, offset: 14), to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        document.selectFeature(profile.id)
+        document.beginCommand(.cut)
+        document.setSweepDirection(.reverse)
+        let command = try XCTUnwrap(document.command)
+        let taper = try XCTUnwrap(ModelNumericInput(.extrudeDraftAngle, for: command, sketchSpace: .datum))
+        let committed = document.part.package.manifest
+
+        func check(_ body: EvaluatedBody, degrees: Double) {
+            let inset = depth * tan(degrees * .pi / 180)
+            let removal = roundedTaperVolume(width: width, height: height, radius: radius, depth: depth, inset: inset)
+            XCTAssertEqual(body.id, stock.id)
+            assertSolid(body.scene.properties, volume: stock.scene.properties.volume - 2 * removal, volumeAccuracy: 1e-6)
+            let mesh = body.scene.mesh
+            for (z, expectedRadius) in [(14.0, radius), (6.0, radius - inset)] {
+                let rims = mesh.circularEdges.filter { abs(mesh.worldPoint($0.center).z - z) < 1e-7 }
+                XCTAssertEqual(rims.count, 8)
+                for rim in rims { XCTAssertEqual(rim.radius, expectedRadius, accuracy: 1e-7) }
+            }
+        }
+        await document.previewCommand {
+            $0.target = stock.version
+            $0.amount = "8 mm"
+            taper.setText("8 deg", in: &$0)
+            $0.setPatternKind(.rectangular, unit: .mm)
+            $0.patternColumns = "2"
+            $0.patternRows = "1"
+            $0.columnSpacing = "20 mm"
+        }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let narrowed = try document.firstPreviewBody()
+        check(narrowed, degrees: 8)
+
+        await document.changeAndWait { taper.setText("18 deg", in: &$0) }
+        XCTAssertEqual(document.inputIssue?.fields, [.extrudeDraftAngle])
+        XCTAssertTrue(document.inputIssue?.message.localizedCaseInsensitiveContains("collapse") == true)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === narrowed.scene.solid)
+        XCTAssertEqual(document.part.package.manifest, committed)
+
+        await document.changeAndApply { taper.setText("-6 deg", in: &$0) }
+        let cut = try XCTUnwrap(document.selectedRecord)
+        let applied = try document.firstBody()
+        XCTAssertEqual(applied.version, BodyVersion(stock.id, cut.id))
+        check(applied, degrees: -6)
+    }
+
+    private func roundedTaperArea(width: Double, height: Double, radius: Double, inset: Double) -> Double {
+        let corner = radius - inset
+        return (width - 2 * inset) * (height - 2 * inset) - (4 - .pi) * corner * corner
+    }
+
+    private func roundedTaperVolume(width: Double, height: Double, radius: Double, depth: Double, inset: Double) -> Double {
+        let start = roundedTaperArea(width: width, height: height, radius: radius, inset: 0)
+        let middle = roundedTaperArea(width: width, height: height, radius: radius, inset: inset / 2)
+        let end = roundedTaperArea(width: width, height: height, radius: radius, inset: inset)
+        return depth * (start + 4 * middle + end) / 6
+    }
+
     @MainActor func testReverseTaperedCircularCutKeepsLastValidPreviewAfterCollapse() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let (stock, _) = try await makeStock(in: history, size: Point2(48, 34), thickness: 14)

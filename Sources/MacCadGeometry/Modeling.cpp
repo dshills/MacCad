@@ -5249,7 +5249,7 @@ struct ShellOpeningPlan { gp_Ax3 basis; gp_Dir outward; TopoDS_Face cap; std::st
 
 MCGStatus unsupportedAuthoredShell() {
     return status(MCG_UNSUPPORTED_TOPOLOGY,
-        "Shell requires an unmodified rectangular, rounded rectangular, circular, or obround extrusion without holes.", MCG_INPUT_TARGET);
+        "Shell requires a supported rectangular, rounded rectangular, circular, or obround extrusion without holes.", MCG_INPUT_TARGET);
 }
 gp_Pnt shellCapOrigin(const gp_Pln &plane) {
     const gp_Vec normal(plane.Axis().Direction());
@@ -5362,8 +5362,11 @@ std::optional<ConicalShellOutline> conicalShellOutline(const MCGShape &stock, co
     return ConicalShellOutline{opening->first, opening->radius, other->radius, opening->rounds[0]};
 }
 
+std::optional<ShellOpeningPlan> existingShellOpening(const MCGShape &stock, const ShellTopology &topology,
+                                                     uint32_t ordinal, double volume);
+
 MCGStatus authoredShellOpening(const MCGShape &stock, const ShellTopology &topology, const char *openingKey,
-                               MCGFrame sourceFrame, ShellOpeningPlan &plan) {
+                               MCGFrame sourceFrame, double volume, ShellOpeningPlan &plan) {
     const auto unsupported = unsupportedAuthoredShell();
     const auto missingCap = status(MCG_REFERENCE_ERROR,
         "Choose a start or end cap of the original extrusion.", MCG_INPUT_SUPPORT);
@@ -5392,6 +5395,13 @@ MCGStatus authoredShellOpening(const MCGShape &stock, const ShellTopology &topol
     const gp_Ax3 basis(shellCapOrigin(openingPlane), profileNormal, gp_Dir(x));
     const auto boundary = shellBoundary(stock, topology, cap, basis);
     if (!boundary) { return unsupported; }
+    if (!boundary->prismatic) {
+        const auto tapered = existingShellOpening(stock, topology, topology.faces.FindIndex(cap), volume);
+        if (!tapered || (!std::holds_alternative<TaperedShellOutline>(tapered->section)
+                         && !std::holds_alternative<ConicalShellOutline>(tapered->section))) { return unsupported; }
+        plan = *tapered;
+        return status();
+    }
     const auto section = shellSection(*boundary);
     if (!section || (std::holds_alternative<RadialShellOutline>(*section)
         && !sameShellWalls(*boundary, shellBoundary(stock, topology, opposite, basis)))) { return unsupported; }
@@ -5545,7 +5555,7 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, const MCGFr
     const ShellTopology topology(stock.solid);
     ShellOpeningPlan opening{};
     if (sourceFrame) {
-        if (const auto authored = authoredShellOpening(stock, topology, openingKey, *sourceFrame, opening);
+        if (const auto authored = authoredShellOpening(stock, topology, openingKey, *sourceFrame, before.volume, opening);
             authored.code != MCG_OK) { return authored; }
     } else {
         const auto *selected = resolve(&stock, TopAbs_FACE, openingKey);
@@ -5874,26 +5884,48 @@ bool matchesDraftWall(const TopoDS_Face &before, const TopoDS_Face &after, const
     return false;
 }
 
+enum class TaperedOutline { circle, rectangle, roundedRectangle };
+
 struct TaperedProfile {
+    TaperedOutline outline;
     double halfWidth, halfDepth;
-    bool circular;
+    double cornerRadius = 0;
 
     double areaAt(double inset) const {
-        return (circular ? kPi : 4) * (halfWidth - inset) * (halfDepth - inset);
+        if (outline == TaperedOutline::circle) { return kPi * (halfWidth - inset) * (halfWidth - inset); }
+        const double area = 4 * (halfWidth - inset) * (halfDepth - inset);
+        if (outline == TaperedOutline::rectangle) { return area; }
+        const double radius = cornerRadius - inset;
+        return area - (4 - kPi) * radius * radius;
+    }
+
+    size_t wallCount() const {
+        switch (outline) {
+            case TaperedOutline::circle: return 1;
+            case TaperedOutline::rectangle: return 4;
+            case TaperedOutline::roundedRectangle: return 8;
+        }
     }
 };
 
 std::optional<TaperedProfile> taperedProfile(const MCGCurve *curves, size_t count) {
     if (count == 1 && curves[0].kind == MCG_CIRCLE && localProfilePoint(curves[0].center)
         && dimension(curves[0].radius)) {
-        return TaperedProfile{curves[0].radius, curves[0].radius, true};
+        return TaperedProfile{TaperedOutline::circle, curves[0].radius, curves[0].radius};
     }
-    if (count != 4) { return std::nullopt; }
-    const LoftSection section{{gp_Pnt(), gp_Vec(1, 0, 0), gp_Vec(0, 1, 0), gp_Vec(0, 0, 1)}, nullptr, curves, count};
-    const auto basis = loftLineBasis(section, true);
-    const auto rectangle = basis ? loftRectangle(section, *basis) : std::nullopt;
-    if (!rectangle) { return std::nullopt; }
-    return TaperedProfile{rectangle->width / 2, rectangle->depth / 2, false};
+    if (count != 4 && count != 8) { return std::nullopt; }
+    const LoftSection section{{gp_Pnt(), gp_Vec(1, 0, 0), gp_Vec(0, 1, 0), gp_Vec(0, 0, 1)}, "", curves, count};
+    const auto basis = loftLineBasis(section, count == 4);
+    if (!basis) { return std::nullopt; }
+    if (count == 4) {
+        const auto rectangle = loftRectangle(section, *basis);
+        if (!rectangle) { return std::nullopt; }
+        return TaperedProfile{TaperedOutline::rectangle, rectangle->width / 2, rectangle->depth / 2};
+    }
+    const auto rounded = roundedLoftProfile(section, *basis);
+    if (!rounded) { return std::nullopt; }
+    const auto &loop = rounded->outer;
+    return TaperedProfile{TaperedOutline::roundedRectangle, loop.width / 2, loop.depth / 2, loop.radius};
 }
 
 MCGStatus taperExtrudedSolid(MCGShape &prism, const TaperedProfile &profile, double depth, double inset,
@@ -5918,9 +5950,14 @@ MCGStatus taperExtrudedSolid(MCGShape &prism, const TaperedProfile &profile, dou
     const auto faces = mapShapes(prism.solid, TopAbs_FACE);
     DraftOperation operation(prism.solid);
     const auto walls = draftCandidates(faces, neutral, plane);
-    if (walls.size() != (profile.circular ? 1 : 4)) { return invalid; }
+    if (walls.size() != profile.wallCount()) { return invalid; }
+    ShapeMap affected;
     for (const auto ordinal : walls) {
-        if (!operation.addWall(TopoDS::Face(faces(static_cast<int>(ordinal))), pull, angle, plane)) { return invalid; }
+        const auto &wall = TopoDS::Face(faces(static_cast<int>(ordinal)));
+        // OCCT drafts connected tangent walls together.
+        if (affected.Contains(wall)) { continue; }
+        if (!operation.addWall(wall, pull, angle, plane)) { return invalid; }
+        for (const auto &face : operation.ModifiedFaces()) { affected.Add(face); }
     }
     operation.Build();
     if (!operation.IsDone()) { return invalid; }
@@ -5954,7 +5991,7 @@ MCGStatus taperExtrudedSolid(MCGShape &prism, const TaperedProfile &profile, dou
                 || std::abs(surfaceArea(face) - expected) > std::max(1e-9, expected * 1e-8)) { return invalid; }
         } else if (!matchesDraftWall(source, face, pull, angle)) { return invalid; }
     }
-    // Area varies quadratically along both supported sections. Simpson's rule
+    // Area varies quadratically along the taper. Simpson's rule
     // integrates it exactly and detects a fold.
     const double expectedVolume = depth * (profile.areaAt(0) + 4 * profile.areaAt(inset / 2) + profile.areaAt(inset)) / 6;
     if (std::abs(measured.volume - expectedVolume) > std::max(1e-9, expectedVolume * 1e-8)) { return invalid; }
@@ -6133,10 +6170,16 @@ MCGStatus mcg_extrude_tapered(const MCGCurve *curves, size_t count, MCGFrame fra
     return guarded([&] {
         const auto profile = taperedProfile(curves, count);
         if (!profile) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "Draft Angle requires one circular or rectangular profile.", MCG_INPUT_PROFILE);
+            return status(MCG_UNSUPPORTED_TOPOLOGY,
+                          "Draft Angle requires one circle, rectangle, or rounded rectangle.", MCG_INPUT_PROFILE);
         }
         const double depth = std::abs(distance), inset = depth * std::tan(draftAngle);
-        const double remaining = (std::min(profile->halfWidth, profile->halfDepth) - inset) * (profile->circular ? 1 : 2);
+        if (profile->outline == TaperedOutline::roundedRectangle && !loftOpeningFits(profile->cornerRadius - inset)) {
+            return status(MCG_INVALID_SHAPE, "The draft angle collapses the end corner radius. Reduce the angle or depth.",
+                          MCG_INPUT_EXTRUDE_DRAFT_ANGLE);
+        }
+        const double remaining = (std::min(profile->halfWidth, profile->halfDepth) - inset)
+            * (profile->outline == TaperedOutline::circle ? 1 : 2);
         if (!loftOpeningFits(remaining)) {
             return status(MCG_INVALID_SHAPE, "The draft angle collapses the end profile. Reduce the angle or depth.",
                           MCG_INPUT_EXTRUDE_DRAFT_ANGLE);

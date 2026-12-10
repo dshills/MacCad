@@ -2036,7 +2036,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind != .loft && command.kind != .sweep && !command.isThroughCut { modelAmount }
                         if command.acceptsExtrudeDraftAngle {
                             labeledDimension("Draft Angle (°)", label: "Draft angle", input: .extrudeDraftAngle, maxWidth: 130)
-                                .help("Taper one circle or rectangle. The profile stays the same size at the start plane.")
+                                .help("Taper a circle, rectangle, or rounded rectangle. The start outline stays fixed.")
                             Text("Positive narrows toward the end. Negative widens.")
                                 .font(.caption).foregroundStyle(.secondary)
                         } else if command.hasInactiveExtrudeDraftAngle {
