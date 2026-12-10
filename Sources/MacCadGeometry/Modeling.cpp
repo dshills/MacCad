@@ -1634,7 +1634,7 @@ struct LoftRectangle {
     std::array<std::string, 4> edges;
 };
 
-std::optional<LoftRectangle> loftRectangle(const LoftSection &section, const LoftSection &basis) {
+std::optional<LoftRectangle> loftRectangle(const LoftSection &section, const SketchPlaneGeometry &basis) {
     std::array<std::array<gp_Pnt2d, 2>, 4> ends;
     double lowX = std::numeric_limits<double>::infinity(), lowY = lowX;
     double highX = -lowX, highY = -lowY;
@@ -1682,9 +1682,34 @@ std::optional<LoftRectangle> loftRectangle(const LoftSection &section, const Lof
     return result;
 }
 
+std::optional<SketchPlaneGeometry> loftRectangleBasis(const LoftSection &section) {
+    double longest = 0;
+    double angle = 0;
+    for (size_t index = 0; index < 4; ++index) {
+        const auto &line = section.curves[index];
+        if (line.kind != MCG_LINE || !localProfilePoint(line.start) || !localProfilePoint(line.end)) {
+            return std::nullopt;
+        }
+        const double x = line.end.x - line.start.x, y = line.end.y - line.start.y;
+        const double length = std::hypot(x, y);
+        if (length > longest) {
+            longest = length;
+            angle = std::atan2(y, x);
+        }
+    }
+    if (longest < 0.001) { return std::nullopt; }
+    // Choose the same X direction for all four parallel or perpendicular side directions.
+    angle = std::remainder(angle, fullCircle / 4);
+    if (std::abs(std::abs(angle) - fullCircle / 8) <= Precision::Angular()) { angle = fullCircle / 8; }
+    const auto x = section.x * std::cos(angle) + section.y * std::sin(angle);
+    return SketchPlaneGeometry{section.origin, x, section.normal.Crossed(x), section.normal};
+}
+
 TopoDS_Face loftQuadrilateral(const std::array<gp_Pnt, 4> &points) {
     BRepBuilderAPI_MakePolygon wire(points[0], points[1], points[2], points[3], true);
-    return BRepBuilderAPI_MakeFace(wire.Wire(), true).Face();
+    if (!wire.IsDone()) { return {}; }
+    BRepBuilderAPI_MakeFace face(wire.Wire(), true);
+    return face.IsDone() ? face.Face() : TopoDS_Face{};
 }
 
 struct AnalyticBoundaryFace {
@@ -1692,23 +1717,6 @@ struct AnalyticBoundaryFace {
     std::string key;
     int cap = -1;
 };
-
-double loftRectangularFaces(const LoftRectangle &first, const LoftRectangle &last, double height,
-                            const char *seed, std::vector<AnalyticBoundaryFace> &faces) {
-    const std::array<const char *, 4> roles{"loft-wall-y-low", "loft-wall-x-high", "loft-wall-y-high", "loft-wall-x-low"};
-    for (size_t side = 0; side < roles.size(); ++side) {
-        const auto next = (side + 1) % roles.size();
-        const auto key = !first.edges[side].empty() && !last.edges[side].empty()
-            ? subshapeKey("history", "loft-wall", {seed, first.edges[side], last.edges[side]})
-            : subshapeKey("history", roles[side], {seed});
-        faces.push_back({loftQuadrilateral({first.corners[side], first.corners[next],
-                                          last.corners[next], last.corners[side]}),
-                         key});
-    }
-    // Simpson's rule integrates the product of the linearly varying width and depth exactly.
-    const double middleArea = (first.width + last.width) * (first.depth + last.depth) / 4;
-    return height * (first.width * first.depth + 4 * middleArea + last.width * last.depth) / 6;
-}
 
 TopoDS_Face roundSectionCap(const gp_Ax2 &frame, double outerRadius, double innerRadius = 0) {
     const auto rim = [&](double radius) {
@@ -1879,6 +1887,86 @@ MCGStatus finishAnalyticBody(const std::vector<AnalyticBoundaryFace> &faces, dou
     *out = result.release();
     return status();
 }
+
+std::string loftCapKey(const char *seed, const LoftSection &station) {
+    return subshapeKey("history", "loft-cap", {seed, station.id});
+}
+
+MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, const char *seed, MCGShape **out) {
+    const auto &first = stations.front();
+    std::vector<LoftRectangle> rectangles;
+    rectangles.reserve(stations.size());
+    const auto readRectangles = [&](const SketchPlaneGeometry &basis) {
+        rectangles.clear();
+        for (const auto &station : stations) {
+            const auto section = loftRectangle(station, basis);
+            if (!section) { break; }
+            rectangles.push_back(*section);
+        }
+        return rectangles.size();
+    };
+    // A small first rectangle may match the sketch axes within tolerance even though its
+    // actual axes are rotated. Try its own axes if the sketch frame cannot fit every section.
+    auto ready = readRectangles(first);
+    if (ready < stations.size()) {
+        if (const auto rotated = loftRectangleBasis(first)) { ready = std::max(ready, readRectangles(*rotated)); }
+        if (ready == 0) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Draw a closed rectangle with four straight sides.", MCG_INPUT_PROFILE, 1);
+        }
+        if (ready < stations.size()) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Align the four sides of this rectangle with the first section.",
+                          MCG_INPUT_PROFILE, ready + 1);
+        }
+    }
+
+    const auto startCap = loftQuadrilateral(rectangles.front().corners);
+    if (startCap.IsNull()) {
+        return status(MCG_INVALID_SHAPE, "OCCT could not build the cap at this loft section.", MCG_INPUT_PROFILE, 1);
+    }
+    const auto endCap = loftQuadrilateral(rectangles.back().corners);
+    if (endCap.IsNull()) {
+        return status(MCG_INVALID_SHAPE, "OCCT could not build the cap at this loft section.", MCG_INPUT_PROFILE, stations.size());
+    }
+    std::vector<AnalyticBoundaryFace> faces{{startCap, loftCapKey(seed, first), 0},
+                                            {endCap, loftCapKey(seed, stations.back()), 1}};
+    const std::array<const char *, 4> roles{"loft-wall-y-low", "loft-wall-x-high", "loft-wall-y-high", "loft-wall-x-low"};
+    std::map<std::string, size_t> wallKeyCounts;
+    double volume = 0;
+    for (size_t index = 1; index < rectangles.size(); ++index) {
+        const auto &a = rectangles[index - 1], &b = rectangles[index];
+        for (size_t side = 0; side < roles.size(); ++side) {
+            const auto next = (side + 1) % roles.size();
+            const auto face = loftQuadrilateral({a.corners[side], a.corners[next], b.corners[next], b.corners[side]});
+            if (face.IsNull()) {
+                return status(MCG_INVALID_SHAPE, "OCCT could not build a ruled wall to this loft section.",
+                              MCG_INPUT_PROFILE, index + 1);
+            }
+            auto key = !a.edges[side].empty() && !b.edges[side].empty()
+                ? subshapeKey("history", "loft-wall", {seed, a.edges[side], b.edges[side]})
+                : subshapeKey("history", roles[side], {seed});
+            ++wallKeyCounts[key];
+            faces.push_back({face, std::move(key)});
+        }
+        const double height = std::abs(stations[index].position - stations[index - 1].position);
+        // Simpson's rule integrates the product of the linearly varying width and depth exactly.
+        const double middleArea = (a.width + b.width) * (a.depth + b.depth) / 4;
+        volume += height * (a.width * a.depth + 4 * middleArea + b.width * b.depth) / 6;
+    }
+    // Reuse unique wall references. When different spans reuse the same sketch entity IDs,
+    // identify the wall by its two section-and-edge pairs so reversing the loft keeps its name.
+    const auto edgeSource = [&](size_t station, size_t side) {
+        const auto &edge = rectangles[station].edges[side];
+        return subshapeKey("history", "loft-section-edge",
+                           {"section/" + std::string(stations[station].id), edge.empty() ? roles[side] : "curve/" + edge});
+    };
+    for (size_t index = 2; index < faces.size(); ++index) {
+        auto &key = faces[index].key;
+        if (wallKeyCounts.at(key) == 1) { continue; }
+        const size_t station = (index - 2) / roles.size(), side = (index - 2) % roles.size();
+        key = subshapeKey("history", "loft-rectangular-span-wall", {seed, edgeSource(station, side), edgeSource(station + 1, side)});
+    }
+    return finishAnalyticBody(faces, volume, "loft", seed, out);
+}
 }
 
 MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
@@ -1892,8 +1980,8 @@ MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSecti
     return guarded([&] {
         const size_t perSection = sections[0].count;
         const bool round = perSection == 1;
-        if (!round && (perSection != 4 || sectionCount != 2)) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "Loft supports two aligned rectangles or 2–8 circles.",
+        if (!round && perSection != 4) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose 2–8 aligned rectangles or 2–8 circles.",
                           MCG_INPUT_PROFILE, 1);
         }
         Strings ids;
@@ -1934,21 +2022,11 @@ MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSecti
         if (consumed != curveCount) {
             return status(MCG_INVALID_INPUT, "Each loft profile must belong to a section.", MCG_INPUT_PROFILE);
         }
+        if (!round) { return loftRectangularBody(stations, seed, out); }
         const auto &first = stations.front(), &last = stations.back();
-        const auto startKey = subshapeKey("history", "loft-cap", {seed, first.id});
-        const auto endKey = subshapeKey("history", "loft-cap", {seed, last.id});
+        const auto startKey = loftCapKey(seed, first);
+        const auto endKey = loftCapKey(seed, last);
         std::vector<AnalyticBoundaryFace> faces;
-        if (!round) {
-            const auto start = loftRectangle(first, first), end = loftRectangle(last, first);
-            if (!start || !end) {
-                return status(MCG_UNSUPPORTED_TOPOLOGY, "Draw rectangles with four sides aligned to the first sketch axes.",
-                              MCG_INPUT_PROFILE, start ? 2 : 1);
-            }
-            faces.push_back({loftQuadrilateral(start->corners), startKey, 0});
-            faces.push_back({loftQuadrilateral(end->corners), endKey, 1});
-            const double volume = loftRectangularFaces(*start, *end, std::abs(last.position), seed, faces);
-            return finishAnalyticBody(faces, volume, "loft", seed, out);
-        }
         const gp_Dir direction(first.normal * (last.position > 0 ? 1 : -1));
         const gp_Dir seam(first.x);
         std::vector<gp_Ax2> circles;

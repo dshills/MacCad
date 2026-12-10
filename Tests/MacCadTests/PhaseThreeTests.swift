@@ -2037,6 +2037,7 @@ final class PhaseThreeTests: XCTestCase {
         await waitForWorker(document)
         XCTAssertFalse(document.canApplyPreview)
         XCTAssertEqual(document.inputIssue?.fields, [.profile])
+        XCTAssertEqual(document.inputIssue?.subshapeKey, sketches[2].id.description)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === threeSections.scene.solid)
         XCTAssertEqual(document.loftPlanePositions(in: try XCTUnwrap(document.command)), [0, -15, 15])
         XCTAssertTrue(document.canOrderLoftSectionsByPlane)
@@ -2046,10 +2047,18 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         XCTAssertEqual(document.loftPlanePositions(in: try XCTUnwrap(document.command)), [0, 15, 30])
         XCTAssertEqual(document.command?.editingProfile, sketches[1].id)
+        XCTAssertTrue(document.canReverseLoftSections)
+        document.reverseLoftSections()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertEqual(document.loftPlanePositions(in: try XCTUnwrap(document.command)), [0, -15, -30])
+        XCTAssertEqual(document.command?.editingProfile, sketches[1].id)
+        XCTAssertEqual(document.previewBodies.first?.scene.properties.volume ?? 0,
+                       threeSections.scene.properties.volume, accuracy: 1e-6)
         document.applyPreview()
         XCTAssertEqual(document.part.bodies.count, 1)
         document.editSelected()
-        XCTAssertEqual(document.command?.loftProfiles, sketches.map { Optional($0.id) })
+        XCTAssertEqual(document.command?.loftProfiles, sketches.reversed().map { Optional($0.id) })
     }
 
     @MainActor
@@ -4476,6 +4485,192 @@ final class PhaseThreeTests: XCTestCase {
         let reopened = try await history.prepareOpen(NativePackage.open(file))
         XCTAssertEqual(reopened.package.manifest.features.first { $0.id == loft.id }?.inputs, reversedInputs)
         try await check(reopened, maximum: newBounds, volume: newVolume)
+    }
+
+    @MainActor
+    func testAlignedRectangularLoftReplaysMultipleOffsetSectionsAndKeepsItsCaps() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let up = SIMD3<Double>(0, 0, 1)
+        let angle = Double.pi / 7
+        let initial: [(height: Double, width: Double, depth: Double, center: Point2)] = [
+            (0, 30, 16, Point2(-3, 2)),
+            (8, 22, 12, Point2(4, -1)),
+            (18, 14, 20, Point2(8, 5)),
+            (30, 12, 10, Point2(1, -6))
+        ]
+        let formula = try ParameterFormula("throat_height", unit: .mm)
+        let sketches = initial.enumerated().map { index, station in
+            let profile = alignedLoftRectangle(center: station.center, width: station.width, depth: station.depth,
+                                                angle: angle, edgeIDs: (0..<4).map { _ in CADID() })
+            return Feature(.sketch(.init(frame: SketchFrame(.xy), draft: profile, planeOffset: station.height)),
+                           inputs: [.datum(.xy)], name: "Transition Section \(index + 1)",
+                           expressions: index == 1 ? [.init(field: .planeOffset, formula: formula)] : [])
+        }
+        let loft = Feature(.loft, inputs: sketches.map { .profile($0.id) })
+        func throatHeight(_ value: Int) throws -> DocumentParameter {
+            .init(name: "throat_height", kind: .length, formula: try ParameterFormula("\(value) mm", unit: .mm))
+        }
+        var package = history.current.package
+        package.manifest.setParameters(try [throatHeight(8)])
+        package.manifest.features.append(contentsOf: sketches + [loft])
+        try history.commit(try await history.prepare(package, editing: loft.id))
+        let original = try XCTUnwrap(history.current.bodies.first)
+        let inlet = try await planarFace(on: original, normal: -up, offset: 0, with: service)
+        let outlet = try await planarFace(on: original, normal: up, offset: 30, with: service)
+        let outletFrame = try await service.frame(of: outlet, on: original.scene.solid)
+        let witness = Feature(.sketch(.init(frame: outletFrame, draft: try rectangle(.zero, Point2(2, 1)))),
+                              inputs: [.face(original.version, outlet)])
+        try await append(witness, to: history)
+
+        func expectedVolume(throat: Double) -> Double {
+            // Integrate the product of the two linearly changing side lengths on each span.
+            let heights = [0, throat, 18, 30]
+            return heights.indices.dropFirst().reduce(0.0) { volume, index in
+                let first = initial[index - 1], last = initial[index]
+                let endAreas = first.width * first.depth + last.width * last.depth
+                let crossProducts = first.width * last.depth + last.width * first.depth
+                let height = heights[index] - heights[index - 1]
+                return volume + height * (2 * endAreas + crossProducts) / 6
+            }
+        }
+
+        func check(_ part: PartEvaluation, throat: Double) async throws {
+            XCTAssertEqual(part.active, [original.id: original.version])
+            XCTAssertEqual(part.states[loft.id], .valid)
+            XCTAssertEqual(part.states[witness.id], .valid)
+            XCTAssertEqual(try XCTUnwrap(part.sketches[sketches[1].id]).frame.origin.z, throat, accuracy: 1e-8)
+            XCTAssertEqual(try XCTUnwrap(part.sketches[witness.id]).frame.origin.z, 30, accuracy: 1e-8)
+            let body = try XCTUnwrap(part.versions[original.version])
+            let shape = body.scene.solid
+            let mesh = body.scene.mesh
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            XCTAssertEqual(body.scene.properties.volume, expectedVolume(throat: throat), accuracy: 1e-6)
+            XCTAssertEqual(mesh.planarFaceKeys.count, 14)
+            XCTAssertEqual(Set(mesh.faceReferences.values), Set(original.scene.mesh.faceReferences.values))
+
+            for (key, station, normal) in [(inlet, initial[0], -up), (outlet, initial[3], up)] {
+                let plane = try await service.plane(ofFace: key, on: shape)
+                XCTAssertEqual(simd_distance(plane.normal, normal), 0, accuracy: 1e-8)
+                XCTAssertEqual(plane.origin.z, station.height, accuracy: 1e-8)
+                let (area, center) = try await service.measure(shape, key: key, kind: .area)
+                XCTAssertEqual(area, station.width * station.depth, accuracy: 1e-7)
+                XCTAssertEqual(simd_distance(center, SIMD3(station.center.x, station.center.y, station.height)), 0, accuracy: 1e-8)
+            }
+
+            // The three midpoint sections have interpolated dimensions of 26×14, 18×16, and 13×15.
+            let midpoints = [(throat / 2, 364.0), ((throat + 18) / 2, 288.0), (24, 195.0)]
+            for (height, area) in midpoints {
+                let section = try await service.section(of: shape, origin: SIMD3(0, 0, height), normal: up)
+                XCTAssertEqual(try XCTUnwrap(section).area, area, accuracy: 1e-6)
+            }
+        }
+
+        try await check(history.current, throat: 8)
+        var edit = history.current.package
+        edit.manifest.setParameters(try [throatHeight(12)])
+        let moved = try await history.prepare(edit, editing: sketches[1].id)
+        XCTAssertTrue(moved.downstreamProblems.isEmpty)
+        try history.commit(moved)
+        try await check(history.current, throat: 12)
+        history.undo()
+        try await check(history.current, throat: 8)
+        history.redo()
+
+        var reversed = history.current.package
+        let loftIndex = try XCTUnwrap(reversed.manifest.features.firstIndex { $0.id == loft.id })
+        reversed.manifest.features[loftIndex].inputs.reverse()
+        let reordered = try await history.prepare(reversed, editing: loft.id)
+        XCTAssertTrue(reordered.downstreamProblems.isEmpty)
+        try history.commit(reordered)
+        try await check(history.current, throat: 12)
+
+        let directory = try folder()
+        let native = directory.appendingPathComponent("Multi-section Rectangular Loft.maccad")
+        try await NativePackage.save(history.current.package, to: native)
+        let saved = try await NativePackage.open(native)
+        let reopened = try await PartEvaluator(geometry: service).evaluate(saved)
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == loft.id }?.inputs,
+                       Array(loft.inputs.reversed()))
+        try await check(reopened, throat: 12)
+        let result = try XCTUnwrap(reopened.versions[original.version]).scene.solid
+        let step = directory.appendingPathComponent("Multi-section Rectangular Loft.step")
+        try await service.writeSTEP(result, to: step)
+        let imported = try await service.readSTEP(step)
+        let importedProperties = try await service.properties(of: imported)
+        XCTAssertEqual(importedProperties.solidCount, 1)
+        XCTAssertEqual(importedProperties.volume, expectedVolume(throat: 12), accuracy: 1e-6)
+    }
+
+    func testEightRectangularLoftSectionsKeepDistinctWallsAndReportTheMisalignedSection() async throws {
+        let service = geometry
+        let sharedEdges = (0..<4).map { _ in CADID() }
+        let sectionIDs = (0..<8).map { _ in CADID() }
+        let featureID = CADID()
+        let angle = Double.pi / 4
+        let sections = sectionIDs.enumerated().map { index, id in
+            let center = Point2(Double(index), Double(index % 2) * 2)
+            let profile = alignedLoftRectangle(center: center, width: 16, depth: 8, angle: angle, edgeIDs: sharedEdges)
+            return (id: id, draft: profile, frame: SketchFrame(.xy).offsetAlongNormal(by: Double(index * 3)))
+        }
+        let forward = try await service.loft(sections, id: featureID)
+        let backward = try await service.loft(Array(sections.reversed()), id: featureID)
+        let forwardMesh = try await service.mesh(for: forward)
+        let backwardMesh = try await service.mesh(for: backward)
+        XCTAssertEqual(forwardMesh.planarFaceKeys.count, 30)
+        XCTAssertEqual(Set(forwardMesh.faceReferences.values).count, 30)
+        XCTAssertEqual(Set(backwardMesh.faceReferences.values), Set(forwardMesh.faceReferences.values))
+        for solid in [forward, backward] {
+            let properties = try await service.properties(of: solid)
+            XCTAssertEqual(properties.solidCount, 1)
+            XCTAssertEqual(properties.volume, 16 * 8 * 21, accuracy: 1e-6)
+        }
+
+        var misaligned = sections
+        misaligned[4].draft = alignedLoftRectangle(center: Point2(4, 0), width: 16, depth: 8,
+                                                   angle: angle + .pi / 13, edgeIDs: sharedEdges)
+        do {
+            _ = try await service.loft(misaligned, id: featureID)
+            XCTFail("Accepted a rectangle whose sides do not align with the other sections.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.fields, [.profile])
+            XCTAssertEqual(failure.inputIndex, 4)
+        }
+        var outOfOrder = sections
+        outOfOrder.swapAt(2, 3)
+        do {
+            _ = try await service.loft(outOfOrder, id: featureID)
+            XCTFail("Accepted rectangular sections whose planes backtrack.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.fields, [.profile])
+            XCTAssertEqual(failure.inputIndex, 3)
+        }
+
+        // A 2 µm outline can appear axis-aligned within the join tolerance even when its
+        // slightly rotated side directions make a millimeter-scale station fail in that basis.
+        let shallowAngle = 0.001
+        let tapered = [(0.002, 0.002), (16.0, 8.0), (16.0, 8.0)].enumerated().map { index, size in
+            let profile = alignedLoftRectangle(center: .zero, width: size.0, depth: size.1,
+                                                angle: shallowAngle, edgeIDs: sharedEdges)
+            let frame = SketchFrame(.xy).offsetAlongNormal(by: Double(index * 3))
+            return (id: sectionIDs[index], draft: profile, frame: frame)
+        }
+        let fineInlet = try await service.loft(tapered, id: featureID)
+        let fineProperties = try await service.properties(of: fineInlet)
+        XCTAssertEqual(fineProperties.solidCount, 1)
+        let middleArea = 8.001 * 4.001
+        let taperVolume = (0.002 * 0.002 + 4 * middleArea + 128) / 2
+        XCTAssertEqual(fineProperties.volume, taperVolume + 384, accuracy: 1e-6)
+    }
+
+    private func alignedLoftRectangle(center: Point2, width: Double, depth: Double, angle: Double,
+                                      edgeIDs: [CADID]) -> SketchDraft {
+        let x = Point2(cos(angle), sin(angle)) * (width / 2)
+        let y = Point2(-sin(angle), cos(angle)) * (depth / 2)
+        let corners = [center - x - y, center + x - y, center + x + y, center - x + y]
+        return SketchDraft(entities: corners.indices.map { side in
+            SketchEntity(.line(corners[side], corners[(side + 1) % corners.count]), id: edgeIDs[side])
+        })
     }
 
     @MainActor

@@ -3945,7 +3945,12 @@ final class SceneDocument: ObservableObject {
             command = draft
             if let issue = blockedInput,
                issue.fields.contains(where: { [.profile, .path, .axis, .target, .tool, .support, .faces].contains($0) }) {
-                inputIssue = issue
+                if draft.kind == .loft, let source = part.blockingReference(for: feature.id)?.featureID,
+                   draft.loftProfiles.contains(source) {
+                    inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: source.description)
+                } else {
+                    inputIssue = issue
+                }
             }
             if case .bodyPattern(let parameters) = feature.parameters, draft.patternFaceFrame == nil,
                case .face(let version, let key)? = draft.patternFace {
@@ -4348,7 +4353,8 @@ final class SceneDocument: ObservableObject {
     }
 
     func loftPlanePositions(in command: ModelCommand) -> [Double?] {
-        let frames = command.loftProfiles.map { id in id.flatMap { part.sketches[$0]?.frame } }
+        let sketches = authoringPart.sketches
+        let frames = command.loftProfiles.map { id in id.flatMap { sketches[$0]?.frame } }
         guard let first = frames.first ?? nil else { return frames.map { _ in nil } }
         return frames.map { frame in
             guard let frame, simd_length(simd_cross(first.normal, frame.normal)) <= 1e-9 else { return nil }
@@ -4375,6 +4381,19 @@ final class SceneDocument: ObservableObject {
         changeCommand { draft in
             draft.loftProfiles = order.map { draft.loftProfiles[$0] }
             draft.loftSectionIndex = order.firstIndex(of: draft.loftSectionIndex) ?? 0
+        }
+    }
+
+    var canReverseLoftSections: Bool {
+        guard let command, command.kind == .loft, !isWorking || isPreviewing, confirmation == nil else { return false }
+        return command.loftProfiles.allSatisfy { $0 != nil }
+    }
+
+    func reverseLoftSections() {
+        guard canReverseLoftSections else { return }
+        changeCommand {
+            $0.loftProfiles.reverse()
+            $0.loftSectionIndex = $0.loftProfiles.count - 1 - $0.loftSectionIndex
         }
     }
 
@@ -5086,6 +5105,10 @@ final class SceneDocument: ObservableObject {
                     } else if failure.fields.contains(.path), let index = failure.inputIndex,
                               case .sweep(let parameters) = feature.parameters, parameters.pathEntityIds.indices.contains(index) {
                         key = parameters.pathEntityIds[index].description
+                    } else if case .loft = feature.parameters, failure.fields.contains(.profile),
+                              let index = failure.inputIndex, feature.inputs.indices.contains(index),
+                              case .profile(let sketch) = feature.inputs[index] {
+                        key = sketch.description
                     }
                     inputIssue = ModelInputError(failure.message, fields: failure.fields, subshapeKey: key,
                                                  missingTangentEdges: failure.missingTangentEdges)

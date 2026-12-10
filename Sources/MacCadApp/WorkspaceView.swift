@@ -2041,8 +2041,13 @@ struct WorkspaceView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .onChange(of: document.inputIssue?.fields.first) { _, field in
-                    if let field { scroll.scrollTo(field) }
+                .onChange(of: document.inputIssue) { previous, issue in
+                    if command.kind == .loft, let key = issue?.subshapeKey,
+                       let section = command.loftProfiles.firstIndex(where: { $0?.description == key }) {
+                        scroll.scrollTo("loft-section-\(section)", anchor: .center)
+                    } else if let field = issue?.fields.first, field != previous?.fields.first {
+                        scroll.scrollTo(field)
+                    }
                 }
                 .onChange(of: document.edgeInspection?.pick) { _, pick in
                     if pick != nil { scroll.scrollTo("inspectedEdge", anchor: .top) }
@@ -2094,20 +2099,25 @@ struct WorkspaceView: View {
 
     private func loftFields(_ command: ModelCommand) -> some View {
         let positions = document.loftPlanePositions(in: command)
+        let issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 9) {
-            Text("Choose two aligned rectangles or two to eight circles on parallel planes. Round sections can have offset centers.")
+            Text("Use matching rectangles or circles on two to eight parallel sketch planes. Rectangles must share the same side directions.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             ForEach(command.loftProfiles.indices, id: \.self) { index in
                 VStack(alignment: .trailing, spacing: 2) {
                     loftSectionRow(command, index: index)
                     if index > 0, let position = positions[index] {
-                        Text("\(dimension(position)) from Section 1")
+                        let distance = (position > 0 ? "+" : "") + dimension(position)
+                        Text("\(distance) from Section 1")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
                 }
+                .inputFeedback(command.loftProfiles[index]?.description == issue?.subshapeKey && issue?.subshapeKey != nil
+                               ? issue?.message : nil, tint: style.invalid)
+                .id("loft-section-\(index)")
             }
             HStack {
                 Button("Add Section", systemImage: "plus", action: document.addLoftSection)
@@ -2115,13 +2125,17 @@ struct WorkspaceView: View {
                 Button("Edit Sketch", systemImage: "square.and.pencil", action: document.editCommandProfile)
                     .disabled(!document.canEditCommandProfile || document.isWorking || document.fileFinalizing)
             }
-            if command.loftProfiles.count > 2 {
-                Button("Sort by Plane", systemImage: "arrow.up.arrow.down", action: document.orderLoftSectionsByPlane)
-                    .disabled(!document.canOrderLoftSectionsByPlane)
-                    .help("Order sections by plane position, keeping the direction from the first selection to the last")
+            HStack {
+                if command.loftProfiles.count > 2 {
+                    Button("Sort by Plane", systemImage: "arrow.up.arrow.down", action: document.orderLoftSectionsByPlane)
+                        .disabled(!document.canOrderLoftSectionsByPlane)
+                        .help("Order sections by plane position, keeping the direction from the first selection to the last")
+                }
+                Button("Reverse Order", action: document.reverseLoftSections)
+                    .disabled(!document.canReverseLoftSections)
             }
         }
-        .modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
+        .modelInput(.profile, issue: issue?.subshapeKey == nil ? issue : nil, tint: style.invalid)
     }
 
     private func loftSectionRow(_ command: ModelCommand, index: Int) -> some View {

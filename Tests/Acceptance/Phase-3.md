@@ -759,6 +759,20 @@ The hosted shaft-and-groove check verifies exact volumes, the original body, a d
 
 The full Xcode suite passed 472 tests in 90.5 seconds with three opt-in skips and zero failures. Hosted scratch was empty. Removing one empty test recovery lock restored the recovery baseline, and the system temporary file inventories matched their baselines.
 
+## Multi-section rectangular Loft
+
+### Native workflow
+
+**Model → Loft** joined Inlet, Shoulder, Throat, and Outlet into one 24,520 mm³ rectangular transition. The inspector showed +20, +32, and +50 mm from the inlet. Moving Shoulder after Throat marked Section 3, retained the previous solid, and disabled Apply. Sort by Plane restored the preview. Reverse Order switched the distances to −18, −30, and −50 mm and kept the same volume and 46 × 29 × 50 mm bounds.
+
+Changing `shoulder_height` from 20 to 24 mm rebuilt the Loft at 26,016 mm³. A cold reopen showed one Valid solid at that volume with the reverse order and the shoulder at −26 mm from the outlet. Both native instances exited.
+
+### Xcode and geometry checks
+
+Hosted checks verify the analytic volume and midpoint section areas of a four-station transition with rotated rectangular profiles, exact end caps, stable body and face references, source edit replay, Undo, Redo, native reopen, and STEP round-trip. An eight-station check verifies 30 distinct planar faces even when sketches reuse entity IDs, and checks alignment and order errors against their source stations. A small rotated inlet verifies that Loft can resolve the common side directions when the sketch axes fit only the smallest section within tolerance. The standalone 1 mm to 1,000 mm transition matched the analytic volume within 0.000000002 mm³ in both directions.
+
+The full Xcode suite passed 474 tests in 91.0 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

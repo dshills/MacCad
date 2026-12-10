@@ -203,8 +203,8 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 
 ## Loft between sketches
 
-1. Draw two axis-aligned rectangles or two to eight circles on separate parallel sketch planes. Change the size or center at each plane to make an offset transition, such as an eccentric reducer.
-2. Choose **Model → Loft**. Pick the sketches in spatial order from either end. The inspector shows each plane's signed distance from the first. Use **Add Section** to insert another circle and **Sort by Plane** to correct an out-of-order list.
+1. Draw two to eight rectangles or two to eight circles on separate parallel sketch planes. Give rectangular sections common side directions. The size and center can change at each plane to make an offset transition.
+2. Choose **Model → Loft**. Pick the sketches in spatial order from either end. Use **Add Section** to insert a station. The inspector shows signed distances from the first plane and marks a section that fails validation. Use **Sort by Plane** to correct the order or **Reverse Order** to swap the ends.
 3. Choose **Preview** and **Apply** to create one solid. To revise it, change the source sketches or select the Loft in the navigator and choose **Edit Feature**. You can also sketch on either end face.
 
 ## Sweep a round solid or tube
