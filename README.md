@@ -121,6 +121,12 @@ To leave individual positions undrilled, choose **Pick Positions** and click the
 
 For a turned shaft, draw the blank and groove sections in one sketch with a straight construction axis. Use the blank contour in **Revolve → New Body**, then use the groove contour in **Revolve → Cut** with the same axis.
 
+## Pattern a revolved cut or join
+
+1. Draw a closed section and a straight construction axis. In **Revolve**, select the sketch and axis, set the revolve angle, and choose **Cut** or **Join** with the target body.
+2. Choose **Rectangular** to copy the profile and axis along the sketch axes, or **Circular** to rotate both about a center in the sketch plane. Use **Pick Center on Sketch Plane** or enter its coordinates for a circular layout. A full turn spaces copies evenly. A partial signed sweep places the last copy at the entered angle. The count includes the original.
+3. Check the profile and axis guides, then **Preview** the material added or removed. **Apply** saves the layout, revolve angle, and target as one feature. Counts, spacings, center, and angles accept named parameters.
+
 ## Pattern an additive extrusion
 
 1. Finish a boss or rib sketch, open **Extrude**, and choose **Join** and its target body. Set a start and direction that overlap the stock and extend beyond it. For a sketch on the top face, a small negative **Start Offset** brings the profile inside the stock before an outward extrusion.

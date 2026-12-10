@@ -192,6 +192,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
             try define(feature.id)
             indexById[feature.id] = index
         }
+        func validatePatternCenter(_ pattern: CutPattern?, for feature: Feature) throws {
+            if case .circular(let circle)? = pattern,
+               case .profile(let id)? = feature.inputs.first, let profile = indexById[id],
+               case .datum? = features[profile].inputs.first {
+                try circle.validateCenter(in: .datum)
+            }
+        }
         let sketches = Set(features.compactMap { feature -> String? in
             if case .sketch = feature.parameters { return feature.id.description }; return nil
         })
@@ -272,14 +279,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
             case .extrude(let parameters):
                 try parameters.validate()
                 try validateProfile(feature, mode: parameters.mode, endsAtFace: parameters.extent == .toFace)
-                if case .circular(let pattern)? = parameters.pattern,
-                   case .profile(let id)? = feature.inputs.first, let profile = indexById[id],
-                   case .datum? = features[profile].inputs.first {
-                    try pattern.validateCenter(in: .datum)
-                }
+                try validatePatternCenter(parameters.pattern, for: feature)
             case .revolve(let parameters):
                 try parameters.validate()
                 try validateProfile(feature, mode: parameters.mode)
+                try validatePatternCenter(parameters.pattern, for: feature)
             case .loft, .hollowLoft:
                 if let thickness = feature.parameters.loftWallThickness { try Feature.validateLoftWallThickness(thickness) }
                 let profiles = try feature.validatedLoftProfiles()

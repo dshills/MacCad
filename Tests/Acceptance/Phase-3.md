@@ -1059,6 +1059,18 @@ The hosted regression verifies inward spans from the outer and inner walls, the 
 
 The full Xcode suite executed 524 tests in 95.823 seconds with three opt-in skips and no failures. Both variable-radius fillet regressions passed in the same run. The native test instance exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Revolve patterns
+
+### Native walkthrough
+
+Revolve Cut showed a profile and construction-axis guide for every position on the seal plate. A rectangular pattern with three columns and `groove_pitch = 18 mm` removed 376.991 mm³ and left one 18,823.009 mm³ body with three annular grooves. Entering a zero step marked the spacing field, kept the last valid preview, and disabled Apply. Restoring the named pitch re-enabled Apply.
+
+Changing `groove_pitch` to 16 mm moved the two copied grooves without changing the volume. A cold reopen restored all three columns, the original axis, and the spacing expression in Edit Feature. A separate two-position, 180° circular preview removed 314.159 mm³. Cancel preserved the saved rectangular pattern and its 16 mm pitch.
+
+### Xcode and geometry checks
+
+Hosted tests verify exact volumes for rectangular and circular Join and Cut. They check rim directions for a signed circular sweep, distinct groove references through a named pitch edit, target identity, Undo and Redo, native reopen, and compatibility with older Revolve features. The full Xcode suite executed 526 tests in 95.559 seconds with three opt-in skips and no failures. All three native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

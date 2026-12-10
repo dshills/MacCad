@@ -896,7 +896,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var previewAddedVolume: Double? {
-        guard let command, (command.kind == .extrude && command.mode == .join && command.patternKind != .none)
+        guard let command, (command.supportsProfilePattern && command.mode == .join && command.patternKind != .none)
             || (command.kind == .boolean && command.operation == .union) || command.joinsCopySource else { return nil }
         return previewTargetVolumeChange(for: command)
     }
@@ -978,7 +978,7 @@ final class SceneDocument: ObservableObject {
         guard showsModelInputs, let command, command.acceptsSweepExtent, command.usesStartOffset,
               let profile = command.profile, let sketch = authoringPart.sketches[profile],
               let frame = extrusionStartFrame(for: command, from: sketch.frame), frame != sketch.frame else { return [] }
-        return extrusionInputCurves(from: sketch.solution.sketch, command: command).map { entity in
+        return commandProfileCurves(from: sketch.solution.sketch, command: command).map { entity in
             ViewportSketch(reference: .init(profile: profile, entity: entity.id, isAxis: false),
                            curve: entity.curve, frame: frame)
         }
@@ -989,16 +989,24 @@ final class SceneDocument: ObservableObject {
     }
 
     var viewportSketchPatternLayout: SketchPatternLayout? {
-        guard showsModelInputs, let command, command.supportsExtrusionPattern, let profile = command.profile,
-              let sketch = authoringPart.sketches[profile], let frame = extrusionStartFrame(for: command, from: sketch.frame),
+        guard showsModelInputs, let command, command.supportsProfilePattern, let profile = command.profile,
+              let sketch = authoringPart.sketches[profile], let frame = profilePatternFrame(for: command, from: sketch.frame),
               let pattern = try? command.repetitionPattern(unit: unit) else { return nil }
         let draft = sketch.solution.sketch
         if case .circular(let circle) = pattern, (try? circle.validateCenter(in: draft.coordinateSpace)) == nil { return nil }
-        return SketchPatternLayout(profile: profile, frame: frame, entities: extrusionInputCurves(from: draft, command: command),
+        var entities = commandProfileCurves(from: draft, command: command)
+        if command.kind == .revolve, let axis = axes(in: profile).first(where: { $0.id == command.axis }) {
+            entities.append(axis)
+        }
+        return SketchPatternLayout(profile: profile, frame: frame, entities: entities,
                                    pattern: pattern, snapPoints: isPickingPatternCenter ? sketchPatternSnapPoints(in: draft) : [])
     }
 
-    private func extrusionInputCurves(from draft: SketchDraft, command: ModelCommand) -> [SketchEntity] {
+    private func profilePatternFrame(for command: ModelCommand, from frame: SketchFrame) -> SketchFrame? {
+        command.acceptsSweepExtent ? extrusionStartFrame(for: command, from: frame) : frame
+    }
+
+    private func commandProfileCurves(from draft: SketchDraft, command: ModelCommand) -> [SketchEntity] {
         let chosen = command.usesThinWall ? nil : command.profileCurveIDs.map(Set.init)
         return draft.entities.filter { !$0.construction && (chosen?.contains($0.id) ?? true) }
     }
@@ -4665,6 +4673,7 @@ final class SceneDocument: ObservableObject {
             draft.profileCurveIDs = parameters.profileCurveIDs
             draft.mode = parameters.mode
             draft.axis = parameters.axisEntityId
+            draft.loadPattern(parameters.pattern, unit: unit)
             return ready(draft)
         case .fillet(let radius), .chamfer(let radius):
             let kind: ModelCommand.Kind = if case .fillet = feature.parameters { .fillet } else { .chamfer }
@@ -5311,9 +5320,9 @@ final class SceneDocument: ObservableObject {
         if command.kind == .bodyPattern {
             return command.patternFace != nil ? command.patternFaceFrame.map(PatternCenterPlane.face) : .datum(command.patternPlane)
         }
-        guard command.supportsExtrusionPattern, let profile = command.profile, let sketch = authoringPart.sketches[profile],
-              let frame = extrusionStartFrame(for: command, from: sketch.frame) else { return nil }
-        return .sketch(sketch.solution.sketch, frame: frame, usesStartOffset: command.usesStartOffset)
+        guard command.supportsProfilePattern, let profile = command.profile, let sketch = authoringPart.sketches[profile],
+              let frame = profilePatternFrame(for: command, from: sketch.frame) else { return nil }
+        return .sketch(sketch.solution.sketch, frame: frame, usesStartOffset: command.acceptsSweepExtent && command.usesStartOffset)
     }
 
     var canPickPatternCenter: Bool { patternCenterPlane != nil }
@@ -5851,7 +5860,12 @@ final class SceneDocument: ObservableObject {
     }
 
     private func validateSelection(for command: ModelCommand, feature: Feature) throws {
-        if case .extrude(let parameters) = feature.parameters, case .circular(let pattern)? = parameters.pattern,
+        let profilePattern: CutPattern? = switch feature.parameters {
+        case .extrude(let parameters): parameters.pattern
+        case .revolve(let parameters): parameters.pattern
+        default: nil
+        }
+        if case .circular(let pattern)? = profilePattern,
            let profile = command.profile, let sketch = part.sketches[profile] {
             try pattern.validateCenter(in: sketch.solution.sketch.coordinateSpace)
         }

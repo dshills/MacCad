@@ -1845,6 +1845,7 @@ struct WorkspaceView: View {
         case .revolve(let revolve):
             return profileGeometryValues(revolve.profileCurveIDs)
                 + [FeatureValue("Angle", .angle(revolve.angle), input: .amount), FeatureValue("Result", .text(revolve.mode.title))]
+                + patternValues(revolve.pattern)
         case .hole(let hole):
             var values = [FeatureValue("Diameter", .length(hole.diameter), input: .diameter)]
             if let centers = hole.sketchCenters {
@@ -2016,6 +2017,7 @@ struct WorkspaceView: View {
         switch parameters {
         case .hole(let hole): hole.pattern
         case .extrude(let extrusion): extrusion.pattern
+        case .revolve(let revolve): revolve.pattern
         default: nil
         }
     }
@@ -2935,6 +2937,10 @@ struct WorkspaceView: View {
             case .rectangular: rectangularPatternFields(command)
             case .circular: circularPatternFields(command)
             }
+            if command.kind == .revolve, command.patternKind != .none {
+                Text("Each copy moves the profile and its construction axis together.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if let hole = command.hole, command.patternKind != .none {
                 holePatternPositions(command, hole: hole)
             }
@@ -3092,9 +3098,9 @@ struct WorkspaceView: View {
                 } else {
                     patternCenterPickButton("Pick Center on Pattern Plane", help: "Click the supporting plane. Nearby clicks snap to the face centroid.")
                 }
-            } else if command.supportsExtrusionPattern && command.usesStartOffset {
+            } else if command.supportsProfilePattern && command.acceptsSweepExtent && command.usesStartOffset {
                 patternCenterPickButton("Pick Center on Start Plane", help: "Click to place the center on the offset start plane. Nearby profile points and the origin snap.")
-            } else if command.supportsExtrusionPattern {
+            } else if command.supportsProfilePattern {
                 patternCenterPickButton("Pick Center on Sketch Plane", help: "Click to place the center on the sketch plane. Nearby sketch points and the origin snap.")
             }
             if case .circular(let pattern)? = try? command.repetitionPattern(unit: document.unit) {

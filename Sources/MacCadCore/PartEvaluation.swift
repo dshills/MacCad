@@ -634,6 +634,11 @@ public struct PartEvaluator: Sendable {
         case .revolve(let parameters):
             let target = try sweepTarget(feature, mode: parameters.mode, in: result)
             let (producer, sketch) = try profile(feature, in: result)
+            do {
+                try parameters.validatePattern(in: sketch.solution.sketch.coordinateSpace)
+            } catch let issue as ModelInputError {
+                throw GeometryFailure(.invalidInput, issue.message, fields: issue.fields.first ?? .profile)
+            }
             let draft = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer,
                                             retainingAxis: parameters.axisEntityId)
             let solids = try await resolvingReference(from: producer, role: .axis) {
@@ -642,7 +647,8 @@ public struct PartEvaluator: Sendable {
                                            mode: parameters.mode,
                                            outputs: parameters.mode == .newBody ? feature.outputs : [])
             }
-            try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result)
+            try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result,
+                                   pattern: parameters.pattern.map { ($0, sketch.frame) })
         case .loft, .hollowLoft:
             let ids = try feature.validatedLoftProfiles()
             let sections = try ids.enumerated().map { position, id in

@@ -59,7 +59,7 @@ struct SketchPatternLayout: Equatable {
         }
         var paths = frames.flatMap { placement in
             entities.map { entity in
-                let reference = ViewportSketchPath.Reference(profile: profile, entity: entity.id, isAxis: false)
+                let reference = ViewportSketchPath.Reference(profile: profile, entity: entity.id, isAxis: entity.construction)
                 return ViewportSketch(reference: reference, curve: entity.curve, frame: placement).tessellated(in: projection)
             }
         }

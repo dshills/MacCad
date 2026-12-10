@@ -475,7 +475,8 @@ extension Feature.Parameters {
             if p.startOffset != nil { fields.append((.startOffset, .length)) }
             return fields + patternFields(p.pattern)
         case .bodyPattern(let p): return patternFields(p.pattern)
-        case .revolve, .draft: return [(.amount, .angle)]
+        case .revolve(let p): return [(.amount, .angle)] + patternFields(p.pattern)
+        case .draft: return [(.amount, .angle)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
         case .fillet, .chamfer, .bodyMirror, .bodySplit, .hollowLoft: return [(.amount, .length)]
         case .variableFillet: return [(.amount, .length), (.filletEndRadius, .length)]
@@ -679,6 +680,7 @@ extension Feature.Parameters {
             guard (1e-6...2 * Double.pi).contains(abs(p.angle)) else {
                 throw ModelInputError("Enter a nonzero angle up to 360°.", fields: .amount)
             }
+            p.pattern = try p.pattern.map(resolvedPattern)
             return .revolve(p)
         case .fillet(let p): return .fillet(try length(p))
         case .variableFillet(let p):

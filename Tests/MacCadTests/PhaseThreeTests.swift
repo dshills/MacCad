@@ -296,7 +296,7 @@ final class PhaseThreeTests: XCTestCase {
         await document.openCopy(setup).value
         document.selectFeature(boss.id)
         document.beginCommand(.extrude)
-        XCTAssertEqual(document.command?.supportsExtrusionPattern, false)
+        XCTAssertEqual(document.command?.supportsProfilePattern, false)
         document.changeCommand {
             $0.mode = .join
             $0.amount = "8"
@@ -4929,6 +4929,158 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(reopened.active[base.id], cut.version)
         XCTAssertTrue(reopened.states.values.allSatisfy { $0 == .valid })
         XCTAssertEqual(try XCTUnwrap(reopened.bodies.first).scene.properties.volume, 99 * .pi, accuracy: 0.001)
+    }
+
+    @MainActor
+    func testRectangularRevolvedGroovesReplayNamedPitchAndKeepTheirRimReferences() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try rectangle(Point2(-30, -20), Point2(30, 20)))),
+                              inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 8)), inputs: [.profile(outline.id)])
+        try await append(outline, to: history)
+        try await append(extrusion, to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        var groove = try rectangle(Point2(-14, 6), Point2(-12, 9))
+        let axis = SketchEntity(.line(Point2(-18, 4), Point2(-18, 11)), construction: true)
+        groove.entities.append(axis)
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xz), draft: groove)), inputs: [.datum(.xz)])
+        try await append(profile, to: history)
+        func pitch(_ text: String) throws -> DocumentParameter {
+            .init(name: "groove_pitch", kind: .length, formula: try ParameterFormula(text, unit: .mm))
+        }
+        var setup = history.current.package
+        setup.manifest.setParameters(try [pitch("18 mm")])
+        let directory = try folder()
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        await document.openCopy(setup).value
+        document.selectFeature(profile.id)
+        document.beginCommand(.revolve)
+        document.changeCommand {
+            $0.axis = axis.id
+            $0.mode = .cut
+            $0.amount = "360"
+            $0.setPatternKind(.rectangular, unit: .mm)
+            $0.patternColumns = "3"
+            $0.patternRows = "1"
+            $0.columnSpacing = "groove_pitch"
+        }
+        document.setCommandBody(stock.version, for: .target)
+        let layout = try XCTUnwrap(document.viewportSketchPatternLayout)
+        XCTAssertEqual(layout.frame, SketchFrame(.xz))
+        XCTAssertEqual(layout.entities.filter(\.construction).map(\.id), [axis.id])
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let preview = try XCTUnwrap(document.previewBodies.first)
+        XCTAssertEqual(preview.id, stock.id)
+        XCTAssertEqual(try XCTUnwrap(document.previewRemovedVolume), 120 * .pi, accuracy: 1e-6)
+        document.changeCommand { $0.columnSpacing = "0" }
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === preview.scene.solid)
+        document.changeCommand { $0.columnSpacing = "groove_pitch" }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let revolve = try XCTUnwrap(document.selectedRecord)
+        let version = BodyVersion(stock.id, revolve.id)
+        document.editSelected()
+        XCTAssertEqual(document.command?.axis, axis.id)
+        XCTAssertEqual(document.command?.columnSpacing, "groove_pitch")
+        document.cancelEditing()
+
+        func rimKeys(in result: PartEvaluation, pitch: Double) throws -> [String] {
+            XCTAssertEqual(result.active[stock.id], version)
+            XCTAssertEqual(result.states[revolve.id], .valid)
+            XCTAssertEqual(result.patternCutDiagnostics[revolve.id]?.positionsWithoutMaterial, [])
+            let body = try XCTUnwrap(result.versions[version])
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            XCTAssertEqual(body.scene.properties.volume, 19_200 - 120 * .pi, accuracy: 1e-6)
+            let mesh = body.scene.mesh
+            return try (0..<3).map { position in
+                let center = SIMD3(-18 + Double(position) * pitch, 0, 8)
+                let rim = try XCTUnwrap(mesh.circularEdges.first {
+                    abs($0.radius - 6) < 1e-7 && simd_distance(mesh.worldPoint($0.center), center) < 1e-7
+                })
+                return try XCTUnwrap(mesh.edgeReferences[rim.key])
+            }
+        }
+
+        history.open(try await history.prepareOpen(document.part.package))
+        let rims = try rimKeys(in: history.current, pitch: 18)
+        XCTAssertEqual(Set(rims).count, 3)
+        var revised = history.current.package
+        revised.manifest.setParameters(try [pitch("16 mm")])
+        let edit = try await history.prepare(revised)
+        XCTAssertTrue(edit.downstreamProblems.isEmpty)
+        try history.commit(edit)
+        XCTAssertEqual(try rimKeys(in: history.current, pitch: 16), rims)
+        history.undo()
+        XCTAssertEqual(try rimKeys(in: history.current, pitch: 18), rims)
+        history.redo()
+        XCTAssertEqual(try rimKeys(in: history.current, pitch: 16), rims)
+        let saved = directory.appendingPathComponent("Revolved Grooves.maccad")
+        try await NativePackage.save(history.current.package, to: saved)
+        let reopened = try await history.prepareOpen(NativePackage.open(saved))
+        XCTAssertEqual(try rimKeys(in: reopened, pitch: 16), rims)
+        XCTAssertEqual(reopened.package.manifest.features.last?.expressions, revolve.expressions)
+    }
+
+    @MainActor
+    func testRevolvedCircularJoinAndCutRotateTheToolAxisAtEveryPosition() async throws {
+        let evaluator = PartEvaluator(geometry: geometry)
+        let history = PartHistory(evaluator: evaluator)
+        let frame = SketchFrame(.xy)
+        let outline = Feature(.sketch(.init(frame: frame, draft: try rectangle(Point2(-20, -20), Point2(20, 20)))),
+                              inputs: [.datum(.xy)])
+        let extrusion = Feature(.extrude(.init(distance: 8, direction: .symmetric)), inputs: [.profile(outline.id)])
+        try await append(outline, to: history)
+        try await append(extrusion, to: history)
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        var tool = try rectangle(Point2(14, 0), Point2(22, 2))
+        let axis = SketchEntity(.line(Point2(9, 0), Point2(24, 0)), construction: true)
+        tool.entities.append(axis)
+        let profile = Feature(.sketch(.init(frame: frame, draft: tool)), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        let clockwise = try CircularCutPattern(count: 3, center: .zero, sweep: -.pi)
+        let grid = try RectangularCutPattern(columns: 1, rows: 3, columnSpacing: 0, rowSpacing: 7)
+        let radialDirections: [SIMD3<Double>] = [SIMD3(1, 0, 0), SIMD3(0, -1, 0), SIMD3(-1, 0, 0)]
+        let cases: [(mode: ExtrudeParameters.Mode, pattern: CutPattern, volumeDelta: Double,
+                     rims: [(center: SIMD3<Double>, axis: SIMD3<Double>)])] = [
+            (.join, .circular(clockwise), 24 * .pi, radialDirections.map { (22 * $0, $0) }),
+            (.cut, .circular(clockwise), -72 * .pi, radialDirections.map { (20 * $0, $0) }),
+            (.join, .rectangular(grid), 24 * .pi,
+             [0.0, 7.0, 14.0].map { (SIMD3(22, $0, 0), SIMD3(1, 0, 0)) })
+        ]
+        for (mode, pattern, volumeDelta, expectedRims) in cases {
+            let feature = Feature(.revolve(.init(angle: 2 * .pi, mode: mode, axisEntityId: axis.id, pattern: pattern)),
+                                  inputs: [.profile(profile.id), .target(stock.version)])
+            var package = history.current.package
+            package.manifest.features.append(feature)
+            let result = try await evaluator.evaluate(package)
+            XCTAssertEqual(result.states[feature.id], .valid)
+            XCTAssertEqual(result.active[stock.id], BodyVersion(stock.id, feature.id))
+            let body = try XCTUnwrap(result.bodies.first)
+            XCTAssertEqual(result.bodies.count, 1)
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            XCTAssertEqual(body.scene.properties.volume, 12_800 + volumeDelta, accuracy: 1e-6)
+            let mesh = body.scene.mesh
+            for (center, direction) in expectedRims {
+                XCTAssertTrue(mesh.circularEdges.contains {
+                    abs($0.radius - 2) < 1e-7 && simd_distance(mesh.worldPoint($0.center), center) < 1e-7
+                        && abs(abs(simd_dot($0.normal, direction)) - 1) < 1e-7
+                }, "Missing radius-2 rim centered at \(center) with axis \(direction).")
+            }
+        }
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        let legacy = RevolveParameters(angle: 2 * .pi, mode: .newBody, axisEntityId: axis.id)
+        let legacyData = try encoder.encode(legacy)
+        XCTAssertFalse(try XCTUnwrap(JSONSerialization.jsonObject(with: legacyData) as? [String: Any]).keys.contains("pattern"))
+        XCTAssertEqual(try decoder.decode(RevolveParameters.self, from: legacyData), legacy)
+        let invalid = RevolveParameters(angle: 2 * .pi, mode: .newBody, axisEntityId: axis.id, pattern: .circular(clockwise))
+        XCTAssertThrowsError(try decoder.decode(RevolveParameters.self, from: encoder.encode(invalid)))
     }
 
     func testMeasurementWitnessRemainsVisibleWhenItsVertexCrossesTheCameraPlane() throws {

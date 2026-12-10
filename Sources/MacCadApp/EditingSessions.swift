@@ -1021,7 +1021,7 @@ struct ModelCommand: Equatable {
     var acceptsSweepExtent: Bool { kind == .extrude || kind == .cut }
     var acceptsSelectedContours: Bool { kind == .revolve || (acceptsSweepExtent && !usesThinWall) }
     var isExtrudedCut: Bool { kind == .cut || (kind == .extrude && mode == .cut) }
-    var supportsExtrusionPattern: Bool { kind == .cut || (kind == .extrude && mode != .newBody) }
+    var supportsProfilePattern: Bool { kind == .cut || ((kind == .extrude || kind == .revolve) && mode != .newBody) }
     var sweepExtent: ExtrudeParameters.Extent { extent == .throughAll && !isExtrudedCut ? .distance : extent }
     var isThroughCut: Bool { sweepExtent == .throughAll }
     var isToFace: Bool { (acceptsSweepExtent && sweepExtent == .toFace) || hole?.depthKind == .toFace }
@@ -1032,7 +1032,7 @@ struct ModelCommand: Equatable {
             || usesChamferReferenceFace
     }
     var usesHoleSketchCenters: Bool { kind == .hole && hole?.usesSketchCenters == true }
-    var supportsPattern: Bool { supportsExtrusionPattern || (kind == .hole && !usesHoleSketchCenters) || kind == .bodyPattern }
+    var supportsPattern: Bool { supportsProfilePattern || (kind == .hole && !usesHoleSketchCenters) || kind == .bodyPattern }
     var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
 
     var needsTarget: Bool {
@@ -1159,7 +1159,8 @@ struct ModelCommand: Equatable {
             guard (1e-6...2 * Double.pi).contains(abs(angle)) else {
                 throw ModelInputError("Enter a nonzero angle up to 360°.", fields: .amount)
             }
-            parameters = .revolve(.init(angle: angle, mode: mode, axisEntityId: axis, profileCurveIDs: selectedCurves))
+            parameters = .revolve(.init(angle: angle, mode: mode, axisEntityId: axis, profileCurveIDs: selectedCurves,
+                                        pattern: try repetitionPattern(unit: unit)))
         case .fillet, .chamfer:
             guard let target, !edgeSlots.isEmpty else { throw ModelInputError("Select at least one edge.", fields: .edges) }
             guard edgeSlots.allSatisfy({ $0.body == target }) else {
@@ -1290,6 +1291,7 @@ struct ModelCommand: Equatable {
         }
         let pattern: CutPattern? = switch parameters {
         case .extrude(let p): p.pattern
+        case .revolve(let p): p.pattern
         case .hole(let p): p.pattern
         case .bodyPattern(let p): p.pattern
         default: nil

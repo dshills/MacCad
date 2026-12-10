@@ -286,7 +286,7 @@ final class ViewportRenderer {
             }
         }
         // The layout stays visible when stock covers the sketch plane.
-        for path in layout { append(path, tint: activeAxis, into: &diagnostics) }
+        for path in layout { append(path, tint: path.reference.isAxis ? construction : activeAxis, into: &diagnostics) }
         for path in paths {
             let item = path.reference
             if invalid.contains(item.entity.description) {

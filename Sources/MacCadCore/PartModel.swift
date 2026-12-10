@@ -1564,17 +1564,27 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     public var mode: ExtrudeParameters.Mode
     public var axisEntityId: CADID
     public var profileCurveIDs: [CADID]?
+    public var pattern: CutPattern?
 
     public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axisEntityId: CADID,
-                profileCurveIDs: [CADID]? = nil) {
+                profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil) {
         self.angle = angle
         self.mode = mode
         self.axisEntityId = axisEntityId
         self.profileCurveIDs = profileCurveIDs
+        self.pattern = pattern
+    }
+
+    func validatePattern(in coordinateSpace: SketchCoordinateSpace = .planarFace) throws {
+        guard mode != .newBody || pattern == nil else {
+            throw ModelInputError("Revolve patterns require Join or Cut.", fields: .target)
+        }
+        if case .circular(let circle)? = pattern { try circle.validateCenter(in: coordinateSpace) }
     }
 
     func validate() throws {
         guard (1e-6...2 * Double.pi).contains(abs(angle)) else { throw SketchError.invalid("Invalid revolve angle.") }
+        try validatePattern()
         if let profileCurveIDs {
             guard !profileCurveIDs.isEmpty, Set(profileCurveIDs).count == profileCurveIDs.count else {
                 throw ModelInputError("Select at least one contour and include each curve once.", fields: .profile)
@@ -1587,12 +1597,14 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["angle", "mode", "axisEntityId", "profileCurveIDs"])
+        try object.requireKeys(["angle", "mode", "axisEntityId", "profileCurveIDs", "pattern"])
         let profileCurveIDs = object.contains("profileCurveIDs")
             ? try object.decode([CADID].self, forKey: "profileCurveIDs") : nil
+        let pattern = object.contains("pattern") ? try object.decode(CutPattern.self, forKey: "pattern") : nil
         self.init(angle: try object.decode(Double.self, forKey: "angle"),
                   mode: try object.decode(ExtrudeParameters.Mode.self, forKey: "mode"),
-                  axisEntityId: try object.decode(CADID.self, forKey: "axisEntityId"), profileCurveIDs: profileCurveIDs)
+                  axisEntityId: try object.decode(CADID.self, forKey: "axisEntityId"),
+                  profileCurveIDs: profileCurveIDs, pattern: pattern)
         try validate()
     }
 }
