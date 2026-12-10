@@ -4488,6 +4488,42 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(suppressed.isEmpty)
     }
 
+    func testShopDrawingVisualCenterPickingKeepsProjectionAndRepairsStableReferences() throws {
+        let feature = CADID()
+        func center(_ column: Int, at world: SIMD3<Double>) -> ShopDrawingCenter {
+            ShopDrawingCenter(id: ShopDrawingHoleCenter(featureID: feature, position: .rectangular(row: 1, column: column)),
+                              label: "Row 1, Column \(column)", world: world)
+        }
+        let projection = ShopDrawingCenterProjection(view: .top, bodySize: SIMD3(80, 40, 12),
+                                                     origin: SIMD3(50, -20, 30), canvas: CGSize(width: 300, height: 200))
+        let left = center(1, at: SIMD3(38, -8, 30)), right = center(3, at: SIMD3(70, -29, 30))
+        let omitted = center(2, at: SIMD3(54, -11, 30))
+        XCTAssertEqual(projection.point(for: left), CGPoint(x: 111, y: 61))
+        XCTAssertEqual(projection.point(SIMD2(-40, -20)), CGPoint(x: 20, y: 165))
+        XCTAssertEqual(projection.point(for: right), CGPoint(x: 215, y: 129.25))
+        XCTAssertEqual(projection.hit(at: CGPoint(x: 219, y: 129.25), centers: [left, right]), .center(right.id))
+        XCTAssertNil(projection.hit(at: projection.point(for: omitted), centers: [left, right]))
+        let nearLeft = center(4, at: SIMD3(38.2, -8, 30))
+        XCTAssertEqual(projection.hit(at: projection.point(for: left), centers: [left, nearLeft]), .ambiguous)
+
+        let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: left.id, second: omitted.id)
+        var draft = ShopDrawingDimensionDraft(editing: spacing, available: [left.id, right.id])
+        XCTAssertEqual(draft.endpoint, .second)
+        XCTAssertFalse(draft.pick(left.id))
+        XCTAssertTrue(draft.pick(right.id))
+        let repaired = try XCTUnwrap(draft.dimension())
+        XCTAssertEqual(repaired.id, spacing.id)
+        XCTAssertEqual(repaired.first, left.id)
+        XCTAssertEqual(repaired.second, right.id)
+
+        draft = ShopDrawingDimensionDraft(view: .top)
+        draft.kind = .centerSpacing
+        XCTAssertTrue(draft.pick(left.id))
+        XCTAssertEqual(draft.endpoint, .second)
+        XCTAssertTrue(draft.pick(right.id))
+        XCTAssertEqual(try draft.dimension()?.second, right.id)
+    }
+
     @MainActor func testShopDrawingDimensionsTrackRetainedPatternPositions() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(origin: Point2(-15, 7), thickness: 10, geometry: service)

@@ -86,7 +86,7 @@ struct ShopDrawingDimensionEditor: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button(resolved.issue == nil ? "Edit" : "Repair") {
-                draft = ShopDrawingDimensionDraft(editing: dimension)
+                draft = ShopDrawingDimensionDraft(editing: dimension, available: sheet.centers(for: dimension.view).map(\.id))
             }
             .accessibilityLabel(resolved.issue == nil ? "Edit dimension D\(number)" : "Repair dimension D\(number)")
             Button("Remove", systemImage: "trash") {
@@ -109,13 +109,18 @@ struct ShopDrawingDimensionEditor: View {
     }
 }
 
-private struct ShopDrawingDimensionDraft {
+struct ShopDrawingDimensionDraft {
+    enum Endpoint: String, CaseIterable {
+        case first = "First", second = "Second"
+    }
+
     let id: CADID
     let isEditing: Bool
     var view: ShopDrawingDimension.View
     var kind: ShopDrawingDimension.Kind
     var first: ShopDrawingHoleCenter?
     var second: ShopDrawingHoleCenter?
+    var endpoint: Endpoint = .first
 
     init(view: ShopDrawingDimension.View) {
         id = CADID()
@@ -124,13 +129,14 @@ private struct ShopDrawingDimensionDraft {
         kind = .fromLeft
     }
 
-    init(editing dimension: ShopDrawingDimension) {
+    init(editing dimension: ShopDrawingDimension, available: [ShopDrawingHoleCenter]) {
         id = dimension.id
         isEditing = true
         view = dimension.view
         kind = dimension.kind
         first = dimension.first
         second = dimension.second
+        chooseEndpoint(available: Set(available))
     }
 
     func dimension() throws -> ShopDrawingDimension? {
@@ -138,11 +144,33 @@ private struct ShopDrawingDimensionDraft {
         return try ShopDrawingDimension(id: id, view: view, kind: kind, first: first,
                                         second: kind == .centerSpacing ? second : nil)
     }
+
+    mutating func chooseEndpoint(available: Set<ShopDrawingHoleCenter>) {
+        endpoint = .first
+        if kind == .centerSpacing, let first, available.contains(first),
+           second.map(available.contains) != true {
+            endpoint = .second
+        }
+    }
+
+    mutating func pick(_ center: ShopDrawingHoleCenter) -> Bool {
+        guard kind == .centerSpacing else { first = center; return true }
+        if endpoint == .first {
+            guard center != second else { return false }
+            first = center
+            endpoint = .second
+        } else {
+            guard center != first else { return false }
+            second = center
+        }
+        return true
+    }
 }
 
 private struct ShopDrawingDimensionForm: View {
     let sheet: ShopDrawingSheet
     @State var draft: ShopDrawingDimensionDraft
+    @State private var canvasNotice: String? = nil
     let onCommit: (ShopDrawingDimension) -> Void
     let cancel: () -> Void
 
@@ -165,6 +193,10 @@ private struct ShopDrawingDimensionForm: View {
                         Text(kind.editorTitle).tag(kind)
                     }
                 }
+            }
+            .formStyle(.columns)
+            centerPreview(allCenters)
+            Form {
                 centerPicker(draft.kind == .centerSpacing ? "First center" : "Hole center",
                              selection: $draft.first, options: allCenters)
                 if draft.kind == .centerSpacing {
@@ -200,9 +232,104 @@ private struct ShopDrawingDimensionForm: View {
             let available = Set(centers.map(\.id))
             if let first = draft.first, !available.contains(first) { draft.first = nil }
             if let second = draft.second, !available.contains(second) { draft.second = nil }
+            draft.chooseEndpoint(available: available)
+            canvasNotice = nil
         }
+        .onChange(of: draft.kind) { _, _ in
+            draft.chooseEndpoint(available: Set(centers.map(\.id)))
+            canvasNotice = nil
+        }
+        .onChange(of: draft.endpoint) { _, _ in canvasNotice = nil }
         .onChange(of: draft.first) { _, first in
             if first == draft.second { draft.second = nil }
+            canvasNotice = nil
+        }
+        .onChange(of: draft.second) { _, _ in canvasNotice = nil }
+    }
+
+    private func centerPreview(_ centers: [ShopDrawingCenter]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !centers.isEmpty {
+                HStack(spacing: 8) {
+                    Text("Click a hole center").font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    if draft.kind == .centerSpacing {
+                        Picker("Pick", selection: $draft.endpoint) {
+                            ForEach(ShopDrawingDimensionDraft.Endpoint.allCases, id: \.self) { endpoint in
+                                Text(endpoint.rawValue).tag(endpoint)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                    }
+                }
+            }
+            GeometryReader { geometry in
+                let view = ShopDrawingSheet.View(dimensionView: draft.view)
+                let projection = ShopDrawingCenterProjection(view: view, bodySize: sheet.size,
+                                                              origin: sheet.origin, canvas: geometry.size)
+                Canvas { context, _ in
+                    drawCenters(centers, in: view, using: projection, context: context)
+                }
+                .contentShape(Rectangle())
+                .gesture(SpatialTapGesture().onEnded { value in
+                    switch projection.hit(at: value.location, centers: centers) {
+                    case .center(let id):
+                        canvasNotice = draft.pick(id) ? nil : "Choose a different center for spacing."
+                    case .ambiguous:
+                        canvasNotice = "These centers overlap here. Choose one by name below."
+                    case nil:
+                        canvasNotice = nil
+                    }
+                })
+                .accessibilityLabel("\(view.title) hole center preview")
+            }
+            .frame(height: 184)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(Color.primary.opacity(0.15))
+                    .allowsHitTesting(false)
+            }
+            if let canvasNotice {
+                Text(canvasNotice).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func drawCenters(_ centers: [ShopDrawingCenter], in view: ShopDrawingSheet.View,
+                             using projection: ShopDrawingCenterProjection, context: GraphicsContext) {
+        let outlines = Path { path in
+            for span in sheet.outlines[view, default: []] where span.count > 1 {
+                path.addLines(span.map(projection.point))
+            }
+        }
+        let accent = Color.accentColor
+        context.stroke(outlines, with: .color(.primary.opacity(0.75)), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
+
+        let spacing = draft.kind == .centerSpacing
+        let first = centers.first { $0.id == draft.first }.map(projection.point(for:))
+        let second = spacing ? centers.first { $0.id == draft.second }.map(projection.point(for:)) : nil
+        if let first, let second {
+            let span = Path { path in path.addLines([first, second]) }
+            context.stroke(span, with: .color(accent), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        }
+
+        let marks = Path { path in
+            for center in centers where center.id != draft.first && (!spacing || center.id != draft.second) {
+                let point = projection.point(for: center)
+                path.addLines([CGPoint(x: point.x - 4, y: point.y), CGPoint(x: point.x + 4, y: point.y)])
+                path.addLines([CGPoint(x: point.x, y: point.y - 4), CGPoint(x: point.x, y: point.y + 4)])
+            }
+        }
+        context.stroke(marks, with: .color(accent), lineWidth: 1.5)
+
+        for (point, label) in [(first, spacing ? "1" : ""), (second, "2")] {
+            guard let point else { continue }
+            let radius: CGFloat = spacing ? 8 : 4
+            let marker = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
+            context.fill(marker, with: .color(accent))
+            if !label.isEmpty { context.draw(Text(label).font(.caption2.bold()).foregroundColor(.white), at: point) }
         }
     }
 
@@ -217,6 +344,45 @@ private struct ShopDrawingDimensionForm: View {
                 Text(center.label).tag(Optional(center.id))
             }
         }
+    }
+}
+
+struct ShopDrawingCenterProjection {
+    enum Hit: Equatable {
+        case center(ShopDrawingHoleCenter)
+        case ambiguous
+    }
+
+    private let view: ShopDrawingSheet.View
+    private let origin: SIMD3<Double>
+    private let center: CGPoint
+    private let scale: Double
+
+    init(view: ShopDrawingSheet.View, bodySize: SIMD3<Double>, origin: SIMD3<Double>, canvas: CGSize) {
+        self.view = view
+        self.origin = origin
+        center = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
+        let extents = view.extents(of: bodySize)
+        scale = min(max(1, canvas.width - 40) / extents.x, max(1, canvas.height - 40) / extents.y)
+    }
+
+    func point(_ projected: SIMD2<Double>) -> CGPoint {
+        CGPoint(x: center.x + scale * projected.x, y: center.y - scale * projected.y)
+    }
+
+    func point(for center: ShopDrawingCenter) -> CGPoint {
+        point(view.project(center.world - origin))
+    }
+
+    func hit(at location: CGPoint, centers: [ShopDrawingCenter]) -> Hit? {
+        let nearby = centers.compactMap { center -> (id: ShopDrawingHoleCenter, distance: CGFloat)? in
+            let projected = point(for: center)
+            let distance = hypot(projected.x - location.x, projected.y - location.y)
+            return distance <= 12 ? (center.id, distance) : nil
+        }
+        guard let closest = nearby.min(by: { $0.distance < $1.distance }) else { return nil }
+        if nearby.contains(where: { $0.id != closest.id && $0.distance <= closest.distance + 1 }) { return .ambiguous }
+        return .center(closest.id)
     }
 }
 

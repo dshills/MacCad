@@ -1523,6 +1523,14 @@ In the native flange drawing, **Hidden Edges** started off. Turning it on added 
 
 The isolated cold builds overlapped for 82 seconds. The warmed focused runs overlapped for five seconds and passed all eight selected checks. The shared Xcode suite executed 617 tests in 115.068 seconds with 614 passes, three opt-in skips, and zero failures. Its command took 191 seconds including the build. All test instances exited. The disposable builds, documents, PDF, and abandoned Interface Builder pipes were removed. Managed scratch was empty and recovery entries matched the baseline.
 
+## Planar face-edge selection and visual drawing dimensions
+
+In native Chamfer, choosing **Add Face Edges → Outer Perimeter** and clicking the top face of a 60 × 40 × 8 mm plate selected four edges. The 1 mm preview left the bore rim intact and showed 18,473.015 mm³. Choosing **All Boundary Loops** on the same face kept the four edges and added the bore rim. The new preview showed 18,456.260 mm³. Apply and Save kept one body and five persistent edge references. Hosted checks covered constant-radius Fillet, exact edge lengths, Cancel, analytic chamfer volume, Undo and Redo, and unchanged linked sketch projection.
+
+In **Hole Dimensions**, clicking the opposite Top-view centers of instances 4 and 1 drew the numbered endpoints and dashed span. Selecting the first endpoint advanced the picker to the second. The 44 mm dimension was present after reopening the part. The one-page A3 PDF was rendered and inspected, with P1 and P2 on their corresponding openings and the 44 mm row visible. Hosted checks covered projection scale, ambiguous overlaps, and replacing one unavailable endpoint while retaining the other.
+
+The isolated builds overlapped for 67 seconds. The warmed focused runs overlapped for three seconds and passed all six selected checks. The shared Xcode suite ran 620 tests in 116.325 seconds with 617 passes, three opt-in skips, and zero failures. The command took 176 seconds including the build. All test instances exited. The disposable builds, documents, PDF, and abandoned Interface Builder pipes were removed. Managed scratch was empty and recovery entries matched the baseline.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
