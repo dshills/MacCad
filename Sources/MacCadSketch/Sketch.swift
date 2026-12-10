@@ -355,7 +355,7 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
         case coincident, horizontal, vertical, parallel, perpendicular, equalLength, equalRadius
         case distance, midpoint, length, radius, angle, fixPoint, concentric, tangent, tangentInside, tangentAtJoin
-        case horizontalAlignment, verticalAlignment, lockCurve
+        case horizontalAlignment, verticalAlignment, pointOnCurve, lockCurve
 
         public var title: String {
             switch self {
@@ -366,6 +366,7 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
             case .tangentAtJoin: "Tangent at Join"
             case .horizontalAlignment: "Horizontal Alignment"
             case .verticalAlignment: "Vertical Alignment"
+            case .pointOnCurve: "Point on Curve"
             case .lockCurve: "Projected Curve"
             default: rawValue.capitalized
             }
@@ -411,6 +412,10 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
         if kind == .tangentAtJoin,
            refs.count != 2 || !refs.allSatisfy({ $0.role.isEndpoint }) || refs[0].entityId == refs[1].entityId {
             throw SketchError.invalid("Tangent at Join requires endpoints on two different curves.")
+        }
+        if kind == .pointOnCurve,
+           refs.count != 2 || refs[0].role == .entity || refs[1].role != .entity || refs[0].entityId == refs[1].entityId {
+            throw SketchError.invalid("Point on Curve requires a point and a different curve.")
         }
     }
 
@@ -534,6 +539,12 @@ public struct SketchDraft: Equatable, Sendable {
                 guard (points[0] != nil && lines[1] != nil) || (points[1] != nil && lines[0] != nil) else { return nil }
                 if lines[0] != nil { refs.reverse() }
                 guard refs[0].entityId != refs[1].entityId else { return nil }
+            case .pointOnCurve:
+                let curveIndex = refs[0].role == .entity ? 0 : 1
+                guard points[1 - curveIndex] != nil, refs[curveIndex].role == .entity,
+                      let curve = curves[curveIndex], curve.kind != .spline,
+                      refs[0].entityId != refs[1].entityId else { return nil }
+                if curveIndex == 0 { refs.reverse() }
             case .fixPoint:
                 guard refs[0] != .origin, refs[0].entityId.map(locked.contains) != true,
                       let position = curves[0]?.fixPointLocation(refs[0].role) else { return nil }
@@ -1384,6 +1395,9 @@ private extension SketchConstraint {
         case .coincident, .distance: return refs.indices.allSatisfy(point)
         case .horizontalAlignment, .verticalAlignment: return refs[0] != refs[1] && refs.indices.allSatisfy(point)
         case .midpoint: return point(0) && line(1)
+        case .pointOnCurve:
+            return point(0) && refs[1].role == .entity && referenced[1].kind != .spline
+                && refs[0].entityId != refs[1].entityId
         case .concentric: return refs.indices.allSatisfy { referenced[$0].radius != nil && (refs[$0].role == .entity || refs[$0].role == .center) }
         case .tangent: return refs[0] != refs[1] && (round(0) && (round(1) || line(1)) || line(0) && round(1))
         case .tangentInside: return refs[0] != refs[1] && round(0) && round(1)

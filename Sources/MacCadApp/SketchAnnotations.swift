@@ -158,6 +158,7 @@ struct SketchDimensionMark: Identifiable {
         case .perpendicular: "⊥"
         case .equalLength, .equalRadius: "="
         case .midpoint: "M"
+        case .pointOnCurve: "∈"
         case .concentric: "◎"
         case .tangent, .tangentAtJoin: "T"
         case .tangentInside: "Ti"

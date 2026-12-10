@@ -1661,6 +1661,14 @@ Five focused tests passed in 0.776 seconds. They covered exact floors and volume
 
 The full Xcode suite completed in 162.62 seconds with 662 passes, three opt-in skips, and zero failures. All test instances exited, managed scratch was empty, and recovery matched its baseline. The disposable model, PDF and rendered page, isolated build, result bundles, logs, and verified temporary artifacts were removed.
 
+## Point on Curve sketch constraint
+
+In the native sketch editor, Shift-selecting a circle center and a horizontal construction segment offered **Point on Curve**. Applying it moved the center onto the guide and reduced the sketch from two degrees of freedom to one. The center slid along the segment and reached its endpoint. A drag beyond the guide kept the previous valid position. Raising the end anchor to Y = 8 mm moved the circle with the guide. The 8 mm extrusion preview showed 402.124 mm³. The saved document reopened with a Valid extrusion, the Point on Curve annotation, and one remaining degree of freedom.
+
+Four focused hosted Xcode tests passed. They covered both selection orders and incompatible choices, signed arc and line limits, circular sliding, branch selection from concentric geometry, rejected edits, Undo/Redo, clipboard remapping, and package replay.
+
+The full Xcode suite finished in 142.19 seconds with 666 passes, three opt-in skips, and zero failures. All test instances exited, managed scratch was empty, and recovery matched its baseline. The disposable model, focused build, result bundles, logs, and temporary build directories were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

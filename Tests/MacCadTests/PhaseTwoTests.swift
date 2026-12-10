@@ -4628,6 +4628,174 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertFalse(sketch.constraintChoices(for: [straight]).contains { $0.kind == .fixPoint })
     }
 
+    func testPointOnCurveChoicesNormalizeReferencesAndHideDuplicates() throws {
+        let line = SketchEntity(.line(.zero, Point2(10, 0)))
+        let arc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: 0, sweep: .pi / 2))
+        let circle = SketchEntity(.circle(center: Point2(5, 2), radius: 1))
+        let spline = SketchEntity(.spline(start: .zero, control1: Point2(3, 3), control2: Point2(7, 3), end: Point2(10, 0)))
+        let draft = SketchDraft(entities: [line, arc, circle, spline])
+        for entity in [line, arc, circle] {
+            let support = SketchRef(entity.id, .entity)
+            let point = entity.id == circle.id ? SketchRef(line.id, .start) : SketchRef(circle.id, .center)
+            for reference in [point, .origin] {
+                let refs = [reference, support]
+                for selection in [refs, Array(refs.reversed())] {
+                    let choice = try XCTUnwrap(draft.constraintChoices(for: selection).first { $0.kind == .pointOnCurve })
+                    XCTAssertEqual(choice.references, refs)
+                    XCTAssertNil(choice.currentValue)
+                }
+                var constrained = draft
+                constrained.constraints.append(.init(.pointOnCurve, refs))
+                for selection in [refs, Array(refs.reversed())] {
+                    XCTAssertFalse(constrained.constraintChoices(for: selection).contains { $0.kind == .pointOnCurve })
+                }
+            }
+        }
+        let circlePoint = SketchRef(circle.id, .center)
+        for unsupported in [SketchRef(circle.id, .entity), SketchRef(spline.id, .entity), SketchRef(line.id, .start)] {
+            XCTAssertFalse(draft.constraintChoices(for: [circlePoint, unsupported]).contains { $0.kind == .pointOnCurve })
+        }
+    }
+
+    func testPointOnCurveSolvesAndSlidesAlongFiniteGeometry() throws {
+        let arcCenter = Point2(30, 30), circleCenter = Point2(-20, 12), radius = 6.0
+        func radialPoint(_ center: Point2, at angle: Double, distance: Double = 6) -> Point2 {
+            center + Point2(cos(angle), sin(angle)) * distance
+        }
+        let supportCurves: [(curve: Curve, freePoint: Point2, landed: Point2, targets: [Point2], outside: Point2?)] = [
+            (.line(.zero, Point2(10, 0)), Point2(5, 2), Point2(5, 0), [Point2(10, 0), Point2(7, 0), .zero], Point2(-2, 0)),
+            (.arc(center: arcCenter, radius: radius, startAngle: 0.2, sweep: -0.8),
+             radialPoint(arcCenter, at: -0.2, distance: 7), radialPoint(arcCenter, at: -0.2),
+             [radialPoint(arcCenter, at: -0.6), radialPoint(arcCenter, at: -0.4), radialPoint(arcCenter, at: 0.2)],
+             radialPoint(arcCenter, at: 0.5)),
+            (.circle(center: circleCenter, radius: radius), radialPoint(circleCenter, at: 0.2, distance: 8),
+             radialPoint(circleCenter, at: 0.2), [radialPoint(circleCenter, at: -0.2), radialPoint(circleCenter, at: .pi)], nil)
+        ]
+        let solver = SketchSolver(), accuracy = SketchSolver.linearTolerance
+        for fixture in supportCurves {
+            let support = SketchEntity(fixture.curve, construction: true)
+            let probe = SketchEntity(.circle(center: fixture.freePoint, radius: 1), construction: true)
+            let probeCenter = SketchRef(probe.id, .center)
+            let supportRef = SketchRef(support.id, .entity)
+            let supportConstraints: [SketchConstraint]
+            if case .line(let start, let end) = fixture.curve {
+                supportConstraints = [.init(.fixPoint, [.init(support.id, .start)], .point(start)),
+                                      .init(.fixPoint, [.init(support.id, .end)], .point(end))]
+            } else {
+                supportConstraints = [.init(.lockCurve, [supportRef])]
+            }
+            var draft = SketchDraft(entities: [support, probe], constraints: supportConstraints + [
+                .init(.radius, [.init(probe.id, .entity)], .scalar(1))
+            ])
+            XCTAssertEqual(try solver.solve(draft).degreesOfFreedom, 2)
+            draft.constraints.append(.init(.pointOnCurve, [probeCenter, supportRef]))
+            var solved = try solver.solve(draft)
+            XCTAssertEqual(solved.status, .underconstrained)
+            XCTAssertEqual(solved.degreesOfFreedom, 1)
+            XCTAssertLessThanOrEqual(solved.linearResidual, accuracy)
+            let onCurve = try XCTUnwrap(solved.sketch.point(probeCenter))
+            assertXY(onCurve, fixture.landed.x, fixture.landed.y, accuracy: accuracy)
+
+            for target in fixture.targets {
+                solved = try solver.solve(solved.sketch, drag: .init(probeCenter, to: target))
+                XCTAssertEqual(solved.status, .underconstrained)
+                XCTAssertEqual(solved.degreesOfFreedom, 1)
+                XCTAssertLessThanOrEqual(solved.linearResidual, accuracy)
+                let moved = try XCTUnwrap(solved.sketch.point(probeCenter))
+                assertXY(moved, target.x, target.y, accuracy: accuracy)
+            }
+            if let outside = fixture.outside {
+                let rejected = try solver.solve(solved.sketch, drag: .init(probeCenter, to: outside))
+                XCTAssertFalse(rejected.status.accepted)
+                XCTAssertEqual(rejected.sketch, solved.sketch)
+            }
+        }
+    }
+
+    func testPointOnCurveFindsAValidBranchFromConcentricGeometry() throws {
+        let solver = SketchSolver(), accuracy = SketchSolver.linearTolerance
+        let circle = SketchEntity(.circle(center: .zero, radius: 6), construction: true)
+        let circleRef = SketchRef(circle.id, .entity)
+        let originDraft = SketchDraft(entities: [circle], constraints: [
+            .init(.radius, [circleRef], .scalar(6)), .init(.pointOnCurve, [.origin, circleRef])
+        ])
+        let movedCircle = try solver.solve(originDraft)
+        XCTAssertEqual(movedCircle.status, .underconstrained)
+        XCTAssertEqual(movedCircle.degreesOfFreedom, 1)
+        let circleCenter = try XCTUnwrap(movedCircle.sketch.point(.init(circle.id, .center)))
+        XCTAssertEqual(simd_length(circleCenter), 6, accuracy: accuracy)
+
+        let arcCenter = Point2(17, -11)
+        let arc = SketchEntity(.arc(center: arcCenter, radius: 6, startAngle: 0.2, sweep: -0.8), construction: true)
+        let point = SketchEntity(.circle(center: arcCenter, radius: 1), construction: true)
+        let arcRef = SketchRef(arc.id, .entity), pointRef = SketchRef(point.id, .center)
+        let arcDraft = SketchDraft(entities: [arc, point], constraints: [
+            .init(.lockCurve, [arcRef]), .init(.radius, [.init(point.id, .entity)], .scalar(1)),
+            .init(.pointOnCurve, [pointRef, arcRef])
+        ])
+        let movedPoint = try solver.solve(arcDraft)
+        XCTAssertEqual(movedPoint.status, .underconstrained)
+        XCTAssertEqual(movedPoint.degreesOfFreedom, 1)
+        let offset = try XCTUnwrap(movedPoint.sketch.point(pointRef)) - arcCenter
+        XCTAssertEqual(simd_length(offset), 6, accuracy: accuracy)
+        let angle = atan2(offset.y, offset.x)
+        XCTAssertGreaterThanOrEqual(angle, -0.6 - accuracy / 6)
+        XCTAssertLessThanOrEqual(angle, 0.2 + accuracy / 6)
+    }
+
+    @MainActor func testPointOnCurveRejectedEditPreservesTheSketchAndNativeReplay() async throws {
+        let document = try makeDocument()
+        let guide = SketchEntity(.line(.zero, Point2(10, 0)), construction: true)
+        let profile = SketchEntity(.circle(center: Point2(5, 2), radius: 2))
+        let center = SketchRef(profile.id, .center), support = SketchRef(guide.id, .entity)
+        let draft = SketchDraft(entities: [guide, profile], constraints: [
+            .init(.fixPoint, [.init(guide.id, .start)], .point(.zero)),
+            .init(.fixPoint, [.init(guide.id, .end)], .point(Point2(10, 0))),
+            .init(.radius, [.init(profile.id, .entity)], .scalar(2))
+        ])
+        let session = document.showSketch(draft: draft)
+        let choice = try XCTUnwrap(draft.constraintChoices(for: [support, center]).first { $0.kind == .pointOnCurve })
+        let id = CADID(), constraint = SketchConstraint(.pointOnCurve, [center, support], id: id)
+        document.addSketchConstraint(choice, amount: nil, id: id)
+        try await waitUntil { document.sketch?.draft.constraints.contains(constraint) == true }
+        let accepted = try XCTUnwrap(document.sketch?.draft)
+        assertXY(try XCTUnwrap(accepted.point(center)), 5, 0, accuracy: SketchSolver.linearTolerance)
+        document.editSketch { $0.constraints.append(.init(.fixPoint, [center], .point(Point2(12, 0)))) }
+        try await waitUntil { document.rejectedSketchEdit != nil }
+        XCTAssertEqual(document.sketch?.draft, accepted)
+        XCTAssertTrue(document.canUndo)
+        document.undo()
+        XCTAssertFalse(document.sketch?.draft.constraints.contains(constraint) == true)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, accepted)
+
+        let group = try accepted.clipboardGeometry(for: [guide.id, profile.id])
+        let payload = try JSONDecoder().decode(SketchClipboardGeometry.self, from: JSONEncoder().encode(group))
+        let offset = Point2(20, 15)
+        let paste = try SketchDraft().pasting(payload, at: offset)
+        let pastedCenter = SketchRef(try XCTUnwrap(paste.entityIDs[profile.id]), .center)
+        let pastedSupport = SketchRef(try XCTUnwrap(paste.entityIDs[guide.id]), .entity)
+        let pastedConstraint = try XCTUnwrap(paste.draft.constraints.first { $0.kind == .pointOnCurve })
+        XCTAssertEqual(pastedConstraint.id, paste.constraintIDs[id])
+        XCTAssertNotEqual(pastedConstraint.id, id)
+        XCTAssertEqual(pastedConstraint.refs, [pastedCenter, pastedSupport])
+        let pasted = try SketchSolver().solve(paste.draft)
+        XCTAssertTrue(pasted.status.accepted)
+        assertXY(try XCTUnwrap(pasted.sketch.point(pastedCenter)), 25, 15, accuracy: SketchSolver.linearTolerance)
+
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.sketch)
+        document.selectFeature(session.id)
+        document.beginCommand(.extrude) { $0.amount = "8 mm" }
+        await document.applyAndWait()
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Point on Curve.maccad")
+        let sketch = try XCTUnwrap(reopened.part.sketches[session.id]?.solution)
+        XCTAssertEqual(sketch.sketch.constraints.last, constraint)
+        XCTAssertEqual(sketch.degreesOfFreedom, 1)
+        assertXY(try XCTUnwrap(sketch.sketch.point(center)), 5, 0, accuracy: SketchSolver.linearTolerance)
+        XCTAssertEqual(try reopened.firstBody().scene.properties.volume, 32 * .pi, accuracy: 1e-6)
+    }
+
     @MainActor func testQueuedConstraintMenuRechecksDuplicateBeforePublishing() async throws {
         let document = try makeDocument(), first = SketchEntity(.circle(center: .zero, radius: 10), construction: true)
         let second = SketchEntity(.circle(center: Point2(19, 8), radius: 5))

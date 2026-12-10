@@ -143,6 +143,9 @@ public struct SketchSolver: Sendable {
                 result = try solve(system, from: alternate, drag: drag, expired: expired)
             }
         }
+        if canRetry(result), !expired(), let incidences = system.seededCurveIncidences(from: endpointSeed ?? initial) {
+            result = try solve(system, from: incidences, drag: drag, expired: expired)
+        }
         if canRetry(result), !expired(), let joints = system.seededArcJoints(from: initial) {
             // The radius seed can leave an attached chord at its old size.
             // Retry with the line ends on the resized arc's previous branch.
@@ -216,7 +219,7 @@ public struct SketchSolver: Sendable {
                     return solution(.inconsistent, draft, residual)
                 }
                 let rank = decomposition.rank
-                if rank < hard.values.count { return solution(.redundant, draft, hard) }
+                if rank < hard.values.count - hard.boundRows.count { return solution(.redundant, draft, hard) }
                 let degreesOfFreedom = values.count - rank
                 return solution(degreesOfFreedom == 0 ? .fullyConstrained : .underconstrained, sketch, hard,
                                 degreesOfFreedom: degreesOfFreedom)
@@ -283,6 +286,8 @@ public struct SketchSolver: Sendable {
             for column in group {
                 let colStart = column * rows, denominator = 2 * workspace.steps[column]
                 for row in pattern.dependencies[column] {
+                    // Trim limits restrict where the point can slide, without consuming a degree of freedom.
+                    if forRank && residual.boundRows.contains(row) { continue }
                     let value: Double
                     if let override = diagonalRows[row] {
                         value = override[column, default: 0]
@@ -408,6 +413,8 @@ private struct Residual {
     }
 
     var values: [Double] = [], scales: [Double] = [], angles: [Angle?] = [], constraintRows: [Range<Int>] = []
+    var boundRows: Set<Int> = []
+    private var boundedDistance = 0.0
     var internalTangencySatisfied = true
     var nearbyDrag: (delta: Point2, tolerance: Double)?
 
@@ -417,7 +424,7 @@ private struct Residual {
         for index in values.indices { let s = values[index] / scales[index]; sum += s * s }
         return sum
     }
-    var linear: Double { maximum(angle: false) }
+    var linear: Double { max(maximum(angle: false), boundedDistance) }
     var angular: Double { maximum(angle: true) }
     var accepted: Bool {
         internalTangencySatisfied && linear <= SketchSolver.linearTolerance && angular <= SketchSolver.angularTolerance
@@ -427,12 +434,19 @@ private struct Residual {
     mutating func reset(constraintCount: Int) {
         values.removeAll(keepingCapacity: true); scales.removeAll(keepingCapacity: true)
         angles.removeAll(keepingCapacity: true); constraintRows.removeAll(keepingCapacity: true)
+        boundRows.removeAll(keepingCapacity: true); boundedDistance = 0
         if constraintRows.capacity < constraintCount { constraintRows.reserveCapacity(constraintCount) }
         internalTangencySatisfied = true; nearbyDrag = nil
     }
 
     mutating func add(_ value: Double, scale: Double, angle: Angle? = nil) {
         values.append(value); scales.append(scale); angles.append(angle)
+    }
+
+    mutating func addBound(_ value: Double, normal: Double, scale: Double) {
+        boundRows.insert(values.count)
+        boundedDistance = max(boundedDistance, hypot(normal, value))
+        add(value, scale: scale)
     }
 
     private func maximum(angle: Bool) -> Double {
@@ -452,7 +466,7 @@ private struct ConstraintTopology {
     var lineAxes: [CADID: Int] = [:], lineLengths: [CADID: Double] = [:]
     var fixedPoints: [SketchRef: Point2] = [.origin: .zero]
     var centerAnchors: [SketchRef: Point2] = [:], centerLinks: [SketchRef: [SketchRef]] = [:]
-    var distanceIndices: [Int] = [], minimumLengthIndices: [Int] = []
+    var distanceIndices: [Int] = [], minimumLengthIndices: [Int] = [], pointOnCurveIndices: [Int] = []
     var hasLineTangency = false
 
     init(_ draft: SketchDraft, positions: [CADID: Int]) {
@@ -511,6 +525,8 @@ private struct ConstraintTopology {
                    SketchConstraint.linearDimensionRange.contains(length) { lineLengths[id] = length }
             case (.distance, 2):
                 distanceIndices.append(index)
+            case (.pointOnCurve, 2):
+                pointOnCurveIndices.append(index)
             case (.fixPoint, 1):
                 if case .point(let position) = constraint.value {
                     let ref = refs[0]
@@ -659,6 +675,53 @@ private struct Equations {
             if !result[range].elementsEqual(variables[range]) { result.replaceSubrange(range, with: variables[range]) }
         }
         return result
+    }
+
+    func seededCurveIncidences(from values: [Double]) -> [Double]? {
+        guard !topology.pointOnCurveIndices.isEmpty else { return nil }
+        let sketch = unpack(values)
+        var seeded = values
+        func move(_ ref: SketchRef, to destination: Point2) -> Bool {
+            guard draft.coordinateSpace.contains(destination), let id = ref.entityId, let index = positions[id],
+                  !reachable(from: ref, through: topology.centerLinks).contains(where: { topology.fixedPoints[$0] != nil })
+            else { return false }
+            if ref.role == .center {
+                let offset = offsets[index], p = destination / scale
+                seeded[offset] = p.x; seeded[offset + 1] = p.y
+                return true
+            }
+            return seedDraggedPoint(SketchSolver.Drag(ref, to: destination), into: &seeded)
+        }
+        for index in topology.pointOnCurveIndices {
+            let refs = draft.constraints[index].refs
+            guard let p = sketch.point(refs[0]), let id = refs[1].entityId, let curveIndex = positions[id] else { continue }
+            let curve = sketch.entities[curveIndex].curve
+            guard let center = curve.point(.center), let radius = curve.radius else { continue }
+            let delta = p - center, atCenter = simd_length(delta) <= 1e-10
+            let seedBearing: Double
+            switch curve {
+            case .arc(_, _, let start, let sweep):
+                let middle = start + sweep / 2
+                let fromMiddle = (atan2(delta.y, delta.x) - middle).remainder(dividingBy: 2 * .pi)
+                if atCenter {
+                    seedBearing = middle
+                } else {
+                    // Opposite the middle of the arc, both endpoints are equally close.
+                    guard abs(abs(fromMiddle) - .pi) <= 1e-8 else { continue }
+                    seedBearing = middle + (fromMiddle < 0 ? -1 : 1) * abs(sweep) / 2
+                }
+            case .circle:
+                guard atCenter else { continue }
+                seedBearing = 0
+            default: continue
+            }
+            // A radial constraint has no central-difference gradient at its center.
+            let destination = center + radius * Point2(cos(seedBearing), sin(seedBearing))
+            if !move(refs[0], to: destination) {
+                _ = move(SketchRef(id, .center), to: center - (destination - p))
+            }
+        }
+        return seeded == values ? nil : seeded
     }
 
     func seededArcJoints(from values: [Double]) -> [Double]? {
@@ -1205,6 +1268,29 @@ private struct Equations {
             case .midpoint:
                 let (a, b) = try line(refs[1])
                 difference(try point(refs[0]) - (a + b) * 0.5)
+            case .pointOnCurve:
+                guard refs[0].entityId != refs[1].entityId, refs[1].role == .entity else { throw invalid() }
+                let p = try point(refs[0])
+                switch try curve(refs[1]) {
+                case .line(let a, let b):
+                    let direction = b - a, length = simd_length(direction)
+                    let projection = simd_dot(p - a, direction) / max(1e-12, length)
+                    let normal = signedDistance(p, from: a, to: b)
+                    linear(normal)
+                    result.addBound(projection - min(length, max(0, projection)), normal: normal, scale: scale)
+                case .circle(let center, let radius):
+                    linear(simd_distance(p, center) - radius)
+                case .arc(let center, let radius, let start, let sweep):
+                    let delta = p - center, distance = simd_length(delta)
+                    let fromMiddle = (atan2(delta.y, delta.x) - (start + sweep / 2)).remainder(dividingBy: 2 * .pi)
+                    let excess = max(0, abs(fromMiddle) - abs(sweep) / 2)
+                    let normal = distance - radius
+                    // With the radial error, this chord term gives the distance to the nearest allowed point.
+                    let trim = 2 * sqrt(max(0, distance * radius)) * sin(excess / 2)
+                    linear(normal)
+                    result.addBound(trim, normal: normal, scale: scale)
+                case .spline: throw invalid()
+                }
             case .fixPoint:
                 guard case .point(let position) = constraint.value, draft.coordinateSpace.contains(position),
                       let actual = refs[0].role == .entity ? try curve(refs[0]).lineMidpoint : try point(refs[0]) else { throw invalid() }
