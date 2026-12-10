@@ -149,6 +149,7 @@ extension SceneDocument {
         switch measurementMode {
         case .angle: angleSource == .edges ? .straightEdge : .planarFace
         case .diameter: diameterSource == .edge ? .circularEdge : .cylindricalFace
+        case .wallThickness: .wallThicknessFace
         default: nil
         }
     }

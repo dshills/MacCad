@@ -6623,6 +6623,59 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest, manifest)
     }
 
+    @MainActor func testWallThicknessSamplesTheCursorRayAndKeepsOcclusion() async throws {
+        let service = geometry, size = CGSize(width: 800, height: 600)
+        let document = try makeDocument(geometry: service)
+        document.measureWallThickness()
+
+        func body(_ solid: Solid) async throws -> EvaluatedBody {
+            EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: try await service.scene(for: solid))
+        }
+        func pick(_ cursor: SIMD2<Float>, in bodies: [EvaluatedBody], camera: Camera,
+                  wallThickness: Bool = true) -> SceneDocument.Pick? {
+            guard case .solid(let hit)? = ViewportPick.findSelection(point: cursor, size: size, camera: camera, bodies: bodies,
+                                                                     kind: document.measurementPickKind,
+                                                                     analyticFilter: wallThickness ? document.measurementAnalyticFilter : nil)
+            else { return nil }
+            return hit
+        }
+
+        let stock = try await body(service.box(width: 40, depth: 30, height: 4))
+        let block = try await service.box(width: 12, depth: 12, height: 8)
+        let raised = try await body(service.transform(block, by: .init(translation: SIMD3(14, 9, 7))))
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: .zero, maximum: SIMD3(40, 30, 15))
+        let point = SIMD3<Double>(13.97, 15, 4)
+        let cursor = camera.screenPoint(point, in: size)
+        XCTAssertEqual(pick(cursor, in: [stock, raised], camera: camera, wallThickness: false)?.version, raised.version)
+        let sample = try XCTUnwrap(pick(cursor, in: [stock, raised], camera: camera))
+        XCTAssertEqual(sample.version, stock.version)
+        let entry = try XCTUnwrap(sample.location)
+        assertDistance(entry, point, accuracy: 1e-5)
+        let span = try await service.wallThickness(of: stock.scene.solid, faceKey: sample.key, meshOrdinal: sample.meshOrdinal, at: entry)
+        XCTAssertEqual(span.distance, 4, accuracy: 1e-7)
+
+        let arc = SketchEntity(.arc(center: .zero, radius: 5, startAngle: -.pi / 2, sweep: .pi))
+        let diameter = SketchEntity(.line(Point2(0, 5), Point2(0, -5)))
+        let profile = SketchDraft(entities: [arc, diameter]), frame = SketchFrame(.xy)
+        let turned = try await service.revolve(profile, frame: frame, axis: (Point2(0, -6), Point2(0, 6)), angle: 2 * .pi,
+                                               mode: .newBody, outputs: [])
+        let sphere = try await body(service.transform(XCTUnwrap(turned.first?.solid), by: .init(translation: SIMD3(24, 15, 15))))
+        let center = camera.screenPoint(SIMD3<Double>(24, 15, 4), in: size)
+        XCTAssertEqual(pick(center, in: [stock, sphere], camera: camera, wallThickness: false)?.version, sphere.version)
+        XCTAssertNil(pick(center, in: [stock, sphere], camera: camera), "Unsupported faces still occlude the underlying stock.")
+
+        let tapered = try await service.extrude(.circleDraft(.zero, radius: 10), frame: frame, start: 0, distance: 16,
+                                                mode: .newBody, extent: .distance, draftAngle: 0.15)
+        let cone = try await body(XCTUnwrap(tapered.first?.solid))
+        camera.angles = Camera.Orientation.front.angles
+        camera.fit(minimum: cone.scene.properties.minimum, maximum: cone.scene.properties.maximum)
+        let coneCursor = camera.screenPoint(SIMD3<Double>(0, 0, 8), in: size)
+        let conical = try XCTUnwrap(pick(coneCursor, in: [cone], camera: camera)?.meshOrdinal)
+        XCTAssertTrue(cone.scene.mesh.conicalFaceKeys.contains(conical))
+    }
+
     @MainActor func testLiveMeasurementsUseExactGeometryAndCurrentUnits() async throws {
         let history = makeHistory()
         for x in [0.0, 50.8] {

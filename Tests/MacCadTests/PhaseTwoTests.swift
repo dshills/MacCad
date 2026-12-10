@@ -10,6 +10,80 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testThreadReferencePickingRetainsLastValidPreviewUntilNewInputsSucceed() async throws {
+        let history = makeHistory()
+        var annulus = SketchDraft()
+        try annulus.positionedCircle(center: .zero, radius: 5)
+        try annulus.positionedCircle(center: .zero, radius: 2)
+        let profile = Feature.sketch(annulus)
+        try await append([profile, .extrude(profile.id, distance: 8)], to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        let stock = try document.firstBody()
+        let baseline = document.part.package.manifest
+        document.selectBody(stock.id)
+        document.beginCommand(.thread)
+
+        var walls: [Bool: String] = [:]
+        for choice in document.threadWallChoices(on: stock.version) {
+            document.setThreadReference(.wall, key: choice.key)
+            await document.loadThreadRims(try XCTUnwrap(document.threadWallRequest))
+            let rim = try XCTUnwrap(document.threadRimChoices.first)
+            walls[rim.isInternal] = choice.key
+        }
+        let outer = try XCTUnwrap(walls[false]), inner = try XCTUnwrap(walls[true])
+        document.setThreadReference(.wall, key: outer)
+        await document.loadThreadRims(try XCTUnwrap(document.threadWallRequest))
+        let start = try XCTUnwrap(document.threadRimChoices.max { $0.center.z < $1.center.z })
+        document.setThreadReference(.rim, key: start.key)
+        await document.previewAndAssert()
+        let threaded = try document.firstPreviewBody()
+        XCTAssertLessThan(threaded.scene.properties.volume, stock.scene.properties.volume)
+
+        document.toggleThreadReferencePicking(.rim)
+        XCTAssertNil(document.preview)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.visibleGeometry.first?.scene.solid === stock.scene.solid)
+        document.cancelCommand()
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === threaded.scene.solid)
+
+        document.toggleBodyPicking(for: .target)
+        XCTAssertNil(document.preview)
+        document.select(.init(kind: .body, version: stock.version, key: ""), additive: false, generation: document.viewportGeneration)
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === threaded.scene.solid)
+
+        document.toggleThreadReferencePicking(.wall)
+        document.select(.init(kind: .face, version: stock.version, key: inner), additive: false, generation: document.viewportGeneration)
+        XCTAssertNil(document.threadReferencePick)
+        XCTAssertEqual(document.command?.threadWall, inner)
+        XCTAssertNil(document.command?.threadRim)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === threaded.scene.solid)
+        await document.loadThreadRims(try XCTUnwrap(document.threadWallRequest))
+        let pilotRim = try XCTUnwrap(document.threadRimChoices.first)
+        document.setThreadReference(.rim, key: pilotRim.key)
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertNotNil(document.inputIssue)
+        XCTAssertTrue(document.visibleGeometry.first?.scene.solid === threaded.scene.solid)
+        document.applyPreview()
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.setThreadReference(.wall, key: outer)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === threaded.scene.solid)
+        XCTAssertFalse(document.canApplyPreview)
+        await document.loadThreadRims(try XCTUnwrap(document.threadWallRequest))
+        document.setThreadReference(.rim, key: start.key)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.cancelEditing()
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertNil(document.preview)
+        XCTAssertTrue(document.visibleGeometry.first?.scene.solid === stock.scene.solid)
+        XCTAssertFalse(document.canUndo)
+    }
+
     @MainActor func testLoftResultPreviewJoinsCutsAndReopensOnTheSameTarget() async throws {
         let service = geometry
         let (history, blank, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8, geometry: service)

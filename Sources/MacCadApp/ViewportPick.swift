@@ -239,7 +239,7 @@ struct ViewportPlaneGuide: Equatable {
 }
 
 enum ViewportPick {
-    enum AnalyticFilter: Equatable { case straightEdge, circularEdge, planarFace, cylindricalFace }
+    enum AnalyticFilter: Equatable { case straightEdge, circularEdge, planarFace, cylindricalFace, wallThicknessFace }
     enum Selection: Equatable { case solid(SceneDocument.Pick), sketch(ViewportSketchPath.Reference), datum(DatumPlane) }
     private enum Entity: Hashable { case solid(BodyVersion, SceneDocument.Pick.Kind, Int), sketch(ViewportSketchPath.Reference), datum(DatumPlane) }
 
@@ -452,7 +452,9 @@ enum ViewportPick {
                               allowedFaceKeys: Set<String>? = nil, allowedEdgeKeys: Set<String>? = nil,
                               allowedEdges: Set<ModelCommand.EdgeSlot>? = nil,
                               excludingBody: BodyVersion? = nil,
-                              showsTangentEdges: Bool = false, drawableSize: CGSize? = nil, radius: Double = 8) -> Selection? {
+                              showsTangentEdges: Bool = false, drawableSize: CGSize? = nil, radius requestedRadius: Double = 8) -> Selection? {
+        // Thickness is measured at the clicked point, even beside an edge at a different depth.
+        let radius = analyticFilter == .wallThicknessFace ? 0 : requestedRadius
         let projectionSize = drawableSize ?? size
         guard size.width > 0, size.height > 0, projectionSize.width > 0, projectionSize.height > 0 else { return nil }
         let divider = ViewportDivider(split, drawableWidth: Int(projectionSize.width))
@@ -505,6 +507,10 @@ enum ViewportPick {
             if planarFacesOnly && (key.isEmpty || !mesh.planarFaceKeys.contains(ordinal)) { return nil }
             if analyticFilter == .planarFace && !mesh.planarFaceKeys.contains(ordinal) { return nil }
             if analyticFilter == .cylindricalFace && !mesh.cylindricalFaceKeys.contains(ordinal) { return nil }
+            if analyticFilter == .wallThicknessFace,
+               !mesh.planarFaceKeys.contains(ordinal) && !mesh.cylindricalFaceKeys.contains(ordinal) && !mesh.conicalFaceKeys.contains(ordinal) {
+                return nil
+            }
             if let allowedFaceKeys, surfaceKind == .face, !allowedFaceKeys.contains(key) { return nil }
             return (ordinal, key)
         }

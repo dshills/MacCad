@@ -320,7 +320,8 @@ final class SceneDocument: ObservableObject {
     var selectedBodyName: String? { part.package.manifest.bodies.first { $0.id == selectedBody }?.name }
     var preview: PartHistory.Candidate? {
         let pickingHoleEnd = isPickingModelPlaneFace && command?.kind == .hole
-        return isPickingProfileContour || isPickingHoleOmissions || pickingHoleEnd || isPickingBooleanTools
+        let pickingThreadInput = command?.kind == .thread && (threadReferencePick != nil || bodyPickRole != nil)
+        return isPickingProfileContour || isPickingHoleOmissions || pickingHoleEnd || isPickingBooleanTools || pickingThreadInput
             ? nil : (transientPreview ?? settledPreview)
     }
     var isPlacingHolePoint: Bool { holePointPlacement != nil }
@@ -3593,18 +3594,21 @@ final class SceneDocument: ObservableObject {
 
     func toggleThreadReferencePicking(_ reference: ModelCommand.ThreadReference) {
         if threadReferencePick == reference {
-            if stopModelPlacement() { previewCommand() }
-        } else if canPickThreadReference(reference) { beginModelPlacement(.threadReference(reference)) }
+            if stopModelPlacement(), !canApplyPreview { previewCommand() }
+        } else if canPickThreadReference(reference) {
+            beginModelPlacement(.threadReference(reference), keepingPreview: true)
+        }
     }
 
     func setThreadReference(_ reference: ModelCommand.ThreadReference, key: String) {
         guard canPickThreadReference(reference), let command, let target = command.target else { return }
         if reference == .wall {
             guard threadWallChoices(on: target).contains(where: { $0.key == key }) else { return }
-            if command.threadWall == key { if stopModelPlacement() { previewCommand() }; return }
-            showCommandInputs()
+            if command.threadWall == key { if stopModelPlacement(), !canApplyPreview { previewCommand() }; return }
+            _ = stopModelPlacement()
             changeCommand { $0.threadWall = key; $0.threadRim = nil }
         } else if threadRimChoices.contains(where: { $0.key == key }) {
+            if command.threadRim == key { if stopModelPlacement(), !canApplyPreview { previewCommand() }; return }
             commitPlacementChange { $0.threadRim = key }
         }
     }
@@ -4518,6 +4522,7 @@ final class SceneDocument: ObservableObject {
                               || previous.alignmentFixedReference != value.alignmentFixedReference
                               || previous.transformMode != value.transformMode || previous.chamferReferenceFace != value.chamferReferenceFace
                               || previous.chamferMethod != value.chamferMethod || previous.filletStartVertex != value.filletStartVertex
+                              || previous.threadWall != value.threadWall || previous.threadRim != value.threadRim
                               || previous.filletEndVertex != value.filletEndVertex || previous.draftWalls != value.draftWalls
                               || previous.loftProfiles != value.loftProfiles || previous.sweep != value.sweep) {
             viewportGeneration = UUID()
@@ -5598,7 +5603,8 @@ final class SceneDocument: ObservableObject {
                 if stopModelPlacement() { previewCommand() }; return
             case .finishFaceEdges:
                 stopFinishFaceEdgePicking(); return
-            case .patternCenter, .modelPlaneFace, .revolveAxisEdge, .threadReference:
+            case .threadReference(let reference): toggleThreadReferencePicking(reference); return
+            case .patternCenter, .modelPlaneFace, .revolveAxisEdge:
                 if isPickingModelPlaneFace, command?.kind == .bodyPattern || command?.kind == .draft, isWorking, !isPreviewing {
                     cancelLoad(keepingPreview: true)
                 }
@@ -5818,8 +5824,13 @@ final class SceneDocument: ObservableObject {
     }
 
     func toggleBodyPicking(for role: ModelCommand.BodyRole) {
-        if bodyPickRole == role { bodyPickRole = nil; viewportGeneration = UUID() }
-        else if canPickBody(for: role) { showCommandInputs(); bodyPickRole = role }
+        if bodyPickRole == role {
+            bodyPickRole = nil; viewportGeneration = UUID()
+            if command?.kind == .thread { resumeThreadTargetPreviewIfNeeded() }
+        } else if canPickBody(for: role) {
+            if command?.kind == .thread { beginModelPlacement(.body(role), keepingPreview: true) }
+            else { showCommandInputs(); bodyPickRole = role }
+        }
     }
 
     func setCommandBody(_ version: BodyVersion?, for role: ModelCommand.BodyRole) {
@@ -5836,6 +5847,10 @@ final class SceneDocument: ObservableObject {
         if version != nil && bodyPickRole != nil {
             if error == inputIssue?.message { error = nil }
             inputIssue = nil; bodyPickRole = nil; viewportGeneration = UUID()
+            if command.kind == .thread {
+                if version == command.target { resumeThreadTargetPreviewIfNeeded() }
+                else { resumesPreviewAfterPlacement = false }
+            }
         }
         // An edit retains the authored edge slots. A slot's body version
         // stays fixed until the user explicitly replaces that edge.
@@ -5867,6 +5882,12 @@ final class SceneDocument: ObservableObject {
                 value.tool = version
             }
         }
+    }
+
+    private func resumeThreadTargetPreviewIfNeeded() {
+        let resume = resumesPreviewAfterPlacement
+        resumesPreviewAfterPlacement = false
+        if resume, !canApplyPreview { previewCommand() }
     }
 
     func edgeTarget(for command: ModelCommand) -> EvaluatedBody? {

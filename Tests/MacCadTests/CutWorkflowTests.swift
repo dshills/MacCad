@@ -4959,6 +4959,68 @@ final class CutWorkflowTests: XCTestCase {
         return spans.segments
     }
 
+    @MainActor func testShopDrawingPlacesSevenVerifiedHoleLeadersOnOneView() async throws {
+        let service = geometry
+        let width = 120.0, depth = 80.0, thickness = 10.0
+        let (history, _, _) = try await makeStockHistory(size: Point2(width, depth), thickness: thickness, geometry: service)
+        let centers = [Point2(18, 20), Point2(46, 20), Point2(74, 20), Point2(102, 20),
+                       Point2(25, 60), Point2(60, 60), Point2(95, 60)]
+        let frame = SketchFrame(.xy).offsetAlongNormal(by: thickness)
+        for (index, center) in centers.enumerated() {
+            let body = try firstBody(in: history)
+            let support = try await Self.topFace(of: body, at: thickness, geometry: service)
+            let hole = try HoleParameters(frame: frame, center: center, diameter: 4, depth: .throughAll)
+            try await add(.hole(hole), inputs: [.target(body.version), .face(body.version, support.key)],
+                          name: "Drill \(index + 1)", to: history)
+        }
+
+        let sheet = try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Seven-hole plate",
+                                                       sectionFraction: 0.5, in: history.current, geometry: service)
+        XCTAssertEqual(sheet.holes.count, centers.count)
+        let entries = try XCTUnwrap(sheet.visibleEntries[.top])
+        XCTAssertEqual(entries.count, centers.count)
+        XCTAssertTrue(sheet.visibleEntries[.front, default: [:]].isEmpty)
+        XCTAssertTrue(sheet.visibleEntries[.right, default: [:]].isEmpty)
+        let output = try ShopDrawingPDF.render(sheet, printScale: .halfSize)
+        XCTAssertTrue(output.issues.isEmpty, output.issues.joined(separator: "\n"))
+        let document = try XCTUnwrap(PDFDocument(data: output.data))
+        let page = try XCTUnwrap(document.page(at: 0))
+        let text = try XCTUnwrap(page.string)
+        let spans = try drawingVectorSpans(on: page)
+        let scale = 0.5 * 72 / 25.4
+        // Recover the model-to-page translation from the highest stock edge in the left column.
+        let halfPage = page.bounds(for: .mediaBox).midX
+        let edge = try XCTUnwrap(spans.filter { start, end in
+            max(start.x, end.x) < halfPage && abs(start.y - end.y) < 0.001 && abs(abs(start.x - end.x) - width * scale) < 0.01
+        }.max { $0.0.y < $1.0.y })
+        let panelCenter = CGPoint(x: (edge.0.x + edge.1.x) / 2, y: edge.0.y - depth * scale / 2)
+        var leaders: [(start: CGPoint, end: CGPoint)] = []
+        func side(of line: (CGPoint, CGPoint), point: CGPoint) -> Double {
+            (line.1.x - line.0.x) * (point.y - line.0.y) - (line.1.y - line.0.y) * (point.x - line.0.x)
+        }
+        for (index, hole) in sheet.holes.enumerated() {
+            XCTAssertTrue(text.contains("Drill \(index + 1)"))
+            let center = try XCTUnwrap(hole.centers.first)
+            let sample = try XCTUnwrap(entries[center.id])
+            let projected = ShopDrawingSheet.View.top.project(sample - sheet.origin)
+            let expected = CGPoint(x: panelCenter.x + projected.x * scale, y: panelCenter.y + projected.y * scale)
+            let leaderSpans = spans.filter { start, end in
+                hypot(start.x - expected.x, start.y - expected.y) < 0.01 && hypot(end.x - start.x, end.y - start.y) > 12
+            }
+            XCTAssertEqual(leaderSpans.count, 1, "Missing a unique leader from the verified rim for \(hole.title)")
+            if let leader = leaderSpans.first {
+                for other in leaders {
+                    XCTAssertGreaterThanOrEqual(hypot(other.end.x - leader.1.x, other.end.y - leader.1.y), 16)
+                    let crosses = side(of: leader, point: other.start) * side(of: leader, point: other.end) < 0
+                        && side(of: other, point: leader.0) * side(of: other, point: leader.1) < 0
+                    XCTAssertFalse(crosses, "Leader for \(hole.title) crosses another callout")
+                }
+                leaders.append(leader)
+            }
+        }
+        XCTAssertEqual(leaders.count, centers.count)
+    }
+
     @MainActor func testShopDrawingHoleCalloutTracksNamedSizeAndUnavailableFeatures() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)

@@ -105,6 +105,8 @@ typedef struct {
     size_t planarFaceCount;
     const uint32_t *cylindricalFaceKeys;
     size_t cylindricalFaceCount;
+    const uint32_t *conicalFaceKeys;
+    size_t conicalFaceCount;
     const uint32_t *filletFaceKeys;
     size_t filletFaceCount;
     const uint32_t *chamferFaceKeys;

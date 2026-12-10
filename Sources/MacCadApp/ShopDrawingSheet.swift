@@ -504,11 +504,11 @@ struct ShopDrawingPDF: Sendable {
                     issues.append("There is not enough room for the isometric view on the \(paperSize.rawValue) sheet. \(suggestion)")
                 }
             }
+            dimensionAreas[sheet.cutView, default: []] += cutAreas
             issues += drawCenterMarks(dimensions.marks, sheet: sheet, panels: panels, scale: scale, avoiding: &dimensionAreas)
             let leaderAreas = drawLeaders(sheet, holeCount: shown.holes, threadCount: shown.threads,
                                           panels: panels, scale: scale, avoiding: dimensionAreas)
             if holeDimensionGuides {
-                dimensionAreas[sheet.cutView, default: []] += cutAreas
                 for (view, areas) in leaderAreas { dimensionAreas[view, default: []] += areas }
                 drawHoleDimensionGuides(dimensions.guides.filter { $0.number <= shown.dimensions },
                                         sheet: sheet, panels: panels, scale: scale, avoiding: dimensionAreas)
@@ -979,68 +979,131 @@ struct ShopDrawingPDF: Sendable {
             }
         }
 
+        private struct Leader {
+            let anchor: CGPoint
+            let mark: CGPoint
+            let badge: CGRect
+        }
+
         private func drawLeaders(_ sheet: ShopDrawingSheet, holeCount: Int, threadCount: Int,
                                  panels: [ShopDrawingSheet.View: Panel], scale: Double,
                                  avoiding dimensions: [ShopDrawingSheet.View: [CGRect]]) -> [ShopDrawingSheet.View: [CGRect]] {
-            var placed: [ShopDrawingSheet.View: [CGRect]] = [:]
-            for (index, hole) in sheet.holes.prefix(holeCount).enumerated() where hole.issue == nil {
-                let choices = ShopDrawingSheet.View.orthographic.filter { view in
-                    guard let visible = sheet.visibleEntries[view] else { return false }
-                    return hole.centers.contains { visible[$0.id] != nil }
+            var placed: [ShopDrawingSheet.View: [Leader]] = [:]
+            func place(_ label: String, outward: SIMD3<Double>, anchors: (ShopDrawingSheet.View) -> [SIMD3<Double>]) {
+                // Stable sorting keeps the orthographic order when two views have the same angle.
+                let views = ShopDrawingSheet.View.orthographic.sorted {
+                    simd_dot($0.towardViewer, outward) > simd_dot($1.towardViewer, outward)
                 }
-                guard let view = choices.max(by: {
-                    simd_dot($0.towardViewer, hole.outward) < simd_dot($1.towardViewer, hole.outward)
-                }), let panel = panels[view], let visible = sheet.visibleEntries[view] else { continue }
-                let anchors = hole.centers.compactMap { visible[$0.id] }
-                if let box = drawLeader(String(index + 1), anchors: anchors, sheet: sheet, view: view, panel: panel, scale: scale,
-                                        avoiding: dimensions[view, default: []], badges: placed[view, default: []]) {
-                    placed[view, default: []].append(box)
+                for view in views {
+                    let samples = anchors(view)
+                    guard !samples.isEmpty, let panel = panels[view] else { continue }
+                    if let leader = drawLeader(label, anchors: samples, sheet: sheet, view: view, panel: panel, scale: scale,
+                                               avoiding: dimensions[view, default: []], placed: placed[view, default: []]) {
+                        placed[view, default: []].append(leader)
+                        return
+                    }
+                }
+            }
+            for (index, hole) in sheet.holes.prefix(holeCount).enumerated() where hole.issue == nil {
+                place(String(index + 1), outward: hole.outward) { view in
+                    hole.centers.compactMap { sheet.visibleEntries[view]?[$0.id] }
                 }
             }
             for (index, thread) in sheet.threads.prefix(threadCount).enumerated() {
                 guard let entry = thread.entry else { continue }
-                let choices = ShopDrawingSheet.View.orthographic.filter { sheet.visibleThreadEntries[$0]?[thread.id] != nil }
-                guard let view = choices.max(by: { simd_dot($0.towardViewer, entry.outward) < simd_dot($1.towardViewer, entry.outward) }),
-                      let panel = panels[view], let anchor = sheet.visibleThreadEntries[view]?[thread.id] else { continue }
-                let reserved = dimensions[view, default: []] + placed[view, default: []]
-                if let box = drawLeader("T\(index + 1)", anchors: [anchor], sheet: sheet, view: view, panel: panel, scale: scale,
-                                        avoiding: reserved, badges: []) {
-                    placed[view, default: []].append(box)
+                place("T\(index + 1)", outward: entry.outward) { view in
+                    if let point = sheet.visibleThreadEntries[view]?[thread.id] { return [point] }
+                    return []
                 }
             }
-            return placed
+            return placed.mapValues { $0.map(\.badge) }
         }
 
         private func drawLeader(_ label: String, anchors: [SIMD3<Double>], sheet: ShopDrawingSheet,
                                 view: ShopDrawingSheet.View, panel: Panel, scale: Double,
-                                avoiding reserved: [CGRect], badges: [CGRect]) -> CGRect? {
+                                avoiding reserved: [CGRect], placed: [Leader]) -> Leader? {
             let points = anchors.map { panel.point(view.project($0 - sheet.origin), scale: scale) }
-            let span = view.project(sheet.size)
-            let radius = max(abs(span.x), abs(span.y)) * scale / 2
+            let half = view.extents(of: sheet.size) * scale / 2
+            let radius = max(half.x, half.y)
             let tag = textLine(label, size: 9, bold: true, color: accent)
             let labelWidth = CTLineGetTypographicBounds(tag, nil, nil, nil)
             let width = max(label.count == 1 ? 16 : 21, labelWidth + 10)
-            let candidates: [SIMD2<Double>] = [SIMD2(0.9, 0.42), SIMD2(-0.9, 0.42), SIMD2(0.9, -0.42), SIMD2(-0.9, -0.42),
-                                               SIMD2(0, 0.92), SIMD2(0, -0.92)]
-            for offset in candidates {
-                let mark = translated(panel.drawingCenter, by: offset * (radius + 25))
+            let offsets: [SIMD2<Double>] = [SIMD2(0.9, 0.42), SIMD2(-0.9, 0.42), SIMD2(0.9, -0.42), SIMD2(-0.9, -0.42),
+                                            SIMD2(0, 0.92), SIMD2(0, -0.92)]
+            let preferred = offsets.map { translated(panel.drawingCenter, by: $0 * (radius + 25)) }
+            let bounds = panel.frame.insetBy(dx: 6, dy: 32)
+            let center = panel.drawingCenter
+            let profile = CGRect(x: center.x - half.x, y: center.y - half.y, width: 2 * half.x, height: 2 * half.y)
+            let marks = leaderRailMarks(around: profile, in: bounds.insetBy(dx: width / 2, dy: 8), spacing: width + 8)
+            let obstacles = reserved + placed.map(\.badge)
+            var best: (leader: Leader, crossings: Int, distance: Double)?
+            for mark in preferred + marks {
                 let box = CGRect(x: mark.x - width / 2, y: mark.y - 8, width: width, height: 16)
-                guard panel.frame.insetBy(dx: 6, dy: 32).contains(box),
-                      !reserved.contains(where: { $0.intersects(box) }),
-                      !badges.contains(where: { $0.insetBy(dx: -4, dy: -4).intersects(box) }) else { continue }
-                guard let anchor = points.min(by: { distance($0, mark) < distance($1, mark) }) else { return nil }
-                let leader = CGRect(x: min(anchor.x, mark.x), y: min(anchor.y, mark.y),
-                                    width: abs(anchor.x - mark.x), height: abs(anchor.y - mark.y))
-                guard !reserved.contains(where: { $0.intersects(leader.insetBy(dx: -1, dy: -1)) }) else { continue }
-                line([anchor, mark], color: accent, width: 0.65)
-                context.setFillColor(accent)
-                context.fillEllipse(in: CGRect(x: anchor.x - 1.5, y: anchor.y - 1.5, width: 3, height: 3))
-                context.setFillColor(CGColor(gray: 1, alpha: 1)); context.fillEllipse(in: box)
-                context.setStrokeColor(accent); context.setLineWidth(0.7); context.strokeEllipse(in: box)
-                drawText(tag, x: mark.x - labelWidth / 2, y: box.minY + 4)
-                return box
+                guard bounds.contains(box),
+                      !obstacles.contains(where: { $0.intersects(box.insetBy(dx: -4, dy: -4)) }),
+                      !placed.contains(where: { segment(from: $0.anchor, to: $0.mark, touches: box) }) else { continue }
+                for anchor in points {
+                    let length = distance(anchor, mark)
+                    if let best, best.crossings == 0, length >= best.distance { continue }
+                    guard !obstacles.contains(where: { segment(from: anchor, to: mark, touches: $0) }) else { continue }
+                    let leader = Leader(anchor: anchor, mark: mark, badge: box)
+                    let crossings = placed.count { routesIntersect(leader, $0) }
+                    if let best, (crossings, length) >= (best.crossings, best.distance) { continue }
+                    best = (leader, crossings, length)
+                }
             }
-            return nil
+            guard let leader = best?.leader else { return nil }
+            let anchor = leader.anchor, mark = leader.mark, box = leader.badge
+            line([anchor, mark], color: accent, width: 0.65)
+            context.setFillColor(accent)
+            context.fillEllipse(in: CGRect(x: anchor.x - 1.5, y: anchor.y - 1.5, width: 3, height: 3))
+            context.setFillColor(CGColor(gray: 1, alpha: 1)); context.fillEllipse(in: box)
+            context.setStrokeColor(accent); context.setLineWidth(0.7); context.strokeEllipse(in: box)
+            drawText(tag, x: mark.x - labelWidth / 2, y: box.minY + 4)
+            return leader
+        }
+
+        private func leaderRailMarks(around profile: CGRect, in bounds: CGRect, spacing: Double) -> [CGPoint] {
+            guard !bounds.isEmpty else { return [] }
+            let rails = profile.insetBy(dx: -16, dy: -15)
+            let sides = [rails.maxX, rails.minX].filter { (bounds.minX...bounds.maxX).contains($0) }
+            let ends = [rails.maxY, rails.minY].filter { (bounds.minY...bounds.maxY).contains($0) }
+            let sideMarks = sides.flatMap { x in
+                stride(from: bounds.minY, through: bounds.maxY, by: 24).map { CGPoint(x: x, y: $0) }
+            }
+            let endMarks = ends.flatMap { y in
+                stride(from: bounds.minX, through: bounds.maxX, by: spacing).map { CGPoint(x: $0, y: y) }
+            }
+            return sideMarks + endMarks
+        }
+
+        private func segment(from start: CGPoint, to end: CGPoint, touches box: CGRect) -> Bool {
+            let padded = box.insetBy(dx: -1, dy: -1)
+            func parameters(_ from: Double, _ to: Double, lower: Double, upper: Double) -> ClosedRange<Double>? {
+                if from == to { return (lower...upper).contains(from) ? 0...1 : nil }
+                let a = (lower - from) / (to - from), b = (upper - from) / (to - from)
+                return min(a, b)...max(a, b)
+            }
+            guard let x = parameters(start.x, end.x, lower: padded.minX, upper: padded.maxX),
+                  let y = parameters(start.y, end.y, lower: padded.minY, upper: padded.maxY) else { return false }
+            return max(x.lowerBound, y.lowerBound, 0) <= min(x.upperBound, y.upperBound, 1)
+        }
+
+        private func routesIntersect(_ first: Leader, _ second: Leader) -> Bool {
+            let a = SIMD2(first.mark.x - first.anchor.x, first.mark.y - first.anchor.y)
+            let b = SIMD2(second.mark.x - second.anchor.x, second.mark.y - second.anchor.y)
+            let start = SIMD2(second.anchor.x - first.anchor.x, second.anchor.y - first.anchor.y)
+            func cross(_ lhs: SIMD2<Double>, _ rhs: SIMD2<Double>) -> Double { lhs.x * rhs.y - lhs.y * rhs.x }
+            let determinant = cross(a, b)
+            if abs(determinant) > 1e-8 {
+                let t = cross(start, b) / determinant, u = cross(start, a) / determinant
+                return (0.0001...1).contains(t) && (0.0001...1).contains(u)
+            }
+            let length = simd_length(a)
+            guard length > 0, abs(cross(start, a)) / length < 0.01 else { return false }
+            let direction = a / length
+            let lower = simd_dot(start, direction), upper = simd_dot(start + b, direction)
+            return min(length, max(lower, upper)) - max(0, min(lower, upper)) > 0.01
         }
 
         private func distance(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x - b.x, a.y - b.y) }

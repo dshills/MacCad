@@ -1889,6 +1889,22 @@ Five focused STEP tests and four focused sketch tests passed in separate tempora
 
 The MCP walkthrough exercised native document and STEP exchange through the public commands in 2.16 seconds. The full Xcode suite ran on a stable snapshot based on `32df63b` during separate onboarding work. It finished in 191.88 seconds with 711 passes, three opt-in skips, and zero failures. All test apps and the coordinated writer exited. Managed scratch was empty. The temporary builds, fixtures, results, attributable Xcode files, and one empty recovery lease were removed. Recovery returned to its baseline entries. One system temporary directory of unknown origin was preserved.
 
+## Sample Wall Thickness at the pointer
+
+In native Top view, sampled a 4 mm stock plate behind an 8 mm raised block. Two viewport clicks two points apart straddled the projected foreground edge. The first read 4 mm from the exposed plate. The second read 8 mm from the raised block. Undo remained disabled. Hosted checks also verified the exact sampled point, conical face acceptance, a spherical face occluding the plate, and the existing planar and cylindrical thickness witnesses.
+
+## Retain Thread previews while replacing references
+
+Previewed an M10 × 1.5 external thread, 6 mm long, on a native Ø10 hollow shaft. The valid preview had 707.774 mm³ of material. Entering **Pick Rim** exposed the input stock, and **Cancel Pick** restored the preview and enabled Apply. Changed to the internal Ø4 wall and selected its top rim. Validation requested a matching pilot bore, the 707.774 mm³ preview stayed visible, and Apply was disabled. Restoring the external wall and original top rim re-enabled Apply. Applying produced a Valid Thread, and Undo reverted it. Hosted checks also covered target picking and cancellation, named dimensions, and replay through STEP.
+
+## Place seven hole leaders without crossings
+
+Exported the same 120 × 80 × 10 mm plate before and after the change. The former A3 sheet contained seven Ø4 Through All notes and three leaders. The new PDF from the native drawing window contained all seven numbered leaders in Top, with distinct readable badges and no crossings. Raster inspection also confirmed the overall dimensions, three orthographic views, and hatched A–A section. The focused PDF-vector regression checks that each leader starts on its own verified rim, ends at a different badge, and crosses none of the other six. Existing visibility, hole spacing, print scale, and Thread callout checks passed.
+
+Eleven focused checks passed across the wall sampling, Thread reference, and final drawing streams in separate temporary DerivedData folders.
+
+The full Xcode suite ran on an isolated snapshot based on `c3a15e1` during separate onboarding work. It finished in 191.45 seconds with 714 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Managed scratch was empty, recovery gained no entries, and the temporary builds, fixtures, PDFs, results, and attributable system files were removed. Two system temporary directories of unknown origin were preserved.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
