@@ -407,8 +407,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         for input in inputs {
             guard case .projectedEdge(let source, let key, let id) = input, key.isProvenanceKey,
                   projectedEntities.insert(id).inserted, projectedKeys[source, default: []].insert(key).inserted,
-                  let entity = entities[id], entity.construction else {
-                throw SketchError.invalid("Each projected edge must have a distinct source and construction curve.")
+                  let entity = entities[id] else {
+                throw SketchError.invalid("Each projected edge must have a distinct source and destination curve.")
             }
             let anchors = fixed[id] ?? []
             switch entity.curve.kind {
@@ -421,7 +421,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
                                 !driven.contains(anchor.id) else { return false }
                           return max(abs(end.x - point.x), abs(end.y - point.y)) <= SketchSolver.linearTolerance
                       }) else {
-                    throw SketchError.invalid("A projected construction line requires two source-controlled endpoint constraints.")
+                    throw SketchError.invalid("A projected line requires two source-controlled endpoint constraints.")
                 }
             case .circle, .arc, .spline:
                 guard anchors.count == 1, let anchor = anchors.first, anchor.kind == .lockCurve,

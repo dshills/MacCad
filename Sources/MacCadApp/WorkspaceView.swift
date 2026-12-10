@@ -579,12 +579,20 @@ struct WorkspaceView: View {
             if document.showsSketchCanvas {
                 Button("Project Edge", systemImage: "link") { document.beginSketchProjection() }
                     .disabled(!document.canProjectSketchEdge)
+                Button("Project Face Boundary", systemImage: "square.dashed") {
+                    document.beginSketchProjection(faceBoundary: true)
+                }
+                .disabled(!document.canProjectSketchFaceBoundary)
                 Spacer()
                 historyControls(sketch: true)
                 Button("Fit", action: document.fit)
             } else if document.inspectingSolidDuringSketch && document.confirmation == nil {
-                Text(document.sketchEdgeProjection == nil ? "Sketch draft open" : "Pick an edge to project")
-                    .font(.caption).foregroundStyle(.secondary)
+                if let projection = document.sketchEdgeProjection {
+                    Text(projection.faceBoundary ? "Pick a parallel face" : "Pick an edge to project")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Sketch draft open").font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 solidViewControls
             } else {

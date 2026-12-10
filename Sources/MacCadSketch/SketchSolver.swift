@@ -1328,8 +1328,8 @@ private struct Equations {
                       draft.coordinateSpace.contains(position) else { throw invalid() }
                 difference(try point(refs[0]) - position)
             case .lockCurve:
-                guard refs[0].role == .entity, let id = refs[0].entityId, let index = positions[id],
-                      draft.entities[index].construction else { throw invalid() }
+                guard refs[0].role == .entity, let id = refs[0].entityId,
+                      let index = positions[id] else { throw invalid() }
                 let first = offsets[index]
                 switch draft.entities[index].curve.kind {
                 case .line:

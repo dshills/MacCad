@@ -1026,6 +1026,24 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Returns the one-based mesh ordinals of a planar face's persistent boundary edges, including its inner wires.
+    public func projectionBoundaryEdges(ofFace key: String, on solid: Solid) async throws -> [UInt32] {
+        try await run {
+            try key.withCString { face in
+                var count = 0
+                try Self.check(mcg_projection_boundary_edges(solid.pointer, face, nil, 0, &count))
+                var ordinals = [UInt32](repeating: 0, count: count)
+                try ordinals.withUnsafeMutableBufferPointer { buffer in
+                    try Self.check(mcg_projection_boundary_edges(solid.pointer, face, buffer.baseAddress, buffer.count, &count))
+                }
+                guard count == ordinals.count else {
+                    throw GeometryFailure(.kernel, "The projection edge count changed while reading the face.")
+                }
+                return ordinals
+            }
+        }
+    }
+
     public func faceHinge(face: String, edge: String, on solid: Solid) async throws -> SketchHinge {
         try await run {
             try face.withCString { faceName in

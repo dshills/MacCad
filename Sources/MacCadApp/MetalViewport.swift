@@ -254,7 +254,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let paths = sketches.map { $0.tessellated(in: projection) }
         var selectedPath = document.viewportSweepPath
         if let segment = document.viewportPathPlaneSegment { selectedPath.insert(segment) }
-        if let projection = document.viewportSketchProjection { selectedPath.insert(projection.reference) }
+        selectedPath.formUnion(document.viewportSketchProjections.map(\.reference))
         try renderer.setSketchPaths(paths, profile: document.viewportHighlightedProfile,
                                     axis: document.command?.axis, invalid: document.profileIssues,
                                     sweepPath: selectedPath,
@@ -362,11 +362,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let choosingAngledPlane = document.angledPlane
         let choosingModelPlaneFace = document.isPickingModelPlaneFace
         let choosingDraftWalls = document.isPickingDraftWalls
-        let projectingSketchEdge = document.sketchEdgeProjection != nil
+        let projectingSketchFace = document.sketchEdgeProjection?.faceBoundary == true
+        let projectingSketchEdge = document.sketchEdgeProjection?.faceBoundary == false
         let selectionKind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil { .body }
         else if let choosingAngledPlane { choosingAngledPlane.picking == .face ? .face : .edge }
         else if choosingSketchPlane || choosingMidplane || repairingFace || choosingModelPlaneFace
-                    || choosingDraftWalls || command?.hole != nil { .face }
+                    || choosingDraftWalls || projectingSketchFace || command?.hole != nil { .face }
         else if projectingSketchEdge || command?.kind.usesEdges == true { .edge }
         else { document.measurementPickKind }
         let target = if choosingAngledPlane?.picking == .edge { choosingAngledPlane?.body }
@@ -418,11 +419,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                              kind: selectionKind, target: target, split: blueprintSplit, section: section,
                                              sectionSurfaces: sectionGeometry?.surfaces ?? [],
                                              planarFacesOnly: choosingSketchPlane || choosingMidplane || choosingAngledPlane != nil
-                                                || repairingFace || choosingModelPlaneFace || command?.hole != nil,
+                                                || repairingFace || choosingModelPlaneFace || projectingSketchFace || command?.hole != nil,
                                              persistentEdgesOnly: projectingSketchEdge || command?.kind.usesEdges == true,
                                              projectableEdgesOnly: projectingSketchEdge,
                                              persistentFacesOnly: choosingMidplane || choosingAngledPlane != nil
-                                                || choosingDraftWalls || (choosingModelPlaneFace && command?.kind == .draft),
+                                                || choosingDraftWalls || projectingSketchFace || (choosingModelPlaneFace && command?.kind == .draft),
                                              allowedFaceKeys: allowedFaces,
                                              allowedEdgeKeys: choosingAngledPlane == nil ? nil : document.angledPlaneEdgeKeys,
                                              excludingBody: document.isPickingAlignmentFace(.fixed) ? command?.target : nil,
@@ -444,7 +445,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             if case .solid(let pick)? = hit { document.selectAngledPlaneSupport(pick, generation: generation) }
             return
         }
-        if projectingSketchEdge {
+        if projectingSketchEdge || projectingSketchFace {
             if case .solid(let pick)? = hit { document.previewSketchProjection(pick, generation: generation) }
             return
         }

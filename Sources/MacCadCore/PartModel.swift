@@ -230,12 +230,12 @@ public enum SketchProjection {
         return projected
     }
 
-    public static func add(_ curve: Curve, id: CADID, to draft: inout SketchDraft) throws {
+    public static func add(_ curve: Curve, id: CADID, to draft: inout SketchDraft, construction: Bool = true) throws {
         guard curve.isValid(in: draft.coordinateSpace) else { throw invalidCurve }
         guard !draft.entities.contains(where: { $0.id == id }) else {
             throw SketchError.invalid("The sketch already contains this projected edge.")
         }
-        draft.entities.append(SketchEntity(curve, construction: true, id: id))
+        draft.entities.append(SketchEntity(curve, construction: construction, id: id))
         if case .line(let start, let end) = curve {
             draft.constraints.append(.init(.fixPoint, [SketchRef(id, .start)], .point(start)))
             draft.constraints.append(.init(.fixPoint, [SketchRef(id, .end)], .point(end)))
@@ -246,9 +246,8 @@ public enum SketchProjection {
 
     public static func update(_ curve: Curve, entity: CADID, in draft: inout SketchDraft) throws {
         guard curve.isValid(in: draft.coordinateSpace) else { throw invalidCurve }
-        guard let entityIndex = draft.entities.firstIndex(where: { $0.id == entity }),
-              draft.entities[entityIndex].construction else {
-            throw SketchError.invalid("The projected construction curve is unavailable.")
+        guard let entityIndex = draft.entities.firstIndex(where: { $0.id == entity }) else {
+            throw SketchError.invalid("The projected curve is unavailable.")
         }
         let existing = draft.entities[entityIndex]
         guard curve.kind == existing.curve.kind else {
@@ -273,7 +272,7 @@ public enum SketchProjection {
     }
 
     public static func fixedConstraints(for entity: CADID, in draft: SketchDraft) -> [CADID] {
-        guard let curve = draft.entities.first(where: { $0.id == entity && $0.construction }) else { return [] }
+        guard let curve = draft.entities.first(where: { $0.id == entity }) else { return [] }
         return fixedConstraintIndices(for: curve, in: draft).map { draft.constraints[$0].id }
     }
 

@@ -7,7 +7,7 @@ struct CommandSearch: View {
         case sketchTool(SketchTools.Tool)
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, clearance, fit, fitSelection
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchOutline, sketchFillet, featureMove, featureInsert, alignFaces
-        case thinExtrude
+        case thinExtrude, projectFaceBoundary
 
         var title: String {
             switch self {
@@ -28,6 +28,7 @@ struct CommandSearch: View {
             case .fitSelection: "Fit Selection"
             case .tangentEdges: "Toggle Tangent Edges"
             case .projectEdge: "Project Edge"
+            case .projectFaceBoundary: "Project Face Boundary"
             case .sketchMirror: "Mirror Sketch"
             case .sketchMove: "Move Sketch Curves"
             case .sketchOutline: "Offset Outline"
@@ -77,7 +78,8 @@ struct CommandSearch: View {
             case .fit: "zoom view all"
             case .fitSelection: "zoom selected detail focus"
             case .tangentEdges: "show hide smooth joins viewport"
-            case .projectEdge: "linked construction reference solid spline"
+            case .projectEdge: "linked profile construction reference solid spline"
+            case .projectFaceBoundary: "linked face profile solid outline holes openings reuse copy"
             case .sketchMirror: "reflect duplicate copy symmetric geometry axis construction line"
             case .sketchMove: "translate reposition shift offset selected profile geometry"
             case .sketchOutline: "sketch profile contour inset outset inward outward wall rim"
@@ -116,6 +118,8 @@ struct CommandSearch: View {
                 return document.canChooseAngledPlane ? nil : "Create a planar face with a straight edge"
             case .projectEdge:
                 return document.canProjectSketchEdge ? nil : "Finish the current interaction and choose an earlier solid with a projectable edge"
+            case .projectFaceBoundary:
+                return document.canProjectSketchFaceBoundary ? nil : "Finish the current interaction and choose an earlier solid with a planar face"
             case .sketchMirror:
                 return document.canBeginSketchMirror ? nil : "Select sketch geometry and use a line as the mirror axis"
             case .sketchMove:
@@ -152,7 +156,9 @@ struct CommandSearch: View {
         @MainActor static func matching(_ query: String, in document: SceneDocument) -> [Self] {
             let entries: [Self]
             if document.showsSketchCanvas {
-                entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [.sketchMove, .sketchFillet, .sketchMirror, .sketchOutline, .projectEdge]
+                entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
+                    .sketchMove, .sketchFillet, .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary
+                ]
             } else if document.canStartFeature {
                 let modeling = ModelCommand.Kind.allCases.map(Self.modeling)
                 let sketching: [Self] = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch]
@@ -206,6 +212,7 @@ struct CommandSearch: View {
             case .fitSelection: document.fitSelection()
             case .tangentEdges: document.toggleTangentEdges()
             case .projectEdge: document.beginSketchProjection()
+            case .projectFaceBoundary: document.beginSketchProjection(faceBoundary: true)
             case .sketchMirror: document.beginSketchMirror()
             case .sketchMove: document.beginSketchMove()
             case .sketchOutline: document.beginSketchOutline()

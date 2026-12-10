@@ -105,6 +105,115 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testProjectFaceBoundaryMakesAnEditableLinkedPlateWithItsOpening() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        var sourceDraft = SketchDraft()
+        let sides = try sourceDraft.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let circle = try sourceDraft.positionedCircle(center: Point2(30, 20), radius: 5)
+        let sourceSketch = Feature(.sketch(.init(frame: frame, draft: sourceDraft)), inputs: [.datum(.xy)])
+        let sourceSweep = Feature(.extrude(.init(distance: 8)), inputs: [.profile(sourceSketch.id)])
+        try await append(sourceSketch, to: history)
+        try await append(sourceSweep, to: history)
+        let source = try XCTUnwrap(history.current.bodies.first)
+        let cap = try await planarFace(on: source, normal: SIMD3(0, 0, 1), offset: 8, with: service)
+        let side = try await planarFace(on: source, normal: SIMD3(0, -1, 0), with: service)
+
+        let directory = try folder()
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        await document.openCopy(history.current.package).value
+        document.showSketch(.init(name: "Matching Plate", frame: frame, support: .datum(.xy),
+                                  planeOffset: .init(value: 12)))
+        XCTAssertTrue(document.canProjectSketchFaceBoundary)
+        document.beginSketchProjection(faceBoundary: true)
+        XCTAssertEqual(document.sketchEdgeProjection?.construction, false)
+        document.previewSketchProjection(.init(kind: .face, version: source.version, key: side),
+                                         generation: document.viewportGeneration)
+        await waitForWorker(document)
+        XCTAssertTrue(document.error?.contains("parallel") == true)
+        XCTAssertTrue(document.viewportSketchProjections.isEmpty)
+        XCTAssertTrue(document.sketch?.draft.entities.isEmpty == true)
+        XCTAssertTrue(document.sketch?.projectedEdges.isEmpty == true)
+
+        let options = document.sketchProjectionFaceOptions(for: source.version)
+        let pick = try XCTUnwrap(options.first { $0.key == cap })
+        document.previewSketchProjection(pick, generation: document.viewportGeneration)
+        await waitForWorker(document)
+        XCTAssertEqual(document.viewportSketchProjections.count, 5, document.error ?? "")
+        XCTAssertEqual(document.viewportSketchProjections.compactMap { $0.curve.radius }, [5])
+        XCTAssertTrue(document.viewportSketchProjections.flatMap(\.extentPoints).allSatisfy { abs($0.z - 12) < 1e-8 })
+        document.setSketchProjectionConstruction(true)
+        document.applySketchProjection()
+        let guides = try XCTUnwrap(document.sketch)
+        XCTAssertEqual(guides.projectedEdges.count, 5)
+        XCTAssertTrue(guides.draft.entities.allSatisfy(\.construction))
+        XCTAssertEqual(guides.degreesOfFreedom, 0)
+        document.undo()
+        XCTAssertTrue(document.sketch?.draft.entities.isEmpty == true)
+        XCTAssertTrue(document.sketch?.projectedEdges.isEmpty == true)
+        document.redo()
+        XCTAssertEqual(document.sketch?.projectedEdges, guides.projectedEdges)
+        document.editSketch { draft in
+            for index in draft.entities.indices { draft.entities[index].construction = false }
+        }
+        for _ in 0..<250 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(10)) }
+        let plate = try XCTUnwrap(document.sketch)
+        XCTAssertTrue(plate.draft.entities.allSatisfy { !$0.construction }, document.error ?? "")
+        XCTAssertEqual(plate.projectedEdges, guides.projectedEdges)
+
+        document.beginSketchProjection(faceBoundary: true)
+        document.previewSketchProjection(pick, generation: document.viewportGeneration)
+        await waitForWorker(document)
+        XCTAssertTrue(document.error?.contains("already linked") == true)
+        XCTAssertNil(document.sketchEdgeProjection?.solution)
+        document.cancelSketchProjection()
+        document.finishSketch()
+        await waitForWorker(document)
+        XCTAssertNil(document.sketch, document.error ?? "")
+
+        history.open(try await history.prepareOpen(document.part.package))
+        let sweep = Feature(.extrude(.init(distance: 3)), inputs: [.profile(plate.id)])
+        try await append(sweep, to: history)
+        let result = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == sweep.id })
+        XCTAssertEqual(result.scene.properties.volume, (2400 - 25 * .pi) * 3, accuracy: 1e-6)
+        XCTAssertEqual(result.scene.properties.minimum.z, 12, accuracy: 1e-7)
+
+        let width = try XCTUnwrap(sourceDraft.constraints.firstIndex {
+            $0.kind == .length && $0.refs == [SketchRef(sides[0], .entity)]
+        })
+        let radius = try XCTUnwrap(sourceDraft.constraints.firstIndex {
+            $0.kind == .radius && $0.refs == [SketchRef(circle, .entity)]
+        })
+        sourceDraft.constraints[width].value = .scalar(70)
+        sourceDraft.constraints[radius].value = .scalar(7)
+        var changed = history.current.package
+        changed.manifest.features[0].parameters = .sketch(.init(frame: frame, draft: sourceDraft))
+        let preview = try await history.prepare(changed, editing: sourceSketch.id)
+        XCTAssertTrue(preview.downstreamProblems.isEmpty, preview.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(preview)
+        let updated = try XCTUnwrap(history.current.versions[result.version])
+        XCTAssertEqual(updated.scene.properties.volume, (2800 - 49 * .pi) * 3, accuracy: 1e-6)
+        XCTAssertEqual(history.current.sketches[plate.id]?.solution.sketch.entities.compactMap { $0.curve.radius }, [7])
+        history.undo()
+        XCTAssertEqual(history.current.versions[result.version]?.scene.properties.volume, result.scene.properties.volume)
+        history.redo()
+        XCTAssertEqual(history.current.versions[result.version]?.scene.properties.volume, updated.scene.properties.volume)
+
+        let native = directory.appendingPathComponent("Linked Face Boundary.maccad")
+        try await NativePackage.save(history.current.package, to: native)
+        let reopened = try await history.prepareOpen(NativePackage.open(native))
+        XCTAssertEqual(reopened.active[result.id], result.version)
+        let restored = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == plate.id })
+        XCTAssertEqual(restored.projectedEdgeInputs, plate.projectedEdges)
+        let restoredSketch = try XCTUnwrap(reopened.sketches[plate.id]?.solution.sketch)
+        XCTAssertTrue(restoredSketch.entities.allSatisfy { !$0.construction })
+        XCTAssertEqual(restoredSketch.entities.map(\.id), plate.draft.entities.map(\.id))
+        let restoredBody = try XCTUnwrap(reopened.versions[result.version])
+        XCTAssertEqual(restoredBody.scene.properties.volume, updated.scene.properties.volume, accuracy: 1e-6)
+    }
+
+    @MainActor
     func testThinWallExtrudeReplaysAnEditedArcPathAndNamedThickness() async throws {
         let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         let frame = SketchFrame(.xy)

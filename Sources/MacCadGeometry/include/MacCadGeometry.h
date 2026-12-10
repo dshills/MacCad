@@ -165,6 +165,10 @@ MCGStatus mcg_face_plane(const MCGShape *shape, const char *key, uint32_t meshOr
 // Pass NULL and zero capacity to query the count before allocating the buffer.
 MCGStatus mcg_face_hinge_edges(const MCGShape *shape, const char *faceKey,
                                uint32_t *ordinals, size_t capacity, size_t *count);
+// Lists every edge of the planar face's closed outer and inner wires in mesh order.
+// Requires a persistent reference for every edge. Pass NULL and zero capacity to query the count.
+MCGStatus mcg_projection_boundary_edges(const MCGShape *shape, const char *faceKey,
+                                        uint32_t *ordinals, size_t capacity, size_t *count);
 // Endpoints follow the edge's traversal on the oriented face.
 MCGStatus mcg_face_hinge(const MCGShape *shape, const char *faceKey, const char *edgeKey,
                          MCGPoint *start, MCGPoint *end, MCGPoint *normal);

@@ -261,10 +261,17 @@ struct SketchEdgeProjectionDraft {
     let id = UUID()
     let entity: CADID
     let replacing: Bool
+    let faceBoundary: Bool
     let returnCamera: Camera
+    var construction: Bool
     var body: BodyVersion?
     var source: SceneDocument.Pick?
     var solution: SketchSolution?
+    var links: [FeatureInput] = []
+
+    var projectedEntities: [CADID] {
+        links.compactMap { if case .projectedEdge(_, _, let id) = $0 { id } else { nil } }
+    }
 }
 
 struct PathPlaneDraft: Equatable {

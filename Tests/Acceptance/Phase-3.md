@@ -655,6 +655,20 @@ Hosted checks covered containment in either operand order, rejection of contact 
 
 The full hosted suite passed 454 tests in 77.9 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Project Face Boundary
+
+### Native workflow
+
+In an XY sketch offset 12 mm, **Project Face Boundary** picked the master plate’s top face in the native viewport. It showed four straight outer edges and the circular opening as five linked Profile curves. **Add Linked Boundary** created a fully constrained sketch with 0 DOF. One Sketch Undo cleared all five links and one Redo restored them.
+
+The projected sketch extruded into an independent 60 × 40 × 3 mm plate at 6,964.381 mm³. The saved package contained five persistent source-edge links. Cold reopen showed the sketch and extrusion as Valid and reproduced the exact displayed volume. Both native test instances exited.
+
+### Xcode and geometry checks
+
+The hosted check rejects perpendicular faces and duplicate links without modifying the sketch. It changes the same linked curves from Construction to Profile, then grows the source width from 60 to 70 mm and the bore radius from 5 to 7 mm. The dependent body keeps its identity and follows both changes through Undo, Redo, and package replay. Standalone OCCT checks enumerated both cap orientations of a plate with two openings, the single rim of a disk, and rejection of a cylindrical face.
+
+The full hosted suite passed 455 tests in 77.6 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

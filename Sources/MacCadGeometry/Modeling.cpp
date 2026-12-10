@@ -57,6 +57,7 @@
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Wire.hxx>
 #include <TopLoc_Location.hxx>
@@ -2858,6 +2859,65 @@ MCGStatus mcg_face_hinge_edges(const MCGShape *shape, const char *faceKey,
             }
             std::copy(matches.begin(), matches.end(), ordinals);
         }
+        return status();
+    });
+}
+
+MCGStatus mcg_projection_boundary_edges(const MCGShape *shape, const char *faceKey,
+                                        uint32_t *ordinals, size_t capacity, size_t *count) {
+    if (!count || (!ordinals && capacity != 0)) {
+        return status(MCG_INVALID_INPUT, "An edge count and a valid ordinal buffer are required.");
+    }
+    *count = 0;
+    return guarded([&] {
+        TopoDS_Face face;
+        gp_Pln plane;
+        const auto support = orientedPlanarFace(shape, faceKey, face, plane);
+        if (support.code != MCG_OK) { return support; }
+
+        ShapeMap solidEdges;
+        TopExp::MapShapes(shape->solid, TopAbs_EDGE, solidEdges);
+        std::set<uint32_t> boundary;
+        const auto included = [](const TopoDS_Shape &part) {
+            return part.Orientation() == TopAbs_FORWARD || part.Orientation() == TopAbs_REVERSED;
+        };
+        for (TopoDS_Iterator wires(face); wires.More(); wires.Next()) {
+            const auto &wire = wires.Value();
+            if (!included(wire)) { continue; }
+            if (wire.ShapeType() != TopAbs_WIRE || !BRep_Tool::IsClosed(wire)) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "The face boundary must contain closed wires.", MCG_INPUT_SUPPORT);
+            }
+            bool hasEdges = false;
+            for (TopoDS_Iterator edges(wire); edges.More(); edges.Next()) {
+                const auto &item = edges.Value();
+                if (!included(item)) { continue; }
+                if (item.ShapeType() != TopAbs_EDGE) {
+                    return status(MCG_UNSUPPORTED_TOPOLOGY, "The face boundary does not contain ordinary edges.", MCG_INPUT_EDGES);
+                }
+                const auto &edge = TopoDS::Edge(item);
+                if (!BRep_Tool::IsGeometric(edge) || BRep_Tool::Degenerated(edge)) {
+                    return status(MCG_UNSUPPORTED_TOPOLOGY, "The face has a degenerate boundary edge.", MCG_INPUT_EDGES);
+                }
+                const auto ordinal = static_cast<uint32_t>(solidEdges.FindIndex(edge));
+                if (!ordinal || !mcg_subshape_key(shape, MCG_EDGE, ordinal) || !boundary.insert(ordinal).second) {
+                    return status(MCG_REFERENCE_ERROR, "A face boundary edge is missing or ambiguous.", MCG_INPUT_EDGES);
+                }
+                hasEdges = true;
+            }
+            if (!hasEdges) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "The face has an empty boundary wire.", MCG_INPUT_SUPPORT);
+            }
+        }
+        if (boundary.empty()) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "The face has no closed boundary to project.", MCG_INPUT_SUPPORT);
+        }
+        if (ordinals) {
+            if (capacity < boundary.size()) {
+                return status(MCG_INVALID_INPUT, "The face boundary edge buffer is too small.");
+            }
+            std::copy(boundary.begin(), boundary.end(), ordinals);
+        }
+        *count = boundary.size();
         return status();
     });
 }

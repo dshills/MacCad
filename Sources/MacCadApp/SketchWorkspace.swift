@@ -36,8 +36,11 @@ struct SketchEdgeProjectionInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(projection.replacing ? "Replace Projected Edge" : "Project Edge").font(.headline)
-            Text("Pick a straight edge, circular edge, or single-span spline. Circular edges must be parallel to the sketch plane.")
+            Text(projection.faceBoundary ? "Project Face Boundary" : projection.replacing ? "Replace Projected Edge" : "Project Edge")
+                .font(.headline)
+            Text(projection.faceBoundary
+                 ? "Pick a face parallel to the sketch plane. Its outer boundary and openings project together."
+                 : "Pick a straight edge, circular edge, or single-span spline. Circular edges must be parallel to the sketch plane.")
                 .font(.callout).foregroundStyle(style.secondary)
             Picker("Source body", selection: Binding(get: { projection.body }, set: { body in
                 if let body { document.chooseSketchProjectionBody(body) }
@@ -47,28 +50,43 @@ struct SketchEdgeProjectionInspector: View {
                 }
             }.disabled(document.isWorking)
             if let body = projection.body {
+                let choices = projection.faceBoundary
+                    ? document.sketchProjectionFaceOptions(for: body) : document.sketchProjectionEdgeOptions(for: body)
                 Menu {
-                    ForEach(document.sketchProjectionEdgeOptions(for: body), id: \.key) { edge in
-                        Button(document.projectedEdgeLabel(edge.version, key: edge.key)) {
-                            document.previewSketchProjection(edge, generation: document.viewportGeneration)
+                    ForEach(choices, id: \.key) { source in
+                        Button(document.sketchProjectionSourceLabel(source)) {
+                            document.previewSketchProjection(source, generation: document.viewportGeneration)
                         }
                     }
                 } label: {
-                    Text(projection.source.map { document.projectedEdgeLabel($0.version, key: $0.key) } ?? "Choose Edge")
-                }.disabled(document.isWorking)
+                    Text(projection.source.map { document.sketchProjectionSourceLabel($0) }
+                         ?? (projection.faceBoundary ? "Choose Face" : "Choose Edge"))
+                }.disabled(document.isWorking || choices.isEmpty)
             }
-            if let curve = projection.solution?.sketch.entities.first(where: { $0.id == projection.entity })?.curve {
-                if let center = curve.point(.center), let radius = curve.radius {
-                    LabeledContent("Projected center", value: coordinates(center))
-                    LabeledContent("Radius", value: "\(Dimensions.format(radius, unit: document.unit)) \(document.unit.rawValue)")
+            if !projection.replacing {
+                Picker("Use As", selection: Binding(get: { projection.construction }, set: document.setSketchProjectionConstruction)) {
+                    Text("Profile").tag(false)
+                    Text("Construction").tag(true)
                 }
-                if let start = curve.point(.start), let end = curve.point(.end) {
-                    LabeledContent("Projected start", value: coordinates(start))
-                    if case .spline(_, let first, let second, _) = curve {
-                        LabeledContent("Control 1", value: coordinates(first))
-                        LabeledContent("Control 2", value: coordinates(second))
+                .help("Profile curves can form solids. Construction curves guide the sketch.")
+                .disabled(document.isWorking)
+            }
+            if let solution = projection.solution {
+                if projection.faceBoundary {
+                    LabeledContent("Boundary Curves", value: projection.projectedEntities.count.formatted())
+                } else if let curve = solution.sketch.entities.first(where: { $0.id == projection.entity })?.curve {
+                    if let center = curve.point(.center), let radius = curve.radius {
+                        LabeledContent("Projected center", value: coordinates(center))
+                        LabeledContent("Radius", value: "\(Dimensions.format(radius, unit: document.unit)) \(document.unit.rawValue)")
                     }
-                    LabeledContent("Projected end", value: coordinates(end))
+                    if let start = curve.point(.start), let end = curve.point(.end) {
+                        LabeledContent("Projected start", value: coordinates(start))
+                        if case .spline(_, let first, let second, _) = curve {
+                            LabeledContent("Control 1", value: coordinates(first))
+                            LabeledContent("Control 2", value: coordinates(second))
+                        }
+                        LabeledContent("Projected end", value: coordinates(end))
+                    }
                 }
                 Button("Look at Projection", systemImage: "viewfinder") {
                     document.lookAtSketchProjection()
@@ -81,7 +99,8 @@ struct SketchEdgeProjectionInspector: View {
             HStack {
                 Button("Cancel", action: document.cancelSketchProjection).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(projection.replacing ? "Replace Edge" : "Add Linked Edge", action: document.applySketchProjection)
+                Button(projection.faceBoundary ? "Add Linked Boundary" : projection.replacing ? "Replace Edge" : "Add Linked Edge",
+                       action: document.applySketchProjection)
                     .buttonStyle(.borderedProminent)
                     .disabled(projection.solution == nil || document.isWorking)
             }
@@ -2405,8 +2424,9 @@ struct SketchInspector: View {
                         if projected.contains(entity.id) || offsets.contains(entity.id) {
                             Image(systemName: "link").foregroundStyle(style.linear)
                                 .help(offsets.contains(entity.id) ? "Deleting this generated curve removes its linked offset."
-                                      : "Linked construction geometry")
-                        } else {
+                                      : entity.construction ? "Linked construction geometry" : "Linked profile geometry")
+                        }
+                        if !offsets.contains(entity.id) {
                             Button {
                                 document.editSketch { draft in
                                     if let match = draft.entities.firstIndex(where: { $0.id == entity.id }) {
@@ -2415,8 +2435,6 @@ struct SketchInspector: View {
                                 }
                             } label: { Image(systemName: entity.construction ? "line.diagonal" : "pencil.line") }
                             .help("Toggle construction geometry").accessibilityLabel("Construction for \(entity.curve.kind.rawValue) \(index + 1)")
-                        }
-                        if !offsets.contains(entity.id) {
                             Button(role: .destructive) {
                                 document.deleteSketchCurves([entity.id])
                             } label: { Image(systemName: "trash") }
