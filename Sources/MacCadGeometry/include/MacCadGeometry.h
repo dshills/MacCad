@@ -388,9 +388,10 @@ typedef struct {
     MCGPoint first, second;
 } MCGFaceDistance;
 // Measures the trimmed faces. The witnesses are world points in operand order.
+// Distinct occurrences can share the same face when they have the same placement.
 MCGStatus mcg_face_distance(const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
                             const MCGShape *second, const char *secondKey, uint32_t secondOrdinal,
-                            MCGFaceDistance *out);
+                            int32_t distinctOccurrences, MCGFaceDistance *out);
 // Measures the finite edge trims. The witnesses are world points in operand order.
 // Distinct occurrences can share the same edge when they have the same placement.
 MCGStatus mcg_edge_distance(const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,

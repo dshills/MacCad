@@ -1634,6 +1634,62 @@ final class PhaseOneTests: XCTestCase {
         }
     }
 
+    func testBlueprintViewportControlsKeepLabelsAndLeadersClear() throws {
+        let pane = CGRect(x: 200, y: 0, width: 260, height: 300)
+        let trail = CGRect(x: 340, y: 228, width: 120, height: 60)
+        let prompt = CGRect(x: 186, y: 249, width: 105, height: 39)
+        let dimensions = CGRect(x: 343, y: 70, width: 100, height: 80)
+        let obstructions = [trail, prompt, dimensions]
+        let size = CGSize(width: 110, height: 55), anchor = CGPoint(x: 316, y: 252)
+
+        let preferred = try XCTUnwrap(BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: size, in: pane))
+        XCTAssertTrue(preferred.box.intersects(trail))
+        let clear = try XCTUnwrap(BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: size, in: pane,
+                                                                     avoiding: obstructions))
+        XCTAssertTrue(pane.contains(clear.box))
+        let reserved = BlueprintCalloutPlacement.obstructionClearances(obstructions)
+        XCTAssertFalse(reserved.contains(where: clear.box.intersects))
+        for i in 0...20 {
+            let t = CGFloat(i) / 20
+            let point = CGPoint(x: anchor.x + (clear.contact.x - anchor.x) * t,
+                                y: anchor.y + (clear.contact.y - anchor.y) * t)
+            XCTAssertFalse(reserved.contains { $0.contains(point) })
+        }
+        let coveredAnchor = CGPoint(x: trail.midX, y: trail.midY)
+        XCTAssertNil(BlueprintCalloutPlacement.resolve(anchor: coveredAnchor, boxSize: size, in: pane,
+                                                         avoiding: obstructions))
+    }
+
+    @MainActor func testBlueprintRoundCalloutUsesAnotherVisibleRimSampleWhenCovered() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let sketch = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 16))]))
+        try await append([sketch, .extrude(sketch.id, distance: 8)], to: history)
+        let body = try firstBody(in: history), mesh = body.scene.mesh
+        let rim = try XCTUnwrap(mesh.circularEdges.first { abs(mesh.worldPoint($0.center).z - 8) < 1e-7 })
+        let pick = SceneDocument.Pick(kind: .edge, version: body.version, key: mesh.edgeReferences[rim.key] ?? "",
+                                      meshOrdinal: rim.key)
+        let selection = try XCTUnwrap(BlueprintDiameterSelection(pick: pick, body: body))
+        let resolved = await selection.callout(using: service)
+        let callout = try XCTUnwrap(resolved)
+        var camera = Camera()
+        camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+        camera.angles = Camera.Orientation.top.angles
+        let size = CGSize(width: 480, height: 360)
+        func lens(avoiding frames: [CGRect] = []) throws -> BlueprintProjection {
+            try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.1, size: size, displayScale: 2, avoiding: frames))
+        }
+        let clean = try lens()
+        let original = try XCTUnwrap(callout.visiblePoint(in: clean, on: body.version, bodies: [body]))
+        let overlay = CGRect(x: original.x - 12, y: original.y - 12, width: 24, height: 24)
+        let obstructed = try lens(avoiding: [overlay])
+        let alternate = try XCTUnwrap(callout.visiblePoint(in: obstructed, on: body.version, bodies: [body]))
+        XCTAssertNotEqual(alternate, original)
+        XCTAssertFalse(overlay.insetBy(dx: -4, dy: -4).contains(alternate))
+        let hit = try XCTUnwrap(obstructed.pick(at: alternate, kind: .edge, in: [body], radius: 0.05))
+        XCTAssertEqual(hit.meshOrdinal, rim.key)
+        XCTAssertNil(try callout.visiblePoint(in: lens(avoiding: [clean.pane]), on: body.version, bodies: [body]))
+    }
+
     @MainActor func testCloseUpBlueprintReusesItsRefinementAcrossAnOrbit() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let sketch = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 16))]))

@@ -1412,10 +1412,12 @@ public final class GeometryService: Sendable {
     }
 
     /// Returns the shortest distance between two trimmed faces and its world points in selection order.
+    /// Distinct coincident body occurrences can reference the same geometric face.
     public func faceDistance(_ first: Solid, key firstKey: String, meshOrdinal firstOrdinal: UInt32? = nil,
-                             to second: Solid, targetKey secondKey: String, targetMeshOrdinal secondOrdinal: UInt32? = nil) async throws
+                             to second: Solid, targetKey secondKey: String, targetMeshOrdinal secondOrdinal: UInt32? = nil,
+                             distinctOccurrences: Bool = false) async throws
         -> (distance: Double, firstPoint: SIMD3<Double>, secondPoint: SIMD3<Double>) {
-        try await trimmedDistance(of: .faces, first, key: firstKey, meshOrdinal: firstOrdinal,
+        try await trimmedDistance(of: .faces(distinctOccurrences: distinctOccurrences), first, key: firstKey, meshOrdinal: firstOrdinal,
                                   to: second, targetKey: secondKey, targetMeshOrdinal: secondOrdinal)
     }
 
@@ -1457,7 +1459,7 @@ public final class GeometryService: Sendable {
     }
 
     private enum TrimmedDistanceKind: Sendable {
-        case faces, edges(distinctOccurrences: Bool), edgeToFace, vertexToFace, vertexToEdge
+        case faces(distinctOccurrences: Bool), edges(distinctOccurrences: Bool), edgeToFace, vertexToFace, vertexToEdge
     }
 
     private func trimmedDistance(of kind: TrimmedDistanceKind, _ first: Solid, key firstKey: String, meshOrdinal firstOrdinal: UInt32?,
@@ -1470,8 +1472,9 @@ public final class GeometryService: Sendable {
                 case .edges(let distinctOccurrences):
                     mcg_edge_distance(first.pointer, firstName, firstOrdinal ?? 0, second.pointer, secondName,
                                       secondOrdinal ?? 0, distinctOccurrences ? 1 : 0, &result)
-                case .faces:
-                    mcg_face_distance(first.pointer, firstName, firstOrdinal ?? 0, second.pointer, secondName, secondOrdinal ?? 0, &result)
+                case .faces(let distinctOccurrences):
+                    mcg_face_distance(first.pointer, firstName, firstOrdinal ?? 0, second.pointer, secondName,
+                                      secondOrdinal ?? 0, distinctOccurrences ? 1 : 0, &result)
                 case .edgeToFace:
                     mcg_edge_face_distance(first.pointer, firstName, firstOrdinal ?? 0,
                                            second.pointer, secondName, secondOrdinal ?? 0, &result)

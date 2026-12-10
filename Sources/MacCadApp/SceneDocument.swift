@@ -221,7 +221,11 @@ final class SceneDocument: ObservableObject {
         didSet { if oldValue != selectedFeature { viewportGeneration = UUID(); queueMeasurement() } }
     }
     @Published private(set) var selectedBody: CADID? {
-        didSet { if oldValue != selectedBody { viewportGeneration = UUID(); queueMeasurement() } }
+        didSet {
+            guard oldValue != selectedBody else { return }
+            viewportGeneration = UUID()
+            if !browsesMeasurementSubshapes { queueMeasurement() }
+        }
     }
     @Published private(set) var navigatorSearchRequest = UUID()
     @Published var picks: [Pick] = [] {
@@ -5744,7 +5748,8 @@ final class SceneDocument: ObservableObject {
     func selectBody(_ id: CADID) {
         guard authoringPart.active[id] != nil else { return }
         if measurementMode == .clearance { setClearanceBodies(ClearanceBodyPair(first: id)); return }
-        picks = []; selectedFeature = nil; selectedBody = id
+        if !browsesMeasurementSubshapes { picks = [] }
+        selectedFeature = nil; selectedBody = id
     }
 
     func selectFeature(_ id: CADID) {
@@ -6220,6 +6225,9 @@ final class SceneDocument: ObservableObject {
     var measuresCircleCenters: Bool { measurementMode == .distance && distanceSource == .circleCenters }
     var measuresCircularEdgesOnly: Bool { measuresCircleCenters || measurementMode == .pitchCircle }
     private var measuresMixedDistance: Bool { measurementMode == .distance && distanceSource.partner != nil }
+    private var browsesMeasurementSubshapes: Bool {
+        measurementMode == .distance || measurementMode == .angle || measurementMode == .pitchCircle
+    }
 
     private func acceptsMeasurementPick(_ pick: Pick) -> Bool {
         if measuresMixedDistance { return distanceSource.supports(pick.kind) }
@@ -6417,7 +6425,8 @@ final class SceneDocument: ObservableObject {
             switch source {
             case .faces:
                 let result = try await geometry.faceDistance(from, key: first.key, meshOrdinal: first.meshOrdinal,
-                                                             to: to, targetKey: second.key, targetMeshOrdinal: second.meshOrdinal)
+                                                             to: to, targetKey: second.key, targetMeshOrdinal: second.meshOrdinal,
+                                                             distinctOccurrences: first.version.bodyId != second.version.bodyId)
                 return MeasurementReading(mode: .distance, magnitude: result.distance,
                                           span: .init(first: result.firstPoint, second: result.secondPoint))
             case .edges:

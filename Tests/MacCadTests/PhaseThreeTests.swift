@@ -14992,6 +14992,35 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(Set(document.part.bodies.map(\.id)), [first.bodyId, second.bodyId])
         let bodies = document.part.bodies
         XCTAssertTrue(bodies.first?.scene.solid === bodies.last?.scene.solid)
+        let stockA = try XCTUnwrap(bodies.first { $0.id == first.bodyId })
+        let stockB = try XCTUnwrap(bodies.first { $0.id == second.bodyId })
+        let face = try XCTUnwrap(stockA.scene.mesh.planarFaceKeys.sorted().first)
+        let faceA = SceneDocument.Pick(kind: .face, version: stockA.version,
+                                       key: stockA.scene.mesh.faceReferences[face] ?? "", meshOrdinal: face)
+        let faceB = SceneDocument.Pick(kind: .face, version: stockB.version,
+                                       key: stockB.scene.mesh.faceReferences[face] ?? "", meshOrdinal: face)
+        document.measureFaceDistance()
+        document.selectBody(stockA.id)
+        document.select(faceA, additive: true, generation: document.viewportGeneration)
+        document.selectBody(stockB.id)
+        XCTAssertEqual(document.focusedBody?.id, stockB.id)
+        XCTAssertEqual(document.picks, [faceA])
+        document.select(faceB, additive: true, generation: document.viewportGeneration)
+        for _ in 0..<200 where document.measurement == .ready || document.measurement == .working {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guard case .reading(let reading) = document.measurement else {
+            return XCTFail("Expected a distance between the two body occurrences, received \(document.measurement).")
+        }
+        XCTAssertEqual(document.picks, [faceA, faceB])
+        XCTAssertEqual(reading.magnitude, 0)
+        let span = try XCTUnwrap(reading.span)
+        assertDistance(span.first, span.second, accuracy: 1e-8)
+        document.selectBody(stockA.id)
+        XCTAssertEqual(document.measurement, .reading(reading))
+        XCTAssertEqual(document.picks, [faceA, faceB])
+        XCTAssertFalse(document.canUndo)
+        document.finishMeasurement()
         let destination = directory.appendingPathComponent("Coincident Stock.step")
         await document.exportSTEP(to: destination)?.value
         XCTAssertEqual(document.exportedName, destination.path)

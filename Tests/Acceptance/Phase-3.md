@@ -1803,6 +1803,20 @@ The two focused Xcode builds overlapped in separate DerivedData folders. The ske
 
 The full Xcode suite ran on an isolated snapshot based on `c1a2fef` during separate onboarding work. It finished in 190.86 seconds with 697 passes, three opt-in skips, and zero failures. Every verification app exited. Managed test scratch was empty, recovery matched its baseline, and the temporary CAD files, build folders, results, and Xcode scratch were removed.
 
+## Face distance across coincident occurrences
+
+The native fixture contained two named bodies, Stock A and Stock B, at the same placement, sharing one imported plate payload. In **Measure Face Distance**, selecting Face 1 on Stock A, then browsing Stock B and selecting its Face 1, gave 0 mm and zero signed deltas. Switching the subshape list back to Stock A preserved the reading and showed its selected Face 1. Document Undo remained disabled.
+
+Hosted checks verified the shared decoded handle, coincident witnesses, and STEP export and reimport of both occurrences. The exact trim and same-face rejection checks passed, along with existing Angle, Circle Centers, and Pitch Circle checks.
+
+## Blueprint callouts and viewport controls
+
+In the native bolt-circle example, zooming the preferred rim under the expanded feature trail removed the obscured leader. Collapsing the trail restored the six-hole callout without changing the camera or model. The compact X and Y readout each showed 64 mm. **Fit Dimensions in Blueprint** showed both 64 mm axis captions beside the flange and kept the hole callout readable.
+
+The focused tests covered label and leader clearance, picking a different exposed point on a round rim, and existing pinned-label placement. The Blueprint and inspection focused xcodebuild processes overlapped in separate DerivedData folders. Both completed without a build lock.
+
+The full Xcode suite ran on an isolated snapshot based on `8ecba7b` during separate onboarding work. It finished in 189.80 seconds with 699 passes, three opt-in skips, and zero failures. All test instances exited, managed scratch was empty, and recovery matched its baseline. The disposable fixtures, focused and integrated build folders, results, and Xcode scratch were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -113,8 +113,11 @@ struct BlueprintDimensions {
 }
 
 struct BlueprintDimensionsOverlay: View {
+    enum Annotation: CaseIterable, Hashable { case summary, horizontal, vertical }
+
     let dimensions: BlueprintDimensions; let scope: String; let camera: Camera
     let split: Double; let unit: LengthUnit; let style: WorkspaceStyle; let topClearance: CGFloat
+    let reportFrame: (Annotation, CGRect?) -> Void
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -126,21 +129,45 @@ struct BlueprintDimensionsOverlay: View {
                 let axes = BlueprintDimensions.axes(for: BlueprintDimensions.alignedOrientation(of: camera))
                 let summary = axes.map { "\($0.rawValue) \(value(for: $0))" }.joined(separator: ", ")
                 if let layout = dimensions.layout(in: projection, available: region) {
-                    Canvas { context, _ in
-                        var ink = context; ink.clip(to: Path(region))
-                        draw(layout.horizontal, vertical: false, in: ink)
-                        draw(layout.vertical, vertical: true, in: ink)
+                    ZStack(alignment: .topLeading) {
+                        Canvas { context, _ in
+                            var ink = context; ink.clip(to: Path(region))
+                            draw(layout.horizontal, vertical: false, in: ink)
+                            draw(layout.vertical, vertical: true, in: ink)
+                        }
+                        guideLabel(layout.horizontal, annotation: .horizontal)
+                        guideLabel(layout.vertical, annotation: .vertical)
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text("Overall dimensions, \(scope)")).accessibilityValue(Text(summary))
                 } else if !region.isEmpty {
-                    readout(axes, width: min(160, region.width), summary: summary)
+                    reporting(.summary, readout(axes, width: min(160, region.width), summary: summary))
                         .frame(width: region.width, height: region.height, alignment: .topTrailing)
                         .clipped().position(x: region.midX, y: region.midY)
                 }
             }
         }
         .allowsHitTesting(false)
+    }
+
+    private func reporting(_ annotation: Annotation, _ content: some View) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) {
+                $0.frame(in: .named("Solid viewport"))
+            } action: {
+                reportFrame(annotation, $0)
+            }
+            .onDisappear { reportFrame(annotation, nil) }
+    }
+
+    private func guideLabel(_ witness: BlueprintDimensions.Witness, annotation: Annotation) -> some View {
+        reporting(annotation, Text("\(witness.axis.rawValue) \(value(for: witness.axis))")
+            .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(style.linear)
+            .fixedSize().padding(.horizontal, 3).padding(.vertical, 1)
+            .background(style.paper.opacity(0.94), in: RoundedRectangle(cornerRadius: 3)))
+            .rotationEffect(.degrees(annotation == .vertical ? -90 : 0))
+            .position(witness.label)
+            .accessibilityHidden(true)
     }
 
     private func value(for axis: BlueprintDimensions.Axis) -> String {
@@ -187,17 +214,6 @@ struct BlueprintDimensionsOverlay: View {
             measure.addLine(to: CGPoint(x: point.x + 2.5, y: point.y - 2.5))
         }
         context.stroke(measure, with: .color(tint), lineWidth: 1)
-
-        var label = context
-        label.translateBy(x: witness.label.x, y: witness.label.y)
-        if vertical { label.rotate(by: .degrees(-90)) }
-        let text = label.resolve(Text("\(witness.axis.rawValue) \(value(for: witness.axis))")
-            .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(tint))
-        let measured = text.measure(in: BlueprintDimensions.labelSize)
-        let box = CGRect(x: -measured.width / 2 - 3, y: -measured.height / 2 - 1,
-                         width: measured.width + 6, height: measured.height + 2)
-        label.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(style.paper.opacity(0.94)))
-        label.draw(text, at: .zero)
     }
 }
 

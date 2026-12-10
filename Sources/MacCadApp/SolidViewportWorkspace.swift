@@ -60,6 +60,9 @@ struct SolidViewportWorkspace: View {
     @State private var sectionAlignmentError: String?
     @State private var sectionFocus: CADID?
     @State private var sectionControlsFrame = CGRect.zero
+    @State private var featureTrailFrame = CGRect.zero
+    @State private var pickPromptFrame = CGRect.zero
+    @State private var dimensionFrames: [BlueprintDimensionsOverlay.Annotation: CGRect] = [:]
     @State private var blueprintResults: [BlueprintRequest: BlueprintResult] = [:]
     @State private var blueprintPins: [BlueprintPin] = []
     @State private var showBlueprintDimensions = false
@@ -84,7 +87,10 @@ struct SolidViewportWorkspace: View {
         }
         let result = sectionResult.flatMap { $0.request == request ? $0 : nil }
         let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == sectionFocus }
+        let prompt = activePickPrompt
         GeometryReader { geometry in
+            let availableTrailWidth = geometry.size.width - 24
+            let showsTrail = !trail.isEmpty && availableTrailWidth >= 38
             let density = blueprintDensity(in: geometry.size)
             let detail = ViewportDetailCache.request(for: bodies, enabled: split != nil && activeSection == nil && !document.showsSketchCanvas,
                                                      canRefine: !document.editing && !document.isWorking, pixelsPerMillimeter: density)
@@ -124,11 +130,16 @@ struct SolidViewportWorkspace: View {
                     if showBlueprintDimensions, let dimensions {
                         BlueprintDimensionsOverlay(dimensions: dimensions, scope: dimensionScope(dimensionBodies),
                                                    camera: viewportCamera.value, split: split, unit: document.unit, style: style,
-                                                   topClearance: dimensionTopClearance)
+                                                   topClearance: dimensionTopClearance,
+                                                   reportFrame: { dimensionFrames[$0] = $1 })
                     }
                     if !labels.isEmpty {
+                        let obstructions = [sectionControlsFrame, showsTrail ? featureTrailFrame : .zero,
+                                            prompt == nil ? .zero : pickPromptFrame]
+                            + (showBlueprintDimensions && dimensions != nil
+                               ? BlueprintDimensionsOverlay.Annotation.allCases.compactMap { dimensionFrames[$0] } : [])
                         BlueprintCallouts(camera: viewportCamera.value, split: split, style: style, labels: labels,
-                                          obstruction: sectionControlsFrame)
+                                          obstructions: obstructions)
                     }
                     divider(width: geometry.size.width, height: geometry.size.height, fraction: split)
                     HStack { lensLabel("Shaded"); Spacer(); lensLabel(activeSection == nil ? "Blueprint" : "Section") }
@@ -192,11 +203,18 @@ struct SolidViewportWorkspace: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if let prompt = activePickPrompt { pickPrompt(prompt.message, icon: prompt.icon, tint: prompt.tint) }
+                if let prompt {
+                    pickPrompt(prompt.message, icon: prompt.icon, tint: prompt.tint)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { pickPromptFrame = $0 }
+                        .padding(12)
+                }
             }
             .overlay(alignment: .bottomTrailing) {
-                let availableWidth = geometry.size.width - 24
-                if !trail.isEmpty, availableWidth >= 38 { featureRail(trail, maxWidth: min(availableWidth, 480)).padding(12) }
+                if showsTrail {
+                    featureRail(trail, maxWidth: min(availableTrailWidth, 480))
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { featureTrailFrame = $0 }
+                        .padding(12)
+                }
             }
             .coordinateSpace(name: "Solid viewport")
             .task(id: detail) { await refineViewport(detail, bodies: bodies) }
@@ -705,7 +723,7 @@ struct SolidViewportWorkspace: View {
     private func pickPrompt(_ message: String, icon: String, tint: Color) -> some View {
         Label(message, systemImage: icon).font(.caption.weight(.medium)).foregroundStyle(tint)
             .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7)).padding(12).allowsHitTesting(false)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7)).allowsHitTesting(false)
     }
 
     private func divider(width: CGFloat, height: CGFloat, fraction: Double) -> some View {
@@ -992,8 +1010,9 @@ struct BlueprintProjection {
     let camera: Camera; let split: Double; let size: CGSize; let drawableSize: CGSize; let pane: CGRect
     private let transform: simd_double4x4
     private let clipPlanes: [SIMD4<Double>]
+    private let anchorObstructions: [CGRect]
 
-    init?(camera: Camera, split: Double, size: CGSize, displayScale: CGFloat) {
+    init?(camera: Camera, split: Double, size: CGSize, displayScale: CGFloat, avoiding obstructions: [CGRect] = []) {
         let pixelWidth = Int((size.width * displayScale).rounded()), pixelHeight = Int((size.height * displayScale).rounded())
         guard pixelHeight > 0, let divider = ViewportDivider(split, drawableWidth: pixelWidth) else { return nil }
         self.camera = camera; self.split = split; self.size = size
@@ -1002,6 +1021,7 @@ struct BlueprintProjection {
         transform = ViewportClip.preciseTransform(camera.matrix(aspect: Float(pixelWidth) / Float(pixelHeight),
                                                                 projection: .orthographic, relativeTo: camera.center))
         clipPlanes = ViewportClip.frustum + [SIMD4(1, 0, 0, 1 - 2 * divider.fraction)]
+        anchorObstructions = BlueprintCalloutPlacement.obstructionClearances(obstructions)
     }
 
     func projectedPoint(_ world: SIMD3<Double>) -> CGPoint? {
@@ -1009,7 +1029,8 @@ struct BlueprintProjection {
     }
 
     private func panePoint(for clip: SIMD4<Double>) -> CGPoint? {
-        guard let point = ViewportClip.screenPoint(clip, size: size), pane.contains(point) else { return nil }
+        guard let point = ViewportClip.screenPoint(clip, size: size), pane.contains(point),
+              !anchorObstructions.contains(where: { $0.contains(point) }) else { return nil }
         return point
     }
 
@@ -1250,6 +1271,10 @@ struct BlueprintCalloutPlacement {
     static let margin: CGFloat = 8
     let box: CGRect; let contact: CGPoint
 
+    static func obstructionClearances(_ boxes: [CGRect]) -> [CGRect] {
+        boxes.filter { !$0.isEmpty }.map { $0.insetBy(dx: -4, dy: -4) }
+    }
+
     static func wrappedLines(_ lines: [String], width: CGFloat, measure: (String) -> CGFloat) -> [String] {
         lines.flatMap { line -> [String] in
             let groups = line.components(separatedBy: " · ")
@@ -1274,7 +1299,8 @@ struct BlueprintCalloutPlacement {
             [SIMD4<Double>(1, 0, 0, -Double(box.minX)), SIMD4<Double>(-1, 0, 0, Double(box.maxX)),
              SIMD4<Double>(0, 1, 0, -Double(box.minY)), SIMD4<Double>(0, -1, 0, Double(box.maxY))]
         }
-        let occupied = boxes.filter { !$0.isEmpty }.map { $0.insetBy(dx: -4, dy: -4) }
+        let occupied = obstructionClearances(boxes)
+        guard !occupied.contains(where: { $0.contains(anchor) }) else { return nil }
         let leaderObstructions = occupied.map(clipPlanes)
         let visibleLeaders = leaders.map {
             (SIMD4(Double($0.anchor.x), Double($0.anchor.y), 0, 1),
@@ -1356,12 +1382,13 @@ private struct BlueprintCallouts: View {
     let split: Double
     let style: WorkspaceStyle
     let labels: [BlueprintCalloutLabel]
-    let obstruction: CGRect
+    let obstructions: [CGRect]
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         Canvas { context, size in
-            guard let projection = BlueprintProjection(camera: camera, split: split, size: size, displayScale: displayScale)
+            guard let projection = BlueprintProjection(camera: camera, split: split, size: size, displayScale: displayScale,
+                                                       avoiding: obstructions)
             else { return }
             let pane = projection.pane, padding = CGSize(width: 6, height: 4)
             let width = pane.width - 2 * (BlueprintCalloutPlacement.margin + padding.width)
@@ -1371,7 +1398,7 @@ private struct BlueprintCallouts: View {
             let idealSize = CGSize(width: ideal, height: ideal)
             let projected = labels.compactMap { label in label.anchorPoint(projection).map { (label, $0) } }
             let anchors = projected.map(\.1)
-            var occupied = obstruction.isEmpty ? [] : [obstruction]
+            var occupied = obstructions
             var leaders: [(anchor: CGPoint, contact: CGPoint)] = []
             var ink = context
             ink.clip(to: Path(pane))

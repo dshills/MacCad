@@ -8327,8 +8327,9 @@ MCGStatus trimmedDistance(TopAbs_ShapeEnum firstType, const MCGShape *first, con
 
 MCGStatus mcg_face_distance(const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
                             const MCGShape *second, const char *secondKey, uint32_t secondOrdinal,
-                            MCGFaceDistance *out) {
-    return trimmedDistance(TopAbs_FACE, first, firstKey, firstOrdinal, TopAbs_FACE, second, secondKey, secondOrdinal, false, out);
+                            int32_t distinctOccurrences, MCGFaceDistance *out) {
+    return trimmedDistance(TopAbs_FACE, first, firstKey, firstOrdinal, TopAbs_FACE, second, secondKey, secondOrdinal,
+                           distinctOccurrences != 0, out);
 }
 
 MCGStatus mcg_edge_distance(const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
