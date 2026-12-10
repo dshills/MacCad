@@ -709,6 +709,27 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func sweep(_ section: [SketchEntity], frame: SketchFrame, path: [SketchEntity], pathFrame: SketchFrame,
+               parameters: SweepParameters, id: CADID) async throws -> Solid {
+        if section.count == 1 {
+            return try await sweep(section[0], frame: frame, path: path, pathFrame: pathFrame, parameters: parameters, id: id)
+        }
+        return try await run {
+            let profile = section.map(\.nativeCurve)
+            let curves = path.map(\.nativeCurve)
+            return try profile.withUnsafeBufferPointer { rectangle in
+                try curves.withUnsafeBufferPointer { route in
+                    try id.description.withCString { seed in
+                        try self.makeSolid {
+                            mcg_sweep_rectangle(rectangle.baseAddress, rectangle.count, frame.native, pathFrame.native,
+                                                route.baseAddress, route.count, parameters.wallThickness ?? 0, seed, $0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func profileSweep(_ draft: SketchDraft, outputs: [FeatureOutput],
                               make: @escaping @Sendable (UnsafePointer<MCGCurve>?, Int, UnsafeMutablePointer<OpaquePointer?>) -> MCGStatus)
         async throws -> [ExtrudedBody] {

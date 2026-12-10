@@ -239,11 +239,11 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 
 Turn on **Hollow Loft** for an open transition or duct. Enter a **Wall Thickness** or a named length parameter. The thickness is measured inward in each sketch plane. If it closes an opening, the inspector identifies that section and keeps the last valid preview while you adjust the thickness.
 
-## Sweep a round solid or tube
+## Sweep a solid, tube, or duct
 
-1. Draw an open path from lines, arcs, or splines. Select the path sketch and choose **Sketch Normal to Path**. Pick the first segment and its **Start** or **End**. **Look at Section Plane** faces the plane perpendicular to the endpoint tangent. Choose **Open Sketch**, draw one circle at the sketch origin, and finish the sketch. Keep the circle radius below the path's tightest bend radius and keep each circular arc shorter than 180°.
-2. Choose **Model → Sweep**. A section created with **Sketch Normal to Path** fills in its path and starting segment. For other circular sketches, choose the **Path sketch** and **Start segment** yourself. Choose **Connected Path** to trace up to 16 tangent segments from the endpoint.
-3. Turn on **Hollow tube** for an open bore. Enter a wall thickness or a named length parameter. **Preview** and **Apply** create one solid that follows edits to both sketches. Use **Retrace** in **Edit Feature** when you want to include newly connected segments.
+1. Draw an open path from lines, arcs, or splines. Select the path sketch and choose **Sketch Normal to Path**. Pick the first segment and its **Start** or **End**, then choose **Open Sketch**. Draw one circle or rectangle centered at the sketch origin and finish the sketch. Keep the section's cross-path span clear of the inside of each bend. Each circular path arc must turn less than 180°.
+2. Choose **Model → Sweep**. A section created with **Sketch Normal to Path** fills in its path and starting segment. For other section sketches, choose the **Path sketch** and **Start segment**. **Connected Path** traces up to 16 tangent segments from the endpoint. **Look at Section** faces the inlet.
+3. Turn on **Hollow tube** or **Hollow duct** to leave both ends open. Enter a wall thickness or a named length parameter. **Preview** and **Apply** create one solid that follows edits to both sketches. Use **Retrace** in **Edit Feature** when you want to include newly connected segments.
 
 If a section loses its endpoint, select it in the navigator and choose **Replace Reference**. Pick another earlier path segment, then use **Open Sketch** and **Finish Sketch** to keep the existing section geometry on the new plane.
 

@@ -5132,11 +5132,35 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    private func sweepSectionCenter(for id: CADID?) -> SIMD3<Double>? {
+    func sweepSectionProfile(for id: CADID?) -> SweepParameters.SectionProfile? {
         guard let id, let section = authoringPart.sketches[id] else { return nil }
-        let curves = section.solution.sketch.entities.filter { !$0.construction }
-        guard curves.count == 1, case .circle(let center, _) = curves[0].curve else { return nil }
-        return section.frame.world(center)
+        return SweepParameters.sectionProfile(in: section.solution.sketch)
+    }
+
+    private func sweepSectionCenter(for id: CADID?) -> SIMD3<Double>? {
+        guard let id, let frame = authoringPart.sketches[id]?.frame, let profile = sweepSectionProfile(for: id) else { return nil }
+        return frame.world(profile.center)
+    }
+
+    var canLookAtSweepSection: Bool {
+        command?.kind == .sweep && confirmation == nil && sweepSectionProfile(for: command?.profile) != nil
+    }
+
+    func lookAtSweepSection(animated: Bool = true) {
+        guard canLookAtSweepSection, let command, let profile = command.profile,
+              let section = authoringPart.sketches[profile] else { return }
+        var facing = section.frame.normal
+        if let path = command.sweep.pathSketch, let first = command.sweep.pathEntities.first,
+           let center = sweepCenterInPath(for: command),
+           let curve = sweepPathSegments(in: path).first(where: { $0.id == first })?.curve,
+           let start = curve.point(.start), let end = curve.point(.end) {
+            let endpoint: SketchPathEndpoint = simd_distance(start, center) < simd_distance(end, center) ? .start : .end
+            if let inlet = pathPlaneFrame(path: path, segment: first, endpoint: endpoint),
+               simd_dot(facing, inlet.normal) > 0 {
+                facing = -facing
+            }
+        }
+        orient(to: Camera.angles(facing: facing), animated: animated)
     }
 
     private func sweepCenterInPath(for command: ModelCommand) -> Point2? {

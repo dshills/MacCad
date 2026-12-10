@@ -233,7 +233,7 @@ struct FeatureReferences {
             case (.edge, .sketch) where feature.isAngledSketch: "Hinge edge"
             case (.vertex, .sketch): VertexPlaneDraft.Slot(rawValue: index)?.label ?? role.rawValue
             case (.profile, .loft), (.profile, .hollowLoft): "Section \(index + 1)"
-            case (.profile, .sweep): index == 0 ? "Circle section" : "Path sketch"
+            case (.profile, .sweep): index == 0 ? "Section sketch" : "Path sketch"
             case (.face, .extrude(let parameters)) where parameters.extent == .toFace: "End face"
             case (.face, .hole): index == 2 ? "End face" : "Entry face"
             case (.tool, .boolean) where feature.booleanTools.count > 1: "Tool \(index)"
@@ -1965,6 +1965,9 @@ struct WorkspaceView: View {
                     FeatureValue("Section wall thickness", .length(thickness), input: .amount)]
         case .sweep(let parameters):
             var values = [FeatureValue("Path segments", .count(parameters.pathEntityIds.count))]
+            if case .profile(let id)? = feature.inputs.first, let section = document.sweepSectionProfile(for: id) {
+                values.insert(FeatureValue("Cross Section", .text(sweepSectionText(section))), at: 0)
+            }
             if let thickness = parameters.wallThickness {
                 values.append(FeatureValue("Wall thickness", .length(thickness), input: .amount))
             }
@@ -2352,19 +2355,29 @@ struct WorkspaceView: View {
     }
 
     private func sweepFields(_ command: ModelCommand) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text("Center one circle at the path start and set its plane perpendicular to the first segment.")
+        let section = document.sweepSectionProfile(for: command.profile)
+        let hollowLabel: String = if case .rectangle? = section { "Hollow duct" } else { "Hollow tube" }
+        return VStack(alignment: .leading, spacing: 9) {
+            Text("Center one circle or rectangle at the path start. Its plane must be perpendicular to the first segment.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Picker("Section", selection: Binding(get: { command.profile }, set: { document.setSweepSection($0) })) {
-                Text("Select a circle sketch").tag(nil as CADID?)
+                Text("Select a section sketch").tag(nil as CADID?)
                 profileOptions(command, sweepRole: .section)
             }
             .modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
+            if let section {
+                Text(sweepSectionText(section)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            Button("Look at Section", systemImage: "scope") {
+                document.lookAtSweepSection(animated: !reduceMotion)
+            }
+            .disabled(!document.canLookAtSweepSection)
+            .help("Face the section at the start of the path")
 
             sweepPathFields(command)
 
-            Toggle("Hollow tube", isOn: field(command, \.sweep.hollow))
+            Toggle(hollowLabel, isOn: field(command, \.sweep.hollow))
             if command.sweep.hollow {
                 modelAmount(command)
             }
@@ -2379,6 +2392,16 @@ struct WorkspaceView: View {
                 Button("Edit Sketch", systemImage: "square.and.pencil", action: document.editCommandProfile)
                     .disabled(!document.canEditCommandProfile || document.isWorking || document.fileFinalizing)
             }
+        }
+    }
+
+    private func sweepSectionText(_ section: SweepParameters.SectionProfile) -> String {
+        switch section {
+        case .circle(_, let radius):
+            return "Circle Ø\(dimension(2 * radius))"
+        case .rectangle(_, let width, let height):
+            let unit = document.unit
+            return "Rectangle \(Dimensions.format(width, unit: unit)) × \(dimension(height))"
         }
     }
 

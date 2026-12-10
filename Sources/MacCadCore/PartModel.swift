@@ -941,6 +941,17 @@ public struct SweepParameters: Codable, Equatable, Sendable {
     public static let pathCountRange = 1...16
     public static let wallThicknessRange = 0.001...100_000.0
 
+    public enum SectionProfile: Equatable, Sendable {
+        case circle(center: Point2, radius: Double)
+        case rectangle(center: Point2, width: Double, height: Double)
+
+        public var center: Point2 {
+            switch self {
+            case .circle(let center, _), .rectangle(let center, _, _): center
+            }
+        }
+    }
+
     public let pathEntityIds: [CADID]
     public let wallThickness: Double?
 
@@ -963,6 +974,46 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         try object.requireKeys(["pathEntityIds", "wallThickness"])
         try self.init(pathEntityIds: object.decode([CADID].self, forKey: "pathEntityIds"),
                       wallThickness: object.decodeIfPresent(Double.self, forKey: "wallThickness"))
+    }
+
+    /// Identifies the section in sketch coordinates. Sweep validates its relationship to the path separately.
+    public static func sectionProfile(in draft: SketchDraft) -> SectionProfile? {
+        let profile = draft.entities.filter { !$0.construction }
+        if profile.count == 1, case let .circle(center, radius) = profile[0].curve {
+            return .circle(center: center, radius: radius)
+        }
+        guard profile.count == 4 else { return nil }
+        let edges = profile.compactMap { entity -> (start: Point2, end: Point2)? in
+            guard case .line(let start, let end) = entity.curve, entity.curve.isValid(in: draft.coordinateSpace) else {
+                return nil
+            }
+            return (start, end)
+        }
+        guard edges.count == 4, let longest = edges.max(by: {
+            simd_length_squared($0.end - $0.start) < simd_length_squared($1.end - $1.start)
+        }) else { return nil }
+        let x = simd_normalize(longest.end - longest.start)
+        let y = Point2(-x.y, x.x)
+        func project(_ point: Point2) -> Point2 { Point2(simd_dot(point, x), simd_dot(point, y)) }
+
+        let projected = edges.map { (start: project($0.start), end: project($0.end)) }
+        let vertices = projected.flatMap { [$0.start, $0.end] }
+        let low = vertices.reduce(Point2(repeating: .infinity)) { simd_min($0, $1) }
+        let high = vertices.reduce(Point2(repeating: -.infinity)) { simd_max($0, $1) }
+        let size = high - low
+        guard size.x >= 0.001, size.y >= 0.001 else { return nil }
+
+        let corners = [low, Point2(high.x, low.y), high, Point2(low.x, high.y)]
+        func near(_ a: Point2, _ b: Point2) -> Bool { simd_distance(a, b) <= SketchSolver.linearTolerance }
+        var sides: Set<Int> = []
+        for edge in projected {
+            guard let side = corners.indices.first(where: { index in
+                let a = corners[index], b = corners[(index + 1) % corners.count]
+                return (near(edge.start, a) && near(edge.end, b)) || (near(edge.start, b) && near(edge.end, a))
+            }), sides.insert(side).inserted else { return nil }
+        }
+        let midpoint = (low + high) / 2
+        return .rectangle(center: x * midpoint.x + y * midpoint.y, width: size.x, height: size.y)
     }
 
     public static func isPathSegment(_ entity: SketchEntity) -> Bool {
@@ -996,7 +1047,7 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         }
         let atStart = near(start, segment.start), atEnd = near(start, segment.end)
         guard atStart != atEnd else {
-            throw ModelInputError("Center the section circle at one endpoint of the first path segment.", fields: .path)
+            throw ModelInputError("Center the section at one endpoint of the first path segment.", fields: .path)
         }
         var route = [first]
         let entry = atStart ? segment.start : segment.end

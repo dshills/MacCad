@@ -1021,6 +1021,20 @@ Hosted tests verify analytic rectangular and circular unions, a downstream sketc
 
 The full Xcode suite executed 520 tests in 95.674 seconds with three opt-in skips and zero failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Rectangular Sweep
+
+### Native walkthrough
+
+**Sweep** recognized the 10 × 6 mm rectangle and selected the attached path and its first segment. **Connected Path** traced the two straight legs and quarter bend. The solid preview measured 3,504.956 mm³. **Hollow duct** with `duct_wall = 1 mm` measured 1,635.646 mm³, and **Look at Section** faced the rectangular inlet. A 3 mm wall closed the opening, marked the thickness field, retained the previous preview, and disabled Apply.
+
+Restoring the wall expression enabled Apply. Changing `duct_width` to 12 mm and `duct_wall` to 1.5 mm rebuilt the same body at 2,628.717 mm³. A cold reopen restored the valid body, the 12 × 6 mm section, all three path segments, and the named wall expression in Edit Feature.
+
+### Xcode and geometry checks
+
+Hosted tests compare the solid and hollow material volumes, analytic bend rims, and open end-face areas with their expected values. A downstream sketch stays attached to the outlet cap when the path length, section width, and named wall change. Undo, Redo, native reopening, and STEP exchange reproduce the revised duct. A separate test checks a 30° rotated section through a cubic path against the path's analytic length. Standalone probes verify outward cap normals with the section frame reversed and identify a self-crossing path segment.
+
+The final full Xcode suite executed 522 tests in 95.678 seconds with three opt-in skips and zero failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

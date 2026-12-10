@@ -2452,6 +2452,13 @@ constexpr double sweepSewingTolerance = 3 * tolerance;
 constexpr double splineSweepTolerance = 3e-8;
 constexpr size_t maximumSweepSegments = 16;
 
+enum class SweepSectionKind { circle, rectangle };
+
+const char *sweepBendMessage(SweepSectionKind kind) {
+    return kind == SweepSectionKind::circle ? "Use a circle smaller than every bend radius."
+        : "Make the rectangle narrower across the path to clear every bend.";
+}
+
 struct SweepCubic {
     std::array<gp_Pnt, 4> poles;
 
@@ -2530,7 +2537,7 @@ struct SweepPathSegment {
 };
 
 MCGStatus readSweepSegment(const MCGCurve &curve, const SketchPlaneGeometry &plane, const gp_Pnt &previous,
-                           double sectionRadius, size_t index, SweepPathSegment &segment) {
+                           double sectionRadius, SweepSectionKind kind, size_t index, SweepPathSegment &segment) {
     segment.id.assign(curve.entity, strnlen(curve.entity, sizeof(curve.entity)));
     if (segment.id.empty()) {
         return status(MCG_MISSING_INPUT, "Replace the missing path segment.", MCG_INPUT_PATH, index + 1);
@@ -2590,7 +2597,7 @@ MCGStatus readSweepSegment(const MCGCurve &curve, const SketchPlaneGeometry &pla
             return status(MCG_UNSUPPORTED_TOPOLOGY, "Use nonzero path arcs shorter than 180°.", MCG_INPUT_PATH, index + 1);
         }
         if (!(curve.radius - sectionRadius > tolerance)) {
-            return status(MCG_INVALID_INPUT, "Use a circle smaller than every bend radius.", MCG_INPUT_PROFILE);
+            return status(MCG_INVALID_INPUT, sweepBendMessage(kind), MCG_INPUT_PROFILE);
         }
         const auto center = plane.pointAt(curve.center);
         auto firstRadial = plane.x * std::cos(curve.startAngle) + plane.y * std::sin(curve.startAngle);
@@ -2650,7 +2657,8 @@ SweepStrip sweepStrip(const SweepPathSegment &segment, const gp_Vec &normal, dou
     return strip;
 }
 
-MCGStatus sweepClearance(const std::vector<SweepPathSegment> &segments, const gp_Vec &normal, double radius) {
+MCGStatus sweepClearance(const std::vector<SweepPathSegment> &segments, const gp_Vec &normal, double radius,
+                         SweepSectionKind kind) {
     if (segments.size() < 3) { return status(); }
     std::vector<SweepStrip> strips;
     strips.reserve(segments.size());
@@ -2671,8 +2679,8 @@ MCGStatus sweepClearance(const std::vector<SweepPathSegment> &segments, const gp
                 || BRepClass_FaceClassifier(right.face, segments[j].pointAt(0.5), tolerance).State() != TopAbs_OUT) {
                 char message[180];
                 std::snprintf(message, sizeof(message),
-                              "Sweep may intersect itself between path segments %zu and %zu. Reduce the circle or separate the path.",
-                              j + 1, i + 1);
+                              "Sweep may intersect itself between path segments %zu and %zu. Reduce the %s or separate the path.",
+                              j + 1, i + 1, kind == SweepSectionKind::circle ? "circle" : "rectangle width");
                 return status(MCG_INVALID_SHAPE, message, MCG_INPUT_PATH, i + 1);
             }
         }
@@ -2781,7 +2789,7 @@ bool separatedSweepSpans(const SweepSpan &left, const SweepSpan &right, const st
 }
 
 MCGStatus splineSweepClearance(const std::vector<SweepPathSegment> &segments,
-                               const gp_Vec &normal, double radius) {
+                               const gp_Vec &normal, double radius, SweepSectionKind kind) {
     // Leave room for the pipe surface approximation and the sewn rim.
     const double limit = radius + sweepSewingTolerance;
     std::vector<SweepSpan> spans;
@@ -2791,7 +2799,7 @@ MCGStatus splineSweepClearance(const std::vector<SweepPathSegment> &segments,
         const double curvature = segment.arc ? 1 / segment.bendRadius : 0;
         switch (collectSweepSpans({i, segment.spline, 0, 1, curvature, segment.turn}, limit, 0, checks, spans)) {
         case SweepSpanCheck::tight:
-            return status(MCG_INVALID_INPUT, "Use a circle smaller than every bend radius.", MCG_INPUT_PROFILE);
+            return status(MCG_INVALID_INPUT, sweepBendMessage(kind), MCG_INPUT_PROFILE);
         case SweepSpanCheck::unproven:
             return status(MCG_UNSUPPORTED_TOPOLOGY, "Use a smooth spline without cusps or tightly folded spans.",
                           MCG_INPUT_PATH, i + 1);
@@ -2821,12 +2829,62 @@ MCGStatus splineSweepClearance(const std::vector<SweepPathSegment> &segments,
             if (turning <= fullCircle / 4 - sweepAngularTolerance) { continue; }
             if (!separatedSweepSpans(spans[i], spans[j], segments, normal, limit, 0, checks)) {
                 return status(MCG_INVALID_SHAPE,
-                              "The sweep may intersect itself. Use a smaller circle or separate the path spans.",
+                              kind == SweepSectionKind::circle
+                                  ? "The sweep may intersect itself. Use a smaller circle or separate the path spans."
+                                  : "The sweep may intersect itself. Use a narrower rectangle or separate the path spans.",
                               MCG_INPUT_PATH, spans[j].segment + 1);
             }
         }
     }
     return status();
+}
+
+struct SweepRouteGeometry {
+    std::vector<SweepPathSegment> segments;
+    double length = 0, rimDrift = 0;
+    bool usesSpline = false;
+};
+
+MCGStatus readSweepRoute(const MCGCurve *path, size_t pathCount, const SketchPlaneGeometry &pathPlane,
+                         const gp_Pnt &center, const gp_Vec &sectionNormal, double halfWidth, double rimExtent,
+                         SweepSectionKind kind, SweepRouteGeometry &route) {
+    auto &segments = route.segments;
+    segments.reserve(pathCount);
+    Strings pathIDs;
+    for (size_t i = 0; i < pathCount; ++i) {
+        auto &segment = segments.emplace_back();
+        const auto &prior = i ? segments[i - 1].end : center;
+        const auto check = readSweepSegment(path[i], pathPlane, prior, halfWidth, kind, i, segment);
+        if (check.code != MCG_OK) { return check; }
+        if (!pathIDs.insert(segment.id).second) {
+            return status(MCG_INVALID_INPUT, "Use each path segment only once.", MCG_INPUT_PATH, i + 1);
+        }
+        const double gap = segment.start.Distance(prior);
+        if (gap > tolerance) {
+            return i ? status(MCG_INVALID_INPUT, "Connect the endpoints of consecutive path segments.",
+                              MCG_INPUT_PATH, i + 1)
+                     : status(MCG_INVALID_INPUT, kind == SweepSectionKind::circle
+                                  ? "Center the circle on an endpoint of the first path segment."
+                                  : "Center the rectangle on an endpoint of the first path segment.",
+                              MCG_INPUT_PROFILE);
+        }
+        const auto &tangent = i ? segments[i - 1].endTangent : sectionNormal;
+        const double misalignment = segment.startTangent.CrossMagnitude(tangent);
+        if (misalignment > sweepAngularTolerance || misalignment * rimExtent > tolerance
+            || (i && segment.startTangent.Dot(tangent) <= 0)) {
+            return i ? status(MCG_INVALID_INPUT, "Align the tangents at this path join.", MCG_INPUT_PATH, i + 1)
+                     : status(MCG_INVALID_INPUT, "Use a section plane perpendicular to the start of the path.",
+                              MCG_INPUT_PROFILE);
+        }
+        route.length += segment.length;
+        if (i) { route.rimDrift += gap + misalignment * rimExtent; }
+        route.usesSpline |= segment.spline.has_value();
+    }
+    if (segments.front().start.Distance(segments.back().end) <= tolerance) {
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "Use an open path with separate start and end points.", MCG_INPUT_PATH);
+    }
+    return route.usesSpline ? splineSweepClearance(segments, pathPlane.normal, halfWidth, kind)
+                            : sweepClearance(segments, pathPlane.normal, halfWidth, kind);
 }
 
 TopoDS_Face sweepWall(const SweepPathSegment &segment, const gp_Vec &pathNormal, double radius) {
@@ -2862,6 +2920,74 @@ TopoDS_Face sweepWall(const SweepPathSegment &segment, const gp_Vec &pathNormal,
     const double seam = std::copysign(fullCircle / 4, gp_Vec(axis.Direction()).Dot(pathNormal));
     return BRepBuilderAPI_MakeFace(torus, 0, segment.turn, seam, seam + fullCircle).Face();
 }
+
+using SweepRectangleSection = std::array<gp_Pnt2d, 4>;
+using SweepRectangleRim = std::array<gp_Pnt, 4>;
+
+SweepRectangleRim sweepRectangleRim(const SweepRectangleSection &section, const gp_Pnt &center,
+                                     const gp_Vec &tangent, const gp_Vec &normal) {
+    const auto transverse = tangent.Crossed(normal);
+    SweepRectangleRim rim;
+    std::transform(section.begin(), section.end(), rim.begin(), [&](const gp_Pnt2d &corner) {
+        return center.Translated(normal * corner.X() + transverse * corner.Y());
+    });
+    return rim;
+}
+
+TopoDS_Face generatedSweepWall(const TopoDS_Shape &shape) {
+    TopExp_Explorer faces(shape, TopAbs_FACE);
+    if (!faces.More()) { return {}; }
+    const auto face = TopoDS::Face(faces.Current());
+    faces.Next();
+    return faces.More() ? TopoDS_Face{} : face;
+}
+
+std::optional<std::array<TopoDS_Face, 4>> sweepRectangleWalls(const SweepPathSegment &segment,
+                                                              const gp_Vec &pathNormal,
+                                                              const SweepRectangleSection &section) {
+    std::array<TopoDS_Face, 4> walls;
+    if (segment.spline) {
+        const auto spine = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(segment.spline->localCurve()).Edge()).Wire();
+        const auto rim = sweepRectangleRim(section, gp_Pnt(), segment.startTangent, pathNormal);
+        std::array<TopoDS_Vertex, 4> vertices;
+        std::array<TopoDS_Edge, 4> edges;
+        BRepBuilderAPI_MakeWire profile;
+        for (size_t side = 0; side < rim.size(); ++side) {
+            vertices[side] = BRepBuilderAPI_MakeVertex(rim[side]).Vertex();
+        }
+        for (size_t side = 0; side < rim.size(); ++side) {
+            edges[side] = BRepBuilderAPI_MakeEdge(vertices[side], vertices[(side + 1) % rim.size()]).Edge();
+            profile.Add(edges[side]);
+        }
+        if (!profile.IsDone()) { return std::nullopt; }
+        BRepOffsetAPI_MakePipeShell pipe(spine);
+        pipe.SetMode(gp_Dir(pathNormal));
+        pipe.SetTolerance(splineSweepTolerance, splineSweepTolerance, sweepAngularTolerance);
+        pipe.SetMaxSegments(100);
+        pipe.SetMaxDegree(14);
+        pipe.Add(profile.Wire());
+        pipe.Build();
+        if (!pipe.IsDone() || !(pipe.ErrorOnSurface() <= sweepSewingTolerance / 4)) { return std::nullopt; }
+        gp_Trsf placement;
+        placement.SetTranslation(gp_Vec(segment.start.XYZ()));
+        for (size_t side = 0; side < walls.size(); ++side) {
+            const auto &results = pipe.Generated(edges[side]);
+            if (results.Extent() != 1 || results.First().ShapeType() != TopAbs_FACE) { return std::nullopt; }
+            walls[side] = TopoDS::Face(results.First().Moved(TopLoc_Location(placement)));
+        }
+    } else {
+        const auto rim = sweepRectangleRim(section, segment.start, segment.startTangent, pathNormal);
+        for (size_t side = 0; side < walls.size(); ++side) {
+            const auto edge = BRepBuilderAPI_MakeEdge(rim[side], rim[(side + 1) % rim.size()]).Edge();
+            const auto shape = segment.arc
+                ? BRepPrimAPI_MakeRevol(edge, gp_Ax1(segment.arc->Location(), segment.arc->Direction()), segment.turn).Shape()
+                : BRepPrimAPI_MakePrism(edge, gp_Vec(segment.start, segment.end)).Shape();
+            walls[side] = generatedSweepWall(shape);
+            if (walls[side].IsNull()) { return std::nullopt; }
+        }
+    }
+    return walls;
+}
 }
 
 MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame, const MCGCurve *path,
@@ -2889,43 +3015,11 @@ MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame,
             return status(MCG_INVALID_INPUT, "Leave at least 0.001 mm of bore radius inside the wall.", MCG_INPUT_AMOUNT);
         }
         const auto circleCenter = circlePlane.pointAt(section.center);
-        std::vector<SweepPathSegment> segments;
-        segments.reserve(pathCount);
-        Strings pathIDs;
-        double length = 0, rimDrift = 0;
-        for (size_t i = 0; i < pathCount; ++i) {
-            auto &segment = segments.emplace_back();
-            const auto &prior = i ? segments[i - 1].end : circleCenter;
-            const auto check = readSweepSegment(path[i], pathPlane, prior, outerRadius, i, segment);
-            if (check.code != MCG_OK) { return check; }
-            if (!pathIDs.insert(segment.id).second) {
-                return status(MCG_INVALID_INPUT, "Use each path segment only once.", MCG_INPUT_PATH, i + 1);
-            }
-            const double gap = segment.start.Distance(prior);
-            if (gap > tolerance) {
-                return i ? status(MCG_INVALID_INPUT, "Connect the endpoints of consecutive path segments.",
-                                  MCG_INPUT_PATH, i + 1)
-                         : status(MCG_INVALID_INPUT, "Center the circle on an endpoint of the first path segment.",
-                                  MCG_INPUT_PROFILE);
-            }
-            const auto &tangent = i ? segments[i - 1].endTangent : circlePlane.normal;
-            const double misalignment = segment.startTangent.CrossMagnitude(tangent);
-            if (misalignment > sweepAngularTolerance || misalignment * outerRadius > tolerance
-                || (i && segment.startTangent.Dot(tangent) <= 0)) {
-                return i ? status(MCG_INVALID_INPUT, "Align the tangents at this path join.", MCG_INPUT_PATH, i + 1)
-                         : status(MCG_INVALID_INPUT, "Use a section plane perpendicular to the start of the path.",
-                                  MCG_INPUT_PROFILE);
-            }
-            length += segment.length;
-            if (i) { rimDrift += gap + misalignment * outerRadius; }
-        }
-        if (segments.front().start.Distance(segments.back().end) <= tolerance) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "Use an open path with separate start and end points.", MCG_INPUT_PATH);
-        }
-        const bool usesSpline = std::any_of(segments.begin(), segments.end(), [](const auto &segment) { return segment.spline.has_value(); });
-        const auto clear = usesSpline ? splineSweepClearance(segments, pathPlane.normal, outerRadius)
-                                      : sweepClearance(segments, pathPlane.normal, outerRadius);
+        SweepRouteGeometry route;
+        const auto clear = readSweepRoute(path, pathCount, pathPlane, circleCenter, circlePlane.normal,
+                                          outerRadius, outerRadius, SweepSectionKind::circle, route);
         if (clear.code != MCG_OK) { return clear; }
+        const auto &segments = route.segments;
         const auto &first = segments.front(), &last = segments.back();
         const gp_Dir capX(pathPlane.normal);
         auto start = roundSectionCap(gp_Ax2(first.start, gp_Dir(first.startTangent), capX), outerRadius, innerRadius);
@@ -2951,8 +3045,112 @@ MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame,
             }
         }
         const double area = (fullCircle / 2) * (outerRadius - innerRadius) * (outerRadius + innerRadius);
-        return finishAnalyticBody(faces, area * length, "sweep", seed, out, sweepSewingTolerance,
-                                  std::max(1e-6, 2 * area * rimDrift), usesSpline);
+        return finishAnalyticBody(faces, area * route.length, "sweep", seed, out, sweepSewingTolerance,
+                                  std::max(1e-6, 2 * area * route.rimDrift), route.usesSpline);
+    });
+}
+
+MCGStatus mcg_sweep_rectangle(const MCGCurve *section, size_t sectionCount, MCGFrame sectionFrame, MCGFrame pathFrame,
+                              const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A solid output is required."); }
+    *out = nullptr;
+    if (!seed || !*seed) { return status(MCG_INVALID_INPUT, "A valid sweep feature identifier is required."); }
+    if (!path || !pathCount || pathCount > maximumSweepSegments) {
+        return status(MCG_MISSING_INPUT, "Choose one to sixteen path segments.", MCG_INPUT_PATH);
+    }
+    return guarded([&] {
+        const auto invalidSection = status(MCG_INVALID_INPUT, "Choose a sketch with one complete rectangle.", MCG_INPUT_PROFILE);
+        LoftSection rectanglePlane{{}, seed, section, sectionCount};
+        SketchPlaneGeometry pathPlane;
+        if (!section || sectionCount != 4 || !readSketchPlane(rectanglePlane, sectionFrame)) { return invalidSection; }
+        if (!readSketchPlane(pathPlane, pathFrame)) {
+            return status(MCG_INVALID_INPUT, "Choose a valid path sketch plane.", MCG_INPUT_PATH);
+        }
+        const auto basis = loftRectangleBasis(rectanglePlane);
+        if (!basis) { return invalidSection; }
+        const auto rectangle = loftRectangle(rectanglePlane, *basis);
+        if (!rectangle) { return invalidSection; }
+        const Strings edgeIDs(rectangle->edges.begin(), rectangle->edges.end());
+        if (edgeIDs.size() != rectangle->edges.size() || edgeIDs.count("")) { return invalidSection; }
+
+        const bool hollow = wallThickness != 0;
+        if (hollow && (!dimension(wallThickness) || !loftOpeningFits(rectangle->width - 2 * wallThickness)
+                      || !loftOpeningFits(rectangle->depth - 2 * wallThickness))) {
+            return status(MCG_INVALID_INPUT, "Leave at least 0.001 mm clear inside the wall along both sides.", MCG_INPUT_AMOUNT);
+        }
+        const auto &corners = rectangle->corners;
+        const auto center = corners[0].Translated(gp_Vec(corners[0], corners[2]) / 2);
+        auto transverse = rectanglePlane.normal.Crossed(pathPlane.normal);
+        if (transverse.Magnitude() <= Precision::Confusion()) {
+            return status(MCG_INVALID_INPUT, "Use a section plane perpendicular to the start of the path.", MCG_INPUT_PROFILE);
+        }
+        transverse.Normalize();
+        const auto up = transverse.Crossed(rectanglePlane.normal);
+        double halfWidth = 0, rimExtent = 0;
+        for (const auto &corner : corners) {
+            const gp_Vec offset(center, corner);
+            halfWidth = std::max(halfWidth, std::abs(offset.Dot(transverse)));
+            rimExtent = std::max(rimExtent, offset.Magnitude());
+        }
+        SweepRouteGeometry route;
+        const auto clear = readSweepRoute(path, pathCount, pathPlane, center, rectanglePlane.normal,
+                                          halfWidth, rimExtent, SweepSectionKind::rectangle, route);
+        if (clear.code != MCG_OK) { return clear; }
+        const auto &first = route.segments.front(), &last = route.segments.back();
+        if (rectanglePlane.normal.Dot(first.startTangent) < 0) { transverse.Reverse(); }
+        const auto sectionCoordinates = [&](const SweepRectangleRim &rim) {
+            SweepRectangleSection coordinates;
+            std::transform(rim.begin(), rim.end(), coordinates.begin(), [&](const gp_Pnt &corner) {
+                const gp_Vec offset(center, corner);
+                return gp_Pnt2d(offset.Dot(up), offset.Dot(transverse));
+            });
+            return coordinates;
+        };
+        const auto outer = sectionCoordinates(corners);
+        const auto inner = hollow ? sectionCoordinates(insetLoftCorners(corners, wallThickness)) : SweepRectangleSection{};
+        const auto cap = [&](const gp_Pnt &point, const gp_Vec &tangent) {
+            const auto perimeter = sweepRectangleRim(outer, point, tangent, pathPlane.normal);
+            const auto opening = hollow ? sweepRectangleRim(inner, point, tangent, pathPlane.normal) : SweepRectangleRim{};
+            return loftQuadrilateral(perimeter, hollow ? &opening : nullptr);
+        };
+        auto start = cap(first.start, first.startTangent);
+        auto end = cap(last.end, last.endTangent);
+        if (start.IsNull() || end.IsNull()) {
+            return status(MCG_INVALID_SHAPE, "OCCT could not build the rectangular end faces.");
+        }
+        if (rectanglePlane.normal.Dot(first.startTangent) > 0) { start.Reverse(); }
+        else { end.Reverse(); }
+        std::vector<AnalyticBoundaryFace> faces;
+        faces.reserve(2 + (hollow ? 8 : 4) * pathCount);
+        auto caps = edgeIDs;
+        caps.insert(seed);
+        auto endSources = caps;
+        caps.insert(first.id);
+        endSources.insert(last.id);
+        faces.push_back({start, subshapeKey("history", "sweep-start-cap", caps), 0});
+        faces.push_back({end, subshapeKey("history", "sweep-end-cap", endSources), 1});
+        for (size_t i = 0; i < route.segments.size(); ++i) {
+            const auto &segment = route.segments[i];
+            const auto outside = sweepRectangleWalls(segment, pathPlane.normal, outer);
+            const auto inside = hollow ? sweepRectangleWalls(segment, pathPlane.normal, inner) : std::nullopt;
+            if (!outside || (hollow && !inside)) {
+                return status(MCG_INVALID_SHAPE, "OCCT could not build the rectangular walls along this path segment.",
+                              MCG_INPUT_PATH, i + 1);
+            }
+            for (size_t side = 0; side < outside->size(); ++side) {
+                const Strings sources{seed, rectangle->edges[side], segment.id};
+                faces.push_back({(*outside)[side], subshapeKey("history", "sweep-outer-wall", sources)});
+                if (inside) {
+                    auto wall = (*inside)[side];
+                    wall.Reverse();
+                    faces.push_back({wall, subshapeKey("history", "sweep-inner-wall", sources)});
+                }
+            }
+        }
+        const double area = hollow ? 2 * wallThickness * (rectangle->width + rectangle->depth - 2 * wallThickness)
+                                   : rectangle->width * rectangle->depth;
+        return finishAnalyticBody(faces, area * route.length, "sweep", seed, out, sweepSewingTolerance,
+                                  std::max(1e-6, 2 * area * route.rimDrift));
     });
 }
 

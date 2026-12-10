@@ -665,9 +665,10 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure.unavailableInput("The sweep path is unavailable. Choose another sketch.",
                                                        producer: inputs.path, field: .path)
             }
-            let entities = sectionSketch.solution.sketch.entities.filter { !$0.construction }
-            guard entities.count == 1, let section = entities.first, case .circle = section.curve else {
-                throw GeometryFailure(.unsupportedTopology, "Draw one complete circle in the sweep section sketch.", fields: .profile)
+            let section = sectionSketch.solution.sketch
+            guard SweepParameters.sectionProfile(in: section) != nil else {
+                throw GeometryFailure(.unsupportedTopology, "Draw one complete circle or closed rectangle in the sweep section sketch.",
+                                      fields: .profile)
             }
             let eligible = pathSketch.solution.sketch.entities.filter(SweepParameters.isPathSegment)
             let byId = Dictionary(uniqueKeysWithValues: eligible.map { ($0.id, $0) })
@@ -679,7 +680,8 @@ public struct PartEvaluator: Sendable {
                 }
                 return entity
             }
-            let solid = try await geometry.sweep(section, frame: sectionSketch.frame, path: path, pathFrame: pathSketch.frame,
+            let solid = try await geometry.sweep(section.entities.filter { !$0.construction },
+                                                 frame: sectionSketch.frame, path: path, pathFrame: pathSketch.frame,
                                                  parameters: parameters, id: feature.id)
             let body = GeometryService.ExtrudedBody(profileKey: feature.sweepOutputKey, solid: solid, sweepCaps: nil)
             try await publishSweep([body], mode: .newBody, target: nil, feature: feature, index: index, result: &result)
