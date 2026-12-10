@@ -38,6 +38,11 @@ public final class PartHistory {
         try await prepare(package, editing: editing, deletingOrSuppressing: deletingOrSuppressing, reviewingOrder: false)
     }
 
+    public func prepareParameterEdit(_ package: PartPackage) async throws -> Candidate {
+        try await prepare(package, editing: nil, deletingOrSuppressing: nil, reviewingOrder: false,
+                          validatingParameterSketches: true)
+    }
+
     public func prepareMove(_ featureID: CADID, to index: Int) async throws -> Candidate {
         var package = current.package
         guard package.manifest.featureMoveBounds(for: featureID)?.currentIndex != index else {
@@ -99,7 +104,8 @@ public final class PartHistory {
     }
 
     private func prepare(_ package: PartPackage, editing: CADID?, deletingOrSuppressing: CADID?,
-                         reviewingOrder: Bool, insertionContinuation: CADID? = nil) async throws -> Candidate {
+                         reviewingOrder: Bool, insertionContinuation: CADID? = nil,
+                         validatingParameterSketches: Bool = false) async throws -> Candidate {
         let base = current
         let evaluating = generation
         var package = package
@@ -122,6 +128,13 @@ public final class PartHistory {
         let result = try await evaluator.evaluate(package, reusing: base)
         if let editing, let failure = result.geometryFailures[editing] { throw failure }
         if let editing, let message = result.states[editing]?.message { throw SketchError.invalid(message) }
+        if validatingParameterSketches {
+            for feature in package.manifest.features where changed.contains(feature.id) {
+                if case .sketch = feature.parameters, case .failed(let reason)? = result.states[feature.id] {
+                    throw SketchError.invalid("Could not solve \(feature.name) with these parameter values. \(reason)")
+                }
+            }
+        }
         var affected: Set<CADID> = []
         if let removed = deletingOrSuppressing { affected.insert(removed) }
         let problems = result.package.manifest.features.compactMap { feature -> DownstreamProblem? in

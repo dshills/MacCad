@@ -316,6 +316,7 @@ final class SceneDocument: ObservableObject {
         var dimensionFields: Set<SketchDimensionField> = []
         var planeOffset: SketchDimensionInput? = nil
         var unlinkProjection: CADID? = nil
+        var selectAddedProfile = false
         var change: (inout SketchDraft, inout [SketchDimensionField: ParameterFormula]) throws -> [SketchConstraint] = { _, _ in [] }
     }
     private var pendingSketchEdits: [SketchEdit] = []
@@ -500,7 +501,7 @@ final class SceneDocument: ObservableObject {
             throw ModelInputError("The document changed while the parameter editor was open. Reopen the editor to load the current values.")
         }
         package.manifest = manifest
-        let candidate = try await history.prepare(package)
+        let candidate = try await history.prepareParameterEdit(package)
         try Task.checkCancellation()
         return candidate
     }
@@ -3560,8 +3561,9 @@ final class SceneDocument: ObservableObject {
         editSketchWithFormulas { draft, _ in try change(&draft) }
     }
 
-    func editSketchWithFormulas(_ change: @escaping (inout SketchDraft, inout [SketchDimensionField: ParameterFormula]) throws -> Void) {
-        enqueueSketchEdit(SketchEdit { draft, formulas in
+    func editSketchWithFormulas(selectAddedProfile: Bool = false,
+                                _ change: @escaping (inout SketchDraft, inout [SketchDimensionField: ParameterFormula]) throws -> Void) {
+        enqueueSketchEdit(SketchEdit(selectAddedProfile: selectAddedProfile) { draft, formulas in
             try change(&draft, &formulas)
             return []
         })
@@ -3759,6 +3761,11 @@ final class SceneDocument: ObservableObject {
                 session.status = solution.status
                 session.degreesOfFreedom = solution.degreesOfFreedom
                 sketch = session
+                if edit.selectAddedProfile {
+                    let previous = Set(old.entities.map(\.id))
+                    let added = solution.sketch.entities.filter { !$0.construction && !previous.contains($0.id) }
+                    sketchTools.replaceSelection(added.map { SketchRef($0.id, .entity) })
+                }
                 if old.entities.contains(where: { !remainingEntities.contains($0.id) }) {
                     let retained = sketchTools.selection.filter { $0.entityId.map(remainingEntities.contains) != false }
                     if retained != sketchTools.selection { sketchTools.selection = retained }

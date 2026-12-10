@@ -755,7 +755,14 @@ final class SketchTools: ObservableObject {
     @Published private(set) var focusRequest = UUID()
     @Published private(set) var toolActivation = UUID()
     @Published private(set) var cancellation = UUID()
-    @Published private(set) var polygonInputRequest = UUID()
+    enum PrecisionInput: Hashable { case regularPolygon, roundedRectangle }
+
+    struct PrecisionInputRequest: Equatable {
+        let input: PrecisionInput
+        let id = UUID()
+    }
+
+    @Published private(set) var precisionInputRequest: PrecisionInputRequest?
     @Published private(set) var marquee: Marquee?
     var guideSnaps: [SketchSnap?] = []
 
@@ -844,9 +851,9 @@ final class SketchTools: ObservableObject {
         focusRequest = UUID()
     }
 
-    func openPolygonInputs() {
+    func openPrecisionInput(_ input: PrecisionInput) {
         choose(.select)
-        polygonInputRequest = UUID()
+        precisionInputRequest = .init(input: input)
     }
 
     static func draw(_ tool: Tool, guides: [Point2], snaps: [SketchSnap?], in draft: inout SketchDraft) throws {
@@ -2246,6 +2253,7 @@ struct SketchInspector: View {
         case width, height, centeredDiameter, centerX, centerY, positionedDiameter
         case slotX, slotY, slotDistance, slotWidth
         case polygonX, polygonY, polygonDiameter
+        case roundedX, roundedY, roundedWidth, roundedHeight, roundedRadius
     }
 
     private enum PolygonSize: String, CaseIterable {
@@ -2285,6 +2293,12 @@ struct SketchInspector: View {
     @State private var polygonY = "0"
     @State private var polygonDiameter: String
     @State private var polygonInputsExpanded = false
+    @State private var roundedInputsExpanded = false
+    @State private var roundedX = "0"
+    @State private var roundedY = "0"
+    @State private var roundedWidth: String
+    @State private var roundedHeight: String
+    @State private var roundedRadius: String
     @State private var inputIssue: InputIssue?
     @State private var dimensionDrafts: [CADID: SketchDimensionDraft] = [:]
     @State private var dimensionFailure: SketchDimensionDraft.Failure?
@@ -2305,6 +2319,9 @@ struct SketchInspector: View {
         _slotDistance = State(initialValue: Dimensions.format(25, unit: document.unit))
         _slotWidth = State(initialValue: Dimensions.format(8, unit: document.unit))
         _polygonDiameter = State(initialValue: Dimensions.format(24, unit: document.unit))
+        _roundedWidth = State(initialValue: Dimensions.format(60, unit: document.unit))
+        _roundedHeight = State(initialValue: Dimensions.format(40, unit: document.unit))
+        _roundedRadius = State(initialValue: Dimensions.format(6, unit: document.unit))
     }
 
     var body: some View {
@@ -2343,9 +2360,16 @@ struct SketchInspector: View {
                         scroll.scrollTo(id, anchor: .top)
                     }
                 }
-                .onChange(of: tools.polygonInputRequest) { _, _ in
-                    polygonInputsExpanded = true
-                    scroll.scrollTo("regularPolygon", anchor: .top)
+                .onChange(of: tools.precisionInputRequest) { _, request in
+                    guard let request else { return }
+                    switch request.input {
+                    case .regularPolygon: polygonInputsExpanded = true
+                    case .roundedRectangle: roundedInputsExpanded = true
+                    }
+                    Task { @MainActor in
+                        await Task.yield()
+                        scroll.scrollTo(request.input, anchor: .top)
+                    }
                 }
             }
             if let message = inputIssue?.message ?? document.error ?? document.rejectedSketchEdit?.message {
@@ -2613,7 +2637,11 @@ struct SketchInspector: View {
             DisclosureGroup("Regular Polygon", isExpanded: $polygonInputsExpanded) {
                 regularPolygonInputs
             }
-            .id("regularPolygon")
+            .id(SketchTools.PrecisionInput.regularPolygon)
+            DisclosureGroup("Rounded Rectangle", isExpanded: $roundedInputsExpanded) {
+                roundedRectangleInputs
+            }
+            .id(SketchTools.PrecisionInput.roundedRectangle)
         }
     }
 
@@ -2644,6 +2672,35 @@ struct SketchInspector: View {
                 }
             }
             Button("Add Regular Polygon", action: positionedRegularPolygon)
+        }
+    }
+
+    private var roundedRectangleInputs: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                GridRow {
+                    Text("Lower-left X")
+                    numericField("Rounded rectangle lower-left X", value: $roundedX, input: .roundedX)
+                }
+                GridRow {
+                    Text("Lower-left Y")
+                    numericField("Rounded rectangle lower-left Y", value: $roundedY, input: .roundedY)
+                }
+                GridRow {
+                    Text("Overall width")
+                    numericField("Rounded rectangle width", value: $roundedWidth, input: .roundedWidth)
+                }
+                GridRow {
+                    Text("Overall height")
+                    numericField("Rounded rectangle height", value: $roundedHeight, input: .roundedHeight)
+                }
+                GridRow {
+                    Text("Corner radius")
+                    numericField("Rounded rectangle radius", value: $roundedRadius, input: .roundedRadius)
+                }
+            }
+            Button("Add Rounded Rectangle", action: positionedRoundedRectangle)
+                .disabled(document.isSolvingSketchDraft)
         }
     }
 
@@ -3108,6 +3165,31 @@ struct SketchInspector: View {
                 formulas[.scalar(dimensions.radius)] = radius.formula
             }
             tools.replaceSelection(dimensions.edgeIDs.map { SketchRef($0, .entity) })
+        }
+    }
+
+    private func positionedRoundedRectangle() {
+        attempt {
+            let limit = session.draft.coordinateSpace.coordinateLimit
+            let x = try length(roundedX, field: .roundedX, label: "lower-left X", range: -limit...limit)
+            let y = try length(roundedY, field: .roundedY, label: "lower-left Y", range: -limit...limit)
+            let width = try length(roundedWidth, field: .roundedWidth, label: "width",
+                                   range: SketchConstraint.linearDimensionRange)
+            let height = try length(roundedHeight, field: .roundedHeight, label: "height",
+                                    range: SketchConstraint.linearDimensionRange)
+            let radius = try length(roundedRadius, field: .roundedRadius, label: "corner radius", range: Curve.supportedRadiusRange)
+            guard 2 * radius.value < min(width.value, height.value) else {
+                throw InputIssue(field: .roundedRadius, message: "Use a radius smaller than half the shorter side.")
+            }
+            document.editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
+                let dimensions = try draft.positionedRoundedRectangle(lowerLeft: Point2(x.value, y.value),
+                    width: width.value, height: height.value, radius: radius.value)
+                formulas[.coordinate(dimensions.anchor, 0)] = x.formula
+                formulas[.coordinate(dimensions.anchor, 1)] = y.formula
+                formulas[.scalar(dimensions.width)] = width.formula
+                formulas[.scalar(dimensions.height)] = height.formula
+                formulas[.scalar(dimensions.radius)] = radius.formula
+            }
         }
     }
 

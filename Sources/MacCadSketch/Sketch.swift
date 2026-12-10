@@ -693,6 +693,103 @@ public struct SketchDraft: Equatable, Sendable {
         return circle.id
     }
 
+    public struct RoundedRectangleDimensions: Sendable {
+        public let anchor: CADID
+        public let width: CADID
+        public let height: CADID
+        public let radius: CADID
+        public let edgeIDs: [CADID]
+    }
+
+    /// Adds an analytic rounded boundary with independent overall dimensions and a common corner radius.
+    @discardableResult
+    public mutating func positionedRoundedRectangle(lowerLeft: Point2, width: Double, height: Double,
+                                                    radius: Double) throws -> RoundedRectangleDimensions {
+        guard SketchConstraint.linearDimensionRange.contains(width), SketchConstraint.linearDimensionRange.contains(height),
+              Curve.supportedRadiusRange.contains(radius) else {
+            throw SketchError.invalid("Enter an overall width and height from 0.001 to 200,000 mm and a radius from 0.001 to 100,000 mm.")
+        }
+        guard width > 2 * radius, height > 2 * radius else {
+            throw SketchError.invalid("Leave at least 0.001 mm of straight edge between adjacent rounded corners.")
+        }
+        let upperRight = lowerLeft + Point2(width, height)
+        guard coordinateSpace.contains(lowerLeft), coordinateSpace.contains(upperRight) else {
+            throw SketchError.invalid("Place the entire rounded rectangle within the sketch coordinate range.")
+        }
+
+        let widthGuide = SketchEntity(.line(lowerLeft, Point2(upperRight.x, lowerLeft.y)), construction: true)
+        let heightGuide = SketchEntity(.line(lowerLeft, Point2(lowerLeft.x, upperRight.y)), construction: true)
+        let centers = [
+            Point2(upperRight.x - radius, lowerLeft.y + radius),
+            upperRight - Point2(repeating: radius),
+            Point2(lowerLeft.x + radius, upperRight.y - radius),
+            lowerLeft + Point2(repeating: radius)
+        ]
+        let quarterTurn = Double.pi / 2
+        let corners = centers.enumerated().map { index, center in
+            SketchEntity(.arc(center: center, radius: radius,
+                              startAngle: Curve.positiveAngle(Double(index - 1) * quarterTurn), sweep: quarterTurn))
+        }
+        let radial = [Point2(0, -radius), Point2(radius, 0), Point2(0, radius), Point2(-radius, 0)]
+        let sides = centers.indices.map { index in
+            let previous = (index + centers.count - 1) % centers.count
+            return SketchEntity(.line(centers[previous] + radial[index], centers[index] + radial[index]))
+        }
+        let profile = zip(sides, corners).flatMap { [$0.0, $0.1] }
+        guard sides.allSatisfy({ $0.curve.isValid(in: coordinateSpace) }) else {
+            throw SketchError.invalid("Leave at least 0.001 mm of straight edge between adjacent rounded corners.")
+        }
+        guard (corners + [widthGuide, heightGuide]).allSatisfy({ $0.curve.isValid(in: coordinateSpace) }) else {
+            throw SketchError.invalid("The rounded rectangle dimensions are too small for its sketch coordinates.")
+        }
+        guard !entities.contains(where: { existing in
+            !existing.construction && profile.contains { $0.curve.coincidesWithWholeCurve(existing.curve) }
+        }) else {
+            throw SketchError.invalid("A rounded rectangle edge would coincide with an existing profile curve.")
+        }
+
+        let origin = SketchRef(widthGuide.id, .start)
+        let right = SketchRef(widthGuide.id, .end)
+        let top = SketchRef(heightGuide.id, .end)
+        let widthLine = SketchRef(widthGuide.id, .entity)
+        let heightLine = SketchRef(heightGuide.id, .entity)
+        let firstArc = SketchRef(corners[0].id, .entity)
+        let anchor = SketchConstraint(.fixPoint, [origin], .point(lowerLeft))
+        let drivingWidth = SketchConstraint(.length, [widthLine], .scalar(width))
+        let drivingHeight = SketchConstraint(.length, [heightLine], .scalar(height))
+        let drivingRadius = SketchConstraint(.radius, [firstArc], .scalar(radius))
+        var additions = [
+            anchor, drivingWidth, drivingHeight, drivingRadius,
+            SketchConstraint(.horizontal, [widthLine]),
+            SketchConstraint(.vertical, [heightLine]),
+            SketchConstraint(.coincident, [origin, SketchRef(heightGuide.id, .start)])
+        ]
+        let supportingPoints = [origin, right, top, origin]
+        for index in sides.indices {
+            let previous = (index + sides.count - 1) % sides.count
+            let start = SketchRef(sides[index].id, .start)
+            let end = SketchRef(sides[index].id, .end)
+            let previousEnd = SketchRef(corners[previous].id, .end)
+            let cornerStart = SketchRef(corners[index].id, .start)
+            let alignment: SketchConstraint.Kind = index.isMultiple(of: 2) ? .horizontalAlignment : .verticalAlignment
+            additions += [
+                SketchConstraint(alignment, [start, supportingPoints[index]]),
+                SketchConstraint(alignment, [end, supportingPoints[index]]),
+                SketchConstraint(.coincident, [previousEnd, start]),
+                SketchConstraint(.tangentAtJoin, [previousEnd, start]),
+                SketchConstraint(.coincident, [end, cornerStart]),
+                SketchConstraint(.tangentAtJoin, [end, cornerStart])
+            ]
+            if index > 0 {
+                additions.append(SketchConstraint(.equalRadius, [firstArc, SketchRef(corners[index].id, .entity)]))
+            }
+        }
+        entities += profile + [widthGuide, heightGuide]
+        constraints += additions
+        return RoundedRectangleDimensions(anchor: anchor.id, width: drivingWidth.id, height: drivingHeight.id,
+                                          radius: drivingRadius.id, edgeIDs: profile.map(\.id))
+    }
+
     public enum PolygonOrientation: String, CaseIterable, Sendable {
         case flatBottom = "Flat bottom"
         case vertexRight = "Vertex right"

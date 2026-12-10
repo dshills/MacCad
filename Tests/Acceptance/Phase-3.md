@@ -1171,6 +1171,24 @@ The model regression checks exact half-turn volumes and orientation about both s
 
 The full Xcode suite executed 539 tests in 98.789 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines after cleanup.
 
+## Rounded Rectangle
+
+### Native walkthrough
+
+Command Search opened Rounded Rectangle in an XY sketch. A 21 mm radius on a 60 × 40 mm outline marked the radius field and left the draft empty. Adding the profile with named width, height, and 6 mm radius reported Fully constrained and 0 DOF. Sketch Undo removed the entire profile and Redo restored it in one step.
+
+A 15 mm Extrude produced a 35,536.460 mm³ blank. Shell opened the end cap with named 2 mm walls and a 3 mm floor, leaving one 11,509.274 mm³ enclosure. Changing the named width from 60 to 66 mm and radius from 6 to 9 mm rebuilt the same body at 12,277.779 mm³.
+
+Cold reopen restored the saved enclosure at that volume. A 10 mm radius preview produced 12,187.646 mm³. Entering 25 mm reported the failed sketch and kept the 10 mm preview visible with Apply unavailable. Cancel restored the 9 mm committed enclosure.
+
+### Hosted Xcode checks
+
+The regressions check exact line and arc geometry, quarter-turn tangency, and atomic placement rejection. The enclosure test verifies named dimension edits, analytic volume and floor area, unchanged body and face references, Undo and Redo, and native package replay. A collapsed corner radius in the named-parameter editor disables Apply and retains the last valid prepared enclosure.
+
+Standalone solver checks covered minimum straight spans and edits across large coordinate ranges. An extreme direct resize to 0.0032 mm across showed about 0.000016 mm of accumulated bounds variation per axis. The fresh profile at that size solved within its expected bounds.
+
+The full Xcode suite executed 541 tests in 98.956 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

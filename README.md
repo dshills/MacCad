@@ -96,6 +96,12 @@ Use **Trim** to remove a spline span where it meets a line, circle, arc, or anot
 2. Enter the center and either an inscribed or circumscribed diameter. For an even-sided polygon, the inscribed diameter is the across-flats size. The center and diameter accept named length expressions.
 3. Choose **Add Regular Polygon**. The profile uses ordinary sketch edges, and construction spokes keep the vertices at a common radius and angular spacing. Finish the sketch to use it in **Extrude** or **Cut**. The driving dimensions remain editable.
 
+## Sketch a rounded rectangle
+
+1. In Sketch, open **Rounded Rectangle** under **Precision tools** or search for it with Command-K.
+2. Enter the lower-left position of the bounding rectangle, its overall width and height, and one radius for all four corners. Each field accepts a named length or expression.
+3. Choose **Add Rounded Rectangle**. The four straight sides and four tangent quarter-circle arcs form a fully constrained profile. Finish the sketch and use **Extrude** to make a panel or blank for **Shell**. To change the outline later, edit its driving dimensions or their named parameters.
+
 ## Drill a hole or bolt circle
 
 1. Click a planar face where you want the hole and choose **Hole**. You can also choose a face from **Subshape Selection**. Refine **Center X**, **Center Y**, and **Diameter** in the inspector, or click the same face again before previewing. MacCad resolves these clicks against the exact face and its rim, including on thin rings.

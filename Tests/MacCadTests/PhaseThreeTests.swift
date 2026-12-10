@@ -11,6 +11,189 @@ import simd
 import XCTest
 
 final class PhaseThreeTests: XCTestCase {
+    func testRoundedRectangleKeepsExactTangentCornersAndRejectsInvalidPlacementAtomically() throws {
+        var draft = SketchDraft()
+        let origin = Point2(-12, -8)
+        let first = try draft.positionedRoundedRectangle(lowerLeft: origin, width: 40, height: 24, radius: 6)
+        let original = draft
+        for (point, width, height, radius) in [(origin, 40.0, 24.0, 6.0), (origin, 40, 24, 12),
+                                               (origin, 40, 24, 0), (origin, Double.infinity, 24, 1),
+                                               (Point2(draft.coordinateSpace.coordinateLimit, 0), 40, 24, 1)] {
+            XCTAssertThrowsError(try draft.positionedRoundedRectangle(lowerLeft: point, width: width,
+                                                                      height: height, radius: radius))
+            XCTAssertEqual(draft, original)
+        }
+
+        let otherOrigin = Point2(40, -25)
+        let second = try draft.positionedRoundedRectangle(lowerLeft: otherOrigin, width: 12, height: 18, radius: 5)
+        let solved = try SketchSolver().solve(draft)
+        try assertRoundedRectangle(solved, dimensions: first, lowerLeft: origin, width: 40, height: 24, radius: 6)
+        try assertRoundedRectangle(solved, dimensions: second, lowerLeft: otherOrigin, width: 12, height: 18, radius: 5)
+
+        var edited = solved.sketch
+        for (id, value) in [(first.width, 48.0), (first.height, 20.0), (first.radius, 7.0)] {
+            let index = try XCTUnwrap(edited.constraints.firstIndex { $0.id == id })
+            edited.constraints[index].value = .scalar(value)
+        }
+        let anchor = try XCTUnwrap(edited.constraints.firstIndex { $0.id == first.anchor })
+        let moved = origin + Point2(3, 1)
+        edited.constraints[anchor].value = .point(moved)
+        let revised = try SketchSolver().solve(edited)
+        try assertRoundedRectangle(revised, dimensions: first, lowerLeft: moved, width: 48, height: 20, radius: 7)
+        try assertRoundedRectangle(revised, dimensions: second, lowerLeft: otherOrigin, width: 12, height: 18, radius: 5)
+    }
+
+    @MainActor
+    func testNamedRoundedRectangleDrivesAnEditableEnclosureThroughUndoAndReopen() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        var draft = SketchDraft()
+        let dimensions = try draft.positionedRoundedRectangle(lowerLeft: .zero, width: 60, height: 40, radius: 6)
+        let expressions = try [(dimensions.width, "case_width"), (dimensions.height, "case_height"),
+                               (dimensions.radius, "corner_radius")].map { id, name in
+            FeatureExpression(field: .sketchDimension(.scalar(id)), formula: try .init(name, unit: .mm))
+        }
+        let outline = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)],
+                              name: "Enclosure Profile", expressions: expressions)
+        let extrusion = Feature(.extrude(.init(distance: 12)), inputs: [.profile(outline.id)], name: "Enclosure Blank")
+
+        func parameters(width: Int, height: Int, radius: Int) throws -> [DocumentParameter] {
+            try [("case_width", width), ("case_height", height), ("corner_radius", radius)].map { name, value in
+                .init(name: name, kind: .length, formula: try .init("\(value) mm", unit: .mm))
+            }
+        }
+
+        var setup = history.current.package
+        setup.manifest.setParameters(try parameters(width: 60, height: 40, radius: 6))
+        setup.manifest.features += [outline, extrusion]
+        try history.commit(try await history.prepare(setup, editing: extrusion.id))
+        let source = try XCTUnwrap(history.current.bodies.first)
+        let opening = try XCTUnwrap(history.current.shellOpenings(for: source.version).end)
+        let shell = Feature(.shell(try .init(thickness: 2, floorThickness: 3)),
+                            inputs: [.target(source.version), .face(source.version, opening)], name: "Enclosure Shell")
+        try await append(shell, to: history)
+        let version = BodyVersion(source.id, shell.id)
+        let initialShell = try XCTUnwrap(history.current.versions[version])
+        let floorKey = try await planarFace(on: initialShell, normal: SIMD3(0, 0, 1), offset: 3, with: service)
+
+        func check(_ part: PartEvaluation, width: Double, height: Double, radius: Double) async throws {
+            let solution = try XCTUnwrap(part.sketches[outline.id]?.solution)
+            try assertRoundedRectangle(solution, dimensions: dimensions, lowerLeft: .zero,
+                                       width: width, height: height, radius: radius)
+            let profile = try XCTUnwrap(part.package.manifest.features.first { $0.id == outline.id })
+            XCTAssertEqual(profile.expressions, expressions)
+            XCTAssertEqual(part.active, [source.id: version])
+            XCTAssertEqual(part.states[shell.id], .valid)
+            let result = try XCTUnwrap(part.versions[version])
+            let properties = result.scene.properties
+            XCTAssertEqual(properties.solidCount, 1)
+            XCTAssertEqual(simd_length(properties.minimum), 0, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(properties.maximum, SIMD3(width, height, 12)), 0, accuracy: 1e-7)
+            let cornerArea = 4 - Double.pi
+            let outside = width * height - cornerArea * radius * radius
+            let cavity = (width - 4) * (height - 4) - cornerArea * (radius - 2) * (radius - 2)
+            let blank = try XCTUnwrap(part.versions[source.version])
+            XCTAssertEqual(blank.scene.properties.volume, outside * 12, accuracy: 1e-5)
+            XCTAssertEqual(properties.volume, outside * 12 - cavity * 9, accuracy: 1e-5)
+            let (floorArea, _) = try await service.measure(result.scene.solid, key: floorKey, kind: .area)
+            XCTAssertEqual(floorArea, cavity, accuracy: 1e-6)
+        }
+
+        try await check(history.current, width: 60, height: 40, radius: 6)
+        var edit = history.current.package
+        edit.manifest.setParameters(try parameters(width: 66, height: 38, radius: 8))
+        let resized = try await history.prepare(edit, editing: outline.id)
+        XCTAssertTrue(resized.downstreamProblems.isEmpty)
+        try history.commit(resized)
+        try await check(history.current, width: 66, height: 38, radius: 8)
+
+        let baseline = history.current.package.manifest
+        let lastSolid = history.current.versions[version]?.scene.solid
+        var collapsed = history.current.package
+        collapsed.manifest.setParameters(try parameters(width: 66, height: 38, radius: 20))
+        do {
+            _ = try await history.prepare(collapsed, editing: outline.id)
+            XCTFail("A radius larger than half the height should not replay the rounded profile.")
+        } catch is SketchError {
+            XCTAssertEqual(history.current.package.manifest, baseline)
+            XCTAssertTrue(history.current.versions[version]?.scene.solid === lastSolid)
+        }
+
+        let root = try folder()
+        let document = SceneDocument(geometry: service, recoveryRoot: root)
+        await document.openCopy(history.current.package).value
+        document.beginParameterEditing()
+        let committed = document.part.package.manifest
+        var largerCorners = committed
+        largerCorners.setParameters(try parameters(width: 66, height: 38, radius: 9))
+        document.previewParameterChanges(largerCorners)
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyParameterPreview(largerCorners), document.error ?? "")
+        let lastPreview = try XCTUnwrap(document.preview?.result.versions[version]?.scene.solid)
+        var invalidCorners = committed
+        invalidCorners.setParameters(try parameters(width: 66, height: 38, radius: 20))
+        document.previewParameterChanges(invalidCorners)
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyParameterPreview(invalidCorners))
+        XCTAssertTrue(document.error?.contains("Enclosure Profile") == true, document.error ?? "")
+        XCTAssertTrue(document.preview?.result.versions[version]?.scene.solid === lastPreview)
+        XCTAssertEqual(document.part.package.manifest, committed)
+        document.cancelEditing()
+
+        history.undo()
+        try await check(history.current, width: 60, height: 40, radius: 6)
+        history.redo()
+        try await check(history.current, width: 66, height: 38, radius: 8)
+        let file = try folder().appendingPathComponent("Rounded Enclosure.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == shell.id }?.inputs, shell.inputs)
+        try await check(reopened, width: 66, height: 38, radius: 8)
+    }
+
+    private func assertRoundedRectangle(_ solution: SketchSolution, dimensions: SketchDraft.RoundedRectangleDimensions,
+                                        lowerLeft: Point2, width: Double, height: Double, radius: Double) throws {
+        let tolerance = SketchSolver.linearTolerance
+        let angularTolerance = SketchSolver.angularTolerance
+        XCTAssertEqual(solution.status, .fullyConstrained)
+        XCTAssertEqual(solution.degreesOfFreedom, 0)
+        XCTAssertEqual(Set(dimensions.edgeIDs).count, 8)
+        let curves = try dimensions.edgeIDs.map { id in
+            let item = try XCTUnwrap(solution.sketch.entities.first { $0.id == id })
+            XCTAssertFalse(item.construction)
+            return item.curve
+        }
+        let points = curves.flatMap(\.points)
+        XCTAssertEqual(try XCTUnwrap(points.map(\.x).min()), lowerLeft.x, accuracy: tolerance)
+        XCTAssertEqual(try XCTUnwrap(points.map(\.y).min()), lowerLeft.y, accuracy: tolerance)
+        XCTAssertEqual(try XCTUnwrap(points.map(\.x).max()), lowerLeft.x + width, accuracy: tolerance)
+        XCTAssertEqual(try XCTUnwrap(points.map(\.y).max()), lowerLeft.y + height, accuracy: tolerance)
+        for side in 0..<4 {
+            let line = curves[2 * side]
+            let arc = curves[2 * side + 1]
+            let next = curves[(2 * side + 2) % curves.count]
+            guard case .line(let start, let end) = line, case .line(let nextStart, let nextEnd) = next,
+                  case .arc(_, let actualRadius, let startAngle, let sweep) = arc else {
+                XCTFail("Expected four alternating straight sides and analytic corner arcs.")
+                return
+            }
+            let arcStart = try XCTUnwrap(arc.point(.start))
+            let arcEnd = try XCTUnwrap(arc.point(.end))
+            XCTAssertEqual(simd_distance(end, arcStart), 0, accuracy: tolerance)
+            XCTAssertEqual(simd_distance(arcEnd, nextStart), 0, accuracy: tolerance)
+            XCTAssertEqual(simd_distance(start, end), (side.isMultiple(of: 2) ? width : height) - 2 * radius,
+                           accuracy: tolerance)
+            XCTAssertEqual(actualRadius, radius, accuracy: tolerance)
+            XCTAssertEqual(sweep, .pi / 2, accuracy: angularTolerance)
+            let startTangent = Point2(-sin(startAngle), cos(startAngle))
+            let endAngle = startAngle + sweep
+            let endTangent = Point2(-sin(endAngle), cos(endAngle))
+            XCTAssertEqual(simd_distance(simd_normalize(end - start), startTangent), 0, accuracy: angularTolerance)
+            XCTAssertEqual(simd_distance(endTangent, simd_normalize(nextEnd - nextStart)), 0, accuracy: angularTolerance)
+        }
+    }
+
     func testRegularPolygonSolvesExactlyAcrossSideCountsAndRejectsInvalidPlacementAtomically() throws {
         let center = Point2(20, 25)
         let radius = 9.0
