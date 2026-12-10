@@ -1625,7 +1625,7 @@ public struct VariableFilletParameters: Equatable, Sendable {
             throw ModelInputError("Enter an end radius from 0.001 to 100,000 mm.", fields: .filletEndRadius)
         }
         guard startVertexKey.isProvenanceKey, endVertexKey.isProvenanceKey, startVertexKey != endVertexKey else {
-            throw ModelInputError("Choose two distinct endpoints of the fillet edge.", fields: .support)
+            throw ModelInputError("Choose two distinct endpoints of the fillet path.", fields: .support)
         }
         self.startRadius = startRadius
         self.endRadius = endRadius
@@ -2020,7 +2020,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             throw ModelInputError("Choose the body to fillet.", fields: .target)
         }
         guard inputs.count == 2, case .edge(let owner, let edge) = inputs[1], owner == target, edge.isProvenanceKey else {
-            throw ModelInputError("Choose one straight edge on the body to fillet.", fields: .edges)
+            throw ModelInputError("Choose one edge on the body to start the fillet.", fields: .edges)
         }
         return (target, edge)
     }

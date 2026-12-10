@@ -279,6 +279,9 @@ typedef struct { const char *key; MCGPoint point; } MCGFilletEndpoint;
 // Endpoint keys borrow storage from the input shape.
 MCGStatus mcg_variable_fillet_endpoints(const MCGShape *target, const char *edge,
                                        MCGFilletEndpoint *start, MCGFilletEndpoint *end);
+// Endpoints bound the full open tangent chain. The edge count output is optional.
+MCGStatus mcg_variable_fillet_contour(const MCGShape *target, const char *edge,
+                                     MCGFilletEndpoint *start, MCGFilletEndpoint *end, size_t *edgeCount);
 MCGStatus mcg_variable_fillet(const MCGShape *target, const char *edge, const char *startVertex, const char *endVertex,
                              double startRadius, double endRadius, MCGShape **out);
 MCGStatus mcg_join(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);

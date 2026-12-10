@@ -6395,25 +6395,64 @@ MCGStatus finishEdges(const MCGShape *target, const char *const *edges, size_t c
     });
 }
 
+struct VariableFilletContour {
+    int index = 0;
+    std::array<TopoDS_Vertex, 2> endpoints;
+    std::vector<double> spanEnds;
+};
+
 MCGStatus prepareVariableFillet(const MCGShape *target, const char *edgeKey, BRepFilletAPI_MakeFillet &fillet,
-                                int &contour, std::array<TopoDS_Vertex, 2> &endpoints) {
+                                VariableFilletContour &contour) {
     const auto *shape = resolve(target, TopAbs_EDGE, edgeKey);
     if (!shape) {
         return status(MCG_REFERENCE_ERROR, "The fillet edge is missing or ambiguous.", MCG_INPUT_EDGES, 1);
     }
     const auto &edge = TopoDS::Edge(*shape);
-    if (!straightEdgeEndpoints(edge) || BRep_Tool::IsClosed(edge)) {
-        return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a straight edge for a variable radius.", MCG_INPUT_EDGES, 1);
+    if (!BRep_Tool::IsGeometric(edge) || BRep_Tool::Degenerated(edge)) {
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a regular edge for a variable radius.", MCG_INPUT_EDGES, 1);
     }
     fillet.Add(edge);
-    contour = fillet.Contour(edge);
-    if (!contour || fillet.NbEdges(contour) != 1) {
-        return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose an edge that rounds independently of neighboring edges.",
+    contour.index = fillet.Contour(edge);
+    if (!contour.index || fillet.NbEdges(contour.index) < 1) {
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "This edge does not bound two faces that can be rounded.",
                       MCG_INPUT_EDGES, 1);
     }
-    endpoints = {fillet.FirstVertex(contour), fillet.LastVertex(contour)};
-    if (endpoints[0].IsNull() || endpoints[1].IsNull() || endpoints[0].IsSame(endpoints[1])) {
-        return status(MCG_REFERENCE_ERROR, "The edge needs two distinct endpoints.", MCG_INPUT_SUPPORT);
+    contour.endpoints = {fillet.FirstVertex(contour.index), fillet.LastVertex(contour.index)};
+    if (contour.endpoints[0].IsNull() || contour.endpoints[1].IsNull()) {
+        return status(MCG_REFERENCE_ERROR, "The tangent chain needs two identifiable ends.", MCG_INPUT_SUPPORT);
+    }
+    if (contour.endpoints[0].IsSame(contour.endpoints[1])) {
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "Variable Radius needs an open tangent chain with two distinct ends.",
+                      MCG_INPUT_EDGES, 1);
+    }
+
+    const auto spanCount = fillet.NbEdges(contour.index);
+    const double length = fillet.Length(contour.index);
+    if (!std::isfinite(length) || length <= Precision::Confusion()) {
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "The selected tangent chain has no usable length.", MCG_INPUT_EDGES, 1);
+    }
+    double previous = 0.0;
+    contour.spanEnds.reserve(static_cast<size_t>(spanCount));
+    for (int i = 1; i <= spanCount; ++i) {
+        const auto &span = fillet.Edge(contour.index, i);
+        const auto end = TopExp::LastVertex(span, true);
+        const double abscissa = end.IsNull() ? -1.0 : fillet.Abscissa(contour.index, end);
+        const bool finalSpan = i == spanCount;
+        if (!std::isfinite(abscissa) || abscissa - previous <= Precision::Confusion()
+            || (finalSpan ? std::abs(abscissa - length) > Precision::Confusion() : abscissa >= length)) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a tangent chain with distinct, nondegenerate spans.",
+                          MCG_INPUT_EDGES, 1);
+        }
+        if (!BRep_Tool::IsGeometric(span) || BRep_Tool::Degenerated(span)) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a tangent chain with regular edges.", MCG_INPUT_EDGES, 1);
+        }
+        const auto type = BRepAdaptor_Curve(span).GetType();
+        if (type != GeomAbs_Line && type != GeomAbs_Circle) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Variable Radius supports tangent chains of straight and circular edges.",
+                          MCG_INPUT_EDGES, 1);
+        }
+        contour.spanEnds.push_back(finalSpan ? 1.0 : abscissa / length);
+        previous = abscissa;
     }
     return status();
 }
@@ -6426,31 +6465,38 @@ MCGStatus mcg_fillet(const MCGShape *target, const char *const *edges, size_t co
 
 MCGStatus mcg_variable_fillet_endpoints(const MCGShape *target, const char *edge,
                                        MCGFilletEndpoint *start, MCGFilletEndpoint *end) {
+    return mcg_variable_fillet_contour(target, edge, start, end, nullptr);
+}
+
+MCGStatus mcg_variable_fillet_contour(const MCGShape *target, const char *edge,
+                                     MCGFilletEndpoint *start, MCGFilletEndpoint *end, size_t *edgeCount) {
+    if (edgeCount) { *edgeCount = 0; }
     if (!start || !end || start == end) { return status(MCG_INVALID_INPUT, "Two endpoint outputs are required."); }
     *start = {};
     *end = {};
     if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
     return guarded([&] {
         BRepFilletAPI_MakeFillet fillet(target->solid);
-        int contour = 0;
-        std::array<TopoDS_Vertex, 2> endpoints;
-        const auto selection = prepareVariableFillet(target, edge, fillet, contour, endpoints);
+        VariableFilletContour contour;
+        const auto selection = prepareVariableFillet(target, edge, fillet, contour);
         if (selection.code != MCG_OK) { return selection; }
 
         ShapeMap vertices;
         TopExp::MapShapes(target->solid, TopAbs_VERTEX, vertices);
         std::array<MCGFilletEndpoint, 2> resolved;
-        for (size_t i = 0; i < endpoints.size(); ++i) {
-            const auto ordinal = static_cast<uint32_t>(vertices.FindIndex(endpoints[i]));
+        for (size_t i = 0; i < contour.endpoints.size(); ++i) {
+            const auto &endpoint = contour.endpoints[i];
+            const auto ordinal = static_cast<uint32_t>(vertices.FindIndex(endpoint));
             const auto *key = ordinal ? mcg_subshape_key(target, MCG_VERTEX, ordinal) : nullptr;
             const auto *vertex = resolve(target, TopAbs_VERTEX, key);
-            if (!vertex || !vertex->IsSame(endpoints[i])) {
-                return status(MCG_REFERENCE_ERROR, "Choose an edge with two persistent endpoints.", MCG_INPUT_SUPPORT);
+            if (!vertex || !vertex->IsSame(endpoint)) {
+                return status(MCG_REFERENCE_ERROR, "Choose a tangent chain with two persistent ends.", MCG_INPUT_SUPPORT);
             }
-            resolved[i] = {key, point(BRep_Tool::Pnt(endpoints[i]))};
+            resolved[i] = {key, point(BRep_Tool::Pnt(endpoint))};
         }
         *start = resolved[0];
         *end = resolved[1];
+        if (edgeCount) { *edgeCount = contour.spanEnds.size(); }
         return status();
     });
 }
@@ -6468,36 +6514,44 @@ MCGStatus mcg_variable_fillet(const MCGShape *target, const char *edge, const ch
     }
     return guarded([&] {
         BRepFilletAPI_MakeFillet fillet(target->solid);
-        int contour = 0;
-        std::array<TopoDS_Vertex, 2> endpoints;
-        const auto selection = prepareVariableFillet(target, edge, fillet, contour, endpoints);
+        VariableFilletContour contour;
+        const auto selection = prepareVariableFillet(target, edge, fillet, contour);
         if (selection.code != MCG_OK) { return selection; }
 
         const auto *start = resolve(target, TopAbs_VERTEX, startVertex);
         const auto *end = resolve(target, TopAbs_VERTEX, endVertex);
-        const bool forward = start && end && endpoints[0].IsSame(*start) && endpoints[1].IsSame(*end);
-        const bool backward = start && end && endpoints[0].IsSame(*end) && endpoints[1].IsSame(*start);
+        const bool forward = start && end && contour.endpoints[0].IsSame(*start) && contour.endpoints[1].IsSame(*end);
+        const bool backward = start && end && contour.endpoints[0].IsSame(*end) && contour.endpoints[1].IsSame(*start);
         if (!forward && !backward) {
-            return status(MCG_REFERENCE_ERROR, "The saved endpoints no longer bound this edge. Choose its current ends.",
+            return status(MCG_REFERENCE_ERROR, "The saved endpoints no longer bound this tangent chain. Choose its current ends.",
                           MCG_INPUT_SUPPORT);
         }
-        if (startRadius == endRadius) {
-            fillet.SetRadius(startRadius, contour, 1);
-        } else {
-            // OCCT applies its law in spine order. Match that order to the saved vertices.
-            const auto first = forward ? startRadius : endRadius;
-            const auto last = forward ? endRadius : startRadius;
-            // OCCT clamps the interpolating law to zero slope at each end. Supply linear
-            // samples so that the endpoint constraint has minimal effect on the taper.
-            constexpr int sampleCount = 65;
-            NCollection_Array1<gp_Pnt2d> radii(1, sampleCount);
-            for (int sample = 1; sample <= sampleCount; ++sample) {
-                const double t = static_cast<double>(sample - 1) / (sampleCount - 1);
-                radii.SetValue(sample, gp_Pnt2d(t, (1.0 - t) * first + t * last));
+        const auto first = forward ? startRadius : endRadius;
+        const auto last = forward ? endRadius : startRadius;
+        double spanStart = 0.0;
+        for (size_t span = 0; span < contour.spanEnds.size(); ++span) {
+            const int index = static_cast<int>(span) + 1;
+            if (first == last) {
+                fillet.SetRadius(first, contour.index, index);
+                continue;
             }
-            fillet.SetRadius(radii, contour, 1);
+
+            // OCCT applies each edge's samples in spine order and maps them into a single
+            // curvilinear law. Take the radii from the same arc-length taper on every span.
+            // Linear samples limit the effect of OCCT's zero-slope endpoint interpolation.
+            const double spanEnd = contour.spanEnds[span];
+            const double spanFraction = spanEnd - spanStart;
+            const int intervals = std::max(2, static_cast<int>(std::ceil(64 * spanFraction)));
+            NCollection_Array1<gp_Pnt2d> radii(1, intervals + 1);
+            for (int sample = 0; sample <= intervals; ++sample) {
+                const double local = static_cast<double>(sample) / intervals;
+                const double t = (1.0 - local) * spanStart + local * spanEnd;
+                radii.SetValue(sample + 1, gp_Pnt2d(local, (1.0 - t) * first + t * last));
+            }
+            fillet.SetRadius(radii, contour.index, index);
+            spanStart = spanEnd;
         }
-        return buildEdgeFinish(target, fillet, "The edge cannot use these fillet radii.", out);
+        return buildEdgeFinish(target, fillet, "The tangent chain cannot use these fillet radii.", out);
     });
 }
 

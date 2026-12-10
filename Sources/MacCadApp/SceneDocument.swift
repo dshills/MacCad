@@ -248,7 +248,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var isCheckingChamferReferenceFaces = false
     @Published private(set) var chamferReferenceIssue: String?
     private var chamferReferenceTask: Task<Void, Never>?
-    @Published private(set) var variableFilletEndpoints: [VariableFilletEndpoint] = []
+    @Published private(set) var variableFilletContour: (start: VariableFilletEndpoint, end: VariableFilletEndpoint, edgeCount: Int)?
     @Published private(set) var isCheckingVariableFilletEndpoints = false
     @Published private(set) var variableFilletEndpointIssue: String?
     private var variableFilletEndpointTask: Task<Void, Never>?
@@ -4817,7 +4817,8 @@ final class SceneDocument: ObservableObject {
         var value = previous
         change(&value)
         if let index = value.replacingEdgeIndex, !value.edgeSlots.indices.contains(index) { value.replacingEdgeIndex = nil }
-        if previous.target != value.target || previous.edgeSlots != value.edgeSlots {
+        let replacingFilletSeed = value.variableFillet && previous.edgeSlots.count == 1 && value.edgeSlots.count == 1
+        if previous.target != value.target || (previous.edgeSlots != value.edgeSlots && !replacingFilletSeed) {
             value.filletStartVertex = nil
             value.filletEndVertex = nil
         }
@@ -5372,11 +5373,14 @@ final class SceneDocument: ObservableObject {
     }
 
     var orientedVariableFilletEndpoints: (start: VariableFilletEndpoint, end: VariableFilletEndpoint)? {
-        guard let command, command.variableFillet,
-              let start = variableFilletEndpoints.first(where: { $0.key == command.filletStartVertex }),
-              let end = variableFilletEndpoints.first(where: { $0.key == command.filletEndVertex }),
-              start.key != end.key else { return nil }
-        return (start, end)
+        guard let command, command.variableFillet, let contour = variableFilletContour else { return nil }
+        if command.filletStartVertex == contour.start.key, command.filletEndVertex == contour.end.key {
+            return (contour.start, contour.end)
+        }
+        if command.filletStartVertex == contour.end.key, command.filletEndVertex == contour.start.key {
+            return (contour.end, contour.start)
+        }
+        return nil
     }
 
     var showsVariableFilletGuide: Bool {
@@ -5387,7 +5391,7 @@ final class SceneDocument: ObservableObject {
     var variableFilletEdgeKeys: Set<String>? {
         guard let command, command.variableFillet, let body = edgeTarget(for: command) else { return nil }
         let mesh = body.scene.mesh
-        return Set(mesh.edges.lazy.filter(\.isStraight).compactMap { mesh.edgeReferences[$0.key] })
+        return Set(mesh.edges.lazy.filter { $0.isStraight || $0.isCircular }.compactMap { mesh.edgeReferences[$0.key] })
     }
 
     func swapVariableFilletEnds() {
@@ -5399,18 +5403,17 @@ final class SceneDocument: ObservableObject {
     }
 
     func useCurrentVariableFilletEnds() {
-        guard let start = variableFilletEndpoints.first, let end = variableFilletEndpoints.last,
-              start.key != end.key else { return }
+        guard let contour = variableFilletContour else { return }
         changeCommand {
-            $0.filletStartVertex = start.key
-            $0.filletEndVertex = end.key
+            $0.filletStartVertex = contour.start.key
+            $0.filletEndVertex = contour.end.key
         }
     }
 
     private func resolveVariableFilletEndpoints() {
         variableFilletEndpointTask?.cancel()
         variableFilletEndpointTask = nil
-        variableFilletEndpoints = []
+        variableFilletContour = nil
         isCheckingVariableFilletEndpoints = false
         variableFilletEndpointIssue = nil
         guard let command, command.variableFillet, command.edgeSlots.count == 1,
@@ -5419,9 +5422,9 @@ final class SceneDocument: ObservableObject {
         variableFilletEndpointTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
             do {
-                let ends = try await geometry.variableFilletEndpoints(on: body.scene.solid, edge: key)
+                let contour = try await geometry.variableFilletContour(on: body.scene.solid, edge: key)
                 try Task.checkCancellation()
-                variableFilletEndpoints = [ends.start, ends.end]
+                variableFilletContour = contour
                 isCheckingVariableFilletEndpoints = false
                 if self.command?.filletStartVertex == nil, self.command?.filletEndVertex == nil {
                     useCurrentVariableFilletEnds()

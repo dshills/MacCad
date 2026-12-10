@@ -2135,7 +2135,7 @@ struct WorkspaceView: View {
                             if let body = document.edgeTarget(for: command) {
                                 missingEdgeControls(command, in: body)
                                 let prompt = if command.replacingEdgeIndex != nil { "Select a replacement in the viewport or list." }
-                                    else if command.variableFillet { "Select one straight edge." }
+                                    else if command.variableFillet { "Select a straight edge or arc. The fillet follows the open tangent chain." }
                                     else { "Select edges in the viewport or list." }
                                 Text(prompt)
                                     .font(.caption).foregroundStyle(.secondary)
@@ -2598,15 +2598,21 @@ struct WorkspaceView: View {
                 commandDimension("End Radius", command, input: .filletEndRadius).frame(maxWidth: 130)
             }
             if document.isCheckingVariableFilletEndpoints {
-                ProgressView("Checking edge endpoints…").controlSize(.small)
+                ProgressView("Checking the fillet path…").controlSize(.small)
             } else if let issue = document.variableFilletEndpointIssue {
                 Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(style.invalid)
-            } else if document.orientedVariableFilletEndpoints != nil {
-                Button("Swap Ends", systemImage: "arrow.left.arrow.right", action: document.swapVariableFilletEnds)
-                    .help("Move each radius to the other endpoint")
-            } else if !document.variableFilletEndpoints.isEmpty {
-                Button("Use Current Ends", action: document.useCurrentVariableFilletEnds)
-                    .help("Replace the saved endpoints with the selected edge’s current endpoints")
+            } else if let contour = document.variableFilletContour {
+                if contour.edgeCount > 1 {
+                    Label("Continues across \(contour.edgeCount) tangent edges", systemImage: "link")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if document.orientedVariableFilletEndpoints != nil {
+                    Button("Swap Ends", systemImage: "arrow.left.arrow.right", action: document.swapVariableFilletEnds)
+                        .help("Move each radius to the other endpoint")
+                } else {
+                    Button("Use Current Ends", action: document.useCurrentVariableFilletEnds)
+                        .help("Replace the saved endpoints with the current ends of the fillet path")
+                }
             }
         }
         .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
@@ -3645,7 +3651,7 @@ struct WorkspaceView: View {
         let suggested = Set(document.inputIssue?.missingTangentEdges ?? [])
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 4) {
-                ForEach(command.variableFillet ? mesh.edges.filter(\.isStraight) : mesh.edges, id: \.key) { edge in
+                ForEach(command.variableFillet ? mesh.edges.filter { $0.isStraight || $0.isCircular } : mesh.edges, id: \.key) { edge in
                     if let key = mesh.edgeReferences[edge.key] {
                         let rejected = rejectedKey == key
                         let tangent = suggested.contains(key)

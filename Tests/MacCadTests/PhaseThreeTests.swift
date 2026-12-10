@@ -4490,10 +4490,10 @@ final class PhaseThreeTests: XCTestCase {
         document.beginCommand(.fillet)
         document.selectCommandEdge(edgeKey, toggling: false)
         document.setVariableFillet(true)
-        for _ in 0..<200 where document.variableFilletEndpoints.count != 2 || document.command?.filletStartVertex == nil {
+        for _ in 0..<200 where document.variableFilletContour?.edgeCount != 1 || document.command?.filletStartVertex == nil {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(document.variableFilletEndpoints.count, 2)
+        XCTAssertEqual(document.variableFilletContour?.edgeCount, 1)
         if document.command?.filletStartVertex != left.key { document.swapVariableFilletEnds() }
         XCTAssertEqual(document.command?.filletStartVertex, left.key)
         XCTAssertEqual(document.command?.filletEndVertex, right.key)
@@ -4580,6 +4580,147 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(blocked.result.states[feature.id]?.title, "Blocked")
         XCTAssertEqual(blocked.result.blockedInput(for: feature.id)?.fields, [.support])
         XCTAssertEqual(blocked.result.blockingReference(for: feature.id)?.featureID, extrusion.id)
+    }
+
+    @MainActor
+    func testVariableFilletTapersAcrossAnOpenTangentChain() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let outline = SketchDraft(entities: [
+            SketchEntity(.line(.zero, Point2(50, 0))),
+            SketchEntity(.arc(center: Point2(50, 10), radius: 10, startAngle: -.pi / 2, sweep: .pi / 2)),
+            SketchEntity(.line(Point2(60, 10), Point2(60, 40))),
+            SketchEntity(.line(Point2(60, 40), Point2(0, 40))),
+            SketchEntity(.line(Point2(0, 40), .zero))
+        ])
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: outline)), inputs: [.datum(.xy)])
+        let thickness = FeatureExpression(field: .amount, formula: try .init("stock_thickness", unit: .mm))
+        let extrusion = Feature(.extrude(.init(distance: 16)), inputs: [.profile(profile.id)], expressions: [thickness])
+        func parameters(height: Int, start: Int, end: Int) throws -> [DocumentParameter] {
+            try [("stock_thickness", height), ("lip_start", start), ("lip_end", end)].map { name, value in
+                try DocumentParameter(name: name, kind: .length, formula: .init("\(value) mm", unit: .mm))
+            }
+        }
+        var package = history.current.package
+        package.manifest.features = [profile, extrusion]
+        package.manifest.setParameters(try parameters(height: 16, start: 2, end: 5))
+        try history.commit(try await history.prepare(package, editing: extrusion.id))
+        let stock = try XCTUnwrap(history.current.bodies.first)
+        let mesh = stock.scene.mesh
+        let topEdges = mesh.edges.filter { edge in
+            !edge.points.isEmpty && mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy { abs($0.z - 16) < 1e-8 }
+        }
+        let arc = try XCTUnwrap(topEdges.first(where: \.isCircular))
+        let line = try XCTUnwrap(topEdges.first { edge in
+            edge.isStraight && mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy { abs($0.y) < 1e-8 }
+        })
+        let arcKey = try XCTUnwrap(mesh.edgeReferences[arc.key])
+        let lineKey = try XCTUnwrap(mesh.edgeReferences[line.key])
+        let arcContour = try await service.variableFilletContour(on: stock.scene.solid, edge: arcKey)
+        let lineContour = try await service.variableFilletContour(on: stock.scene.solid, edge: lineKey)
+        XCTAssertEqual(arcContour.edgeCount, 3)
+        XCTAssertEqual(lineContour.edgeCount, 3)
+        let endpoints = [arcContour.start, arcContour.end].sorted { $0.point.x < $1.point.x }
+        let start = endpoints[0], end = endpoints[1]
+        XCTAssertEqual([lineContour.start, lineContour.end].sorted { $0.point.x < $1.point.x }, endpoints)
+        XCTAssertEqual(simd_distance(start.point, SIMD3(0, 0, 16)), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(end.point, SIMD3(60, 40, 16)), 0, accuracy: 1e-8)
+
+        // A section normal to the lip loses a square minus a quarter circle at the local radius.
+        let areaFactor = 1 - Double.pi / 4
+        let arcLength = 5 * Double.pi
+        let chainLength = 80 + arcLength
+        let sections: [(origin: SIMD3<Double>, normal: SIMD3<Double>, width: Double, distance: Double)] = [
+            (SIMD3(25, 0, 0), SIMD3(1, 0, 0), 40, 25),
+            (SIMD3(50, 10, 0), simd_normalize(SIMD3<Double>(1, 1, 0)), 30 * sqrt(2.0) + 10, 50 + arcLength / 2),
+            (SIMD3(0, 25, 0), SIMD3(0, 1, 0), 60, 65 + arcLength)
+        ]
+        func check(_ body: EvaluatedBody, height: Double, first: Double, last: Double) async throws {
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            XCTAssertEqual(simd_distance(body.scene.properties.minimum, .zero), 0, accuracy: 1e-6)
+            XCTAssertEqual(simd_distance(body.scene.properties.maximum, SIMD3(60, 40, height)), 0, accuracy: 1e-6)
+            for section in sections {
+                let profile = try await service.section(of: body.scene.solid, origin: section.origin, normal: section.normal)
+                let radius = first + (last - first) * section.distance / chainLength
+                XCTAssertEqual(try XCTUnwrap(profile).area, section.width * height - areaFactor * radius * radius, accuracy: 0.002)
+            }
+            for (normal, offset, width, radius) in [
+                (SIMD3<Double>(-1, 0, 0), 0.0, 40.0, first), (SIMD3<Double>(0, 1, 0), 40.0, 60.0, last)
+            ] {
+                let cap = try await planarFace(on: body, normal: normal, offset: offset, with: service)
+                let (area, _) = try await service.measure(body.scene.solid, key: cap, kind: .area)
+                XCTAssertEqual(area, width * height - areaFactor * radius * radius, accuracy: 0.001)
+            }
+        }
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        document.selectBody(stock.id)
+        document.beginCommand(.fillet)
+        document.setVariableFillet(true)
+        document.selectCommandEdge(arcKey, toggling: false)
+        for _ in 0..<200 where document.orientedVariableFilletEndpoints == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        if document.command?.filletStartVertex != start.key { document.swapVariableFilletEnds() }
+        for seed in [lineKey, arcKey] {
+            document.selectCommandEdge(seed, toggling: false)
+            for _ in 0..<200 where document.orientedVariableFilletEndpoints == nil {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(document.orientedVariableFilletEndpoints?.start.key, start.key)
+            XCTAssertEqual(document.orientedVariableFilletEndpoints?.end.key, end.key)
+        }
+        document.changeCommand {
+            $0.amount = "lip_start"
+            $0.filletEndRadius = "lip_end"
+        }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let fillet = try XCTUnwrap(document.selectedRecord)
+        let expressions = [
+            FeatureExpression(field: .amount, formula: try .init("lip_start", unit: .mm)),
+            FeatureExpression(field: .filletEndRadius, formula: try .init("lip_end", unit: .mm))
+        ]
+        let inputs: [FeatureInput] = [.target(stock.version), .edge(stock.version, arcKey)]
+        XCTAssertEqual(fillet.inputs, inputs)
+        XCTAssertEqual(fillet.expressions, expressions)
+        history.open(try await history.prepareOpen(document.part.package))
+        let version = BodyVersion(stock.id, fillet.id)
+        let result = try XCTUnwrap(history.current.versions[version])
+        try await check(result, height: 16, first: 2, last: 5)
+
+        var edited = history.current.package
+        edited.manifest.setParameters(try parameters(height: 18, start: 3, end: 4))
+        let replay = try await history.prepare(edited, editing: extrusion.id)
+        XCTAssertTrue(replay.downstreamProblems.isEmpty, replay.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(replay)
+        try await check(try XCTUnwrap(history.current.versions[version]), height: 18, first: 3, last: 4)
+        history.undo()
+        XCTAssertTrue(history.current.versions[version]?.scene.solid === result.scene.solid)
+        history.redo()
+        let file = try folder().appendingPathComponent("Variable Lip.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        XCTAssertEqual(reopened.active, [stock.id: version])
+        XCTAssertEqual(reopened.package.manifest.features.last?.inputs, inputs)
+        XCTAssertEqual(reopened.package.manifest.features.last?.expressions, expressions)
+        try await check(try XCTUnwrap(reopened.versions[version]), height: 18, first: 3, last: 4)
+
+        let disk = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 10))])
+        let cylinder = try await service.extrude(disk, frame: SketchFrame(.xy), distance: 16)[0].solid
+        let cylinderMesh = try await service.scene(for: cylinder).mesh
+        let rim = try XCTUnwrap(cylinderMesh.edges.first(where: \.isCircular))
+        let rimKey = try XCTUnwrap(cylinderMesh.edgeReferences[rim.key])
+        do {
+            _ = try await service.variableFilletContour(on: cylinder, edge: rimKey)
+            XCTFail("A closed rim has no distinct ends for a variable radius.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .unsupportedTopology)
+            XCTAssertEqual(failure.fields, [.edges])
+        }
     }
 
     func testEdgeFinishRejectsAnUnsupportedSeamEvenWithAValidEdge() async throws {

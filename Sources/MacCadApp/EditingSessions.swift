@@ -1168,10 +1168,10 @@ struct ModelCommand: Equatable {
             let distance = try length(unit)
             if variableFillet {
                 guard edgeSlots.count == 1 else {
-                    throw ModelInputError("Choose one straight edge for a variable-radius fillet.", fields: .edges)
+                    throw ModelInputError("Choose one edge to start the variable-radius fillet.", fields: .edges)
                 }
                 guard let start = filletStartVertex, let end = filletEndVertex else {
-                    throw ModelInputError("Choose an edge with two available endpoints.", fields: .support)
+                    throw ModelInputError("Choose an open fillet path with two available endpoints.", fields: .support)
                 }
                 parameters = .variableFillet(try .init(startRadius: distance,
                                                       endRadius: dimensionValue(.filletEndRadius, unit: unit),

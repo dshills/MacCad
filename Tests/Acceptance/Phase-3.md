@@ -1035,6 +1035,18 @@ Hosted tests compare the solid and hollow material volumes, analytic bend rims, 
 
 The final full Xcode suite executed 522 tests in 95.678 seconds with three opt-in skips and zero failures. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Variable-radius fillet along an open tangent chain
+
+### Native walkthrough
+
+Choosing the middle arc of a 60 × 40 × 16 mm plate selected a three-edge chain. The Fillet inspector reported three tangent edges, and the Start and End markers appeared at the chain's outside corners. With `lip_start = 2 mm` and `lip_end = 5 mm`, Swap Ends reversed the labels and the preview measured 37,792.115 mm³. Entering −1 mm kept that preview visible and disabled Apply. Restoring the named radius enabled Apply.
+
+Changing the upstream stock thickness to 18 mm and both radii to 3 mm and 4 mm rebuilt the fillet at 42,563.404 mm³. Undo and Redo restored the respective 16 mm and 18 mm versions. A cold reopen displayed the revised solid. Edit Feature restored the three-edge chain, both radius expressions, and the swapped orientation.
+
+### Xcode and geometry checks
+
+The new regression checks both arc and straight seeds, orientation when changing the seed, analytic areas at both ends and three intermediate sections, named parameter replay, Undo and Redo, native reopening, and rejection of closed rims. The full Xcode run executed 523 tests in 96.589 seconds with three opt-in skips and one failure from the earlier test setup, which passed a non-unit section normal. A rebuild with the corrected setup passed both fillet regressions in 1.776 seconds. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

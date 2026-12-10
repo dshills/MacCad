@@ -185,9 +185,9 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 
 ## Fillet with two endpoint radii
 
-1. Open **Fillet**, choose **Variable Radius** in **Method**, and select one straight edge that does not continue into another tangent edge.
-2. Enter **Start Radius** and **End Radius**. Both accept named length parameters. Use the **Start** and **End** labels on the input solid to check the orientation, and choose **Swap Ends** to reverse it.
-3. **Preview** and **Apply**. Use **Show Inputs** to see the original edge again or **Edit Feature** to revise the saved radii. If an edit loses an endpoint reference, inspect the current ends before accepting a replacement.
+1. Open **Fillet**, choose **Variable Radius** in **Method**, and select a straight edge or arc. The blend follows the entire open tangent chain of straight edges and arcs.
+2. Enter **Start Radius** and **End Radius**. Both accept named length parameters. The radius changes with distance along the chain. Check the **Start** and **End** labels on the input solid, then use **Swap Ends** to reverse the taper.
+3. **Preview** and **Apply**. Use **Show Inputs** to see the original geometry or **Edit Feature** to revise the saved radii. If an edit changes the endpoints, inspect the current ends before accepting a replacement.
 
 ## Chamfer with two distances or an angle
 

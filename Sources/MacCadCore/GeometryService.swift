@@ -974,15 +974,22 @@ public final class GeometryService: Sendable {
 
     public func variableFilletEndpoints(on target: Solid, edge: String) async throws
         -> (start: VariableFilletEndpoint, end: VariableFilletEndpoint) {
+        let contour = try await variableFilletContour(on: target, edge: edge)
+        return (contour.start, contour.end)
+    }
+
+    public func variableFilletContour(on target: Solid, edge: String) async throws
+        -> (start: VariableFilletEndpoint, end: VariableFilletEndpoint, edgeCount: Int) {
         try await run {
             try edge.withCString { edgeKey in
                 var start = MCGFilletEndpoint(), end = MCGFilletEndpoint()
-                try Self.check(mcg_variable_fillet_endpoints(target.pointer, edgeKey, &start, &end))
+                var edgeCount = 0
+                try Self.check(mcg_variable_fillet_contour(target.pointer, edgeKey, &start, &end, &edgeCount))
                 guard let startKey = start.key, let endKey = end.key else {
-                    throw GeometryFailure(.reference, "The fillet edge has no persistent endpoints.", fields: .support)
+                    throw GeometryFailure(.reference, "The fillet path has no persistent endpoints.", fields: .support)
                 }
                 return (VariableFilletEndpoint(key: String(cString: startKey), point: start.point.vector),
-                        VariableFilletEndpoint(key: String(cString: endKey), point: end.point.vector))
+                        VariableFilletEndpoint(key: String(cString: endKey), point: end.point.vector), edgeCount)
             }
         }
     }
