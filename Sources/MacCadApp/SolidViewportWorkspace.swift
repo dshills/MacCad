@@ -184,6 +184,9 @@ struct SolidViewportWorkspace: View {
             .overlay(alignment: .bottomLeading) {
                 if let prompt = document.patternCenterPickPrompt {
                     pickPrompt(prompt, icon: "scope", tint: style.count)
+                } else if document.isPickingExtrusionContour {
+                    pickPrompt("Click an outline to toggle its contour. Choose Done Picking to finish.",
+                               icon: "cursorarrow", tint: style.linear)
                 } else if document.isPickingDraftWalls {
                     pickPrompt("Click a wall to toggle it. Choose Done Picking Walls to finish.", icon: "cursorarrow", tint: style.linear)
                 } else if document.isPickingModelPlaneFace, let command = document.command {

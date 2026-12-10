@@ -1138,10 +1138,11 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public var pattern: CutPattern?
     public var thinWallThickness: Double?
     public var startOffset: Double?
+    public var profileCurveIDs: [CADID]?
 
     public init(distance: Double, direction: Direction = .normal, mode: Mode = .newBody,
                 extent: Extent = .distance, pattern: CutPattern? = nil, thinWallThickness: Double? = nil,
-                startOffset: Double? = nil) {
+                startOffset: Double? = nil, profileCurveIDs: [CADID]? = nil) {
         self.distance = distance
         self.direction = direction
         self.mode = mode
@@ -1149,6 +1150,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         self.pattern = pattern
         self.thinWallThickness = thinWallThickness
         self.startOffset = startOffset
+        self.profileCurveIDs = profileCurveIDs
     }
 
     func validate() throws {
@@ -1164,6 +1166,14 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         }
         if let thinWallThickness { try Self.validateThinWallThickness(thinWallThickness) }
         if let startOffset { try Self.validateStartOffset(startOffset) }
+        if let profileCurveIDs {
+            guard thinWallThickness == nil else {
+                throw ModelInputError("Use Solid Profile to select individual contours.", fields: .profile)
+            }
+            guard !profileCurveIDs.isEmpty, Set(profileCurveIDs).count == profileCurveIDs.count else {
+                throw ModelInputError("Select at least one contour and include each curve once.", fields: .profile)
+            }
+        }
     }
 
     static func validateThinWallThickness(_ thickness: Double) throws {
@@ -1190,17 +1200,19 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["distance", "direction", "mode", "extent", "pattern", "thinWallThickness", "startOffset"])
+        try object.requireKeys(["distance", "direction", "mode", "extent", "pattern", "thinWallThickness", "startOffset", "profileCurveIDs"])
         let thinWallThickness = object.contains("thinWallThickness")
             ? try object.decode(Double.self, forKey: "thinWallThickness") : nil
         let startOffset = object.contains("startOffset")
             ? try object.decode(Double.self, forKey: "startOffset") : nil
+        let profileCurveIDs = object.contains("profileCurveIDs")
+            ? try object.decode([CADID].self, forKey: "profileCurveIDs") : nil
         self.init(distance: try object.decode(Double.self, forKey: "distance"),
                   direction: try object.decode(Direction.self, forKey: "direction"),
                   mode: try object.decode(Mode.self, forKey: "mode"),
                   extent: try object.decodeIfPresent(Extent.self, forKey: "extent") ?? .distance,
                   pattern: try object.decodeIfPresent(CutPattern.self, forKey: "pattern"),
-                  thinWallThickness: thinWallThickness, startOffset: startOffset)
+                  thinWallThickness: thinWallThickness, startOffset: startOffset, profileCurveIDs: profileCurveIDs)
         try validate()
     }
 
@@ -1213,6 +1225,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         try object.encodeIfPresent(pattern, forKey: "pattern")
         try object.encodeIfPresent(thinWallThickness, forKey: "thinWallThickness")
         try object.encodeIfPresent(startOffset, forKey: "startOffset")
+        try object.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs")
     }
 
     func sweepRange(frame: SketchFrame, target: SolidProperties?) -> (start: Double, distance: Double) {

@@ -266,6 +266,8 @@ final class ViewportRenderer {
 
     func setSketchPaths(_ paths: [ViewportSketchPath], profile: CADID? = nil, axis: CADID? = nil,
                         invalid: Set<String> = [], sweepPath: Set<ViewportSketchPath.Reference> = [],
+                        selectedContours: Set<ViewportSketchPath.Reference> = [],
+                        pickableContours: Set<ViewportSketchPath.Reference> = [],
                         layout: [ViewportSketchPath] = [], light: Bool = false) throws {
         let color = light ? SIMD3<Float>(0.15, 0.39, 0.92) : SIMD3<Float>(0.22, 0.74, 0.97)
         let selected = light ? SIMD3<Float>(0.04, 0.20, 0.69) : SIMD3<Float>(0.67, 0.94, 1)
@@ -289,8 +291,10 @@ final class ViewportRenderer {
             let item = path.reference
             if invalid.contains(item.entity.description) {
                 append(path, tint: error, into: &diagnostics)
-            } else if sweepPath.contains(item) {
+            } else if sweepPath.contains(item) || selectedContours.contains(item) {
                 append(path, tint: activeAxis, into: &diagnostics)
+            } else if pickableContours.contains(item) {
+                append(path, tint: color, into: &diagnostics)
             } else {
                 let tint = item.isAxis ? (item.entity == axis ? activeAxis : construction) : (item.profile == profile ? selected : color)
                 append(path, tint: tint, into: &lines)

@@ -731,6 +731,20 @@ Hosted checks verified the exact angles, areas, and volumes of rectangular ribs 
 
 The full Xcode suite passed 469 tests in 89.6 seconds with three opt-in skips and zero failures. Hosted scratch was empty. Removing one empty test recovery lock restored the recovery baseline, and the system temporary file inventories matched their baselines.
 
+## Selected sketch contours
+
+### Native workflow
+
+**Extrude → Selected Contours** offered three closed boundaries on Shared Layout. Clicking its open guide left the selection empty. Picking the rectangle and its inner circle produced a 30 × 24 × 8 mm plate with an open bore and 5,357.876 mm³ of material. Escape during contour picking restored the two choices and the preview. Clearing the selection kept the preview and disabled Apply. The checklist restored both contours for Apply.
+
+A second Extrude used only the detached circle in the same sketch to make a Ø12 × 12 mm solid at 1,357.168 mm³. Changing `bore_radius` from 4 to 5 mm rebuilt the first plate at 5,131.681 mm³ and kept the second volume. Both features reopened as Valid with those volumes. In a separate stock document, **Cut → Selected Contours → Through All** used only the detached circle, removed 904.779 mm³, and left one 19,895.221 mm³ solid. Both native instances exited.
+
+### Xcode and replay checks
+
+Hosted checks compare shared-sketch Extrude and Cut volumes, rebuild a named bore, and verify a downstream sketch retains its cap support through Undo, Redo, and reopening. Deleting a selected circle upstream blocks the extrusion and identifies the source sketch. Choosing the remaining closed outline repairs it with the original body and cap identities. Whole Sketch still reports open geometry on the same layout.
+
+The full Xcode suite passed 471 tests in 90.5 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and system temporary file inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

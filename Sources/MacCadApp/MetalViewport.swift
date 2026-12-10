@@ -262,6 +262,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         try renderer.setSketchPaths(paths, profile: document.viewportHighlightedProfile,
                                     axis: document.command?.axis, invalid: document.profileIssues,
                                     sweepPath: selectedPath,
+                                    selectedContours: document.viewportSelectedExtrusionContours,
+                                    pickableContours: document.viewportPickableExtrusionContours,
                                     layout: layout, light: light)
         sketchPaths = paths
         sketchProjection = projection
@@ -392,8 +394,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             allowedFaces = nil
         }
         let choosingProfile = selectionKind == nil && command?.kind.usesProfile == true
+        let choosingContours = document.isPickingExtrusionContour
         let selectableSketches: [ViewportSketchPath]
-        if let choosingPathPlane {
+        if choosingContours {
+            let references = document.viewportPickableExtrusionContours
+            selectableSketches = sketchPaths.filter { references.contains($0.reference) }
+        } else if let choosingPathPlane {
             let pathRefs = Set(document.pathPlaneOptions(before: choosingPathPlane.sketchToReplace).flatMap { path in
                 document.sweepPathSegments(in: path.id).map {
                     ViewportSketchPath.Reference(profile: path.id, entity: $0.id, isAxis: false)
@@ -416,11 +422,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             selectableSketches = !document.editing && document.measurementMode == nil ? sketchPaths : []
         }
         let hit = ViewportPick.findSelection(point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)),
-                                             size: bounds.size, camera: document.camera, bodies: document.visibleGeometry,
+                                             size: bounds.size, camera: document.camera,
+                                             bodies: choosingContours ? [] : document.visibleGeometry,
                                              sketches: selectableSketches, sketchesOnly: choosingProfile || choosingPathPlane != nil,
                                              datums: displayedDatums,
                                              kind: selectionKind, target: target, split: blueprintSplit, section: section,
-                                             sectionSurfaces: sectionGeometry?.surfaces ?? [],
+                                             sectionSurfaces: choosingContours ? [] : sectionGeometry?.surfaces ?? [],
                                              planarFacesOnly: choosingSketchPlane || choosingMidplane || choosingAngledPlane != nil
                                                 || repairingFace || choosingModelPlaneFace || projectingSketchFace || command?.hole != nil,
                                              persistentEdgesOnly: projectingSketchEdge || command?.kind.usesEdges == true,

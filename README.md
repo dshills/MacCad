@@ -103,6 +103,12 @@ Set **Placement Origin** to **Face Centroid** when the hole or bolt circle shoul
 3. In **Pattern**, choose **Rectangular** for rows and columns along the sketch axes, or **Circular** for a bolt circle or radial slots. Amber outlines show the layout before Preview. For a circular pattern, enter the center coordinates or use **Pick Center on Sketch Plane** and click in the viewport. The pick snaps to nearby sketch points, including the origin. Use a 360° sweep for a full ring or a smaller signed sweep for an arc whose last position lands at the entered angle. The count includes the original.
 4. Preview and apply the cut. You can edit the pattern and depth as one feature, undo it as one action, or build later operations on its resulting edges.
 
+## Reuse contours from one sketch
+
+1. Open **Extrude** or **Cut**, choose your sketch, and set **Profile Geometry** to **Selected Contours**. Use the contour checkboxes or choose **Pick Contours** and click their outlines in the viewport. Choose **Done Picking** to return to the preview controls.
+2. Select an outer contour and any enclosed contours that should become holes. Separate open geometry can stay in the sketch. Use Preview to check the result, then Apply.
+3. Start another feature from the same sketch to use a different set of contours. Each feature follows edits to its chosen curves. If a source curve is deleted or changed to construction, edit the affected feature and choose its current contours again.
+
 ## Pattern an additive extrusion
 
 1. Finish a boss or rib sketch, open **Extrude**, and choose **Join** and its target body. Set a start and direction that overlap the stock and extend beyond it. For a sketch on the top face, a small negative **Start Offset** brings the profile inside the stock before an outward extrusion.

@@ -633,6 +633,67 @@ struct SweepCommandDraft: Equatable {
     var routeIssue: ModelInputError?
 }
 
+struct ExtrusionContour: Identifiable {
+    let entities: [CADID]
+    let kindLabel: String
+    var id: CADID { entities[0] }
+
+    static func closed(in draft: SketchDraft) -> [Self] {
+        let tolerance = SketchSolver.linearTolerance
+        let geometry = draft.entities.enumerated().filter { !$0.element.construction }
+        let curves = geometry.compactMap { index, entity -> (Int, CADID, Point2, Point2)? in
+            guard let start = entity.curve.point(.start), let end = entity.curve.point(.end) else { return nil }
+            return (index, entity.id, start, end)
+        }
+        let endpoints = curves.flatMap { [$0.2, $0.3] }
+        let cells = endpoints.map { point in
+            SIMD2(Int64(floor(point.x / tolerance)), Int64(floor(point.y / tolerance)))
+        }
+        var byCell: [SIMD2<Int64>: [Int]] = [:]
+        for (index, cell) in cells.enumerated() { byCell[cell, default: []].append(index) }
+
+        // Only a unique, mutual endpoint match can join two ends of a contour.
+        func mate(of index: Int) -> Int? {
+            let cell = cells[index]
+            var mate: Int?
+            for row in -1...1 as ClosedRange<Int64> {
+                for column in -1...1 as ClosedRange<Int64> {
+                    for candidate in byCell[cell &+ SIMD2(column, row)] ?? [] where candidate != index {
+                        guard simd_distance(endpoints[candidate], endpoints[index]) <= tolerance else { continue }
+                        if mate != nil { return nil }
+                        mate = candidate
+                    }
+                }
+            }
+            return mate
+        }
+
+        let mates = endpoints.indices.map(mate(of:))
+        var contours = geometry.compactMap { index, entity -> (Int, Self)? in
+            guard case .circle = entity.curve else { return nil }
+            return (index, Self(entities: [entity.id], kindLabel: "Circle"))
+        }
+        var visited: Set<Int> = []
+        for seed in curves.indices where !visited.contains(seed) {
+            let first = seed * 2
+            var entry = first
+            var ids: [CADID] = []
+            while visited.insert(entry / 2).inserted {
+                ids.append(curves[entry / 2].1)
+                let exit = entry ^ 1
+                guard let next = mates[exit], mates[next] == exit else { break }
+                entry = next
+                if entry == first {
+                    let label = ids.count == 1 ? "1 curve" : "\(ids.count) curves"
+                    contours.append((curves[seed].0, Self(entities: ids, kindLabel: label)))
+                    break
+                }
+            }
+        }
+        return contours.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+}
+
 struct ModelCommand: Equatable {
     enum Kind: String, CaseIterable {
         case extrude = "Extrude"
@@ -701,6 +762,7 @@ struct ModelCommand: Equatable {
     var enabled = true
     let kind: Kind
     var profile: CADID?
+    var profileCurveIDs: [CADID]?
     var sweep = SweepCommandDraft()
     var loftProfiles: [CADID?] = [nil, nil]
     var loftSectionIndex = 0
@@ -883,6 +945,10 @@ struct ModelCommand: Equatable {
         switch kind {
         case .extrude, .cut:
             let mode = kind == .cut ? .cut : self.mode
+            let selectedCurves = usesThinWall ? nil : profileCurveIDs
+            if selectedCurves?.isEmpty == true {
+                throw ModelInputError("Choose at least one closed contour.", fields: .profile)
+            }
             if isToFace {
                 guard case .face? = endFace, let endFace else {
                     throw ModelInputError("Select a planar end face.", fields: .support)
@@ -899,7 +965,8 @@ struct ModelCommand: Equatable {
             }
             parameters = .extrude(.init(distance: distance, direction: direction, mode: mode,
                                         extent: sweepExtent, pattern: try repetitionPattern(unit: unit),
-                                        thinWallThickness: thickness, startOffset: try extrusionStartOffset(unit: unit)))
+                                        thinWallThickness: thickness, startOffset: try extrusionStartOffset(unit: unit),
+                                        profileCurveIDs: selectedCurves))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)

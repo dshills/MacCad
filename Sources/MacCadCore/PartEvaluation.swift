@@ -546,14 +546,14 @@ public struct PartEvaluator: Sendable {
             }
         case .extrude(let parameters):
             let target = try sweepTarget(feature, mode: parameters.mode, in: result)
-            let (_, sketch) = try profile(feature, in: result)
+            let (producer, sketch) = try profile(feature, in: result)
             let frame: SketchFrame
             do {
                 frame = try ExtrudeParameters.startFrame(from: sketch.frame, offset: parameters.startOffset)
             } catch let issue as ModelInputError {
                 throw GeometryFailure(.invalidInput, issue.message, fields: .startOffset)
             }
-            let source = sketch.solution.sketch
+            let source = try extrusionProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
             let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
             let outputs = parameters.mode == .newBody ? feature.outputs : []
             let pattern = parameters.pattern.map { ($0, frame) }
@@ -875,6 +875,18 @@ public struct PartEvaluator: Sendable {
         } catch ThinWallProfileError.thickness(let message) {
             throw GeometryFailure(.invalidInput, message, fields: .thinWallThickness)
         }
+    }
+
+    private func extrusionProfile(_ draft: SketchDraft, selecting curveIDs: [CADID]?, producer: CADID) throws -> SketchDraft {
+        guard let curveIDs else { return draft }
+        var unavailable = Set(curveIDs)
+        let entities = draft.entities.filter { !$0.construction && unavailable.remove($0.id) != nil }
+        if let first = curveIDs.first(where: unavailable.contains) {
+            throw GeometryFailure(.reference, "A selected contour curve is missing or marked as construction. Choose the contours again.",
+                                  fields: .profile, sketchEntity: first,
+                                  blockingReference: .init(featureID: producer, field: .profile, reason: .missingReference))
+        }
+        return SketchDraft(entities: entities, coordinateSpace: draft.coordinateSpace)
     }
 
     private func extrusionEndFace(for feature: Feature, parameters: ExtrudeParameters, in result: PartEvaluation) async throws

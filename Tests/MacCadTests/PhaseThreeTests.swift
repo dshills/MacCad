@@ -105,6 +105,172 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testDifferentExtrusionContoursReuseOneSketchThroughNamedEditsAndReopen() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        let stockOutline = Feature(.sketch(.init(frame: frame, draft: try rectangle(Point2(-5, -5), Point2(45, 30)))),
+                                   inputs: [.datum(.xy)])
+        let stock = Feature(.extrude(.init(distance: 8)), inputs: [.profile(stockOutline.id)])
+        for feature in [stockOutline, stock] { try await append(feature, to: history) }
+        let originalStock = try XCTUnwrap(history.current.bodies.first)
+
+        var draft = SketchDraft()
+        let outline = try draft.rectangle(Point2(4, 4), Point2(24, 24), dimensioned: true)
+        let bore = try draft.positionedCircle(center: Point2(14, 14), radius: 3)
+        let cutter = try draft.positionedCircle(center: Point2(35, 14), radius: 2)
+        draft.entities.append(SketchEntity(.line(Point2(0, 28), Point2(40, 28))))
+        let boreDimension = try XCTUnwrap(draft.constraints.first { $0.kind == .radius && $0.refs == [SketchRef(bore, .entity)] })
+        let formula = try ParameterFormula("bore_radius", unit: .mm)
+        let layout = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)],
+                             expressions: [.init(field: .sketchDimension(.scalar(boreDimension.id)), formula: formula)])
+        let plate = Feature(.extrude(.init(distance: 5, startOffset: 12, profileCurveIDs: outline + [bore])),
+                            inputs: [.profile(layout.id)])
+        let cut = Feature(.extrude(.init(distance: 8, mode: .cut, extent: .throughAll, profileCurveIDs: [cutter])),
+                          inputs: [.profile(layout.id), .target(originalStock.version)])
+        func radius(_ value: String) throws -> DocumentParameter {
+            .init(name: "bore_radius", kind: .length, formula: try ParameterFormula(value, unit: .mm))
+        }
+
+        var package = history.current.package
+        package.manifest.setParameters(try [radius("3 mm")])
+        package.manifest.features += [layout, plate, cut]
+        let setup = try await history.prepare(package, editing: cut.id)
+        XCTAssertEqual(setup.result.states[plate.id], .valid)
+        try history.commit(setup)
+        let originalPlate = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == plate.id })
+        let cutStock = BodyVersion(originalStock.id, cut.id)
+        let cutResult = try XCTUnwrap(history.current.versions[cutStock])
+        let stockVolume = 14_000 - 32 * Double.pi
+        let plateVolume = (400 - 9 * Double.pi) * 5
+        XCTAssertEqual(cutResult.scene.properties.volume, stockVolume, accuracy: 1e-7)
+        XCTAssertEqual(originalPlate.scene.properties.volume, plateVolume, accuracy: 1e-7)
+
+        let cap = try await planarFace(on: originalPlate, normal: SIMD3(0, 0, 1), offset: 17, with: service)
+        let capFrame = try await service.frame(of: cap, on: originalPlate.scene.solid)
+        let attachment = Feature(.sketch(.init(frame: capFrame, draft: try rectangle(Point2(5, 5), Point2(6, 6)))),
+                                 inputs: [.face(originalPlate.version, cap)])
+        try await append(attachment, to: history)
+
+        var revised = history.current.package
+        revised.manifest.setParameters(try [radius("4 mm")])
+        let update = try await history.prepare(revised, editing: layout.id)
+        XCTAssertTrue(update.downstreamProblems.isEmpty, update.downstreamProblems.map(\.message).joined(separator: "\n"))
+        try history.commit(update)
+        let revisedPlateVolume = (400 - 16 * Double.pi) * 5
+        let active = [originalPlate.id: originalPlate.version, originalStock.id: cutStock]
+        func check(_ part: PartEvaluation, expectedPlate: Double) async throws {
+            XCTAssertEqual(part.active, active)
+            XCTAssertEqual(part.states[attachment.id], .valid)
+            let plateBody = try XCTUnwrap(part.versions[originalPlate.version])
+            let stockBody = try XCTUnwrap(part.versions[cutStock])
+            XCTAssertEqual(plateBody.scene.properties.volume, expectedPlate, accuracy: 1e-7)
+            XCTAssertEqual(stockBody.scene.properties.volume, stockVolume, accuracy: 1e-7)
+            let plane = try await service.plane(ofFace: cap, on: plateBody.scene.solid)
+            XCTAssertEqual(plane.origin.z, 17, accuracy: 1e-8)
+        }
+        try await check(history.current, expectedPlate: revisedPlateVolume)
+        history.undo()
+        try await check(history.current, expectedPlate: plateVolume)
+        history.redo()
+        try await check(history.current, expectedPlate: revisedPlateVolume)
+
+        let file = try folder().appendingPathComponent("Shared Profile.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        try await check(reopened, expectedPlate: revisedPlateVolume)
+        for (feature, expected) in [(plate, Set(outline + [bore])), (cut, Set([cutter]))] {
+            let restored = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == feature.id })
+            guard case .extrude(let parameters) = restored.parameters else { return XCTFail("Expected an extrusion.") }
+            XCTAssertEqual(restored.inputs.first, .profile(layout.id))
+            XCTAssertEqual(Set(try XCTUnwrap(parameters.profileCurveIDs)), expected)
+        }
+    }
+
+    @MainActor
+    func testExtrusionContourPickerRepairsADeletedNestedBoundary() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        var draft = SketchDraft()
+        let outline = try draft.rectangle(Point2(2, 2), Point2(22, 18))
+        let bore = try draft.positionedCircle(center: Point2(12, 10), radius: 2)
+        let spare = try draft.positionedCircle(center: Point2(32, 10), radius: 3)
+        let open = SketchEntity(.line(Point2(2, 26), Point2(30, 26)))
+        draft.entities.append(open)
+        let layout = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)])
+        try await append(layout, to: history)
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        document.selectFeature(layout.id)
+        document.beginCommand(.extrude)
+        document.changeCommand { $0.amount = "6 mm" }
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.profile])
+        XCTAssertTrue(document.part.bodies.isEmpty)
+
+        document.setUsesSelectedContours(true)
+        let choices = document.extrusionContourOptions
+        let outer = try XCTUnwrap(choices.first { Set($0.entities) == Set(outline) })
+        let inner = try XCTUnwrap(choices.first { $0.entities == [bore] })
+        XCTAssertTrue(choices.contains { $0.entities == [spare] })
+        XCTAssertFalse(choices.contains { $0.entities.contains(open.id) })
+        document.toggleExtrusionContourPicking()
+        XCTAssertTrue(document.isPickingExtrusionContour)
+        let edge = try XCTUnwrap(outer.entities.first)
+        document.selectSketchPath(.init(profile: layout.id, entity: edge, isAxis: false), additive: false,
+                                  generation: document.viewportGeneration)
+        XCTAssertEqual(Set(try XCTUnwrap(document.command?.profileCurveIDs)), Set(outline))
+        if document.isPickingExtrusionContour { document.toggleExtrusionContourPicking() }
+        document.toggleExtrusionContour(inner.id)
+        await waitForWorker(document)
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let preview = try XCTUnwrap(document.previewBodies.first)
+        XCTAssertEqual(preview.scene.properties.volume, (320 - 4 * .pi) * 6, accuracy: 1e-7)
+        document.applyPreview()
+        let extrusion = try XCTUnwrap(document.selectedRecord)
+        let original = try XCTUnwrap(document.part.bodies.first)
+        let cap = try await planarFace(on: original, normal: SIMD3(0, 0, 1), offset: 6, with: service)
+
+        history.open(try await history.prepareOpen(document.part.package))
+        var edited = history.current.package
+        let index = try XCTUnwrap(edited.manifest.features.firstIndex { $0.id == layout.id })
+        draft.delete(bore)
+        edited.manifest.features[index].parameters = .sketch(.init(frame: frame, draft: draft))
+        let blocked = try await history.prepare(edited, editing: layout.id)
+        XCTAssertEqual(blocked.downstreamProblems.map(\.id), [extrusion.id])
+        XCTAssertEqual(blocked.result.states[extrusion.id]?.title, "Blocked")
+        XCTAssertEqual(blocked.result.blockingReference(for: extrusion.id),
+                       BlockingReference(featureID: layout.id, field: .profile, reason: .missingReference))
+        try history.commit(blocked)
+        await document.openCopy(history.current.package).value
+        document.selectFeature(extrusion.id)
+        document.editSelected()
+        XCTAssertTrue(document.hasUnavailableExtrusionContours)
+        document.clearExtrusionContours()
+        let replacement = try XCTUnwrap(document.extrusionContourOptions.first { Set($0.entities) == Set(outline) })
+        document.toggleExtrusionContour(replacement.id)
+        XCTAssertFalse(document.hasUnavailableExtrusionContours)
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let repaired = try XCTUnwrap(document.part.bodies.first)
+        XCTAssertEqual(repaired.version, original.version)
+        XCTAssertEqual(repaired.scene.properties.volume, 1_920, accuracy: 1e-7)
+        let recoveredCap = try await service.plane(ofFace: cap, on: repaired.scene.solid)
+        XCTAssertEqual(recoveredCap.origin.z, 6, accuracy: 1e-8)
+        document.undo()
+        XCTAssertEqual(document.part.states[extrusion.id]?.title, "Blocked")
+        document.redo()
+        XCTAssertEqual(document.part.states[extrusion.id], .valid)
+    }
+
+    @MainActor
     func testRectangularJoinPatternKeepsARepeatedBossAndItsHoleEditable() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

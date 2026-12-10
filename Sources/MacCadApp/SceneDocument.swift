@@ -157,7 +157,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var part: PartEvaluation
     @Published private var settledPreview: PartHistory.Candidate?
     @Published private var transientPreview: PartHistory.Candidate?
-    var preview: PartHistory.Candidate? { transientPreview ?? settledPreview }
+    var preview: PartHistory.Candidate? { isPickingExtrusionContour ? nil : (transientPreview ?? settledPreview) }
     @Published private(set) var confirmation: PartHistory.Candidate?
     @Published private(set) var reviewView = ReviewView.proposed
     @Published private(set) var isEditingParameters = false
@@ -174,6 +174,8 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var holePatternPick: HolePatternPick?
     @Published private(set) var isPickingPatternCenter = false
     @Published private(set) var isPickingModelPlaneFace = false
+    @Published private var extrusionContourPickSnapshot: [CADID]?
+    var isPickingExtrusionContour: Bool { extrusionContourPickSnapshot != nil }
     private(set) var alignmentFacePick: ModelCommand.AlignmentFaceRole?
     @Published private var draftWallPickSnapshot: [String]?
     var isPickingDraftWalls: Bool { draftWallPickSnapshot != nil }
@@ -368,7 +370,7 @@ final class SceneDocument: ObservableObject {
             && (command?.kind != .draft || (command?.draftNeutral != nil && command?.draftWalls.isEmpty == false))
     }
     private var hasActiveModelPlacement: Bool {
-        isPickingPatternCenter || isPickingModelPlaneFace || isPickingDraftWalls || holePatternPick != nil
+        isPickingPatternCenter || isPickingModelPlaneFace || isPickingDraftWalls || isPickingExtrusionContour || holePatternPick != nil
     }
     var canPickInViewport: Bool {
         !isEditingParameters && featureMove == nil && confirmation == nil && (faceRepair != nil || (!isWorking && preview == nil
@@ -571,7 +573,10 @@ final class SceneDocument: ObservableObject {
 
     var viewportHighlightedProfile: CADID? {
         guard showsModelInputs, !isEditingParameters else { return nil }
-        if let command { return command.kind.usesProfile ? command.editingProfile : nil }
+        if let command {
+            if command.acceptsSweepExtent, !command.usesThinWall, command.profileCurveIDs != nil { return nil }
+            return command.kind.usesProfile ? command.editingProfile : nil
+        }
         if let pathPlane { return pathPlane.path }
         if inspectingSolidDuringSketch { return sketch?.id }
         return selectedFeature
@@ -580,6 +585,17 @@ final class SceneDocument: ObservableObject {
     var viewportSweepPath: Set<ViewportSketchPath.Reference> {
         guard showsModelInputs, let command, command.kind == .sweep, let path = command.sweep.pathSketch else { return [] }
         return Set(command.sweep.pathEntities.map { .init(profile: path, entity: $0, isAxis: false) })
+    }
+
+    var viewportSelectedExtrusionContours: Set<ViewportSketchPath.Reference> {
+        guard showsModelInputs, let command, command.acceptsSweepExtent, !command.usesThinWall,
+              let profile = command.profile, let ids = command.profileCurveIDs else { return [] }
+        return Set(ids.map { .init(profile: profile, entity: $0, isAxis: false) })
+    }
+
+    var viewportPickableExtrusionContours: Set<ViewportSketchPath.Reference> {
+        guard isPickingExtrusionContour, let profile = command?.profile else { return [] }
+        return Set(extrusionContourOptions.flatMap(\.entities).map { .init(profile: profile, entity: $0, isAxis: false) })
     }
 
     var viewportPathPlaneSegment: ViewportSketchPath.Reference? {
@@ -903,7 +919,7 @@ final class SceneDocument: ObservableObject {
         guard showsModelInputs, let command, command.acceptsSweepExtent, command.usesStartOffset,
               let profile = command.profile, let sketch = authoringPart.sketches[profile],
               let frame = extrusionStartFrame(for: command, from: sketch.frame), frame != sketch.frame else { return [] }
-        return sketch.solution.sketch.entities.filter { !$0.construction }.map { entity in
+        return extrusionInputCurves(from: sketch.solution.sketch, command: command).map { entity in
             ViewportSketch(reference: .init(profile: profile, entity: entity.id, isAxis: false),
                            curve: entity.curve, frame: frame)
         }
@@ -919,8 +935,13 @@ final class SceneDocument: ObservableObject {
               let pattern = try? command.repetitionPattern(unit: unit) else { return nil }
         let draft = sketch.solution.sketch
         if case .circular(let circle) = pattern, (try? circle.validateCenter(in: draft.coordinateSpace)) == nil { return nil }
-        return SketchPatternLayout(profile: profile, frame: frame, entities: draft.entities.filter { !$0.construction },
+        return SketchPatternLayout(profile: profile, frame: frame, entities: extrusionInputCurves(from: draft, command: command),
                                    pattern: pattern, snapPoints: isPickingPatternCenter ? sketchPatternSnapPoints(in: draft) : [])
+    }
+
+    private func extrusionInputCurves(from draft: SketchDraft, command: ModelCommand) -> [SketchEntity] {
+        let chosen = command.usesThinWall ? nil : command.profileCurveIDs.map(Set.init)
+        return draft.entities.filter { !$0.construction && (chosen?.contains($0.id) ?? true) }
     }
 
     var viewportBodyPatternGuide: BodyPatternGuide? {
@@ -1341,7 +1362,10 @@ final class SceneDocument: ObservableObject {
     }
 
     private func sketchesForFitSelection(picks: [Pick]) -> [ViewportSketch] {
-        guard picks.isEmpty, let profile = viewportHighlightedProfile else { return [] }
+        guard picks.isEmpty else { return [] }
+        let contours = viewportSelectedExtrusionContours
+        if !contours.isEmpty { return viewportSketches.filter { contours.contains($0.reference) } }
+        guard let profile = viewportHighlightedProfile else { return [] }
         return viewportSketches.filter { $0.reference.profile == profile }
     }
 
@@ -3986,6 +4010,7 @@ final class SceneDocument: ObservableObject {
             draft.mode = parameters.mode
             draft.direction = parameters.direction
             draft.extent = parameters.extent
+            draft.profileCurveIDs = parameters.profileCurveIDs
             if let offset = parameters.startOffset {
                 draft.usesStartOffset = true
                 draft.startOffset = Dimensions.format(offset, unit: unit)
@@ -4160,14 +4185,17 @@ final class SceneDocument: ObservableObject {
         let changedChamferEdges = isPickingModelPlaneFace && value.kind == .chamfer
             && (previous.target != value.target || previous.edgeSlots != value.edgeSlots)
         let endedFacePlacement = isPickingModelPlaneFace && !value.picksModelFace
+        let endedContourPlacement = isPickingExtrusionContour
+            && (previous.profile != value.profile || value.profileCurveIDs == nil || value.usesThinWall)
         let unavailableHolePick = holePatternPick.map { !$0.isAvailable(in: value) } ?? false
-        if changedCenterPlane || changedFaceTarget || changedChamferEdges || endedFacePlacement || unavailableHolePick,
+        if changedCenterPlane || changedFaceTarget || changedChamferEdges || endedFacePlacement || endedContourPlacement || unavailableHolePick,
            stopModelPlacement() {
             automaticPreview = true
         }
         if preview == nil && (!profileIssues.isEmpty || previous.needsTarget != value.needsTarget ||
                              previous.target != value.target || previous.tool != value.tool ||
                              previous.edgeSlots != value.edgeSlots || previous.profile != value.profile || previous.axis != value.axis
+                             || previous.profileCurveIDs != value.profileCurveIDs || previous.usesThinWall != value.usesThinWall
                              || previous.modelFaceSupport != value.modelFaceSupport
                              || previous.alignmentMovingFace != value.alignmentMovingFace
                              || previous.alignmentFixedFace != value.alignmentFixedFace
@@ -4202,8 +4230,70 @@ final class SceneDocument: ObservableObject {
         guard command.profile != profile else { return }
         changeCommand { value in
             value.profile = profile
+            if value.profileCurveIDs != nil { value.profileCurveIDs = [] }
             if value.kind == .revolve { value.axis = axes(in: profile).first?.id }
         }
+    }
+
+    var extrusionContourOptions: [ExtrusionContour] {
+        guard let command, command.acceptsSweepExtent, !command.usesThinWall,
+              let ids = command.profileCurveIDs, let profile = command.profile,
+              let sketch = authoringPart.sketches[profile] else { return [] }
+        let draft = sketch.solution.sketch
+        let options = ExtrusionContour.closed(in: draft)
+        let selection = Set(ids)
+        let represented = Set(options.filter { selection.isSuperset(of: $0.entities) }.flatMap(\.entities))
+        guard represented != selection else { return options }
+
+        // A later sketch edit can attach an unused branch to an existing selected contour.
+        // Keep that contour available if its selected curves still close on their own.
+        var subset = draft
+        subset.entities.removeAll { !selection.contains($0.id) }
+        let selected = ExtrusionContour.closed(in: subset).filter { !represented.isSuperset(of: $0.entities) }
+        return options + selected
+    }
+
+    var hasUnavailableExtrusionContours: Bool {
+        guard let command, !command.usesThinWall, let ids = command.profileCurveIDs, !ids.isEmpty else { return false }
+        let selection = Set(ids)
+        let represented = Set(extrusionContourOptions.filter { selection.isSuperset(of: $0.entities) }.flatMap(\.entities))
+        return represented != selection
+    }
+
+    func setUsesSelectedContours(_ enabled: Bool) {
+        guard let command, command.acceptsSweepExtent, !command.usesThinWall,
+              (command.profileCurveIDs != nil) != enabled else { return }
+        changeCommand { $0.profileCurveIDs = enabled ? [] : nil }
+    }
+
+    func toggleExtrusionContour(_ id: CADID) {
+        guard let ids = command?.profileCurveIDs,
+              let contour = extrusionContourOptions.first(where: { $0.id == id }) else { return }
+        var selected = Set(ids)
+        if selected.isSuperset(of: contour.entities) { selected.subtract(contour.entities) }
+        else { selected.formUnion(contour.entities) }
+        changeCommand { $0.profileCurveIDs = selected.sorted() }
+    }
+
+    func clearExtrusionContours() {
+        guard command?.profileCurveIDs != nil else { return }
+        changeCommand { $0.profileCurveIDs = [] }
+    }
+
+    func toggleExtrusionContourPicking() {
+        guard let ids = command?.profileCurveIDs, !fileFinalizing, confirmation == nil, !isWorking || isPreviewing else { return }
+        if isPickingExtrusionContour {
+            if stopModelPlacement() { previewCommand() }
+            return
+        }
+        guard !extrusionContourOptions.isEmpty else { return }
+        let resumePreview = preview != nil || isPreviewing || resumesPreviewAfterPlacement
+        _ = stopModelPlacement()
+        if isPreviewing { cancelLoad(keepingPreview: true) }
+        bodyPickRole = nil
+        extrusionContourPickSnapshot = ids
+        resumesPreviewAfterPlacement = resumePreview
+        viewportGeneration = UUID()
     }
 
     func setLoftProfile(_ profile: CADID?, at index: Int) {
@@ -4780,6 +4870,7 @@ final class SceneDocument: ObservableObject {
         cancelHolePointPlacement()
         isPickingPatternCenter = false
         isPickingModelPlaneFace = false
+        extrusionContourPickSnapshot = nil
         alignmentFacePick = nil
         draftWallPickSnapshot = nil
         holePatternPick = nil
@@ -4855,6 +4946,7 @@ final class SceneDocument: ObservableObject {
         settledPreview = nil
         isPickingPatternCenter = false
         isPickingModelPlaneFace = false
+        extrusionContourPickSnapshot = nil
         alignmentFacePick = nil
         draftWallPickSnapshot = nil
         holePatternPick = nil
@@ -5260,6 +5352,11 @@ final class SceneDocument: ObservableObject {
                 if stopModelPlacement() { previewCommand() }
                 return
             }
+            if let snapshot = extrusionContourPickSnapshot {
+                changeCommand { $0.profileCurveIDs = snapshot }
+                if stopModelPlacement() { previewCommand() }
+                return
+            }
             if isPickingPatternCenter || isPickingModelPlaneFace {
                 if isPickingModelPlaneFace, command?.kind == .bodyPattern || command?.kind == .draft, isWorking, !isPreviewing {
                     cancelLoad(keepingPreview: true)
@@ -5616,6 +5713,12 @@ final class SceneDocument: ObservableObject {
               bodyPickRole == nil else { return }
         let id = reference.profile
         if let command {
+            if isPickingExtrusionContour {
+                guard id == command.profile, !reference.isAxis,
+                      let contour = extrusionContourOptions.first(where: { $0.entities.contains(reference.entity) }) else { return }
+                toggleExtrusionContour(contour.id)
+                return
+            }
             guard command.kind.usesProfile else { return }
             if reference.isAxis {
                 guard command.kind == .revolve, command.profile == id,
@@ -6195,6 +6298,7 @@ final class SceneDocument: ObservableObject {
         holePatternPick = nil
         isPickingPatternCenter = false
         isPickingModelPlaneFace = false
+        extrusionContourPickSnapshot = nil
         alignmentFacePick = nil
         draftWallPickSnapshot = nil
         resumesPreviewAfterPlacement = false

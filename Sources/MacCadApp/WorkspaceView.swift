@@ -1727,9 +1727,12 @@ struct WorkspaceView: View {
                 [FeatureValue("Cross Section", .text("Thin Wall")),
                  FeatureValue("Wall Thickness", .length($0), input: .thinWallThickness)]
             } ?? []
+            let profile = extrusion.profileCurveIDs.map {
+                [FeatureValue("Profile Geometry", .text($0.count == 1 ? "1 selected curve" : "\($0.count) selected curves"))]
+            } ?? []
             let start = extrusion.startOffset.map { [FeatureValue("Start Offset", .length($0), input: .startOffset)] } ?? []
-            return crossSection + start + depth + [FeatureValue("Direction", .text(direction)),
-                                                   FeatureValue("Result", .text(extrusion.mode.title))] + patternValues(extrusion.pattern)
+            return crossSection + profile + start + depth + [FeatureValue("Direction", .text(direction)),
+                                                             FeatureValue("Result", .text(extrusion.mode.title))] + patternValues(extrusion.pattern)
         case .revolve(let revolve):
             return [FeatureValue("Angle", .angle(revolve.angle), input: .amount), FeatureValue("Result", .text(revolve.mode.title))]
         case .hole(let hole):
@@ -1919,18 +1922,8 @@ struct WorkspaceView: View {
                             sweepFields(command)
                         } else if command.kind.usesProfile {
                             if command.acceptsSweepExtent { extrusionCrossSection(command) }
-                            Picker(command.usesThinWall ? "Path" : "Profile",
-                                   selection: Binding(get: { command.profile }, set: document.setCommandProfile)) {
-                                Text("Select a sketch").tag(nil as CADID?)
-                                profileOptions(command)
-                            }
-                            .modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
-                            if document.canEditCommandProfile {
-                                Button(command.usesThinWall ? "Edit Path" : "Edit Profile",
-                                       systemImage: "square.and.pencil", action: document.editCommandProfile)
-                                    .disabled(document.isWorking || document.fileFinalizing)
-                            }
-                            if document.showsModelInputs {
+                            modelingProfileFields(command)
+                            if document.showsModelInputs && (command.usesThinWall || command.profileCurveIDs == nil) {
                                 let prompt = if command.usesThinWall {
                                     "Pick one unbranched sketch path or one circle. Line corners are mitered, and arcs must join tangentially."
                                 } else if command.kind != .revolve {
@@ -2276,6 +2269,77 @@ struct WorkspaceView: View {
                 .help("Thickness is centered on the sketch path")
             }
         }
+    }
+
+    private func modelingProfileFields(_ command: ModelCommand) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker(command.usesThinWall ? "Path" : "Profile",
+                   selection: Binding(get: { command.profile }, set: document.setCommandProfile)) {
+                Text("Select a sketch").tag(nil as CADID?)
+                profileOptions(command)
+            }
+            if document.canEditCommandProfile {
+                Button(command.usesThinWall ? "Edit Path" : "Edit Profile",
+                       systemImage: "square.and.pencil", action: document.editCommandProfile)
+                    .disabled(document.isWorking || document.fileFinalizing)
+            }
+            if command.acceptsSweepExtent && !command.usesThinWall && command.profile != nil {
+                Picker("Profile Geometry", selection: Binding(get: { command.profileCurveIDs != nil },
+                                                               set: document.setUsesSelectedContours)) {
+                    Text("Whole Sketch").tag(false)
+                    Text("Selected Contours").tag(true)
+                }
+                if let selected = command.profileCurveIDs {
+                    extrusionContourFields(selected: Set(selected))
+                }
+            }
+        }
+        .modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
+    }
+
+    private func extrusionContourFields(selected: Set<CADID>) -> some View {
+        let contours = document.extrusionContourOptions
+        let rows = LazyVStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(contours.enumerated()), id: \.element.id) { index, contour in
+                let included = contour.entities.allSatisfy(selected.contains)
+                Toggle("Contour \(index + 1) · \(contour.kindLabel)", isOn: Binding(get: { included }, set: { value in
+                    if value != included { document.toggleExtrusionContour(contour.id) }
+                }))
+                .toggleStyle(.checkbox)
+                .accessibilityIdentifier("extrusion-contour-\(index + 1)")
+            }
+        }
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Button(document.isPickingExtrusionContour ? "Done Picking" : "Pick Contours",
+                       systemImage: document.isPickingExtrusionContour ? "checkmark" : "cursorarrow",
+                       action: document.toggleExtrusionContourPicking)
+                    .disabled(contours.isEmpty && !document.isPickingExtrusionContour)
+                    .help("Click a contour boundary in the viewport to include or exclude it")
+                Button("Clear Contours", action: document.clearExtrusionContours)
+                    .disabled(selected.isEmpty)
+            }
+            if document.hasUnavailableExtrusionContours {
+                Label("The sketch changed. Clear the selection and choose its current contours.",
+                      systemImage: "exclamationmark.link")
+                    .font(.caption).foregroundStyle(style.invalid)
+            }
+            if contours.isEmpty {
+                Text("Edit the sketch to close a contour.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                if contours.count > 5 {
+                    ScrollView { rows }.frame(maxHeight: 125)
+                } else {
+                    rows
+                }
+                if !document.isPickingExtrusionContour {
+                    Text("Select an outer and inner contour together to leave an opening.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .disabled((document.isWorking && !document.isPreviewing) || document.fileFinalizing)
     }
 
     private func extrusionStartFields(_ command: ModelCommand) -> some View {
