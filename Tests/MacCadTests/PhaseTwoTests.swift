@@ -10,6 +10,54 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testVertexToFaceDistancePreservesPreselectionAndPickOrder() async throws {
+        let service = geometry
+        let (history, _, stock) = try await makeStockHistory(size: Point2(12, 8), thickness: 6, geometry: service)
+        let profile = try await add(Feature.rectSketch(Point2(16, 2), Point2(25, 5)), to: history)
+        let probe = try await add(Feature.extrude(profile.id, distance: 3), to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        let baseline = document.part.package.manifest
+        let stockBody = try bodyFor(stock.id, in: document.part)
+        let probeBody = try bodyFor(probe.id, in: document.part)
+        let faceKey = try await stockBody.planarFace(normal: SIMD3(1, 0, 0), offset: 12, geometry: service)
+        let face = SceneDocument.Pick(kind: .face, version: stockBody.version, key: faceKey)
+        let mesh = probeBody.scene.mesh
+        let offset = try XCTUnwrap(mesh.corners.firstIndex { simd_distance(mesh.worldPoint($0), SIMD3(16, 2, 3)) < 1e-8 })
+        let vertex = SceneDocument.Pick(kind: .vertex, version: probeBody.version, key: "", meshOrdinal: UInt32(offset + 1))
+
+        func reading() async throws -> MeasurementReading {
+            for _ in 0..<200 {
+                if case .reading(let result) = document.measurement { return result }
+                if case .failed(let message) = document.measurement { throw SketchError.invalid(message) }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            throw SketchError.invalid("The vertex-to-face reading did not complete.")
+        }
+
+        document.select(face, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(CommandSearch.Command.matching("Measure Vertex to Face", in: document).first, .measureVertexFaceDistance)
+        document.measureVertexFaceDistance()
+        XCTAssertEqual(document.distanceSource, .vertexFace)
+        XCTAssertEqual(document.picks, [face])
+        XCTAssertEqual(document.measurementPickKind, .vertex)
+        document.select(vertex, additive: true, generation: document.viewportGeneration)
+        let initial = try await reading()
+        XCTAssertEqual(initial.magnitude, 4, accuracy: 1e-8)
+        let initialSpan = try XCTUnwrap(initial.span)
+        assertDistance(initialSpan.first, SIMD3(12, 2, 3), accuracy: 1e-8)
+        assertDistance(initialSpan.delta, SIMD3(4, 0, 0), accuracy: 1e-8)
+
+        document.select(vertex, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.measurementPickKind, .face)
+        document.select(face, additive: true, generation: document.viewportGeneration)
+        let reversed = try await reading()
+        assertDistance(try XCTUnwrap(reversed.span).delta, SIMD3(-4, 0, 0), accuracy: 1e-8)
+        document.select(face, additive: true, generation: document.viewportGeneration)
+        XCTAssertEqual(document.picks, [vertex])
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
+    }
+
     @MainActor func testEdgeToFaceDistanceKeepsPreselectedFaceAndSignedPickOrder() async throws {
         let service = geometry
         let (history, _, firstExtrusion) = try await makeStockHistory(size: Point2(12, 8), thickness: 6, geometry: service)

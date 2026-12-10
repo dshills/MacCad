@@ -11553,6 +11553,58 @@ final class PhaseThreeTests: XCTestCase {
         } verify: { failure in XCTAssertEqual(failure.kind, .reference) }
     }
 
+    @MainActor func testVertexFaceDistanceUsesOpeningsAndCurvedTrims() async throws {
+        let service = geometry, origin = SIMD3<Double>(74_000, -51_000, 32_000)
+        let annulus = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 6)),
+                                             SketchEntity(.circle(center: .zero, radius: 3))])
+        let rings = try await service.extrude(annulus, frame: SketchFrame(.xy), distance: 8)
+        let imported = try await roundTripSTEP(try XCTUnwrap(rings.first?.solid), geometry: service)
+        let ring = try await service.scene(for: service.transform(imported, by: .init(translation: origin)))
+        var top: UInt32?, outerWall: UInt32?
+        for ordinal in Set(ring.mesh.faceKeys) {
+            if ring.mesh.planarFaceKeys.contains(ordinal) {
+                let (_, centroid) = try await service.measure(ring.solid, key: "", kind: .area, meshOrdinal: ordinal)
+                if abs(centroid.z - origin.z - 8) < 1e-8 { top = ordinal }
+            } else {
+                let diameter = try await service.diameter(of: ring.solid, key: "", source: .face, meshOrdinal: ordinal)
+                if abs(diameter - 12) < 1e-8 { outerWall = ordinal }
+            }
+        }
+        let topFace = try XCTUnwrap(top), cylindricalFace = try XCTUnwrap(outerWall)
+
+        let box = try await service.box(width: 1, depth: 1, height: 1)
+        func measure(at offset: SIMD3<Double>, to face: UInt32, vertexKey: String? = nil) async throws
+            -> (distance: Double, vertexPoint: SIMD3<Double>, facePoint: SIMD3<Double>) {
+            let probe = try await service.scene(for: service.transform(box, by: .init(translation: origin + offset)))
+            let corner = try XCTUnwrap(probe.mesh.corners.firstIndex {
+                simd_distance(probe.mesh.worldPoint($0), origin + offset) < 1e-8
+            })
+            return try await service.vertexFaceDistance(probe.solid, vertexKey: vertexKey ?? "", vertexMeshOrdinal: UInt32(corner + 1),
+                                                        to: ring.solid, faceKey: "", faceMeshOrdinal: face)
+        }
+
+        let overOpening = try await measure(at: SIMD3(1, 0, 8), to: topFace)
+        XCTAssertEqual(overOpening.distance, 2, accuracy: 1e-8)
+        assertDistance(overOpening.vertexPoint, origin + SIMD3(1, 0, 8), accuracy: 1e-8)
+        assertDistance(overOpening.facePoint, origin + SIMD3(3, 0, 8), accuracy: 1e-8)
+
+        let contact = try await measure(at: SIMD3(4, 0, 8), to: topFace)
+        XCTAssertEqual(contact.distance, 0)
+        assertDistance(contact.vertexPoint, contact.facePoint, accuracy: 1e-8)
+
+        let radial = try await measure(at: SIMD3(10, 0, 6), to: cylindricalFace)
+        XCTAssertEqual(radial.distance, 4, accuracy: 1e-8)
+        assertDistance(radial.facePoint, origin + SIMD3(6, 0, 6), accuracy: 1e-8)
+
+        let pastCylinder = try await measure(at: SIMD3(10, 0, 11), to: cylindricalFace)
+        XCTAssertEqual(pastCylinder.distance, 5, accuracy: 1e-8)
+        assertDistance(pastCylinder.facePoint, origin + SIMD3(6, 0, 8), accuracy: 1e-8)
+
+        try await assertGeometryFailure("A stale persistent vertex must fail instead of using an ordinal.") {
+            _ = try await measure(at: SIMD3(1, 0, 8), to: topFace, vertexKey: "missing-vertex")
+        } verify: { failure in XCTAssertEqual(failure.kind, .reference) }
+    }
+
     @MainActor func testEdgeFaceDistanceUsesFiniteTrimsAndFindsInteriorContact() async throws {
         let service = geometry, origin = SIMD3<Double>(74_000, -51_000, 32_000)
         func place(_ solid: Solid, at offset: SIMD3<Double>) async throws -> SolidScene {

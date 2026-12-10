@@ -607,7 +607,8 @@ final class SceneDocument: ObservableObject {
     func showCommandSearch() { if canFindCommand { commandSearch = true } }
     var showsModelInputs: Bool { preview == nil && confirmation == nil }
     var viewportShowsTangentEdges: Bool {
-        showsTangentEdges || measurementPickKind == .edge || measuresEdgeFaceDistance || angledPlane?.picking == .edge
+        showsTangentEdges || measurementPickKind == .edge
+            || (measuresFacePairDistance && distanceSource.pickKind == .edge) || angledPlane?.picking == .edge
             || sketchEdgeProjection != nil || isPickingRevolveAxisEdge || (showsModelInputs && command?.kind.usesEdges == true)
     }
     func toggleTangentEdges() { showsTangentEdges.toggle(); viewportGeneration = UUID() }
@@ -5642,7 +5643,7 @@ final class SceneDocument: ObservableObject {
         }
         if let pick, additive, measurementMode != .wallThickness {
             if let index = picks.firstIndex(of: pick) { picks.remove(at: index) }
-            else if measuresEdgeFaceDistance, let index = picks.firstIndex(where: { $0.kind == pick.kind }) { picks[index] = pick }
+            else if measuresFacePairDistance, let index = picks.firstIndex(where: { $0.kind == pick.kind }) { picks[index] = pick }
             else { picks.append(pick) }
         } else {
             picks = pick.map { [$0] } ?? []
@@ -5736,6 +5737,7 @@ final class SceneDocument: ObservableObject {
     func measureFaceDistance() { beginDistanceMeasurement(.faces) }
     func measureEdgeDistance() { beginDistanceMeasurement(.edges) }
     func measureEdgeFaceDistance() { beginDistanceMeasurement(.edgeFace) }
+    func measureVertexFaceDistance() { beginDistanceMeasurement(.vertexFace) }
     func measureCenterDistance() { beginDistanceMeasurement(.circleCenters) }
     func measureWallThickness() { beginMeasurementMode(.wallThickness) }
     func measurePitchCircle() { beginMeasurementMode(.pitchCircle) }
@@ -5749,7 +5751,8 @@ final class SceneDocument: ObservableObject {
     var measurementPickKind: Pick.Kind? {
         switch measurementMode {
         case .diameter: diameterSource.pickKind
-        case .distance where measuresEdgeFaceDistance: picks.first?.kind == .edge ? .face : .edge
+        case .distance where distanceSource.pairsWithFace:
+            picks.first?.kind == distanceSource.pickKind ? .face : distanceSource.pickKind
         case .distance: distanceSource.pickKind
         case .angle: angleSource.pickKind
         default: measurementMode?.pickKind
@@ -5758,10 +5761,10 @@ final class SceneDocument: ObservableObject {
 
     var measuresCircleCenters: Bool { measurementMode == .distance && distanceSource == .circleCenters }
     var measuresCircularEdgesOnly: Bool { measuresCircleCenters || measurementMode == .pitchCircle }
-    private var measuresEdgeFaceDistance: Bool { measurementMode == .distance && distanceSource == .edgeFace }
+    private var measuresFacePairDistance: Bool { measurementMode == .distance && distanceSource.pairsWithFace }
 
     private func acceptsMeasurementPick(_ pick: Pick) -> Bool {
-        if measuresEdgeFaceDistance { return distanceSource.supports(pick.kind) }
+        if measuresFacePairDistance { return distanceSource.supports(pick.kind) }
         if let kind = measurementPickKind, pick.kind != kind { return false }
         guard measuresCircularEdgesOnly else { return true }
         guard let mesh = part.versions[pick.version]?.scene.mesh else { return false }
@@ -5772,7 +5775,7 @@ final class SceneDocument: ObservableObject {
 
     private func compatibleMeasurementPicks() -> [Pick] {
         let accepted = picks.filter(acceptsMeasurementPick)
-        guard measuresEdgeFaceDistance else { return accepted }
+        guard measuresFacePairDistance else { return accepted }
         var kinds = Set<Pick.Kind>()
         return accepted.filter { kinds.insert($0.kind).inserted }
     }
@@ -5946,7 +5949,7 @@ final class SceneDocument: ObservableObject {
             let source = mode == .distance ? distanceSource : .vertices
             if selection.count == 1, source.supports(selection[0].kind) { return nil }
             guard selection.count == 2, selection.allSatisfy({ source.supports($0.kind) }),
-                  source != .edgeFace || selection[0].kind != selection[1].kind else {
+                  !source.pairsWithFace || selection[0].kind != selection[1].kind else {
                 throw SketchError.invalid(source.requiredSelection)
             }
             let first = selection[0], second = selection[1]
@@ -5965,15 +5968,23 @@ final class SceneDocument: ObservableObject {
                                                              distinctOccurrences: first.version.bodyId != second.version.bodyId)
                 return MeasurementReading(mode: .distance, magnitude: result.distance,
                                           span: .init(first: result.firstPoint, second: result.secondPoint))
-            case .edgeFace:
-                let edgeIsFirst = first.kind == .edge
-                let (edge, face) = edgeIsFirst ? (first, second) : (second, first)
-                let result = try await geometry.edgeFaceDistance(edgeIsFirst ? from : to, edgeKey: edge.key,
-                                                                 edgeMeshOrdinal: edge.meshOrdinal, to: edgeIsFirst ? to : from,
-                                                                 faceKey: face.key, faceMeshOrdinal: face.meshOrdinal)
-                let span = edgeIsFirst ? MeasurementReading.Span(first: result.edgePoint, second: result.facePoint)
-                    : MeasurementReading.Span(first: result.facePoint, second: result.edgePoint)
-                return MeasurementReading(mode: .distance, magnitude: result.distance, span: span)
+            case .vertexFace, .edgeFace:
+                let faceIsFirst = first.kind == .face
+                let (subject, face) = faceIsFirst ? (second, first) : (first, second)
+                let (subjectSolid, faceSolid) = faceIsFirst ? (to, from) : (from, to)
+                let (distance, subjectPoint, facePoint): (Double, SIMD3<Double>, SIMD3<Double>)
+                if source == .edgeFace {
+                    (distance, subjectPoint, facePoint) = try await geometry.edgeFaceDistance(
+                        subjectSolid, edgeKey: subject.key, edgeMeshOrdinal: subject.meshOrdinal,
+                        to: faceSolid, faceKey: face.key, faceMeshOrdinal: face.meshOrdinal)
+                } else {
+                    (distance, subjectPoint, facePoint) = try await geometry.vertexFaceDistance(
+                        subjectSolid, vertexKey: subject.key, vertexMeshOrdinal: subject.meshOrdinal,
+                        to: faceSolid, faceKey: face.key, faceMeshOrdinal: face.meshOrdinal)
+                }
+                let span = faceIsFirst ? MeasurementReading.Span(first: facePoint, second: subjectPoint)
+                    : MeasurementReading.Span(first: subjectPoint, second: facePoint)
+                return MeasurementReading(mode: .distance, magnitude: distance, span: span)
             case .vertices:
                 (_, a) = try await geometry.measure(from, key: first.key, kind: .vertex, meshOrdinal: first.meshOrdinal)
                 (_, b) = try await geometry.measure(to, key: second.key, kind: .vertex, meshOrdinal: second.meshOrdinal)

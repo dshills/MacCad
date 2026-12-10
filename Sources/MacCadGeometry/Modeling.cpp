@@ -7494,7 +7494,9 @@ MCGStatus trimmedDistance(TopAbs_ShapeEnum firstType, const MCGShape *first, con
                           bool distinctOccurrences, MCGFaceDistance *out) {
     const bool mixed = firstType != secondType;
     const bool edges = firstType == TopAbs_EDGE;
+    const bool vertex = firstType == TopAbs_VERTEX;
     if (!out) {
+        if (vertex) { return status(MCG_INVALID_INPUT, "A vertex-to-face distance output is required."); }
         if (mixed) { return status(MCG_INVALID_INPUT, "An edge-to-face distance output is required."); }
         return status(MCG_INVALID_INPUT, edges ? "An edge distance output is required." : "A face distance output is required.");
     }
@@ -7503,6 +7505,9 @@ MCGStatus trimmedDistance(TopAbs_ShapeEnum firstType, const MCGShape *first, con
         const auto a = inspectionSubshape(first, firstType, firstKey, firstOrdinal);
         const auto b = inspectionSubshape(second, secondType, secondKey, secondOrdinal);
         if (a.IsNull() || b.IsNull()) {
+            if (vertex && a.IsNull()) {
+                return status(MCG_REFERENCE_ERROR, "The selected vertex is missing or ambiguous.");
+            }
             if (mixed) {
                 return a.IsNull() ? status(MCG_REFERENCE_ERROR, "The selected edge is missing or ambiguous.", MCG_INPUT_EDGES)
                                   : status(MCG_REFERENCE_ERROR, "The selected face is missing or ambiguous.", MCG_INPUT_FACES);
@@ -7521,6 +7526,7 @@ MCGStatus trimmedDistance(TopAbs_ShapeEnum firstType, const MCGShape *first, con
         BRepBndLib::AddOptimal(a, aBounds, false, true);
         BRepBndLib::AddOptimal(b, bBounds, false, true);
         if (aBounds.IsVoid() || aBounds.IsOpen() || bBounds.IsVoid() || bBounds.IsOpen()) {
+            if (vertex) { return status(MCG_INVALID_SHAPE, "The selected vertex and face need finite bounds."); }
             if (mixed) { return status(MCG_INVALID_SHAPE, "The selected edge and face need finite bounds."); }
             return status(MCG_INVALID_SHAPE, edges ? "The selected edges need finite bounds." : "The selected faces need finite bounds.");
         }
@@ -7533,7 +7539,7 @@ MCGStatus trimmedDistance(TopAbs_ShapeEnum firstType, const MCGShape *first, con
         double distance = std::numeric_limits<double>::infinity();
         gp_Pnt firstPoint, secondPoint;
         closestExtremaPair(left, right, distance, firstPoint, secondPoint);
-        if (distance > Precision::Confusion() && !aBounds.IsOut(bBounds)) {
+        if (!vertex && distance > Precision::Confusion() && !aBounds.IsOut(bBounds)) {
             // A crossing can run entirely in the interiors of both trims. Check
             // their intersection when boundary or stationary extrema didn't find it.
             BRepAlgoAPI_Section section;
@@ -7548,12 +7554,14 @@ MCGStatus trimmedDistance(TopAbs_ShapeEnum firstType, const MCGShape *first, con
             }
         }
         if (!std::isfinite(distance)) {
+            if (vertex) { return status(MCG_KERNEL_ERROR, "OCCT could not measure the shortest distance between the vertex and face."); }
             if (mixed) { return status(MCG_KERNEL_ERROR, "OCCT could not measure the shortest distance between the edge and face."); }
             return status(MCG_KERNEL_ERROR, edges ? "OCCT could not measure the shortest distance between the edges."
                                                   : "OCCT could not measure the shortest distance between the faces.");
         }
         const auto firstWorld = toPoint(firstPoint.Translated(origin)), secondWorld = toPoint(secondPoint.Translated(origin));
         if (!isFinite(firstWorld) || !isFinite(secondWorld)) {
+            if (vertex) { return status(MCG_KERNEL_ERROR, "OCCT returned a nonfinite vertex-to-face distance point."); }
             if (mixed) { return status(MCG_KERNEL_ERROR, "OCCT returned a nonfinite edge-to-face distance point."); }
             return status(MCG_KERNEL_ERROR, edges ? "OCCT returned a nonfinite edge distance point."
                                                   : "OCCT returned a nonfinite face distance point.");
@@ -7581,6 +7589,12 @@ MCGStatus mcg_edge_face_distance(const MCGShape *edgeBody, const char *edgeKey, 
                                  const MCGShape *faceBody, const char *faceKey, uint32_t faceOrdinal,
                                  MCGFaceDistance *out) {
     return trimmedDistance(TopAbs_EDGE, edgeBody, edgeKey, edgeOrdinal, TopAbs_FACE, faceBody, faceKey, faceOrdinal, false, out);
+}
+
+MCGStatus mcg_vertex_face_distance(const MCGShape *vertexBody, const char *vertexKey, uint32_t vertexOrdinal,
+                                   const MCGShape *faceBody, const char *faceKey, uint32_t faceOrdinal,
+                                   MCGFaceDistance *out) {
+    return trimmedDistance(TopAbs_VERTEX, vertexBody, vertexKey, vertexOrdinal, TopAbs_FACE, faceBody, faceKey, faceOrdinal, false, out);
 }
 
 MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t meshOrdinal,
