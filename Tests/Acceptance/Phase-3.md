@@ -1275,6 +1275,22 @@ Standalone OCCT checks covered five mixed stations on offset centers, including 
 
 The full Xcode suite executed 552 tests in 106.357 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and the recovery and temporary directory inventories matched their baselines after cleanup.
 
+## Blueprint hole pattern callouts
+
+### Native walkthrough
+
+In Blueprint Top view, the selected bolt circle displayed five Ø4.5 mm through cuts, a Ø9 mm countersink at 90°, PCD Ø56 mm, a +60° step, and six planned positions with one omitted. The leader ended at a visible countersink rim.
+
+Previewing an entrance diameter of 4 mm disabled Apply and kept the previous preview. The callout still showed the displayed Ø9 mm countersink and five cuts. Restoring the omitted position in the checklist previewed six cuts at the same pitch and removed the exclusion line. Cancel left the original test configuration intact.
+
+After reopening, the 77 percent shaded split left a 167-point Blueprint pane. Fitting the flange in that pane wrapped the shaft depth and countersink angle onto clean lines. The pitch, step, and exclusion note remained legible and the entrance rim stayed visible.
+
+### Hosted Xcode checks
+
+The regressions check intersecting diagnostic categories, dormant omissions, inch formatting, clockwise partial spacing, signed grid steps, drill-point and counterbore details, and the To Face depth label. The placement check covers pane corners, a narrow pane, leader contact on the box edge, and wrapping between dimensional groups.
+
+The full Xcode suite executed 555 tests in 104.825 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and the recovery and temporary inventories matched their baselines after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

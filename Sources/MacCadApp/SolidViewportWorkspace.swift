@@ -1027,6 +1027,59 @@ struct BlueprintFaceAnchors: Sendable {
     }
 }
 
+struct BlueprintCalloutPlacement {
+    static let margin: CGFloat = 8
+    let box: CGRect
+    let contact: CGPoint
+
+    static func wrappedLines(_ lines: [String], width: CGFloat, measure: (String) -> CGFloat) -> [String] {
+        lines.flatMap { line -> [String] in
+            let groups = line.components(separatedBy: " · ")
+            guard groups.count > 1 else { return [line] }
+            var result: [String] = []
+            var row = groups[0]
+            for group in groups.dropFirst() {
+                let combined = "\(row) · \(group)"
+                if measure(combined) <= width {
+                    row = combined
+                } else {
+                    result.append(row)
+                    row = group
+                }
+            }
+            result.append(row)
+            return result
+        }
+    }
+
+    static func resolve(anchor: CGPoint, boxSize: CGSize, in pane: CGRect) -> Self? {
+        let available = pane.insetBy(dx: margin, dy: margin)
+        guard pane.contains(anchor), boxSize.width > 0, boxSize.height > 0,
+              boxSize.width <= available.width, boxSize.height <= available.height else { return nil }
+
+        let clearance: CGFloat = 16
+        for y in [anchor.y - boxSize.height - clearance, anchor.y + clearance] {
+            for x in [anchor.x + clearance, anchor.x - boxSize.width - clearance] {
+                let origin = CGPoint(x: min(available.maxX - boxSize.width, max(available.minX, x)),
+                                     y: min(available.maxY - boxSize.height, max(available.minY, y)))
+                let box = CGRect(origin: origin, size: boxSize)
+                guard !box.insetBy(dx: -3, dy: -3).contains(anchor) else { continue }
+                let straightEdges = box.insetBy(dx: min(4, box.width / 2), dy: min(4, box.height / 2))
+                let contact: CGPoint
+                if anchor.x < box.minX || anchor.x > box.maxX {
+                    contact = CGPoint(x: anchor.x < box.minX ? box.minX : box.maxX,
+                                      y: min(straightEdges.maxY, max(straightEdges.minY, anchor.y)))
+                } else {
+                    contact = CGPoint(x: min(straightEdges.maxX, max(straightEdges.minX, anchor.x)),
+                                      y: anchor.y < box.minY ? box.minY : box.maxY)
+                }
+                return Self(box: box, contact: contact)
+            }
+        }
+        return nil
+    }
+}
+
 private struct BlueprintCallout: View {
     let camera: Camera
     let split: Double
@@ -1041,25 +1094,30 @@ private struct BlueprintCallout: View {
             guard let projection = BlueprintProjection(camera: camera, split: split, size: size, displayScale: displayScale),
                   let anchor = anchorPoint(projection) else { return }
             let pane = projection.pane
+            let padding = CGSize(width: 6, height: 4)
+            let width = pane.width - 2 * (BlueprintCalloutPlacement.margin + padding.width)
+            guard width > 0 else { return }
 
-            let text = context.resolve(Text(lines.joined(separator: "\n"))
-                .font(.system(.caption, design: .monospaced)).foregroundStyle(tint))
-            let margin: CGFloat = 8
-            let textSize = text.measure(in: size)
-            let boxSize = CGSize(width: textSize.width + 12, height: textSize.height + 8)
-            guard boxSize.width <= pane.width - 2 * margin, boxSize.height <= pane.height - 2 * margin else { return }
-            let x = min(pane.maxX - boxSize.width - margin, max(pane.minX + margin, anchor.x + 18))
-            let y = min(pane.maxY - boxSize.height - margin, max(pane.minY + margin, anchor.y - boxSize.height - 15))
-            let box = CGRect(origin: CGPoint(x: x, y: y), size: boxSize)
-            let contact = CGPoint(x: anchor.x < box.midX ? box.minX : box.maxX, y: box.midY)
+            let font = Font.system(.caption, design: .monospaced)
+            let ideal = CGFloat.greatestFiniteMagnitude
+            let idealSize = CGSize(width: ideal, height: ideal)
+            let wrapped = BlueprintCalloutPlacement.wrappedLines(lines, width: width) { line in
+                context.resolve(Text(line).font(font)).measure(in: idealSize).width
+            }
+            let text = context.resolve(Text(wrapped.joined(separator: "\n")).font(font).foregroundStyle(tint))
+            let textSize = text.measure(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+            let boxSize = CGSize(width: min(width, ceil(textSize.width)) + 2 * padding.width,
+                                 height: ceil(textSize.height) + 2 * padding.height)
+            guard let placement = BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: boxSize, in: pane) else { return }
+            let box = placement.box
             var leader = Path()
             leader.move(to: anchor)
-            leader.addLine(to: contact)
+            leader.addLine(to: placement.contact)
             var ink = context
             ink.clip(to: Path(pane))
             ink.stroke(leader, with: .color(tint.opacity(0.8)), lineWidth: 1)
             ink.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(style.paper.opacity(0.96)))
-            ink.draw(text, at: CGPoint(x: box.minX + 6, y: box.minY + 4), anchor: .topLeading)
+            ink.draw(text, in: box.insetBy(dx: padding.width, dy: padding.height))
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -1095,53 +1153,6 @@ enum BlueprintChamferAnnotation: Sendable {
         case .distanceAngle(let distance, let angle):
             return String(localized: "Chamfer \(length(distance)) \(unit.rawValue) × \(Dimensions.formatAngle(angle))°")
         }
-    }
-}
-
-private struct BlueprintHoleAnnotation {
-    let hole: HoleParameters
-    let unit: LengthUnit
-    let diagnostics: CutPatternDiagnostics?
-
-    var lines: [String] {
-        func length(_ value: Double) -> String { "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
-        let depth = switch hole.depth {
-        case .blind(let amount): hole.drillPointAngle == nil ? "\(length(amount)) deep" : "\(length(amount)) cylindrical"
-        case .throughAll: "Through All"
-        case .toFace: "To Face"
-        }
-        let count: Int? = switch hole.pattern {
-        case .rectangular(let grid): grid.columns * grid.rows
-        case .circular(let pattern): pattern.count
-        case nil: nil
-        }
-        let quantity = if let centers = hole.sketchCenters, centers.count > 1 { "\(centers.count)× " } else { "" }
-        var result = ["\(quantity)Ø\(length(hole.diameter)) · \(depth)"]
-        switch hole.entrance {
-        case .standard: break
-        case .counterbore(let diameter, let depth): result.append("Counterbore Ø\(length(diameter)) · \(length(depth)) deep")
-        case .countersink(let diameter, let angle): result.append("Countersink Ø\(length(diameter)) · \(ModelCommand.angleText(angle))°")
-        }
-        if let angle = hole.drillPointAngle, let total = hole.totalBlindDepth {
-            result.append("Drill point \(ModelCommand.angleText(angle))° · \(length(total)) to tip")
-        }
-        if case .circular(let pattern) = hole.pattern {
-            let diameter = hole.pitchCircle?.diameter ?? 2 * simd_distance(pattern.center, hole.center)
-            result.append("PCD \(length(diameter))")
-        }
-        if let count {
-            var patternNotes = ["\(count) pattern positions"]
-            let omitted = hole.pattern?.holePositions.filter(hole.omittedPositions.contains).count ?? 0
-            if omitted > 0 { patternNotes.append("\(omitted) omitted") }
-            if let missed = diagnostics?.positionsWithoutMaterial.count, missed > 0 {
-                patternNotes.append(missed == 1 ? "1 misses stock" : "\(missed) miss stock")
-            }
-            if let coincident = diagnostics?.coincidentPositions.count, coincident > 0 {
-                patternNotes.append(coincident == 1 ? "1 copy at seed" : "\(coincident) copies at seed")
-            }
-            result.append(contentsOf: patternNotes)
-        }
-        return result
     }
 }
 

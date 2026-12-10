@@ -247,3 +247,73 @@ struct BlueprintDimensionsOverlay: View {
         label.draw(text, at: .zero)
     }
 }
+
+struct BlueprintHoleAnnotation {
+    let hole: HoleParameters
+    let unit: LengthUnit
+    let diagnostics: CutPatternDiagnostics?
+
+    var lines: [String] {
+        let depth = switch hole.depth {
+        case .blind(let amount): hole.drillPointAngle == nil ? "\(length(amount)) deep" : "\(length(amount)) cylindrical"
+        case .throughAll: "Through All"
+        case .toFace: "To Face"
+        }
+        let summary = positionSummary
+        let quantity = summary.map { "\($0.cutCount)× " } ?? ""
+        var result = ["\(quantity)Ø\(length(hole.diameter)) · \(depth)"]
+        switch hole.entrance {
+        case .standard: break
+        case .counterbore(let diameter, let depth):
+            result.append("Counterbore Ø\(length(diameter)) · \(length(depth)) deep")
+        case .countersink(let diameter, let angle):
+            result.append("Countersink Ø\(length(diameter)) · \(Dimensions.formatAngle(angle))°")
+        }
+        if let angle = hole.drillPointAngle, let total = hole.totalBlindDepth {
+            result.append("Drill point \(Dimensions.formatAngle(angle))° · \(length(total)) to tip")
+        }
+        switch hole.pattern {
+        case .rectangular(let grid):
+            result.append("Grid \(grid.columns)×\(grid.rows)")
+            var steps: [String] = []
+            if grid.columns > 1 { steps.append("X \(signedLength(grid.columnSpacing))") }
+            if grid.rows > 1 { steps.append("Y \(signedLength(grid.rowSpacing))") }
+            result.append(steps.joined(separator: " · "))
+        case .circular(let pattern):
+            let diameter = hole.pitchCircle?.diameter ?? 2 * simd_distance(pattern.center, hole.center)
+            result.append("PCD Ø\(length(diameter)) · \(signedAngle(pattern.angularStep))° step")
+            if abs(pattern.sweep) < 2 * .pi {
+                result.append("\(signedAngle(pattern.sweep))° sweep")
+            }
+        case nil: break
+        }
+        if let exclusions = summary?.exclusions { result.append(exclusions) }
+        return result
+    }
+
+    private var positionSummary: (cutCount: Int, exclusions: String?)? {
+        let positions = hole.pattern?.holePositions
+        guard let planned = positions?.count ?? hole.sketchCenters?.count else { return nil }
+        func activePositions(_ indices: [Int]?) -> Set<Int> {
+            Set((indices ?? []).filter { (1...planned).contains($0) })
+        }
+        let modeledOmissions = (positions ?? []).enumerated().compactMap { index, position in
+            hole.omittedPositions.contains(position) ? index + 1 : nil
+        }
+        let omitted = activePositions(diagnostics?.omittedPositions).union(modeledOmissions)
+        // Each excluded position gets one reason, with explicit omissions taking priority.
+        let missed = activePositions(diagnostics?.positionsWithoutMaterial).subtracting(omitted)
+        let coincident = activePositions(diagnostics?.coincidentPositions).subtracting(omitted).subtracting(missed)
+        let cutCount = planned - omitted.count - missed.count - coincident.count
+        guard cutCount < planned else { return (cutCount, nil) }
+        let reasons = [(omitted.count, "omitted"), (missed.count, "off stock"), (coincident.count, "coincident")]
+            .compactMap { count, label in count > 0 ? "\(count) \(label)" : nil }
+        return (cutCount, (["\(planned) planned"] + reasons).joined(separator: " · "))
+    }
+
+    private func length(_ value: Double) -> String { "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
+
+    private func signedLength(_ value: Double) -> String { (value > 0 ? "+" : "") + length(value) }
+
+    private func signedAngle(_ value: Double) -> String { (value > 0 ? "+" : "") + Dimensions.formatAngle(value) }
+}

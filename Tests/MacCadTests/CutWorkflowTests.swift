@@ -4726,6 +4726,97 @@ final class CutWorkflowTests: XCTestCase {
         try history.commit(try await history.prepare(package, editing: feature.id))
     }
 
+    func testBlueprintHoleCalloutCountsUniqueCutsAndShowsSignedGridSpacing() throws {
+        let grid = try RectangularCutPattern(columns: 3, rows: 2, columnSpacing: -18, rowSpacing: 12)
+        let hole = try HoleParameters(frame: SketchFrame(.xy), center: Point2(15, 20), diameter: 4,
+                                      depth: .blind(6.5), entrance: .counterbore(diameter: 8, depth: 1.5),
+                                      pattern: .rectangular(grid),
+                                      omittedPositions: [.rectangular(row: 1, column: 2), .rectangular(row: 1, column: 4)],
+                                      drillPointAngle: 118 * .pi / 180)
+        let diagnostics = CutPatternDiagnostics(positionsWithoutMaterial: [0, 2, 5, 5, 7],
+                                                 coincidentPositions: [-1, 5, 6, 6, 42],
+                                                 omittedPositions: [2, 3, 3, 99])
+        let lines = BlueprintHoleAnnotation(hole: hole, unit: .mm, diagnostics: diagnostics).lines
+        let shaft = try XCTUnwrap(lines.first)
+        XCTAssertTrue(shaft.hasPrefix("2× Ø4 mm"))
+        XCTAssertTrue(shaft.contains("\(Dimensions.format(6.5, unit: .mm)) mm cylindrical"))
+        XCTAssertTrue(lines.contains("Grid 3×2"))
+        XCTAssertTrue(lines.contains("X \(Dimensions.format(-18, unit: .mm)) mm · Y +12 mm"))
+        XCTAssertTrue(lines.contains("6 planned · 2 omitted · 1 off stock · 1 coincident"))
+        XCTAssertTrue(lines.contains { $0.hasPrefix("Counterbore Ø8 mm") })
+        let totalDepth = try XCTUnwrap(hole.totalBlindDepth)
+        XCTAssertTrue(lines.contains("Drill point 118° · \(Dimensions.format(totalDepth, unit: .mm)) mm to tip"))
+
+        let linear = try RectangularCutPattern(columns: 1, rows: 2, columnSpacing: 0, rowSpacing: -12)
+        let pair = try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 3, depth: .throughAll,
+                                      pattern: .rectangular(linear))
+        let pairLines = BlueprintHoleAnnotation(hole: pair, unit: .mm, diagnostics: nil).lines
+        XCTAssertEqual(pairLines.first, "2× Ø3 mm · Through All")
+        XCTAssertTrue(pairLines.contains("Y \(Dimensions.format(-12, unit: .mm)) mm"))
+        XCTAssertFalse(pairLines.contains { $0.hasPrefix("X ") || $0.contains("planned") })
+    }
+
+    func testBlueprintHoleCalloutShowsNominalAngularSpacingAndDisplayUnits() throws {
+        let pitch = try HoleParameters.PitchCircle(diameter: 56, seedAngle: 0)
+        let ring = try CircularCutPattern(count: 6, center: .zero, sweep: 2 * .pi)
+        let hole = try HoleParameters(frame: SketchFrame(.xy), pitchCircle: pitch, diameter: 4.5, depth: .throughAll,
+                                      entrance: .countersink(diameter: 9, angle: .pi / 2), circularPattern: ring,
+                                      omittedPositions: [.circular(instance: 4), .circular(instance: 7)])
+        let lines = BlueprintHoleAnnotation(hole: hole, unit: .inch, diagnostics: nil).lines
+        XCTAssertEqual(lines.first, "5× Ø\(Dimensions.format(4.5, unit: .inch)) in · Through All")
+        XCTAssertTrue(lines.contains("Countersink Ø\(Dimensions.format(9, unit: .inch)) in · 90°"))
+        XCTAssertTrue(lines.contains("PCD Ø\(Dimensions.format(56, unit: .inch)) in · +60° step"))
+        XCTAssertTrue(lines.contains("6 planned · 1 omitted"))
+        XCTAssertFalse(lines.contains { $0.contains("sweep") })
+
+        let partial = try CircularCutPattern(count: 5, center: .zero, sweep: -2 * .pi / 3)
+        let limited = try HoleParameters(frame: SketchFrame(.xy), pitchCircle: pitch, diameter: 4.5,
+                                         depth: .toFace, circularPattern: partial)
+        let partialLines = BlueprintHoleAnnotation(hole: limited, unit: .mm, diagnostics: nil).lines
+        XCTAssertEqual(partialLines.first, "5× Ø\(Dimensions.format(4.5, unit: .mm)) mm · To Face")
+        XCTAssertTrue(partialLines.contains("PCD Ø56 mm · \(Dimensions.formatAngle(partial.angularStep))° step"))
+        XCTAssertTrue(partialLines.contains("\(Dimensions.formatAngle(partial.sweep))° sweep"))
+        XCTAssertFalse(partialLines.contains { $0.contains("deep") || $0.contains("planned") })
+
+        let sketchCenters = try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 3,
+                                               depth: .throughAll, sketchCenters: [CADID(), CADID(), CADID()])
+        let sketchLines = BlueprintHoleAnnotation(hole: sketchCenters, unit: .mm, diagnostics: nil).lines
+        XCTAssertEqual(sketchLines.first, "3× Ø3 mm · Through All")
+        let single = try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 3, depth: .blind(5))
+        XCTAssertEqual(BlueprintHoleAnnotation(hole: single, unit: .mm, diagnostics: nil).lines, ["Ø3 mm · 5 mm deep"])
+    }
+
+    func testBlueprintCalloutLayoutKeepsTheLeaderAndTextInsideItsPane() throws {
+        let pane = CGRect(x: 320, y: 20, width: 340, height: 280)
+        let boxSize = CGSize(width: 172, height: 74)
+        func verify(_ anchor: CGPoint, boxSize: CGSize, pane: CGRect) throws {
+            let placement = try XCTUnwrap(BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: boxSize, in: pane))
+            XCTAssertTrue(pane.contains(placement.box))
+            XCTAssertEqual(placement.box.size, boxSize)
+            XCTAssertFalse(placement.box.contains(anchor))
+            let contact = placement.contact
+            XCTAssertTrue(pane.contains(contact))
+            let boundary = [abs(contact.x - placement.box.minX), abs(contact.x - placement.box.maxX),
+                            abs(contact.y - placement.box.minY), abs(contact.y - placement.box.maxY)]
+            XCTAssertEqual(try XCTUnwrap(boundary.min()), 0, accuracy: 1e-6)
+            XCTAssertTrue(placement.box.insetBy(dx: -1e-6, dy: -1e-6).contains(contact))
+        }
+        for x in [pane.minX + 4, pane.maxX - 4] {
+            for y in [pane.minY + 4, pane.maxY - 4] {
+                try verify(CGPoint(x: x, y: y), boxSize: boxSize, pane: pane)
+            }
+        }
+        let narrow = CGRect(x: 600, y: 20, width: 154, height: 312)
+        let anchor = CGPoint(x: narrow.midX, y: narrow.midY)
+        try verify(anchor, boxSize: CGSize(width: 132, height: 87), pane: narrow)
+        XCTAssertNil(BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: boxSize, in: narrow))
+
+        let lines = ["5× Ø4.5 mm · Through All", "Countersink Ø9 mm · 90°"]
+        XCTAssertEqual(BlueprintCalloutPlacement.wrappedLines(lines, width: 20) { CGFloat($0.count) },
+                       ["5× Ø4.5 mm", "Through All", "Countersink Ø9 mm", "90°"])
+        XCTAssertEqual(BlueprintCalloutPlacement.wrappedLines(lines, width: 40) { CGFloat($0.count) }, lines)
+    }
+
     @MainActor
     func testBlueprintHoleLeaderFollowsAVisiblePatternRim() async throws {
         let service = geometry
