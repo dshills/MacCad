@@ -2266,7 +2266,7 @@ struct WorkspaceView: View {
         let positions = document.loftPlanePositions(in: command)
         let issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 9) {
-            Text("Use one rectangle or circle per section on two to eight parallel planes. Align the sides of any rectangles.")
+            Text("Place one profile on each of two to eight parallel planes. Align rectangle sides, and use rounded rectangles at every station for a rounded transition.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Toggle("Hollow Loft", isOn: Binding(get: { command.loftHollow }, set: document.setLoftHollow))
@@ -2322,12 +2322,25 @@ struct WorkspaceView: View {
             profile = "Circle Ø\(dimension(2 * radius))"
         } else if curves.count == 4, curves.allSatisfy({ $0.kind == .line }) {
             profile = "Four straight sides"
+        } else if curves.count == 8, let radius = roundedLoftCornerRadius(in: Array(curves)) {
+            profile = "Rounded rectangle · R\(dimension(radius))"
         } else {
-            profile = "Choose one rectangle or circle"
+            profile = "Choose one rectangle, rounded rectangle, or circle"
         }
         guard !first, let position else { return profile }
         let distance = (position > 0 ? "+" : "") + dimension(position)
         return "\(profile) · \(distance) from Section 1"
+    }
+
+    private func roundedLoftCornerRadius(in curves: [Curve]) -> Double? {
+        let radii = curves.compactMap { curve -> Double? in
+            guard case .arc(_, let radius, _, let sweep) = curve,
+                  abs(abs(sweep) - .pi / 2) <= SketchSolver.angularTolerance else { return nil }
+            return radius
+        }
+        guard curves.filter({ $0.kind == .line }).count == 4, radii.count == 4, let radius = radii.first,
+              radii.allSatisfy({ abs($0 - radius) <= SketchSolver.linearTolerance }) else { return nil }
+        return radius
     }
 
     private func loftSectionRow(_ command: ModelCommand, index: Int) -> some View {

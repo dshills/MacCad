@@ -6999,6 +6999,227 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testRoundedLoftKeepsExactRimsAndNamedWallsThroughReversalAndReopen() async throws {
+        struct Station {
+            let origin: Point2
+            let width: Double
+            let depth: Double
+            var radius: Double
+            let z: Double
+
+            var center: SIMD3<Double> {
+                SIMD3(origin.x + width / 2, origin.y + depth / 2, z)
+            }
+
+            func area(inset: Double) -> Double {
+                let r = radius - inset
+                return (width - 2 * inset) * (depth - 2 * inset) - (4 - .pi) * r * r
+            }
+
+            func midpoint(to other: Station) -> Station {
+                Station(origin: (origin + other.origin) / 2, width: (width + other.width) / 2,
+                        depth: (depth + other.depth) / 2, radius: (radius + other.radius) / 2,
+                        z: (z + other.z) / 2)
+            }
+        }
+
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let frame = SketchFrame(.xy)
+        let up = SIMD3<Double>(0, 0, 1)
+        let stations = [
+            Station(origin: Point2(-30, -20), width: 60, depth: 40, radius: 8, z: 0),
+            Station(origin: Point2(-18, -16), width: 44, depth: 32, radius: 6, z: 18),
+            Station(origin: Point2(-11, -8), width: 32, depth: 24, radius: 5, z: 36)
+        ]
+        let sections = try stations.enumerated().map { index, station in
+            var draft = SketchDraft()
+            let dimensions = try draft.positionedRoundedRectangle(lowerLeft: station.origin, width: station.width,
+                                                                   height: station.depth, radius: station.radius)
+            let expressions: [FeatureExpression] = if index == stations.count - 1 {
+                try [.init(field: .sketchDimension(.scalar(dimensions.radius)), formula: .init("outlet_radius", unit: .mm))]
+            } else { [] }
+            return Feature(.sketch(.init(frame: frame, draft: draft, planeOffset: station.z)), inputs: [.datum(.xy)],
+                           name: "Rounded Section \(index + 1)", expressions: expressions)
+        }
+        func parameters(radius: Int, wall: Int) throws -> [DocumentParameter] {
+            try [("outlet_radius", radius), ("duct_wall", wall)].map { name, dimension in
+                DocumentParameter(name: name, kind: .length, formula: try .init("\(dimension) mm", unit: .mm))
+            }
+        }
+        func expectedVolume(_ stations: [Station], wall: Double? = nil) -> Double {
+            func area(_ station: Station) -> Double {
+                let outside = station.area(inset: 0)
+                return wall.map { outside - station.area(inset: $0) } ?? outside
+            }
+            return zip(stations, stations.dropFirst()).reduce(0) { sum, pair in
+                let (a, b) = pair
+                return sum + (b.z - a.z) * (area(a) + 4 * area(a.midpoint(to: b)) + area(b)) / 6
+            }
+        }
+        func checkRims(_ body: EvaluatedBody, stations: [Station], wall: Double? = nil) async throws {
+            let mesh = body.scene.mesh
+            for station in stations {
+                let rims = mesh.circularEdges.filter { abs(mesh.worldPoint($0.center).z - station.z) < 1e-7 }
+                let radii = wall.map { [station.radius, station.radius - $0] } ?? [station.radius]
+                XCTAssertEqual(rims.count, 4 * radii.count)
+                for radius in radii {
+                    let matching = rims.filter { abs($0.radius - radius) < 1e-7 }
+                    XCTAssertEqual(matching.count, 4)
+                    for arc in matching {
+                        let (length, _) = try await service.measure(body.scene.solid, key: "", kind: .length, meshOrdinal: arc.key)
+                        XCTAssertEqual(length, radius * .pi / 2, accuracy: 1e-6)
+                    }
+                }
+            }
+        }
+
+        var setup = history.current.package
+        setup.manifest.features = sections
+        setup.manifest.setParameters(try parameters(radius: 5, wall: 2))
+        try history.commit(try await history.prepare(setup))
+
+        let document = SceneDocument(geometry: service, recoveryRoot: try folder())
+        await document.openCopy(history.current.package).value
+        document.beginCommand(.loft)
+        document.setLoftProfile(sections[0].id, at: 0)
+        document.setLoftProfile(sections[2].id, at: 1)
+        document.addLoftSection()
+        document.setLoftProfile(sections[1].id, at: 1)
+        document.previewCommand()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let filled = try XCTUnwrap(document.previewBodies.first)
+        XCTAssertEqual(filled.scene.properties.volume, expectedVolume(stations), accuracy: 0.01)
+        try await checkRims(filled, stations: stations)
+        let bottom = try await planarFace(on: filled, normal: -up, offset: stations[0].z, with: service)
+        let top = try await planarFace(on: filled, normal: up, offset: stations[2].z, with: service)
+
+        document.setLoftHollow(true)
+        document.changeCommand { $0.amount = "duct_wall" }
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let acceptedPreview = try XCTUnwrap(document.previewBodies.first)
+        let wallKeys = Set(acceptedPreview.scene.mesh.faceReferences.values)
+        XCTAssertEqual(wallKeys.count, 34)
+        XCTAssertTrue(Set(filled.scene.mesh.faceReferences.values).isSubset(of: wallKeys))
+
+        document.changeCommand { $0.amount = "5 mm" }
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertEqual(document.inputIssue?.subshapeKey, sections[2].id.description)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === acceptedPreview.scene.solid)
+        XCTAssertTrue(document.part.bodies.isEmpty)
+
+        document.changeCommand { $0.amount = "duct_wall" }
+        await waitForWorker(document)
+        document.reverseLoftSections()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        let loft = try XCTUnwrap(document.selectedRecord)
+        let original = try XCTUnwrap(document.part.bodies.first)
+        XCTAssertEqual(loft.inputs, sections.reversed().map { .profile($0.id) })
+        XCTAssertEqual(loft.expressions.first?.formula.text, "duct_wall")
+
+        history.open(try await history.prepareOpen(document.part.package))
+        let supportedFrame = try await service.frame(of: top, on: original.scene.solid)
+        let witness = Feature(.sketch(.init(frame: supportedFrame, draft: try rectangle(.zero, Point2(1, 1)))),
+                              inputs: [.face(original.version, top)])
+        try await append(witness, to: history)
+
+        func check(_ part: PartEvaluation, radius: Double, wall: Double) async throws {
+            var expected = stations
+            expected[2].radius = radius
+            XCTAssertEqual(part.active, [original.id: original.version])
+            XCTAssertEqual(part.states[loft.id], .valid)
+            XCTAssertEqual(part.states[witness.id], .valid)
+            let body = try XCTUnwrap(part.versions[original.version])
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            XCTAssertEqual(body.scene.properties.volume, expectedVolume(expected, wall: wall), accuracy: 0.01)
+            XCTAssertEqual(Set(body.scene.mesh.faceReferences.values), wallKeys)
+            try await checkRims(body, stations: expected, wall: wall)
+            let solid = body.scene.solid
+            for (key, index, normal) in [(bottom, 0, -up), (top, 2, up)] {
+                let station = expected[index]
+                let plane = try await service.plane(ofFace: key, on: solid)
+                XCTAssertEqual(simd_distance(plane.normal, normal), 0, accuracy: 1e-8)
+                let (area, centroid) = try await service.measure(solid, key: key, kind: .area)
+                XCTAssertEqual(area, station.area(inset: 0) - station.area(inset: wall), accuracy: 1e-6)
+                XCTAssertEqual(simd_distance(centroid, station.center), 0, accuracy: 1e-7)
+                let coversCenter = try await service.contains(station.center, onPlanarFace: key, of: solid)
+                let coversWall = try await service.contains(station.center + SIMD3((station.width - wall) / 2, 0, 0),
+                                                            onPlanarFace: key, of: solid)
+                XCTAssertFalse(coversCenter)
+                XCTAssertTrue(coversWall)
+            }
+        }
+
+        try await check(history.current, radius: 5, wall: 2)
+        var revised = history.current.package
+        revised.manifest.setParameters(try parameters(radius: 7, wall: 3))
+        let change = try await history.prepare(revised)
+        XCTAssertTrue(change.downstreamProblems.isEmpty)
+        try history.commit(change)
+        try await check(history.current, radius: 7, wall: 3)
+        history.undo()
+        try await check(history.current, radius: 5, wall: 2)
+        history.redo()
+        let file = try folder().appendingPathComponent("Rounded Transition.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        try await check(reopened, radius: 7, wall: 3)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == loft.id })
+        XCTAssertEqual(saved.parameters, .hollowLoft(wallThickness: 3))
+        XCTAssertEqual(saved.inputs, loft.inputs)
+        XCTAssertEqual(saved.expressions.first?.formula.text, "duct_wall")
+    }
+
+    func testEightRoundedLoftStationsRejectMixedAndInvalidSectionsAtTheirIndex() async throws {
+        let service = geometry
+        let frame = SketchFrame(.xy)
+        var draft = SketchDraft()
+        try draft.positionedRoundedRectangle(lowerLeft: Point2(-12, -8), width: 24, height: 16, radius: 3)
+        let sections = (0..<8).map { index in
+            (id: CADID(), draft: draft, frame: frame.offsetAlongNormal(by: 4 * Double(index)))
+        }
+        let id = CADID()
+        let solid = try await service.loft(sections, id: id)
+        let properties = try await service.properties(of: solid)
+        let mesh = try await service.mesh(for: solid)
+        XCTAssertEqual(properties.solidCount, 1)
+        XCTAssertEqual(properties.volume, 28 * (384 - (4 - Double.pi) * 9), accuracy: 0.001)
+        XCTAssertEqual(Set(mesh.faceReferences.values).count, 58)
+        XCTAssertEqual(mesh.circularEdges.count, 32)
+
+        var mixed = sections
+        mixed[4].draft = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 6))])
+        do {
+            _ = try await service.loft(mixed, id: id)
+            XCTFail("Accepted a circular station in a rounded-rectangle loft.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .unsupportedTopology)
+            XCTAssertEqual(failure.fields, [.profile])
+            XCTAssertEqual(failure.inputIndex, 4)
+        }
+
+        var invalid = sections
+        let corner = try XCTUnwrap(draft.entities.firstIndex { $0.curve.kind == .arc })
+        if case .arc(let center, let radius, let startAngle, _) = invalid[4].draft.entities[corner].curve {
+            invalid[4].draft.entities[corner].curve = .arc(center: center, radius: radius, startAngle: startAngle, sweep: .pi / 3)
+        }
+        do {
+            _ = try await service.loft(invalid, id: id)
+            XCTFail("Accepted a corner with the wrong sweep and an open join.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .unsupportedTopology)
+            XCTAssertEqual(failure.fields, [.profile])
+            XCTAssertEqual(failure.inputIndex, 4)
+        }
+    }
+
+    @MainActor
     func testOffsetCircularLoftKeepsExactRimsAndSupportsThroughCenterEditAndExchange() async throws {
         struct Station {
             let center: Point2

@@ -1189,6 +1189,22 @@ Standalone solver checks covered minimum straight spans and edits across large c
 
 The full Xcode suite executed 541 tests in 98.956 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines after cleanup.
 
+## Rounded rectangular Loft
+
+### Native walkthrough
+
+Loft showed the R8, R6, and R5 rounded rectangle stations at 0, +18, and +36 mm. The offset stations produced one 51,953.044 mm³ solid. Hollow Loft with the named 2 mm wall produced 9,863.044 mm³. Entering 5 mm marked the outlet and wall controls, disabled Apply, and kept the 2 mm preview visible.
+
+Reversing the station order retained the 9,863.044 mm³ preview and displayed the signed offsets from the outlet. After Apply, changing the named outlet radius from 5 to 7 mm and wall thickness from 2 to 3 mm rebuilt the same body at 14,362.566 mm³. Undo and Redo restored the two volumes. The bottom view showed through the inlet and outlet. Cold reopen restored the valid body and its volume. Edit Feature restored the reversed order, R7 outlet, and named wall expression.
+
+### Hosted Xcode checks
+
+The regressions compare analytic volumes, exact quarter-arc lengths at each station, continuous walls through the middle station, and both end-face openings. They check the section-specific wall error and retained preview, stable references through order reversal and named edits, a downstream sketch on an end face, Undo and Redo, and saved replay. A second case checks eight stations and indexed rejection of a circular station or a malformed rounded corner.
+
+Standalone OCCT checks covered rotated aligned profiles, antiparallel sketch normals, and reversed curve order and traversal. The eight-station solid retained all 58 face keys and 32 exact quarter-arc rims.
+
+The full Xcode suite executed 543 tests in 99.907 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
