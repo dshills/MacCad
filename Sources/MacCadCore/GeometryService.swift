@@ -235,6 +235,14 @@ public struct CutPatternDiagnostics: Equatable, Sendable {
     public let positionsWithoutMaterial: [Int]
     /// One-based positions occupied by the same footprint as the seed.
     public let coincidentPositions: [Int]
+    /// One-based positions explicitly omitted by the author.
+    public let omittedPositions: [Int]
+
+    init(positionsWithoutMaterial: [Int], coincidentPositions: [Int], omittedPositions: [Int] = []) {
+        self.positionsWithoutMaterial = positionsWithoutMaterial
+        self.coincidentPositions = coincidentPositions
+        self.omittedPositions = omittedPositions
+    }
 }
 
 // The handle is immutable and only the serial worker dereferences or releases it.
@@ -781,19 +789,34 @@ public final class GeometryService: Sendable {
     }
 
     func cut(_ target: Solid, with tools: [Solid], pattern: CutPattern, frame: SketchFrame,
-             joining: Bool = false) async throws -> Solid {
-        try await run {
+             joining: Bool = false, omittingPositions: [UInt32] = []) async throws -> Solid {
+        guard !joining || omittingPositions.isEmpty else {
+            throw GeometryFailure(.invalidInput, "Hole position omissions are only available for cuts.")
+        }
+        return try await run {
             let pointers: [OpaquePointer?] = tools.map(\.pointer)
             return try withExtendedLifetime(tools) {
                 try pointers.withUnsafeBufferPointer { buffer in
                     try self.makeSolid { output in
-                        switch pattern {
-                        case .rectangular(let pattern):
-                            let combine = joining ? mcg_join_grid : mcg_cut_grid
-                            return combine(target.pointer, buffer.baseAddress, buffer.count, Self.patternGrid(pattern, in: frame), output)
-                        case .circular(let pattern):
-                            let combine = joining ? mcg_join_circle : mcg_cut_circle
-                            return combine(target.pointer, buffer.baseAddress, buffer.count, Self.patternCircle(pattern, in: frame), output)
+                        omittingPositions.withUnsafeBufferPointer { omitted in
+                            switch pattern {
+                            case .rectangular(let pattern):
+                                let grid = Self.patternGrid(pattern, in: frame)
+                                if !omitted.isEmpty {
+                                    return mcg_cut_grid_omitting(target.pointer, buffer.baseAddress, buffer.count, grid,
+                                                                 omitted.baseAddress, omitted.count, output)
+                                }
+                                let combine = joining ? mcg_join_grid : mcg_cut_grid
+                                return combine(target.pointer, buffer.baseAddress, buffer.count, grid, output)
+                            case .circular(let pattern):
+                                let circle = Self.patternCircle(pattern, in: frame)
+                                if !omitted.isEmpty {
+                                    return mcg_cut_circle_omitting(target.pointer, buffer.baseAddress, buffer.count, circle,
+                                                                   omitted.baseAddress, omitted.count, output)
+                                }
+                                let combine = joining ? mcg_join_circle : mcg_cut_circle
+                                return combine(target.pointer, buffer.baseAddress, buffer.count, circle, output)
+                            }
                         }
                     }
                 }
@@ -813,19 +836,24 @@ public final class GeometryService: Sendable {
                      sketchCenter: MCGPoint2(x: pattern.center.x, y: pattern.center.y), sketchFrame: frame.native)
     }
 
-    func cutPatternDiagnostics(of solid: Solid) -> CutPatternDiagnostics {
+    func cutPatternDiagnostics(of solid: Solid, omittingPositions: [UInt32] = []) -> CutPatternDiagnostics {
         withExtendedLifetime(solid) {
             let view = mcg_cut_pattern_diagnostics(solid.pointer)
             var misses: [Int] = []
             var coincident: [Int] = []
+            var omitted = Set(omittingPositions.map { Int($0) + 1 })
             for (index, effect) in UnsafeBufferPointer(start: view.positions, count: view.count).enumerated() {
+                let position = index + 1
+                guard !omitted.contains(position) else { continue }
                 switch effect {
-                case MCG_CUT_POSITION_NO_STOCK: misses.append(index + 1)
-                case MCG_CUT_POSITION_COINCIDENT: coincident.append(index + 1)
+                case MCG_CUT_POSITION_NO_STOCK: misses.append(position)
+                case MCG_CUT_POSITION_COINCIDENT: coincident.append(position)
+                case MCG_CUT_POSITION_OMITTED: omitted.insert(position)
                 default: break
                 }
             }
-            return CutPatternDiagnostics(positionsWithoutMaterial: misses, coincidentPositions: coincident)
+            return CutPatternDiagnostics(positionsWithoutMaterial: misses, coincidentPositions: coincident,
+                                         omittedPositions: omitted.sorted())
         }
     }
 

@@ -157,7 +157,9 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var part: PartEvaluation
     @Published private var settledPreview: PartHistory.Candidate?
     @Published private var transientPreview: PartHistory.Candidate?
-    var preview: PartHistory.Candidate? { isPickingProfileContour ? nil : (transientPreview ?? settledPreview) }
+    var preview: PartHistory.Candidate? {
+        isPickingProfileContour || isPickingHoleOmissions ? nil : (transientPreview ?? settledPreview)
+    }
     @Published private(set) var confirmation: PartHistory.Candidate?
     @Published private(set) var reviewView = ReviewView.proposed
     @Published private(set) var isEditingParameters = false
@@ -172,6 +174,8 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var faceRepair: FaceReferenceRepair?
     @Published private(set) var bodyPickRole: ModelCommand.BodyRole?
     @Published private(set) var holePatternPick: HolePatternPick?
+    @Published private var holeOmissionSnapshot: Set<HolePatternPosition>?
+    var isPickingHoleOmissions: Bool { holeOmissionSnapshot != nil }
     @Published private(set) var isPickingPatternCenter = false
     @Published private(set) var isPickingModelPlaneFace = false
     @Published private var profileContourPickSnapshot: [CADID]?
@@ -380,7 +384,8 @@ final class SceneDocument: ObservableObject {
             && (command?.kind != .draft || (command?.draftNeutral != nil && command?.draftWalls.isEmpty == false))
     }
     private var hasActiveModelPlacement: Bool {
-        isPickingPatternCenter || isPickingModelPlaneFace || isPickingDraftWalls || isPickingProfileContour || holePatternPick != nil
+        isPickingPatternCenter || isPickingModelPlaneFace || isPickingDraftWalls || isPickingProfileContour
+            || isPickingHoleOmissions || holePatternPick != nil
     }
     var canPickInViewport: Bool {
         !isEditingParameters && featureMove == nil && confirmation == nil && (faceRepair != nil || (!isWorking && preview == nil
@@ -3709,7 +3714,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var canChangeHoleSupport: Bool {
-        command?.hole != nil && confirmation == nil && !fileFinalizing && (!isWorking || isPreviewing)
+        command?.hole != nil && !isPickingHoleOmissions && confirmation == nil && !fileFinalizing && (!isWorking || isPreviewing)
     }
 
     func changeHoleSupport() {
@@ -4217,8 +4222,10 @@ final class SceneDocument: ObservableObject {
         let endedFacePlacement = isPickingModelPlaneFace && !value.picksModelFace
         let endedContourPlacement = isPickingProfileContour
             && (previous.profile != value.profile || value.profileCurveIDs == nil || !value.acceptsSelectedContours)
+        let endedOmissionPlacement = isPickingHoleOmissions && (value.hole == nil || previous.patternKind != value.patternKind)
         let unavailableHolePick = holePatternPick.map { !$0.isAvailable(in: value) } ?? false
-        if changedCenterPlane || changedFaceTarget || changedChamferEdges || endedFacePlacement || endedContourPlacement || unavailableHolePick,
+        if changedCenterPlane || changedFaceTarget || changedChamferEdges || endedFacePlacement || endedContourPlacement
+            || endedOmissionPlacement || unavailableHolePick,
            stopModelPlacement() {
             automaticPreview = true
         }
@@ -4572,6 +4579,42 @@ final class SceneDocument: ObservableObject {
             holePatternPick = pick
             resumesPreviewAfterPlacement = resumePreview
         }
+    }
+
+    var canPickHoleOmissions: Bool {
+        guard let command, let target = command.target, command.hole != nil,
+              confirmation == nil, !isWorking || isPreviewing,
+              let guide = command.holePlacementGuide(unit: unit),
+              guide.patternedCenters.count > 1 else { return false }
+        return commandBodies(for: command).contains { $0.version == target }
+    }
+
+    func toggleHoleOmissionPicking() {
+        if isPickingHoleOmissions {
+            if stopModelPlacement() { previewCommand() }
+            return
+        }
+        guard canPickHoleOmissions, let hole = command?.hole else { return }
+        let resume = resumesPreviewAfterPlacement || automaticPreview || preview != nil || isPreviewing
+        _ = stopModelPlacement()
+        cancelHolePointPlacement()
+        if isPreviewing { cancelLoad(keepingPreview: true) }
+        holeOmissionSnapshot = hole.omittedPositions
+        resumesPreviewAfterPlacement = resume
+        viewportGeneration = UUID()
+    }
+
+    func toggleHolePatternPosition(_ position: HolePatternPosition) {
+        guard !position.isSeed, let command, let hole = command.hole else { return }
+        if hole.omittedPositions.contains(position) {
+            changeCommand { $0.hole?.omittedPositions.remove(position) }
+        } else if let pattern = try? command.repetitionPattern(unit: unit), pattern.holePositions.contains(position) {
+            changeCommand { $0.hole?.omittedPositions.insert(position) }
+        }
+    }
+
+    func restoreHolePatternPositions() {
+        changeCommand { $0.hole?.omittedPositions = [] }
     }
 
     private enum PatternCenterPlane {
@@ -5008,6 +5051,7 @@ final class SceneDocument: ObservableObject {
         alignmentFacePick = nil
         draftWallPickSnapshot = nil
         holePatternPick = nil
+        holeOmissionSnapshot = nil
         resumesPreviewAfterPlacement = false
         if inputIssue == nil { error = nil }
         viewportGeneration = UUID()
@@ -5084,6 +5128,7 @@ final class SceneDocument: ObservableObject {
         alignmentFacePick = nil
         draftWallPickSnapshot = nil
         holePatternPick = nil
+        holeOmissionSnapshot = nil
         resumesPreviewAfterPlacement = false
         if inputIssue == nil { error = nil }
         profileIssues = []
@@ -5484,6 +5529,11 @@ final class SceneDocument: ObservableObject {
             }
             if let pick = holePatternPick {
                 toggleHolePatternPick(pick)
+                return
+            }
+            if let snapshot = holeOmissionSnapshot {
+                changeCommand { $0.hole?.omittedPositions = snapshot }
+                if stopModelPlacement() { previewCommand() }
                 return
             }
             if let snapshot = draftWallPickSnapshot {
@@ -6484,6 +6534,7 @@ final class SceneDocument: ObservableObject {
         faceRepair = nil
         bodyPickRole = nil
         holePatternPick = nil
+        holeOmissionSnapshot = nil
         isPickingPatternCenter = false
         isPickingModelPlaneFace = false
         profileContourPickSnapshot = nil

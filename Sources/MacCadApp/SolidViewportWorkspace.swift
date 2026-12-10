@@ -205,6 +205,9 @@ struct SolidViewportWorkspace: View {
                         else if command.isToFace { "Click a planar end face." }
                         else { "Click a planar face to define the \(command.kind.solidPlaneTitle.lowercased())." }
                     pickPrompt(prompt, icon: "cursorarrow", tint: style.linear)
+                } else if document.isPickingHoleOmissions {
+                    pickPrompt("Click a hole center to omit or restore it. Choose Done Picking to finish.",
+                               icon: "scope", tint: style.count)
                 } else if let pick = document.holePatternPick {
                     pickPrompt(pick.prompt, icon: "scope", tint: style.count)
                 } else if let role = document.bodyPickRole {
@@ -850,7 +853,7 @@ struct BlueprintHoleAnchors: Sendable {
     init(parameters: HoleParameters, frame: SketchFrame, mesh: DisplayMesh) {
         self.mesh = mesh
         let guide = HolePlacementGuide(parameters: parameters, frame: frame)
-        let centers = guide.centers.map { frame.world($0) - mesh.origin }
+        let centers = guide.includedCenters.map { frame.world($0) - mesh.origin }
         let radius = guide.radii.last ?? parameters.diameter / 2
         let edges = Dictionary(uniqueKeysWithValues: mesh.edges.map { ($0.key, $0) })
         // Match real circular result edges to the entrance plane and positions.
@@ -1014,6 +1017,8 @@ private struct BlueprintHoleAnnotation {
         }
         if let count {
             var patternNotes = ["\(count) pattern positions"]
+            let omitted = hole.pattern?.holePositions.filter(hole.omittedPositions.contains).count ?? 0
+            if omitted > 0 { patternNotes.append("\(omitted) omitted") }
             if let missed = diagnostics?.positionsWithoutMaterial.count, missed > 0 {
                 patternNotes.append(missed == 1 ? "1 misses stock" : "\(missed) miss stock")
             }

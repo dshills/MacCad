@@ -664,17 +664,21 @@ public struct PartEvaluator: Sendable {
                 length = max(inward, (parameters.seat?.depth ?? 0) + 0.01)
             }
             let cutter = try await geometry.holeTool(parameters, frame: frames.cutter, length: length, id: feature.id)
+            let omittedPositions: [UInt32] = (parameters.pattern?.holePositions ?? []).enumerated().compactMap { index, position in
+                parameters.omittedPositions.contains(position) ? UInt32(index) : nil
+            }
             let solid: Solid
             if let circle = parameters.coincidentCircularPattern {
                 solid = try await geometry.cut(target, coincidentHole: cutter, positions: circle.count)
             } else if let pattern = parameters.pattern {
-                solid = try await geometry.cut(target, with: [cutter], pattern: pattern, frame: frames.layout)
+                solid = try await geometry.cut(target, with: [cutter], pattern: pattern, frame: frames.layout,
+                                               omittingPositions: omittedPositions)
             } else {
                 solid = try await geometry.cut(target, with: [cutter])
             }
             try await publishUpdate(solid, of: version, feature, index, &result)
             if parameters.pattern != nil {
-                result.patternCutDiagnostics[feature.id] = geometry.cutPatternDiagnostics(of: solid)
+                result.patternCutDiagnostics[feature.id] = geometry.cutPatternDiagnostics(of: solid, omittingPositions: omittedPositions)
             }
         case .shell(let parameters):
             guard case .target(let version)? = feature.inputs.first else {

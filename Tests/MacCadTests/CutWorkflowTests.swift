@@ -3034,6 +3034,144 @@ final class CutWorkflowTests: XCTestCase {
     }
 
     @MainActor
+    func testRectangularHoleOmissionsKeepTheirRowsAndColumnsAcrossParametricReplay() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (stock, _) = try await makeStock(in: history, thickness: 8)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let grid = try RectangularCutPattern(columns: 3, rows: 2, columnSpacing: 20, rowSpacing: 20)
+        let seed = Point2(10, 10)
+        func parameters(omitting omissions: Set<HolePatternPosition> = []) throws -> HoleParameters {
+            try HoleParameters(frame: top.frame, center: seed, diameter: 4, depth: .throughAll,
+                               pattern: .rectangular(grid), omittedPositions: omissions)
+        }
+        func columns(_ value: Int) throws -> DocumentParameter {
+            try .init(name: "grid_columns", kind: .number, formula: ParameterFormula("\(value)", unit: .mm))
+        }
+        let inputs: [FeatureInput] = [.target(stock.version), .face(stock.version, top.key)]
+        let expression = FeatureExpression(field: .columns, formula: try ParameterFormula("grid_columns", unit: .mm))
+        let hole = Feature(.hole(try parameters()), inputs: inputs, expressions: [expression])
+        var initial = history.current.package
+        initial.manifest.setParameters([try columns(3)])
+        initial.manifest.features.append(hole)
+        try history.commit(try await history.prepare(initial, editing: hole.id))
+        let full = try XCTUnwrap(history.current.bodies.first)
+        let stockVolume = 19_200.0
+        let boreVolume = 32 * Double.pi
+        XCTAssertEqual(full.scene.properties.volume, stockVolume - 6 * boreVolume, accuracy: 1e-7)
+        let retained = try holeRim(in: full, center: Point2(10, 30), height: 8)
+        let omitted: Set<HolePatternPosition> = [.rectangular(row: 2, column: 2), .rectangular(row: 2, column: 3)]
+        var edit = history.current.package
+        let index = try XCTUnwrap(edit.manifest.features.firstIndex { $0.id == hole.id })
+        edit.manifest.features[index].parameters = .hole(try parameters(omitting: omitted))
+        try history.commit(try await history.prepare(edit, editing: hole.id))
+        let sparse = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(sparse.version, full.version)
+        XCTAssertEqual(sparse.scene.properties.volume, stockVolume - 4 * boreVolume, accuracy: 1e-7)
+        XCTAssertEqual(try holeRim(in: sparse, center: Point2(10, 30), height: 8), retained)
+        XCTAssertEqual(history.current.patternCutDiagnostics[hole.id]?.omittedPositions, [5, 6])
+        XCTAssertEqual(history.current.patternCutDiagnostics[hole.id]?.positionsWithoutMaterial, [])
+
+        edit = history.current.package
+        edit.manifest.setParameters([try columns(2)])
+        try history.commit(try await history.prepare(edit))
+        let narrow = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(narrow.scene.properties.volume, stockVolume - 3 * boreVolume, accuracy: 1e-7)
+        XCTAssertEqual(history.current.patternCutDiagnostics[hole.id]?.omittedPositions, [4])
+        let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("Dormant Grid Position.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        guard case .hole(let restored)? = reopened.package.manifest.features.first(where: { $0.id == hole.id })?.parameters else {
+            return XCTFail("The saved rectangular hole pattern did not reopen.")
+        }
+        XCTAssertEqual(restored.omittedPositions, omitted)
+        XCTAssertEqual(reopened.patternCutDiagnostics[hole.id]?.omittedPositions, [4])
+        history.open(reopened)
+
+        edit = history.current.package
+        edit.manifest.setParameters([try columns(4)])
+        try history.commit(try await history.prepare(edit))
+        let wider = try XCTUnwrap(history.current.bodies.first)
+        XCTAssertEqual(wider.version, full.version)
+        XCTAssertEqual(wider.scene.properties.volume, stockVolume - 4 * boreVolume, accuracy: 1e-7)
+        XCTAssertEqual(try holeRim(in: wider, center: Point2(10, 30), height: 8), retained)
+        XCTAssertEqual(history.current.patternCutDiagnostics[hole.id]?.omittedPositions, [6, 7])
+        XCTAssertEqual(history.current.patternCutDiagnostics[hole.id]?.positionsWithoutMaterial, [4, 8])
+        history.undo()
+        XCTAssertEqual(history.current.patternCutDiagnostics[hole.id]?.omittedPositions, [4])
+        history.redo()
+        XCTAssertEqual(history.current.patternCutDiagnostics[hole.id]?.omittedPositions, [6, 7])
+    }
+
+    @MainActor
+    func testCircularHoleOmissionKeepsAngularPositionsAndPreviewsTheWholeCountersink() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        let (stock, _) = try await makeStock(in: history, thickness: 8)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let orbit = try CircularCutPattern(count: 4, center: Point2(30, 20), sweep: -2 * .pi)
+        let parameters = try HoleParameters(frame: top.frame, center: Point2(42, 20), diameter: 4,
+                                            depth: .throughAll, entrance: .countersink(diameter: 8, angle: .pi / 2),
+                                            pattern: .circular(orbit))
+        let hole = Feature(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)])
+        try await append(hole, to: history)
+        let drilled = try XCTUnwrap(history.current.bodies.first)
+        let retained = try holeRim(in: drilled, center: Point2(30, 32), height: 0)
+        let fullVolume = drilled.scene.properties.volume
+        let position = HolePatternPosition.circular(instance: 2)
+        let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        await document.openCopy(history.current.package).value
+        let baseline = document.part.package.manifest
+        document.selectFeature(hole.id)
+        document.editSelected()
+        document.toggleHolePatternPosition(.circular(instance: 1))
+        XCTAssertEqual(try document.command?.feature(unit: .mm).parameters, .hole(parameters))
+        document.previewCommand()
+        for _ in 0..<500 where document.isWorking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.toggleHolePatternPosition(position)
+        for _ in 0..<500 where document.isWorking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let preview = try XCTUnwrap(document.previewBodies.first)
+        let perHole = Double.pi * (32 + 32.0 / 3)
+        XCTAssertEqual(preview.scene.properties.volume, fullVolume + perHole, accuracy: 1e-6)
+        XCTAssertEqual(try holeRim(in: preview, center: Point2(30, 32), height: 0), retained)
+        let mesh = preview.scene.mesh
+        XCTAssertFalse(mesh.circularEdges.contains { circle in
+            let world = mesh.worldPoint(circle.center)
+            return abs(world.x - 30) < 1e-6 && abs(world.y - 8) < 1e-6
+        })
+        XCTAssertEqual(document.preview?.result.patternCutDiagnostics[hole.id]?.omittedPositions, [2])
+        XCTAssertEqual(document.preview?.result.patternCutDiagnostics[hole.id]?.positionsWithoutMaterial, [])
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.applyPreview()
+        XCTAssertEqual(document.part.active[stock.id], drilled.version)
+        XCTAssertEqual(document.part.patternCutDiagnostics[hole.id]?.omittedPositions, [2])
+
+        let file = directory.appendingPathComponent("Omitted Countersink.maccad")
+        try await NativePackage.save(document.part.package, to: file)
+        await document.openPart(file).value
+        document.selectFeature(hole.id)
+        document.editSelected()
+        guard case .hole(let restored)? = try document.command?.feature(unit: .mm).parameters else {
+            return XCTFail("The saved circular hole pattern did not reopen for editing.")
+        }
+        XCTAssertEqual(restored.omittedPositions, [position])
+        document.toggleHolePatternPosition(position)
+        document.previewCommand()
+        for _ in 0..<500 where document.isWorking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertEqual(try XCTUnwrap(document.previewBodies.first).scene.properties.volume, fullVolume, accuracy: 1e-6)
+        document.cancelOperations()
+    }
+
+    @MainActor
     func testHolePatternCopyOnExistingBoreReportsAMissAndKeepsTheChamfer() async throws {
         let service = geometry
         let radius = 2.0

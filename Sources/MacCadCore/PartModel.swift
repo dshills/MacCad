@@ -556,10 +556,84 @@ public struct CircularCutPattern: Equatable, Sendable {
     }
 }
 
+public enum HolePatternPosition: Codable, Hashable, Sendable {
+    // Authored addresses are one-based and do not depend on the current grid width.
+    case rectangular(row: Int, column: Int)
+    case circular(instance: Int)
+
+    public var title: String {
+        switch self {
+        case .rectangular(let row, let column): "Row \(row), Column \(column)"
+        case .circular(let instance): "Instance \(instance)"
+        }
+    }
+
+    public var isSeed: Bool {
+        switch self {
+        case .rectangular(row: 1, column: 1), .circular(instance: 1): true
+        default: false
+        }
+    }
+
+    fileprivate var archiveOrder: (Int, Int) {
+        switch self {
+        case .rectangular(let row, let column): (row, column)
+        case .circular(let instance): (1, instance)
+        }
+    }
+
+    fileprivate func canOmit(in pattern: CutPattern?) -> Bool {
+        guard let pattern, !isSeed else { return false }
+        let supported = 1...CutPattern.maximumInstances
+        switch (self, pattern) {
+        case (.rectangular(let row, let column), .rectangular):
+            return supported.contains(row) && supported.contains(column) && row * column <= supported.upperBound
+        case (.circular(let instance), .circular):
+            return supported.contains(instance)
+        default:
+            return false
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        if object.contains("instance") {
+            try object.requireKeys(["instance"])
+            self = .circular(instance: try object.decode(Int.self, forKey: "instance"))
+        } else {
+            try object.requireKeys(["row", "column"])
+            self = .rectangular(row: try object.decode(Int.self, forKey: "row"),
+                                column: try object.decode(Int.self, forKey: "column"))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        switch self {
+        case .rectangular(let row, let column):
+            try object.encode(row, forKey: "row")
+            try object.encode(column, forKey: "column")
+        case .circular(let instance):
+            try object.encode(instance, forKey: "instance")
+        }
+    }
+}
+
 public enum CutPattern: Codable, Equatable, Sendable {
     public static let maximumInstances = 100
     case rectangular(RectangularCutPattern)
     case circular(CircularCutPattern)
+
+    public var holePositions: [HolePatternPosition] {
+        switch self {
+        case .rectangular(let grid):
+            (1...grid.rows).flatMap { row in
+                (1...grid.columns).map { column in .rectangular(row: row, column: column) }
+            }
+        case .circular(let circle):
+            (1...circle.count).map { .circular(instance: $0) }
+        }
+    }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
@@ -922,21 +996,25 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     public let pattern: CutPattern?
     public let pitchCircle: PitchCircle?
     public let placementOrigin: PlacementOrigin
+    /// Suppressed copies, including addresses temporarily outside the current pattern counts.
+    public let omittedPositions: Set<HolePatternPosition>
     // Original Hole records used the support plane without its boundary.
     public private(set) var requiresCenterOnFace = true
 
     public init(frame: SketchFrame, pitchCircle: PitchCircle, diameter: Double, depth: Depth,
                 entrance: Entrance = .standard, circularPattern: CircularCutPattern,
-                placementOrigin: PlacementOrigin = .authoredFrame) throws {
+                placementOrigin: PlacementOrigin = .authoredFrame,
+                omittedPositions: Set<HolePatternPosition> = []) throws {
         try self.init(frame: frame, center: circularPattern.center, diameter: diameter, depth: depth,
                       entrance: entrance, pattern: .circular(circularPattern), pitchCircle: pitchCircle,
-                      placementOrigin: placementOrigin)
+                      placementOrigin: placementOrigin, omittedPositions: omittedPositions)
     }
 
     /// With a pitch circle, the seed center is derived from the circular pattern's orbit center.
     public init(frame: SketchFrame, center: Point2, diameter: Double, depth: Depth,
                 entrance: Entrance = .standard, pattern: CutPattern? = nil, pitchCircle: PitchCircle? = nil,
-                placementOrigin: PlacementOrigin = .authoredFrame) throws {
+                placementOrigin: PlacementOrigin = .authoredFrame,
+                omittedPositions: Set<HolePatternPosition> = []) throws {
         let limit = SketchCoordinateSpace.planarFace.coordinateLimit
         let seedCenter: Point2
         if let pitchCircle {
@@ -960,6 +1038,9 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         guard (0.002...100_000).contains(diameter) else {
             throw ModelInputError("Enter a shaft diameter from 0.002 to 100,000 mm.", fields: .diameter)
         }
+        guard omittedPositions.allSatisfy({ $0.canOmit(in: pattern) }) else {
+            throw SketchError.invalid("Omitted positions must identify copies in the hole's pattern type.")
+        }
         self.frame = frame
         self.center = seedCenter
         self.diameter = diameter
@@ -968,6 +1049,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         self.pattern = pattern
         self.pitchCircle = pitchCircle
         self.placementOrigin = placementOrigin
+        self.omittedPositions = omittedPositions
         if case .countersink(_, let angle) = entrance, !(angle > 0 && angle < .pi) {
             throw ModelInputError("Enter a countersink included angle greater than 0° and less than 180°.", fields: .entranceAngle)
         }
@@ -1043,7 +1125,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         let depthKind = try object.decode(DepthKind.self, forKey: "depthKind")
         let entranceKind = try object.decode(EntranceKind.self, forKey: "entrance")
         var keys: Set<String> = ["frame", "center", "diameter", "depthKind", "entrance",
-                                 "pattern", "centerOnFace", "pitchCircle", "placementOrigin"]
+                                 "pattern", "centerOnFace", "pitchCircle", "placementOrigin", "omittedPositions"]
         let depth: Depth
         switch depthKind {
         case .blind:
@@ -1071,12 +1153,18 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         } else {
             PlacementOrigin.authoredFrame
         }
+        let omissions = object.contains("omittedPositions")
+            ? try object.decode([HolePatternPosition].self, forKey: "omittedPositions") : []
+        let omittedPositions = Set(omissions)
+        guard omittedPositions.count == omissions.count else {
+            throw SketchError.invalid("A hole pattern position can be omitted only once.")
+        }
         try self.init(frame: object.decode(SketchFrame.self, forKey: "frame"),
                       center: object.decode(Point2.self, forKey: "center"),
                       diameter: object.decode(Double.self, forKey: "diameter"), depth: depth, entrance: entrance,
                       pattern: object.decodeIfPresent(CutPattern.self, forKey: "pattern"),
                       pitchCircle: object.decodeIfPresent(PitchCircle.self, forKey: "pitchCircle"),
-                      placementOrigin: placementOrigin)
+                      placementOrigin: placementOrigin, omittedPositions: omittedPositions)
         let centerOnFace = try object.decodeIfPresent(Bool.self, forKey: "centerOnFace") ?? false
         requiresCenterOnFace = placementOrigin == .faceCentroid || pitchCircle != nil || centerOnFace
     }
@@ -1109,6 +1197,9 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         }
         try object.encodeIfPresent(pattern, forKey: "pattern")
         try object.encodeIfPresent(pitchCircle, forKey: "pitchCircle")
+        if !omittedPositions.isEmpty {
+            try object.encode(omittedPositions.sorted { $0.archiveOrder < $1.archiveOrder }, forKey: "omittedPositions")
+        }
     }
 }
 

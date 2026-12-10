@@ -1287,6 +1287,7 @@ struct ModelCommand: Equatable {
 
     mutating func setPatternKind(_ pattern: PatternKind, unit: LengthUnit) {
         if usesPitchCircle, pattern != .circular { setHoleSeedPlacement(.cartesian, unit: unit) }
+        if patternKind != pattern { hole?.omittedPositions = [] }
         patternKind = pattern
     }
 
@@ -1348,7 +1349,7 @@ struct ModelCommand: Equatable {
         // Depth and included angle do not change the openings on the support plane.
         return HolePlacementGuide(center: center, diameter: shaft, entranceDiameter: entrance,
                                   pattern: try? repetitionPattern(unit: unit), frame: hole.layoutFrame,
-                                  placementOrigin: hole.placementOrigin)
+                                  placementOrigin: hole.placementOrigin, omittedPositions: hole.omittedPositions)
     }
 
     func dimensionValue(_ field: ModelInputError.Field, unit: LengthUnit) throws -> Double {
@@ -1663,6 +1664,7 @@ struct HoleCommandDraft: Equatable {
     var entranceDiameter: String
     var entranceDepth: String
     var entranceAngle = "90"
+    var omittedPositions: Set<HolePatternPosition> = []
 
     init(frame: SketchFrame, layoutFrame: SketchFrame? = nil, support: FeatureInput, unit: LengthUnit) {
         self.frame = frame
@@ -1680,6 +1682,7 @@ struct HoleCommandDraft: Equatable {
         stored = parameters
         preservesLegacyPlacement = frame == nil
         placementOrigin = parameters.placementOrigin
+        omittedPositions = parameters.omittedPositions
         centerX = Dimensions.format(parameters.center.x, unit: unit)
         centerY = Dimensions.format(parameters.center.y, unit: unit)
         if let pitch = parameters.pitchCircle {
@@ -1794,10 +1797,12 @@ struct HoleCommandDraft: Equatable {
         let diameter = try dimensionValue(.diameter, unit: unit)
         if seedPlacement == .pitchCircle, case .circular(let circular)? = pattern {
             return try HoleParameters(frame: frame, pitchCircle: pitchCircle(unit: unit), diameter: diameter,
-                                      depth: depth, entrance: entrance, circularPattern: circular, placementOrigin: placementOrigin)
+                                      depth: depth, entrance: entrance, circularPattern: circular,
+                                      placementOrigin: placementOrigin, omittedPositions: omittedPositions)
         }
         return try HoleParameters(frame: frame, center: cartesianCenter(unit: unit), diameter: diameter,
-                                  depth: depth, entrance: entrance, pattern: pattern, placementOrigin: placementOrigin)
+                                  depth: depth, entrance: entrance, pattern: pattern, placementOrigin: placementOrigin,
+                                  omittedPositions: omittedPositions)
             .preservingLegacyPlacement(from: preservesLegacyPlacement && stored?.placementOrigin == placementOrigin ? stored : nil)
     }
 }
@@ -1809,6 +1814,8 @@ struct HolePlacementGuide: Equatable {
     let placementOrigin: HoleParameters.PlacementOrigin
     private let patternCenter: Point2?
     private let orbit: Curve?
+    private let positions: [HolePatternPosition]
+    private let omittedPositions: Set<HolePatternPosition>
 
     init(parameters: HoleParameters, frame: SketchFrame) {
         let entrance: Double? = switch parameters.entrance {
@@ -1816,11 +1823,12 @@ struct HolePlacementGuide: Equatable {
         case .counterbore(let diameter, _), .countersink(let diameter, _): diameter
         }
         self.init(center: parameters.center, diameter: parameters.diameter, entranceDiameter: entrance,
-                  pattern: parameters.pattern, frame: frame, placementOrigin: parameters.placementOrigin)
+                  pattern: parameters.pattern, frame: frame, placementOrigin: parameters.placementOrigin,
+                  omittedPositions: parameters.omittedPositions)
     }
 
     fileprivate init(center: Point2, diameter: Double, entranceDiameter: Double?, pattern: CutPattern?, frame: SketchFrame,
-                     placementOrigin: HoleParameters.PlacementOrigin) {
+                     placementOrigin: HoleParameters.PlacementOrigin, omittedPositions: Set<HolePatternPosition> = []) {
         switch pattern {
         case .rectangular(let grid):
             patternCenter = nil
@@ -1849,6 +1857,17 @@ struct HolePlacementGuide: Equatable {
         radii = [diameter / 2] + (entranceDiameter.map { [$0 / 2] } ?? [])
         self.frame = frame
         self.placementOrigin = placementOrigin
+        positions = pattern?.holePositions ?? []
+        self.omittedPositions = omittedPositions
+    }
+
+    var patternedCenters: [(position: HolePatternPosition, center: Point2)] {
+        zip(positions, centers).map { (position: $0, center: $1) }
+    }
+
+    var includedCenters: [Point2] {
+        guard !positions.isEmpty else { return centers }
+        return patternedCenters.compactMap { omittedPositions.contains($0.position) ? nil : $0.center }
     }
 
     var referenceOriginLines: [SIMD3<Double>] {
@@ -1876,7 +1895,7 @@ struct HolePlacementGuide: Equatable {
             result.append(frame.world(a))
             result.append(frame.world(b))
         }
-        for center in centers {
+        for center in includedCenters {
             let horizontal = Point2(halfTick, 0)
             let vertical = Point2(0, halfTick)
             line(center - horizontal, center + horizontal)
@@ -1887,5 +1906,14 @@ struct HolePlacementGuide: Equatable {
             }
         }
         return result
+    }
+
+    var omittedLines: [SIMD3<Double>] {
+        let span = (radii.last ?? radii[0]) * 0.65
+        let rising = Point2(span, span), falling = Point2(span, -span)
+        return patternedCenters.filter { omittedPositions.contains($0.position) }.flatMap { _, center in
+            [frame.world(center - rising), frame.world(center + rising),
+             frame.world(center - falling), frame.world(center + falling)]
+        }
     }
 }

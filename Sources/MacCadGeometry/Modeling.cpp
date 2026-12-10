@@ -4702,11 +4702,23 @@ void aliasRedundantHoleReferences(MCGShape &filtered, const MCGShape &original, 
 
 template <typename Place>
 MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_t count,
-                     uint32_t positions, Place place, MCGShape **out, const MCGCutCircle *circle = nullptr) {
+                     uint32_t positions, Place place, MCGShape **out, const MCGCutCircle *circle = nullptr,
+                     const uint32_t *omissions = nullptr, size_t omissionCount = 0) {
     if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
     if (!tools || !count) { return status(MCG_MISSING_INPUT, "Select a profile for the cut.", MCG_INPUT_PROFILE); }
     if (positions < 2 || positions > maximumPatternPositions || count > maximumPatternTools / positions) {
         return status(MCG_INVALID_INPUT, "Reduce the pattern to at most 100 positions and 256 cut profiles.");
+    }
+    if (omissionCount > positions - 1 || (omissionCount > 0 && !omissions)) {
+        return status(MCG_INVALID_INPUT, "Choose valid pattern positions to omit.");
+    }
+    std::array<bool, maximumPatternPositions> omitted{};
+    for (size_t i = 0; i < omissionCount; ++i) {
+        const auto position = omissions[i];
+        if (position == 0 || position >= positions || omitted[position]) {
+            return status(MCG_INVALID_INPUT, "Choose distinct pattern positions other than the seed.", MCG_INPUT_NONE, i + 1);
+        }
+        omitted[position] = true;
     }
 
     std::vector<bool> coincides(count);
@@ -4728,6 +4740,7 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
         std::vector<uint32_t> cutterPositions;
         cutterPositions.reserve(positions * count);
         for (uint32_t position = 0; position < positions; ++position) {
+            if (omitted[position]) { continue; }
             const auto placement = position == 0 ? ProfilePlacement{} : place(position);
             for (size_t seed = 0; seed < count; ++seed) {
                 if (position != 0 && coincides[seed]) { continue; }
@@ -4832,6 +4845,12 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
         if (coincident.size() == count) {
             result->cutPatternDiagnostics.assign(positions, MCG_CUT_POSITION_COINCIDENT);
             result->cutPatternDiagnostics.front() = MCG_CUT_POSITION_UNCLASSIFIED;
+        }
+        if (omissionCount > 0) {
+            result->cutPatternDiagnostics.resize(positions, MCG_CUT_POSITION_UNCLASSIFIED);
+            for (size_t i = 0; i < omissionCount; ++i) {
+                result->cutPatternDiagnostics[omissions[i]] = MCG_CUT_POSITION_OMITTED;
+            }
         }
         *out = result.release();
     }
@@ -4972,23 +4991,25 @@ MCGStatus circularPositions(MCGCutCircle circle, Apply apply) {
 
 template <bool joining>
 MCGStatus sweepGrid(const MCGShape *target, const MCGShape *const *tools,
-                    size_t count, MCGCutGrid grid, MCGShape **out) {
+                    size_t count, MCGCutGrid grid, MCGShape **out,
+                    const uint32_t *omissions = nullptr, size_t omissionCount = 0) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     return gridPositions(grid, [&](uint32_t positions, auto place) {
         if constexpr (joining) { return joinPattern(target, tools, count, positions, place, out); }
-        else { return cutPattern(target, tools, count, positions, place, out); }
+        else { return cutPattern(target, tools, count, positions, place, out, nullptr, omissions, omissionCount); }
     });
 }
 
 template <bool joining>
 MCGStatus sweepCircle(const MCGShape *target, const MCGShape *const *tools,
-                      size_t count, MCGCutCircle circle, MCGShape **out) {
+                      size_t count, MCGCutCircle circle, MCGShape **out,
+                      const uint32_t *omissions = nullptr, size_t omissionCount = 0) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     return circularPositions(circle, [&](uint32_t positions, auto place) {
         if constexpr (joining) { return joinPattern(target, tools, count, positions, place, out, &circle); }
-        else { return cutPattern(target, tools, count, positions, place, out, &circle); }
+        else { return cutPattern(target, tools, count, positions, place, out, &circle, omissions, omissionCount); }
     });
 }
 
@@ -5119,6 +5140,11 @@ MCGStatus mcg_cut_grid(const MCGShape *target, const MCGShape *const *tools,
     return sweepGrid<false>(target, tools, count, grid, out);
 }
 
+MCGStatus mcg_cut_grid_omitting(const MCGShape *target, const MCGShape *const *tools, size_t count,
+                                MCGCutGrid grid, const uint32_t *omissions, size_t omissionCount, MCGShape **out) {
+    return sweepGrid<false>(target, tools, count, grid, out, omissions, omissionCount);
+}
+
 MCGStatus mcg_join_grid(const MCGShape *target, const MCGShape *const *tools,
                         size_t count, MCGCutGrid grid, MCGShape **out) {
     return sweepGrid<true>(target, tools, count, grid, out);
@@ -5127,6 +5153,11 @@ MCGStatus mcg_join_grid(const MCGShape *target, const MCGShape *const *tools,
 MCGStatus mcg_cut_circle(const MCGShape *target, const MCGShape *const *tools,
                          size_t count, MCGCutCircle circle, MCGShape **out) {
     return sweepCircle<false>(target, tools, count, circle, out);
+}
+
+MCGStatus mcg_cut_circle_omitting(const MCGShape *target, const MCGShape *const *tools, size_t count,
+                                  MCGCutCircle circle, const uint32_t *omissions, size_t omissionCount, MCGShape **out) {
+    return sweepCircle<false>(target, tools, count, circle, out, omissions, omissionCount);
 }
 
 MCGStatus mcg_join_circle(const MCGShape *target, const MCGShape *const *tools,

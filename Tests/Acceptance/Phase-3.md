@@ -827,6 +827,20 @@ A standalone probe recovered a 44 mm pitch circle in a tilted plane centered at 
 
 The full Xcode suite passed 480 tests in 92.0 seconds with three opt-in skips and zero failures. Both native test instances exited, the native fixture was byte-identical, hosted scratch was empty, and the recovery and system temporary inventories matched their baselines.
 
+## Hole pattern omissions
+
+### Native workflow
+
+On the rectangular plate, clicking Row 2, Column 2 in **Pick Positions** changed the omission count and marked the position with an ×. Escape restored all six positions. Picking that cell again and choosing **Done Picking** produced a five-hole preview at 18,697.345 mm³. Undo restored six holes at 18,596.814 mm³. Redo restored the omitted cell, and the saved manifest kept its row and column.
+
+On the circular flange, unchecking **Instance 2** left solid stock in place of the shaft and countersink. The five-hole preview measured 40,428.109 mm³. A cold reopen preserved the omitted instance and volume. **Restore All** previewed six countersinks at 40,218.669 mm³. Cancel preserved the saved omission.
+
+### Xcode and geometry checks
+
+The rectangular regression omits two cells in a six-hole grid and follows those same addresses through named count changes, Undo, Redo, and a cold reopen. It checks an unchanged rim reference and distinguishes omitted cells from two genuine stock misses when the grid grows. The circular regression omits instance 2 of a clockwise countersink pattern. It measures the restored shaft and countersink material, checks that the seed and an untouched rim retain their identity, and restores the omitted copy after reopening.
+
+The full Xcode suite passed 482 tests in 92.8 seconds with three opt-in skips and zero failures. All native test instances exited, hosted scratch was empty, and the recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

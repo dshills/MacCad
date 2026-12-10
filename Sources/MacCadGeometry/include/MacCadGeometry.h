@@ -210,6 +210,9 @@ typedef struct {
 } MCGCutGrid;
 MCGStatus mcg_cut_grid(const MCGShape *target, const MCGShape *const *tools,
                        size_t count, MCGCutGrid grid, MCGShape **out);
+// Omitted positions are zero-based grid addresses in row-major order. The seed remains active.
+MCGStatus mcg_cut_grid_omitting(const MCGShape *target, const MCGShape *const *tools, size_t count,
+                                MCGCutGrid grid, const uint32_t *omissions, size_t omissionCount, MCGShape **out);
 MCGStatus mcg_join_grid(const MCGShape *target, const MCGShape *const *tools,
                        size_t count, MCGCutGrid grid, MCGShape **out);
 typedef struct {
@@ -221,6 +224,9 @@ typedef struct {
 } MCGCutCircle;
 MCGStatus mcg_cut_circle(const MCGShape *target, const MCGShape *const *tools,
                          size_t count, MCGCutCircle circle, MCGShape **out);
+// Omitted positions are zero-based positions in sweep order. The seed remains active.
+MCGStatus mcg_cut_circle_omitting(const MCGShape *target, const MCGShape *const *tools, size_t count,
+                                  MCGCutCircle circle, const uint32_t *omissions, size_t omissionCount, MCGShape **out);
 MCGStatus mcg_join_circle(const MCGShape *target, const MCGShape *const *tools,
                          size_t count, MCGCutCircle circle, MCGShape **out);
 MCGStatus mcg_extrude_grid_to_plane(const MCGShape *target, const MCGCurve *curves, size_t count, MCGFrame frame,
@@ -231,7 +237,7 @@ MCGStatus mcg_extrude_circle_to_plane(const MCGShape *target, const MCGCurve *cu
 MCGStatus mcg_cut_coincident_hole(const MCGShape *target, const MCGShape *tool,
                                   uint32_t positions, MCGShape **out);
 typedef enum {
-    MCG_CUT_POSITION_UNCLASSIFIED, MCG_CUT_POSITION_NO_STOCK, MCG_CUT_POSITION_COINCIDENT
+    MCG_CUT_POSITION_UNCLASSIFIED, MCG_CUT_POSITION_NO_STOCK, MCG_CUT_POSITION_COINCIDENT, MCG_CUT_POSITION_OMITTED
 } MCGCutPositionEffect;
 typedef struct {
     const MCGCutPositionEffect *positions;

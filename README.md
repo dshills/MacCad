@@ -96,6 +96,8 @@ Use **Trim** to remove a spline span where it meets a line, circle, arc, or anot
 
 Set **Placement Origin** to **Face Centroid** when the hole or bolt circle should follow the face as the stock moves or changes size. Switching origins keeps the current positions. Use **Center Hole on Face** for a single hole or **Center Pattern on Face** for a circular pattern, or enter offsets from the centroid. The blue cross marks the reference origin. On a ring, the centroid can lie in the opening. A centered bolt circle still places its seed at the pitch radius.
 
+To leave individual positions undrilled, choose **Pick Positions** and click the hole centers in the viewport, or uncheck them in **Pattern Positions**. An × marks each omitted position. Choose **Done Picking** to keep the selection changes, or press Escape to restore the previous selection. The seed stays included. Omissions follow their row and column or circular instance number when the dimensions change. If a smaller pattern hides an omitted position, growing it again restores that omission.
+
 ## Pattern a sketch cut
 
 1. Start a sketch on a datum or planar face. In **Precision tools**, use **Positioned Circle** for a round opening or **Dimensioned Slot** for a straight slot with semicircular ends. For a slot, choose the direction, first cap center, distance between cap centers, and width. Its overall length is the center distance plus the width. The slot's anchor, construction length, and cap radius remain editable driving dimensions and accept named parameters.

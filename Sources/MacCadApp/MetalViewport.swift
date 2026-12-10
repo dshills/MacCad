@@ -337,7 +337,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
               document.canPickInViewport, bounds.width > 0, bounds.height > 0,
               let generation = displayedGeneration, generation == document.viewportGeneration else { return }
         let cursor = CGPoint(x: point.x, y: isFlipped ? point.y : bounds.height - point.y)
-        if document.isPickingPatternCenter {
+        if document.isPickingPatternCenter || document.isPickingHoleOmissions {
             guard drawableSize.width > 0, drawableSize.height > 0 else { return }
             let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(drawableSize.width))
             let blueprint = divider?.isBlueprint(atX: Double(cursor.x), width: Double(bounds.width)) == true
@@ -349,8 +349,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             let matrix = document.camera.matrix(aspect: Float(drawableSize.width / drawableSize.height),
                                                 projection: blueprint ? .orthographic : nil,
                                                 relativeTo: document.camera.center)
-            document.pickPatternCenter(at: cursor, size: bounds.size, matrix: matrix, pane: pane,
-                                       section: divider == nil || blueprint ? section : nil, generation: generation)
+            let cut = divider == nil || blueprint ? section : nil
+            if document.isPickingHoleOmissions {
+                pickHoleOmission(at: cursor, matrix: matrix, pane: pane, section: cut, in: document)
+            } else {
+                document.pickPatternCenter(at: cursor, size: bounds.size, matrix: matrix, pane: pane,
+                                           section: cut, generation: generation)
+            }
             return
         }
         guard sectionAllowsPicking(atX: point.x) else { return }
@@ -478,6 +483,37 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         case nil:
             if !choosingProfile { document.select(nil, additive: additive, generation: generation) }
         }
+    }
+
+    private func pickHoleOmission(at cursor: CGPoint, matrix: simd_float4x4, pane: CGRect,
+                                  section: ViewportSection?, in document: SceneDocument) {
+        guard pane.contains(cursor), sectionAllowsPicking(atX: cursor.x),
+              let guide = document.command?.holePlacementGuide(unit: document.unit) else { return }
+        let camera = document.camera
+        let nearby = guide.patternedCenters.compactMap { center -> (HolePatternPosition, SIMD3<Double>, CGPoint, CGFloat)? in
+            let world = guide.frame.world(center.center)
+            guard !center.position.isSeed, section?.retains(world, relativeTo: .zero) != false,
+                  let screen = camera.screenPoint(world, matrix: matrix, size: bounds.size), pane.contains(screen) else { return nil }
+            let distance = hypot(screen.x - cursor.x, screen.y - cursor.y)
+            return distance <= 8 ? (center.position, world, screen, distance) : nil
+        }.sorted { $0.3 < $1.3 }
+        guard let (position, world, center, distance) = nearby.first,
+              nearby.count == 1 || nearby[1].3 - distance > 1 else { return }
+
+        // Reject an actual face in front of the marker. Empty space remains
+        // pickable because an intended pattern position can miss the stock.
+        let target = SIMD2(Float(center.x), Float(bounds.height - center.y))
+        if case .solid(let obstruction)? = ViewportPick.findSelection(
+            point: target, size: bounds.size, camera: camera, bodies: document.visibleGeometry,
+            kind: .face, split: blueprintSplit, section: self.section,
+            sectionSurfaces: sectionGeometry?.surfaces ?? [], drawableSize: drawableSize),
+           let location = obstruction.location {
+            let transform = ViewportClip.preciseTransform(matrix)
+            let front = transform * SIMD4(location - camera.center, 1)
+            let marker = transform * SIMD4(world - camera.center, 1)
+            if front.w > 0, marker.w > 0, front.z / front.w < marker.z / marker.w - 1e-6 { return }
+        }
+        document.toggleHolePatternPosition(position)
     }
 
     func sectionAllowsPicking(atX x: CGFloat) -> Bool {

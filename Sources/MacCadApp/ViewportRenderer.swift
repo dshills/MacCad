@@ -410,6 +410,8 @@ final class ViewportRenderer {
         let outlines = placement?.lines ?? []
         let orbit = placement?.orbitLines ?? []
         let reference = placement?.referenceOriginLines ?? []
+        let omitted = placement?.omittedLines ?? []
+        let omittedColor: SIMD3<Float> = light ? SIMD3(0.31, 0.36, 0.42) : SIMD3(0.62, 0.68, 0.74)
         guard let origin = outlines.first ?? orbit.first else {
             holePlacement = nil
             origins[OriginBatch.holeGuide.rawValue] = []
@@ -419,6 +421,7 @@ final class ViewportRenderer {
         var vertices = orbit.map { grid.vertex($0 - origin, relativeTo: origin, color: orbitColor) }
         vertices += outlines.map { grid.vertex($0 - origin, relativeTo: origin, color: color) }
         vertices += reference.map { grid.vertex($0 - origin, relativeTo: origin, color: referenceColor) }
+        vertices += omitted.map { grid.vertex($0 - origin, relativeTo: origin, color: omittedColor) }
         holePlacement = Self.buffer(device, values: vertices).map {
             Overlay(buffer: $0, count: vertices.count, primitive: .line)
         }
