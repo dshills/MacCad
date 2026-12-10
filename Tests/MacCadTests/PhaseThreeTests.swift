@@ -7838,6 +7838,257 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testCircularSketchPatternReplaysNamedOrbitIntoOneThroughCut() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let frame = SketchFrame(.xy)
+        let outline = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(80, 80)))),
+                              inputs: [.datum(.xy)], name: "Plate Outline")
+        let stock = Feature(.extrude(.init(distance: 10)), inputs: [.profile(outline.id)], name: "Stock Plate")
+        for feature in [outline, stock] { try await append(feature, to: history) }
+        let target = try XCTUnwrap(history.current.bodies.first).version
+
+        let seedCenter = Point2(60, 40)
+        let orbitCenter = Point2(40, 40)
+        var source = SketchDraft()
+        let seed = try source.positionedCircle(center: seedCenter, radius: 2.5)
+        let radius = try XCTUnwrap(source.constraints.first { $0.kind == .radius && $0.refs == [SketchRef(seed, .entity)] })
+        let pattern = try SketchCircularPattern(sourceIDs: [seed], count: 6, center: orbitCenter, sweep: 2 * .pi)
+        let bindings: [FeatureExpression] = try [
+            .init(field: .sketchDimension(.scalar(radius.id)), formula: .init("seed_radius", unit: .mm)),
+            .init(field: .sketchDimension(.pattern(pattern.id, .instances)), formula: .init("radial_positions", unit: .mm)),
+            .init(field: .sketchDimension(.pattern(pattern.id, .centerX)), formula: .init("orbit_x", unit: .mm)),
+            .init(field: .sketchDimension(.pattern(pattern.id, .centerY)), formula: .init("orbit_y", unit: .mm)),
+            .init(field: .sketchDimension(.pattern(pattern.id, .sweep)), formula: .init("orbit_sweep", unit: .mm))
+        ]
+        let patterned = try source.settingCircularPattern(pattern)
+        let layout = Feature(.sketch(.init(frame: frame, draft: patterned)), inputs: [.datum(.xy)],
+                             name: "Radial Cut Layout", expressions: bindings)
+        let cut = Feature(.extrude(.init(distance: 10, mode: .cut, extent: .throughAll)),
+                          inputs: [.profile(layout.id), .target(target)], name: "Radial Through Cut")
+        let resultVersion = BodyVersion(target.bodyId, cut.id)
+
+        func parameters(count: Int, center: Point2, degrees: Double, radius: Double) throws -> [DocumentParameter] {
+            try [
+                .init(name: "seed_radius", kind: .length, formula: .init("\(radius) mm", unit: .mm)),
+                .init(name: "radial_positions", kind: .number, formula: .init("\(count)", unit: .mm)),
+                .init(name: "orbit_x", kind: .length, formula: .init("\(center.x) mm", unit: .mm)),
+                .init(name: "orbit_y", kind: .length, formula: .init("\(center.y) mm", unit: .mm)),
+                .init(name: "orbit_sweep", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))
+            ]
+        }
+
+        func check(_ part: PartEvaluation, count: Int, center: Point2, sweep: Double, step: Double, radius: Double) throws {
+            XCTAssertEqual(part.states[layout.id], .valid)
+            XCTAssertEqual(part.states[cut.id], .valid)
+            XCTAssertEqual(part.active[target.bodyId], resultVersion)
+            let body = try XCTUnwrap(part.versions[resultVersion])
+            XCTAssertEqual(body.scene.properties.solidCount, 1)
+            XCTAssertEqual(body.scene.properties.volume, 64_000 - Double(count) * .pi * radius * radius * 10, accuracy: 1e-6)
+            let solution = try XCTUnwrap(part.sketches[layout.id]).solution
+            XCTAssertEqual(solution.degreesOfFreedom, 0)
+            let activePattern = try XCTUnwrap(solution.sketch.circularPatterns.first)
+            XCTAssertEqual(activePattern.id, pattern.id)
+            XCTAssertEqual(activePattern.count, count)
+            XCTAssertEqual(activePattern.center, center)
+            XCTAssertEqual(activePattern.sweep, sweep, accuracy: 1e-12)
+            XCTAssertEqual(solution.sketch.entities.count, count)
+            let entities = Dictionary(uniqueKeysWithValues: solution.sketch.entities.map { ($0.id, $0.curve) })
+            let mesh = body.scene.mesh
+            let topRims = mesh.circularEdges.filter { abs(($0.center + mesh.origin).z - 10) < 1e-8 }
+            XCTAssertEqual(topRims.count, count)
+            let radial = seedCenter - center
+            for instance in 0..<count {
+                let id = instance == 0 ? seed : try XCTUnwrap(pattern.outputID(sourceID: seed, instance: instance))
+                guard case .circle(let localCenter, let actualRadius)? = entities[id] else {
+                    return XCTFail("Expected an analytic circle with its original instance identity at position \(instance).")
+                }
+                let angle = Double(instance) * step
+                let rotated = center + Point2(radial.x * cos(angle) - radial.y * sin(angle),
+                                               radial.x * sin(angle) + radial.y * cos(angle))
+                XCTAssertEqual(simd_distance(localCenter, rotated), 0, accuracy: 1e-8)
+                XCTAssertEqual(actualRadius, radius, accuracy: 1e-8)
+                let top = SIMD3(rotated.x, rotated.y, 10)
+                let rim = try XCTUnwrap(topRims.first { simd_distance($0.center + mesh.origin, top) < 1e-8 })
+                XCTAssertEqual(rim.radius, radius, accuracy: 1e-8)
+            }
+        }
+
+        var package = history.current.package
+        package.manifest.setParameters(try parameters(count: 6, center: orbitCenter, degrees: 360, radius: 2.5))
+        package.manifest.features += [layout, cut]
+        try history.commit(try await history.prepare(package, editing: cut.id))
+        try check(history.current, count: 6, center: orbitCenter, sweep: 2 * .pi, step: .pi / 3, radius: 2.5)
+
+        let movedCenter = Point2(42, 38)
+        package = history.current.package
+        package.manifest.setParameters(try parameters(count: 4, center: movedCenter, degrees: -225, radius: 3))
+        try history.commit(try await history.prepare(package, editing: layout.id))
+        try check(history.current, count: 4, center: movedCenter, sweep: -5 * .pi / 4, step: -5 * .pi / 12, radius: 3)
+
+        let finalCenter = Point2(39, 41)
+        package = history.current.package
+        package.manifest.setParameters(try parameters(count: 6, center: finalCenter, degrees: -360, radius: 3))
+        try history.commit(try await history.prepare(package, editing: layout.id))
+        history.undo()
+        try check(history.current, count: 4, center: movedCenter, sweep: -5 * .pi / 4, step: -5 * .pi / 12, radius: 3)
+        history.redo()
+        try check(history.current, count: 6, center: finalCenter, sweep: -2 * .pi, step: -.pi / 3, radius: 3)
+
+        let native = try folder().appendingPathComponent("Editable Radial Sketch.maccad")
+        try await NativePackage.save(history.current.package, to: native)
+        let reopened = try await history.prepareOpen(NativePackage.open(native))
+        try check(reopened, count: 6, center: finalCenter, sweep: -2 * .pi, step: -.pi / 3, radius: 3)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == layout.id })
+        XCTAssertEqual(saved.expressions, bindings)
+        let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: native.appendingPathComponent("manifest.json"))) as? [String: Any])
+        let features = try XCTUnwrap(manifest["features"] as? [[String: Any]])
+        let savedParameters = try XCTUnwrap(features[2]["parameters"] as? [String: Any])
+        let links = try XCTUnwrap(savedParameters["circularPatterns"] as? [[String: Any]])
+        XCTAssertEqual(links.first?["id"] as? String, pattern.id.description)
+        XCTAssertEqual(links.first?["sourceIDs"] as? [String], [seed.description])
+        XCTAssertEqual(links.first?["count"] as? Int, 6)
+        XCTAssertEqual(links.first?["center"] as? [Double], [finalCenter.x, finalCenter.y])
+        XCTAssertEqual((savedParameters["entities"] as? [Any])?.count, 1)
+    }
+
+    func testCircularSketchPatternRotatesExactArcsLinesAndSplinesAcrossSignedPartialSweep() throws {
+        let center = Point2(3, 5)
+        let arc = SketchEntity(.arc(center: Point2(13, 5), radius: 2, startAngle: .pi / 6, sweep: -.pi / 5))
+        let line = SketchEntity(.line(Point2(12, 8), Point2(17, 9)), construction: true)
+        let spline = SketchEntity(.spline(start: Point2(12, 10), control1: Point2(13, 12),
+                                          control2: Point2(16, 11), end: Point2(18, 12)), construction: true)
+        let source = SketchDraft(entities: [arc, line, spline])
+        let layout = try SketchCircularPattern(sourceIDs: source.entities.map(\.id), count: 3, center: center, sweep: -.pi / 2)
+        let patterned = try source.settingCircularPattern(layout)
+        let solver = SketchSolver()
+        let solution = try solver.solve(patterned)
+        XCTAssertTrue(solution.status.accepted)
+        XCTAssertEqual(solution.degreesOfFreedom, try solver.solve(source).degreesOfFreedom)
+        XCTAssertEqual(solution.sketch.entities.count, 9)
+        XCTAssertNil(layout.outputID(sourceID: arc.id, instance: 0))
+        XCTAssertNil(layout.outputID(sourceID: arc.id, instance: 3))
+
+        for (instance, angle) in [(1, -Double.pi / 4), (2, -Double.pi / 2)] {
+            for entity in source.entities {
+                let id = try XCTUnwrap(layout.outputID(sourceID: entity.id, instance: instance))
+                let copy = try XCTUnwrap(solution.sketch.entities.first { $0.id == id })
+                XCTAssertEqual(copy.curve.kind, entity.curve.kind)
+                XCTAssertEqual(copy.construction, entity.construction)
+                for role: SketchRef.Role in [.center, .start, .end, .control1, .control2] {
+                    guard let point = entity.curve.point(role) else { continue }
+                    let delta = point - center
+                    let expected = center + Point2(delta.x * cos(angle) - delta.y * sin(angle),
+                                                   delta.x * sin(angle) + delta.y * cos(angle))
+                    XCTAssertEqual(simd_distance(try XCTUnwrap(copy.curve.point(role)), expected), 0, accuracy: 1e-8)
+                }
+                if case .arc(_, let radius, _, let sweep) = copy.curve {
+                    XCTAssertEqual(radius, 2)
+                    XCTAssertEqual(sweep, -.pi / 5, accuracy: 1e-12)
+                }
+            }
+        }
+    }
+
+    func testCircularSketchPatternFullTurnMixedGridAndIndependentCopies() throws {
+        var source = SketchDraft()
+        let seed = try source.positionedCircle(center: Point2(12, 0), radius: 1)
+        let columns = try SketchRectangularPattern(sourceIDs: [seed], columns: 2, rows: 1, columnSpacing: 12, rowSpacing: 0)
+        let grid = try source.settingRectangularPattern(columns)
+        let orbit = try SketchCircularPattern(sourceIDs: [seed], count: 4, center: .zero, sweep: 2 * .pi)
+        let mixed = try grid.settingCircularPattern(orbit)
+        let solver = SketchSolver()
+        let linked = try solver.solve(mixed)
+        XCTAssertEqual(linked.degreesOfFreedom, 0)
+        XCTAssertEqual(linked.sketch.entities.count, 5)
+        XCTAssertEqual(linked.sketch.linkedPatternEntities, columns.outputIDs.union(orbit.outputIDs))
+        for (offset, expected) in [Point2(0, 12), Point2(-12, 0), Point2(0, -12)].enumerated() {
+            let id = try XCTUnwrap(orbit.outputID(sourceID: seed, instance: offset + 1))
+            let center = try XCTUnwrap(linked.sketch.point(SketchRef(id, .center)))
+            XCTAssertEqual(simd_distance(center, expected), 0, accuracy: 1e-8)
+        }
+
+        let coincident = try SketchCircularPattern(sourceIDs: [seed], count: 2, center: Point2(12, 0), sweep: .pi)
+        XCTAssertThrowsError(try source.settingCircularPattern(coincident))
+        let crossesKinds = try SketchCircularPattern(sourceIDs: [seed], count: 2, center: Point2(18, 0), sweep: .pi)
+        XCTAssertThrowsError(try grid.settingCircularPattern(crossesKinds))
+        let copy = try XCTUnwrap(orbit.outputID(sourceID: seed, instance: 1))
+        let nested = try SketchCircularPattern(sourceIDs: [copy], count: 2, center: Point2(-20, -20), sweep: .pi)
+        XCTAssertThrowsError(try mixed.settingCircularPattern(nested))
+
+        var deleted = linked.sketch
+        let removal = deleted.delete([copy])
+        XCTAssertEqual(removal.patternIDs, [orbit.id])
+        XCTAssertEqual(removal.entityIDs, orbit.outputIDs)
+        XCTAssertEqual(deleted.rectangularPatterns, [columns])
+        XCTAssertTrue(deleted.circularPatterns.isEmpty)
+
+        var released = linked.sketch
+        released.makeCircularPatternIndependent(orbit.id)
+        let independent = try solver.solve(released)
+        XCTAssertEqual(independent.degreesOfFreedom, 9)
+        XCTAssertEqual(independent.sketch.entities, linked.sketch.entities)
+        XCTAssertEqual(independent.sketch.linkedPatternEntities, columns.outputIDs)
+        XCTAssertEqual(independent.sketch.rectangularPatterns, [columns])
+        XCTAssertTrue(independent.sketch.circularPatterns.isEmpty)
+    }
+
+    @MainActor
+    func testCircularSketchPatternCenterPickingAndLastValidPreview() async throws {
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        let seedCenter = Point2(30, 20)
+        var source = SketchDraft()
+        let seed = try source.positionedCircle(center: seedCenter, radius: 2)
+        document.showSketch(.init(frame: SketchFrame(.xy), support: .datum(.xy), draft: source))
+        document.sketchTools.select(.init(seed, .entity), additive: false)
+        document.beginSketchCircularPattern()
+        document.toggleSketchPatternCenterPicking()
+        document.cancelCommand()
+        XCTAssertNotNil(document.sketchPattern, "Escape should cancel center picking before the whole pattern.")
+        document.toggleSketchPatternCenterPicking()
+        let center = Point2(10, 20)
+        document.setSketchPatternCenter(center)
+        document.setSketchPatternField(.instances, text: "4")
+        document.setSketchPatternField(.sweep, text: "-180 deg")
+        document.previewSketchPattern()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplySketchPattern, document.error ?? "Expected a clockwise half turn.")
+        let accepted = try XCTUnwrap(document.sketchPattern?.preview?.session.draft)
+        let orbit = try XCTUnwrap(accepted.circularPatterns.first)
+        XCTAssertEqual(orbit.center, center)
+        XCTAssertEqual(orbit.count, 4)
+        XCTAssertEqual(orbit.sweep, -.pi, accuracy: 1e-12)
+        let last = try XCTUnwrap(orbit.outputID(sourceID: seed, instance: 3))
+        XCTAssertEqual(simd_distance(try XCTUnwrap(accepted.point(SketchRef(last, .center))), Point2(-10, 20)), 0, accuracy: 1e-8)
+        XCTAssertEqual(document.sketch?.draft, source)
+
+        document.toggleSketchPatternCenterPicking()
+        document.setSketchPatternCenter(seedCenter)
+        await waitForWorker(document)
+        document.previewSketchPattern()
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplySketchPattern)
+        XCTAssertEqual(document.sketchPattern?.preview?.session.draft, accepted)
+        XCTAssertNotNil(document.error)
+        document.applySketchPattern()
+        XCTAssertEqual(document.sketch?.draft, source)
+
+        document.toggleSketchPatternCenterPicking()
+        document.setSketchPatternCenter(center)
+        await waitForWorker(document)
+        document.previewSketchPattern()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplySketchPattern)
+        document.applySketchPattern()
+        XCTAssertNil(document.sketchPattern)
+        XCTAssertEqual(document.sketch?.draft, accepted)
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, source)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, accepted)
+        document.cancelSketchEditing()
+    }
+
+    @MainActor
     func testBulkSketchDeletionRemovesChainedOffsetsAndProjectedGuideInOneUndo() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

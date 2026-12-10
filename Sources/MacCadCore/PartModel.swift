@@ -459,17 +459,19 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public var constraints: [SketchConstraint]
     public var outlineOffsets: [SketchOutlineLink]
     public var rectangularPatterns: [SketchRectangularPattern]
+    public var circularPatterns: [SketchCircularPattern]
     public var planeOffset: Double
     public var planeAngle: Double?
+    var hasPatterns: Bool { !rectangularPatterns.isEmpty || !circularPatterns.isEmpty }
     public var draft: SketchDraft {
         SketchDraft(entities: entities, constraints: constraints, outlineOffsets: outlineOffsets,
-                    rectangularPatterns: rectangularPatterns)
+                    rectangularPatterns: rectangularPatterns, circularPatterns: circularPatterns)
     }
 
     public init(frame: SketchFrame, draft: SketchDraft, planeOffset: Double = 0, planeAngle: Double? = nil) {
         self.frame = frame
-        // A grid's generated curves are rebuilt from the solved source on every replay.
-        if draft.rectangularPatterns.isEmpty {
+        // Pattern copies are rebuilt from the solved source on every replay.
+        if draft.rectangularPatterns.isEmpty && draft.circularPatterns.isEmpty {
             entities = draft.entities
         } else {
             let derived = draft.linkedPatternEntities
@@ -478,27 +480,28 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         constraints = draft.constraints
         outlineOffsets = draft.outlineOffsets
         rectangularPatterns = draft.rectangularPatterns
+        circularPatterns = draft.circularPatterns
         self.planeOffset = planeOffset
         self.planeAngle = planeAngle
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
-        try object.requireKeys(["frame", "entities", "constraints", "outlineOffsets", "rectangularPatterns", "planeOffset", "planeAngle"])
+        try object.requireKeys(["frame", "entities", "constraints", "outlineOffsets", "rectangularPatterns", "circularPatterns",
+                                "planeOffset", "planeAngle"])
         let entities = try object.decode([SketchEntity].self, forKey: "entities")
-        let patterns = try object.decodeIfPresent([SketchRectangularPattern].self, forKey: "rectangularPatterns") ?? []
-        if !patterns.isEmpty {
-            let derived = Set(patterns.flatMap(\.outputIDs))
-            guard !entities.contains(where: { derived.contains($0.id) }) else {
-                throw SketchError.invalid("A stored sketch must omit the generated curves of a rectangular pattern.")
-            }
+        let rectangular = try object.decodeIfPresent([SketchRectangularPattern].self, forKey: "rectangularPatterns") ?? []
+        let circular = try object.decodeIfPresent([SketchCircularPattern].self, forKey: "circularPatterns") ?? []
+        let derived = Set(rectangular.flatMap(\.outputIDs)).union(circular.flatMap(\.outputIDs))
+        guard derived.isDisjoint(with: entities.lazy.map(\.id)) else {
+            throw SketchError.invalid("A stored sketch must omit the generated curves of its patterns.")
         }
         self.init(frame: try object.decode(SketchFrame.self, forKey: "frame"),
                   draft: SketchDraft(entities: entities,
                                      constraints: try object.decode([SketchConstraint].self, forKey: "constraints"),
                                      outlineOffsets: try object.decodeIfPresent([SketchOutlineLink].self,
                                                                                 forKey: "outlineOffsets") ?? [],
-                                     rectangularPatterns: patterns),
+                                     rectangularPatterns: rectangular, circularPatterns: circular),
                   planeOffset: try object.decodeIfPresent(Double.self, forKey: "planeOffset") ?? 0,
                   planeAngle: try object.decodeIfPresent(Double.self, forKey: "planeAngle"))
         try Self.validatePlaneOffset(planeOffset)
@@ -512,6 +515,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         try object.encode(constraints, forKey: "constraints")
         if !outlineOffsets.isEmpty { try object.encode(outlineOffsets, forKey: "outlineOffsets") }
         if !rectangularPatterns.isEmpty { try object.encode(rectangularPatterns, forKey: "rectangularPatterns") }
+        if !circularPatterns.isEmpty { try object.encode(circularPatterns, forKey: "circularPatterns") }
         if planeOffset != 0 { try object.encode(planeOffset, forKey: "planeOffset") }
         try object.encodeIfPresent(planeAngle, forKey: "planeAngle")
     }

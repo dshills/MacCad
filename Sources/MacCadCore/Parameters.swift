@@ -281,11 +281,16 @@ public struct FeatureExpression: Codable, Equatable, Sendable {
 
 public enum SketchPatternDimension: String, Codable, Hashable, Sendable, CaseIterable {
     case columns, rows, columnSpacing, rowSpacing
+    case instances, centerX, centerY, sweep
+
+    public static let rectangularFields: [Self] = [.columns, .rows, .columnSpacing, .rowSpacing]
+    public static let circularFields: [Self] = [.instances, .centerX, .centerY, .sweep]
 
     public var parameterKind: ParameterKind {
         switch self {
-        case .columns, .rows: .number
-        case .columnSpacing, .rowSpacing: .length
+        case .columns, .rows, .instances: .number
+        case .columnSpacing, .rowSpacing, .centerX, .centerY: .length
+        case .sweep: .angle
         }
     }
 }
@@ -497,9 +502,11 @@ extension Feature.Parameters {
             var fields: [(ModelInputError.Field, ParameterKind)] = [(.planeOffset, .length)]
             if p.planeAngle != nil { fields.append((.planeAngle, .angle)) }
             fields += p.outlineOffsets.map { (.sketchDimension(.outlineOffset($0.id)), .length) }
-            fields += p.rectangularPatterns.flatMap { pattern in
-                SketchPatternDimension.allCases.map { (.sketchDimension(.pattern(pattern.id, $0)), $0.parameterKind) }
+            func sketchPatternFields(_ id: CADID, dimensions: [SketchPatternDimension]) -> [(ModelInputError.Field, ParameterKind)] {
+                dimensions.map { (.sketchDimension(.pattern(id, $0)), $0.parameterKind) }
             }
+            fields += p.rectangularPatterns.flatMap { sketchPatternFields($0.id, dimensions: SketchPatternDimension.rectangularFields) }
+            fields += p.circularPatterns.flatMap { sketchPatternFields($0.id, dimensions: SketchPatternDimension.circularFields) }
             return fields + p.constraints.flatMap { constraint in
                 SketchDimensionField.fields(of: constraint).map {
                     (.sketchDimension($0), constraint.kind == .angle ? .angle : .length)
@@ -576,7 +583,7 @@ extension Feature.Parameters {
                 func field(_ dimension: SketchPatternDimension) -> ModelInputError.Field {
                     .sketchDimension(.pattern(pattern.id, dimension))
                 }
-                let driven = SketchPatternDimension.allCases.map(field).filter { values[$0] != nil }
+                let driven = SketchPatternDimension.rectangularFields.map(field).filter { values[$0] != nil }
                 guard !driven.isEmpty else { return pattern }
                 let columns = try count(field(.columns), pattern.columns)
                 let rows = try count(field(.rows), pattern.rows)
@@ -585,6 +592,21 @@ extension Feature.Parameters {
                         columns: columns, rows: rows,
                         columnSpacing: value(field(.columnSpacing), pattern.columnSpacing),
                         rowSpacing: value(field(.rowSpacing), pattern.rowSpacing))
+                } catch {
+                    throw ModelInputError(error.localizedDescription, fields: driven)
+                }
+            }
+            p.circularPatterns = try p.circularPatterns.map { pattern in
+                func field(_ dimension: SketchPatternDimension) -> ModelInputError.Field {
+                    .sketchDimension(.pattern(pattern.id, dimension))
+                }
+                let driven = SketchPatternDimension.circularFields.map(field).filter { values[$0] != nil }
+                guard !driven.isEmpty else { return pattern }
+                let instances = try count(field(.instances), pattern.count)
+                let center = Point2(value(field(.centerX), pattern.center.x), value(field(.centerY), pattern.center.y))
+                do {
+                    return try SketchCircularPattern(id: pattern.id, sourceIDs: pattern.sourceIDs,
+                        count: instances, center: center, sweep: value(field(.sweep), pattern.sweep))
                 } catch {
                     throw ModelInputError(error.localizedDescription, fields: driven)
                 }

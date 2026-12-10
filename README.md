@@ -219,9 +219,9 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 
 ## Repeat curves in a sketch
 
-1. Select whole curves in Sketch and choose **Pattern** in the sketch toolbar, or search for **Rectangular Sketch Pattern** with Command-K. You can repeat profile and construction curves together.
-2. Set **Columns**, **Rows**, and their signed X and Y spacing. Enter a number or a named expression. The counts include the original. Choose **Preview**, then **Apply Pattern**. **Finish Sketch** rebuilds features that use the profile.
-3. Edit the original curves to update the copies, or choose the pattern under **Sketch Patterns** to change the grid. **Make Independent** keeps the copies and releases them for direct editing. **Remove Pattern** keeps the original curves and removes the copies.
+1. Select whole curves in Sketch and choose **Pattern** in the sketch toolbar. Choose **Rectangular** or **Circular**, or open either layout directly through Command-K. You can repeat profile and construction curves together.
+2. For **Rectangular**, set the columns, rows, and signed X and Y spacing. For **Circular**, set the instance count, center, and signed sweep. Enter center coordinates or use **Pick Center** on the sketch. A full turn spaces the copies evenly, and a partial turn places the last copy at the entered angle. Counts include the original. All fields accept named expressions.
+3. Choose **Preview**, then **Apply Pattern**. **Finish Sketch** rebuilds features that use the profile. Edit the original curves to update the copies, or choose the pattern under **Sketch Patterns** to change its placement. **Make Independent** releases the copies for direct editing. **Remove Pattern** removes the copies and keeps the original curves.
 
 ## Loft between sketches
 

@@ -917,6 +917,22 @@ The four rectangular pattern regressions verify an exact patterned through Cut, 
 
 The full Xcode suite passed 496 tests in 93.179 seconds, with three opt-in skips and zero failures. All four focused tests passed again after the final pattern repair and exact linked-outline crossing checks. Both native test instances exited. Hosted scratch was empty and the recovery and system temporary inventories matched their baselines.
 
+## Circular sketch pattern
+
+### Native walkthrough
+
+With one constrained circle selected in **Radial Cut Layout**, Command Search opened **Circular Sketch Pattern**. The −180° preview placed six instances on a clockwise semicircle. Escape during **Pick Center** kept both named center coordinates. Clicking the source center snapped to (60, 40) mm, and the resulting coincident-copy error disabled Apply while keeping the semicircle preview.
+
+Restoring the named center at (40, 40) mm and the named 360° sweep previewed six evenly spaced circles. Finish Sketch rebuilt the 80 × 80 × 10 mm part to 62,821.903 mm³. Changing `seed_radius` from 2.5 to 3 mm resized the holes and rebuilt the part to 62,303.54 mm³. A cold reopen retained that volume, the valid Profile Cut, and all four named pattern expressions.
+
+### Xcode and geometry checks
+
+Hosted tests verify the last point of a signed partial turn and the spacing of every point in a full turn. They compare rotated lines, arcs, and cubic splines with their exact placements and check mixed rectangular and circular patterns, detachment, and rejection of coincident copies. The command test covers accepting and canceling a center pick and keeping the last valid preview when an edit fails.
+
+The OCCT test verifies the cut's volume and each top rim across named count, center, sweep, and seed-radius changes. Surviving and returning curve identities persist across count changes. Undo, Redo, and reopening replay the result from the links in the saved sketch.
+
+The final full Xcode suite passed 500 tests in 92.947 seconds with three opt-in skips and zero failures. Both native walkthrough instances exited. Hosted scratch was empty and the recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

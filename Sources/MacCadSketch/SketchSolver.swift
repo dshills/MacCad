@@ -50,11 +50,11 @@ public struct SketchSolver: Sendable {
         let started = now()
         let expired = { Task.isCancelled || self.now() &- started >= 1_000_000_000 }
         let result: SketchSolution
-        if draft.outlineOffsets.isEmpty && draft.rectangularPatterns.isEmpty {
+        if draft.outlineOffsets.isEmpty && !draft.hasSketchPatterns {
             result = try solveDraft(draft, drag: drag, expired: expired)
         } else {
             try draft.validateOutlineOffsets()
-            try draft.validateRectangularPatterns()
+            try draft.validateSketchPatterns()
             if let entity = drag?.reference.entityId {
                 if draft.linkedOutlineEntities.contains(entity) {
                     throw SketchError.invalid("Make the linked offset independent before dragging its curves.")
@@ -63,14 +63,14 @@ public struct SketchSolver: Sendable {
                     throw SketchError.invalid("Drag the pattern source curves or make the pattern independent.")
                 }
             }
-            let outlineDraft = draft.rectangularPatternSourceDraft
+            let outlineDraft = draft.sketchPatternSourceDraft
             let authored = try solveDraft(outlineDraft.outlineSourceDraft, drag: drag, expired: expired)
             // Linked geometry follows the solved source without contributing free variables.
             var replayed = draft
             if authored.status.accepted {
                 replayed = try outlineDraft.replayingOutlineOffsets(on: authored.sketch)
-                if !draft.rectangularPatterns.isEmpty {
-                    replayed = try draft.replayingRectangularPatterns(on: replayed)
+                if draft.hasSketchPatterns {
+                    replayed = try draft.replayingSketchPatterns(on: replayed)
                 }
             }
             let status: SketchSolution.Status = expired() ? .nonconvergent : authored.status

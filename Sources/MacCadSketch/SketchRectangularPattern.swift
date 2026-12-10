@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// Repeats the selected curves over a signed grid. The origin cell is the source.
-public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendable {
+public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendable, SketchPatternLink {
     public static let positionRange = 2...100
     public static let maximumCurveCount = 2_048
 
@@ -20,6 +20,7 @@ public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendab
     public let columnSpacing: Double
     public let rowSpacing: Double
     let copies: [Copy]
+    var copyCount: Int { copies.count }
     public let outputIDs: Set<CADID>
     public var activeOutputIDs: [CADID] { copies.map(\.id) }
 
@@ -79,8 +80,97 @@ public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendab
     }
 }
 
+/// Repeats the selected curves around a point. Position zero is the source.
+public struct SketchCircularPattern: Codable, Equatable, Identifiable, Sendable, SketchPatternLink {
+    public static let positionRange = SketchRectangularPattern.positionRange
+    public static let sweepMagnitude = 1e-6...2 * Double.pi
+
+    struct Copy: Equatable, Sendable {
+        let id: CADID
+        let sourceID: CADID
+        let instance: Int
+    }
+
+    public let id: CADID
+    public let sourceIDs: [CADID]
+    public let count: Int
+    public let center: Point2
+    public let sweep: Double
+    let copies: [Copy]
+    var copyCount: Int { copies.count }
+    public let outputIDs: Set<CADID>
+    public var activeOutputIDs: [CADID] { copies.map(\.id) }
+
+    public init(id: CADID = CADID(), sourceIDs: [CADID], count: Int, center: Point2, sweep: Double) throws {
+        guard Self.positionRange.contains(count) else {
+            throw SketchError.invalid("Use 2 to \(Self.positionRange.upperBound) total sketch pattern positions, including the source.")
+        }
+        guard Self.sweepMagnitude.contains(abs(sweep)) else {
+            throw SketchError.invalid("Enter a nonzero sweep up to 360° in either direction.")
+        }
+        try Self.validate(center: center, in: .planarFace)
+        let copiesPerSource = count - 1
+        guard !sourceIDs.isEmpty, sourceIDs.count <= SketchRectangularPattern.maximumCurveCount / copiesPerSource,
+              Set(sourceIDs).count == sourceIDs.count else {
+            throw SketchError.invalid("Select distinct source curves within the sketch pattern's curve limit.")
+        }
+        self.id = id
+        self.sourceIDs = sourceIDs
+        self.count = count
+        self.center = center
+        self.sweep = sweep
+        copies = (1..<count).flatMap { instance in
+            sourceIDs.map { sourceID in
+                let key = "org.maccad.sketch-circular-pattern/\(id)/\(instance)/\(sourceID)"
+                return Copy(id: .derived(from: key), sourceID: sourceID, instance: instance)
+            }
+        }
+        outputIDs = Set(copies.map(\.id))
+    }
+
+    public func outputID(sourceID: CADID, instance: Int) -> CADID? {
+        copies.first { $0.sourceID == sourceID && $0.instance == instance }?.id
+    }
+
+    /// A signed angle from the source, with the end of a partial sweep included.
+    func angle(at instance: Int) -> Double {
+        let fullTurn = abs(sweep) == 2 * .pi
+        if !fullTurn && instance == count - 1 { return sweep }
+        return sweep / Double(fullTurn ? count : count - 1) * Double(instance)
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, sourceIDs, count, center, sweep
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        try object.requireKeys(Set(CodingKeys.allCases.map(\.rawValue)))
+        try self.init(id: object.decode(CADID.self, forKey: "id"), sourceIDs: object.decode([CADID].self, forKey: "sourceIDs"),
+                      count: object.decode(Int.self, forKey: "count"), center: object.decode(Point2.self, forKey: "center"),
+                      sweep: object.decode(Double.self, forKey: "sweep"))
+    }
+
+    func validateCenter(in coordinates: SketchCoordinateSpace) throws {
+        try Self.validate(center: center, in: coordinates)
+    }
+
+    private static func validate(center: Point2, in coordinates: SketchCoordinateSpace) throws {
+        guard coordinates.contains(center) else {
+            throw SketchError.invalid("Choose a pattern center within ±\(Int(coordinates.coordinateLimit).formatted()) mm.")
+        }
+    }
+}
+
+protocol SketchPatternLink {
+    var id: CADID { get }
+    var sourceIDs: [CADID] { get }
+    var outputIDs: Set<CADID> { get }
+    var copyCount: Int { get }
+}
+
 public extension SketchDraft {
-    var linkedPatternEntities: Set<CADID> { Set(rectangularPatterns.flatMap(\.outputIDs)) }
+    var linkedPatternEntities: Set<CADID> { Set(sketchPatterns.flatMap(\.outputIDs)) }
     var linkedGeneratedEntities: Set<CADID> { linkedOutlineEntities.union(linkedPatternEntities) }
 
     func settingRectangularPattern(_ pattern: SketchRectangularPattern) throws -> SketchDraft {
@@ -92,15 +182,32 @@ public extension SketchDraft {
 
     /// Updates the layout as one transaction. Expression replay can defer geometry to the solver.
     func settingRectangularPatterns(_ patterns: [SketchRectangularPattern], validatingPlacement: Bool = true) throws -> SketchDraft {
-        var result = rectangularPatternSourceDraft
-        result.rectangularPatterns = patterns
+        try settingSketchPatterns(rectangular: patterns, circular: circularPatterns, validatingPlacement: validatingPlacement)
+    }
+
+    func settingCircularPattern(_ pattern: SketchCircularPattern) throws -> SketchDraft {
+        var patterns = circularPatterns
+        if let index = patterns.firstIndex(where: { $0.id == pattern.id }) { patterns[index] = pattern }
+        else { patterns.append(pattern) }
+        return try settingCircularPatterns(patterns)
+    }
+
+    func settingCircularPatterns(_ patterns: [SketchCircularPattern], validatingPlacement: Bool = true) throws -> SketchDraft {
+        try settingSketchPatterns(rectangular: rectangularPatterns, circular: patterns, validatingPlacement: validatingPlacement)
+    }
+
+    func settingSketchPatterns(rectangular: [SketchRectangularPattern], circular: [SketchCircularPattern],
+                               validatingPlacement: Bool = true) throws -> SketchDraft {
+        var result = sketchPatternSourceDraft
+        result.rectangularPatterns = rectangular
+        result.circularPatterns = circular
         guard result.linkedPatternEntities.isDisjoint(with: result.entities.lazy.map(\.id)) else {
             throw SketchError.invalid("A pattern copy identity conflicts with an existing sketch curve.")
         }
-        try result.validateRectangularPatterns()
-        guard validatingPlacement, !patterns.isEmpty else { return result }
-        try result.materializeRectangularPatterns()
-        result.preserveRectangularPatternOrder(from: self)
+        try result.validateSketchPatterns()
+        guard validatingPlacement, result.hasSketchPatterns else { return result }
+        try result.materializeSketchPatterns()
+        result.preserveSketchPatternOrder(from: self)
         return result
     }
 
@@ -108,18 +215,23 @@ public extension SketchDraft {
         rectangularPatterns.removeAll { $0.id == id }
     }
 
+    mutating func makeCircularPatternIndependent(_ id: CADID) {
+        circularPatterns.removeAll { $0.id == id }
+    }
+
     /// Checks dependency structure. Derived curves may be absent until the solver runs.
-    func validateRectangularPatterns() throws {
-        guard !rectangularPatterns.isEmpty else { return }
-        let invalid = SketchError.invalid("Invalid rectangular sketch pattern references.")
+    func validateSketchPatterns() throws {
+        guard hasSketchPatterns else { return }
+        let patterns = sketchPatterns
+        let invalid = SketchError.invalid("Invalid sketch pattern references.")
         let entitiesByID = Set(entities.map(\.id))
-        let patternIDs = Set(rectangularPatterns.map(\.id))
-        let outputs = linkedPatternEntities
+        let patternIDs = Set(patterns.map(\.id))
+        let outputs = Set(patterns.flatMap(\.outputIDs))
         let authored = entitiesByID.subtracting(outputs)
         let outlineIDs = Set(outlineOffsets.map(\.id))
         let constraintIDs = Set(constraints.map(\.id))
-        guard entitiesByID.count == entities.count, patternIDs.count == rectangularPatterns.count,
-              outputs.count == rectangularPatterns.reduce(0, { $0 + $1.copies.count }),
+        guard entitiesByID.count == entities.count, patternIDs.count == patterns.count,
+              outputs.count == patterns.reduce(0, { $0 + $1.copyCount }),
               patternIDs.isDisjoint(with: entitiesByID), patternIDs.isDisjoint(with: outputs),
               patternIDs.isDisjoint(with: outlineIDs), patternIDs.isDisjoint(with: constraintIDs),
               outputs.isDisjoint(with: linkedOutlineEntities), outputs.isDisjoint(with: outlineIDs),
@@ -133,7 +245,8 @@ public extension SketchDraft {
         guard outlineOffsets.allSatisfy({ outputs.isDisjoint(with: $0.sourceIDs) }) else {
             throw SketchError.invalid("Make the sketch pattern independent before linking an outline to its copies.")
         }
-        for pattern in rectangularPatterns {
+        for pattern in circularPatterns { try pattern.validateCenter(in: coordinateSpace) }
+        for pattern in patterns {
             guard pattern.sourceIDs.allSatisfy(authored.contains) else {
                 throw SketchError.invalid("A pattern source is missing or is a copy from another pattern.")
             }
@@ -145,21 +258,25 @@ public extension SketchDraft {
 }
 
 extension SketchDraft {
-    var rectangularPatternSourceDraft: SketchDraft {
+    var hasSketchPatterns: Bool { !rectangularPatterns.isEmpty || !circularPatterns.isEmpty }
+    var sketchPatterns: [any SketchPatternLink] { rectangularPatterns + (circularPatterns as [any SketchPatternLink]) }
+
+    var sketchPatternSourceDraft: SketchDraft {
         let outputs = linkedPatternEntities
         var result = self
         result.rectangularPatterns = []
+        result.circularPatterns = []
         result.entities.removeAll { outputs.contains($0.id) }
         return result
     }
 
-    func replayingRectangularPatterns(on solved: SketchDraft) throws -> SketchDraft {
-        var result = try solved.settingRectangularPatterns(rectangularPatterns)
-        result.preserveRectangularPatternOrder(from: self)
+    func replayingSketchPatterns(on solved: SketchDraft) throws -> SketchDraft {
+        var result = try solved.settingSketchPatterns(rectangular: rectangularPatterns, circular: circularPatterns)
+        result.preserveSketchPatternOrder(from: self)
         return result
     }
 
-    private mutating func materializeRectangularPatterns() throws {
+    private mutating func materializeSketchPatterns() throws {
         let sources = Dictionary(uniqueKeysWithValues: entities.map { ($0.id, $0) })
         let outlineIDs = linkedOutlineEntities
         let outlines = entities.filter { outlineIDs.contains($0.id) && !$0.construction }.map(\.curve)
@@ -167,33 +284,63 @@ extension SketchDraft {
         for entity in entities where entity.curve.isValid(in: coordinateSpace) {
             nearby[CurveCell(entity.curve), default: []].append(entity.curve)
         }
+        func appendCopy(_ id: CADID, of sourceID: CADID, at position: String, applying transform: (Curve) -> Curve) throws {
+            try Task.checkCancellation()
+            guard let source = sources[sourceID] else { throw SketchError.invalid("A pattern source is missing.") }
+            let curve = transform(source.curve)
+            guard curve.isValid(in: coordinateSpace), curve.offsetFits(in: coordinateSpace) else {
+                throw SketchError.invalid("The pattern copy at \(position) exceeds the sketch coordinate or size limits.")
+            }
+            let cell = CurveCell(curve)
+            guard !cell.neighbors.contains(where: { nearby[$0]?.contains(where: curve.coincidesWithWholeCurve) == true }) else {
+                throw SketchError.invalid("The pattern copy at \(position) coincides with an existing curve.")
+            }
+            if !source.construction && !outlines.isEmpty {
+                try curve.requireClearOfLinkedOutlines(outlines, at: position)
+            }
+            nearby[cell, default: []].append(curve)
+            entities.append(SketchEntity(curve, construction: source.construction, id: id))
+        }
         for pattern in rectangularPatterns {
             for copy in pattern.copies {
-                try Task.checkCancellation()
-                guard let source = sources[copy.sourceID] else { throw SketchError.invalid("A pattern source is missing.") }
                 let offset = Point2(Double(copy.column) * pattern.columnSpacing, Double(copy.row) * pattern.rowSpacing)
-                let curve = source.curve.translated(by: offset)
-                let position = "column \(copy.column + 1), row \(copy.row + 1)"
-                guard curve.isValid(in: coordinateSpace), curve.offsetFits(in: coordinateSpace) else {
-                    throw SketchError.invalid("The pattern copy at \(position) exceeds the sketch coordinate or size limits.")
+                try appendCopy(copy.id, of: copy.sourceID, at: "column \(copy.column + 1), row \(copy.row + 1)") {
+                    $0.translated(by: offset)
                 }
-                let cell = CurveCell(curve)
-                guard !cell.neighbors.contains(where: { nearby[$0]?.contains(where: curve.coincidesWithWholeCurve) == true }) else {
-                    throw SketchError.invalid("The pattern copy at \(position) coincides with an existing curve.")
+            }
+        }
+        for pattern in circularPatterns {
+            for copy in pattern.copies {
+                let angle = pattern.angle(at: copy.instance)
+                try appendCopy(copy.id, of: copy.sourceID, at: "instance \(copy.instance + 1)") {
+                    $0.rotated(by: angle, around: pattern.center)
                 }
-                if !source.construction && !outlines.isEmpty {
-                    try curve.requireClearOfLinkedOutlines(outlines, at: position)
-                }
-                nearby[cell, default: []].append(curve)
-                entities.append(SketchEntity(curve, construction: source.construction, id: copy.id))
             }
         }
     }
 
-    private mutating func preserveRectangularPatternOrder(from previous: SketchDraft) {
+    private mutating func preserveSketchPatternOrder(from previous: SketchDraft) {
         let current = Dictionary(uniqueKeysWithValues: entities.map { ($0.id, $0) })
         let previousIDs = Set(previous.entities.map(\.id))
         entities = previous.entities.compactMap { current[$0.id] } + entities.filter { !previousIDs.contains($0.id) }
+    }
+}
+
+private extension Curve {
+    func rotated(by angle: Double, around pivot: Point2) -> Curve {
+        let c = cos(angle), s = sin(angle)
+        func rotate(_ point: Point2) -> Point2 {
+            let delta = point - pivot
+            return pivot + Point2(c * delta.x - s * delta.y, s * delta.x + c * delta.y)
+        }
+        switch self {
+        case .line(let a, let b): return .line(rotate(a), rotate(b))
+        case .circle(let center, let radius): return .circle(center: rotate(center), radius: radius)
+        case .arc(let center, let radius, let start, let sweep):
+            return .arc(center: rotate(center), radius: radius, startAngle: Self.positiveAngle(start + angle), sweep: sweep)
+        case .spline(let start, let control1, let control2, let end):
+            return .spline(start: rotate(start), control1: rotate(control1), control2: rotate(control2), end: rotate(end))
+        }
     }
 }
 

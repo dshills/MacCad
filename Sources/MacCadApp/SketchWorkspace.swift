@@ -242,18 +242,37 @@ struct SketchPatternInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            Text(pattern.editing ? "Edit Sketch Pattern" : "Rectangular Sketch Pattern")
+            Text(pattern.editing ? "Edit Sketch Pattern" : "\(pattern.kind.rawValue) Sketch Pattern")
                 .font(.headline).accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(alignment: .leading, spacing: 11) {
+                    if !pattern.editing {
+                        Picker("Layout", selection: Binding(get: { pattern.kind }, set: document.setSketchPatternKind)) {
+                            ForEach(SketchPatternDraft.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(document.isWorking || pattern.pickingCenter)
+                    }
                     LabeledContent("Source curves", value: pattern.sources.count.formatted())
-                    Text("Counts include the original. Use signed spacing along the sketch axes.")
+                    Text(pattern.kind == .rectangular ? "Counts include the original. Use signed spacing along the sketch axes."
+                         : "Instances include the original. A partial sweep places the last copy at the entered angle.")
                         .font(.caption).foregroundStyle(style.secondary)
-                    ForEach(SketchPatternDimension.allCases, id: \.self) { field in
+                    ForEach(pattern.kind.dimensions, id: \.self) { field in
                         patternField(field)
                     }
-                    if let link = pattern.preview?.session.draft.rectangularPatterns.first(where: { $0.id == pattern.linkID }) {
-                        LabeledContent("Positions", value: "\(link.columns * link.rows)").monospacedDigit()
+                    if pattern.kind == .circular {
+                        Button(pattern.pickingCenter ? "Cancel Center Pick" : "Pick Center", systemImage: "scope") {
+                            focused = nil
+                            document.toggleSketchPatternCenterPicking()
+                        }
+                        .disabled(document.isWorking)
+                        if pattern.pickingCenter {
+                            Text("Click the sketch to place the center. It snaps to nearby points or line midpoints.")
+                                .font(.caption).foregroundStyle(style.secondary)
+                        }
+                    }
+                    if let count = previewCount {
+                        LabeledContent("Positions", value: count.formatted()).monospacedDigit()
                     }
                     if pattern.previewIsCurrent && !pattern.downstreamProblems.isEmpty {
                         Label("Finish Sketch will ask you to review changes to downstream features.",
@@ -276,7 +295,7 @@ struct SketchPatternInspector: View {
                 Button("Cancel", action: document.cancelSketchPattern)
                 Spacer()
                 Button("Preview", action: document.previewSketchPattern)
-                    .disabled(document.isWorking)
+                    .disabled(document.isWorking || pattern.pickingCenter)
                 Button("Apply Pattern", action: document.applySketchPattern)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(focused == nil ? .defaultAction : nil)
@@ -286,8 +305,22 @@ struct SketchPatternInspector: View {
         .padding(14)
     }
 
+    private var previewCount: Int? {
+        guard let draft = pattern.preview?.session.draft else { return nil }
+        switch pattern.kind {
+        case .rectangular:
+            return draft.rectangularPatterns.first { $0.id == pattern.linkID }.map { $0.columns * $0.rows }
+        case .circular:
+            return draft.circularPatterns.first { $0.id == pattern.linkID }?.count
+        }
+    }
+
     private func patternField(_ field: SketchPatternDimension) -> some View {
-        let label = field.parameterKind == .length ? "\(field.label) (\(document.unit.rawValue))" : field.label
+        let label = switch field.parameterKind {
+        case .length: "\(field.label) (\(document.unit.rawValue))"
+        case .angle: "\(field.label) (°)"
+        case .number: field.label
+        }
         let input = Binding(get: { pattern.fields[field, default: ""] },
                             set: { document.setSketchPatternField(field, text: $0) })
         return LabeledContent(label) {
@@ -296,7 +329,7 @@ struct SketchPatternInspector: View {
                 .frame(maxWidth: 145)
                 .onSubmit { document.previewSketchPattern() }
         }
-        .disabled(document.isWorking)
+        .disabled(document.isWorking || pattern.pickingCenter)
     }
 }
 
@@ -826,6 +859,7 @@ struct SketchCanvas: View {
     let active: Bool
     @State private var hover: SketchRef?
     @State private var pastePointer: CGPoint?
+    @State private var patternCenterPointer: Point2?
     @State private var trimHover: TrimHover?
     @State private var extendHover: ExtendHover?
     @State private var guidePoint: Point2?
@@ -998,6 +1032,10 @@ struct SketchCanvas: View {
             hover = nil
             guidePoint = nil
             snapHit = nil
+        }
+        .onChange(of: document.sketchPattern?.pickingCenter) { _, _ in
+            patternCenterPointer = nil
+            hover = nil
         }
         .onChange(of: trackingDrag) { _, dragging in
             if !dragging {
@@ -1173,6 +1211,7 @@ struct SketchCanvas: View {
         let filletLines = fillet?.lines ?? []
         let filletReview = fillet?.review
         let patternPreview = document.sketchPattern?.preview
+        let circular = circularPatternPreview
         let geometryPreview = mirror?.preview ?? outline?.preview ?? pasted ?? patternPreview
         let editingOffset = outline?.editingLink == nil ? nil : outline?.preview
         let previewDraft = filletReview?.preview.session.draft ?? editingOffset?.session.draft ?? pasted?.session.draft
@@ -1180,6 +1219,12 @@ struct SketchCanvas: View {
         let previewCurves = editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? patternPreview?.created ?? []
         return Canvas { context, _ in
             drawGrid(context, plane)
+            if let circular, let draft = patternPreview?.session.draft {
+                drawCircularPatternGuide(circular, in: draft, plane: plane, context: context)
+            }
+            if let patternCenterPointer {
+                drawPatternCenter(plane.screen(patternCenterPointer), color: style.count, in: context)
+            }
             if let marquee, let marqueeInk {
                 let start = plane.screen(marquee.start)
                 let end = plane.screen(marquee.end)
@@ -1322,7 +1367,13 @@ struct SketchCanvas: View {
                 guard tools.marquee == nil else { return }
                 switch phase {
                 case .active(let location):
-                    if document.sketchMove != nil || document.sketchPattern != nil { return }
+                    if let pattern = document.sketchPattern {
+                        if pattern.pickingCenter {
+                            patternCenterPointer = drawingSnap(at: location, plane: plane)?.point ?? plane.world(location)
+                        }
+                        return
+                    }
+                    if document.sketchMove != nil { return }
                     if let paste = document.sketchPaste {
                         if paste.placement == nil { pastePointer = location }
                         return
@@ -1362,6 +1413,7 @@ struct SketchCanvas: View {
                 case .ended:
                     hover = nil
                     pastePointer = nil
+                    patternCenterPointer = nil
                     guidePoint = nil
                     snapHit = nil
                     trimHover = nil
@@ -1369,6 +1421,39 @@ struct SketchCanvas: View {
                 }
             }
             .accessibilityLabel("Sketch drawing area")
+    }
+
+    private func drawCircularPatternGuide(_ pattern: SketchCircularPattern, in draft: SketchDraft, plane: Paper,
+                                          context: GraphicsContext) {
+        let source = pattern.sourceIDs.map { SketchRef($0, .entity) }
+        let point = plane.screen(pattern.center)
+        let color = style.count.opacity(document.sketchPattern?.previewIsCurrent == true ? 0.8 : 0.4)
+        if let bounds = Paper.Bounds(draft: draft, selection: source) {
+            let first = (bounds.minimum + bounds.maximum) / 2
+            let direction = first - pattern.center
+            let radius = simd_length(direction)
+            if radius * plane.scale >= 1 {
+                let orbit: Curve = abs(pattern.sweep) == 2 * .pi ? .circle(center: pattern.center, radius: radius)
+                    : .arc(center: pattern.center, radius: radius, startAngle: atan2(direction.y, direction.x), sweep: pattern.sweep)
+                context.stroke(plane.path(for: orbit), with: .color(color), style: StrokeStyle(lineWidth: 1, dash: [3, 5]))
+                let radiusLine = Path {
+                    $0.move(to: point)
+                    $0.addLine(to: plane.screen(first))
+                }
+                context.stroke(radiusLine, with: .color(color), style: StrokeStyle(lineWidth: 1, dash: [3, 5]))
+            }
+        }
+        drawPatternCenter(point, color: color, in: context)
+    }
+
+    private func drawPatternCenter(_ center: CGPoint, color: Color, in context: GraphicsContext) {
+        let mark = Path {
+            $0.move(to: CGPoint(x: center.x - 8, y: center.y))
+            $0.addLine(to: CGPoint(x: center.x + 8, y: center.y))
+            $0.move(to: CGPoint(x: center.x, y: center.y - 8))
+            $0.addLine(to: CGPoint(x: center.x, y: center.y + 8))
+        }
+        context.stroke(mark, with: .color(color), lineWidth: 1.5)
     }
 
     private func drawMovePreview(_ preview: SketchGeometryPreview, current: Bool, in plane: Paper, context: GraphicsContext) {
@@ -1474,8 +1559,14 @@ struct SketchCanvas: View {
     }
 
     private var patternBounds: Paper.Bounds? {
-        guard let preview = document.sketchPattern?.preview else { return nil }
-        return Paper.Bounds(draft: preview.session.draft)
+        guard let preview = document.sketchPattern?.preview, let bounds = Paper.Bounds(draft: preview.session.draft) else { return nil }
+        guard let center = circularPatternPreview?.center else { return bounds }
+        return Paper.Bounds(minimum: simd_min(bounds.minimum, center), maximum: simd_max(bounds.maximum, center))
+    }
+
+    private var circularPatternPreview: SketchCircularPattern? {
+        guard let pattern = document.sketchPattern, pattern.kind == .circular else { return nil }
+        return pattern.preview?.session.draft.circularPatterns.first { $0.id == pattern.linkID }
     }
 
     private func fitAll() {
@@ -1551,7 +1642,13 @@ struct SketchCanvas: View {
     }
 
     private func click(_ location: CGPoint, plane: Paper) {
-        if document.sketchMove != nil || document.sketchPattern != nil { return }
+        if let pattern = document.sketchPattern {
+            if pattern.pickingCenter {
+                document.setSketchPatternCenter(drawingSnap(at: location, plane: plane)?.point ?? plane.world(location))
+            }
+            return
+        }
+        if document.sketchMove != nil { return }
         if document.sketchPaste != nil {
             document.placeSketchPaste(at: plane.world(location))
             return
@@ -2116,7 +2213,7 @@ struct SketchInspector: View {
                         planeOffsetEditor
                         projectedEdges
                         outlineOffsets
-                        rectangularPatterns
+                        sketchPatterns
                         drivingDimensions
                         precision
                         DisclosureGroup("Entities") { entities }
@@ -2488,43 +2585,57 @@ struct SketchInspector: View {
         }
     }
 
-    @ViewBuilder private var rectangularPatterns: some View {
-        if !session.draft.rectangularPatterns.isEmpty {
+    @ViewBuilder private var sketchPatterns: some View {
+        let rectangular = session.draft.rectangularPatterns
+        let circular = session.draft.circularPatterns
+        if !rectangular.isEmpty || !circular.isEmpty {
             let active = Set(session.draft.entities.map(\.id))
             VStack(alignment: .leading, spacing: 7) {
                 Text("Sketch Patterns").font(.subheadline.weight(.semibold))
-                ForEach(Array(session.draft.rectangularPatterns.enumerated()), id: \.element.id) { index, link in
-                    HStack {
-                        Button { document.editSketchPattern(link.id) } label: {
-                            Label("\(link.columns) × \(link.rows) Rectangular", systemImage: "square.grid.2x2")
-                                .foregroundStyle(style.linear)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Edit the pattern’s counts and spacing")
-                        .accessibilityLabel("Edit Pattern \(index + 1), \(link.columns) columns, \(link.rows) rows")
-                        .disabled(!document.canEditSketchPattern)
-                        Spacer(minLength: 4)
-                        Menu {
-                            Button("Make Independent") { document.makeSketchPatternIndependent(link.id) }
-                                .disabled(!link.outputIDs.isSubset(of: active))
-                            Button("Remove Pattern", role: .destructive) { document.removeSketchPattern(link.id) }
-                                .help("Keep the source and remove all of this pattern’s copies.")
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                        .menuIndicator(.hidden).fixedSize().accessibilityLabel("Pattern actions \(index + 1)")
-                        .disabled(!document.canEditSketchPattern)
-                    }
+                ForEach(Array(rectangular.enumerated()), id: \.element.id) { index, link in
+                    patternRow(link.id, kind: .rectangular, title: "\(link.columns) × \(link.rows) Rectangular",
+                               details: "\(link.columns) columns, \(link.rows) rows", number: index + 1,
+                               canDetach: link.outputIDs.isSubset(of: active))
+                }
+                ForEach(Array(circular.enumerated()), id: \.element.id) { index, link in
+                    let sweep = Dimensions.formatAngle(link.sweep)
+                    patternRow(link.id, kind: .circular, title: "\(link.count) Circular · \(sweep)°",
+                               details: "\(link.count) circular instances, \(sweep) degrees", number: rectangular.count + index + 1,
+                               canDetach: link.outputIDs.isSubset(of: active))
                 }
                 Divider()
             }
         }
     }
 
+    private func patternRow(_ id: CADID, kind: SketchPatternDraft.Kind, title: String, details: String, number: Int,
+                            canDetach: Bool) -> some View {
+        HStack {
+            Button { document.editSketchPattern(id) } label: {
+                Label(title, systemImage: kind.symbol).foregroundStyle(style.linear)
+            }
+            .buttonStyle(.plain)
+            .help("Edit the sketch pattern")
+            .accessibilityLabel("Edit Pattern \(number), \(details)")
+            .disabled(!document.canEditSketchPattern)
+            Spacer(minLength: 4)
+            Menu {
+                Button("Make Independent") { document.makeSketchPatternIndependent(id) }.disabled(!canDetach)
+                Button("Remove Pattern", role: .destructive) { document.removeSketchPattern(id) }
+                    .help("Keep the source and remove all of this pattern’s copies.")
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuIndicator(.hidden).fixedSize().accessibilityLabel("Pattern actions \(number)")
+            .disabled(!document.canEditSketchPattern)
+        }
+    }
+
     private var entities: some View {
         let projected = session.projectedEntities
         let linked = session.linkedEntities
-        let linkedSources = Set(session.draft.outlineOffsets.flatMap(\.sourceIDs) + session.draft.rectangularPatterns.flatMap(\.sourceIDs))
+        let linkedSources = Set(session.draft.outlineOffsets.flatMap(\.sourceIDs) + session.draft.rectangularPatterns.flatMap(\.sourceIDs)
+                                + session.draft.circularPatterns.flatMap(\.sourceIDs))
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 referenceSelection("Origin", reference: .origin, highlighted: tools.selection.contains(.origin))

@@ -570,6 +570,8 @@ final class SceneDocument: ObservableObject {
                                       detachedProjections: selected.intersection(sketch.projectedEntities).count,
                                       detachedPatterns: sketch.draft.rectangularPatterns.filter {
                                           !selected.isDisjoint(with: $0.outputIDs)
+                                      }.count + sketch.draft.circularPatterns.filter {
+                                          !selected.isDisjoint(with: $0.outputIDs)
                                       }.count)
     }
 
@@ -3073,23 +3075,36 @@ final class SceneDocument: ObservableObject {
         return !sources.isEmpty && sources.isDisjoint(with: sketch.draft.linkedPatternEntities)
     }
 
-    func beginSketchPattern() {
+    func beginSketchPattern() { beginSketchPattern(kind: .rectangular) }
+
+    func beginSketchCircularPattern() { beginSketchPattern(kind: .circular) }
+
+    private func beginSketchPattern(kind: SketchPatternDraft.Kind) {
         guard canBeginSketchPattern, let sketch else { return }
         let selection = selectedSketchCurveIDs
         let sources = sketch.draft.entities.map(\.id).filter(selection.contains)
         let step = Dimensions.format(15, unit: unit)
-        showSketchPattern(.init(linkID: CADID(), sources: sources, editing: false,
-                                fields: [.columns: "2", .rows: "2", .columnSpacing: step, .rowSpacing: step]))
+        showSketchPattern(.init(linkID: CADID(), sources: sources, editing: false, kind: kind,
+                               fields: [.columns: "2", .rows: "2", .columnSpacing: step, .rowSpacing: step,
+                                        .instances: "6", .centerX: "0", .centerY: "0", .sweep: "360"]))
     }
 
     func editSketchPattern(_ id: CADID) {
-        guard canBeginSketchPreviewCommand, let sketch,
-              let link = sketch.draft.rectangularPatterns.first(where: { $0.id == id }) else { return }
-        let fields = Dictionary(uniqueKeysWithValues: SketchPatternDimension.allCases.map { field in
-            let text = sketch.dimensionFormulas[.pattern(id, field)]?.localized() ?? field.text(in: link, unit: unit)
-            return (field, text)
+        guard canBeginSketchPreviewCommand, let sketch else { return }
+        let kind: SketchPatternDraft.Kind
+        let sources: [CADID]
+        if let link = sketch.draft.rectangularPatterns.first(where: { $0.id == id }) {
+            kind = .rectangular
+            sources = link.sourceIDs
+        } else if let link = sketch.draft.circularPatterns.first(where: { $0.id == id }) {
+            kind = .circular
+            sources = link.sourceIDs
+        } else { return }
+        let fields = Dictionary(uniqueKeysWithValues: kind.dimensions.compactMap { field -> (SketchPatternDimension, String)? in
+            guard let value = field.storedValue(in: sketch.draft, patternID: id) else { return nil }
+            return (field, sketch.dimensionFormulas[.pattern(id, field)]?.localized() ?? field.text(value, unit: unit))
         })
-        showSketchPattern(.init(linkID: id, sources: link.sourceIDs, editing: true, fields: fields))
+        showSketchPattern(.init(linkID: id, sources: sources, editing: true, kind: kind, fields: fields))
     }
 
     private func showSketchPattern(_ pattern: SketchPatternDraft) {
@@ -3100,50 +3115,94 @@ final class SceneDocument: ObservableObject {
     }
 
     func setSketchPatternField(_ field: SketchPatternDimension, text: String) {
-        guard !isWorking, var pattern = sketchPattern, pattern.fields[field] != text else { return }
+        guard !isWorking, var pattern = sketchPattern, pattern.kind.dimensions.contains(field), pattern.fields[field] != text else { return }
         pattern.fields[field] = text
         pattern.previewIsCurrent = false
         sketchPattern = pattern
         error = nil
     }
 
+    func setSketchPatternKind(_ kind: SketchPatternDraft.Kind) {
+        guard !isWorking, var pattern = sketchPattern, !pattern.editing, pattern.kind != kind else { return }
+        pattern.kind = kind
+        pattern.pickingCenter = false
+        pattern.preview = nil
+        pattern.previewIsCurrent = false
+        pattern.downstreamProblems = []
+        sketchPattern = pattern
+        error = nil
+    }
+
+    func toggleSketchPatternCenterPicking() {
+        guard !isWorking, var pattern = sketchPattern, pattern.kind == .circular else { return }
+        pattern.pickingCenter.toggle()
+        sketchPattern = pattern
+        error = nil
+    }
+
+    func setSketchPatternCenter(_ point: Point2) {
+        guard !isWorking, var pattern = sketchPattern, pattern.pickingCenter,
+              sketch?.draft.coordinateSpace.contains(point) == true else { return }
+        let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...11)).grouping(.never)
+        pattern.fields[.centerX] = (point.x / unit.multiplier).formatted(number)
+        pattern.fields[.centerY] = (point.y / unit.multiplier).formatted(number)
+        pattern.pickingCenter = false
+        pattern.previewIsCurrent = false
+        sketchPattern = pattern
+        error = nil
+    }
+
     func previewSketchPattern() {
-        guard !isWorking, let pattern = sketchPattern, let source = sketch else { return }
+        guard !isWorking, let pattern = sketchPattern, !pattern.pickingCenter, let source = sketch else { return }
         sketchPattern?.previewIsCurrent = false
         run(previewing: true) { document in
             let unit = document.unit
             let parameters = document.parameterValues
-            let original = source.draft.rectangularPatterns.first { $0.id == pattern.linkID }
             var proposed = source
             var values: [SketchPatternDimension: Double] = [:]
-            for field in SketchPatternDimension.allCases {
+            for field in pattern.kind.dimensions {
                 let key = SketchDimensionField.pattern(pattern.linkID, field)
                 let text = pattern.fields[field, default: ""]
                 let input: SketchDimensionInput
-                if let original, source.dimensionFormulas[key] == nil, text == field.text(in: original, unit: unit) {
-                    input = .init(value: field.value(in: original))
+                if let value = field.storedValue(in: source.draft, patternID: pattern.linkID),
+                   source.dimensionFormulas[key] == nil, text == field.text(value, unit: unit) {
+                    input = .init(value: value)
                 } else {
                     input = try SketchDimensionInput(text, kind: field.parameterKind, unit: unit, parameters: parameters)
                 }
                 values[field] = input.value
                 proposed.dimensionFormulas[key] = input.formula
             }
-            guard let columns = Int(exactly: values[.columns, default: .nan]),
-                  let rows = Int(exactly: values[.rows, default: .nan]) else {
-                throw SketchError.invalid("Enter whole numbers for columns and rows.")
-            }
-            let link = try SketchRectangularPattern(id: pattern.linkID, sourceIDs: pattern.sources, columns: columns, rows: rows,
-                                                    columnSpacing: values[.columnSpacing, default: .nan],
-                                                    rowSpacing: values[.rowSpacing, default: .nan])
             let draft = source.draft
-            let worker = Task.detached(priority: .userInitiated) { try draft.settingRectangularPattern(link) }
-            proposed.draft = try await withTaskCancellationHandler {
+            let kind = pattern.kind, id = pattern.linkID, sources = pattern.sources, resolved = values
+            let worker = Task.detached(priority: .userInitiated) { () throws -> (SketchDraft, Set<CADID>) in
+                switch kind {
+                case .rectangular:
+                    guard let columns = Int(exactly: resolved[.columns, default: .nan]),
+                          let rows = Int(exactly: resolved[.rows, default: .nan]) else {
+                        throw SketchError.invalid("Enter whole numbers for columns and rows.")
+                    }
+                    let link = try SketchRectangularPattern(id: id, sourceIDs: sources, columns: columns, rows: rows,
+                        columnSpacing: resolved[.columnSpacing, default: .nan], rowSpacing: resolved[.rowSpacing, default: .nan])
+                    return (try draft.settingRectangularPattern(link), link.outputIDs)
+                case .circular:
+                    guard let count = Int(exactly: resolved[.instances, default: .nan]) else {
+                        throw SketchError.invalid("Enter a whole number of instances.")
+                    }
+                    let center = Point2(resolved[.centerX, default: .nan], resolved[.centerY, default: .nan])
+                    let link = try SketchCircularPattern(id: id, sourceIDs: sources, count: count, center: center,
+                                                         sweep: resolved[.sweep, default: .nan])
+                    return (try draft.settingCircularPattern(link), link.outputIDs)
+                }
+            }
+            let (placed, outputs) = try await withTaskCancellationHandler {
                 try await worker.value
             } onCancel: { worker.cancel() }
+            proposed.draft = placed
             try Task.checkCancellation()
             let revision = document.part.package.manifest.revision
             let candidate = try await document.prepareCandidate(for: document.sketchFeature(proposed))
-            let preview = try document.validatedSketchGeometry(proposed, source: Set(pattern.sources), created: link.outputIDs,
+            let preview = try document.validatedSketchGeometry(proposed, source: Set(pattern.sources), created: outputs,
                                                                action: "pattern", candidate: candidate, revision: revision,
                                                                allowingDownstreamProblems: true)
             guard var current = document.sketchPattern, current.id == pattern.id else { return }
@@ -3155,7 +3214,8 @@ final class SceneDocument: ObservableObject {
     }
 
     var canApplySketchPattern: Bool {
-        sketchPattern?.previewIsCurrent == true && canApplySketchGeometry(sketchPattern?.preview)
+        sketchPattern?.previewIsCurrent == true && sketchPattern?.pickingCenter == false
+            && canApplySketchGeometry(sketchPattern?.preview)
     }
 
     func applySketchPattern() {
@@ -3172,18 +3232,22 @@ final class SceneDocument: ObservableObject {
 
     func makeSketchPatternIndependent(_ id: CADID) {
         editSketchWithFormulas { draft, formulas in
-            guard let link = draft.rectangularPatterns.first(where: { $0.id == id }),
-                  link.outputIDs.isSubset(of: Set(draft.entities.map(\.id))) else { return }
-            draft.makeRectangularPatternIndependent(id)
+            let active = Set(draft.entities.map(\.id))
+            if let link = draft.rectangularPatterns.first(where: { $0.id == id }), link.outputIDs.isSubset(of: active) {
+                draft.makeRectangularPatternIndependent(id)
+            } else if let link = draft.circularPatterns.first(where: { $0.id == id }), link.outputIDs.isSubset(of: active) {
+                draft.makeCircularPatternIndependent(id)
+            } else { return }
             for field in SketchPatternDimension.allCases { formulas[.pattern(id, field)] = nil }
         }
     }
 
     func removeSketchPattern(_ id: CADID) {
         editSketchWithFormulas { draft, formulas in
-            let remaining = draft.rectangularPatterns.filter { $0.id != id }
-            guard remaining.count != draft.rectangularPatterns.count else { return }
-            draft = try draft.settingRectangularPatterns(remaining, validatingPlacement: false)
+            let rectangular = draft.rectangularPatterns.filter { $0.id != id }
+            let circular = draft.circularPatterns.filter { $0.id != id }
+            guard rectangular.count != draft.rectangularPatterns.count || circular.count != draft.circularPatterns.count else { return }
+            draft = try draft.settingSketchPatterns(rectangular: rectangular, circular: circular, validatingPlacement: false)
             for field in SketchPatternDimension.allCases { formulas[.pattern(id, field)] = nil }
         }
     }
@@ -3248,7 +3312,7 @@ final class SceneDocument: ObservableObject {
             var proposed = source
             proposed.draft = corner.draft
             let survivingDimensions = Set(corner.draft.constraints.map(\.id) + corner.draft.outlineOffsets.map(\.id)
-                                          + corner.draft.rectangularPatterns.map(\.id))
+                                          + corner.draft.rectangularPatterns.map(\.id) + corner.draft.circularPatterns.map(\.id))
             proposed.dimensionFormulas = source.dimensionFormulas.filter { survivingDimensions.contains($0.key.constraint) }
             proposed.dimensionFormulas[.scalar(corner.radiusConstraintID)] = radius.formula
             let preview = try await document.checkSketchGeometry(proposed, source: fillet.lines,
@@ -3510,9 +3574,7 @@ final class SceneDocument: ObservableObject {
                 if !formulas.isEmpty {
                     let fields = Set(solution.sketch.constraints.flatMap { SketchDimensionField.fields(of: $0) }
                                      + solution.sketch.outlineOffsets.map { .outlineOffset($0.id) }
-                                     + solution.sketch.rectangularPatterns.flatMap { link in
-                                         SketchPatternDimension.allCases.map { .pattern(link.id, $0) }
-                                     })
+                                     + sketchPatternDimensions(in: solution.sketch))
                     formulas = formulas.filter { fields.contains($0.key) }
                 }
                 if solution.sketch != old || formulas != session.dimensionFormulas || projections != session.projectedEdges {
@@ -3654,11 +3716,8 @@ final class SceneDocument: ObservableObject {
             let field = SketchDimensionField.outlineOffset(link.id)
             return session.dimensionFormulas[field].map { FeatureExpression(field: .sketchDimension(field), formula: $0) }
         }
-        expressions += session.draft.rectangularPatterns.flatMap { link in
-            SketchPatternDimension.allCases.compactMap { kind in
-                let field = SketchDimensionField.pattern(link.id, kind)
-                return session.dimensionFormulas[field].map { FeatureExpression(field: .sketchDimension(field), formula: $0) }
-            }
+        expressions += sketchPatternDimensions(in: session.draft).compactMap { field in
+            session.dimensionFormulas[field].map { FeatureExpression(field: .sketchDimension(field), formula: $0) }
         }
         if let formula = session.planeOffset.formula { expressions.append(.init(field: .planeOffset, formula: formula)) }
         if let formula = session.planeAngle?.formula { expressions.append(.init(field: .planeAngle, formula: formula)) }
@@ -3666,6 +3725,16 @@ final class SceneDocument: ObservableObject {
                                           planeAngle: session.planeAngle?.value)
         return Feature(.sketch(parameters), inputs: session.supports + session.projectedEdges,
                        name: session.name, id: session.id, enabled: session.enabled, expressions: expressions)
+    }
+
+    private func sketchPatternDimensions(in draft: SketchDraft) -> [SketchDimensionField] {
+        let rectangular = draft.rectangularPatterns.flatMap { link in
+            SketchPatternDimension.rectangularFields.map { SketchDimensionField.pattern(link.id, $0) }
+        }
+        let circular = draft.circularPatterns.flatMap { link in
+            SketchPatternDimension.circularFields.map { SketchDimensionField.pattern(link.id, $0) }
+        }
+        return rectangular + circular
     }
 
     func canBegin(_ kind: ModelCommand.Kind) -> Bool {
@@ -5863,6 +5932,10 @@ final class SceneDocument: ObservableObject {
             return
         }
         if !commandSearch {
+            if sketchPattern?.pickingCenter == true {
+                toggleSketchPatternCenterPicking()
+                return
+            }
             if sketchPattern != nil {
                 cancelSketchPattern()
                 return

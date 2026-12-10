@@ -149,7 +149,7 @@ public extension SketchDraft {
 
         let lines: Set<CADID> = [first, second]
         guard lines.isDisjoint(with: linkedPatternEntities),
-              rectangularPatterns.allSatisfy({ lines.isDisjoint(with: $0.sourceIDs) }) else {
+              sketchPatterns.allSatisfy({ lines.isDisjoint(with: $0.sourceIDs) }) else {
             throw SketchError.invalid("Make the sketch pattern independent before filleting its source or copied curves.")
         }
         guard !constraints.contains(where: { constraint in
@@ -329,10 +329,10 @@ public extension SketchDraft {
         proposed.outlineOffsets[index].outward = outward
         try proposed.validateOutlineOffsets()
         let link = proposed.outlineOffsets[index]
-        let outline = proposed.rectangularPatternSourceDraft
+        let outline = proposed.sketchPatternSourceDraft
         let replayed = try outline.replayingOutlineOffsets(on: outline.outlineSourceDraft)
-        let draft = if proposed.rectangularPatterns.isEmpty { replayed }
-            else { try proposed.replayingRectangularPatterns(on: replayed) }
+        let draft = if proposed.hasSketchPatterns { try proposed.replayingSketchPatterns(on: replayed) }
+            else { replayed }
         return SketchOutlineOffset(draft: draft, sourceIDs: Set(link.sourceIDs), copiedIDs: Set(link.outputIDs))
     }
 
@@ -951,7 +951,7 @@ extension Curve {
 public extension SketchDraft {
     func trimPlan(for entity: CADID) throws -> SketchTrimPlan {
         guard !linkedPatternEntities.contains(entity),
-              rectangularPatterns.allSatisfy({ !$0.sourceIDs.contains(entity) }) else {
+              sketchPatterns.allSatisfy({ !$0.sourceIDs.contains(entity) }) else {
             throw SketchError.invalid("Make the sketch pattern independent before trimming its source or copied curves.")
         }
         guard let source = entities.first(where: { $0.id == entity }), source.curve.isValid(in: coordinateSpace) else {

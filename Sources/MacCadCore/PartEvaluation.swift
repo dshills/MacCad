@@ -587,7 +587,7 @@ public struct PartEvaluator: Sendable {
             result.sketches[feature.id] = EvaluatedSketch(supportFrame: supportFrame, frame: frame, solution: solution)
             // Reopening and later edits start from the most recently accepted branch and anchor coordinates.
             if !feature.expressions.isEmpty || !projections.isEmpty || !sketch.outlineOffsets.isEmpty
-                || !sketch.rectangularPatterns.isEmpty {
+                || sketch.hasPatterns {
                 let accepted = SketchParameters(frame: sketch.frame, draft: solution.sketch,
                                                 planeOffset: sketch.planeOffset, planeAngle: sketch.planeAngle)
                 result.package.manifest.features[index].parameters = .sketch(accepted)

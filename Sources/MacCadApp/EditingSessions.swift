@@ -158,11 +158,24 @@ struct SketchMoveDraft {
 }
 
 struct SketchPatternDraft {
+    enum Kind: String, CaseIterable, Sendable {
+        case rectangular = "Rectangular"
+        case circular = "Circular"
+
+        var dimensions: [SketchPatternDimension] {
+            self == .rectangular ? SketchPatternDimension.rectangularFields : SketchPatternDimension.circularFields
+        }
+
+        var symbol: String { self == .rectangular ? "square.grid.2x2" : "circle.dotted" }
+    }
+
     let id = UUID()
     let linkID: CADID
     let sources: [CADID]
     let editing: Bool
+    var kind = Kind.rectangular
     var fields: [SketchPatternDimension: String]
+    var pickingCenter = false
     var preview: SketchGeometryPreview?
     var previewIsCurrent = false
     var downstreamProblems: [PartHistory.DownstreamProblem] = []
@@ -175,21 +188,34 @@ extension SketchPatternDimension {
         case .rows: "Rows"
         case .columnSpacing: "X spacing"
         case .rowSpacing: "Y spacing"
+            case .instances: "Instances"
+            case .centerX: "Center X"
+            case .centerY: "Center Y"
+            case .sweep: "Sweep"
         }
     }
 
-    func value(in link: SketchRectangularPattern) -> Double {
+    func storedValue(in draft: SketchDraft, patternID: CADID) -> Double? {
         switch self {
-        case .columns: Double(link.columns)
-        case .rows: Double(link.rows)
-        case .columnSpacing: link.columnSpacing
-        case .rowSpacing: link.rowSpacing
+        case .columns, .rows, .columnSpacing, .rowSpacing:
+            guard let link = draft.rectangularPatterns.first(where: { $0.id == patternID }) else { return nil }
+            let values: [Self: Double] = [.columns: Double(link.columns), .rows: Double(link.rows),
+                                          .columnSpacing: link.columnSpacing, .rowSpacing: link.rowSpacing]
+            return values[self]
+        case .instances, .centerX, .centerY, .sweep:
+            guard let link = draft.circularPatterns.first(where: { $0.id == patternID }) else { return nil }
+            let values: [Self: Double] = [.instances: Double(link.count), .centerX: link.center.x,
+                                          .centerY: link.center.y, .sweep: link.sweep]
+            return values[self]
         }
     }
 
-    func text(in link: SketchRectangularPattern, unit: LengthUnit) -> String {
-        let value = value(in: link)
-        return parameterKind == .number ? value.formatted(.number.grouping(.never)) : Dimensions.format(value, unit: unit)
+    func text(_ value: Double, unit: LengthUnit) -> String {
+        switch parameterKind {
+        case .number: value.formatted(.number.grouping(.never))
+        case .length: Dimensions.format(value, unit: unit)
+        case .angle: Dimensions.formatAngle(value)
+        }
     }
 }
 

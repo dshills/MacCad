@@ -456,13 +456,16 @@ public struct SketchDraft: Equatable, Sendable {
     public var coordinateSpace: SketchCoordinateSpace
     public var outlineOffsets: [SketchOutlineLink]
     public var rectangularPatterns: [SketchRectangularPattern]
+    public var circularPatterns: [SketchCircularPattern]
     public init(entities: [SketchEntity] = [], constraints: [SketchConstraint] = [], coordinateSpace: SketchCoordinateSpace = .datum,
-                outlineOffsets: [SketchOutlineLink] = [], rectangularPatterns: [SketchRectangularPattern] = []) {
+                outlineOffsets: [SketchOutlineLink] = [], rectangularPatterns: [SketchRectangularPattern] = [],
+                circularPatterns: [SketchCircularPattern] = []) {
         self.entities = entities
         self.constraints = constraints
         self.coordinateSpace = coordinateSpace
         self.outlineOffsets = outlineOffsets
         self.rectangularPatterns = rectangularPatterns
+        self.circularPatterns = circularPatterns
     }
 
     public func point(_ ref: SketchRef) -> Point2? {
@@ -598,7 +601,7 @@ public struct SketchDraft: Equatable, Sendable {
             removed.formUnion(link.outputIDs.lazy.filter(existing.contains))
         }
         var patterns: Set<CADID> = []
-        for link in rectangularPatterns where !removed.isDisjoint(with: link.sourceIDs) || !removed.isDisjoint(with: link.outputIDs) {
+        for link in sketchPatterns where !removed.isDisjoint(with: link.sourceIDs) || !removed.isDisjoint(with: link.outputIDs) {
             patterns.insert(link.id)
             removed.formUnion(link.outputIDs.intersection(existing))
         }
@@ -616,6 +619,7 @@ public struct SketchDraft: Equatable, Sendable {
         constraints.removeAll { plan.constraintIDs.contains($0.id) }
         outlineOffsets.removeAll { plan.outlineIDs.contains($0.id) }
         rectangularPatterns.removeAll { plan.patternIDs.contains($0.id) }
+        circularPatterns.removeAll { plan.patternIDs.contains($0.id) }
         return plan
     }
 
@@ -779,7 +783,7 @@ public extension SketchDraft {
         }
 
         try validateOutlineOffsets()
-        try validateRectangularPatterns()
+        try validateSketchPatterns()
         guard selected.isDisjoint(with: linkedPatternEntities) else {
             throw SketchError.invalid("Move the pattern source curves or make the pattern independent before moving its copies.")
         }
@@ -795,7 +799,7 @@ public extension SketchDraft {
             moved.formUnion(link.outputIDs)
             derived.formUnion(link.outputIDs)
         }
-        let affectedPatterns = rectangularPatterns.filter { !moved.isDisjoint(with: $0.sourceIDs) }
+        let affectedPatterns = sketchPatterns.filter { !moved.isDisjoint(with: $0.sourceIDs) }
         let affectedCopies = Set(affectedPatterns.flatMap(\.outputIDs))
 
         var result = self
@@ -841,7 +845,7 @@ public extension SketchDraft {
             throw SketchError.invalid("The entered distance is too small to move the selected curves.")
         }
         if !derived.isEmpty {
-            let outline = result.rectangularPatternSourceDraft
+            let outline = result.sketchPatternSourceDraft
             let replayed = try outline.replayingOutlineOffsets(on: outline.outlineSourceDraft)
             let replayedByID = Dictionary(uniqueKeysWithValues: replayed.entities.map { ($0.id, $0) })
             for index in result.entities.indices {
@@ -851,7 +855,7 @@ public extension SketchDraft {
             }
         }
         if !affectedCopies.isEmpty {
-            result = try result.replayingRectangularPatterns(on: result.rectangularPatternSourceDraft)
+            result = try result.replayingSketchPatterns(on: result.sketchPatternSourceDraft)
             derived.formUnion(affectedCopies)
             moved.formUnion(affectedCopies)
         }
