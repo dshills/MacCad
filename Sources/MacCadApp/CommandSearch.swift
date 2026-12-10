@@ -9,6 +9,7 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchOutline, sketchFillet, featureMove, featureInsert, alignFaces
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle
         case vertexPlaneSketch
+        case sketchPattern
 
         var title: String {
             switch self {
@@ -36,6 +37,7 @@ struct CommandSearch: View {
             case .projectFaceBoundary: "Project Face Boundary"
             case .sketchMirror: "Mirror Sketch"
             case .sketchMove: "Move Sketch Curves"
+            case .sketchPattern: "Rectangular Sketch Pattern"
             case .sketchOutline: "Offset Outline"
             case .sketchFillet: "Sketch Fillet"
             case .featureMove: "Move Feature in History"
@@ -91,6 +93,7 @@ struct CommandSearch: View {
             case .projectFaceBoundary: "linked face profile solid outline holes openings reuse copy"
             case .sketchMirror: "reflect duplicate copy symmetric geometry axis construction line"
             case .sketchMove: "translate reposition shift offset selected profile geometry"
+            case .sketchPattern: "array repeat grid rows columns selected profile curves"
             case .sketchOutline: "sketch profile contour inset outset inward outward wall rim"
             case .sketchFillet: "round radius corner tangent sketch profile"
             case .featureMove: "reorder timeline earlier later dependency"
@@ -135,6 +138,8 @@ struct CommandSearch: View {
                 return document.canBeginSketchMirror ? nil : "Select sketch geometry and use a line as the mirror axis"
             case .sketchMove:
                 return document.canBeginSketchMove ? nil : "Select whole curves in Sketch Select"
+            case .sketchPattern:
+                return document.canBeginSketchPattern ? nil : "Select whole source curves in Sketch Select"
             case .sketchOutline:
                 return document.canBeginSketchOutline ? nil : "Draw a closed boundary in the sketch"
             case .sketchFillet:
@@ -168,7 +173,7 @@ struct CommandSearch: View {
             let entries: [Self]
             if document.showsSketchCanvas {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
-                    .sketchMove, .sketchFillet, .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary
+                    .sketchMove, .sketchPattern, .sketchFillet, .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary
                 ]
             } else if document.canStartFeature {
                 let modeling = ModelCommand.Kind.allCases.map(Self.modeling)
@@ -231,6 +236,7 @@ struct CommandSearch: View {
             case .projectFaceBoundary: document.beginSketchProjection(faceBoundary: true)
             case .sketchMirror: document.beginSketchMirror()
             case .sketchMove: document.beginSketchMove()
+            case .sketchPattern: document.beginSketchPattern()
             case .sketchOutline: document.beginSketchOutline()
             case .sketchFillet: document.beginSketchFillet()
             case .featureMove: document.beginFeatureMove()

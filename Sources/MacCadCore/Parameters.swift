@@ -279,15 +279,27 @@ public struct FeatureExpression: Codable, Equatable, Sendable {
     }
 }
 
+public enum SketchPatternDimension: String, Codable, Hashable, Sendable, CaseIterable {
+    case columns, rows, columnSpacing, rowSpacing
+
+    public var parameterKind: ParameterKind {
+        switch self {
+        case .columns, .rows: .number
+        case .columnSpacing, .rowSpacing: .length
+        }
+    }
+}
+
 public enum SketchDimensionField: Codable, Hashable, Sendable {
     case scalar(CADID)
     case coordinate(CADID, Int)
     case outlineOffset(CADID)
+    case pattern(CADID, SketchPatternDimension)
 
-    /// The identity of the constraint or outline link that owns this dimension.
+    /// The identity of the constraint or linked geometry that owns this dimension.
     public var constraint: CADID {
         switch self {
-        case .scalar(let id), .coordinate(let id, _), .outlineOffset(let id): id
+        case .scalar(let id), .coordinate(let id, _), .outlineOffset(let id), .pattern(let id, _): id
         }
     }
 
@@ -485,6 +497,9 @@ extension Feature.Parameters {
             var fields: [(ModelInputError.Field, ParameterKind)] = [(.planeOffset, .length)]
             if p.planeAngle != nil { fields.append((.planeAngle, .angle)) }
             fields += p.outlineOffsets.map { (.sketchDimension(.outlineOffset($0.id)), .length) }
+            fields += p.rectangularPatterns.flatMap { pattern in
+                SketchPatternDimension.allCases.map { (.sketchDimension(.pattern(pattern.id, $0)), $0.parameterKind) }
+            }
             return fields + p.constraints.flatMap { constraint in
                 SketchDimensionField.fields(of: constraint).map {
                     (.sketchDimension($0), constraint.kind == .angle ? .angle : .length)
@@ -556,6 +571,23 @@ extension Feature.Parameters {
                     throw ModelInputError("Outline offset distance must be from 0.001 to 200,000 mm.", fields: field)
                 }
                 p.outlineOffsets[index].distance = distance
+            }
+            p.rectangularPatterns = try p.rectangularPatterns.map { pattern in
+                func field(_ dimension: SketchPatternDimension) -> ModelInputError.Field {
+                    .sketchDimension(.pattern(pattern.id, dimension))
+                }
+                let driven = SketchPatternDimension.allCases.map(field).filter { values[$0] != nil }
+                guard !driven.isEmpty else { return pattern }
+                let columns = try count(field(.columns), pattern.columns)
+                let rows = try count(field(.rows), pattern.rows)
+                do {
+                    return try SketchRectangularPattern(id: pattern.id, sourceIDs: pattern.sourceIDs,
+                        columns: columns, rows: rows,
+                        columnSpacing: value(field(.columnSpacing), pattern.columnSpacing),
+                        rowSpacing: value(field(.rowSpacing), pattern.rowSpacing))
+                } catch {
+                    throw ModelInputError(error.localizedDescription, fields: driven)
+                }
             }
             for index in p.constraints.indices {
                 let constraint = p.constraints[index]

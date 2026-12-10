@@ -253,6 +253,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 for entity in sketch.entities { try define(entity.id) }
                 for offset in sketch.outlineOffsets { try define(offset.id) }
                 if !sketch.outlineOffsets.isEmpty { try sketch.draft.validateOutlineOffsets() }
+                if !sketch.rectangularPatterns.isEmpty {
+                    try sketch.draft.validateRectangularPatterns()
+                    for pattern in sketch.rectangularPatterns {
+                        try define(pattern.id)
+                        for output in pattern.outputIDs { try define(output) }
+                    }
+                }
                 let localIds = Set(sketch.entities.map(\.id))
                 for constraint in sketch.constraints {
                     try define(constraint.id)

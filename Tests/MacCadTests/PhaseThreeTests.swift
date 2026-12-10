@@ -7592,6 +7592,252 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testRectangularSketchPatternReplaysNamedCountsAndSpacingIntoOneThroughCut() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let frame = SketchFrame(.xy)
+        let outline = Feature(.sketch(.init(frame: frame, draft: try rectangle(.zero, Point2(60, 40)))),
+                              inputs: [.datum(.xy)], name: "Stock outline")
+        let stock = Feature(.extrude(.init(distance: 10)), inputs: [.profile(outline.id)], name: "Stock")
+        for feature in [outline, stock] { try await append(feature, to: history) }
+        let target = try XCTUnwrap(history.current.bodies.first).version
+
+        let seedCenter = Point2(35, 27)
+        let rowStep = -14.0
+        var source = SketchDraft()
+        let seed = try source.positionedCircle(center: seedCenter, radius: 2)
+        let radius = try XCTUnwrap(source.constraints.first { $0.kind == .radius && $0.refs == [SketchRef(seed, .entity)] })
+        let pattern = try SketchRectangularPattern(sourceIDs: [seed], columns: 3, rows: 2,
+                                                   columnSpacing: -14, rowSpacing: rowStep)
+        let patterned = try source.settingRectangularPattern(pattern)
+        let bindings: [FeatureExpression] = try [
+            .init(field: .sketchDimension(.scalar(radius.id)), formula: .init("seed_radius", unit: .mm)),
+            .init(field: .sketchDimension(.pattern(pattern.id, .columns)), formula: .init("grid_columns", unit: .mm)),
+            .init(field: .sketchDimension(.pattern(pattern.id, .columnSpacing)), formula: .init("grid_step", unit: .mm))
+        ]
+        let layout = Feature(.sketch(.init(frame: frame, draft: patterned)), inputs: [.datum(.xy)],
+                             name: "Grid layout", expressions: bindings)
+        let cut = Feature(.extrude(.init(distance: 10, mode: .cut, extent: .throughAll)),
+                          inputs: [.profile(layout.id), .target(target)], name: "Grid cut")
+        let resultVersion = BodyVersion(target.bodyId, cut.id)
+        var package = history.current.package
+        func parameters(columns: String, pitch: Double, radius: Double) throws -> [DocumentParameter] {
+            try [
+                .init(name: "seed_radius", kind: .length, formula: .init("\(radius) mm", unit: .mm)),
+                .init(name: "grid_columns", kind: .number, formula: .init(columns, unit: .mm)),
+                .init(name: "grid_step", kind: .length, formula: .init("\(pitch) mm", unit: .mm))
+            ]
+        }
+        package.manifest.setParameters(try parameters(columns: "3", pitch: -14, radius: 2))
+        package.manifest.features += [layout, cut]
+        try history.commit(try await history.prepare(package, editing: cut.id))
+
+        func check(_ part: PartEvaluation, columns: Int, pitch: Double, radius: Double) throws {
+            XCTAssertEqual(part.states[layout.id], .valid)
+            XCTAssertEqual(part.states[cut.id], .valid)
+            XCTAssertEqual(part.active[target.bodyId], resultVersion)
+            let result = try XCTUnwrap(part.versions[resultVersion])
+            let expectedVolume = 24_000 - Double(2 * columns) * .pi * radius * radius * 10
+            XCTAssertEqual(result.scene.properties.volume, expectedVolume, accuracy: 1e-6)
+            let sketch = try XCTUnwrap(part.sketches[layout.id]).solution
+            XCTAssertEqual(sketch.degreesOfFreedom, 0)
+            XCTAssertEqual(sketch.sketch.entities.count, 2 * columns)
+            let activePattern = try XCTUnwrap(sketch.sketch.rectangularPatterns.first)
+            XCTAssertEqual(activePattern.id, pattern.id)
+            XCTAssertEqual(activePattern.columns, columns)
+            XCTAssertEqual(activePattern.columnSpacing, pitch)
+            let entities = Dictionary(uniqueKeysWithValues: sketch.sketch.entities.map { ($0.id, $0.curve) })
+            for row in 0..<2 {
+                for column in 0..<columns {
+                    let id = row == 0 && column == 0 ? seed
+                        : try XCTUnwrap(pattern.outputID(sourceID: seed, row: row, column: column))
+                    let curve = try XCTUnwrap(entities[id])
+                    guard case .circle(let center, let solvedRadius) = curve else {
+                        return XCTFail("Expected an analytic circle for every grid position.")
+                    }
+                    XCTAssertEqual(center.x, seedCenter.x + Double(column) * pitch, accuracy: 1e-8)
+                    XCTAssertEqual(center.y, seedCenter.y + Double(row) * rowStep, accuracy: 1e-8)
+                    XCTAssertEqual(solvedRadius, radius, accuracy: 1e-8)
+                }
+            }
+        }
+
+        try check(history.current, columns: 3, pitch: -14, radius: 2)
+        package = history.current.package
+        package.manifest.setParameters(try parameters(columns: "2", pitch: -12, radius: 3))
+        try history.commit(try await history.prepare(package, editing: layout.id))
+        try check(history.current, columns: 2, pitch: -12, radius: 3)
+        package = history.current.package
+        package.manifest.setParameters(try parameters(columns: "3", pitch: -10, radius: 3))
+        try history.commit(try await history.prepare(package, editing: layout.id))
+        try check(history.current, columns: 3, pitch: -10, radius: 3)
+        history.undo()
+        try check(history.current, columns: 2, pitch: -12, radius: 3)
+        history.redo()
+        try check(history.current, columns: 3, pitch: -10, radius: 3)
+
+        let beforeRejectedEdit = history.current.package.manifest
+        package = history.current.package
+        package.manifest.setParameters(try parameters(columns: "2.5", pitch: -10, radius: 3))
+        do {
+            _ = try await history.prepare(package, editing: layout.id)
+            XCTFail("A fractional sketch pattern count should be rejected.")
+        } catch let error as SketchError {
+            XCTAssertTrue(error.localizedDescription.contains("Grid layout"))
+            XCTAssertTrue(error.localizedDescription.contains("whole number"))
+        }
+        XCTAssertEqual(history.current.package.manifest, beforeRejectedEdit)
+
+        let file = try folder().appendingPathComponent("Editable Sketch Grid.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let reopened = try await history.prepareOpen(NativePackage.open(file))
+        try check(reopened, columns: 3, pitch: -10, radius: 3)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == layout.id })
+        XCTAssertEqual(saved.expressions, bindings)
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file.appendingPathComponent("manifest.json")))
+        let manifest = try XCTUnwrap(json as? [String: Any])
+        let features = try XCTUnwrap(manifest["features"] as? [[String: Any]])
+        let parameters = try XCTUnwrap(features[2]["parameters"] as? [String: Any])
+        let links = try XCTUnwrap(parameters["rectangularPatterns"] as? [[String: Any]])
+        XCTAssertEqual(links.first?["id"] as? String, pattern.id.description)
+        XCTAssertEqual(links.first?["sourceIDs"] as? [String], [seed.description])
+        XCTAssertEqual(links.first?["columns"] as? Int, 3)
+        XCTAssertEqual(links.first?["columnSpacing"] as? Double, -10)
+    }
+
+    func testRectangularSketchPatternFollowsSolvedOutlinesWithoutAddingDegreesOfFreedom() throws {
+        let authoredCircle = Point2(0, 0)
+        var source = SketchDraft()
+        let seed = try source.positionedCircle(center: authoredCircle, radius: 5)
+        let construction = SketchEntity(.spline(start: Point2(0, 8), control1: Point2(1, 7),
+                                                control2: Point2(3, 9), end: Point2(4, 8)), construction: true)
+        source.entities.append(construction)
+        let offset = try source.linkedOffsetOutline(from: seed, distance: 2, outward: false).draft
+        let outline = try XCTUnwrap(offset.outlineOffsets.first)
+        let inset = try XCTUnwrap(outline.outputIDs.first)
+        let crossing = try SketchRectangularPattern(sourceIDs: [inset], columns: 2, rows: 1,
+                                                    columnSpacing: 4, rowSpacing: 0)
+        XCTAssertThrowsError(try offset.settingRectangularPattern(crossing)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("linked offset outline"))
+        }
+        let pattern = try SketchRectangularPattern(sourceIDs: [inset, construction.id], columns: 2, rows: 1,
+                                                   columnSpacing: -10, rowSpacing: 0)
+        var draft = try offset.settingRectangularPattern(pattern)
+        let solver = SketchSolver()
+        let baseline = try solver.solve(offset)
+        let solved = try solver.solve(draft)
+        XCTAssertTrue(solved.status.accepted)
+        XCTAssertEqual(solved.degreesOfFreedom, baseline.degreesOfFreedom)
+        let circleCopy = try XCTUnwrap(pattern.outputID(sourceID: inset, row: 0, column: 1))
+        let splineCopy = try XCTUnwrap(pattern.outputID(sourceID: construction.id, row: 0, column: 1))
+        XCTAssertEqual(solved.sketch.linkedPatternEntities, [circleCopy, splineCopy])
+        let copiedSpline = try XCTUnwrap(solved.sketch.entities.first { $0.id == splineCopy })
+        XCTAssertTrue(copiedSpline.construction)
+        XCTAssertEqual(copiedSpline.curve, construction.curve.translated(by: Point2(-10, 0)))
+        XCTAssertTrue(solved.sketch.constraintChoices(for: [.init(circleCopy, .entity)]).isEmpty)
+
+        let radiusIndex = try XCTUnwrap(draft.constraints.firstIndex { $0.kind == .radius && $0.refs.first?.entityId == seed })
+        draft.constraints[radiusIndex].value = .scalar(6)
+        let changed = try solver.solve(draft)
+        guard case .circle(let center, let radius)? = changed.sketch.entities.first(where: { $0.id == circleCopy })?.curve else {
+            return XCTFail("Expected the same derived circle to follow the revised offset.")
+        }
+        XCTAssertEqual(center.x, -10, accuracy: 1e-8)
+        XCTAssertEqual(center.y, 0, accuracy: 1e-8)
+        XCTAssertEqual(radius, 4, accuracy: 1e-8)
+        XCTAssertEqual(changed.degreesOfFreedom, baseline.degreesOfFreedom)
+
+        var removingOutput = changed.sketch
+        let removal = removingOutput.delete([circleCopy])
+        XCTAssertEqual(removal.patternIDs, [pattern.id])
+        XCTAssertEqual(removal.entityIDs, [circleCopy, splineCopy])
+        XCTAssertEqual(removingOutput.outlineOffsets, [outline])
+        XCTAssertTrue(removingOutput.rectangularPatterns.isEmpty)
+
+        var removingSource = changed.sketch
+        let cascade = removingSource.delete([seed])
+        XCTAssertEqual(cascade.patternIDs, [pattern.id])
+        XCTAssertEqual(cascade.outlineIDs, [outline.id])
+        XCTAssertEqual(cascade.entityIDs, [seed, inset, circleCopy, splineCopy])
+        XCTAssertEqual(removingSource.entities, [construction])
+    }
+
+    func testRectangularSketchPatternRejectsDuplicateGeometryAndGeneratedSources() throws {
+        var source = SketchDraft()
+        let seed = try source.positionedCircle(center: .zero, radius: 2)
+        _ = try source.positionedCircle(center: Point2(10, 0), radius: 2)
+        let duplicate = try SketchRectangularPattern(sourceIDs: [seed], columns: 2, rows: 1, columnSpacing: 10, rowSpacing: 0)
+        XCTAssertThrowsError(try source.settingRectangularPattern(duplicate))
+        XCTAssertTrue(source.rectangularPatterns.isEmpty)
+        let valid = try SketchRectangularPattern(sourceIDs: [seed], columns: 2, rows: 1, columnSpacing: -10, rowSpacing: 0)
+        let patterned = try source.settingRectangularPattern(valid)
+        let copy = try XCTUnwrap(valid.outputIDs.first)
+        let nested = try SketchRectangularPattern(sourceIDs: [copy], columns: 2, rows: 1, columnSpacing: -10, rowSpacing: 0)
+        XCTAssertThrowsError(try patterned.settingRectangularPattern(nested))
+        XCTAssertEqual(patterned.rectangularPatterns, [valid])
+    }
+
+    @MainActor
+    func testRectangularSketchPatternPreviewKeepsLastGoodGridAndUndoRestoresItsLink() async throws {
+        let document = SceneDocument(geometry: geometry, recoveryRoot: try folder())
+        var source = SketchDraft()
+        let seed = try source.positionedCircle(center: Point2(8, 8), radius: 2)
+        document.showSketch(.init(frame: SketchFrame(.xy), support: .datum(.xy), draft: source))
+        document.sketchTools.select(.init(seed, .entity), additive: false)
+        document.beginSketchPattern()
+        document.previewSketchPattern()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplySketchPattern, document.error ?? "Expected the default 2 × 2 grid.")
+        let lastGood = try XCTUnwrap(document.sketchPattern?.preview?.session.draft)
+        let link = try XCTUnwrap(lastGood.rectangularPatterns.first)
+        XCTAssertEqual(lastGood.entities.count, 4)
+        XCTAssertEqual(document.sketch?.draft, source)
+
+        document.setSketchPatternField(.columnSpacing, text: "0")
+        document.previewSketchPattern()
+        await waitForWorker(document)
+        XCTAssertFalse(document.canApplySketchPattern)
+        XCTAssertEqual(document.sketchPattern?.previewIsCurrent, false)
+        XCTAssertNotNil(document.error)
+        XCTAssertEqual(document.sketchPattern?.preview?.session.draft, lastGood)
+        document.applySketchPattern()
+        XCTAssertEqual(document.sketch?.draft, source)
+        XCTAssertFalse(document.canUndo)
+
+        document.setSketchPatternField(.columnSpacing, text: "20 mm")
+        document.setSketchPatternField(.columns, text: "3")
+        document.previewSketchPattern()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplySketchPattern, document.error ?? "Expected a 3 × 2 grid.")
+        let revised = try XCTUnwrap(document.sketchPattern?.preview?.session.draft)
+        let revisedLink = try XCTUnwrap(revised.rectangularPatterns.first)
+        XCTAssertEqual(revised.entities.count, 6)
+        XCTAssertEqual(revisedLink.id, link.id)
+        XCTAssertTrue(link.outputIDs.isSubset(of: revisedLink.outputIDs))
+        document.applySketchPattern()
+        XCTAssertNil(document.sketchPattern)
+        XCTAssertEqual(document.sketch?.draft, revised)
+        XCTAssertTrue(document.canUndo)
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, source)
+        XCTAssertTrue(document.canRedo)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, revised)
+
+        document.editSketchPattern(revisedLink.id)
+        document.setSketchPatternField(.rows, text: "1")
+        document.previewSketchPattern()
+        await waitForWorker(document)
+        XCTAssertTrue(document.canApplySketchPattern, document.error ?? "Expected a 3 × 1 grid.")
+        let reedited = try XCTUnwrap(document.sketchPattern?.preview?.session.draft)
+        XCTAssertEqual(reedited.rectangularPatterns.first?.id, revisedLink.id)
+        XCTAssertEqual(reedited.entities.count, 3)
+        document.cancelCommand()
+        XCTAssertNil(document.sketchPattern)
+        XCTAssertEqual(document.sketch?.draft, revised)
+        document.cancelSketchEditing()
+    }
+
+    @MainActor
     func testBulkSketchDeletionRemovesChainedOffsetsAndProjectedGuideInOneUndo() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

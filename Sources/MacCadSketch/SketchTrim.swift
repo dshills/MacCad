@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import simd
 
@@ -149,6 +148,10 @@ public extension SketchDraft {
         }
 
         let lines: Set<CADID> = [first, second]
+        guard lines.isDisjoint(with: linkedPatternEntities),
+              rectangularPatterns.allSatisfy({ lines.isDisjoint(with: $0.sourceIDs) }) else {
+            throw SketchError.invalid("Make the sketch pattern independent before filleting its source or copied curves.")
+        }
         guard !constraints.contains(where: { constraint in
             constraint.kind == .lockCurve && constraint.refs.contains { $0.entityId.map(lines.contains) == true }
         }) else {
@@ -303,6 +306,9 @@ public extension SketchDraft {
     func linkedOffsetOutline(from seed: CADID, distance: Double, outward: Bool) throws -> SketchOutlineOffset {
         try validateOutlineOffsets()
         let offset = try analyticOutlineOffset(from: seed, distance: distance, outward: outward)
+        guard linkedPatternEntities.isDisjoint(with: offset.sourceIDs) else {
+            throw SketchError.invalid("Make the sketch pattern independent before linking an outline to its copies.")
+        }
         let additions = offset.curves.map { SketchEntity($0) }
         let ids = additions.map(\.id)
         let link = SketchOutlineLink(seed: seed, distance: distance, outward: outward,
@@ -323,8 +329,11 @@ public extension SketchDraft {
         proposed.outlineOffsets[index].outward = outward
         try proposed.validateOutlineOffsets()
         let link = proposed.outlineOffsets[index]
-        let replayed = try proposed.replayingOutlineOffsets(on: proposed.outlineSourceDraft)
-        return SketchOutlineOffset(draft: replayed, sourceIDs: Set(link.sourceIDs), copiedIDs: Set(link.outputIDs))
+        let outline = proposed.rectangularPatternSourceDraft
+        let replayed = try outline.replayingOutlineOffsets(on: outline.outlineSourceDraft)
+        let draft = if proposed.rectangularPatterns.isEmpty { replayed }
+            else { try proposed.replayingRectangularPatterns(on: replayed) }
+        return SketchOutlineOffset(draft: draft, sourceIDs: Set(link.sourceIDs), copiedIDs: Set(link.outputIDs))
     }
 
     /// Keeps the generated curves in place and releases them for direct editing.
@@ -886,17 +895,12 @@ private struct ThinWallPath {
     }
 
     static func entity(_ curve: Curve, source: CADID, role: String) -> SketchEntity {
-        var bytes = Array(SHA256.hash(data: Data("org.maccad.thin-wall/\(source)/\(role)".utf8)).prefix(16))
-        bytes[6] = (bytes[6] & 0x0f) | 0x80
-        bytes[8] = (bytes[8] & 0x3f) | 0x80
-        let uuid = UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-                               bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
-        return SketchEntity(curve, id: CADID(uuid: uuid))
+        SketchEntity(curve, id: .derived(from: "org.maccad.thin-wall/\(source)/\(role)"))
     }
 }
 
-private extension Curve {
-    func outlineTangent(at role: SketchRef.Role) -> Point2? {
+extension Curve {
+    fileprivate func outlineTangent(at role: SketchRef.Role) -> Point2? {
         switch self {
         case .line(let start, let end): return simd_normalize(end - start)
         case .arc(_, _, let start, let sweep):
@@ -907,7 +911,7 @@ private extension Curve {
     }
 
     /// Angular spans in positive traversal, split at the parameter seam.
-    var outlineAngleSpans: [ClosedRange<Double>] {
+    fileprivate var outlineAngleSpans: [ClosedRange<Double>] {
         let turn = 2 * Double.pi
         switch self {
         case .circle: return [0...turn]
@@ -930,7 +934,12 @@ private extension Curve {
         }
     }
 
-    func outlineDistance(to point: Point2) -> Double {
+    func requireClearOfLinkedOutlines(_ outlines: [Curve], at position: String) throws {
+        try OffsetOutline.requireClear([self], from: outlines,
+                                       message: "The pattern copy at \(position) would touch or cross a linked offset outline.")
+    }
+
+    fileprivate func outlineDistance(to point: Point2) -> Double {
         if case .spline(let a, let b, let c, let d) = self {
             let spline = TrimSpline(a, b, c, d)
             return simd_distance(point, spline.point(at: spline.closestParameter(to: point)))
@@ -941,6 +950,10 @@ private extension Curve {
 
 public extension SketchDraft {
     func trimPlan(for entity: CADID) throws -> SketchTrimPlan {
+        guard !linkedPatternEntities.contains(entity),
+              rectangularPatterns.allSatisfy({ !$0.sourceIDs.contains(entity) }) else {
+            throw SketchError.invalid("Make the sketch pattern independent before trimming its source or copied curves.")
+        }
         guard let source = entities.first(where: { $0.id == entity }), source.curve.isValid(in: coordinateSpace) else {
             throw SketchError.invalid("Select a sketch curve to trim.")
         }
@@ -1007,12 +1020,13 @@ public extension SketchDraft {
             }
         }
         let ends: [SketchRef.Role] = [.start, .end]
+        let patternCopies = linkedPatternEntities
         var joints: [SketchConstraint] = []
         for (fragment, replacement) in zip(trim.fragments, retained) {
             for role in ends {
                 if (role == .start && fragment.keepsStart) || (role == .end && fragment.keepsEnd) { continue }
                 guard let point = replacement.curve.point(role) else { continue }
-                let adjacent = entities.lazy.filter { $0.id != trim.source.id }.flatMap { other in
+                let adjacent = entities.lazy.filter { $0.id != trim.source.id && !patternCopies.contains($0.id) }.flatMap { other in
                     ends.compactMap { end in other.curve.point(end).map { (SketchRef(other.id, end), $0) } }
                 }.first { simd_distance($0.1, point) <= SketchSolver.linearTolerance }
                 if let adjacent {
@@ -1025,6 +1039,9 @@ public extension SketchDraft {
     }
 
     func previewExtend(_ entity: CADID, endpoint: SketchRef.Role) throws -> SketchExtend {
+        guard !linkedPatternEntities.contains(entity) else {
+            throw SketchError.invalid("Extend the pattern source curve or make the pattern independent.")
+        }
         guard let source = entities.first(where: { $0.id == entity }), source.curve.isValid(in: coordinateSpace),
               let ray = SketchExtensionRay(source.curve, from: endpoint), let origin = source.curve.point(endpoint) else {
             throw SketchError.invalid("Choose the start or end of a line or arc to extend.")
@@ -1098,7 +1115,8 @@ public extension SketchDraft {
         }
         let boundaryIDs = Set(hits.lazy.filter { $0.travel - travel <= tolerance }.map { $0.boundary.id })
         let boundaries = entities.filter { boundaryIDs.contains($0.id) }.sorted { $0.id < $1.id }
-        let boundaryEndpoints = boundaries.flatMap { boundary in
+        let patternCopies = linkedPatternEntities
+        let boundaryEndpoints = boundaries.filter { !patternCopies.contains($0.id) }.flatMap { boundary in
             ends.compactMap { role -> SketchRef? in
                 guard let point = boundary.curve.point(role), simd_distance(point, destination) <= tolerance else { return nil }
                 return SketchRef(boundary.id, role)

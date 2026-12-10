@@ -447,6 +447,7 @@ public struct SketchDeletion: Equatable, Sendable {
     public let entityIDs: Set<CADID>
     public let constraintIDs: Set<CADID>
     public let outlineIDs: Set<CADID>
+    public let patternIDs: Set<CADID>
 }
 
 public struct SketchDraft: Equatable, Sendable {
@@ -454,12 +455,14 @@ public struct SketchDraft: Equatable, Sendable {
     public var constraints: [SketchConstraint]
     public var coordinateSpace: SketchCoordinateSpace
     public var outlineOffsets: [SketchOutlineLink]
+    public var rectangularPatterns: [SketchRectangularPattern]
     public init(entities: [SketchEntity] = [], constraints: [SketchConstraint] = [], coordinateSpace: SketchCoordinateSpace = .datum,
-                outlineOffsets: [SketchOutlineLink] = []) {
+                outlineOffsets: [SketchOutlineLink] = [], rectangularPatterns: [SketchRectangularPattern] = []) {
         self.entities = entities
         self.constraints = constraints
         self.coordinateSpace = coordinateSpace
         self.outlineOffsets = outlineOffsets
+        self.rectangularPatterns = rectangularPatterns
     }
 
     public func point(_ ref: SketchRef) -> Point2? {
@@ -475,7 +478,7 @@ public struct SketchDraft: Equatable, Sendable {
 
     public func constraintChoices(for selection: [SketchRef]) -> [ConstraintChoice] {
         guard (1...2).contains(selection.count), Set(selection).count == selection.count else { return [] }
-        let linked = linkedOutlineEntities
+        let linked = linkedGeneratedEntities
         guard !selection.contains(where: { $0.entityId.map(linked.contains) == true }) else { return [] }
         let curves = selection.map { ref in entities.first { $0.id == ref.entityId }?.curve }
         let points = zip(selection, curves).map { ref, curve in ref == .origin ? .zero : curve?.point(ref.role) }
@@ -582,11 +585,11 @@ public struct SketchDraft: Equatable, Sendable {
         return nil
     }
 
-    /// Finds every curve, outline, and constraint affected by deleting the requested entities.
+    /// Finds every curve, outline, pattern, and constraint affected by deleting the requested entities.
     public func deletion(for ids: Set<CADID>) -> SketchDeletion {
         let existing = Set(entities.lazy.map(\.id))
         var removed = ids.intersection(existing)
-        guard !removed.isEmpty else { return SketchDeletion(entityIDs: [], constraintIDs: [], outlineIDs: []) }
+        guard !removed.isEmpty else { return SketchDeletion(entityIDs: [], constraintIDs: [], outlineIDs: [], patternIDs: []) }
 
         var outlines: Set<CADID> = []
         // The validated order places every generated source before the links that use it.
@@ -594,10 +597,15 @@ public struct SketchDraft: Equatable, Sendable {
             outlines.insert(link.id)
             removed.formUnion(link.outputIDs.lazy.filter(existing.contains))
         }
+        var patterns: Set<CADID> = []
+        for link in rectangularPatterns where !removed.isDisjoint(with: link.sourceIDs) || !removed.isDisjoint(with: link.outputIDs) {
+            patterns.insert(link.id)
+            removed.formUnion(link.outputIDs.intersection(existing))
+        }
         let incident = constraints.lazy.filter { constraint in
             constraint.refs.contains { $0.entityId.map(removed.contains) ?? false }
         }.map(\.id)
-        return SketchDeletion(entityIDs: removed, constraintIDs: Set(incident), outlineIDs: outlines)
+        return SketchDeletion(entityIDs: removed, constraintIDs: Set(incident), outlineIDs: outlines, patternIDs: patterns)
     }
 
     @discardableResult
@@ -607,6 +615,7 @@ public struct SketchDraft: Equatable, Sendable {
         entities.removeAll { plan.entityIDs.contains($0.id) }
         constraints.removeAll { plan.constraintIDs.contains($0.id) }
         outlineOffsets.removeAll { plan.outlineIDs.contains($0.id) }
+        rectangularPatterns.removeAll { plan.patternIDs.contains($0.id) }
         return plan
     }
 
@@ -770,6 +779,10 @@ public extension SketchDraft {
         }
 
         try validateOutlineOffsets()
+        try validateRectangularPatterns()
+        guard selected.isDisjoint(with: linkedPatternEntities) else {
+            throw SketchError.invalid("Move the pattern source curves or make the pattern independent before moving its copies.")
+        }
         var moved = selected.subtracting(linkedOutlineEntities)
         var derived = Set<CADID>()
         for link in outlineOffsets {
@@ -782,6 +795,8 @@ public extension SketchDraft {
             moved.formUnion(link.outputIDs)
             derived.formUnion(link.outputIDs)
         }
+        let affectedPatterns = rectangularPatterns.filter { !moved.isDisjoint(with: $0.sourceIDs) }
+        let affectedCopies = Set(affectedPatterns.flatMap(\.outputIDs))
 
         var result = self
         var fixedConstraints = Set<CADID>()
@@ -809,7 +824,8 @@ public extension SketchDraft {
             }
         }
 
-        let stationary = entities.filter { !moved.contains($0.id) }
+        let carried = moved.union(affectedCopies)
+        let stationary = entities.filter { !carried.contains($0.id) }
         for (index, entity) in entities.enumerated() where moved.contains(entity.id) {
             try Task.checkCancellation()
             let curve = entity.curve.translated(by: offset)
@@ -825,10 +841,19 @@ public extension SketchDraft {
             throw SketchError.invalid("The entered distance is too small to move the selected curves.")
         }
         if !derived.isEmpty {
-            let replayed = try result.replayingOutlineOffsets(on: result.outlineSourceDraft)
-            for index in result.entities.indices where derived.contains(result.entities[index].id) {
-                result.entities[index] = replayed.entities[index]
+            let outline = result.rectangularPatternSourceDraft
+            let replayed = try outline.replayingOutlineOffsets(on: outline.outlineSourceDraft)
+            let replayedByID = Dictionary(uniqueKeysWithValues: replayed.entities.map { ($0.id, $0) })
+            for index in result.entities.indices {
+                if let copy = replayedByID[result.entities[index].id], derived.contains(copy.id) {
+                    result.entities[index] = copy
+                }
             }
+        }
+        if !affectedCopies.isEmpty {
+            result = try result.replayingRectangularPatterns(on: result.rectangularPatternSourceDraft)
+            derived.formUnion(affectedCopies)
+            moved.formUnion(affectedCopies)
         }
         return SketchTranslation(draft: result, moved: moved, derived: derived,
                                  translatedFixedConstraints: fixedConstraints)
@@ -1148,7 +1173,7 @@ private struct SketchReflection {
     }
 }
 
-private extension Curve {
+extension Curve {
     func coincidesWithWholeCurve(_ other: Curve) -> Bool {
         // Compare whole curves at floating-point precision. A nearby curve
         // must still be available for the normal sketch/profile validation.

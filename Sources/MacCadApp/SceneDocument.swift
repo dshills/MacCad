@@ -151,6 +151,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft?
     @Published private(set) var sketchMirror: SketchMirrorDraft?
     @Published private(set) var sketchMove: SketchMoveDraft?
+    @Published private(set) var sketchPattern: SketchPatternDraft?
     @Published private(set) var sketchPaste: SketchPasteDraft?
     @Published private(set) var sketchOutline: SketchOutlineDraft?
     @Published private(set) var sketchFillet: SketchFilletDraft?
@@ -566,7 +567,10 @@ final class SceneDocument: ObservableObject {
                                       sourceDocument: part.package.manifest.documentId, geometry: geometry,
                                       dimensionFormulas: formulas, omittedConstraints: omitted.count,
                                       detachedOffsets: detached.count,
-                                      detachedProjections: selected.intersection(sketch.projectedEntities).count)
+                                      detachedProjections: selected.intersection(sketch.projectedEntities).count,
+                                      detachedPatterns: sketch.draft.rectangularPatterns.filter {
+                                          !selected.isDisjoint(with: $0.outputIDs)
+                                      }.count)
     }
 
     var canFindCommand: Bool { !commandSearch && (canStartFeature || canChooseSketchTool) }
@@ -2471,6 +2475,7 @@ final class SceneDocument: ObservableObject {
         sketchEdgeProjection = nil
         sketchMirror = nil
         sketchMove = nil
+        sketchPattern = nil
         sketchOutline = nil
         sketchFillet = nil
         sketchPaste = nil
@@ -2698,10 +2703,12 @@ final class SceneDocument: ObservableObject {
 
     var hasSketchPreviewCommand: Bool {
         sketchMirror != nil || sketchOutline != nil || sketchFillet != nil || sketchPaste != nil || sketchMove != nil
+            || sketchPattern != nil
     }
 
     var sketchGeometryPreview: SketchGeometryPreview? {
         sketchMirror?.preview ?? sketchOutline?.preview ?? sketchFillet?.review?.preview ?? sketchPaste?.preview ?? sketchMove?.preview
+            ?? sketchPattern?.preview
     }
 
     private var canBeginSketchPreviewCommand: Bool {
@@ -2738,8 +2745,8 @@ final class SceneDocument: ObservableObject {
             guard selected.isDisjoint(with: source.projectedEntities) else {
                 throw SketchError.invalid("Make the selected projected curves independent before mirroring them.")
             }
-            guard selected.isDisjoint(with: source.outlineOffsetEntities) else {
-                throw SketchError.invalid("Make the selected offset independent before mirroring it.")
+            guard selected.isDisjoint(with: source.linkedEntities) else {
+                throw SketchError.invalid("Make linked copies independent before mirroring them.")
             }
             let reflected = try source.draft.mirror(selected, across: axis)
             var proposed = source
@@ -2936,7 +2943,9 @@ final class SceneDocument: ObservableObject {
     }
 
     var sketchOutlineOptions: [SketchEntity] {
-        sketch?.draft.entities.filter { !$0.construction && $0.curve.kind != .spline } ?? []
+        guard let draft = sketch?.draft else { return [] }
+        let copies = draft.linkedPatternEntities
+        return draft.entities.filter { !$0.construction && $0.curve.kind != .spline && !copies.contains($0.id) }
     }
 
     var canBeginSketchOutline: Bool { canBeginSketchPreviewCommand && !sketchOutlineOptions.isEmpty }
@@ -3056,10 +3065,133 @@ final class SceneDocument: ObservableObject {
         deleteSketchCurves(Set(outputs))
     }
 
+    var canEditSketchPattern: Bool { canBeginSketchPreviewCommand }
+
+    var canBeginSketchPattern: Bool {
+        guard canEditSketchPattern, let sketch else { return false }
+        let sources = selectedSketchCurveIDs
+        return !sources.isEmpty && sources.isDisjoint(with: sketch.draft.linkedPatternEntities)
+    }
+
+    func beginSketchPattern() {
+        guard canBeginSketchPattern, let sketch else { return }
+        let selection = selectedSketchCurveIDs
+        let sources = sketch.draft.entities.map(\.id).filter(selection.contains)
+        let step = Dimensions.format(15, unit: unit)
+        showSketchPattern(.init(linkID: CADID(), sources: sources, editing: false,
+                                fields: [.columns: "2", .rows: "2", .columnSpacing: step, .rowSpacing: step]))
+    }
+
+    func editSketchPattern(_ id: CADID) {
+        guard canBeginSketchPreviewCommand, let sketch,
+              let link = sketch.draft.rectangularPatterns.first(where: { $0.id == id }) else { return }
+        let fields = Dictionary(uniqueKeysWithValues: SketchPatternDimension.allCases.map { field in
+            let text = sketch.dimensionFormulas[.pattern(id, field)]?.localized() ?? field.text(in: link, unit: unit)
+            return (field, text)
+        })
+        showSketchPattern(.init(linkID: id, sources: link.sourceIDs, editing: true, fields: fields))
+    }
+
+    private func showSketchPattern(_ pattern: SketchPatternDraft) {
+        sketchTools.choose(.select)
+        sketchTools.replaceSelection(pattern.sources.map { SketchRef($0, .entity) })
+        sketchPattern = pattern
+        error = nil
+    }
+
+    func setSketchPatternField(_ field: SketchPatternDimension, text: String) {
+        guard !isWorking, var pattern = sketchPattern, pattern.fields[field] != text else { return }
+        pattern.fields[field] = text
+        pattern.previewIsCurrent = false
+        sketchPattern = pattern
+        error = nil
+    }
+
+    func previewSketchPattern() {
+        guard !isWorking, let pattern = sketchPattern, let source = sketch else { return }
+        sketchPattern?.previewIsCurrent = false
+        run(previewing: true) { document in
+            let unit = document.unit
+            let parameters = document.parameterValues
+            let original = source.draft.rectangularPatterns.first { $0.id == pattern.linkID }
+            var proposed = source
+            var values: [SketchPatternDimension: Double] = [:]
+            for field in SketchPatternDimension.allCases {
+                let key = SketchDimensionField.pattern(pattern.linkID, field)
+                let text = pattern.fields[field, default: ""]
+                let input: SketchDimensionInput
+                if let original, source.dimensionFormulas[key] == nil, text == field.text(in: original, unit: unit) {
+                    input = .init(value: field.value(in: original))
+                } else {
+                    input = try SketchDimensionInput(text, kind: field.parameterKind, unit: unit, parameters: parameters)
+                }
+                values[field] = input.value
+                proposed.dimensionFormulas[key] = input.formula
+            }
+            guard let columns = Int(exactly: values[.columns, default: .nan]),
+                  let rows = Int(exactly: values[.rows, default: .nan]) else {
+                throw SketchError.invalid("Enter whole numbers for columns and rows.")
+            }
+            let link = try SketchRectangularPattern(id: pattern.linkID, sourceIDs: pattern.sources, columns: columns, rows: rows,
+                                                    columnSpacing: values[.columnSpacing, default: .nan],
+                                                    rowSpacing: values[.rowSpacing, default: .nan])
+            let draft = source.draft
+            let worker = Task.detached(priority: .userInitiated) { try draft.settingRectangularPattern(link) }
+            proposed.draft = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: { worker.cancel() }
+            try Task.checkCancellation()
+            let revision = document.part.package.manifest.revision
+            let candidate = try await document.prepareCandidate(for: document.sketchFeature(proposed))
+            let preview = try document.validatedSketchGeometry(proposed, source: Set(pattern.sources), created: link.outputIDs,
+                                                               action: "pattern", candidate: candidate, revision: revision,
+                                                               allowingDownstreamProblems: true)
+            guard var current = document.sketchPattern, current.id == pattern.id else { return }
+            current.preview = preview
+            current.previewIsCurrent = true
+            current.downstreamProblems = candidate.downstreamProblems
+            document.sketchPattern = current
+        }
+    }
+
+    var canApplySketchPattern: Bool {
+        sketchPattern?.previewIsCurrent == true && canApplySketchGeometry(sketchPattern?.preview)
+    }
+
+    func applySketchPattern() {
+        guard canApplySketchPattern else { return }
+        applySketchGeometry(sketchPattern?.preview)
+    }
+
+    func cancelSketchPattern() {
+        guard sketchPattern != nil else { return }
+        if isWorking && isPreviewing { cancelLoad() }
+        sketchPattern = nil
+        error = nil
+    }
+
+    func makeSketchPatternIndependent(_ id: CADID) {
+        editSketchWithFormulas { draft, formulas in
+            guard let link = draft.rectangularPatterns.first(where: { $0.id == id }),
+                  link.outputIDs.isSubset(of: Set(draft.entities.map(\.id))) else { return }
+            draft.makeRectangularPatternIndependent(id)
+            for field in SketchPatternDimension.allCases { formulas[.pattern(id, field)] = nil }
+        }
+    }
+
+    func removeSketchPattern(_ id: CADID) {
+        editSketchWithFormulas { draft, formulas in
+            let remaining = draft.rectangularPatterns.filter { $0.id != id }
+            guard remaining.count != draft.rectangularPatterns.count else { return }
+            draft = try draft.settingRectangularPatterns(remaining, validatingPlacement: false)
+            for field in SketchPatternDimension.allCases { formulas[.pattern(id, field)] = nil }
+        }
+    }
+
     var sketchFilletOptions: [SketchEntity] {
         guard let sketch else { return [] }
-        let offsets = sketch.outlineOffsetEntities
-        return sketch.draft.entities.filter { !$0.construction && $0.curve.kind == .line && !offsets.contains($0.id) }
+        let linked = sketch.linkedEntities
+        return sketch.draft.entities.filter { !$0.construction && $0.curve.kind == .line && !linked.contains($0.id) }
     }
 
     var canBeginSketchFillet: Bool { canBeginSketchPreviewCommand && sketchFilletOptions.count >= 2 }
@@ -3115,7 +3247,8 @@ final class SceneDocument: ObservableObject {
             let corner = try source.draft.filletCorner(between: first, and: second, radius: radius.value)
             var proposed = source
             proposed.draft = corner.draft
-            let survivingDimensions = Set(corner.draft.constraints.map(\.id) + corner.draft.outlineOffsets.map(\.id))
+            let survivingDimensions = Set(corner.draft.constraints.map(\.id) + corner.draft.outlineOffsets.map(\.id)
+                                          + corner.draft.rectangularPatterns.map(\.id))
             proposed.dimensionFormulas = source.dimensionFormulas.filter { survivingDimensions.contains($0.key.constraint) }
             proposed.dimensionFormulas[.scalar(corner.radiusConstraintID)] = radius.formula
             let preview = try await document.checkSketchGeometry(proposed, source: fillet.lines,
@@ -3183,6 +3316,7 @@ final class SceneDocument: ObservableObject {
         cancelSketchFillet()
         cancelSketchPaste()
         cancelSketchMove()
+        cancelSketchPattern()
     }
 
     func editSketch(_ change: @escaping (inout SketchDraft) throws -> Void) {
@@ -3220,8 +3354,8 @@ final class SceneDocument: ObservableObject {
         guard !sketch.projectedEntities.contains(id) else {
             throw SketchError.invalid("Make the projected edge independent before extending it.")
         }
-        guard !sketch.outlineOffsetEntities.contains(id) else {
-            throw SketchError.invalid("Make the linked offset independent before extending it.")
+        guard !sketch.linkedEntities.contains(id) else {
+            throw SketchError.invalid("Make the linked curve independent before extending it.")
         }
         return try sketch.draft.previewExtend(id, endpoint: reference.role)
     }
@@ -3249,7 +3383,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func dragSketchPoint(_ point: SketchRef, to position: Point2, cursorTolerance: Double? = nil, gesture: UUID? = nil) {
-        if let id = point.entityId, sketch?.outlineOffsetEntities.contains(id) == true { return }
+        if let id = point.entityId, sketch?.linkedEntities.contains(id) == true { return }
         enqueueSketchEdit(SketchEdit(key: .point(point), gesture: gesture,
                                      drag: .init(point, to: position, cursorTolerance: cursorTolerance)))
     }
@@ -3375,7 +3509,10 @@ final class SceneDocument: ObservableObject {
             if solution.status.accepted {
                 if !formulas.isEmpty {
                     let fields = Set(solution.sketch.constraints.flatMap { SketchDimensionField.fields(of: $0) }
-                                     + solution.sketch.outlineOffsets.map { .outlineOffset($0.id) })
+                                     + solution.sketch.outlineOffsets.map { .outlineOffset($0.id) }
+                                     + solution.sketch.rectangularPatterns.flatMap { link in
+                                         SketchPatternDimension.allCases.map { .pattern(link.id, $0) }
+                                     })
                     formulas = formulas.filter { fields.contains($0.key) }
                 }
                 if solution.sketch != old || formulas != session.dimensionFormulas || projections != session.projectedEdges {
@@ -3516,6 +3653,12 @@ final class SceneDocument: ObservableObject {
         expressions += session.draft.outlineOffsets.compactMap { link in
             let field = SketchDimensionField.outlineOffset(link.id)
             return session.dimensionFormulas[field].map { FeatureExpression(field: .sketchDimension(field), formula: $0) }
+        }
+        expressions += session.draft.rectangularPatterns.flatMap { link in
+            SketchPatternDimension.allCases.compactMap { kind in
+                let field = SketchDimensionField.pattern(link.id, kind)
+                return session.dimensionFormulas[field].map { FeatureExpression(field: .sketchDimension(field), formula: $0) }
+            }
         }
         if let formula = session.planeOffset.formula { expressions.append(.init(field: .planeOffset, formula: formula)) }
         if let formula = session.planeAngle?.formula { expressions.append(.init(field: .planeAngle, formula: formula)) }
@@ -5720,6 +5863,10 @@ final class SceneDocument: ObservableObject {
             return
         }
         if !commandSearch {
+            if sketchPattern != nil {
+                cancelSketchPattern()
+                return
+            }
             if sketchMove != nil {
                 cancelSketchMove()
                 return
@@ -6815,6 +6962,7 @@ final class SceneDocument: ObservableObject {
         sketchEdgeProjection = nil
         sketchMirror = nil
         sketchMove = nil
+        sketchPattern = nil
         sketchOutline = nil
         sketchFillet = nil
         sketchPaste = nil

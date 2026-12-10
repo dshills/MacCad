@@ -478,12 +478,13 @@ struct WorkspaceView: View {
                     status?.rawValue ?? "Degrees of freedom unavailable"
                 }
                 let solved = status == .fullyConstrained && !document.isSolvingSketchDraft && !checkingPreview
-                let previousMove = document.sketchMove?.previewIsCurrent == false && !checkingPreview && preview != nil
-                let displayedTitle = if previousMove { "Previous preview · \(title)" }
+                let previousPreview = (document.sketchMove?.previewIsCurrent == false || document.sketchPattern?.previewIsCurrent == false)
+                    && !checkingPreview && preview != nil
+                let displayedTitle = if previousPreview { "Previous preview · \(title)" }
                     else if preview != nil { "Preview · \(title)" }
                     else { title }
-                ledgerStatus(displayedTitle, icon: solved && !previousMove ? "checkmark.circle" : "scope",
-                             color: solved && !previousMove ? style.valid : style.count)
+                ledgerStatus(displayedTitle, icon: solved && !previousPreview ? "checkmark.circle" : "scope",
+                             color: solved && !previousPreview ? style.valid : style.count)
             } else if document.isPreviewing {
                 ledgerStatus("Preview · Updating", icon: "arrow.clockwise", color: style.count)
             } else if document.preview != nil {
@@ -951,6 +952,8 @@ struct WorkspaceView: View {
                     SketchPasteInspector(document: document, paste: paste, style: style)
                 } else if let move {
                     SketchMoveInspector(document: document, move: move, style: style)
+                } else if let pattern = document.sketchPattern {
+                    SketchPatternInspector(document: document, pattern: pattern, style: style)
                 }
             }
         } else if let command = document.command, !isInlineScrubbing {

@@ -89,7 +89,7 @@ struct SketchSession {
         Set(projectedEdges.compactMap { if case .projectedEdge(_, _, let id) = $0 { id } else { nil } })
     }
 
-    var outlineOffsetEntities: Set<CADID> { Set(draft.outlineOffsets.flatMap(\.outputIDs)) }
+    var linkedEntities: Set<CADID> { draft.linkedGeneratedEntities }
 
     var visibleConstraints: [SketchConstraint] {
         let links = projectedEntities
@@ -157,6 +157,42 @@ struct SketchMoveDraft {
     }
 }
 
+struct SketchPatternDraft {
+    let id = UUID()
+    let linkID: CADID
+    let sources: [CADID]
+    let editing: Bool
+    var fields: [SketchPatternDimension: String]
+    var preview: SketchGeometryPreview?
+    var previewIsCurrent = false
+    var downstreamProblems: [PartHistory.DownstreamProblem] = []
+}
+
+extension SketchPatternDimension {
+    var label: String {
+        switch self {
+        case .columns: "Columns"
+        case .rows: "Rows"
+        case .columnSpacing: "X spacing"
+        case .rowSpacing: "Y spacing"
+        }
+    }
+
+    func value(in link: SketchRectangularPattern) -> Double {
+        switch self {
+        case .columns: Double(link.columns)
+        case .rows: Double(link.rows)
+        case .columnSpacing: link.columnSpacing
+        case .rowSpacing: link.rowSpacing
+        }
+    }
+
+    func text(in link: SketchRectangularPattern, unit: LengthUnit) -> String {
+        let value = value(in: link)
+        return parameterKind == .number ? value.formatted(.number.grouping(.never)) : Dimensions.format(value, unit: unit)
+    }
+}
+
 struct SketchMoveVolumeChange: Identifiable {
     let id: CADID
     let name: String
@@ -173,6 +209,7 @@ struct SketchClipboardPayload: Codable, Sendable {
     let omittedConstraints: Int
     let detachedOffsets: Int
     let detachedProjections: Int
+    var detachedPatterns: Int? = nil
 
     func formulas(for paste: SketchPaste) throws -> [SketchDimensionField: ParameterFormula] {
         let constraints = Dictionary(uniqueKeysWithValues: geometry.constraints.map { ($0.id, $0) })
@@ -191,6 +228,8 @@ struct SketchClipboardPayload: Codable, Sendable {
                 }
             case .outlineOffset(let original):
                 if let id = paste.outlineIDs[original] { result[.outlineOffset(id)] = formula }
+            case .pattern:
+                break
             }
         }
         return result

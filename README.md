@@ -217,6 +217,12 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 2. Choose **Look at Plane** to check the preview, then **Open Sketch**. Use **Plane offset** in the sketch editor for a signed distance or a named length expression. Choose **Finish Sketch** to save the plane and profile together.
 3. The sketch and any features built from it follow upstream changes to the selected vertices. Use **Edit Plane Vertices** to change a corner or **Replace Reference** if a corner becomes unavailable.
 
+## Repeat curves in a sketch
+
+1. Select whole curves in Sketch and choose **Pattern** in the sketch toolbar, or search for **Rectangular Sketch Pattern** with Command-K. You can repeat profile and construction curves together.
+2. Set **Columns**, **Rows**, and their signed X and Y spacing. Enter a number or a named expression. The counts include the original. Choose **Preview**, then **Apply Pattern**. **Finish Sketch** rebuilds features that use the profile.
+3. Edit the original curves to update the copies, or choose the pattern under **Sketch Patterns** to change the grid. **Make Independent** keeps the copies and releases them for direct editing. **Remove Pattern** keeps the original curves and removes the copies.
+
 ## Loft between sketches
 
 1. Draw two to eight rectangles or two to eight circles on separate parallel sketch planes. Give rectangular sections common side directions. The size and center can change at each plane to make an offset transition.

@@ -41,6 +41,7 @@
 		82F45F4C24C1F7755DD52E4D /* ModelDimensionField.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */; };
 		86DA3A0E62828990E8939959 /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15EBFE741B6BC72B225F4610 /* Camera.swift */; };
 		8CC6B61B9ECA5718CD46B2F7 /* Sketch.swift in Sources */ = {isa = PBXBuildFile; fileRef = D24DE108EE4F1E2D5F68410B /* Sketch.swift */; };
+		A22EC8BA49E74612A7FD56DE /* SketchRectangularPattern.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50D1243671C4B0A9C822AE1 /* SketchRectangularPattern.swift */; };
 		9FDBA62C71B44C87AE1827D4 /* SketchTrim.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AED34ACF56A4E259108CDEF /* SketchTrim.swift */; };
 		8FBED736178683A8DB9591FE /* libMacCadSketch.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B67E4D13D0DAD62204C9CF45 /* libMacCadSketch.a */; };
 		9692D13D823160CF07B348BE /* NativePackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4258C90A793F7FEA5F57C9A8 /* NativePackage.swift */; };
@@ -166,6 +167,7 @@
 		C877157438F6D57AA925211B /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDimensionField.swift; sourceTree = "<group>"; };
 		D24DE108EE4F1E2D5F68410B /* Sketch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sketch.swift; sourceTree = "<group>"; };
+		F50D1243671C4B0A9C822AE1 /* SketchRectangularPattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRectangularPattern.swift; sourceTree = "<group>"; };
 		7AED34ACF56A4E259108CDEF /* SketchTrim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchTrim.swift; sourceTree = "<group>"; };
 		D47AC6EFCE1FFAC3D6AC076B /* DimensionScrubber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DimensionScrubber.swift; sourceTree = "<group>"; };
 		DAF898E92637ACF01AE1FD6E /* ViewportPick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportPick.swift; sourceTree = "<group>"; };
@@ -331,6 +333,7 @@
 			isa = PBXGroup;
 			children = (
 				D24DE108EE4F1E2D5F68410B /* Sketch.swift */,
+				F50D1243671C4B0A9C822AE1 /* SketchRectangularPattern.swift */,
 				7AED34ACF56A4E259108CDEF /* SketchTrim.swift */,
 				A8BC85E029907FDAB5A5CBCB /* SketchSolver.swift */,
 			);
@@ -676,6 +679,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8CC6B61B9ECA5718CD46B2F7 /* Sketch.swift in Sources */,
+				A22EC8BA49E74612A7FD56DE /* SketchRectangularPattern.swift in Sources */,
 				9FDBA62C71B44C87AE1827D4 /* SketchTrim.swift in Sources */,
 				FCC2E124EE18574642B97401 /* SketchSolver.swift in Sources */,
 			);

@@ -50,16 +50,29 @@ public struct SketchSolver: Sendable {
         let started = now()
         let expired = { Task.isCancelled || self.now() &- started >= 1_000_000_000 }
         let result: SketchSolution
-        if draft.outlineOffsets.isEmpty {
+        if draft.outlineOffsets.isEmpty && draft.rectangularPatterns.isEmpty {
             result = try solveDraft(draft, drag: drag, expired: expired)
         } else {
             try draft.validateOutlineOffsets()
-            if let entity = drag?.reference.entityId, draft.linkedOutlineEntities.contains(entity) {
-                throw SketchError.invalid("Make the linked offset independent before dragging its curves.")
+            try draft.validateRectangularPatterns()
+            if let entity = drag?.reference.entityId {
+                if draft.linkedOutlineEntities.contains(entity) {
+                    throw SketchError.invalid("Make the linked offset independent before dragging its curves.")
+                }
+                if draft.linkedPatternEntities.contains(entity) {
+                    throw SketchError.invalid("Drag the pattern source curves or make the pattern independent.")
+                }
             }
-            let authored = try solveDraft(draft.outlineSourceDraft, drag: drag, expired: expired)
-            // Generated curves follow the solved source without contributing any free variables.
-            let replayed = authored.status.accepted ? try draft.replayingOutlineOffsets(on: authored.sketch) : draft
+            let outlineDraft = draft.rectangularPatternSourceDraft
+            let authored = try solveDraft(outlineDraft.outlineSourceDraft, drag: drag, expired: expired)
+            // Linked geometry follows the solved source without contributing free variables.
+            var replayed = draft
+            if authored.status.accepted {
+                replayed = try outlineDraft.replayingOutlineOffsets(on: authored.sketch)
+                if !draft.rectangularPatterns.isEmpty {
+                    replayed = try draft.replayingRectangularPatterns(on: replayed)
+                }
+            }
             let status: SketchSolution.Status = expired() ? .nonconvergent : authored.status
             result = SketchSolution(status: status, sketch: status.accepted ? replayed : draft,
                                     linearResidual: authored.linearResidual, angularResidual: authored.angularResidual,

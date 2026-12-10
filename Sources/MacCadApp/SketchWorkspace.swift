@@ -234,6 +234,72 @@ struct SketchOutlineInspector: View {
     }
 }
 
+struct SketchPatternInspector: View {
+    @ObservedObject var document: SceneDocument
+    let pattern: SketchPatternDraft
+    let style: WorkspaceStyle
+    @FocusState private var focused: SketchPatternDimension?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text(pattern.editing ? "Edit Sketch Pattern" : "Rectangular Sketch Pattern")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 11) {
+                    LabeledContent("Source curves", value: pattern.sources.count.formatted())
+                    Text("Counts include the original. Use signed spacing along the sketch axes.")
+                        .font(.caption).foregroundStyle(style.secondary)
+                    ForEach(SketchPatternDimension.allCases, id: \.self) { field in
+                        patternField(field)
+                    }
+                    if let link = pattern.preview?.session.draft.rectangularPatterns.first(where: { $0.id == pattern.linkID }) {
+                        LabeledContent("Positions", value: "\(link.columns * link.rows)").monospacedDigit()
+                    }
+                    if pattern.previewIsCurrent && !pattern.downstreamProblems.isEmpty {
+                        Label("Finish Sketch will ask you to review changes to downstream features.",
+                              systemImage: "exclamationmark.link")
+                            .font(.caption).foregroundStyle(style.count)
+                        ForEach(pattern.downstreamProblems) { problem in
+                            LabeledContent(problem.name, value: problem.state.title)
+                                .font(.caption).help(problem.message)
+                        }
+                    }
+                    if document.isWorking {
+                        ProgressView("Checking Pattern…").controlSize(.small)
+                    } else if let message = document.error {
+                        Label(message, systemImage: "exclamationmark.circle.fill")
+                            .foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            HStack {
+                Button("Cancel", action: document.cancelSketchPattern)
+                Spacer()
+                Button("Preview", action: document.previewSketchPattern)
+                    .disabled(document.isWorking)
+                Button("Apply Pattern", action: document.applySketchPattern)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(focused == nil ? .defaultAction : nil)
+                    .disabled(!document.canApplySketchPattern)
+            }
+        }
+        .padding(14)
+    }
+
+    private func patternField(_ field: SketchPatternDimension) -> some View {
+        let label = field.parameterKind == .length ? "\(field.label) (\(document.unit.rawValue))" : field.label
+        let input = Binding(get: { pattern.fields[field, default: ""] },
+                            set: { document.setSketchPatternField(field, text: $0) })
+        return LabeledContent(label) {
+            TextField(label, text: input).labelsHidden().accessibilityLabel(field.label)
+                .focused($focused, equals: field)
+                .frame(maxWidth: 145)
+                .onSubmit { document.previewSketchPattern() }
+        }
+        .disabled(document.isWorking)
+    }
+}
+
 struct SketchFilletInspector: View {
     @ObservedObject var document: SceneDocument
     let fillet: SketchFilletDraft
@@ -380,7 +446,8 @@ struct SketchPasteInspector: View {
         let payload = paste.payload
         let changes = [(payload.omittedConstraints, "constraint", "omitted"),
                        (payload.detachedOffsets, "offset", "detached"),
-                       (payload.detachedProjections, "projection", "detached")]
+                       (payload.detachedProjections, "projection", "detached"),
+                       (payload.detachedPatterns ?? 0, "pattern", "detached")]
         return changes.compactMap { count, noun, action in
             guard count > 0 else { return nil }
             return "\(count.formatted()) \(noun)\(count == 1 ? "" : "s") \(action)"
@@ -890,6 +957,16 @@ struct SketchCanvas: View {
                     setFraming(.fitted(bounds))
                 }
             }
+            .onChange(of: patternBounds) { _, bounds in
+                guard let bounds else { return }
+                let first = plane.screen(bounds.minimum)
+                let second = plane.screen(bounds.maximum)
+                let proposed = CGRect(x: min(first.x, second.x), y: min(first.y, second.y),
+                                      width: abs(first.x - second.x), height: abs(first.y - second.y))
+                if !CGRect(origin: .zero, size: proxy.size).insetBy(dx: 12, dy: 12).contains(proposed) {
+                    setFraming(.fitted(bounds))
+                }
+            }
         }
         .onAppear(perform: fitAll)
         .onChange(of: tools.toolActivation) { _, _ in
@@ -1026,6 +1103,19 @@ struct SketchCanvas: View {
         .disabled(!document.canBeginSketchMirror)
         .help("Mirror selected sketch curves across a line")
         .accessibilityLabel("Mirror Sketch")
+        Button(action: document.beginSketchPattern) {
+            HStack(spacing: 5) {
+                Image(systemName: "square.grid.2x2")
+                if showsLabels { Text("Pattern") }
+            }
+            .font(.caption.weight(.medium))
+            .frame(minWidth: 30, minHeight: 26)
+            .padding(.horizontal, showsLabels ? 6 : 0)
+        }
+        .buttonStyle(.plain)
+        .disabled(!document.canBeginSketchPattern)
+        .help("Repeat selected curves in rows and columns")
+        .accessibilityLabel("Rectangular Sketch Pattern")
         Button(action: document.beginSketchOutline) {
             HStack(spacing: 5) {
                 Image(systemName: "square.inset.filled")
@@ -1072,7 +1162,7 @@ struct SketchCanvas: View {
         let emphasized = Set(selection + related + [tools.highlightedReference, hoveredHandle].compactMap { $0 })
         let relatedEntities = Set(related.compactMap(\.entityId))
         let projected = session.projectedEntities
-        let linked = session.outlineOffsetEntities
+        let linked = session.linkedEntities
         let mirror = document.sketchMirror
         let outline = document.sketchOutline
         let fillet = document.sketchFillet
@@ -1082,11 +1172,12 @@ struct SketchCanvas: View {
         let movePreview = move?.preview
         let filletLines = fillet?.lines ?? []
         let filletReview = fillet?.review
-        let geometryPreview = mirror?.preview ?? outline?.preview ?? pasted
+        let patternPreview = document.sketchPattern?.preview
+        let geometryPreview = mirror?.preview ?? outline?.preview ?? pasted ?? patternPreview
         let editingOffset = outline?.editingLink == nil ? nil : outline?.preview
         let previewDraft = filletReview?.preview.session.draft ?? editingOffset?.session.draft ?? pasted?.session.draft
-            ?? movePreview?.session.draft
-        let previewCurves = editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? []
+            ?? movePreview?.session.draft ?? patternPreview?.session.draft
+        let previewCurves = editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? patternPreview?.created ?? []
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let marquee, let marqueeInk {
@@ -1154,8 +1245,9 @@ struct SketchCanvas: View {
                                style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 4]))
             }
             if let preview = geometryPreview {
+                let previewInk = document.sketchPattern?.previewIsCurrent == false ? style.secondary : style.linear
                 for entity in preview.session.draft.entities where preview.created.contains(entity.id) {
-                    context.stroke(plane.path(for: entity.curve), with: .color(style.linear),
+                    context.stroke(plane.path(for: entity.curve), with: .color(previewInk),
                                    style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
                 }
             }
@@ -1230,7 +1322,7 @@ struct SketchCanvas: View {
                 guard tools.marquee == nil else { return }
                 switch phase {
                 case .active(let location):
-                    if document.sketchMove != nil { return }
+                    if document.sketchMove != nil || document.sketchPattern != nil { return }
                     if let paste = document.sketchPaste {
                         if paste.placement == nil { pastePointer = location }
                         return
@@ -1355,7 +1447,7 @@ struct SketchCanvas: View {
     private var handles: [(SketchRef, Point2)] { handles(in: session.draft.entities) }
 
     private var authoredSketchEntities: [SketchEntity] {
-        let linked = session.outlineOffsetEntities
+        let linked = session.linkedEntities
         return session.draft.entities.filter { !linked.contains($0.id) }
     }
 
@@ -1381,8 +1473,13 @@ struct SketchCanvas: View {
         return Paper.Bounds(draft: preview.session.draft, selection: moved)
     }
 
+    private var patternBounds: Paper.Bounds? {
+        guard let preview = document.sketchPattern?.preview else { return nil }
+        return Paper.Bounds(draft: preview.session.draft)
+    }
+
     private func fitAll() {
-        let bounds = Paper.Bounds(draft: session.draft)
+        let bounds = patternBounds ?? Paper.Bounds(draft: session.draft)
             ?? session.supportOutline.map { Paper.Bounds(minimum: $0.minimum, maximum: $0.maximum) }
         if let bounds, let proposal = movedCurveBounds {
             setFraming(.fitted(.init(minimum: simd_min(bounds.minimum, proposal.minimum),
@@ -1454,7 +1551,7 @@ struct SketchCanvas: View {
     }
 
     private func click(_ location: CGPoint, plane: Paper) {
-        if document.sketchMove != nil { return }
+        if document.sketchMove != nil || document.sketchPattern != nil { return }
         if document.sketchPaste != nil {
             document.placeSketchPaste(at: plane.world(location))
             return
@@ -1525,9 +1622,9 @@ struct SketchCanvas: View {
             if fromHover { trimHover = nil }
             throw SketchError.invalid("Make the projected edge independent before trimming it.")
         }
-        guard !session.outlineOffsetEntities.contains(curve.id) else {
+        guard !session.linkedEntities.contains(curve.id) else {
             if fromHover { trimHover = nil }
-            throw SketchError.invalid("Make the linked offset independent before trimming it.")
+            throw SketchError.invalid("Make the linked curve independent before trimming it.")
         }
         let draft = session.draft
         let plan: Result<SketchTrimPlan, Error>
@@ -2019,6 +2116,7 @@ struct SketchInspector: View {
                         planeOffsetEditor
                         projectedEdges
                         outlineOffsets
+                        rectangularPatterns
                         drivingDimensions
                         precision
                         DisclosureGroup("Entities") { entities }
@@ -2075,6 +2173,7 @@ struct SketchInspector: View {
         }
         var impact = [count(deletion.entityIDs.count, "curve")]
         if !deletion.outlineIDs.isEmpty { impact.append(count(deletion.outlineIDs.count, "linked offset")) }
+        if !deletion.patternIDs.isEmpty { impact.append(count(deletion.patternIDs.count, "sketch pattern")) }
         if !deletion.constraintIDs.isEmpty { impact.append(count(deletion.constraintIDs.count, "constraint")) }
         return VStack(alignment: .leading, spacing: 4) {
             Button(role: .destructive, action: document.deleteSelectedSketchCurves) {
@@ -2389,10 +2488,43 @@ struct SketchInspector: View {
         }
     }
 
+    @ViewBuilder private var rectangularPatterns: some View {
+        if !session.draft.rectangularPatterns.isEmpty {
+            let active = Set(session.draft.entities.map(\.id))
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Sketch Patterns").font(.subheadline.weight(.semibold))
+                ForEach(Array(session.draft.rectangularPatterns.enumerated()), id: \.element.id) { index, link in
+                    HStack {
+                        Button { document.editSketchPattern(link.id) } label: {
+                            Label("\(link.columns) × \(link.rows) Rectangular", systemImage: "square.grid.2x2")
+                                .foregroundStyle(style.linear)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Edit the pattern’s counts and spacing")
+                        .accessibilityLabel("Edit Pattern \(index + 1), \(link.columns) columns, \(link.rows) rows")
+                        .disabled(!document.canEditSketchPattern)
+                        Spacer(minLength: 4)
+                        Menu {
+                            Button("Make Independent") { document.makeSketchPatternIndependent(link.id) }
+                                .disabled(!link.outputIDs.isSubset(of: active))
+                            Button("Remove Pattern", role: .destructive) { document.removeSketchPattern(link.id) }
+                                .help("Keep the source and remove all of this pattern’s copies.")
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .menuIndicator(.hidden).fixedSize().accessibilityLabel("Pattern actions \(index + 1)")
+                        .disabled(!document.canEditSketchPattern)
+                    }
+                }
+                Divider()
+            }
+        }
+    }
+
     private var entities: some View {
         let projected = session.projectedEntities
-        let offsets = session.outlineOffsetEntities
-        let offsetSources = Set(session.draft.outlineOffsets.flatMap(\.sourceIDs))
+        let linked = session.linkedEntities
+        let linkedSources = Set(session.draft.outlineOffsets.flatMap(\.sourceIDs) + session.draft.rectangularPatterns.flatMap(\.sourceIDs))
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 referenceSelection("Origin", reference: .origin, highlighted: tools.selection.contains(.origin))
@@ -2422,12 +2554,12 @@ struct SketchInspector: View {
                     HStack {
                         referenceSelection(title, reference: reference,
                                            highlighted: tools.selection.contains { $0.entityId == entity.id })
-                        if projected.contains(entity.id) || offsets.contains(entity.id) {
+                        if projected.contains(entity.id) || linked.contains(entity.id) {
                             Image(systemName: "link").foregroundStyle(style.linear)
-                                .help(offsets.contains(entity.id) ? "Deleting this generated curve removes its linked offset."
+                                .help(linked.contains(entity.id) ? "Edit the linked operation to change this copy."
                                       : entity.construction ? "Linked construction geometry" : "Linked profile geometry")
                         }
-                        if !offsets.contains(entity.id) {
+                        if !linked.contains(entity.id) {
                             Button {
                                 document.editSketch { draft in
                                     if let match = draft.entities.firstIndex(where: { $0.id == entity.id }) {
@@ -2440,7 +2572,7 @@ struct SketchInspector: View {
                                 document.deleteSketchCurves([entity.id])
                             } label: { Image(systemName: "trash") }
                             .disabled(!document.canDeleteSketchCurves)
-                            .help(offsetSources.contains(entity.id) ? "Delete this curve and the linked offsets that depend on it."
+                            .help(linkedSources.contains(entity.id) ? "Delete this curve and the linked copies that depend on it."
                                   : "Delete this curve and any attached constraints.")
                             .accessibilityLabel("Delete \(entity.curve.kind.rawValue) \(index + 1)")
                         }

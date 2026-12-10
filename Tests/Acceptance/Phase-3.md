@@ -903,6 +903,20 @@ The standalone OCCT probe measured shared volumes of 175 and 210 mm³ before and
 
 The final full Xcode suite passed 492 tests in 92.571 seconds, with three opt-in skips and zero failures. Both native walkthrough instances exited. Hosted scratch was empty, and the recovery and system temporary inventories matched their baselines.
 
+## Rectangular sketch pattern
+
+### Native walkthrough
+
+In the editable through-cut sketch of a 60 × 40 × 10 mm plate, the sketch toolbar patterned one constrained circle into a 3 × 2 grid. The column count used `grid_columns` and X spacing used `grid_x_step`. A zero X step disabled Apply while keeping the six-circle preview at 0 DOF. Restoring the expression let the pattern apply as one Sketch Undo entry. Undo removed the link and Redo restored it.
+
+Finish Sketch rebuilt the six-hole plate to 22,821.903 mm³. Raising `seed_radius` from 2.5 to 3 mm rebuilt all six holes to 22,303.54 mm³. Cold reopening retained the result and both pattern expressions. Make Independent released the five copies for direct editing and showed 15 DOF. One Undo restored the linked grid at 0 DOF.
+
+### Xcode and geometry checks
+
+The four rectangular pattern regressions verify an exact patterned through Cut, signed spacing, named count and spacing, and stable curve identities as positions shrink and return. They cover source edits and replay of construction splines and linked outlines without extra degrees of freedom, duplicate and dependency rejection, and deletion of the pattern with its source. They also verify local preview retention, Sketch Undo and Redo, document Undo and Redo, and recreation of copies during native package replay.
+
+The full Xcode suite passed 496 tests in 93.179 seconds, with three opt-in skips and zero failures. All four focused tests passed again after the final pattern repair and exact linked-outline crossing checks. Both native test instances exited. Hosted scratch was empty and the recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
