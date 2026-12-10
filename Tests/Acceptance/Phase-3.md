@@ -1205,6 +1205,22 @@ Standalone OCCT checks covered rotated aligned profiles, antiparallel sketch nor
 
 The full Xcode suite executed 543 tests in 99.907 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines after cleanup.
 
+## Rounded rectangular Sweep
+
+### Native walkthrough
+
+Sweep identified the section as **Rounded rectangle 6 × 10 mm · R2 mm** and selected its supporting Elbow Route. Connected Path swept the complete line–arc–line route for a solid preview of 3,304.377 mm³. Hollow duct accepted the named `duct_wall` expression at 1 mm and previewed 1,485.212 mm³. A 2 mm wall collapsed the inside corner. The inspector explained the required clearance, kept the 1,485.212 mm³ preview visible, and disabled Apply.
+
+After applying the valid wall, editing `corner_radius` to 2.5 mm and `duct_wall` to 1.25 mm previewed and applied 1,736.484 mm³. Undo restored 1,485.212 mm³ and Redo restored 1,736.484 mm³. Cold reopen restored the valid Sweep and revised volume. Edit Feature retained R2.5, Elbow Route, Connected Path, Hollow duct, and the `duct_wall` formula.
+
+### Hosted Xcode checks
+
+The regressions check rotated and reordered profiles, malformed arcs, exact solid and hollow rim geometry, a downstream sketch attached to the end cap, durable edge and face references, named-parameter replay, invalid-wall handling, Undo and Redo, and native file replay. The closed-stadium regression verifies that the solid and hollow rounded sweeps close without end caps.
+
+Standalone OCCT checks verified valid solid and hollow sweeps along reversed, oblique, circular, and cubic routes. The hollow elbow's diagonal section retained eight exact arcs and matched its analytic area. A dimension edit and authored curve reorder preserved the 50 face, 112 edge, and 64 vertex keys.
+
+The full Xcode suite executed 545 tests in 100.697 seconds with three opt-in skips and no failures. All MacCad and Xcode test processes exited. Hosted scratch was empty, and the recovery and both system temporary inventories matched their baselines after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

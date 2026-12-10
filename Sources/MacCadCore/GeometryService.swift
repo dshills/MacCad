@@ -723,12 +723,16 @@ public final class GeometryService: Sendable {
         return try await run {
             let profile = section.map(\.nativeCurve)
             let curves = path.map(\.nativeCurve)
-            return try profile.withUnsafeBufferPointer { rectangle in
+            return try profile.withUnsafeBufferPointer { section in
                 try curves.withUnsafeBufferPointer { route in
                     try id.description.withCString { seed in
                         try self.makeSolid {
-                            mcg_sweep_rectangle(rectangle.baseAddress, rectangle.count, frame.native, pathFrame.native,
-                                                route.baseAddress, route.count, parameters.wallThickness ?? 0, seed, $0)
+                            if section.count == 8 {
+                                return mcg_sweep_rounded_rectangle(section.baseAddress, section.count, frame.native, pathFrame.native,
+                                                                   route.baseAddress, route.count, parameters.wallThickness ?? 0, seed, $0)
+                            }
+                            return mcg_sweep_rectangle(section.baseAddress, section.count, frame.native, pathFrame.native,
+                                                       route.baseAddress, route.count, parameters.wallThickness ?? 0, seed, $0)
                         }
                     }
                 }

@@ -969,10 +969,11 @@ public struct SweepParameters: Codable, Equatable, Sendable {
     public enum SectionProfile: Equatable, Sendable {
         case circle(center: Point2, radius: Double)
         case rectangle(center: Point2, width: Double, height: Double)
+        case roundedRectangle(center: Point2, width: Double, height: Double, radius: Double)
 
         public var center: Point2 {
             switch self {
-            case .circle(let center, _), .rectangle(let center, _, _): center
+            case .circle(let center, _), .rectangle(let center, _, _), .roundedRectangle(let center, _, _, _): center
             }
         }
     }
@@ -1017,7 +1018,7 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         if profile.count == 1, case let .circle(center, radius) = profile[0].curve {
             return .circle(center: center, radius: radius)
         }
-        guard profile.count == 4 else { return nil }
+        guard profile.count == 4 || profile.count == 8 else { return nil }
         let edges = profile.compactMap { entity -> (start: Point2, end: Point2)? in
             guard case .line(let start, let end) = entity.curve, entity.curve.isValid(in: draft.coordinateSpace) else {
                 return nil
@@ -1027,7 +1028,15 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         guard edges.count == 4, let longest = edges.max(by: {
             simd_length_squared($0.end - $0.start) < simd_length_squared($1.end - $1.start)
         }) else { return nil }
-        let x = simd_normalize(longest.end - longest.start)
+        let x: Point2
+        if profile.count == 8 {
+            let direction = longest.end - longest.start
+            var angle = atan2(direction.y, direction.x).remainder(dividingBy: .pi / 2)
+            if abs(abs(angle) - .pi / 4) <= 1e-12 { angle = .pi / 4 }
+            x = Point2(cos(angle), sin(angle))
+        } else {
+            x = simd_normalize(longest.end - longest.start)
+        }
         let y = Point2(-x.y, x.x)
         func project(_ point: Point2) -> Point2 { Point2(simd_dot(point, x), simd_dot(point, y)) }
 
@@ -1040,15 +1049,46 @@ public struct SweepParameters: Codable, Equatable, Sendable {
 
         let corners = [low, Point2(high.x, low.y), high, Point2(low.x, high.y)]
         func near(_ a: Point2, _ b: Point2) -> Bool { simd_distance(a, b) <= SketchSolver.linearTolerance }
+        func matches(_ a: Point2, _ b: Point2, _ endpoints: (start: Point2, end: Point2)) -> Bool {
+            (near(a, endpoints.start) && near(b, endpoints.end)) || (near(a, endpoints.end) && near(b, endpoints.start))
+        }
+        let center = (low + high) / 2
+        let midpoint = x * center.x + y * center.y
+        if profile.count == 8 {
+            let arcs = profile.compactMap { entity -> (center: Point2, radius: Double, start: Point2, end: Point2)? in
+                let curve = entity.curve
+                guard case .arc(let center, let radius, _, let sweep) = curve,
+                      abs(abs(sweep) - .pi / 2) <= SketchSolver.angularTolerance,
+                      curve.isValid(in: draft.coordinateSpace),
+                      let start = curve.point(.start), let end = curve.point(.end) else { return nil }
+                return (project(center), radius, project(start), project(end))
+            }
+            guard arcs.count == 4, let radius = arcs.map(\.radius).min(),
+                  arcs.allSatisfy({ $0.radius - radius <= SketchSolver.linearTolerance }),
+                  min(size.x, size.y) - 2 * radius >= 0.001 - 1e-9 else { return nil }
+            let directions = [Point2(1, 0), Point2(0, 1), Point2(-1, 0), Point2(0, -1)]
+            var lines: Set<Int> = []
+            var rounds: Set<Int> = []
+            for index in corners.indices {
+                let next = (index + 1) % corners.count
+                let start = corners[index] + directions[index] * radius
+                let end = corners[next] - directions[index] * radius
+                let arcEnd = corners[next] + directions[next] * radius
+                let arcCenter = end + directions[next] * radius
+                guard let line = projected.firstIndex(where: { matches(start, end, $0) }),
+                      let round = arcs.firstIndex(where: { near($0.center, arcCenter) && matches(end, arcEnd, ($0.start, $0.end)) }),
+                      lines.insert(line).inserted, rounds.insert(round).inserted else { return nil }
+            }
+            return .roundedRectangle(center: midpoint, width: size.x, height: size.y, radius: radius)
+        }
         var sides: Set<Int> = []
         for edge in projected {
             guard let side = corners.indices.first(where: { index in
                 let a = corners[index], b = corners[(index + 1) % corners.count]
-                return (near(edge.start, a) && near(edge.end, b)) || (near(edge.start, b) && near(edge.end, a))
+                return matches(a, b, edge)
             }), sides.insert(side).inserted else { return nil }
         }
-        let midpoint = (low + high) / 2
-        return .rectangle(center: x * midpoint.x + y * midpoint.y, width: size.x, height: size.y)
+        return .rectangle(center: midpoint, width: size.x, height: size.y)
     }
 
     public static func isPathSegment(_ entity: SketchEntity) -> Bool {

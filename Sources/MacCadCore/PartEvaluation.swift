@@ -694,7 +694,7 @@ public struct PartEvaluator: Sendable {
             }
             let section = sectionSketch.solution.sketch
             guard SweepParameters.sectionProfile(in: section) != nil else {
-                throw GeometryFailure(.unsupportedTopology, "Draw one complete circle or closed rectangle in the sweep section sketch.",
+                throw GeometryFailure(.unsupportedTopology, "Draw one complete circle, rectangle, or rounded rectangle in the sweep section sketch.",
                                       fields: .profile)
             }
             let eligible = pathSketch.solution.sketch.entities.filter(SweepParameters.isPathSegment)

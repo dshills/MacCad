@@ -275,12 +275,14 @@ Turn on **Hollow Loft** for an open transition or duct. Enter a **Wall Thickness
 
 ## Sweep a solid, tube, or duct
 
-1. Draw an open route or closed loop from lines, arcs, or splines. Select the path sketch and choose **Sketch Normal to Path**. Pick the first segment and its **Start** or **End**, then choose **Open Sketch**. Draw one circle or rectangle centered at the sketch origin and finish the sketch. Leave room around the inside of each bend. Each circular path arc must turn less than 180°.
+1. Draw an open route or closed loop from lines, arcs, or splines. Select the path sketch and choose **Sketch Normal to Path**. Pick the first segment and its **Start** or **End**, then choose **Open Sketch**. Draw one circle, rectangle, or rounded rectangle centered at the sketch origin and finish the sketch. Leave room around the inside of each bend. Each circular path arc must turn less than 180°.
 2. Choose **Model → Sweep**. A section created with **Sketch Normal to Path** fills in its path and starting segment. For other section sketches, choose the **Path sketch** and **Start segment**. **Connected Path** traces up to 16 tangent segments and identifies a closed loop. **Look at Section** faces the cross-section at the start.
 3. Choose **New Body** for a separate solid, **Join** to add material along the route, or **Cut** to mill a groove or channel. For Join and Cut, choose the **Target** body by name or pick it in the viewport. The preview reports the added or removed volume. Apply keeps the target's identity, and the result follows edits to both sketches.
-4. For a hollow section, turn on **Hollow tube** or **Hollow duct** and enter a wall thickness or named length parameter. An open route has open ends. A closed route has a continuous enclosed passage that you can inspect in **Section** view. Use **Retrace** in **Edit Feature** to include newly connected segments.
+4. For a hollow section, turn on **Hollow tube** or **Hollow duct** and enter a wall thickness or named length parameter. A rounded duct also needs room for its inside corner radius. An open route has open ends. A closed route has a continuous enclosed passage that you can inspect in **Section** view. Use **Retrace** in **Edit Feature** to include newly connected segments.
 
 If a section loses its endpoint, select it in the navigator and choose **Replace Reference**. Pick another earlier path segment, then use **Open Sketch** and **Finish Sketch** to keep the existing section geometry on the new plane.
+
+For a path-normal **Rounded Rectangle**, set the lower-left X and Y to minus half the overall width and height. Expressions such as `-duct_width / 2` keep the section centered when it resizes.
 
 For a circular route, draw one circle and choose **Sketch Normal to Path**. Use **Position** to place the section at 0°, 90°, 180°, or 270° in the path sketch. The section follows the circle as its center and radius change. In **Sweep**, picking that circle uses the entire loop automatically.
 

@@ -230,7 +230,7 @@ struct SolidViewportWorkspace: View {
                     pickPrompt("Pick a sketch for Section \(command.loftSectionIndex + 1).", icon: "cursorarrow", tint: style.linear)
                 } else if document.showsModelInputs, let command = document.command, command.kind == .sweep {
                     let prompt = command.sweep.picking == .section
-                        ? "Pick the circle or rectangle section."
+                        ? "Pick a circle, rectangle, or rounded rectangle section."
                         : "Pick the first path segment at the section center."
                     pickPrompt(prompt, icon: "cursorarrow", tint: command.sweep.picking == .section ? style.linear : style.count)
                 }

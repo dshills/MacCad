@@ -2322,7 +2322,8 @@ struct WorkspaceView: View {
             profile = "Circle Ø\(dimension(2 * radius))"
         } else if curves.count == 4, curves.allSatisfy({ $0.kind == .line }) {
             profile = "Four straight sides"
-        } else if curves.count == 8, let radius = roundedLoftCornerRadius(in: Array(curves)) {
+        } else if curves.count == 8,
+                  case .roundedRectangle(_, _, _, let radius)? = SweepParameters.sectionProfile(in: sketch.solution.sketch) {
             profile = "Rounded rectangle · R\(dimension(radius))"
         } else {
             profile = "Choose one rectangle, rounded rectangle, or circle"
@@ -2330,17 +2331,6 @@ struct WorkspaceView: View {
         guard !first, let position else { return profile }
         let distance = (position > 0 ? "+" : "") + dimension(position)
         return "\(profile) · \(distance) from Section 1"
-    }
-
-    private func roundedLoftCornerRadius(in curves: [Curve]) -> Double? {
-        let radii = curves.compactMap { curve -> Double? in
-            guard case .arc(_, let radius, _, let sweep) = curve,
-                  abs(abs(sweep) - .pi / 2) <= SketchSolver.angularTolerance else { return nil }
-            return radius
-        }
-        guard curves.filter({ $0.kind == .line }).count == 4, radii.count == 4, let radius = radii.first,
-              radii.allSatisfy({ abs($0 - radius) <= SketchSolver.linearTolerance }) else { return nil }
-        return radius
     }
 
     private func loftSectionRow(_ command: ModelCommand, index: Int) -> some View {
@@ -2380,7 +2370,10 @@ struct WorkspaceView: View {
 
     private func sweepFields(_ command: ModelCommand) -> some View {
         let section = document.sweepSectionProfile(for: command.profile)
-        let hollowLabel: String = if case .rectangle? = section { "Hollow duct" } else { "Hollow tube" }
+        let hollowLabel = switch section {
+        case .rectangle?, .roundedRectangle?: "Hollow duct"
+        default: "Hollow tube"
+        }
         let closed = document.sweepPathIsClosed(section: command.profile, path: command.sweep.pathSketch,
                                               entities: command.sweep.pathEntities)
         return VStack(alignment: .leading, spacing: 9) {
@@ -2391,7 +2384,7 @@ struct WorkspaceView: View {
             if command.accepts(.target) {
                 bodyRoleField(.target, command: command)
             }
-            Text("Center one circle or rectangle at the path start. Its plane must be perpendicular to the first segment.")
+            Text("Center a circle, rectangle, or rounded rectangle at the path start. Its sketch plane must be perpendicular to the first segment.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Picker("Section", selection: Binding(get: { command.profile }, set: { document.setSweepSection($0) })) {
@@ -2439,6 +2432,9 @@ struct WorkspaceView: View {
         case .rectangle(_, let width, let height):
             let unit = document.unit
             return "Rectangle \(Dimensions.format(width, unit: unit)) × \(dimension(height))"
+        case .roundedRectangle(_, let width, let height, let radius):
+            let unit = document.unit
+            return "Rounded rectangle \(Dimensions.format(width, unit: unit)) × \(dimension(height)) · R\(dimension(radius))"
         }
     }
 
