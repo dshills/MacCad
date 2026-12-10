@@ -7,7 +7,7 @@ struct CommandSearch: View {
         case sketchTool(SketchTools.Tool)
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, measureEdgeDistance, clearance, fit, fitSelection
         case measureEdgeFaceDistance, measureVertexFaceDistance, measureVertexEdgeDistance
-        case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
+        case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch
@@ -91,6 +91,7 @@ struct CommandSearch: View {
             case .sketchMirror: Spec("Mirror Sketch", "reflect duplicate copy linked symmetric geometry axis construction line", { $0.canBeginSketchMirror ? nil : "Select sketch geometry and use a line as the mirror axis" }) { $0.beginSketchMirror() }
             case .sketchMove: Spec("Move Sketch Curves", "translate reposition shift offset selected profile geometry", { $0.canBeginSketchMove ? nil : "Select whole curves in Sketch Select" }) { $0.beginSketchMove() }
             case .sketchRotate: Spec("Rotate Sketch Curves", "turn spin angle pivot selected profile geometry", { $0.canBeginSketchMove ? nil : "Select whole curves in Sketch Select" }) { $0.beginSketchRotation() }
+            case .sketchScale: Spec("Scale Sketch Curves", "resize shrink enlarge uniform factor pivot selected profile geometry", { $0.canBeginSketchMove ? nil : "Select whole curves in Sketch Select" }) { $0.beginSketchScale() }
             case .sketchPattern: Spec("Rectangular Sketch Pattern", "array repeat grid rows columns selected profile curves", needPattern) { $0.beginSketchPattern() }
             case .sketchCircularPattern: Spec("Circular Sketch Pattern", "array repeat polar radial bolt sweep selected profile curves", needPattern) { $0.beginSketchCircularPattern() }
             case .sketchOutline: Spec("Offset Outline", "sketch profile contour inset outset inward outward wall rim", { $0.canBeginSketchOutline ? nil : "Draw a closed boundary in the sketch" }) { $0.beginSketchOutline() }
@@ -121,7 +122,7 @@ struct CommandSearch: View {
             let entries: [Self]
             if document.showsSketchCanvas {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
-                    .sketchMove, .sketchRotate, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
+                    .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
                     .dimensionedRectangle, .regularPolygon, .roundedRectangle
                 ]

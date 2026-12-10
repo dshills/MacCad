@@ -171,27 +171,38 @@ struct SketchMirrorDraft {
 
 struct SketchMoveDraft {
     enum Mode: Sendable {
-        case translate, rotate
+        case translate, rotate, scale
 
-        var title: String { self == .translate ? "Move Sketch Curves" : "Rotate Sketch Curves" }
-        var action: String { self == .translate ? "move" : "rotation" }
+        var title: String {
+            switch self { case .translate: "Move Sketch Curves"; case .rotate: "Rotate Sketch Curves"; case .scale: "Scale Sketch Curves" }
+        }
+        var action: String { switch self { case .translate: "move"; case .rotate: "rotation"; case .scale: "scale" } }
+        var verb: String { switch self { case .translate: "move"; case .rotate: "rotate"; case .scale: "scale" } }
+        var usesPivot: Bool { self != .translate }
     }
 
     let id = UUID()
     let selection: Set<CADID>
-    var mode = Mode.translate
+    let mode: Mode
     var x = "0", y = "0"
-    var angle = "90", pickingPivot = false
+    var amount: String
+    var pickingPivot = false
     var preview: SketchGeometryPreview?, previewIsCurrent = false
     var volumeChanges: [SketchMoveVolumeChange] = []
+
+    init(selection: Set<CADID>, mode: Mode) {
+        self.selection = selection; self.mode = mode
+        amount = switch mode { case .translate: ""; case .rotate: "90"; case .scale: "2" }
+    }
 
     func displacement(unit: LengthUnit, parameters: [String: ParameterValue]) throws -> Point2 {
         try Point2(evaluateSketchFormula(x, kind: .length, unit: unit, parameters: parameters).value,
                    evaluateSketchFormula(y, kind: .length, unit: unit, parameters: parameters).value)
     }
 
-    func rotation(unit: LengthUnit, parameters: [String: ParameterValue]) throws -> Double {
-        try evaluateSketchFormula(angle, kind: .angle, unit: unit, parameters: parameters).value
+    func transformAmount(unit: LengthUnit, parameters: [String: ParameterValue]) throws -> Double {
+        guard mode.usesPivot else { return 0 }
+        return try evaluateSketchFormula(amount, kind: mode == .rotate ? .angle : .number, unit: unit, parameters: parameters).value
     }
 }
 

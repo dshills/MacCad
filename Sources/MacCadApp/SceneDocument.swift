@@ -2574,6 +2574,7 @@ final class SceneDocument: ObservableObject {
     }
     func beginSketchMove() { beginSketchTransform(.translate) }
     func beginSketchRotation() { beginSketchTransform(.rotate) }
+    func beginSketchScale() { beginSketchTransform(.scale) }
 
     private func beginSketchTransform(_ mode: SketchMoveDraft.Mode) {
         guard canBeginSketchMove else { return }
@@ -2591,25 +2592,25 @@ final class SceneDocument: ObservableObject {
         move.previewIsCurrent = false; sketchMove = move; error = nil
     }
 
-    func setSketchRotationAngle(_ value: String) {
-        guard !isWorking, var move = sketchMove, move.mode == .rotate, !move.pickingPivot, move.angle != value else { return }
-        move.angle = value; move.previewIsCurrent = false; sketchMove = move; error = nil
+    func setSketchTransformAmount(_ value: String) {
+        guard !isWorking, var move = sketchMove, move.mode.usesPivot, !move.pickingPivot, move.amount != value else { return }
+        move.amount = value; move.previewIsCurrent = false; sketchMove = move; error = nil
     }
 
-    func toggleSketchRotationPivotPicking() {
-        guard !isWorking, var move = sketchMove, move.mode == .rotate else { return }
+    func toggleSketchPivotPicking() {
+        guard !isWorking, var move = sketchMove, move.mode.usesPivot else { return }
         move.pickingPivot.toggle(); sketchMove = move; error = nil
     }
 
-    var sketchRotationPivot: Point2? {
-        guard let move = sketchMove, move.mode == .rotate,
+    var sketchTransformPivot: Point2? {
+        guard let move = sketchMove, move.mode.usesPivot,
               let point = try? move.displacement(unit: unit, parameters: parameterValues),
               sketch?.draft.coordinateSpace.contains(point) == true else { return nil }
         return point
     }
 
-    func setSketchRotationPivot(_ point: Point2) {
-        guard !isWorking, var move = sketchMove, move.mode == .rotate, move.pickingPivot,
+    func setSketchTransformPivot(_ point: Point2) {
+        guard !isWorking, var move = sketchMove, move.mode.usesPivot, move.pickingPivot,
               sketch?.draft.coordinateSpace.contains(point) == true else { return }
         let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...11)).grouping(.never)
         move.x = (point.x / unit.multiplier).formatted(number)
@@ -2622,20 +2623,25 @@ final class SceneDocument: ObservableObject {
         sketchMove?.previewIsCurrent = false
         run(previewing: true) { document in
             let point = try move.displacement(unit: document.unit, parameters: document.parameterValues)
-            let radians = move.mode == .rotate ? try move.rotation(unit: document.unit, parameters: document.parameterValues) : 0
+            let amount = try move.transformAmount(unit: document.unit, parameters: document.parameterValues)
             let draft = source.draft, projected = source.projectedEntities, selection = move.selection, mode = move.mode
             let transform = try await document.runDetached {
                 switch mode {
                 case .translate: try draft.translating(selection, by: point, excludingProjected: projected)
-                case .rotate: try draft.rotating(selection, by: radians, around: point, excludingProjected: projected)
+                case .rotate: try draft.rotating(selection, by: amount, around: point, excludingProjected: projected)
+                case .scale: try draft.scaling(selection, by: amount, around: point, excludingProjected: projected)
                 }
             }
             try Task.checkCancellation()
             var proposed = source; proposed.draft = transform.draft
-            if move.mode == .rotate {
+            switch mode {
+            case .rotate:
                 proposed.dimensionFormulas = try transform.transportingRotationFormulas(
                     source.dimensionFormulas, from: draft, parameters: document.parameterValues)
-            } else {
+            case .scale:
+                proposed.dimensionFormulas = try transform.transportingScaleFormulas(
+                    source.dimensionFormulas, from: draft, parameters: document.parameterValues)
+            case .translate:
                 for constraint in draft.constraints where transform.translatedFixedConstraints.contains(constraint.id) {
                     guard case .point(let oldPoint) = constraint.value else { continue }
                     for axis in 0..<2 {
@@ -5274,7 +5280,7 @@ final class SceneDocument: ObservableObject {
         if !commandSearch {
             switch sketchSubEditor {
             case .pattern(let p) where p.pickingCenter: toggleSketchPatternCenterPicking(); return
-            case .move(let move) where move.pickingPivot: toggleSketchRotationPivotPicking(); return
+            case .move(let move) where move.pickingPivot: toggleSketchPivotPicking(); return
             case .projection: cancelSketchProjection(); return
             case .mirror, .move, .pattern, .paste, .outline, .fillet: cancelSketchPreviewSubEditor(); return
             case nil: break

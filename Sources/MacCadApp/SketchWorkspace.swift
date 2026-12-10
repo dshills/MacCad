@@ -429,28 +429,28 @@ struct SketchMoveInspector: View {
     let style: WorkspaceStyle
     @FocusState private var coordinateFocus: Int?
 
-    private var rotates: Bool { move.mode == .rotate }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(move.mode.title).font(.headline)
-            LabeledContent(rotates ? "Curves to rotate" : "Curves to move", value: move.selection.count.formatted())
+            LabeledContent("Curves to \(move.mode.verb)", value: move.selection.count.formatted())
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                if rotates {
+                if move.mode == .rotate {
                     input("Angle", unit: "°", accessibility: "Rotation angle", index: 2,
-                          value: move.angle, update: document.setSketchRotationAngle)
+                          value: move.amount, update: document.setSketchTransformAmount)
+                } else if move.mode == .scale {
+                    input("Scale Factor", unit: nil, accessibility: "Scale factor", index: 2,
+                          value: move.amount, update: document.setSketchTransformAmount)
                 }
-                coordinate(rotates ? "Pivot X" : "Horizontal", axis: 0, value: move.x)
-                coordinate(rotates ? "Pivot Y" : "Vertical", axis: 1, value: move.y)
+                coordinate(move.mode.usesPivot ? "Pivot X" : "Horizontal", axis: 0, value: move.x)
+                coordinate(move.mode.usesPivot ? "Pivot Y" : "Vertical", axis: 1, value: move.y)
             }.disabled(document.isWorking || move.pickingPivot)
-            if rotates {
+            if move.mode.usesPivot {
                 PickToggleButton(active: move.pickingPivot, title: "Pick Pivot", activeTitle: "Cancel Pivot Pick", icon: "scope") {
                     coordinateFocus = nil
-                    document.toggleSketchRotationPivotPicking()
+                    document.toggleSketchPivotPicking()
                 }.disabled(document.isWorking)
             }
-            Text(move.pickingPivot ? "Click a point on the sketch to set the pivot."
-                 : rotates ? "Positive angles turn counterclockwise." : "Positive distances move right and up.")
+            Text(transformHint)
                 .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
             if let preview = move.preview {
                 HStack(spacing: 14) {
@@ -459,7 +459,7 @@ struct SketchMoveInspector: View {
                 }
                 let linkedCount = preview.source.subtracting(move.selection).count
                 if linkedCount > 0 {
-                    Text("\(linkedCount.formatted()) linked \(linkedCount == 1 ? "curve" : "curves") also move.")
+                    Text("\(linkedCount.formatted()) linked \(linkedCount == 1 ? "curve updates" : "curves update").")
                         .font(.caption).foregroundStyle(style.secondary)
                 }
             }
@@ -470,14 +470,23 @@ struct SketchMoveInspector: View {
                     ScrollView { volumeChanges }.frame(height: 106)
                 }.frame(maxHeight: 106, alignment: .topLeading)
             }
-            SketchOperationStatus(working: document.isWorking, workingTitle: rotates ? "Checking Rotation…" : "Checking Move…",
+            SketchOperationStatus(working: document.isWorking, workingTitle: "Checking \(move.mode.action.capitalized)…",
                                   error: document.error, style: style)
             InspectorFooter(cancelShortcut: false, cancel: document.cancelSketchMove,
-                            primaryTitle: document.canApplySketchMove ? (rotates ? "Apply Rotation" : "Apply Move") : "Preview",
+                            primaryTitle: document.canApplySketchMove ? "Apply \(move.mode.action.capitalized)" : "Preview",
                             primaryShortcut: coordinateFocus == nil,
                             primaryDisabled: move.pickingPivot || (!document.canApplySketchMove && document.isWorking),
                             primary: document.canApplySketchMove ? document.applySketchMove : document.previewSketchMove)
         }.padding(14)
+    }
+
+    private var transformHint: String {
+        if move.pickingPivot { return "Click a point on the sketch to set the pivot." }
+        switch move.mode {
+        case .translate: return "Positive distances move right and up."
+        case .rotate: return "Positive angles turn counterclockwise."
+        case .scale: return "A factor of 2 doubles lengths. A factor of 0.5 halves them."
+        }
     }
 
     private var volumeChanges: some View {
@@ -508,13 +517,13 @@ struct SketchMoveInspector: View {
     }
 
     private func coordinate(_ title: String, axis: Int, value: String) -> some View {
-        input(title, unit: document.unit.rawValue, accessibility: rotates ? title : "\(title) move",
+        input(title, unit: document.unit.rawValue, accessibility: move.mode.usesPivot ? title : "\(title) move",
               index: axis, value: value) { document.setSketchMoveCoordinate($0, axis: axis) }
     }
 
-    private func input(_ title: String, unit: String, accessibility: String, index: Int,
+    private func input(_ title: String, unit: String?, accessibility: String, index: Int,
                        value: String, update: @escaping (String) -> Void) -> some View {
-        let label = "\(title) (\(unit))"
+        let label = unit.map { "\(title) (\($0))" } ?? title
         return GridRow {
             Text(label)
             TextField(label, text: Binding(get: { value }, set: update))
@@ -961,6 +970,9 @@ struct SketchCanvas: View {
                 actionToolButton("Rotate", icon: "rotate.right", showsLabels: showsLabels, enabled: document.canBeginSketchMove,
                                  help: "Rotate selected sketch curves around a pivot", accessibility: "Rotate Sketch Curves",
                                  action: document.beginSketchRotation)
+                actionToolButton("Scale", icon: "arrow.up.left.and.arrow.down.right", showsLabels: showsLabels, enabled: document.canBeginSketchMove,
+                                 help: "Scale selected sketch curves around a pivot", accessibility: "Scale Sketch Curves",
+                                 action: document.beginSketchScale)
                 actionToolButton("Mirror", icon: "arrow.left.and.right", showsLabels: showsLabels, enabled: document.canBeginSketchMirror,
                                  help: "Mirror selected sketch curves across a line", accessibility: "Mirror Sketch", action: document.beginSketchMirror)
                 actionToolButton("Pattern", icon: "square.grid.2x2", showsLabels: showsLabels, enabled: document.canBeginSketchPattern,
@@ -1005,7 +1017,7 @@ struct SketchCanvas: View {
         let relatedEntities = Set(related.compactMap(\.entityId)), projected = session.projectedEntities, linked = session.linkedEntities
         let mirror = document.sketchMirror, outline = document.sketchOutline, corner = document.sketchFillet
         let paste = document.sketchPaste, pasted = paste?.preview, move = document.sketchMove, movePreview = move?.preview
-        let pivot = document.sketchRotationPivot
+        let pivot = document.sketchTransformPivot
         let cornerLines = corner?.lines ?? [], cornerReview = corner?.review, patternPreview = document.sketchPattern?.preview
         let circular = circularPatternPreview
         let geometryPreview = mirror?.preview ?? outline?.preview ?? pasted ?? patternPreview
@@ -1341,7 +1353,7 @@ struct SketchCanvas: View {
             return
         }
         if let move = document.sketchMove {
-            if move.pickingPivot { document.setSketchRotationPivot(drawingSnap(at: location, plane: plane)?.point ?? plane.world(location)) }
+            if move.pickingPivot { document.setSketchTransformPivot(drawingSnap(at: location, plane: plane)?.point ?? plane.world(location)) }
             return
         }
         if document.sketchPaste != nil { document.placeSketchPaste(at: plane.world(location)); return }

@@ -328,6 +328,36 @@ public extension SketchTranslation {
     func transportingRotationFormulas(_ originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,
                                        parameters: [String: ParameterValue]) throws -> [SketchDimensionField: ParameterFormula] {
         guard let rotation, !originals.isEmpty else { return originals }
+        return try transportingFixedPointFormulas(originals, from: source, parameters: parameters,
+                                                   x: rotation.x, y: rotation.y, translation: rotation.translation, action: "rotating")
+    }
+
+    func transportingScaleFormulas(_ originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,
+                                    parameters: [String: ParameterValue]) throws -> [SketchDimensionField: ParameterFormula] {
+        guard let scale, !originals.isEmpty else { return originals }
+        let factor = scale.factor
+        var result = try transportingFixedPointFormulas(originals, from: source, parameters: parameters,
+                                                         x: Point2(factor, 0), y: Point2(0, factor),
+                                                         translation: scale.translation, action: "scaling")
+        for constraint in source.constraints where scaledLinearConstraints.contains(constraint.id) {
+            let field = SketchDimensionField.scalar(constraint.id)
+            guard let original = originals[field] else { continue }
+            do {
+                let scaled = try ParameterFormula("\(factor) * (\(original.text))", unit: original.lengthUnit,
+                                                   locale: ParameterFormula.wireLocale)
+                _ = try scaled.evaluate(as: .length, resolve: parameters.resolve)
+                result[field] = scaled
+            } catch {
+                throw ModelInputError("Cannot preserve the \(constraint.kind.title.lowercased()) formula while scaling. \(error.localizedDescription)",
+                                      fields: .sketchDimension(field))
+            }
+        }
+        return result
+    }
+
+    private func transportingFixedPointFormulas(_ originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,
+                                                parameters: [String: ParameterValue], x: Point2, y: Point2,
+                                                translation: Point2, action: String) throws -> [SketchDimensionField: ParameterFormula] {
         var result = originals
         for constraint in source.constraints where translatedFixedConstraints.contains(constraint.id) {
             guard case .point(let point) = constraint.value else { continue }
@@ -335,11 +365,11 @@ public extension SketchTranslation {
             let inputs = fields.map { originals[$0] }
             guard inputs.contains(where: { $0 != nil }) else { continue }
             do {
-                let formulas = try transformedCoordinateFormulas(inputs, point: point, x: rotation.x, y: rotation.y,
-                                                                 translation: rotation.translation, parameters: parameters)
+                let formulas = try transformedCoordinateFormulas(inputs, point: point, x: x, y: y,
+                                                                 translation: translation, parameters: parameters)
                 for (field, formula) in zip(fields, formulas) { result[field] = formula }
             } catch {
-                throw ModelInputError("Cannot preserve the fixed-point formula while rotating. \(error.localizedDescription)",
+                throw ModelInputError("Cannot preserve the fixed-point formula while \(action). \(error.localizedDescription)",
                                       fields: fields.map(ModelInputError.Field.sketchDimension))
             }
         }

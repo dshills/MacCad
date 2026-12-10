@@ -10134,6 +10134,156 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(try SketchSolver().solve(rotated.draft).status.accepted)
     }
 
+    func testUniformSketchScalePreservesAnalyticCurvesAndDrivingFormulas() throws {
+        let pivot = Point2(5, 2), factor = 2.5
+        let line = SketchEntity(.line(pivot, Point2(9, 2)))
+        let guide = SketchEntity(.line(Point2(2, -4), Point2(2, -1)), construction: true)
+        let center = Point2(17, 12), arcCenter = Point2(-7, 9)
+        let circle = SketchEntity(.circle(center: center, radius: 2))
+        let arc = SketchEntity(.arc(center: arcCenter, radius: 3, startAngle: 0.25, sweep: -1.2))
+        let spline = SketchEntity(.spline(start: Point2(8, -8), control1: Point2(10, -7),
+                                         control2: Point2(10, -4), end: Point2(13, -5)))
+        let anchor = SketchConstraint(.fixPoint, [.init(line.id, .start)], .point(pivot))
+        let fixedCircle = SketchConstraint(.fixPoint, [.init(circle.id, .center)], .point(center))
+        let angle = SketchConstraint(.angle, [.init(line.id, .entity), .init(guide.id, .entity)], .scalar(.pi / 2))
+        let width = SketchConstraint(.length, [.init(line.id, .entity)], .scalar(4))
+        let radius = SketchConstraint(.radius, [.init(arc.id, .entity)], .scalar(3))
+        let centerGap = simd_distance(center, arcCenter)
+        let gap = SketchConstraint(.distance, [.init(circle.id, .center), .init(arc.id, .center)], .scalar(centerGap))
+        let draft = SketchDraft(entities: [line, guide, circle, arc, spline], constraints: [anchor, fixedCircle, angle, width, radius, gap])
+        let selected = Set(draft.entities.map(\.id)), result = try draft.scaling(selected, by: factor, around: pivot)
+        func scaled(_ point: Point2) -> Point2 { pivot + factor * (point - pivot) }
+
+        XCTAssertEqual(result.moved, selected)
+        XCTAssertTrue(result.derived.isEmpty)
+        XCTAssertEqual(result.translatedFixedConstraints, [anchor.id, fixedCircle.id])
+        XCTAssertEqual(result.scaledLinearConstraints, [width.id, radius.id, gap.id])
+        XCTAssertEqual(result.draft.entities.map(\.id), draft.entities.map(\.id))
+        XCTAssertEqual(result.draft.entities.map(\.construction), draft.entities.map(\.construction))
+        XCTAssertEqual(result.draft.constraints.map(\.id), draft.constraints.map(\.id))
+        XCTAssertEqual(result.draft.constraints.map(\.kind), draft.constraints.map(\.kind))
+        XCTAssertEqual(result.draft.constraints.map(\.refs), draft.constraints.map(\.refs))
+        XCTAssertEqual(result.draft.constraints.map(\.value), [.point(pivot), .point(scaled(center)), angle.value,
+                                                              .scalar(10), .scalar(7.5), .scalar(centerGap * factor)])
+        for (source, target) in zip(draft.entities, result.draft.entities) {
+            XCTAssertEqual(source.curve.kind, target.curve.kind)
+            XCTAssertEqual(source.curve.radius.map { $0 * factor }, target.curve.radius)
+            for role in [SketchRef.Role.start, .end, .center, .control1, .control2] {
+                guard let point = source.curve.point(role) else { continue }
+                assertDistance(try XCTUnwrap(target.curve.point(role)), scaled(point), accuracy: 1e-10)
+            }
+        }
+        guard case .arc(_, _, let start, let sweep) = result.draft.entities[3].curve else {
+            return XCTFail("Expected a scaled circular arc.")
+        }
+        XCTAssertEqual(start, 0.25)
+        XCTAssertEqual(sweep, -1.2)
+        let solver = SketchSolver(), baseline = try solver.solve(draft), solved = try solver.solve(result.draft)
+        XCTAssertTrue(baseline.status.accepted)
+        XCTAssertTrue(solved.status.accepted)
+        XCTAssertEqual(solved.degreesOfFreedom, baseline.degreesOfFreedom)
+
+        let x = SketchDimensionField.coordinate(fixedCircle.id, 0)
+        let pivotX = SketchDimensionField.coordinate(anchor.id, 0)
+        let length = SketchDimensionField.scalar(width.id)
+        let toolRadius = SketchDimensionField.scalar(radius.id)
+        let orientation = SketchDimensionField.scalar(angle.id)
+        let originals = try [x: ParameterFormula("clearance + 0.5", unit: .cm, locale: .init(identifier: "en_US_POSIX")),
+                             pivotX: .init("reference_x", unit: .mm), length: .init("stock_width + 0.1", unit: .cm, locale: .init(identifier: "en_US_POSIX")),
+                             toolRadius: .init("tool_diameter / 2", unit: .mm), orientation: .init("bearing", unit: .mm)]
+        let values: [String: ParameterValue] = ["clearance": .init(kind: .length, value: 12), "reference_x": .init(kind: .length, value: 5),
+                                                "stock_width": .init(kind: .length, value: 3), "tool_diameter": .init(kind: .length, value: 6),
+                                                "bearing": .init(kind: .angle, value: .pi / 2)]
+        let formulas = try result.transportingScaleFormulas(originals, from: draft, parameters: values)
+        XCTAssertEqual(formulas[orientation], originals[orientation])
+        XCTAssertNil(formulas[.coordinate(fixedCircle.id, 1)])
+        var edited = values
+        edited["clearance"] = .init(kind: .length, value: 20)
+        edited["reference_x"] = .init(kind: .length, value: 6)
+        edited["stock_width"] = .init(kind: .length, value: 5)
+        edited["tool_diameter"] = .init(kind: .length, value: 10)
+        for (field, name, current, proposed) in [(x, "clearance", 35.0, 55.0), (pivotX, "reference_x", 5, 7.5),
+                                                 (length, "stock_width", 10, 15), (toolRadius, "tool_diameter", 7.5, 12.5)] {
+            let formula = try XCTUnwrap(formulas[field])
+            XCTAssertEqual(try formula.references(), [name])
+            XCTAssertEqual(try formula.evaluate(as: .length, resolve: values.resolve), current, accuracy: 1e-10)
+            XCTAssertEqual(try formula.evaluate(as: .length, resolve: edited.resolve), proposed, accuracy: 1e-10)
+        }
+    }
+
+    func testUniformSketchScaleRebuildsLinkedCurvesWithTheirAuthoredDimensions() throws {
+        let pivot = Point2(3, 4)
+        let axis = SketchEntity(.line(Point2(-8, 0), Point2(-8, 20)), construction: true)
+        var draft = SketchDraft(entities: [axis], constraints: [
+            .init(.fixPoint, [.init(axis.id, .start)], .point(Point2(-8, 0))),
+            .init(.fixPoint, [.init(axis.id, .end)], .point(Point2(-8, 20)))
+        ])
+        let ids = try draft.rectangle(pivot, Point2(13, 10), dimensioned: true)
+        let seed = try XCTUnwrap(ids.first)
+        draft = try draft.linkedOffsetOutline(from: seed, distance: 1, outward: false).draft
+        let outline = try XCTUnwrap(draft.outlineOffsets.first)
+        let pattern = try SketchRectangularPattern(sourceIDs: [seed], columns: 2, rows: 1, columnSpacing: 25, rowSpacing: 0)
+        draft = try draft.settingRectangularPattern(pattern)
+        let patternCopy = try XCTUnwrap(pattern.outputID(sourceID: seed, row: 0, column: 1))
+        let mirror = try SketchMirrorLink(sourceIDs: [seed], axisID: axis.id)
+        draft = try draft.settingSketchMirror(mirror)
+        let mirrorCopy = try XCTUnwrap(mirror.outputID(sourceID: seed))
+
+        let scaled = try draft.scaling(Set(ids), by: 2, around: pivot)
+        let derived = Set(outline.outputIDs + [patternCopy, mirrorCopy])
+        XCTAssertEqual(scaled.moved, Set(ids).union(derived))
+        XCTAssertEqual(scaled.derived, derived)
+        XCTAssertEqual(scaled.draft.outlineOffsets, [outline])
+        XCTAssertEqual(scaled.draft.rectangularPatterns, [pattern])
+        XCTAssertEqual(scaled.draft.mirrorLinks, [mirror])
+        XCTAssertEqual(scaled.draft.entities.map(\.id), draft.entities.map(\.id))
+        let solved = try SketchSolver().solve(scaled.draft)
+        XCTAssertTrue(solved.status.accepted)
+        XCTAssertEqual(solved.degreesOfFreedom, 0)
+        let curves = Dictionary(uniqueKeysWithValues: solved.sketch.entities.map { ($0.id, $0.curve) })
+        let offset = try XCTUnwrap(outline.outputIDs.first)
+        let expected: [(CADID, Point2, Point2)] = [
+            (seed, pivot, Point2(23, 4)), (offset, Point2(4, 5), Point2(22, 5)),
+            (patternCopy, Point2(28, 4), Point2(48, 4)), (mirrorCopy, Point2(-19, 4), Point2(-39, 4))
+        ]
+        for (id, start, end) in expected {
+            guard case .line(let actualStart, let actualEnd)? = curves[id] else { return XCTFail("Expected a solved line for \(id).") }
+            assertDistance(actualStart, start, accuracy: 1e-10)
+            assertDistance(actualEnd, end, accuracy: 1e-10)
+        }
+        XCTAssertThrowsError(try draft.scaling([patternCopy], by: 2, around: pivot))
+        XCTAssertThrowsError(try draft.scaling([mirrorCopy], by: 2, around: pivot))
+        XCTAssertThrowsError(try draft.scaling(Set(outline.outputIDs), by: 2, around: pivot))
+        XCTAssertThrowsError(try draft.scaling(Set(ids), by: 0.1, around: pivot))
+    }
+
+    func testUniformSketchScaleRejectsUnsupportedFactorsAndReferences() throws {
+        let a = SketchEntity(.line(.zero, Point2(10, 0)))
+        let b = SketchEntity(.line(Point2(2, 0), Point2(2, 4)))
+        let alignment = SketchConstraint(.horizontalAlignment, [.init(a.id, .start), .init(b.id, .start)])
+        let origin = SketchConstraint(.coincident, [.init(a.id, .start), .origin])
+        let draft = SketchDraft(entities: [a, b], constraints: [alignment, origin]), selected: Set<CADID> = [a.id, b.id]
+        func reject(_ factor: Double, pivot: Point2 = .zero, ids: Set<CADID>? = nil,
+                    projected: Set<CADID> = [], contains message: String) {
+            XCTAssertThrowsError(try draft.scaling(ids ?? selected, by: factor, around: pivot, excludingProjected: projected)) {
+                XCTAssertTrue($0.localizedDescription.contains(message), $0.localizedDescription)
+            }
+        }
+        for factor in [0, -2, 1, .infinity, .nan] { reject(factor, contains: "positive scale factor") }
+        reject(2, pivot: Point2(1, 1), contains: "origin")
+        reject(2, ids: [a.id], contains: "outside the selection")
+        reject(2, projected: [a.id], contains: "projected edge independent")
+        reject(2, pivot: Point2(100_001, 0), contains: "pivot exceeds")
+        reject(1e-6, contains: "coordinate or size limits")
+        let scaled = try draft.scaling(selected, by: 2, around: .zero)
+        XCTAssertEqual(scaled.draft.constraints, draft.constraints)
+        XCTAssertTrue(try SketchSolver().solve(scaled.draft).status.accepted)
+
+        let circle = SketchEntity(.circle(center: Point2(30_000, 0), radius: 30_000))
+        let nearBoundary = SketchDraft(entities: [circle])
+        XCTAssertThrowsError(try nearBoundary.scaling([circle.id], by: 2, around: .zero))
+    }
+
     @MainActor func testSketchMoveReportsDownstreamHoleVolumeChangeBeforeApply() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         var draft = SketchDraft()

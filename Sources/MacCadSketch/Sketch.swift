@@ -125,12 +125,13 @@ public enum Curve: Equatable, Sendable {
         switch self { case .circle(_, let r), .arc(_, let r, _, _): r; case .line, .spline: nil }
     }
 
-    func transformed(point: (Point2) -> Point2, arcAngle: (Double) -> Double = { $0 }, sweepSign: Double = 1) -> Curve {
+    func transformed(point: (Point2) -> Point2, arcAngle: (Double) -> Double = { $0 },
+                     sweepSign: Double = 1, radiusScale: Double = 1) -> Curve {
         switch self {
         case .line(let a, let b): .line(point(a), point(b))
-        case .circle(let center, let radius): .circle(center: point(center), radius: radius)
+        case .circle(let center, let radius): .circle(center: point(center), radius: radius * radiusScale)
         case .arc(let center, let radius, let start, let sweep):
-            .arc(center: point(center), radius: radius, startAngle: arcAngle(start), sweep: sweepSign * sweep)
+            .arc(center: point(center), radius: radius * radiusScale, startAngle: arcAngle(start), sweep: sweepSign * sweep)
         case .spline(let a, let b, let c, let d):
             .spline(start: point(a), control1: point(b), control2: point(c), end: point(d))
         }
@@ -924,6 +925,7 @@ public struct SketchTranslation: Equatable, Sendable {
     public let draft: SketchDraft
     public let moved: Set<CADID>, derived: Set<CADID>, translatedFixedConstraints: Set<CADID>
     public let rotation: SketchRotation?
+    public let scale: SketchScale?, scaledLinearConstraints: Set<CADID>
 }
 
 public struct SketchRotation: Equatable, Sendable {
@@ -973,44 +975,74 @@ public struct SketchRotation: Equatable, Sendable {
     }
 }
 
-private enum SketchRigidEdit {
-    case translation(Point2), rotation(SketchRotation)
+public struct SketchScale: Equatable, Sendable {
+    public let factor: Double
+    let pivot: Point2
+
+    public var translation: Point2 { point(.zero) }
+
+    func point(_ point: Point2) -> Point2 {
+        let delta = point - pivot
+        return Point2(pivot.x.addingProduct(factor, delta.x), pivot.y.addingProduct(factor, delta.y))
+    }
+}
+
+private enum SketchCurveEdit {
+    case translation(Point2), rotation(SketchRotation), scaling(SketchScale)
 
     var verb: String {
-        switch self { case .translation: "move"; case .rotation: "rotate" }
+        switch self { case .translation: "move"; case .rotation: "rotate"; case .scaling: "scale" }
     }
     var pastTense: String {
-        switch self { case .translation: "moved"; case .rotation: "rotated" }
+        switch self { case .translation: "moved"; case .rotation: "rotated"; case .scaling: "scaled" }
     }
     var gerund: String {
-        switch self { case .translation: "moving"; case .rotation: "rotating" }
+        switch self { case .translation: "moving"; case .rotation: "rotating"; case .scaling: "scaling" }
     }
     var rotation: SketchRotation? {
         if case .rotation(let rotation) = self { return rotation }
         return nil
     }
+    var scale: SketchScale? {
+        if case .scaling(let scale) = self { return scale }
+        return nil
+    }
     var preservesOrigin: Bool {
-        switch self { case .translation: false; case .rotation(let rotation): rotation.pivot == .zero }
+        switch self {
+        case .translation: false
+        case .rotation(let rotation): rotation.pivot == .zero
+        case .scaling(let scale): scale.pivot == .zero
+        }
     }
     var unchangedMessage: String {
         switch self {
         case .translation: "The entered distance is too small to move the selected curves."
         case .rotation: "The entered rotation does not change the selected curves."
+        case .scaling: "The entered factor does not change the selected curves."
         }
     }
 
     func point(_ point: Point2) -> Point2 {
-        switch self { case .translation(let offset): point + offset; case .rotation(let rotation): rotation.point(point) }
+        switch self {
+        case .translation(let offset): point + offset
+        case .rotation(let rotation): rotation.point(point)
+        case .scaling(let scale): scale.point(point)
+        }
     }
     func curve(_ curve: Curve) -> Curve {
         switch self {
         case .translation(let offset): curve.translated(by: offset)
         case .rotation(let rotation):
             curve.transformed(point: rotation.point, arcAngle: { Curve.positiveAngle($0 + rotation.angle) })
+        case .scaling(let scale):
+            curve.transformed(point: scale.point, radiusScale: scale.factor)
         }
     }
     func constraintKind(_ kind: SketchConstraint.Kind) throws -> SketchConstraint.Kind {
-        switch self { case .translation: kind; case .rotation(let rotation): try rotation.constraintKind(kind) }
+        switch self {
+        case .translation, .scaling: kind
+        case .rotation(let rotation): try rotation.constraintKind(kind)
+        }
     }
 }
 
@@ -1020,7 +1052,7 @@ public extension SketchDraft {
         guard offset.x.isFinite, offset.y.isFinite, offset != .zero else {
             throw SketchError.invalid("Enter a finite, nonzero distance along X or Y.")
         }
-        return try applyingRigidEdit(.translation(offset), to: selected, excludingProjected: projected)
+        return try applyingCurveEdit(.translation(offset), to: selected, excludingProjected: projected)
     }
 
     /// Rotates selected whole curves around a pivot in local sketch coordinates. The angle is in radians.
@@ -1030,10 +1062,20 @@ public extension SketchDraft {
         guard coordinateSpace.contains(pivot) else { throw SketchError.invalid("The pivot exceeds the sketch coordinate limits.") }
         let rotation = SketchRotation(angle: angle, pivot: pivot)
         guard rotation.angle != 0 else { throw SketchError.invalid("Enter a rotation other than zero or a whole turn.") }
-        return try applyingRigidEdit(.rotation(rotation), to: selected, excludingProjected: projected)
+        return try applyingCurveEdit(.rotation(rotation), to: selected, excludingProjected: projected)
     }
 
-    private func applyingRigidEdit(_ edit: SketchRigidEdit, to selected: Set<CADID>,
+    /// Scales selected whole curves and their driving lengths around a pivot in sketch coordinates.
+    func scaling(_ selected: Set<CADID>, by factor: Double, around pivot: Point2,
+                 excludingProjected projected: Set<CADID> = []) throws -> SketchTranslation {
+        guard factor.isFinite, factor > 0, factor != 1 else {
+            throw SketchError.invalid("Enter a finite, positive scale factor other than 1.")
+        }
+        guard coordinateSpace.contains(pivot) else { throw SketchError.invalid("The pivot exceeds the sketch coordinate limits.") }
+        return try applyingCurveEdit(.scaling(SketchScale(factor: factor, pivot: pivot)), to: selected, excludingProjected: projected)
+    }
+
+    private func applyingCurveEdit(_ edit: SketchCurveEdit, to selected: Set<CADID>,
                                    excludingProjected projected: Set<CADID>) throws -> SketchTranslation {
         guard !selected.isEmpty else { throw SketchError.invalid("Select whole sketch curves to \(edit.verb).") }
         guard selected.isSubset(of: Set(entities.map(\.id))) else {
@@ -1064,7 +1106,7 @@ public extension SketchDraft {
         let affectedMirrors = mirrorLinks.filter { moved.contains($0.axisID) || !moved.isDisjoint(with: $0.sourceIDs) }
         let affectedCopies = Set(affectedPatterns.flatMap(\.outputIDs) + affectedMirrors.flatMap(\.outputIDs))
 
-        var result = self, fixedConstraints = Set<CADID>()
+        var result = self, fixedConstraints = Set<CADID>(), scaledLinearConstraints = Set<CADID>()
         for (index, constraint) in constraints.enumerated() {
             let references = constraint.refs.compactMap(\.entityId)
             guard !moved.isDisjoint(with: references) else { continue }
@@ -1084,17 +1126,27 @@ public extension SketchDraft {
                     throw SketchError.invalid("A \(edit.pastTense) fixed point would exceed the sketch coordinate limits.")
                 }
                 if point != fixed { result.constraints[index].value = .point(point) }
-                // An anchor at the pivot stays still, but its parameter axes still turn.
-                if point != fixed || edit.rotation != nil { fixedConstraints.insert(constraint.id) }
+                // Future edits to a named coordinate still go through the transform, even when its current value is at the pivot.
+                if point != fixed || edit.rotation != nil || edit.scale != nil { fixedConstraints.insert(constraint.id) }
+            } else if let scale = edit.scale, constraint.kind.hasScalar, constraint.kind != .angle,
+                      case .scalar(let value)? = constraint.value {
+                let scaled = value * scale.factor
+                let range = constraint.kind == .radius ? Curve.supportedRadiusRange : SketchConstraint.linearDimensionRange
+                guard range.contains(scaled) else {
+                    throw SketchError.invalid("The scaled \(constraint.kind.title.lowercased()) would exceed the sketch dimension limits.")
+                }
+                result.constraints[index].value = .scalar(scaled)
+                scaledLinearConstraints.insert(constraint.id)
             }
         }
 
         let carried = moved.union(affectedCopies)
         let stationary = entities.filter { !carried.contains($0.id) }
-        for (index, entity) in entities.enumerated() where moved.contains(entity.id) {
+        let transformed = edit.scale == nil ? moved : moved.subtracting(derived)
+        for (index, entity) in entities.enumerated() where transformed.contains(entity.id) {
             try Task.checkCancellation()
             let curve = edit.curve(entity.curve)
-            guard curve.isValid(in: coordinateSpace) else {
+            guard curve.isValid(in: coordinateSpace), edit.scale == nil || curve.offsetFits(in: coordinateSpace) else {
                 throw SketchError.invalid("A \(edit.pastTense) curve would exceed the sketch coordinate or size limits.")
             }
             guard !stationary.contains(where: { curve.coincidesWithWholeCurve($0.curve) }) else {
@@ -1118,7 +1170,7 @@ public extension SketchDraft {
             derived.formUnion(affectedCopies); moved.formUnion(affectedCopies)
         }
         return SketchTranslation(draft: result, moved: moved, derived: derived, translatedFixedConstraints: fixedConstraints,
-                                 rotation: edit.rotation)
+                                 rotation: edit.rotation, scale: edit.scale, scaledLinearConstraints: scaledLinearConstraints)
     }
 }
 
