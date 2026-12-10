@@ -5037,6 +5037,130 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor
+    func testWallThicknessReadsTheFirstMaterialSpanAtThePickedPoint() async throws {
+        let service = geometry
+        let history = PartHistory(evaluator: PartEvaluator(geometry: service))
+        func shell(_ draft: SketchDraft, wall: Double, floor: Double) async throws -> EvaluatedBody {
+            let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)])
+            let extrude = Feature(.extrude(.init(distance: 16)), inputs: [.profile(sketch.id)])
+            try await append(sketch, to: history)
+            try await append(extrude, to: history)
+            let stock = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == extrude.id })
+            let cap = try XCTUnwrap(history.current.shellOpenings(for: stock.version).end)
+            let hollow = Feature(.shell(try .init(thickness: wall, floorThickness: floor)),
+                                 inputs: [.target(stock.version), .face(stock.version, cap)])
+            try await append(hollow, to: history)
+            return try XCTUnwrap(history.current.versions[BodyVersion(stock.id, hollow.id)])
+        }
+
+        let enclosure = try await shell(rectangle(.zero, Point2(60, 40)), wall: 2, floor: 4)
+        let enclosureSolid = enclosure.scene.solid
+        let outside = try await planarFace(on: enclosure, normal: SIMD3(0, -1, 0), offset: 0, with: service)
+        let inside = try await planarFace(on: enclosure, normal: SIMD3(0, 1, 0), offset: 2, with: service)
+        let floor = try await planarFace(on: enclosure, normal: SIMD3(0, 0, 1), offset: 4, with: service)
+        let exteriorPick = SIMD3<Double>(20, 0, 9)
+        let interiorPick = SIMD3<Double>(20, 2, 9)
+
+        func check(_ span: (distance: Double, firstPoint: SIMD3<Double>, secondPoint: SIMD3<Double>),
+                   from first: SIMD3<Double>, to second: SIMD3<Double>, line: UInt = #line) {
+            XCTAssertEqual(span.distance, simd_distance(first, second), accuracy: 1e-7, line: line)
+            XCTAssertEqual(simd_distance(span.firstPoint, first), 0, accuracy: 1e-7, line: line)
+            XCTAssertEqual(simd_distance(span.secondPoint, second), 0, accuracy: 1e-7, line: line)
+        }
+
+        check(try await service.wallThickness(of: enclosureSolid, faceKey: outside, at: exteriorPick),
+              from: exteriorPick, to: interiorPick)
+        check(try await service.wallThickness(of: enclosureSolid, faceKey: inside, at: interiorPick),
+              from: interiorPick, to: exteriorPick)
+        check(try await service.wallThickness(of: enclosureSolid, faceKey: floor, at: SIMD3(20, 12, 4)),
+              from: SIMD3(20, 12, 4), to: SIMD3(20, 12, 0))
+
+        for badPoint in [SIMD3<Double>(0, 0, 9), SIMD3<Double>(-1, 0, 9)] {
+            do {
+                _ = try await service.wallThickness(of: enclosureSolid, faceKey: outside, at: badPoint)
+                XCTFail("A boundary or out-of-trim point cannot start a wall measurement.")
+            } catch let failure as GeometryFailure {
+                XCTAssertEqual(failure.kind, .invalidInput)
+            }
+        }
+
+        let center = Point2(78, 20)
+        let disk = SketchDraft(entities: [SketchEntity(.circle(center: center, radius: 10))])
+        let cup = try await shell(disk, wall: 3, floor: 5)
+        let cupMesh = cup.scene.mesh
+        var innerCylinder: String?
+        for (ordinal, key) in cupMesh.faceReferences where !cupMesh.planarFaceKeys.contains(ordinal) {
+            let diameter = try await service.diameter(of: cup.scene.solid, key: key, source: .face)
+            if abs(diameter - 14) < 1e-7 { innerCylinder = key }
+        }
+        let bore = try XCTUnwrap(innerCylinder)
+        let atAxis = SIMD3<Double>(center.x, center.y, 9)
+        let radiusDirection = simd_normalize(SIMD3<Double>(3, 2, 0))
+        // A triangulated bore wall produces a chord point inside the supporting cylinder.
+        check(try await service.wallThickness(of: cup.scene.solid, faceKey: bore, at: atAxis + 6.99 * radiusDirection),
+              from: atAxis + 7 * radiusDirection, to: atAxis + 10 * radiusDirection)
+
+        let angle = 0.37
+        let turn = simd_quatd(angle: angle, axis: SIMD3(0, 0, 1))
+        let shift = SIMD3<Double>(100, -20, 6)
+        let movedCup = try await service.transform(cup.scene.solid, by: .init(rotation: SIMD3(0, 0, angle), translation: shift))
+        let movedMesh = try await service.scene(for: movedCup).mesh
+        var movedBore: UInt32?
+        for ordinal in Set(movedMesh.faceKeys).subtracting(movedMesh.planarFaceKeys) {
+            let diameter = try await service.diameter(of: movedCup, key: "", source: .face, meshOrdinal: ordinal)
+            if abs(diameter - 14) < 1e-7 { movedBore = ordinal }
+        }
+        func moved(_ point: SIMD3<Double>) -> SIMD3<Double> { turn.act(point) + shift }
+        check(try await service.wallThickness(of: movedCup, faceKey: "", meshOrdinal: XCTUnwrap(movedBore),
+                                               at: moved(atAxis + 6.99 * radiusDirection)),
+              from: moved(atAxis + 7 * radiusDirection), to: moved(atAxis + 10 * radiusDirection))
+
+        let directory = try folder()
+        let step = directory.appendingPathComponent("Wall Thickness Enclosure.step")
+        try await service.writeSTEP(enclosureSolid, to: step)
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        await document.openSTEP(step).value
+        let imported = try XCTUnwrap(document.part.bodies.first, document.error ?? "Expected the imported shell.")
+        var outsideOrdinal: UInt32?
+        for ordinal in imported.scene.mesh.planarFaceKeys {
+            let plane = try await service.plane(ofFace: "", on: imported.scene.solid, meshOrdinal: ordinal)
+            if simd_distance(plane.normal, SIMD3(0, -1, 0)) < 1e-7 && abs(plane.origin.y) < 1e-7 {
+                outsideOrdinal = ordinal
+            }
+        }
+        let ordinal = try XCTUnwrap(outsideOrdinal)
+        let manifest = document.part.package.manifest
+        document.measureWallThickness()
+        XCTAssertEqual(document.measurementPickKind, .face)
+
+        func reading(at point: SIMD3<Double>) async throws -> MeasurementReading {
+            document.select(.init(kind: .face, version: imported.version, key: "", location: point, meshOrdinal: ordinal),
+                            additive: false, generation: document.viewportGeneration)
+            for _ in 0..<200 {
+                if case .reading(let result) = document.measurement { return result }
+                if case .failed(let reason) = document.measurement { return try XCTUnwrap(nil, reason) }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            return try XCTUnwrap(nil, "Wall thickness did not publish.")
+        }
+
+        let firstReading = try await reading(at: exteriorPick)
+        let firstSpan = try XCTUnwrap(firstReading.span)
+        XCTAssertEqual(firstReading.mode, .wallThickness)
+        check((firstReading.magnitude, firstSpan.first, firstSpan.second), from: exteriorPick, to: interiorPick)
+
+        // The point is the only change. Below the cavity the same face spans the full stock.
+        let solidFloorPick = SIMD3<Double>(20, 0, 1)
+        let secondReading = try await reading(at: solidFloorPick)
+        let secondSpan = try XCTUnwrap(secondReading.span)
+        XCTAssertEqual(secondReading.mode, .wallThickness)
+        check((secondReading.magnitude, secondSpan.first, secondSpan.second), from: solidFloorPick, to: SIMD3(20, 40, 1))
+        document.finishMeasurement()
+        XCTAssertNil(document.measurementMode)
+        XCTAssertEqual(document.part.package.manifest, manifest)
+    }
+
+    @MainActor
     func testLiveMeasurementsUseExactGeometryAndCurrentUnits() async throws {
         let service = geometry
         let history = PartHistory(evaluator: PartEvaluator(geometry: service))

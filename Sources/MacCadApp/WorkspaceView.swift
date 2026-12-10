@@ -3829,9 +3829,14 @@ struct WorkspaceView: View {
                         let title: String? = switch mode {
                         case .distance: document.distanceSource.resultTitle
                         case .angle: document.angleSource.resultTitle
+                        case .wallThickness: "Thickness at Selected Point"
                         default: nil
                         }
                         measurementValue(reading, showKind: mode == .automatic, title: title)
+                        if mode == .wallThickness {
+                            Text("Click another point to sample the thickness there.")
+                                .font(.caption).foregroundStyle(style.secondary)
+                        }
                     case .pitchCircle(let result):
                         pitchCircleReading(result)
                     case .massProperties(let properties):
@@ -3848,7 +3853,7 @@ struct WorkspaceView: View {
                     }
                     if mode == .pitchCircle, !document.picks.isEmpty { pitchCircleRims }
                     unitPicker
-                    if mode.pickKind != .body, let body = document.focusedBody {
+                    if mode.pickKind != .body, mode != .wallThickness, let body = document.focusedBody {
                         subshapeSelection(body, kind: document.measurementPickKind ?? subshape,
                                           showsType: mode == .automatic,
                                           addsByDefault: mode == .distance || mode == .angle || mode == .pitchCircle)
@@ -3950,7 +3955,7 @@ struct WorkspaceView: View {
                 LabeledContent("Supplementary angle", value: supplementary.formatted(in: document.unit))
                     .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
             }
-            if let delta = reading.span?.delta {
+            if reading.mode != .wallThickness, let delta = reading.span?.delta {
                 let axes = ["ΔX", "ΔY", "ΔZ"]
                 ForEach(0..<3) { axis in
                     LabeledContent(axes[axis], value: dimension(delta[axis]))

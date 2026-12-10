@@ -209,7 +209,12 @@ final class SceneDocument: ObservableObject {
         }
     }
     @Published private(set) var navigatorSearchRequest = UUID()
-    @Published var picks: [Pick] = [] { didSet { if oldValue != picks { queueMeasurement() } } }
+    @Published var picks: [Pick] = [] {
+        didSet {
+            let movedThicknessPoint = measurementMode == .wallThickness && oldValue.first?.location != picks.first?.location
+            if oldValue != picks || movedThicknessPoint { queueMeasurement() }
+        }
+    }
     @Published private(set) var measurementMode: MeasurementMode?
     @Published private(set) var diameterSource: GeometryService.DiameterSource = .edge
     @Published private(set) var distanceSource = DistanceMeasurementSource.vertices
@@ -6830,7 +6835,7 @@ final class SceneDocument: ObservableObject {
             guard command.replacingEdgeIndex == nil, edgeTarget(for: command) != nil else { return }
             changeCommand { $0.edgeSlots.removeAll() }
         }
-        if let pick, additive {
+        if let pick, additive, measurementMode != .wallThickness {
             if let index = picks.firstIndex(of: pick) { picks.remove(at: index) } else { picks.append(pick) }
         } else {
             picks = pick.map { [$0] } ?? []
@@ -6903,6 +6908,12 @@ final class SceneDocument: ObservableObject {
 
     func measureCenterDistance() { beginDistanceMeasurement(.circleCenters) }
 
+    func measureWallThickness() {
+        guard !editing else { return }
+        if measurementMode == nil { measurementMode = .automatic }
+        setMeasurementMode(.wallThickness)
+    }
+
     func measurePitchCircle() {
         guard !editing else { return }
         if measurementMode == nil { measurementMode = .automatic }
@@ -6952,7 +6963,11 @@ final class SceneDocument: ObservableObject {
             clearanceBodies = ClearanceBodyPair(first: first)
             viewportGeneration = UUID()
         } else {
-            if measurementPickKind != nil { picks = picks.filter(acceptsMeasurementPick) }
+            if mode == .wallThickness {
+                picks = Array(picks.filter { $0.kind == .face && $0.location != nil }.suffix(1))
+            } else if measurementPickKind != nil {
+                picks = picks.filter(acceptsMeasurementPick)
+            }
             if previous == .clearance {
                 clearanceBodies = ClearanceBodyPair()
                 viewportGeneration = UUID()
@@ -7113,6 +7128,14 @@ final class SceneDocument: ObservableObject {
         if selection.isEmpty {
             guard mode == .volume || mode == .automatic, let body = focusedBody else { return nil }
             return MeasurementReading(mode: .volume, magnitude: body.scene.properties.volume)
+        }
+        if mode == .wallThickness {
+            guard let pick = selection.first, pick.kind == .face, let point = pick.location else { return nil }
+            measurement = .working
+            let span = try await geometry.wallThickness(of: measurementSolid(for: pick), faceKey: pick.key,
+                                                        meshOrdinal: pick.meshOrdinal, at: point)
+            return MeasurementReading(mode: mode, magnitude: span.distance,
+                                      span: .init(first: span.firstPoint, second: span.secondPoint))
         }
         if mode == .angle {
             let source = angleSource

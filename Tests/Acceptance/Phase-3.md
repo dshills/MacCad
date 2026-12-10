@@ -1047,6 +1047,18 @@ Changing the upstream stock thickness to 18 mm and both radii to 3 mm and 4 mm r
 
 The new regression checks both arc and straight seeds, orientation when changing the seed, analytic areas at both ends and three intermediate sections, named parameter replay, Undo and Redo, native reopening, and rejection of closed rims. The full Xcode run executed 523 tests in 96.589 seconds with three opt-in skips and one failure from the earlier test setup, which passed a non-unit section normal. A rebuild with the corrected setup passed both fillet regressions in 1.776 seconds. Both native test instances exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
 
+## Wall Thickness
+
+### Native walkthrough
+
+Command Search opened **Measure Wall Thickness**. On the same front face of the rectangular enclosure, a click opposite the cavity measured 2 mm and a click below the cavity measured 40 mm. The cylindrical exterior measured 3 mm. In Top view the rectangular and round cavity floors measured 4 mm and 5 mm. The viewport marked both ends of the 5 mm span. Moving Section from 20 mm to 25 mm clipped that guide and retained the inspector reading. The fixture manifest matched its original SHA-256 after quitting.
+
+### Xcode and geometry checks
+
+The hosted regression verifies inward spans from the outer and inner walls, the cavity floor, rejection of points at or outside trim boundaries, and exact radial thickness from a cylindrical mesh chord. It also checks a rotated and translated cylinder picked by mesh ordinal and two local readings on the same STEP-imported face without changing the part. Standalone OCCT checks covered a grazing ray, a periodic seam, and a reflected cylinder near the coordinate limit.
+
+The full Xcode suite executed 524 tests in 95.823 seconds with three opt-in skips and no failures. Both variable-radius fillet regressions passed in the same run. The native test instance exited. Hosted scratch was empty, and recovery and system temporary inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

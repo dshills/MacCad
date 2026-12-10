@@ -50,6 +50,7 @@
 #include <Geom_Circle.hxx>
 #include <Geom_SurfaceOfLinearExtrusion.hxx>
 #include <IntAna2d_AnaIntersection.hxx>
+#include <IntCurvesFace_ShapeIntersector.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_DataMap.hxx>
@@ -70,6 +71,7 @@
 #include <gp_Cone.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Elips.hxx>
+#include <gp_Lin.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Quaternion.hxx>
 #include <gp_Torus.hxx>
@@ -7348,6 +7350,128 @@ MCGStatus mcg_face_distance(const MCGShape *first, const char *firstKey, uint32_
         }
         *out = {distance <= Precision::Confusion() ? 0 : distance, firstWorld, secondWorld};
         return status();
+    });
+}
+
+MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t meshOrdinal,
+                             MCGPoint pickedPoint, MCGFaceDistance *out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A wall thickness output is required."); }
+    *out = {};
+    const std::array<double, 3> coordinates{pickedPoint.x, pickedPoint.y, pickedPoint.z};
+    if (!std::all_of(coordinates.begin(), coordinates.end(), [](double value) {
+            return std::isfinite(value) && std::abs(value) <= 100000 + tolerance;
+        })) {
+        return status(MCG_INVALID_INPUT, "Pick a finite point on a visible face.", MCG_INPUT_SUPPORT);
+    }
+    return guarded([&] {
+        const auto match = inspectionSubshape(shape, TopAbs_FACE, key, meshOrdinal);
+        if (match.IsNull()) {
+            return status(MCG_REFERENCE_ERROR, "The selected face is missing or ambiguous.", MCG_INPUT_SUPPORT);
+        }
+
+        ShapeMap faces;
+        TopExp::MapShapes(shape->solid, TopAbs_FACE, faces);
+        const auto ordinal = faces.FindIndex(match);
+        if (!ordinal) {
+            return status(MCG_REFERENCE_ERROR, "The selected face does not belong to the solid.", MCG_INPUT_SUPPORT);
+        }
+
+        // A persistent reference identifies a face, but the solid supplies its orientation.
+        // Work around the picked point to keep a far placement out of the ray calculation.
+        const gp_Vec origin(pickedPoint.x, pickedPoint.y, pickedPoint.z);
+        gp_Trsf shift;
+        shift.SetTranslation(-origin);
+        const TopLoc_Location local(shift);
+        const auto solid = shape->solid.Moved(local);
+        const auto face = TopoDS::Face(faces(ordinal).Moved(local));
+        const auto orientation = face.Orientation();
+        if (orientation != TopAbs_FORWARD && orientation != TopAbs_REVERSED) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a face on the solid boundary.", MCG_INPUT_SUPPORT);
+        }
+
+        gp_Pnt entry;
+        gp_Dir inward;
+        gp_Pln plane;
+        if (supportPlane(face, plane)) {
+            const gp_Vec outward(plane.Axis().Direction());
+            entry = gp_Pnt().Translated(gp_Vec(plane.Location(), gp_Pnt()).Dot(outward) * -outward);
+            inward = plane.Axis().Direction().Reversed();
+        } else {
+            const BRepAdaptor_Surface surface(face);
+            if (surface.GetType() != GeomAbs_Cylinder) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a planar or cylindrical face.", MCG_INPUT_SUPPORT);
+            }
+            const auto cylinder = surface.Cylinder();
+            const auto &axis = cylinder.Axis();
+            const gp_Vec along(axis.Direction());
+            const auto foot = axis.Location().Translated(gp_Vec(axis.Location(), gp_Pnt()).Dot(along) * along);
+            const gp_Vec radial(foot, gp_Pnt());
+            if (radial.Magnitude() <= Precision::Confusion()) {
+                return status(MCG_INVALID_INPUT, "Pick a point on the cylindrical wall away from its axis.", MCG_INPUT_SUPPORT);
+            }
+            const auto unitRadial = radial.Normalized();
+            entry = foot.Translated(cylinder.Radius() * unitRadial);
+            inward = gp_Dir((cylinder.Direct() == (orientation == TopAbs_FORWARD)) ? -unitRadial : unitRadial);
+        }
+
+        const BRepClass_FaceClassifier onFace(face, entry, tolerance);
+        if (onFace.State() != TopAbs_IN) {
+            bool periodicSeam = false;
+            if (onFace.State() == TopAbs_ON) {
+                const auto &boundary = onFace.Edge().Edge();
+                periodicSeam = !boundary.IsNull() && BRep_Tool::IsClosed(boundary, face);
+            }
+            if (!periodicSeam) {
+                return status(MCG_INVALID_INPUT, "Pick inside the face, away from a trim edge.", MCG_INPUT_SUPPORT);
+            }
+        }
+
+        Bnd_Box bounds;
+        BRepBndLib::AddOptimal(solid, bounds, false, true);
+        if (bounds.IsVoid() || bounds.IsOpen()) {
+            return status(MCG_INVALID_SHAPE, "The selected body needs finite bounds.");
+        }
+        const double limit = std::sqrt(bounds.SquareExtent()) + 8 * tolerance;
+        if (!std::isfinite(limit)) {
+            return status(MCG_INVALID_SHAPE, "The selected body needs finite bounds.");
+        }
+        IntCurvesFace_ShapeIntersector intersection;
+        intersection.Load(solid, Precision::Confusion());
+        intersection.Perform(gp_Lin(entry, inward), 0, limit);
+        if (!intersection.IsDone()) {
+            return status(MCG_KERNEL_ERROR, "OCCT could not intersect the wall normal with the body.");
+        }
+
+        std::vector<double> cuts{0};
+        // Perform sorts WParameter in ascending order.
+        for (int index = 1; index <= intersection.NbPnt(); ++index) {
+            const auto distance = intersection.WParameter(index);
+            if (!std::isfinite(distance)) {
+                return status(MCG_KERNEL_ERROR, "The wall normal returned a nonfinite intersection.");
+            }
+            if (distance - cuts.back() > Precision::Confusion()) { cuts.push_back(distance); }
+        }
+        cuts.push_back(limit);
+
+        // Classify open intervals instead of trusting individual face intersections.
+        // A seam may be hit twice, and a tangent contact may leave material on both sides.
+        BRepClass3d_SolidClassifier classifier(solid);
+        const gp_Vec direction(inward);
+        for (size_t index = 1; index < cuts.size(); ++index) {
+            const auto before = cuts[index - 1];
+            const auto span = cuts[index] - before;
+            if (span <= 2 * tolerance) { break; }
+            classifier.Perform(entry.Translated((before + span / 2) * direction), tolerance);
+            if (classifier.State() == TopAbs_IN) { continue; }
+            if (classifier.State() == TopAbs_OUT && index > 1) {
+                const auto world = entry.Translated(origin);
+                *out = {before, point(world), point(world.Translated(before * direction))};
+                return status();
+            }
+            break;
+        }
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "The wall normal has no clear material exit. Pick another point.",
+                      MCG_INPUT_SUPPORT);
     });
 }
 

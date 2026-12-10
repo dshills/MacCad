@@ -11,6 +11,7 @@ enum MeasurementMode: String, CaseIterable {
     case volume = "Volume"
     case massProperties = "Mass Properties"
     case distance = "Distance"
+    case wallThickness = "Wall Thickness"
     case pitchCircle = "Pitch Circle"
     case angle = "Angle"
     case clearance = "Interference"
@@ -19,7 +20,7 @@ enum MeasurementMode: String, CaseIterable {
         switch self {
         case .automatic, .diameter, .angle: nil
         case .length, .pitchCircle: .edge
-        case .area: .face
+        case .area, .wallThickness: .face
         case .volume, .massProperties, .clearance: .body
         case .distance: .vertex
         }
@@ -34,6 +35,7 @@ enum MeasurementMode: String, CaseIterable {
         case .volume: "Select one body in the viewport or navigator."
         case .massProperties: "Choose one body to measure its volume, surface area, and center of mass."
         case .distance: "Select a vertex, then Shift-click a second vertex."
+        case .wallThickness: "Click a point on a planar or cylindrical face. MacCad measures inward until the material ends."
         case .pitchCircle: "Select a hole rim, then Shift-click two more rims on the same plane."
         case .angle: "Select two planar faces or two straight edges."
         case .clearance: "Choose two bodies or click the first body and Shift-click the second."
@@ -321,6 +323,7 @@ struct MeasurementSpanOverlay: View {
     let section: ViewportSection?
     let style: WorkspaceStyle
     var marksCenters = false
+    var tint: Color? = nil
 
     var body: some View {
         ViewportGuideCanvas(camera: camera, split: split, section: section) { context, size, matrix, pane, section in
@@ -332,24 +335,25 @@ struct MeasurementSpanOverlay: View {
                       section: ViewportSection?) {
         guard let projection = span.projected(camera: camera, matrix: matrix, size: size, section: section) else { return }
         let first = projection.start, second = projection.end
+        let accent = tint ?? style.count
         var context = canvas
         context.clip(to: Path(pane))
         var line = Path()
         line.move(to: first)
         line.addLine(to: second)
         context.stroke(line, with: .color(style.paper.opacity(0.9)), lineWidth: 3)
-        context.stroke(line, with: .color(style.count), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+        context.stroke(line, with: .color(accent), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
         for point in projection.visibleVertices {
             let path = Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
             context.fill(path, with: .color(style.paper))
-            context.stroke(path, with: .color(style.count), lineWidth: 1.5)
+            context.stroke(path, with: .color(accent), lineWidth: 1.5)
             if marksCenters {
                 var cross = Path()
                 cross.move(to: CGPoint(x: point.x - 6, y: point.y))
                 cross.addLine(to: CGPoint(x: point.x + 6, y: point.y))
                 cross.move(to: CGPoint(x: point.x, y: point.y - 6))
                 cross.addLine(to: CGPoint(x: point.x, y: point.y + 6))
-                context.stroke(cross, with: .color(style.count), lineWidth: 1)
+                context.stroke(cross, with: .color(accent), lineWidth: 1)
             }
         }
         let center = CGPoint(x: (first.x + second.x) / 2, y: (first.y + second.y) / 2)
@@ -357,7 +361,7 @@ struct MeasurementSpanOverlay: View {
         guard !projection.isSectionClipped, pane.contains(center),
               CGRect(origin: .zero, size: size).insetBy(dx: 48, dy: 32).contains(center) else { return }
         let text = context.resolve(Text(annotation).font(.system(.caption, design: .monospaced).weight(.semibold))
-            .foregroundStyle(style.count))
+            .foregroundStyle(accent))
         let labelSize = text.measure(in: size)
         let labelWidth = labelSize.width + 10
         let margin: CGFloat = 4

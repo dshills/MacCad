@@ -74,7 +74,8 @@ struct SolidViewportWorkspace: View {
                 if !document.editing, let reading = viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
                                            camera: document.camera, split: split, section: activeSection, style: style,
-                                           marksCenters: document.measuresCircleCenters)
+                                           marksCenters: document.measuresCircleCenters,
+                                           tint: reading.mode == .wallThickness ? style.linear : nil)
                 }
                 if !document.editing, let centroid = document.viewportMassCentroid {
                     massCenterGuide(at: centroid, section: activeSection)

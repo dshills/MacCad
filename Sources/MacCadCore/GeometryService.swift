@@ -1328,6 +1328,19 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Measures the contiguous thickness of the solid along the inward face normal at a world-space pick.
+    /// The result starts on the exact face and ends at the first exit from that solid.
+    public func wallThickness(of solid: Solid, faceKey: String, meshOrdinal: UInt32? = nil, at pick: SIMD3<Double>) async throws
+        -> (distance: Double, firstPoint: SIMD3<Double>, secondPoint: SIMD3<Double>) {
+        try await run {
+            var result = MCGFaceDistance()
+            try faceKey.withCString {
+                try Self.check(mcg_wall_thickness(solid.pointer, $0, meshOrdinal ?? 0, MCGPoint(pick), &result))
+            }
+            return (result.distance, result.first.vector, result.second.vector)
+        }
+    }
+
     /// Returns the analytic diameter of a circular edge or cylindrical face in millimeters.
     public func diameter(of solid: Solid, key: String, source: DiameterSource, meshOrdinal: UInt32? = nil) async throws -> Double {
         try await run {
