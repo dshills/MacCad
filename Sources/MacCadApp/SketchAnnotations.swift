@@ -21,16 +21,16 @@ struct SketchDimensionMark: Identifiable {
     static func layout(for sketch: SketchDraft, in plane: Paper, unit: LengthUnit, active: CADID?) -> [Self] {
         var ordered = sketch.constraints.filter { $0.kind.hasScalar }
         ordered += sketch.constraints.filter { !$0.kind.hasScalar }
-        let marks = layout(ordered, in: plane, sketch: sketch, unit: unit)
+        let marks = layout(ordered, in: plane, sketch: sketch, unit: unit, active: active)
         // A visible mark must stay under the pointer when it gains emphasis.
         guard let active, !marks.contains(where: { $0.id == active }),
               let index = ordered.firstIndex(where: { $0.id == active }), index > 0 else { return marks }
         ordered.insert(ordered.remove(at: index), at: 0)
-        return layout(ordered, in: plane, sketch: sketch, unit: unit)
+        return layout(ordered, in: plane, sketch: sketch, unit: unit, active: active)
     }
 
     private static func layout(_ ordered: [SketchConstraint], in plane: Paper,
-                               sketch: SketchDraft, unit: LengthUnit) -> [Self] {
+                               sketch: SketchDraft, unit: LengthUnit, active: CADID?) -> [Self] {
         let curves = Dictionary(uniqueKeysWithValues: sketch.entities.map { ($0.id, $0.curve) })
         let viewport = CGRect(origin: .zero, size: plane.size)
         let visibleHandles = ([plane.screen(.zero)] + sketch.entities.flatMap { entity in
@@ -69,11 +69,16 @@ struct SketchDimensionMark: Identifiable {
                     let offsets: [CGVector] = fixed
                         ? [.init(dx: 21, dy: -15), .init(dx: -21, dy: -15), .init(dx: 21, dy: 15), .init(dx: -21, dy: 15)]
                         : [.init(dx: 13, dy: -12), .init(dx: -13, dy: -12), .init(dx: 13, dy: 13)]
+                    let witness: Path
+                    if constraint.kind == .symmetricPoints, active == constraint.id, constraint.refs.count == 3,
+                       let first = anchor(constraint.refs[0]), let second = anchor(constraint.refs[1]) {
+                        witness = stroke([[vector(plane.screen(first)), vector(plane.screen(second))]])
+                    } else { witness = Path() }
                     let positions = offsets.map { base + $0 }, size = labelSize(for: constraint.kind, label: glyph)
                     if let position = positions.first(where: { canPlace(frame(at: point($0), size: size)) }) {
-                        place(constraint, label: glyph, at: point(position), path: fixed ? stroke([[base, position]]) : Path())
+                        place(constraint, label: glyph, at: point(position), path: fixed ? stroke([[base, position]]) : witness)
                     } else if let preferred = positions.first {
-                        deferred.append((constraint, glyph, point(preferred), Path(), fixed ? base : nil))
+                        deferred.append((constraint, glyph, point(preferred), witness, fixed ? base : nil))
                     }
                 }
                 continue
@@ -164,6 +169,7 @@ struct SketchDimensionMark: Identifiable {
         case .equalLength, .equalRadius: "="
         case .midpoint: "M"
         case .pointOnCurve: "∈"
+        case .symmetricPoints: "↔"
         case .concentric: "◎"
         case .tangent, .tangentAtJoin: "T"
         case .tangentInside: "Ti"
@@ -174,7 +180,8 @@ struct SketchDimensionMark: Identifiable {
 
     private static func relationLocation(_ kind: SketchConstraint.Kind, refs: [SketchRef],
                                          anchor: (SketchRef) -> Point2?) -> Point2? {
-        guard kind == .horizontalAlignment || kind == .verticalAlignment, refs.count == 2,
+        guard kind == .horizontalAlignment || kind == .verticalAlignment || kind == .symmetricPoints,
+              refs.count >= 2,
               let first = anchor(refs[0]), let second = anchor(refs[1]) else { return nil }
         return (first + second) * 0.5
     }

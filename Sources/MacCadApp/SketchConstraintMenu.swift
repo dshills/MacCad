@@ -37,7 +37,9 @@ struct SketchConstraintMenu: View {
         .disabled(choices.isEmpty || document.isWorking)
         .help(selectsLinked ? "Make linked curves independent before constraining them"
               : tools.selection.isEmpty ? "Select sketch points or curves"
-              : choices.isEmpty ? "No additional constraint fits this selection" : "Constrain the selected sketch geometry")
+              : choices.isEmpty ? "No additional constraint fits this selection"
+              : choices.contains(where: { $0.kind == .symmetricPoints }) ? "Keep the two selected points symmetric about the line"
+              : "Constrain the selected sketch geometry")
         .popover(item: dimension, arrowEdge: .bottom) { request in
             SketchDrivingInput(choice: request.choice, unit: document.unit, parameters: document.parameterValues) { amount in
                 add(request.choice, amount: amount.value, formula: amount.formula)

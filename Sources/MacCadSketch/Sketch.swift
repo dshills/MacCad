@@ -388,7 +388,7 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
         case coincident, horizontal, vertical, parallel, perpendicular, equalLength, equalRadius
         case distance, midpoint, length, radius, angle, fixPoint, concentric, tangent, tangentInside, tangentAtJoin
-        case horizontalAlignment, verticalAlignment, horizontalDistance, verticalDistance, pointOnCurve, lockCurve
+        case horizontalAlignment, verticalAlignment, horizontalDistance, verticalDistance, pointOnCurve, symmetricPoints, lockCurve
 
         public var title: String {
             switch self {
@@ -402,6 +402,7 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
             case .horizontalDistance: "Horizontal Distance"
             case .verticalDistance: "Vertical Distance"
             case .pointOnCurve: "Point on Curve"
+            case .symmetricPoints: "Symmetric"
             case .lockCurve: "Projected Curve"
             default: rawValue.capitalized
             }
@@ -445,7 +446,11 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
         }
 
         var referenceCount: Int {
-            [.horizontal, .vertical, .length, .radius, .fixPoint, .lockCurve].contains(self) ? 1 : 2
+            switch self {
+            case .horizontal, .vertical, .length, .radius, .fixPoint, .lockCurve: 1
+            case .symmetricPoints: 3
+            default: 2
+            }
         }
     }
     public enum Value: Equatable, Sendable { case scalar(Double), point(Point2) }
@@ -460,6 +465,14 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
 
     static func supportsTangentJoin(_ first: Curve.Kind, _ second: Curve.Kind) -> Bool {
         first != .circle && second != .circle
+    }
+
+    static func validSymmetricPointReferences(_ refs: [SketchRef]) -> Bool {
+        guard refs.count == 3, refs[0] != refs[1], refs[2].role == .entity, let axis = refs[2].entityId else { return false }
+        return refs.prefix(2).allSatisfy { ref in
+            if ref.role == .origin { return ref == .origin }
+            return ref.role != .entity && ref.entityId != nil && ref.entityId != axis
+        }
     }
 
     private static let baseKeys: Set<String> = ["id", "kind", "refs"]
@@ -487,6 +500,9 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
         if kind == .pointOnCurve,
            refs.count != 2 || refs[0].role == .entity || refs[1].role != .entity || refs[0].entityId == refs[1].entityId {
             throw SketchError.invalid("Point on Curve requires a point and a different curve.")
+        }
+        if kind == .symmetricPoints, !Self.validSymmetricPointReferences(refs) {
+            throw SketchError.invalid("Symmetric requires two distinct points and a separate line as the axis.")
         }
         if kind.distanceAxis != nil {
             guard refs.count == 2, refs[0] != refs[1], refs.allSatisfy({ $0.role != .entity }) else {
@@ -572,7 +588,7 @@ public struct SketchDraft: Equatable, Sendable {
     }
 
     public func constraintChoices(for selection: [SketchRef]) -> [ConstraintChoice] {
-        guard (1...2).contains(selection.count), Set(selection).count == selection.count else { return [] }
+        guard (1...3).contains(selection.count), Set(selection).count == selection.count else { return [] }
         let linked = linkedGeneratedEntities
         guard !selection.contains(where: { $0.entityId.map(linked.contains) == true }) else { return [] }
         let curves = selection.map { ref in entities.first { $0.id == ref.entityId }?.curve }
@@ -627,6 +643,12 @@ public struct SketchDraft: Equatable, Sendable {
                       let curve = curves[curveIndex], curve.kind != .spline,
                       refs[0].entityId != refs[1].entityId else { return nil }
                 if curveIndex == 0 { refs.reverse() }
+            case .symmetricPoints:
+                guard let axis = lines.firstIndex(where: { $0 != nil }), curves[axis]?.isValid(in: coordinateSpace) == true,
+                      refs.indices.allSatisfy({ $0 == axis || points[$0] != nil }) else { return nil }
+                let axisRef = refs.remove(at: axis)
+                refs.append(axisRef)
+                guard SketchConstraint.validSymmetricPointReferences(refs) else { return nil }
             case .fixPoint:
                 guard refs[0] != .origin, refs[0].entityId.map(locked.contains) != true,
                       let position = curves[0]?.fixPointLocation(refs[0].role) else { return nil }
@@ -1484,6 +1506,7 @@ private extension SketchConstraint {
         case .pointOnCurve:
             return point(0) && refs[1].role == .entity && referenced[1].kind != .spline
                 && refs[0].entityId != refs[1].entityId
+        case .symmetricPoints: return Self.validSymmetricPointReferences(refs) && point(0) && point(1) && line(2)
         case .concentric: return refs.indices.allSatisfy { referenced[$0].radius != nil && (refs[$0].role == .entity || refs[$0].role == .center) }
         case .tangent: return refs[0] != refs[1] && (round(0) && (round(1) || line(1)) || line(0) && round(1))
         case .tangentInside: return refs[0] != refs[1] && round(0) && round(1)

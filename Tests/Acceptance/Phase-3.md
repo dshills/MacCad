@@ -1717,6 +1717,16 @@ All six final focused Xcode tests passed. They checked ordered signed distances,
 
 The full Xcode suite finished in 152.97 seconds with 684 passes, three opt-in skips, and zero failures. All verification instances exited and managed scratch was empty. The disposable document, isolated build, test results, logs, and verified temporary directories were removed. Removing the idle verification session’s empty lock restored the recovery directory to its baseline.
 
+## Sketch point symmetry
+
+In the native editor, selecting the construction line first and then two circle centers offered **Symmetric**. Applying it moved the free center from (12, −1) to (10, 4) mm, reflected from the fixed center at (−10, 4) mm. The sketch became fully constrained. The canvas mark highlighted the axis and both centers. Extruding both profiles 8 mm created two solids with a combined volume of 628.319 mm³.
+
+Changing the named axis from X = 0 to X = 3 mm moved the reflected center to (16, 4) mm while the fixed center stayed at (−10, 4) mm. Undo and Redo restored and reapplied the edit. The saved package reopened with both solids Valid and the same combined volume.
+
+Four focused hosted Xcode tests passed. They checked all six selection orders, malformed references and duplicates, reversed oblique axes, dragging beyond the finite guide and onto the axis, clipboard handling, and named edits preserving both body identities through Undo, Redo, and reopening.
+
+The full Xcode suite finished in 147.94 seconds with 687 passes, three opt-in skips, and zero failures. Verification instances exited and managed scratch was empty. The disposable model, isolated build, results, logs, and attributed temporary directories were removed. The recovery directory matched its baseline after removing the idle walkthrough’s empty session lock.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

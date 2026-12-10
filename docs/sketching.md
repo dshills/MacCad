@@ -24,6 +24,8 @@ To let a point slide along another curve, select the point and Shift-click the w
 
 Select two points and choose **Horizontal Distance** or **Vertical Distance** in **Constrain** to drive their X or Y spacing independently. The value is the second point’s coordinate minus the first’s. For example, `-8 mm` in Horizontal Distance puts the second point 8 mm to the left of the first. Use the origin as the first point for a dimension from the sketch origin. Enter zero to align the points on that axis, or enter a named length parameter to adjust spacing later. Click the **X** or **Y** dimension on the canvas to edit it.
 
+Select two endpoints or centers and the whole line that serves as the axis, using Shift-click to add to the selection. Choose **Symmetric** in **Constrain**. The points stay reflected across the line as you drag or dimension them. The axis continues past the line’s endpoints, so a construction segment can guide a wider layout. Click the symmetry mark to highlight the points and their axis.
+
 In the Select tool, drag a point or center to move it within its existing constraints. If a feasible position is within one screen point of the pointer, the handle can move there. Otherwise it holds the last valid position.
 
 Press **Delete** or choose **Delete Selected Curves** in the sketch ledger to remove the selection and its attached constraints. A deleted outline source or generated curve removes its linked offset group and any offsets based on it. The ledger shows the removal totals, and one Sketch Undo restores the edit.

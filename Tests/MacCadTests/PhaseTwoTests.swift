@@ -5188,6 +5188,154 @@ final class PhaseTwoTests: XCTestCase {
         try await update(reopened, x: 9, y: 0)
     }
 
+    func testSymmetricPointChoicesAcceptAxisInAnyOrderAndRejectInvalidReferences() throws {
+        let guide = SketchEntity(.line(Point2(0, -2), Point2(0, 2)), construction: true)
+        let span = SketchEntity(.line(Point2(-3, 4), Point2(3, 4)))
+        let circle = SketchEntity(.circle(center: Point2(-3, 1), radius: 1))
+        let axis = SketchRef(guide.id, .entity), center = SketchRef(circle.id, .center)
+        let first = SketchRef(span.id, .start), second = SketchRef(span.id, .end)
+        let draft = SketchDraft(entities: [guide, span, circle])
+        let canonical = [first, second, axis]
+        let orders = [[first, second, axis], [first, axis, second], [axis, first, second],
+                      [second, first, axis], [second, axis, first], [axis, second, first]]
+        for (index, order) in orders.enumerated() {
+            let choice = try XCTUnwrap(draft.constraintChoices(for: order).first { $0.kind == .symmetricPoints })
+            XCTAssertEqual(choice.references, index < 3 ? canonical : [second, first, axis])
+            XCTAssertNil(choice.currentValue)
+        }
+        let origin = try XCTUnwrap(draft.constraintChoices(for: [axis, center, .origin]).first { $0.kind == .symmetricPoints })
+        XCTAssertEqual(origin.references, [center, .origin, axis])
+        let symmetry = SketchConstraint(.symmetricPoints, canonical)
+        var constrained = draft
+        constrained.constraints = [symmetry]
+        for order in orders {
+            XCTAssertFalse(constrained.constraintChoices(for: order).contains { $0.kind == .symmetricPoints })
+        }
+        for invalid in [[first, first, axis], [first, second, SketchRef(circle.id, .entity)],
+                        [first, SketchRef(guide.id, .start), axis], [first, .origin, SketchRef(guide.id, .end)]] {
+            XCTAssertFalse(draft.constraintChoices(for: invalid).contains { $0.kind == .symmetricPoints })
+        }
+        let bytes = try JSONEncoder().encode(symmetry)
+        XCTAssertEqual(try JSONDecoder().decode(SketchConstraint.self, from: bytes), symmetry)
+        let malformed = SketchConstraint(.symmetricPoints, [first, SketchRef(guide.id, .start), axis])
+        XCTAssertThrowsError(try JSONDecoder().decode(SketchConstraint.self, from: JSONEncoder().encode(malformed)))
+    }
+
+    func testSymmetricPointsFollowAnObliqueSupportingLineThroughDrag() throws {
+        let origin = Point2(3, -4), tangent = Point2(0.6, 0.8), limit = origin + 5 * tangent
+        func reflected(_ point: Point2) -> Point2 {
+            let offset = point - origin
+            return origin + 2 * simd_dot(offset, tangent) * tangent - offset
+        }
+        let a = origin + 12 * tangent + 3 * Point2(-0.8, 0.6)
+        let first = SketchEntity(.circle(center: a, radius: 1), construction: true)
+        let second = SketchEntity(.circle(center: reflected(a), radius: 2), construction: true)
+        let firstCenter = SketchRef(first.id, .center), secondCenter = SketchRef(second.id, .center)
+        let solver = SketchSolver(), tolerance = SketchSolver.linearTolerance
+        for (start, end) in [(origin, limit), (limit, origin)] {
+            let guide = SketchEntity(.line(start, end), construction: true)
+            let axis = SketchRef(guide.id, .entity)
+            let draft = SketchDraft(entities: [guide, first, second], constraints: [
+                .init(.fixPoint, [.init(guide.id, .start)], .point(start)), .init(.fixPoint, [.init(guide.id, .end)], .point(end)),
+                .init(.radius, [.init(first.id, .entity)], .scalar(1)), .init(.radius, [.init(second.id, .entity)], .scalar(2)),
+                .init(.horizontalDistance, [.origin, firstCenter], .scalar(a.x)),
+                .init(.symmetricPoints, [firstCenter, secondCenter, axis])
+            ])
+            let solved = try solver.solve(draft)
+            XCTAssertEqual(solved.status, .underconstrained)
+            XCTAssertEqual(solved.degreesOfFreedom, 1)
+            let target = a + Point2(0, 5)
+            let dragged = try solver.solve(solved.sketch, drag: .init(firstCenter, to: target))
+            XCTAssertTrue(dragged.status.accepted)
+            assertDistance(try XCTUnwrap(dragged.sketch.point(firstCenter)), target, accuracy: tolerance)
+            assertDistance(try XCTUnwrap(dragged.sketch.point(secondCenter)), reflected(target), accuracy: tolerance)
+            let midpoint = (target + reflected(target)) * 0.5
+            XCTAssertGreaterThan(simd_dot(midpoint - origin, tangent), 5)
+
+            let onAxis = origin + ((a.x - origin.x) / tangent.x) * tangent
+            let coincident = try solver.solve(dragged.sketch, drag: .init(firstCenter, to: onAxis))
+            XCTAssertTrue(coincident.status.accepted)
+            XCTAssertEqual(coincident.degreesOfFreedom, 1)
+            for reference in [firstCenter, secondCenter] {
+                assertDistance(try XCTUnwrap(coincident.sketch.point(reference)), onAxis, accuracy: tolerance)
+            }
+
+            let rejected = try solver.solve(coincident.sketch, drag: .init(firstCenter, to: onAxis + Point2(1, 0)))
+            XCTAssertFalse(rejected.status.accepted)
+            XCTAssertEqual(rejected.sketch, coincident.sketch)
+        }
+    }
+
+    @MainActor func testSymmetricPointsReplayNamedAxisEditsAndReopenBothExtrusions() async throws {
+        let history = makeHistory(), height = 8.0
+        func axisParameter(_ value: Int) throws -> DocumentParameter {
+            try .init(name: "axis_x", kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        try await setParameters([axisParameter(2)], in: history)
+        let guide = SketchEntity(.line(Point2(2, 0), Point2(2, 12)), construction: true)
+        let fixedCircle = SketchEntity(.circle(center: Point2(-7, 5), radius: 2))
+        let reflectedCircle = SketchEntity(.circle(center: Point2(11, 5), radius: 3))
+        let axis = SketchRef(guide.id, .entity), start = SketchRef(guide.id, .start)
+        let first = SketchRef(fixedCircle.id, .center), second = SketchRef(reflectedCircle.id, .center)
+        let offset = SketchConstraint(.horizontalDistance, [.origin, start], .scalar(2))
+        let draft = SketchDraft(entities: [guide, fixedCircle, reflectedCircle], constraints: [
+            offset, .init(.horizontalAlignment, [.origin, start]), .init(.vertical, [axis]), .init(.length, [axis], .scalar(12)),
+            .init(.fixPoint, [first], .point(Point2(-7, 5))), .init(.radius, [.init(fixedCircle.id, .entity)], .scalar(2)),
+            .init(.radius, [.init(reflectedCircle.id, .entity)], .scalar(3))
+        ])
+        let expression = try FeatureExpression(field: .sketchDimension(.scalar(offset.id)), formula: .init("axis_x", unit: .mm))
+        let sketch = Feature.sketch(draft, expressions: [expression])
+        try await append(sketch, to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        document.editFeature(sketch.id)
+        let working = try XCTUnwrap(document.sketch?.draft)
+        let choice = try XCTUnwrap(working.constraintChoices(for: [first, axis, second]).first { $0.kind == .symmetricPoints })
+        let symmetric = SketchConstraint(.symmetricPoints, [first, second, axis])
+        document.addSketchConstraint(choice, amount: nil, id: symmetric.id, formula: nil)
+        try await waitUntil { document.sketch?.draft.constraints.contains(symmetric) == true }
+        await document.finishSketchAndWait()
+        document.selectFeature(sketch.id)
+        document.beginCommand(.extrude) { $0.amount = "8 mm" }
+        await document.applyAndWait()
+        let original = document.part.bodies.sorted { $0.scene.properties.volume < $1.scene.properties.volume }
+        XCTAssertEqual(original.count, 2)
+
+        func check(_ document: SceneDocument, at axisX: Double) throws {
+            let solved = try XCTUnwrap(document.part.sketches[sketch.id]?.solution)
+            XCTAssertEqual(solved.status, .fullyConstrained)
+            XCTAssertTrue(solved.sketch.constraints.contains(symmetric))
+            assertXY(try XCTUnwrap(solved.sketch.point(start)), axisX, 0)
+            assertXY(try XCTUnwrap(solved.sketch.point(first)), -7, 5)
+            let reflectedX = 2 * axisX + 7
+            assertXY(try XCTUnwrap(solved.sketch.point(second)), reflectedX, 5)
+            let bodies = document.part.bodies.sorted { $0.scene.properties.volume < $1.scene.properties.volume }
+            XCTAssertEqual(bodies.map(\.version), original.map(\.version))
+            for (body, fixture) in zip(bodies, [(x: -7.0, radius: 2.0), (x: reflectedX, radius: 3.0)]) {
+                XCTAssertEqual(body.scene.properties.volume, .pi * fixture.radius * fixture.radius * height, accuracy: 1e-6)
+                assertDistance(body.scene.properties.minimum, SIMD3(fixture.x - fixture.radius, 5 - fixture.radius, 0), accuracy: 1e-6)
+                assertDistance(body.scene.properties.maximum, SIMD3(fixture.x + fixture.radius, 5 + fixture.radius, height), accuracy: 1e-6)
+            }
+        }
+        func changeAxis(_ document: SceneDocument, to value: Int) async throws {
+            var candidate = document.part.package.manifest
+            candidate.setParameters(try [axisParameter(value)])
+            document.beginParameterEditing()
+            await document.previewParametersAndWait(candidate)
+            XCTAssertTrue(document.canApplyParameterPreview(candidate), document.error ?? "")
+            document.applyParameterPreview(candidate)
+            try check(document, at: Double(value))
+        }
+        try check(document, at: 2)
+        try await changeAxis(document, to: 4)
+        document.undo()
+        try check(document, at: 2)
+        document.redo()
+        try check(document, at: 4)
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Symmetric Sketch Points.maccad")
+        try check(reopened, at: 4)
+        try await changeAxis(reopened, to: -1)
+    }
+
     func testPointOnCurveSolvesAndSlidesAlongFiniteGeometry() throws {
         let arcCenter = Point2(30, 30), circleCenter = Point2(-20, 12), radius = 6.0
         func radialPoint(_ center: Point2, at angle: Double, distance: Double = 6) -> Point2 {

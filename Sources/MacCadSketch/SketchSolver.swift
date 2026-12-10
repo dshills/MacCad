@@ -1332,6 +1332,17 @@ private struct Equations {
                 guard refs[0] != refs[1] else { throw invalid() }
                 let coordinate = kind == .horizontalAlignment ? 1 : 0
                 linear(try point(refs[0])[coordinate] - point(refs[1])[coordinate])
+            case .symmetricPoints:
+                guard SketchConstraint.validSymmetricPointReferences(refs) else { throw invalid() }
+                let first = try point(refs[0]), second = try point(refs[1])
+                let (start, end) = try line(refs[2]), direction = end - start
+                let tangent = direction / max(1e-12, simd_length(direction))
+                let normal = Point2(-tangent.y, tangent.x)
+                // The midpoint lies on the supporting line and the pair has no
+                // separation along it. These are the two components of the
+                // reflection error, including when both points lie on the axis.
+                linear(simd_dot((first - start) + (second - start), normal))
+                linear(simd_dot(second - first, tangent))
             case .parallel: angle(try direction(refs[1]) - direction(refs[0]), period: .pi)
             case .perpendicular: angle(try direction(refs[1]) - direction(refs[0]) - .pi / 2, period: .pi)
             case .equalLength: linear(try simd_length(vector(refs[0])) - simd_length(vector(refs[1])))
