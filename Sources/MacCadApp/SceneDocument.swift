@@ -5270,6 +5270,22 @@ final class SceneDocument: ObservableObject {
 
     func setUnits(_ unit: LengthUnit) { mutate { $0.manifest.displayLengthUnit = unit } }
 
+    func saveShopDrawing(_ settings: ShopDrawingSettings) -> Bool {
+        guard !editing, !saving else {
+            error = "Finish the current operation before saving the shop drawing."
+            return false
+        }
+        do {
+            let changed = try history.saveShopDrawing(settings)
+            error = nil
+            if changed { refresh() }
+            return true
+        } catch {
+            report(error)
+            return false
+        }
+    }
+
     func toggleSketchVisibility(_ id: CADID) {
         let visible = part.sketchVisible(id)
         mutate { $0.manifest.sketchVisibility[id.description] = !visible }

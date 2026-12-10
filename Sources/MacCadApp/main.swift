@@ -60,6 +60,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     private var observations: Set<AnyCancellable> = []
     private var closeApproved = false
     private var checkingClose = false
+    private(set) var drawingPanel: NSPanel?
 
     init(document: SceneDocument, openSTEP: @escaping () -> Void,
          exportToFile: @escaping (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void,
@@ -77,7 +78,8 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         window.title = "MacCad"
         window.minSize = NSSize(width: 790, height: 460)
         window.contentViewController = NSHostingController(rootView:
-            WorkspaceView(document: document, openSTEP: openSTEP, exportToFile: exportToFile))
+            WorkspaceView(document: document, openSTEP: openSTEP, exportToFile: exportToFile,
+                          openShopDrawing: { [weak self] in self?.showShopDrawing() }))
         window.setContentSize(startingSize)
         window.center()
         document.$url.sink { [weak window] url in
@@ -93,8 +95,32 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { nil }
 
     func windowWillClose(_ notification: Notification) {
+        if let closing = notification.object as? NSWindow, closing === drawingPanel {
+            drawingPanel = nil
+            return
+        }
+        drawingPanel?.close()
         sceneDocument.cancelOperations()
         didClose?()
+    }
+
+    func showShopDrawing() {
+        guard sceneDocument.canShowShopDrawing else { return }
+        if let drawingPanel { drawingPanel.makeKeyAndOrderFront(nil); return }
+        let visible = window?.screen?.visibleFrame.size ?? NSSize(width: 1090, height: 780)
+        let size = NSSize(width: min(1050, visible.width - 40), height: min(740, visible.height - 60))
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
+                            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        panel.title = "Shop Drawing — " + (window?.title ?? "MacCad")
+        panel.minSize = NSSize(width: 700, height: 510)
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.delegate = self
+        panel.contentViewController = NSHostingController(rootView: ShopDrawingPanel(document: sceneDocument))
+        panel.setContentSize(size)
+        panel.center()
+        drawingPanel = panel
+        panel.makeKeyAndOrderFront(nil)
     }
 
     var needsCloseCheck: Bool { sceneDocument.dirty || sceneDocument.editing || sceneDocument.saving }
@@ -109,6 +135,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if sender === drawingPanel { return true }
         if closeApproved { return true }
         guard canRequestClose else { return false }
         if !needsCloseCheck && !sceneDocument.hasPendingSaveRecovery { return true }
@@ -238,7 +265,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private var current: DocumentWindow? {
-        windows.first { $0.window === NSApp.keyWindow } ?? windows.first { $0.window === NSApp.mainWindow }
+        windows.first { $0.window === NSApp.keyWindow || $0.drawingPanel.map { $0 === NSApp.keyWindow } == true }
+            ?? windows.first { $0.window === NSApp.mainWindow }
     }
 
     private var closeTarget: DocumentWindow? {
@@ -285,6 +313,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let doc = current?.sceneDocument, let url = doc.url, !doc.editing, !doc.saving { _ = reload(doc, from: url, label: "Revert") }
     }
     @objc func closeDocument() {
+        if let panel = current?.drawingPanel, panel === NSApp.keyWindow { panel.performClose(nil); return }
         if !quitting, let closeTarget, closeTarget.canRequestClose { closeTarget.window?.performClose(nil) }
     }
 
@@ -473,6 +502,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func exportCurrent() { chooseExport(.step) }
     @objc private func exportSTL() { chooseExport(.stl) }
+    @objc private func showShopDrawing() { current?.showShopDrawing() }
     private func chooseExport(_ format: SceneDocument.ExchangeFormat) {
         if let current, current.window?.attachedSheet == nil { current.sceneDocument.chooseExport(format) }
     }
@@ -540,7 +570,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard !quitting else { return false }
         let doc = current?.sceneDocument
         switch menuItem.action {
-        case #selector(closeDocument): return closeTarget?.canRequestClose == true
+        case #selector(closeDocument):
+            if let panel = current?.drawingPanel, panel === NSApp.keyWindow { return panel.attachedSheet == nil }
+            return closeTarget?.canRequestClose == true
         case #selector(saveCopy), #selector(saveCurrent): return doc?.canSave == true
         case #selector(revert): return doc.map { $0.url != nil && !$0.editing && !$0.saving } ?? false
         case #selector(duplicate): return doc?.canDuplicate == true
@@ -575,6 +607,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(cancelCommand), #selector(fit): return current != nil
         case #selector(exportCurrent), #selector(exportSTL):
             return doc?.canChooseExport == true && current?.window?.attachedSheet == nil
+        case #selector(showShopDrawing): return doc?.canShowShopDrawing == true
         case #selector(selectBodyFromNavigator): return doc.map { !$0.editing && !$0.part.bodies.isEmpty } ?? false
         case #selector(editParameters): return doc?.canEditParameters == true
         case #selector(findCommand): return doc?.canFindCommand == true
@@ -626,7 +659,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Duplicate", #selector(duplicate), ""), ("Revert to Saved…", #selector(revert), ""),
                   ("Recover Unsaved Documents…", #selector(recovery), ""), nil,
                   ("Open STEP…", #selector(openSTEP), ""), ("Import STEP…", #selector(importSTEP), ""),
-                  ("Export STEP…", #selector(exportCurrent), "e"), ("Export STL…", #selector(exportSTL), ""), nil,
+                  ("Export STEP…", #selector(exportCurrent), "e"), ("Export STL…", #selector(exportSTL), ""),
+                  ("Shop Drawing…", #selector(showShopDrawing), ""), nil,
                   ("Close", #selector(closeDocument), "w")], to: menu("File"))
 
         let edit = menu("Edit")

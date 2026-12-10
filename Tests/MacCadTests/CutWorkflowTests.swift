@@ -3,6 +3,7 @@ import Foundation
 @testable import MacCadCore
 import MacCadPersistence
 import MacCadSketch
+import PDFKit
 import os
 import XCTest
 import simd
@@ -3817,6 +3818,15 @@ final class CutWorkflowTests: XCTestCase {
         let frame = try XCTUnwrap(machinedPart.holeLayoutFrames[hole.id])
         let movedFrame = path.placement.frame(frame), seed = SIMD3<Double>(80, 19, 13), copy = SIMD3<Double>(80, 49, 13)
         assertDistance(movedFrame.world(parameters.center), seed, accuracy: 1e-7)
+        let currentCallout = try await ShopDrawingHoles.resolve(for: machined, in: machinedPart, using: service)
+        XCTAssertEqual(currentCallout.map(\.id), [hole.id])
+        let verified = try XCTUnwrap(currentCallout.first)
+        XCTAssertNil(verified.issue)
+        XCTAssertTrue(verified.lines.contains("Counterbore Ø8 mm · 1 mm deep"))
+        XCTAssertEqual(verified.anchors.count, 2)
+        for (actual, expected) in zip(verified.anchors, [seed, copy]) {
+            assertDistance(actual, expected, accuracy: 1e-7)
+        }
         func visibleEntrance(on body: EvaluatedBody) throws {
             let mesh = body.scene.mesh
             for center in [seed, copy] {
@@ -3843,10 +3853,79 @@ final class CutWorkflowTests: XCTestCase {
         let breachedPath = try XCTUnwrap(BlueprintHolePath(from: drilled.version, to: breached, in: history.current))
         let unchangedAfterBreakthrough = try await breachedPath.retainsCavity(using: service)
         XCTAssertFalse(unchangedAfterBreakthrough)
+        let changedCallout = try await ShopDrawingHoles.resolve(for: breached, in: history.current, using: service)
+        let unavailable = try XCTUnwrap(changedCallout.first)
+        XCTAssertEqual(unavailable.id, hole.id)
+        XCTAssertNotNil(unavailable.issue)
+        XCTAssertTrue(unavailable.lines.isEmpty)
+        XCTAssertTrue(unavailable.anchors.isEmpty)
         XCTAssertEqual(machined.scene.properties.volume - breached.scene.properties.volume, 600 - 4 * .pi, accuracy: 1e-5)
         history.open(machinedPart)
         let added = try await machine(Point2(66, 34), Point2(73, 40), z: 12, depth: 2, mode: .join)
         XCTAssertNil(BlueprintHolePath(from: drilled.version, to: added, in: history.current))
+    }
+
+    @MainActor func testShopDrawingHoleCalloutTracksNamedSizeAndUnavailableFeatures() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)
+        let support = try await Self.topFace(of: stock, at: 10, geometry: service)
+        let drill = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 10),
+                                       center: Point2(20, 20), diameter: 4, depth: .throughAll,
+                                       entrance: .countersink(diameter: 8, angle: .pi / 2))
+        let feature = Feature(.hole(drill), inputs: [.target(stock.version), .face(stock.version, support.key)],
+                              expressions: [FeatureExpression(field: .diameter, formula: try ParameterFormula("drill", unit: .mm))])
+        func parameter(_ diameter: Double) throws -> DocumentParameter {
+            try DocumentParameter(name: "drill", kind: .length, formula: ParameterFormula("\(diameter) mm", unit: .mm))
+        }
+        var package = history.current.package
+        package.manifest.setParameters([try parameter(4)])
+        package.manifest.features.append(feature)
+        try history.commit(try await history.prepare(package))
+        let initial = try await ShopDrawingHoles.resolve(for: firstBody(in: history), in: history.current, using: service)
+        XCTAssertEqual(initial.first?.lines.first, "Ø4 mm · Through All")
+
+        package = history.current.package
+        package.manifest.displayLengthUnit = .cm
+        package.manifest.setParameters([try parameter(6)])
+        try history.commit(try await history.prepare(package))
+        let updated = try await ShopDrawingHoles.resolve(for: firstBody(in: history), in: history.current, using: service)
+        XCTAssertEqual(updated.map(\.id), [feature.id])
+        XCTAssertEqual(updated.first?.lines, ["Ø\(Dimensions.format(6, unit: .cm)) cm · Through All",
+                                              "Countersink Ø\(Dimensions.format(8, unit: .cm)) cm · 90°"])
+        let drawing = try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Drawing Test Plate",
+                                                        sectionFraction: 0.5, in: history.current, geometry: service)
+        XCTAssertEqual(drawing.sectionHeight, 5, accuracy: 1e-7)
+        XCTAssertFalse(try XCTUnwrap(drawing.sectionMesh).edges.isEmpty)
+        let sheet = try ShopDrawingPDF.render(drawing)
+        XCTAssertTrue(sheet.issues.isEmpty)
+        let pdf = try XCTUnwrap(PDFDocument(data: sheet.data))
+        XCTAssertEqual(pdf.pageCount, 1)
+        let page = try XCTUnwrap(pdf.page(at: 0))
+        XCTAssertEqual(page.bounds(for: .mediaBox).width, 420 * 72 / 25.4, accuracy: 0.01)
+        let text = try XCTUnwrap(page.string)
+        for label in ["Drawing Test Plate", "Top", "Front", "Right", "Section A", "Countersink", "Through All"] {
+            XCTAssertTrue(text.contains(label), label)
+        }
+        XCTAssertTrue(text.contains("Ø0.6 cm"))
+
+        package = history.current.package
+        package.manifest.features[package.manifest.features.count - 1].inputs[1] = .face(stock.version, "missing-face")
+        try history.commit(try await history.prepare(package))
+        let blocked = try await ShopDrawingHoles.resolve(for: firstBody(in: history), in: history.current, using: service)
+        XCTAssertEqual(blocked.first?.issue, history.current.states[feature.id]?.message)
+        XCTAssertNotNil(blocked.first?.issue)
+        XCTAssertEqual(blocked.first?.lines, [])
+        let blockedDrawing = try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Drawing Test Plate",
+                                                               sectionFraction: 0.5, in: history.current, geometry: service)
+        let blockedSheet = try ShopDrawingPDF.render(blockedDrawing)
+        XCTAssertEqual(blockedSheet.issues.count, 1)
+        XCTAssertFalse(PDFDocument(data: blockedSheet.data)?.page(at: 0)?.string?.contains("Ø0.6 cm") ?? true)
+
+        package = history.current.package
+        package.manifest.features[package.manifest.features.count - 1].enabled = false
+        try history.commit(try await history.prepare(package))
+        let suppressed = try await ShopDrawingHoles.resolve(for: firstBody(in: history), in: history.current, using: service)
+        XCTAssertTrue(suppressed.isEmpty)
     }
 
     private static func topFace(of body: EvaluatedBody, at height: Double, geometry: GeometryService) async throws

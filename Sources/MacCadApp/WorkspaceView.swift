@@ -424,6 +424,7 @@ struct WorkspaceView: View {
     @ObservedObject var document: SceneDocument
     let openSTEP: () -> Void
     let exportToFile: (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void
+    let openShopDrawing: () -> Void
     @State private var featureName = ""
     @State private var bodyRename = BodyRenameDraft()
     @FocusState private var renameFocus: RenameField?
@@ -1512,6 +1513,8 @@ struct WorkspaceView: View {
                 Button("Measure", action: document.measure).disabled(document.editing)
                 Button("Isolate Selection", action: document.isolateSelection).disabled(!document.canIsolateSelection)
             }
+            Button("Shop Drawing…", systemImage: "doc.richtext", action: openShopDrawing)
+                .disabled(!document.canShowShopDrawing)
         }
     }
 

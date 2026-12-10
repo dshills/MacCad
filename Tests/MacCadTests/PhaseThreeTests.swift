@@ -11,6 +11,75 @@ import simd
 import XCTest
 
 final class PhaseThreeTests: XCTestCase {
+    func testShopDrawingManifestPreservesMissingBodiesAndRejectsInvalidLayouts() throws {
+        let manifest = PartManifest(occt: geometry.version)
+        let encoded = try JSONEncoder().encode(manifest)
+        let base = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertNil(base["shopDrawings"])
+        XCTAssertTrue(try JSONDecoder().decode(PartManifest.self, from: encoded).shopDrawings.isEmpty)
+
+        func record(_ id: CADID, fraction: Double = 0.25) -> [String: Any] {
+            ["bodyId": id.description, "sectionFraction": fraction]
+        }
+        func decode(_ drawings: [[String: Any]]) throws -> PartManifest {
+            var wire = base
+            wire["shopDrawings"] = drawings
+            return try JSONDecoder().decode(PartManifest.self, from: JSONSerialization.data(withJSONObject: wire))
+        }
+
+        let missing = CADID()
+        let saved = try decode([record(missing)])
+        XCTAssertEqual(saved.shopDrawings, [try ShopDrawingSettings(bodyID: missing, sectionFraction: 0.25)])
+        XCTAssertEqual(try JSONDecoder().decode(PartManifest.self, from: JSONEncoder().encode(saved)), saved)
+        XCTAssertThrowsError(try decode([record(missing, fraction: 1)]))
+        XCTAssertThrowsError(try decode([record(missing), record(missing)]))
+        XCTAssertThrowsError(try decode([record(manifest.documentId)]))
+        XCTAssertThrowsError(try decode((0...ShopDrawingSettings.maximumCount).map { _ in record(CADID()) }))
+    }
+
+    @MainActor func testShopDrawingSettingsUndoAndReopenByBodyIdentity() async throws {
+        let (history, stock, extrusion) = try await makeStockHistory(thickness: 14)
+        let directory = try temporaryFolder()
+        let drawingFile = directory.appendingPathComponent("Drawing Part.maccad")
+        let document = try await saveAndOpenDocument(history, in: directory, named: drawingFile.lastPathComponent)
+        defer { document.cancelOperations() }
+        let originalSolid = try document.firstBody().scene.solid
+        let baseRevision = document.part.package.manifest.revision
+        let settings = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.32)
+
+        XCTAssertTrue(document.saveShopDrawing(settings), document.error ?? "")
+        XCTAssertEqual(document.part.package.manifest.shopDrawings, [settings])
+        XCTAssertEqual(document.part.package.manifest.revision, baseRevision + 1)
+        XCTAssertTrue(document.dirty)
+        XCTAssertTrue(try document.firstBody().scene.solid === originalSolid)
+        XCTAssertTrue(document.saveShopDrawing(settings))
+        XCTAssertEqual(document.part.package.manifest.revision, baseRevision + 1)
+        document.undo()
+        XCTAssertTrue(document.part.package.manifest.shopDrawings.isEmpty)
+        document.redo()
+        XCTAssertEqual(document.part.package.manifest.shopDrawings, [settings])
+
+        document.selectFeature(extrusion.id)
+        document.toggleSuppressed()
+        await waitForWorker(document)
+        XCTAssertNil(document.part.active[stock.id])
+        XCTAssertEqual(document.part.package.manifest.shopDrawings, [settings])
+        XCTAssertFalse(document.saveShopDrawing(settings))
+        await document.saveAndAssert(to: drawingFile)
+
+        let reopened = try await openDocument(at: drawingFile)
+        defer { reopened.cancelOperations() }
+        XCTAssertNil(reopened.part.active[stock.id])
+        XCTAssertEqual(reopened.part.package.manifest.shopDrawings, [settings])
+        reopened.selectFeature(extrusion.id)
+        reopened.toggleSuppressed()
+        await waitForWorker(reopened)
+        XCTAssertEqual(try reopened.firstBody().id, stock.id)
+        let changed = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.6)
+        XCTAssertTrue(reopened.saveShopDrawing(changed), reopened.error ?? "")
+        XCTAssertEqual(reopened.part.package.manifest.shopDrawings, [changed])
+    }
+
     func testPositionedRectanglesKeepTheirChosenAnchorThroughDimensionEdits() throws {
         let radius = 2.0, firstAnchor = Point2(21, -11), secondAnchor = Point2(-21, 17)
         for placement in [SketchDraft.RectanglePlacement.lowerLeft, .center] {

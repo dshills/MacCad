@@ -71,6 +71,33 @@ public struct FeatureMoveBounds: Equatable, Sendable {
     public let firstDependent: CADID?
 }
 
+public struct ShopDrawingSettings: Codable, Equatable, Sendable {
+    public static let sectionRange = 0.01...0.99
+    public static let maximumCount = 16
+
+    public let bodyID: CADID
+    /// The horizontal section's height between the current lower and upper Z bounds.
+    public let sectionFraction: Double
+
+    private enum CodingKeys: String, CodingKey {
+        case bodyID = "bodyId"
+        case sectionFraction
+    }
+
+    public init(bodyID: CADID, sectionFraction: Double = 0.5) throws {
+        guard Self.sectionRange.contains(sectionFraction) else {
+            throw SketchError.invalid("Set the section height between 1% and 99% of the body height.")
+        }
+        self.bodyID = bodyID
+        self.sectionFraction = sectionFraction
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction"])
+        try self.init(bodyID: object.get("bodyId"), sectionFraction: object.get("sectionFraction"))
+    }
+}
+
 public struct PartManifest: Codable, Equatable, Sendable {
     public private(set) var schemaVersion = 1
     public private(set) var documentId: CADID
@@ -82,10 +109,19 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var sketchVisibility: [String: Bool]
     public var payloads: [PayloadRecord]
     public var writtenWithOCCT: String
+    private var drawingLayouts: [ShopDrawingSettings]?
+    public var shopDrawings: [ShopDrawingSettings] { drawingLayouts ?? [] }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, documentId, revision, displayLengthUnit, features, parameters
+        case bodies, sketchVisibility, payloads, writtenWithOCCT
+        case drawingLayouts = "shopDrawings"
+    }
 
     public init(occt: String, documentId: CADID = CADID()) {
         self.documentId = documentId; revision = 0; displayLengthUnit = .mm
         features = []; parameters = nil; bodies = []; sketchVisibility = [:]; payloads = []; writtenWithOCCT = occt
+        drawingLayouts = nil
     }
 
     public mutating func reidentify(_ id: CADID) { documentId = id }
@@ -123,13 +159,16 @@ public struct PartManifest: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
-                                                           "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters"])
+                                                           "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
+                                                           "shopDrawings"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
         documentId = try object.get("documentId"); revision = try object.get("revision")
         displayLengthUnit = try object.get("displayLengthUnit"); features = try object.get("features")
         parameters = try object.getIfPresent("parameters"); bodies = try object.get("bodies")
         sketchVisibility = try object.get("sketchVisibility"); payloads = try object.get("payloads")
         writtenWithOCCT = try object.get("writtenWithOCCT")
+        let drawings: [ShopDrawingSettings]? = try object.getPresent("shopDrawings")
+        drawingLayouts = drawings?.isEmpty == false ? drawings : nil
         try validate()
     }
 
@@ -140,6 +179,22 @@ public struct PartManifest: Codable, Equatable, Sendable {
 
     public mutating func setParameters(_ values: [DocumentParameter]) { parameters = values.isEmpty ? nil : values }
     public func parameterValues() throws -> [String: ParameterValue] { try DocumentParameter.values(of: parameters ?? []) }
+
+    public mutating func setShopDrawing(_ settings: ShopDrawingSettings) throws {
+        guard bodies.contains(where: { $0.id == settings.bodyID }) else {
+            throw SketchError.invalid("Choose a body in this document to save its shop drawing.")
+        }
+        var drawings = shopDrawings
+        if let index = drawings.firstIndex(where: { $0.bodyID == settings.bodyID }) {
+            drawings[index] = settings
+        } else {
+            guard drawings.count < ShopDrawingSettings.maximumCount else {
+                throw SketchError.invalid("A document can store up to 16 shop drawings.")
+            }
+            drawings.append(settings)
+        }
+        drawingLayouts = drawings
+    }
 
     mutating func resolveParameters() throws {
         let values = try parameterValues()
@@ -171,6 +226,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
             if case .sketch = feature.parameters { return feature.id.description }; return nil
         })
         _ = try ImportedGeometryBudget(payloads: payloads)
+        let drawingBodyIDs = Set(shopDrawings.map(\.bodyID))
+        guard shopDrawings.count <= ShopDrawingSettings.maximumCount, drawingBodyIDs.count == shopDrawings.count else {
+            throw SketchError.invalid("Shop drawings must reference distinct bodies, with at most 16 drawings per document.")
+        }
         guard Set(sketchVisibility.keys).isSubset(of: sketches), !writtenWithOCCT.isEmpty,
               Set(payloads.map(\.path)).count == payloads.count, payloads.allSatisfy(\.isWellFormed) else {
             throw SketchError.invalid("Invalid document metadata.")
@@ -328,6 +387,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
         }
         guard bodies.count == bodyIds.count, Set(bodies.map(\.id)) == bodyIds, referencedPayloads == requiredPayloads else {
             throw SketchError.invalid("Body or payload records do not match their features.")
+        }
+        // A removed body may leave a drawing in place for Undo. It cannot resolve to any other kind of identity.
+        guard drawingBodyIDs.intersection(identities).isSubset(of: bodyIds) else {
+            throw SketchError.invalid("A shop drawing references an identity that is not a body.")
         }
     }
 

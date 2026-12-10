@@ -1415,6 +1415,20 @@ The hosted Metal viewport test drives a 6.2° AppKit drag from Front. Three anal
 
 The full Xcode suite executed 571 tests in 108.754 seconds with 568 passes, three opt-in skips, and zero failures. The native windows and hosted test processes closed. The disposable model and result bundle were removed, and hosted scratch was empty.
 
+## Associative shop drawing
+
+### Native drawing and rendered PDF
+
+The flange drawing showed Top, Front, Right, and a hatched Section A–A, with a numbered leader on the bolt circle and cut-line arrows in Front. A saved 60% section fell at Z = 8.4 mm on the 14 mm stock. The first PDF showed six Ø4 mm through holes, Ø8 mm × 90° countersinks, and a Ø44 mm pitch circle.
+
+With the drawing open, named edits changed the bore to 5 mm and the stock to 18 mm. The updated sheet showed six Ø5 mm holes and the new 18 mm overall height. The section moved to Z = 10.8 mm and retained the six open bores in the hatched view. Both exported PDFs rendered as single A3 landscape pages. The visible lines, leader, cut arrows, hatch, labels, and margins were inspected.
+
+After Save and a fresh launch, the drawing reopened at 60% on the same body and showed the edited geometry. Suppressing the flange’s extrusion displayed the retained layout as unavailable and disabled Export PDF. Undo restored the flange and the Hole feature.
+
+### Hosted Xcode checks and cleanup
+
+The hosted tests confirm the single-page PDF and regenerated text, stale callout rejection, retained layout identity, Undo, Redo, and native package reopening. The full Xcode suite executed 574 tests in 111.245 seconds, with 571 passes, three opt-in skips, and zero failures. All native and hosted test processes exited. The disposable model, PDFs, page renders, and test results were removed, and managed scratch was empty.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -12,11 +12,11 @@ MacCad is an offline, native macOS application for creating and editing precise 
 | PLAT-02 | Creating, editing, saving, recovering, importing, and exporting documents shall work without a network connection, account, or server. MacCad shall send no document content, telemetry, or crash reports to a service. |
 | PLAT-03 | The initial distribution shall be a Developer ID–signed and notarized direct download with embedded dependencies. A clean supported Mac shall launch the app without Homebrew, developer tools, or a separate OCCT installation. The release shall include third-party notices and a documented, verified redistribution route for the pinned OCCT build and bundled libraries. |
 | SCOPE-01 | A document shall contain an ordered parametric feature history and zero or more named solid bodies. Support multiple independent bodies per document and explicit references to earlier active bodies. |
-| SCOPE-02 | The import formats shall be native MacCad and STEP. The export formats shall be STEP and binary STL. |
+| SCOPE-02 | The import formats shall be native MacCad and STEP. Export solids as STEP and binary STL, and export single-body shop drawings as PDF. |
 
 ### Out of scope
 
-Assembly mates, linked external parts, engineering drawings, sheet metal, threads, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. DWG, DXF, IGES, Parasolid, 3MF, and STL import are deferred.
+Assembly mates, linked external parts, multi-body and multi-page drawings, drawing tolerances and custom dimension placement, sheet metal, threads, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. DWG, DXF, IGES, Parasolid, 3MF, and STL import are deferred.
 
 The reference workload and response targets in Section 11 define the 1.0 size envelope for interactive performance.
 
@@ -210,6 +210,7 @@ A Mirror Body in New Body mode retains the created body's identity, name, and vi
 | `parameters` | Optional array of named length, angle, or number definitions. Each formula stores canonical decimal text and its authoring length unit. A feature may include an optional `expressions` array mapping editable numeric fields to formulas of the same form. A sketch binding identifies a constraint UUID and its scalar value or fixed X or Y coordinate. Replay resolves the formulas against this document's parameters. |
 | `features` | Ordered array of feature records with `id`, `type`, `name`, `enabled`, `inputs`, `parameters`, and `outputs`. Input records shall identify the role and reference kind, plus the IDs and persistent subshape data required by HIST-01 and HIST-04. Output records shall contain `bodyId`, `disposition` (`create` or `update`), and `provenanceKey`. Extrude and Revolve outputs that create bodies may also record `sweepCaps` with the `start` and `end` face keys. Establish these keys from the operation's exact start and end faces on the first replay that resolves both faces and preserve them on later saves. A sketch has an empty body output list. A feature that updates a body shall use the target ID from its inputs for its `update` record. A Join or Cut sweep may also carry inactive `create` records from earlier New Body results. |
 | `bodies` | Array of body records with `id`, `name`, and `visible`. Each declared body ID shall have exactly one `create` output in feature history. The current producing feature shall be derived from feature evaluation. Delete the record when its creator is deleted, retaining any dangling downstream references per HIST-03. |
+| `shopDrawings` | Optional array of at most 16 drawing layouts, one per body. Each entry stores the stable `bodyId` and a `sectionFraction` from 0.01 through 0.99, measured from the lower Z bound toward the upper bound. Retain the layout if the body disappears. Saved packages omit derived drawing views, callouts, and PDF bytes. |
 | `sketchVisibility` | Object keyed by sketch feature ID with Boolean visibility values. Without an explicit entry, a sketch is visible unless an enabled Valid solid feature reads it as a profile. An explicit entry overrides that default. |
 | `payloads` | Array with unique `path`, integer `lengthBytes`, `sha256` as 64 lowercase hexadecimal digits, and `purpose` of `importedBRep` or `derivedBRep`. Imported payloads use `geometry/<uuid>.brep` paths. Derived payloads use `cache/<uuid>.brep` and require a `cacheKey` string. |
 | `writtenWithOCCT` | OCCT version string used to write shape payloads. It shall be part of the derived cache key, which also includes schema version and geometry inputs. |
@@ -305,6 +306,16 @@ A `spline` stores `start`, `control1`, `control2`, and `end` as two-component lo
 **XCHG-05.** Binary STL shall use the same scope and revision rules. Tessellate B-rep with 0.1 mm linear deflection and 0.25 rad angular deflection. Emit triangle coordinates numerically in millimeters, and label millimeters in the export dialog because STL itself does not carry a units contract. Apply world transforms and emit outward-oriented triangles. If conversion to STL's 32-bit coordinates would collapse or reverse a valid triangle, report the precision limit and preserve any existing destination under XCHG-06. Export of multiple bodies shall concatenate their triangles and shall not union them.
 
 **XCHG-06.** Exports shall stage a complete file before a coordinated replacement and show the resulting path on success. A failed or canceled export before replacement shall leave an existing destination untouched. If the replacement has completed, report success even if cancellation arrives afterward. Accidental overwrite shall be prevented by the native save panel's confirmation. Import and export shall present a cancel action and acknowledge it within 250 ms.
+
+### Associative shop drawings
+
+**DRAW-01.** File → Shop Drawing shall open a native companion window for one active solid body. Let users choose the body and adjust the horizontal section by percentage of the current body height. Save Layout shall store one drawing per stable body identity in an undoable document transaction. Opening the drawing again shall restore the settings. An unavailable saved body shall remain listed with an explanation.
+
+**DRAW-02.** Produce one A3 landscape vector PDF with a common scale for Top, Front, Right, and a hatched horizontal Section A–A. Use world axes, third-angle arrangement, and OCCT visible outlines with hidden edges omitted. Show a cut line and viewing arrows in Front, the world Z of the section, and exact overall dimensions in current document units.
+
+**DRAW-03.** Show the verified authored Hole features and their effective cut counts, with shaft diameter, termination, counterbore or countersink details, drill point and pattern dimensions where present. Reuse MacCad’s cavity retention checks on the current body. Suppressed Holes leave the sheet. An enabled hole that fails, is blocked, or has an unverified cavity shall identify the source feature, omit its stale dimensions, and disable PDF export.
+
+**DRAW-04.** Regenerate the sheet after a committed model revision, unit change, Undo, or Redo. Do not export an older generation, a missing section, or a sheet whose complete callouts exceed the page. Use the native save panel and stage the completed PDF atomically.
 
 ## 9. Implementation constraints
 

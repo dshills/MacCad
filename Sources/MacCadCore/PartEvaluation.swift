@@ -95,6 +95,7 @@ public struct PartEvaluation: Sendable {
     }
     mutating func reidentify(_ id: CADID) { package.manifest.reidentify(id) }
     mutating func setRevision(_ revision: UInt64) { package.manifest.revision = revision }
+    mutating func setShopDrawing(_ settings: ShopDrawingSettings) throws { try package.manifest.setShopDrawing(settings) }
     private func feature(id: CADID) -> Feature? { featureIndices[id].map { package.manifest.features[$0] } }
 
     public var bodies: [EvaluatedBody] {

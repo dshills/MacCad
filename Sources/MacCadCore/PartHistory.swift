@@ -240,6 +240,17 @@ public final class PartHistory {
         advance(to: candidate.result)
     }
 
+    public func saveShopDrawing(_ settings: ShopDrawingSettings) throws -> Bool {
+        guard current.active[settings.bodyID] != nil else {
+            throw SketchError.invalid("This drawing's body is unavailable.")
+        }
+        guard !current.package.manifest.shopDrawings.contains(settings) else { return false }
+        var result = current
+        try result.setShopDrawing(settings)
+        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
+        return true
+    }
+
     public func undo() {
         guard canUndo, let preceding = past.popLast() else { return }
         future.append(current); advance(to: preceding)

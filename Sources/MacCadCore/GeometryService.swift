@@ -507,6 +507,24 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Visible orthographic linework in millimeters. Positive Y is towardViewer crossed with right.
+    public func drawingLines(of solid: Solid, origin: SIMD3<Double>, right: SIMD3<Double>,
+                             towardViewer: SIMD3<Double>) async throws -> [[SIMD2<Double>]] {
+        try await runCancellable { checkCancellation in
+            var output: OpaquePointer?
+            try Self.check(mcg_drawing_lines(solid.pointer, MCGPoint(origin), MCGPoint(right),
+                                             MCGPoint(towardViewer), &output))
+            guard let output else { throw GeometryFailure(.kernel, "OCCT returned no drawing linework.") }
+            defer { mcg_release_drawing(output) }
+            try checkCancellation()
+            let drawing = mcg_drawing_view(output)
+            let points = UnsafeBufferPointer(start: drawing.points, count: drawing.pointCount)
+            return UnsafeBufferPointer(start: drawing.spans, count: drawing.spanCount).map { span in
+                points[span.first..<(span.first + span.count)].map { SIMD2($0.x, $0.y) }
+            }
+        }
+    }
+
     public struct ExtrudedBody: Sendable {
         public let profileKey: String
         public let solid: Solid

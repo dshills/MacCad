@@ -10,6 +10,7 @@ extern "C" {
 
 typedef struct MCGShape MCGShape;
 typedef struct MCGMesh MCGMesh;
+typedef struct MCGDrawing MCGDrawing;
 typedef struct MCGSTLMesh MCGSTLMesh;
 typedef struct MCGBytes MCGBytes;
 typedef struct MCGSolids MCGSolids;
@@ -385,6 +386,19 @@ MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, M
 MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, MCGMesh **out);
 MCGMeshView mcg_mesh_view(const MCGMesh *mesh);
 void mcg_release_mesh(MCGMesh *mesh);
+typedef struct { size_t first, count; } MCGDrawingSpan;
+typedef struct {
+    const MCGPoint2 *points;
+    size_t pointCount;
+    const MCGDrawingSpan *spans;
+    size_t spanCount;
+} MCGDrawingView;
+// Visible orthographic linework in millimeters relative to origin.
+// Up is towardViewer crossed with right. Wires borrow the drawing handle.
+MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
+                            MCGPoint towardViewer, MCGDrawing **out);
+MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing);
+void mcg_release_drawing(MCGDrawing *drawing);
 typedef struct { float x, y, z; } MCGSTLPoint;
 typedef struct { MCGSTLPoint normal, a, b, c; } MCGSTLFacet;
 typedef struct { const MCGSTLFacet *facets; size_t count; } MCGSTLView;

@@ -36,6 +36,7 @@ targets:
           - -lTKFillet
           - -lTKOffset
           - -lTKMesh
+          - -lTKHLR
           - -lTKDESTEP
           - -lTKXSBase
           - -lTKXCAF
