@@ -11553,6 +11553,112 @@ final class PhaseThreeTests: XCTestCase {
         } verify: { failure in XCTAssertEqual(failure.kind, .reference) }
     }
 
+    @MainActor func testEdgeFaceDistanceUsesFiniteTrimsAndFindsInteriorContact() async throws {
+        let service = geometry, origin = SIMD3<Double>(74_000, -51_000, 32_000)
+        func place(_ solid: Solid, at offset: SIMD3<Double>) async throws -> SolidScene {
+            try await service.scene(for: service.transform(solid, by: .init(translation: origin + offset)))
+        }
+        func edge(_ scene: SolidScene, from start: SIMD3<Double>, to end: SIMD3<Double>) throws -> UInt32 {
+            try XCTUnwrap(scene.mesh.edges.first { candidate in
+                guard candidate.isStraight, let first = scene.mesh.edgePoints[candidate.points].first,
+                      let last = scene.mesh.edgePoints[candidate.points].last else { return false }
+                let a = scene.mesh.worldPoint(first), b = scene.mesh.worldPoint(last)
+                return min(simd_distance(a, start) + simd_distance(b, end),
+                           simd_distance(a, end) + simd_distance(b, start)) < 1e-7
+            }?.key)
+        }
+        let profile = try SketchDraft.rectangle(.zero, Point2(10, 8))
+        let extruded = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 4)
+        let finiteEdge = try await place(XCTUnwrap(extruded.first?.solid), at: .zero)
+        let edgeEnd = origin + SIMD3(10, 0, 4)
+        let ordinal = try edge(finiteEdge, from: origin + SIMD3(0, 0, 4), to: edgeEnd)
+        let key = try XCTUnwrap(finiteEdge.mesh.edgeReferences[ordinal])
+
+        let faceBody = try await place(service.box(width: 6, depth: 4, height: 7), at: SIMD3(13, 2, 0))
+        func upperFaceOrdinal(_ scene: SolidScene, height: Double) async throws -> UInt32 {
+            for index in scene.mesh.planarFaceKeys {
+                let (_, centroid) = try await service.measure(scene.solid, key: "", kind: .area, meshOrdinal: index)
+                if abs(centroid.z - height) < 1e-7 { return index }
+            }
+            return try XCTUnwrap(nil as UInt32?, "Expected a planar face at Z \(height).")
+        }
+        let top = try await upperFaceOrdinal(faceBody, height: origin.z + 7)
+        let gap = try await service.edgeFaceDistance(finiteEdge.solid, edgeKey: key,
+                                                        to: faceBody.solid, faceKey: "", faceMeshOrdinal: top)
+        XCTAssertEqual(gap.distance, sqrt(22), accuracy: 1e-8)
+        assertDistance(gap.edgePoint, edgeEnd, accuracy: 1e-8)
+        assertDistance(gap.facePoint, origin + SIMD3(13, 2, 7), accuracy: 1e-8)
+
+        let crossing = try await place(service.box(width: 2, depth: 2, height: 8), at: SIMD3(14, 3, 3))
+        let vertical = try edge(crossing, from: origin + SIMD3(14, 3, 3), to: origin + SIMD3(14, 3, 11))
+        let interior = try await service.edgeFaceDistance(crossing.solid, edgeKey: "", edgeMeshOrdinal: vertical,
+                                                             to: faceBody.solid, faceKey: "", faceMeshOrdinal: top)
+        XCTAssertEqual(interior.distance, 0)
+        assertDistance(interior.edgePoint, origin + SIMD3(14, 3, 7), accuracy: 1e-8)
+        assertDistance(interior.facePoint, interior.edgePoint, accuracy: 1e-8)
+
+        let coplanar = try await place(service.box(width: 12, depth: 1, height: 7), at: SIMD3(10, 4, 0))
+        let horizontal = try edge(coplanar, from: origin + SIMD3(10, 4, 7), to: origin + SIMD3(22, 4, 7))
+        let overlap = try await service.edgeFaceDistance(coplanar.solid, edgeKey: "", edgeMeshOrdinal: horizontal,
+                                                            to: faceBody.solid, faceKey: "", faceMeshOrdinal: top)
+        XCTAssertEqual(overlap.distance, 0)
+        XCTAssertTrue((origin.x + 13 - 1e-7...origin.x + 19 + 1e-7).contains(overlap.edgePoint.x))
+        XCTAssertEqual(overlap.edgePoint.y, origin.y + 4, accuracy: 1e-8)
+        XCTAssertEqual(overlap.edgePoint.z, origin.z + 7, accuracy: 1e-8)
+        assertDistance(overlap.facePoint, overlap.edgePoint, accuracy: 1e-8)
+
+        let annulus = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 6)),
+                                              SketchEntity(.circle(center: .zero, radius: 3))])
+        let rings = try await service.extrude(annulus, frame: SketchFrame(.xy), distance: 4)
+        let ring = try await place(XCTUnwrap(rings.first?.solid), at: .zero)
+        let ringTop = try await upperFaceOrdinal(ring, height: origin.z + 4)
+        let overHole = try await place(service.box(width: 1, depth: 1, height: 4), at: .zero)
+        let overHoleEdge = try edge(overHole, from: origin + SIMD3(0, 0, 4), to: origin + SIMD3(1, 0, 4))
+        let holeGap = try await service.edgeFaceDistance(overHole.solid, edgeKey: "", edgeMeshOrdinal: overHoleEdge,
+                                                            to: ring.solid, faceKey: "", faceMeshOrdinal: ringTop)
+        XCTAssertEqual(holeGap.distance, 2, accuracy: 1e-8)
+        assertDistance(holeGap.edgePoint, origin + SIMD3(1, 0, 4), accuracy: 1e-8)
+        assertDistance(holeGap.facePoint, origin + SIMD3(3, 0, 4), accuracy: 1e-8)
+
+        try await assertGeometryFailure("A missing edge must identify the edge selection.") {
+            _ = try await service.edgeFaceDistance(finiteEdge.solid, edgeKey: "missing-edge",
+                                                     to: faceBody.solid, faceKey: "", faceMeshOrdinal: top)
+        } verify: { failure in
+            XCTAssertEqual(failure.kind, .reference)
+            XCTAssertEqual(failure.fields, [.edges])
+        }
+        try await assertGeometryFailure("A missing face must identify the face selection.") {
+            _ = try await service.edgeFaceDistance(finiteEdge.solid, edgeKey: key, to: faceBody.solid, faceKey: "missing-face")
+        } verify: { failure in
+            XCTAssertEqual(failure.kind, .reference)
+            XCTAssertEqual(failure.fields, [.faces])
+        }
+    }
+
+    @MainActor func testEdgeFaceDistanceUsesAnImportedArcAndTrimmedCylinder() async throws {
+        let service = geometry
+        let arc = SketchEntity(.arc(center: .zero, radius: 4, startAngle: 0, sweep: .pi))
+        let chord = SketchEntity(.line(Point2(-4, 0), Point2(4, 0)))
+        let halfDisks = try await service.extrude(SketchDraft(entities: [arc, chord]), frame: SketchFrame(.xy), distance: 8)
+        let imported = try await roundTripSTEP(try XCTUnwrap(halfDisks.first?.solid), geometry: service)
+        let scene = try await service.scene(for: imported)
+        let upperArc = try XCTUnwrap(scene.mesh.circularEdges.first {
+            abs($0.radius - 4) < 1e-7 && abs(scene.mesh.worldPoint($0.center).z - 8) < 1e-7
+        })
+        let disks = try await service.extrude(.circleDraft(Point2(0, -10), radius: 2), frame: SketchFrame(.xy), distance: 4)
+        let cylinder = try await service.scene(for: XCTUnwrap(disks.first?.solid))
+        let curvedFace = try XCTUnwrap(Set(cylinder.mesh.faceKeys).subtracting(cylinder.mesh.planarFaceKeys).first)
+        let gap = try await service.edgeFaceDistance(scene.solid, edgeKey: "", edgeMeshOrdinal: upperArc.key,
+                                                       to: cylinder.solid, faceKey: "", faceMeshOrdinal: curvedFace)
+        XCTAssertEqual(gap.distance, hypot(sqrt(116) - 2, 4), accuracy: 1e-7)
+        XCTAssertEqual(abs(gap.edgePoint.x), 4, accuracy: 1e-7)
+        XCTAssertEqual(gap.edgePoint.y, 0, accuracy: 1e-7)
+        XCTAssertEqual(gap.edgePoint.z, 8, accuracy: 1e-7)
+        let center = SIMD3<Double>(0, -10, 4)
+        let radial = SIMD3<Double>(gap.edgePoint.x, gap.edgePoint.y + 10, 0)
+        assertDistance(gap.facePoint, center + 2 * simd_normalize(radial), accuracy: 1e-7)
+    }
+
     @MainActor func testFaceDistanceKeepsPreselectedFacesAndLeavesDocumentHistoryIntact() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let draft = try SketchDraft.rectangle(.zero, Point2(12, 8))

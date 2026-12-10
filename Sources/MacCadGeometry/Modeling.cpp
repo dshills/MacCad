@@ -7489,30 +7489,39 @@ MCGStatus mcg_planar_face_centroid(const MCGShape *shape, const char *key, MCGPl
 }
 
 namespace {
-MCGStatus trimmedDistance(TopAbs_ShapeEnum type, const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
-                          const MCGShape *second, const char *secondKey, uint32_t secondOrdinal,
+MCGStatus trimmedDistance(TopAbs_ShapeEnum firstType, const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
+                          TopAbs_ShapeEnum secondType, const MCGShape *second, const char *secondKey, uint32_t secondOrdinal,
                           bool distinctOccurrences, MCGFaceDistance *out) {
-    const bool edges = type == TopAbs_EDGE;
+    const bool mixed = firstType != secondType;
+    const bool edges = firstType == TopAbs_EDGE;
     if (!out) {
+        if (mixed) { return status(MCG_INVALID_INPUT, "An edge-to-face distance output is required."); }
         return status(MCG_INVALID_INPUT, edges ? "An edge distance output is required." : "A face distance output is required.");
     }
     *out = {};
     return guarded([&] {
-        const auto a = inspectionSubshape(first, type, firstKey, firstOrdinal);
-        const auto b = inspectionSubshape(second, type, secondKey, secondOrdinal);
+        const auto a = inspectionSubshape(first, firstType, firstKey, firstOrdinal);
+        const auto b = inspectionSubshape(second, secondType, secondKey, secondOrdinal);
         if (a.IsNull() || b.IsNull()) {
+            if (mixed) {
+                return a.IsNull() ? status(MCG_REFERENCE_ERROR, "The selected edge is missing or ambiguous.", MCG_INPUT_EDGES)
+                                  : status(MCG_REFERENCE_ERROR, "The selected face is missing or ambiguous.", MCG_INPUT_FACES);
+            }
             return status(MCG_REFERENCE_ERROR, edges ? "A selected edge is missing or ambiguous." : "A selected face is missing or ambiguous.");
         }
         if (!distinctOccurrences && first == second && a.IsSame(b)) {
             return status(MCG_INVALID_INPUT, edges ? "Select two different edges." : "Select two different faces.");
         }
-        if (edges && (!isGeometricEdge(TopoDS::Edge(a)) || !isGeometricEdge(TopoDS::Edge(b)))) {
+        if ((firstType == TopAbs_EDGE && !isGeometricEdge(TopoDS::Edge(a))) ||
+            (secondType == TopAbs_EDGE && !isGeometricEdge(TopoDS::Edge(b)))) {
+            if (mixed) { return status(MCG_INVALID_SHAPE, "The selected edge needs a measurable curve.", MCG_INPUT_EDGES); }
             return status(MCG_INVALID_SHAPE, "Both edges need measurable curves.");
         }
         Bnd_Box aBounds, bBounds;
         BRepBndLib::AddOptimal(a, aBounds, false, true);
         BRepBndLib::AddOptimal(b, bBounds, false, true);
         if (aBounds.IsVoid() || aBounds.IsOpen() || bBounds.IsVoid() || bBounds.IsOpen()) {
+            if (mixed) { return status(MCG_INVALID_SHAPE, "The selected edge and face need finite bounds."); }
             return status(MCG_INVALID_SHAPE, edges ? "The selected edges need finite bounds." : "The selected faces need finite bounds.");
         }
         auto combined = aBounds;
@@ -7529,6 +7538,7 @@ MCGStatus trimmedDistance(TopAbs_ShapeEnum type, const MCGShape *first, const ch
             // their intersection when boundary or stationary extrema didn't find it.
             BRepAlgoAPI_Section section;
             if (!runBoolean(section, left, right)) {
+                if (mixed) { return status(MCG_KERNEL_ERROR, "OCCT could not verify whether the edge and face intersect."); }
                 return status(MCG_KERNEL_ERROR, edges ? "OCCT could not verify whether the edges intersect."
                                                       : "OCCT could not verify whether the faces intersect.");
             }
@@ -7538,11 +7548,13 @@ MCGStatus trimmedDistance(TopAbs_ShapeEnum type, const MCGShape *first, const ch
             }
         }
         if (!std::isfinite(distance)) {
+            if (mixed) { return status(MCG_KERNEL_ERROR, "OCCT could not measure the shortest distance between the edge and face."); }
             return status(MCG_KERNEL_ERROR, edges ? "OCCT could not measure the shortest distance between the edges."
                                                   : "OCCT could not measure the shortest distance between the faces.");
         }
         const auto firstWorld = toPoint(firstPoint.Translated(origin)), secondWorld = toPoint(secondPoint.Translated(origin));
         if (!isFinite(firstWorld) || !isFinite(secondWorld)) {
+            if (mixed) { return status(MCG_KERNEL_ERROR, "OCCT returned a nonfinite edge-to-face distance point."); }
             return status(MCG_KERNEL_ERROR, edges ? "OCCT returned a nonfinite edge distance point."
                                                   : "OCCT returned a nonfinite face distance point.");
         }
@@ -7555,13 +7567,20 @@ MCGStatus trimmedDistance(TopAbs_ShapeEnum type, const MCGShape *first, const ch
 MCGStatus mcg_face_distance(const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
                             const MCGShape *second, const char *secondKey, uint32_t secondOrdinal,
                             MCGFaceDistance *out) {
-    return trimmedDistance(TopAbs_FACE, first, firstKey, firstOrdinal, second, secondKey, secondOrdinal, false, out);
+    return trimmedDistance(TopAbs_FACE, first, firstKey, firstOrdinal, TopAbs_FACE, second, secondKey, secondOrdinal, false, out);
 }
 
 MCGStatus mcg_edge_distance(const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
                             const MCGShape *second, const char *secondKey, uint32_t secondOrdinal,
                             int32_t distinctOccurrences, MCGFaceDistance *out) {
-    return trimmedDistance(TopAbs_EDGE, first, firstKey, firstOrdinal, second, secondKey, secondOrdinal, distinctOccurrences != 0, out);
+    return trimmedDistance(TopAbs_EDGE, first, firstKey, firstOrdinal, TopAbs_EDGE, second, secondKey, secondOrdinal,
+                           distinctOccurrences != 0, out);
+}
+
+MCGStatus mcg_edge_face_distance(const MCGShape *edgeBody, const char *edgeKey, uint32_t edgeOrdinal,
+                                 const MCGShape *faceBody, const char *faceKey, uint32_t faceOrdinal,
+                                 MCGFaceDistance *out) {
+    return trimmedDistance(TopAbs_EDGE, edgeBody, edgeKey, edgeOrdinal, TopAbs_FACE, faceBody, faceKey, faceOrdinal, false, out);
 }
 
 MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t meshOrdinal,

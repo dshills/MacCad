@@ -10,6 +10,65 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testEdgeToFaceDistanceKeepsPreselectedFaceAndSignedPickOrder() async throws {
+        let service = geometry
+        let (history, _, firstExtrusion) = try await makeStockHistory(size: Point2(12, 8), thickness: 6, geometry: service)
+        let profile = try await add(Feature.rectSketch(Point2(16, 0), Point2(25, 8)), to: history)
+        let secondExtrusion = try await add(Feature.extrude(profile.id, distance: 6), to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        let baseline = document.part.package.manifest
+        let a = try bodyFor(firstExtrusion.id, in: document.part), b = try bodyFor(secondExtrusion.id, in: document.part)
+        let faceKey = try await a.planarFace(normal: SIMD3(1, 0, 0), offset: 12, geometry: service)
+        let face = SceneDocument.Pick(kind: .face, version: a.version, key: faceKey)
+        let mesh = b.scene.mesh
+
+        func topEdge(atY y: Double) throws -> SceneDocument.Pick {
+            let edge = try XCTUnwrap(mesh.edges.first { edge in
+                edge.isStraight && !edge.points.isEmpty && mesh.edgePoints[edge.points].allSatisfy { position in
+                    let point = mesh.worldPoint(position)
+                    return abs(point.y - y) < 1e-8 && abs(point.z - 6) < 1e-8
+                }
+            })
+            return .init(kind: .edge, version: b.version, key: "", meshOrdinal: edge.key)
+        }
+
+        func reading() async throws -> MeasurementReading {
+            for _ in 0..<200 {
+                if case .reading(let result) = document.measurement { return result }
+                if case .failed(let message) = document.measurement { throw SketchError.invalid(message) }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            throw SketchError.invalid("The edge-to-face reading did not complete.")
+        }
+
+        let front = try topEdge(atY: 0), back = try topEdge(atY: 8)
+        document.select(face, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(CommandSearch.Command.matching("Measure Edge to Face", in: document).first, .measureEdgeFaceDistance)
+        document.measureEdgeFaceDistance()
+        XCTAssertEqual(document.distanceSource, .edgeFace)
+        XCTAssertEqual(document.picks, [face])
+        XCTAssertEqual(document.measurementPickKind, .edge)
+        document.select(front, additive: true, generation: document.viewportGeneration)
+        let initial = try await reading()
+        XCTAssertEqual(initial.magnitude, 4, accuracy: 1e-8)
+        assertDistance(try XCTUnwrap(initial.span).delta, SIMD3(4, 0, 0), accuracy: 1e-8)
+
+        document.select(back, additive: true, generation: document.viewportGeneration)
+        XCTAssertEqual(document.picks, [face, back])
+        let replaced = try await reading()
+        assertDistance(try XCTUnwrap(replaced.span).second, SIMD3(16, 8, 6), accuracy: 1e-8)
+
+        document.clearMeasurementSelection()
+        document.select(front, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.measurementPickKind, .face)
+        document.select(face, additive: true, generation: document.viewportGeneration)
+        let reverse = try await reading()
+        assertDistance(try XCTUnwrap(reverse.span).delta, SIMD3(-4, 0, 0), accuracy: 1e-8)
+
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
+    }
+
     @MainActor func testEdgeDistanceKeepsPreselectionAndDoesNotChangeThePart() async throws {
         let service = geometry
         let (history, _, firstExtrusion) = try await makeStockHistory(size: Point2(12, 8), thickness: 6.35, geometry: service)

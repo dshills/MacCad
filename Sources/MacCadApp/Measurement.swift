@@ -57,12 +57,12 @@ enum MeasurementMode: String, CaseIterable {
 }
 
 enum DistanceMeasurementSource: String, CaseIterable {
-    case vertices = "Vertices", edges = "Edges", faces = "Faces", circleCenters = "Circle Centers"
+    case vertices = "Vertices", edges = "Edges", faces = "Faces", edgeFace = "Edge and Face", circleCenters = "Circle Centers"
 
     var pickKind: SceneDocument.Pick.Kind {
         switch self {
         case .vertices: .vertex
-        case .edges, .circleCenters: .edge
+        case .edges, .edgeFace, .circleCenters: .edge
         case .faces: .face
         }
     }
@@ -72,6 +72,7 @@ enum DistanceMeasurementSource: String, CaseIterable {
         case .vertices: nil
         case .edges: "Minimum Edge Distance"
         case .faces: "Minimum Face Distance"
+        case .edgeFace: "Minimum Edge-to-Face Distance"
         case .circleCenters: "Center-to-Center Distance"
         }
     }
@@ -81,18 +82,28 @@ enum DistanceMeasurementSource: String, CaseIterable {
         case .vertices: "Select two vertices."
         case .edges: "Select two different edges."
         case .faces: "Select two different faces."
+        case .edgeFace: "Select one edge and one face."
         case .circleCenters: "Select two different circular edges."
         }
     }
 
-    func hint(selectingSecond: Bool) -> String {
+    func supports(_ kind: SceneDocument.Pick.Kind) -> Bool {
+        self == .edgeFace ? kind == .edge || kind == .face : kind == pickKind
+    }
+
+    func hint(after first: SceneDocument.Pick.Kind?) -> String {
+        if self == .edgeFace {
+            if first == .edge { return "Shift-click a face to measure the gap." }
+            if first == .face { return "Shift-click an edge to measure the gap." }
+            return "Select an edge, then Shift-click a face."
+        }
         let element = switch self {
         case .vertices: "vertex"
-        case .edges: "edge"
+        case .edges, .edgeFace: "edge"
         case .faces: "face"
         case .circleCenters: "circular edge"
         }
-        if selectingSecond { return "Shift-click another \(element)." }
+        if first != nil { return "Shift-click another \(element)." }
         if self == .circleCenters { return "Select a hole rim or circular arc, then Shift-click another." }
         let article = self == .edges ? "an" : "a"
         return "Select \(article) \(element), then Shift-click another."

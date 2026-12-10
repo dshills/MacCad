@@ -1579,7 +1579,7 @@ struct WorkspaceView: View {
                         let hint: String = {
                             switch mode {
                             case .diameter: return document.diameterSource.hint
-                            case .distance: return document.distanceSource.hint(selectingSecond: document.picks.count == 1)
+                            case .distance: return document.distanceSource.hint(after: document.picks.first?.kind)
                             case .angle: return document.angleSource.hint(selectingSecond: document.picks.count == 1)
                             case .pitchCircle where document.picks.count == 1: return "Shift-click two more rims on the same plane."
                             case .pitchCircle where document.picks.count == 2: return "Shift-click a third rim on the same plane."

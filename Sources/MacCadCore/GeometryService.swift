@@ -1260,7 +1260,7 @@ public final class GeometryService: Sendable {
     public func faceDistance(_ first: Solid, key firstKey: String, meshOrdinal firstOrdinal: UInt32? = nil,
                              to second: Solid, targetKey secondKey: String, targetMeshOrdinal secondOrdinal: UInt32? = nil) async throws
         -> (distance: Double, firstPoint: SIMD3<Double>, secondPoint: SIMD3<Double>) {
-        try await trimmedDistance(of: MCG_FACE, first, key: firstKey, meshOrdinal: firstOrdinal,
+        try await trimmedDistance(of: .faces, first, key: firstKey, meshOrdinal: firstOrdinal,
                                   to: second, targetKey: secondKey, targetMeshOrdinal: secondOrdinal)
     }
 
@@ -1270,23 +1270,38 @@ public final class GeometryService: Sendable {
                              to second: Solid, targetKey secondKey: String, targetMeshOrdinal secondOrdinal: UInt32? = nil,
                              distinctOccurrences: Bool = false) async throws
         -> (distance: Double, firstPoint: SIMD3<Double>, secondPoint: SIMD3<Double>) {
-        try await trimmedDistance(of: MCG_EDGE, first, key: firstKey, meshOrdinal: firstOrdinal,
-                                  to: second, targetKey: secondKey, targetMeshOrdinal: secondOrdinal,
-                                  distinctOccurrences: distinctOccurrences)
+        try await trimmedDistance(of: .edges(distinctOccurrences: distinctOccurrences), first, key: firstKey, meshOrdinal: firstOrdinal,
+                                  to: second, targetKey: secondKey, targetMeshOrdinal: secondOrdinal)
     }
 
-    private func trimmedDistance(of kind: MCGSubshape, _ first: Solid, key firstKey: String, meshOrdinal firstOrdinal: UInt32?,
-                                 to second: Solid, targetKey secondKey: String, targetMeshOrdinal secondOrdinal: UInt32?,
-                                 distinctOccurrences: Bool = false) async throws
+    /// Returns the shortest distance between an edge trim and a face trim, with world points on the edge and face respectively.
+    public func edgeFaceDistance(_ edgeBody: Solid, edgeKey: String, edgeMeshOrdinal: UInt32? = nil,
+                                 to faceBody: Solid, faceKey: String, faceMeshOrdinal: UInt32? = nil) async throws
+        -> (distance: Double, edgePoint: SIMD3<Double>, facePoint: SIMD3<Double>) {
+        let result = try await trimmedDistance(of: .edgeToFace, edgeBody, key: edgeKey, meshOrdinal: edgeMeshOrdinal,
+                                               to: faceBody, targetKey: faceKey, targetMeshOrdinal: faceMeshOrdinal)
+        return (result.distance, result.firstPoint, result.secondPoint)
+    }
+
+    private enum TrimmedDistanceKind: Sendable {
+        case faces, edges(distinctOccurrences: Bool), edgeToFace
+    }
+
+    private func trimmedDistance(of kind: TrimmedDistanceKind, _ first: Solid, key firstKey: String, meshOrdinal firstOrdinal: UInt32?,
+                                 to second: Solid, targetKey secondKey: String, targetMeshOrdinal secondOrdinal: UInt32?) async throws
         -> (distance: Double, firstPoint: SIMD3<Double>, secondPoint: SIMD3<Double>) {
         try await runWithCString(firstKey) { firstName in
             try secondKey.withCString { secondName in
                 var result = MCGFaceDistance()
-                let report = if kind == MCG_EDGE {
+                let report = switch kind {
+                case .edges(let distinctOccurrences):
                     mcg_edge_distance(first.pointer, firstName, firstOrdinal ?? 0, second.pointer, secondName,
                                       secondOrdinal ?? 0, distinctOccurrences ? 1 : 0, &result)
-                } else {
+                case .faces:
                     mcg_face_distance(first.pointer, firstName, firstOrdinal ?? 0, second.pointer, secondName, secondOrdinal ?? 0, &result)
+                case .edgeToFace:
+                    mcg_edge_face_distance(first.pointer, firstName, firstOrdinal ?? 0,
+                                           second.pointer, secondName, secondOrdinal ?? 0, &result)
                 }
                 try Self.check(report)
                 return (result.distance, result.first.vector, result.second.vector)

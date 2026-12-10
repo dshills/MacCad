@@ -6,6 +6,7 @@ struct CommandSearch: View {
         case modeling(ModelCommand.Kind)
         case sketchTool(SketchTools.Tool)
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, measureEdgeDistance, clearance, fit, fitSelection
+        case measureEdgeFaceDistance
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
@@ -74,6 +75,7 @@ struct CommandSearch: View {
             case .measureAngle: Spec("Measure Angle", "degrees normals chamfer bevel planar faces straight edges", needSolid) { $0.measure(); $0.setMeasurementMode(.angle) }
             case .measureFaceDistance: Spec("Measure Face Distance", "minimum gap separation closest points", needSolid) { $0.measureFaceDistance() }
             case .measureEdgeDistance: Spec("Measure Edge Distance", "minimum edge gap clearance closest points trimmed straight curved arc", needSolid) { $0.measureEdgeDistance() }
+            case .measureEdgeFaceDistance: Spec("Measure Edge to Face", "minimum gap from edge to surface face clearance closest points", needSolid) { $0.measureEdgeFaceDistance() }
             case .measureCenterDistance: Spec("Measure Center Distance", "hole spacing pitch chord between centers centre to centre rim arc", needSolid) { $0.measureCenterDistance() }
             case .measurePitchCircle: Spec("Measure Pitch Circle", "bolt circle diameter PCD fit hole pattern center circle rim inspect", needSolid) { $0.measurePitchCircle() }
             case .measureWallThickness: Spec("Measure Wall Thickness", "shell enclosure bore floor material thickness inspect", needSolid) { $0.measureWallThickness() }
@@ -122,7 +124,7 @@ struct CommandSearch: View {
                 ]
             } else if document.canStartFeature {
                 let historyAndInspection: [Self] = document.featureInsertion == nil
-                    ? [.edit, .featureMove, .featureInsert, .measure, .measureAngle, .measureFaceDistance, .measureEdgeDistance,
+                    ? [.edit, .featureMove, .featureInsert, .measure, .measureAngle, .measureFaceDistance, .measureEdgeDistance, .measureEdgeFaceDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
