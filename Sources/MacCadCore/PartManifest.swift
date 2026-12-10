@@ -72,29 +72,64 @@ public struct FeatureMoveBounds: Equatable, Sendable {
 }
 
 public struct ShopDrawingSettings: Codable, Equatable, Sendable {
+    public enum SectionAxis: String, Codable, CaseIterable, Sendable {
+        case x, y, z
+
+        public var planeLabel: String {
+            switch self {
+            case .x: "YZ"
+            case .y: "XZ"
+            case .z: "XY"
+            }
+        }
+
+        public var index: Int {
+            switch self {
+            case .x: 0
+            case .y: 1
+            case .z: 2
+            }
+        }
+    }
+
     public static let sectionRange = 0.01...0.99
     public static let maximumCount = 16
 
     public let bodyID: CADID
-    /// The horizontal section's height between the current lower and upper Z bounds.
+    /// Position between the current lower and upper body bounds along the section axis.
     public let sectionFraction: Double
+    public let sectionAxis: SectionAxis
+    public let sectionReversed: Bool
 
     private enum CodingKeys: String, CodingKey {
         case bodyID = "bodyId"
-        case sectionFraction
+        case sectionFraction, sectionAxis, sectionReversed
     }
 
-    public init(bodyID: CADID, sectionFraction: Double = 0.5) throws {
+    public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
+                sectionReversed: Bool = false) throws {
         guard Self.sectionRange.contains(sectionFraction) else {
-            throw SketchError.invalid("Set the section height between 1% and 99% of the body height.")
+            throw SketchError.invalid("Set the section position between 1% and 99% of the body along its cutting axis.")
         }
         self.bodyID = bodyID
         self.sectionFraction = sectionFraction
+        self.sectionAxis = sectionAxis
+        self.sectionReversed = sectionReversed
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction"])
-        try self.init(bodyID: object.get("bodyId"), sectionFraction: object.get("sectionFraction"))
+        let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionAxis", "sectionReversed"])
+        try self.init(bodyID: object.get("bodyId"), sectionFraction: object.get("sectionFraction"),
+                      sectionAxis: object.getPresent("sectionAxis") ?? .z,
+                      sectionReversed: object.getPresent("sectionReversed") ?? false)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: CodingKeys.self)
+        try object.encode(bodyID, forKey: .bodyID)
+        try object.encode(sectionFraction, forKey: .sectionFraction)
+        if sectionAxis != .z { try object.encode(sectionAxis, forKey: .sectionAxis) }
+        if sectionReversed { try object.encode(sectionReversed, forKey: .sectionReversed) }
     }
 }
 

@@ -31,6 +31,30 @@ final class PhaseThreeTests: XCTestCase {
         let saved = try decode([record(missing)])
         XCTAssertEqual(saved.shopDrawings, [try ShopDrawingSettings(bodyID: missing, sectionFraction: 0.25)])
         XCTAssertEqual(try JSONDecoder().decode(PartManifest.self, from: JSONEncoder().encode(saved)), saved)
+        let legacy = try XCTUnwrap(saved.shopDrawings.first)
+        XCTAssertEqual(legacy.sectionAxis, .z)
+        XCTAssertFalse(legacy.sectionReversed)
+        let legacyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
+        XCTAssertEqual(Set(legacyWire.keys), ["bodyId", "sectionFraction"])
+
+        for (axis, plane, index, reversed): (ShopDrawingSettings.SectionAxis, String, Int, Bool) in [
+            (.x, "YZ", 0, true), (.y, "XZ", 1, false), (.z, "XY", 2, true)
+        ] {
+            XCTAssertEqual(axis.planeLabel, plane)
+            XCTAssertEqual(axis.index, index)
+            let oriented = try ShopDrawingSettings(bodyID: missing, sectionFraction: 0.25,
+                                                   sectionAxis: axis, sectionReversed: reversed)
+            let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(oriented)) as? [String: Any])
+            XCTAssertEqual(wire["sectionAxis"] as? String, axis == .z ? nil : axis.rawValue)
+            XCTAssertEqual(wire["sectionReversed"] as? Bool, reversed ? true : nil)
+            XCTAssertEqual(try decode([wire]).shopDrawings, [oriented])
+        }
+        var invalidAxis = record(missing)
+        invalidAxis["sectionAxis"] = "oblique"
+        XCTAssertThrowsError(try decode([invalidAxis]))
+        var invalidDirection = record(missing)
+        invalidDirection["sectionReversed"] = "reverse"
+        XCTAssertThrowsError(try decode([invalidDirection]))
         XCTAssertThrowsError(try decode([record(missing, fraction: 1)]))
         XCTAssertThrowsError(try decode([record(missing), record(missing)]))
         XCTAssertThrowsError(try decode([record(manifest.documentId)]))
@@ -45,7 +69,8 @@ final class PhaseThreeTests: XCTestCase {
         defer { document.cancelOperations() }
         let originalSolid = try document.firstBody().scene.solid
         let baseRevision = document.part.package.manifest.revision
-        let settings = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.32)
+        let settings = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.32,
+                                               sectionAxis: .x, sectionReversed: true)
 
         XCTAssertTrue(document.saveShopDrawing(settings), document.error ?? "")
         XCTAssertEqual(document.part.package.manifest.shopDrawings, [settings])
@@ -75,7 +100,7 @@ final class PhaseThreeTests: XCTestCase {
         reopened.toggleSuppressed()
         await waitForWorker(reopened)
         XCTAssertEqual(try reopened.firstBody().id, stock.id)
-        let changed = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.6)
+        let changed = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: settings.sectionFraction, sectionAxis: .y)
         XCTAssertTrue(reopened.saveShopDrawing(changed), reopened.error ?? "")
         XCTAssertEqual(reopened.part.package.manifest.shopDrawings, [changed])
     }

@@ -1429,6 +1429,12 @@ After Save and a fresh launch, the drawing reopened at 60% on the same body and 
 
 The hosted tests confirm the single-page PDF and regenerated text, stale callout rejection, retained layout identity, Undo, Redo, and native package reopening. The full Xcode suite executed 574 tests in 111.245 seconds, with 571 passes, three opt-in skips, and zero failures. All native and hosted test processes exited. The disposable model, PDFs, page renders, and test results were removed, and managed scratch was empty.
 
+## Shop drawing section planes and dimension lines
+
+In MacCad, the 64 × 64 × 14 mm flange displayed its overall dimensions on Top and Right at 1:1. With one bolt position omitted, the XZ plane at 52% cut the asymmetric part at Y = 1.28 mm. Reverse View mirrored the countersunk bore in Section A-A and flipped the arrows in Right while leaving the cut at the same coordinate. The YZ control also resolved its position along X. Both forward and reversed exports rendered as single A3 sheets with legible extension lines, dimensions, callouts, and hatching. A fresh launch restored the saved XZ plane, 52% position, and reverse direction.
+
+The hosted drawing test verifies translated sections normal to X and Y, exact section coordinates and material area, mirrored projection, and dimension labels in the PDF. Package tests verify legacy XY defaults and side-section settings through Undo, Redo, and reopening. The full Xcode suite executed 575 tests in 111.949 seconds with 572 passes, three opt-in skips, and zero failures. All test processes exited and the disposable fixture, exports, renders, and result bundles were removed. Managed scratch was empty.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

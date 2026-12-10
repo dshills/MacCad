@@ -345,7 +345,7 @@ For a circular route, draw one circle and choose **Sketch Normal to Path**. In *
 ## Create a shop drawing
 
 1. Select a solid and choose **Shop Drawing…** in its inspector, or use **File → Shop Drawing…**. Choose the source in the **Body** menu.
-2. Set **Section height** as a percentage between the body’s lower and upper Z limits. The A3 sheet shows Top, Front, Right, and Section A–A at one scale. The cut-line arrows in Front mark where the section looks down through the body. Overall sizes and verified Hole callouts use the document’s display units.
+2. Choose the **Section plane** (**XY**, **XZ**, or **YZ**) and set **Section position** as a percentage along the axis perpendicular to that plane. **Reverse View** flips the looking direction. The A3 sheet shows Top, Front, Right, and Section A–A at one scale. The cut-line arrows in Front or Right mark the chosen direction. Extension lines on Top and Right show the overall sizes in the document’s display units.
 3. Choose **Save Layout**, then save the MacCad part to keep the body-specific settings. Reopen **Shop Drawing…** to restore the layout. After you commit a model edit, the window refreshes the views, section, and callouts.
 4. Choose **Export PDF…**. If a body or required Hole result is unavailable, the drawing identifies the issue and disables export. Repair the feature or choose a different body before exporting.
 

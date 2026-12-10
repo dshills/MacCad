@@ -12,12 +12,29 @@ extension SceneDocument {
 }
 
 struct ShopDrawingPanel: View {
+    private struct Section: Equatable {
+        var fraction: Double
+        var axis: ShopDrawingSettings.SectionAxis
+        var reversed: Bool
+
+        init(layout: ShopDrawingSettings?) {
+            fraction = layout?.sectionFraction ?? 0.5
+            axis = layout?.sectionAxis ?? .z
+            reversed = layout?.sectionReversed ?? false
+        }
+
+        func settings(for body: CADID) throws -> ShopDrawingSettings {
+            try ShopDrawingSettings(bodyID: body, sectionFraction: fraction,
+                                    sectionAxis: axis, sectionReversed: reversed)
+        }
+    }
+
     private struct Request: Equatable {
         let documentID: CADID
         let revision: UInt64
         let bodyID: CADID
         let meshID: UUID?
-        let sectionFraction: Double
+        let section: Section
     }
 
     private struct Preview {
@@ -29,7 +46,7 @@ struct ShopDrawingPanel: View {
 
     @ObservedObject var document: SceneDocument
     @State private var selectedBody: CADID?
-    @State private var sectionFraction = 0.5
+    @State private var section: Section
     @State private var preview: Preview?
     @State private var failure: (Request, String)?
     @State private var status: String?
@@ -41,7 +58,7 @@ struct ShopDrawingPanel: View {
         let body = preferred ?? manifest.shopDrawings.first?.bodyID
             ?? manifest.bodies.first { document.part.active[$0.id] != nil }?.id
         _selectedBody = State(initialValue: body)
-        _sectionFraction = State(initialValue: manifest.shopDrawings.first { $0.bodyID == body }?.sectionFraction ?? 0.5)
+        _section = State(initialValue: Section(layout: manifest.shopDrawings.first { $0.bodyID == body }))
     }
 
     private var bodyOptions: [CADID] {
@@ -57,13 +74,16 @@ struct ShopDrawingPanel: View {
         let manifest = document.part.package.manifest
         let meshID = document.part.active[selectedBody].flatMap { document.part.versions[$0]?.scene.mesh.id }
         return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, meshID: meshID,
-                       sectionFraction: sectionFraction)
+                       section: section)
     }
 
     private var current: Preview? { preview.flatMap { $0.request == request ? $0 : nil } }
     private var currentFailure: String? { failure.flatMap { $0.0 == request ? $0.1 : nil } }
     private var savedLayout: ShopDrawingSettings? {
         document.part.package.manifest.shopDrawings.first { $0.bodyID == selectedBody }
+    }
+    private var hasLayoutChanges: Bool {
+        savedLayout.map { Section(layout: $0) != section } ?? true
     }
 
     var body: some View {
@@ -88,12 +108,13 @@ struct ShopDrawingPanel: View {
         }
         .frame(minWidth: 700, minHeight: 510)
         .onChange(of: selectedBody) { _, _ in
-            sectionFraction = savedLayout?.sectionFraction ?? 0.5
+            section = Section(layout: savedLayout)
             status = nil
         }
-        .onChange(of: savedLayout?.sectionFraction) { _, value in
-            if let value { sectionFraction = value }
+        .onChange(of: savedLayout) { _, layout in
+            section = Section(layout: layout)
         }
+        .onChange(of: section) { _, _ in status = nil }
         .task(id: request) { await generate(request) }
     }
 
@@ -109,24 +130,42 @@ struct ShopDrawingPanel: View {
                     }
                 }.frame(maxWidth: 260)
                 Spacer()
+                if document.editing {
+                    Text("Showing committed geometry").font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
                 Button("Save Layout", action: saveLayout)
-                    .disabled(document.editing || current == nil || savedLayout?.sectionFraction == sectionFraction)
+                    .disabled(document.editing || current == nil || !hasLayoutChanges)
                 Button("Export PDF…", action: exportPDF)
                     .buttonStyle(.borderedProminent)
                     .disabled(document.editing || current?.pdf.issues.isEmpty != true)
             }
             HStack(spacing: 10) {
-                Text("Section height")
-                Slider(value: $sectionFraction, in: ShopDrawingSettings.sectionRange, step: 0.01) {
-                    Text("Section height")
-                }.labelsHidden().frame(maxWidth: 235)
-                Text(sectionFraction.formatted(.percent.precision(.fractionLength(0))))
+                Text("Section plane")
+                Picker("Section plane", selection: $section.axis) {
+                    ForEach(ShopDrawingSettings.SectionAxis.allCases.reversed(), id: \.self) { axis in
+                        Text(axis.planeLabel).tag(axis)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                Toggle("Reverse View", isOn: $section.reversed)
+                    .toggleStyle(.checkbox)
+                    .fixedSize()
+                    .help("Look through the section plane from the opposite side")
+                Slider(value: $section.fraction, in: ShopDrawingSettings.sectionRange, step: 0.01) {
+                    Text("Section position")
+                }
+                .labelsHidden()
+                .frame(minWidth: 90, maxWidth: 235)
+                .help("Set a position between the body’s lower and upper bounds along the section axis")
+                Text(section.fraction.formatted(.percent.precision(.fractionLength(0))))
                     .monospacedDigit().frame(width: 42, alignment: .trailing)
                 if let current {
-                    Text("Z \(current.sheet.length(current.sheet.sectionHeight))").monospacedDigit().foregroundStyle(.secondary)
+                    Text("\(section.axis.rawValue.uppercased()) \(current.sheet.length(current.sheet.sectionCoordinate))")
+                        .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 5)
-                if document.editing { Text("Showing committed geometry").foregroundStyle(.secondary) }
             }
             .font(.callout)
             .disabled(selectedBody.flatMap { document.part.active[$0] } == nil)
@@ -156,7 +195,8 @@ struct ShopDrawingPanel: View {
         do {
             try await Task.sleep(for: .milliseconds(140))
             let name = part.package.manifest.bodies.first { $0.id == body.id }?.name ?? "Body"
-            let sheet = try await ShopDrawingSheet.prepare(for: body, named: name, sectionFraction: key.sectionFraction,
+            let sheet = try await ShopDrawingSheet.prepare(for: body, named: name, sectionFraction: key.section.fraction,
+                                                          sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
                                                           in: part, geometry: document.geometry)
             try Task.checkCancellation()
             let pdf = try ShopDrawingPDF.render(sheet)
@@ -176,7 +216,7 @@ struct ShopDrawingPanel: View {
     private func saveLayout() {
         guard let current else { return }
         do {
-            let layout = try ShopDrawingSettings(bodyID: current.request.bodyID, sectionFraction: sectionFraction)
+            let layout = try current.request.section.settings(for: current.request.bodyID)
             if document.saveShopDrawing(layout) { status = "Layout saved in the part. Save the part to keep it on disk." }
             else { status = document.error ?? "The layout couldn’t be saved." }
         } catch { status = error.localizedDescription }

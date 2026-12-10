@@ -3894,7 +3894,9 @@ final class CutWorkflowTests: XCTestCase {
                                               "Countersink Ø\(Dimensions.format(8, unit: .cm)) cm · 90°"])
         let drawing = try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Drawing Test Plate",
                                                         sectionFraction: 0.5, in: history.current, geometry: service)
-        XCTAssertEqual(drawing.sectionHeight, 5, accuracy: 1e-7)
+        XCTAssertEqual(drawing.sectionCoordinate, 5, accuracy: 1e-7)
+        XCTAssertEqual(drawing.sectionAxis, .z)
+        XCTAssertFalse(drawing.sectionReversed)
         XCTAssertFalse(try XCTUnwrap(drawing.sectionMesh).edges.isEmpty)
         let sheet = try ShopDrawingPDF.render(drawing)
         XCTAssertTrue(sheet.issues.isEmpty)
@@ -3926,6 +3928,75 @@ final class CutWorkflowTests: XCTestCase {
         try history.commit(try await history.prepare(package))
         let suppressed = try await ShopDrawingHoles.resolve(for: firstBody(in: history), in: history.current, using: service)
         XCTAssertTrue(suppressed.isEmpty)
+    }
+
+    @MainActor func testShopDrawingOrientsSideSectionsAndPrintsOverallDimensions() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(60, 42), thickness: 16, geometry: service)
+        let support = try await Self.topFace(of: stock, at: 16, geometry: service)
+        let hole = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 16),
+                                      center: Point2(17, 14), diameter: 4, depth: .throughAll)
+        let (drilled, _) = try await addBody(.hole(hole), inputs: [.target(stock.version), .face(stock.version, support.key)], to: history)
+        let (moved, _) = try await addBody(.transform(.init(translation: SIMD3(13, -19, 7))),
+                                         inputs: [.target(drilled.version)], to: history)
+
+        func prepare(axis: ShopDrawingSettings.SectionAxis, fraction: Double, reversed: Bool = false) async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: moved, named: "Side Section Test Plate", sectionFraction: fraction,
+                                               sectionAxis: axis, sectionReversed: reversed, in: history.current, geometry: service)
+        }
+
+        func verifySection(_ drawing: ShopDrawingSheet, coordinate: Double, materialArea: Double) throws -> [SIMD3<Double>] {
+            XCTAssertEqual(drawing.sectionCoordinate, coordinate, accuracy: 1e-7)
+            let mesh = try XCTUnwrap(drawing.sectionMesh)
+            let world = mesh.vertices.map { mesh.worldPoint($0.position) }
+            XCTAssertFalse(world.isEmpty)
+            for vertex in world {
+                XCTAssertEqual(vertex[drawing.sectionAxis.index], coordinate, accuracy: 1e-7)
+            }
+            let area = stride(from: 0, to: mesh.indices.count - 2, by: 3).reduce(0.0) { total, index in
+                let a = world[Int(mesh.indices[index])]
+                let b = world[Int(mesh.indices[index + 1])]
+                let c = world[Int(mesh.indices[index + 2])]
+                return total + simd_length(simd_cross(b - a, c - a)) / 2
+            }
+            XCTAssertEqual(area, materialArea, accuracy: 1e-6)
+            return world
+        }
+
+        let alongY = try await prepare(axis: .y, fraction: 1.0 / 3)
+        XCTAssertEqual(alongY.sectionView, .section(axis: .y, reversed: false))
+        XCTAssertEqual(alongY.cutView, .right)
+        let vertices = try verifySection(alongY, coordinate: -5, materialArea: (60 - 4) * 16)
+        for edge in [28.0, 32.0] {
+            XCTAssertTrue(vertices.contains { abs($0.x - edge) < 1e-7 }, "The side section should cut through the offset bore.")
+        }
+
+        let reversed = try await prepare(axis: .y, fraction: 1.0 / 3, reversed: true)
+        XCTAssertTrue(reversed.sectionReversed)
+        XCTAssertEqual(reversed.cutView, alongY.cutView)
+        XCTAssertEqual(reversed.sectionView.towardViewer, -alongY.sectionView.towardViewer)
+        XCTAssertEqual(reversed.sectionView.right, -alongY.sectionView.right)
+        XCTAssertEqual(reversed.sectionView.up, alongY.sectionView.up)
+        _ = try verifySection(reversed, coordinate: -5, materialArea: (60 - 4) * 16)
+        let witness = SIMD3<Double>(28, -5, 23) - alongY.origin
+        let forwardPoint = alongY.sectionView.project(witness)
+        XCTAssertEqual(reversed.sectionView.project(witness), SIMD2(-forwardPoint.x, forwardPoint.y))
+
+        let alongX = try await prepare(axis: .x, fraction: 0.5)
+        XCTAssertEqual(alongX.cutView, .front)
+        _ = try verifySection(alongX, coordinate: 43, materialArea: 42 * 16)
+
+        let pdf = try ShopDrawingPDF.render(reversed)
+        XCTAssertTrue(pdf.issues.isEmpty)
+        let document = try XCTUnwrap(PDFDocument(data: pdf.data))
+        XCTAssertEqual(document.pageCount, 1)
+        let text = try XCTUnwrap(document.page(at: 0)?.string)
+        XCTAssertTrue(text.contains("Section plane · Y \(reversed.length(-5))"))
+        for extent in [60.0, 42, 16] {
+            let label = reversed.length(extent)
+            XCTAssertGreaterThanOrEqual(text.components(separatedBy: label).count - 1, 2,
+                                        "\(label) should appear on an orthographic view and in the dimensions summary.")
+        }
     }
 
     private static func topFace(of body: EvaluatedBody, at height: Double, geometry: GeometryService) async throws
