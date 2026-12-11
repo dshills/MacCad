@@ -8,6 +8,7 @@ import selectors
 import subprocess
 import sys
 from uuid import uuid4
+from xml.etree import ElementTree
 
 
 class Client:
@@ -213,18 +214,27 @@ def check_pocket(client, scratch):
     saved = client.call("shop_drawing", document=document, body=body, action="saveLayout",
                         revision=cut["revision"], settings=settings)
     assert saved["settings"]["pocketDimensions"] == dimensions
-    pdf = scratch / "MCP Pocket Drawing.pdf"
-    request = {"document": document, "body": body, "action": "export", "path": str(pdf)}
-    client.call("shop_drawing", **request)
-    exported = pdf.read_bytes()
-    assert exported.startswith(b"%PDF-")
+    requests = []
+    for extension in ("pdf", "svg", "dxf"):
+        output = scratch / f"MCP Pocket Drawing.{extension}"
+        request = {"document": document, "body": body, "action": "export", "path": str(output)}
+        client.call("shop_drawing", **request)
+        requests.append((request, output, output.read_bytes()))
+    assert requests[0][2].startswith(b"%PDF-")
+    svg = ElementTree.fromstring(requests[1][2])
+    assert svg.get("width") == "420mm"
+    assert any("PD2" in (element.text or "") for element in svg.iter("{http://www.w3.org/2000/svg}text"))
+    dxf = requests[2][2].replace(b"\r\n", b"\n")
+    assert b"$INSUNITS\n70\n4" in dxf and b"PD2" in dxf
     suppressed = client.call("edit_feature", document=document, revision=saved["revision"],
                              action="suppress", featureID=cut_id)
-    issue = client.call("shop_drawing", error=True, overwrite=True, **request)
-    assert "PD1" in issue and "PD2" in issue, issue
-    assert pdf.read_bytes() == exported
+    for request, output, exported in requests:
+        issue = client.call("shop_drawing", error=True, overwrite=True, **request)
+        assert "PD1" in issue and "PD2" in issue, issue
+        assert output.read_bytes() == exported
     restored = client.call("history", document=document, revision=suppressed["revision"], action="undo")
-    client.call("shop_drawing", overwrite=True, **request)
+    for request, _, _ in requests:
+        client.call("shop_drawing", overwrite=True, **request)
     assert client.call("get_model", document=document)["manifest"]["shopDrawings"][0]["pocketDimensions"] == dimensions
     assert restored["revision"] > saved["revision"]
     client.call("save_document", document=document, path=str(scratch / "MCP Pocket.maccad"))
@@ -246,4 +256,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: model, topology, history, viewport, threading, pocket dimensions, native save, STEP and PDF")
+    print("MacCad MCP verified: model, topology, history, viewport, threading, pocket dimensions, native save, STEP, PDF, SVG and DXF")

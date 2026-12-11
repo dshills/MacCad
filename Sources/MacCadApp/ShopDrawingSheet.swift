@@ -325,6 +325,13 @@ enum ShopDrawingError: LocalizedError {
 struct ShopDrawingPDF: Sendable {
     let data: Data
     let issues: [String]
+    let vectorPage: ShopDrawingVectorPage?
+
+    init(data: Data, issues: [String], vectorPage: ShopDrawingVectorPage? = nil) {
+        self.data = data
+        self.issues = issues
+        self.vectorPage = vectorPage
+    }
 
     static func renderPreview(_ operation: @escaping @Sendable () throws -> Self) async throws -> Self {
         try Task.checkCancellation()
@@ -345,7 +352,8 @@ struct ShopDrawingPDF: Sendable {
                        titleBlock: ShopDrawingSettings.TitleBlock = .init(),
                        overallTolerances: ShopDrawingSettings.OverallTolerances = .init(),
                        detailView: ShopDrawingSettings.DetailView? = nil,
-                       pocketDimensions: [ShopDrawingPocketDimension] = []) throws -> Self {
+                       pocketDimensions: [ShopDrawingPocketDimension] = [],
+                       captureVectors: Bool = false) throws -> Self {
         try Task.checkCancellation()
         guard !hiddenEdges || sheet.hiddenOutlines != nil else {
             throw ShopDrawingError.message("The hidden drawing edges have not been prepared.")
@@ -353,7 +361,7 @@ struct ShopDrawingPDF: Sendable {
         guard !isometricView || sheet.isometricOutlines != nil else {
             throw ShopDrawingError.message("The isometric linework has not been prepared.")
         }
-        let pointsPerMillimeter = 72.0 / 25.4
+        let pointsPerMillimeter = ShopDrawingVectorPage.pointsPerMillimeter
         let sheetSize: CGSize = switch paperSize {
         case .a3: CGSize(width: 420 * pointsPerMillimeter, height: 297 * pointsPerMillimeter)
         case .a4: CGSize(width: 297 * pointsPerMillimeter, height: 210 * pointsPerMillimeter)
@@ -368,7 +376,8 @@ struct ShopDrawingPDF: Sendable {
             throw ShopDrawingError.message("MacCad couldn’t create the PDF sheet.")
         }
 
-        let designer = Designer(context: context)
+        let canvas = ShopDrawingCanvas(pdf: context, captureVectors: captureVectors)
+        let designer = Designer(context: canvas)
         let issues: [String]
         do {
             context.beginPDFPage(nil)
@@ -384,7 +393,7 @@ struct ShopDrawingPDF: Sendable {
                                        titleBlock: titleBlock, overallTolerances: overallTolerances,
                                        page: page, pointsPerMillimeter: pointsPerMillimeter)
         }
-        return Self(data: bytes as Data, issues: issues)
+        return Self(data: bytes as Data, issues: issues, vectorPage: canvas.page(in: page))
     }
 
     private struct DimensionGuide {
@@ -567,7 +576,17 @@ struct ShopDrawingPDF: Sendable {
             }
         }
 
-        let context: CGContext
+        private struct DrawingText {
+            let value: String
+            let line: CTLine
+            let fontName: String
+            let fontSize: Double
+            let color: CGColor
+
+            var width: Double { CTLineGetTypographicBounds(line, nil, nil, nil) }
+        }
+
+        let context: ShopDrawingCanvas
         private let ink = CGColor(red: 0.09, green: 0.14, blue: 0.20, alpha: 1)
         private let secondary = CGColor(red: 0.30, green: 0.38, blue: 0.46, alpha: 1)
         private let rule = CGColor(red: 0.77, green: 0.81, blue: 0.85, alpha: 1)
@@ -632,15 +651,21 @@ struct ShopDrawingPDF: Sendable {
                              size: 12, color: secondary)
                     }
                 } else {
-                    if hiddenEdges, let spans = sheet.hiddenOutlines?[view] { try drawHiddenEdges(spans, in: panel, scale: scale) }
+                    if hiddenEdges, let spans = sheet.hiddenOutlines?[view] {
+                        try context.withLayer(.hidden) { try drawHiddenEdges(spans, in: panel, scale: scale) }
+                    }
                     if boltCircles {
-                        drawBoltCircles(sheet, view: view, in: panel.frame.insetBy(dx: 6, dy: 30), scale: scale) {
-                            panel.point($0, scale: scale)
+                        context.withLayer(.center) {
+                            drawBoltCircles(sheet, view: view, in: panel.frame.insetBy(dx: 6, dy: 30), scale: scale) {
+                                panel.point($0, scale: scale)
+                            }
                         }
                     }
-                    for span in sheet.outlines[view] ?? [] {
-                        try Task.checkCancellation()
-                        line(span.map { panel.point($0, scale: scale) }, color: ink, width: 0.9)
+                    try context.withLayer(.visible) {
+                        for span in sheet.outlines[view] ?? [] {
+                            try Task.checkCancellation()
+                            line(span.map { panel.point($0, scale: scale) }, color: ink, width: 0.9)
+                        }
                     }
                     if centerMarks {
                         let labeled = dimensions.marks.filter { $0.view == view }.map(\.center)
@@ -648,15 +673,18 @@ struct ShopDrawingPDF: Sendable {
                             panel.point(view.project($0.world - sheet.origin), scale: scale)
                         }
                         standaloneMarks[view] = points
-                        for point in points {
-                            drawCenterCross(at: point, halfLength: 3.25, color: secondary, width: 0.45)
+                        context.withLayer(.center) {
+                            for point in points {
+                                drawCenterCross(at: point, halfLength: 3.25, color: secondary, width: 0.45)
+                            }
                         }
                     }
                     if view == sheet.cutView, let coordinate = sheet.sectionCoordinate {
-                        cutAreas = drawCut(sheet, coordinate: coordinate, in: panel, scale: scale)
+                        cutAreas = context.withLayer(.section) { drawCut(sheet, coordinate: coordinate, in: panel, scale: scale) }
                     }
-                    dimensionAreas[view] = drawDimensions(sheet, view: view, panel: panel, scale: scale,
-                                                           tolerances: overallTolerances)
+                    dimensionAreas[view] = context.withLayer(.dimensions) {
+                        drawDimensions(sheet, view: view, panel: panel, scale: scale, tolerances: overallTolerances)
+                    }
                 }
             }
 
@@ -670,12 +698,16 @@ struct ShopDrawingPDF: Sendable {
             if sheet.sectionPositionIssue == nil, sheet.sectionMesh == nil {
                 issues.append("The section plane misses the body. Change the section position.")
             }
-            let titleBlockLimit = drawTitleBlock(titleBlock, x: noteX, top: top + panelHeight, bottom: bottom, width: notesWidth)
+            let titleBlockLimit = context.withLayer(.notes) {
+                drawTitleBlock(titleBlock, x: noteX, top: top + panelHeight, bottom: bottom, width: notesWidth)
+            }
             if titleBlockLimit == nil { issues.append("The title block does not fit on the \(paperSize.rawValue) sheet. Shorten its fields.") }
             let notesBottom = titleBlockLimit ?? bottom
-            let shown = drawNotes(sheet, dimensions: dimensions.rows, pocketDimensions: pockets.rows,
-                                  tolerances: overallTolerances, x: noteX, top: top + panelHeight,
-                                  width: notesWidth, bottom: notesBottom)
+            let shown = context.withLayer(.notes) {
+                drawNotes(sheet, dimensions: dimensions.rows, pocketDimensions: pockets.rows,
+                          tolerances: overallTolerances, x: noteX, top: top + panelHeight,
+                          width: notesWidth, bottom: notesBottom)
+            }
             if shown.holes < sheet.holes.count { issues.append("The verified hole callouts exceed the space on one sheet.") }
             if shown.dimensions < dimensions.rows.count { issues.append("The hole dimensions exceed the space on the \(paperSize.rawValue) sheet.") }
             if shown.pockets < pockets.rows.count { issues.append("The pocket dimensions exceed the space on the \(paperSize.rawValue) sheet.") }
@@ -708,7 +740,8 @@ struct ShopDrawingPDF: Sendable {
                 let insetHeight = min(170, insetSpace - reserved)
                 if completeNotes, insetHeight >= minimumIsometricHeight - 1e-8 {
                     let frame = CGRect(x: noteX, y: notesBottom, width: notesWidth, height: insetHeight)
-                    if try !drawIsometricView(outlines, in: frame) { issues.append("The isometric view has no drawable outline.") }
+                    let drawn = try context.withLayer(.reference) { try drawIsometricView(outlines, in: frame) }
+                    if !drawn { issues.append("The isometric view has no drawable outline.") }
                     detailBottom += insetHeight + insetGap
                 } else {
                     let suggestion = switch paperSize {
@@ -722,22 +755,33 @@ struct ShopDrawingPDF: Sendable {
             dimensionAreas[sheet.cutView, default: []] += cutAreas
             if let detailView, let detailWindow {
                 let frame = CGRect(origin: CGPoint(x: noteX, y: detailBottom), size: detailWindow.insetSize)
-                if try !drawDetailSheet(detailWindow, settings: detailView, in: frame, sheet: sheet,
-                                        centerMarks: centerMarks, boltCircles: boltCircles, hiddenEdges: hiddenEdges) {
+                let drawn = try context.withLayer(.detail) {
+                    try drawDetailSheet(detailWindow, settings: detailView, in: frame, sheet: sheet,
+                                        centerMarks: centerMarks, boltCircles: boltCircles, hiddenEdges: hiddenEdges)
+                }
+                if !drawn {
                     issues.append("Detail B has no visible outline. Move the crop toward a visible feature or choose a lower magnification.")
                 }
-                let badge = drawDetailSource(detailWindow.sourceFrame, avoiding: dimensionAreas[detailWindow.view] ?? [])
+                let badge = context.withLayer(.detail) {
+                    drawDetailSource(detailWindow.sourceFrame, avoiding: dimensionAreas[detailWindow.view] ?? [])
+                }
                 dimensionAreas[detailWindow.view, default: []].append(badge)
             }
-            issues += drawCenterMarks(dimensions.marks, sheet: sheet, panels: panels, scale: scale,
-                                     protecting: standaloneMarks, avoiding: &dimensionAreas)
-            let leaderAreas = drawLeaders(sheet, holeCount: shown.holes, threadCount: shown.threads,
-                                          panels: panels, scale: scale, avoiding: dimensionAreas)
+            issues += context.withLayer(.center) {
+                drawCenterMarks(dimensions.marks, sheet: sheet, panels: panels, scale: scale,
+                                protecting: standaloneMarks, avoiding: &dimensionAreas)
+            }
+            let leaderAreas = context.withLayer(.notes) {
+                drawLeaders(sheet, holeCount: shown.holes, threadCount: shown.threads,
+                            panels: panels, scale: scale, avoiding: dimensionAreas)
+            }
             let enabledHoleGuides = holeDimensionGuides ? dimensions.guides.filter { $0.number <= shown.dimensions } : []
             let guides = enabledHoleGuides + pockets.guides.filter { $0.number <= shown.pockets }
             if !guides.isEmpty {
                 for (view, areas) in leaderAreas { dimensionAreas[view, default: []] += areas }
-                drawDimensionGuides(guides, sheet: sheet, panels: panels, scale: scale, avoiding: dimensionAreas)
+                context.withLayer(.dimensions) {
+                    drawDimensionGuides(guides, sheet: sheet, panels: panels, scale: scale, avoiding: dimensionAreas)
+                }
             }
 
             line([CGPoint(x: margin, y: layout.footerRule), CGPoint(x: page.width - margin, y: layout.footerRule)], color: rule)
@@ -936,7 +980,7 @@ struct ShopDrawingPDF: Sendable {
             arrow(at: end, toward: outside ? -along : along, color: secondary)
 
             let labelLine = textLine(label, size: 10, bold: false, color: secondary)
-            let labelWidth = CTLineGetTypographicBounds(labelLine, nil, nil, nil)
+            let labelWidth = labelLine.width
             let center = translated(start, by: along * (span / 2))
             let baseline = translated(center, by: outward * (vertical && outward.x < 0 ? 6 : 13))
             context.saveGState()
@@ -999,27 +1043,78 @@ struct ShopDrawingPDF: Sendable {
                       CGPoint(x: offset + panel.frame.maxY, y: panel.frame.maxY)], color: hatch, width: 0.45)
             }
 
-            context.saveGState()
-            for region in regions { context.addPath(region.path) }
-            context.clip()
-            for offset in stride(from: firstOffset, through: lastOffset, by: spacing) { hatchLine(at: offset) }
-            context.restoreGState()
-
-            for region in regions {
-                try Task.checkCancellation()
-                let nextOffset = firstOffset + (floor((region.lower - firstOffset) / spacing) + 1) * spacing
-                // At a small print scale a whole section face can land between hatch lines.
-                guard region.lower < region.upper, nextOffset >= region.upper else { continue }
+            try context.withLayer(.hatch) {
                 context.saveGState()
-                context.addPath(region.path)
+                for region in regions { context.addPath(region.path) }
                 context.clip()
-                hatchLine(at: (region.lower + region.upper) / 2)
+                for offset in stride(from: firstOffset, through: lastOffset, by: spacing) { hatchLine(at: offset) }
                 context.restoreGState()
+
+                for region in regions {
+                    try Task.checkCancellation()
+                    let nextOffset = firstOffset + (floor((region.lower - firstOffset) / spacing) + 1) * spacing
+                    // At a small print scale a whole section face can land between hatch lines.
+                    guard region.lower < region.upper, nextOffset >= region.upper else { continue }
+                    context.saveGState()
+                    context.addPath(region.path)
+                    context.clip()
+                    hatchLine(at: (region.lower + region.upper) / 2)
+                    context.restoreGState()
+                }
             }
+
+            var segments: [(CGPoint, CGPoint)] = []
             for edge in mesh.edges {
                 try Task.checkCancellation()
-                mesh.forEachDisplaySegment(of: edge) { a, b in line([point(a), point(b)], color: ink, width: 0.9) }
+                mesh.forEachDisplaySegment(of: edge) { a, b in segments.append((point(a), point(b))) }
             }
+            let contours = try sectionContours(segments)
+            context.withLayer(.section) {
+                context.setLineJoin(.round)
+                context.setStrokeColor(ink)
+                context.setLineWidth(0.9)
+                context.addPath(contours)
+                context.strokePath()
+            }
+        }
+
+        private func sectionContours(_ segments: [(CGPoint, CGPoint)]) throws -> CGPath {
+            struct Endpoint: Hashable {
+                let x, y: Int64
+                init(_ point: CGPoint) {
+                    // Merge tessellation endpoints within a fraction of a printed pixel.
+                    x = Int64((point.x * 10_000_000).rounded())
+                    y = Int64((point.y * 10_000_000).rounded())
+                }
+            }
+            let endpoints = segments.map { (Endpoint($0.0), Endpoint($0.1)) }
+            var neighbors: [Endpoint: [Int]] = [:]
+            for (index, pair) in endpoints.enumerated() where pair.0 != pair.1 {
+                neighbors[pair.0, default: []].append(index)
+                neighbors[pair.1, default: []].append(index)
+            }
+            let path = CGMutablePath()
+            var visited = Set<Int>()
+            for (index, pair) in endpoints.enumerated() where pair.0 != pair.1 && !visited.contains(index) {
+                try Task.checkCancellation()
+                visited.insert(index)
+                let forward = neighbors[pair.0]?.count != 2 || neighbors[pair.1]?.count == 2
+                let first = forward ? pair.0 : pair.1
+                var end = forward ? pair.1 : pair.0
+                path.move(to: forward ? segments[index].0 : segments[index].1)
+                path.addLine(to: forward ? segments[index].1 : segments[index].0)
+                while end != first, let adjacent = neighbors[end], adjacent.count == 2,
+                      let next = adjacent.first(where: { !visited.contains($0) }) {
+                    if visited.count.isMultiple(of: 1024) { try Task.checkCancellation() }
+                    visited.insert(next)
+                    let following = endpoints[next]
+                    let followsForward = following.0 == end
+                    end = followsForward ? following.1 : following.0
+                    path.addLine(to: followsForward ? segments[next].1 : segments[next].0)
+                }
+                if end == first { path.closeSubpath() }
+            }
+            return path
         }
 
         private func drawTitleBlock(_ titleBlock: ShopDrawingSettings.TitleBlock,
@@ -1029,12 +1124,12 @@ struct ShopDrawingPDF: Sendable {
             guard !fields.isEmpty else { return bottom }
             let cellPadding = 8.0, lineHeight = 14.0
             let labels = fields.map { textLine($0.0, size: 11, bold: true, color: secondary) }
-            let labelWidth = (labels.map { CTLineGetTypographicBounds($0, nil, nil, nil) }.max() ?? 0) + 2 * cellPadding
+            let labelWidth = (labels.map { $0.width }.max() ?? 0) + 2 * cellPadding
             let valueWidth = width - labelWidth - 2 * cellPadding
             let rows = fields.map { field in
                 wrap(field.1, width: valueWidth, size: 11).map { textLine($0, size: 11, bold: false, color: ink) }
             }
-            guard rows.allSatisfy({ !$0.isEmpty && $0.allSatisfy { CTLineGetTypographicBounds($0, nil, nil, nil) <= valueWidth + 0.01 } }) else {
+            guard rows.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.width <= valueWidth + 0.01 } }) else {
                 return nil
             }
 
@@ -1118,13 +1213,13 @@ struct ShopDrawingPDF: Sendable {
 
             struct PreparedNote {
                 let lines: [String]
-                let value: CTLine?
+                let value: DrawingText?
                 let valueWidth: Double
                 var height: Double { 21 + Double(lines.count - 1) * 14 }
             }
             func prepare(_ row: DimensionNote) -> PreparedNote {
                 let value = row.value.map { textLine($0, size: 11, bold: true, color: ink) }
-                let valueWidth = value.map { CTLineGetTypographicBounds($0, nil, nil, nil) } ?? 0
+                let valueWidth = value.map { $0.width } ?? 0
                 let lines = wrap(row.text, width: width - 32 - valueWidth, size: 11)
                 return PreparedNote(lines: lines, value: value, valueWidth: valueWidth)
             }
@@ -1211,7 +1306,7 @@ struct ShopDrawingPDF: Sendable {
                 for item in projected {
                     let point = item.point
                     let tag = textLine(item.mark.label, size: 9, bold: true, color: accent)
-                    let width = CTLineGetTypographicBounds(tag, nil, nil, nil) + 7
+                    let width = tag.width + 7
                     let options = offsets.map { offset -> CGRect in
                         let label = translated(point, by: offset)
                         return CGRect(x: label.x - width / 2, y: label.y - 6, width: width, height: 12)
@@ -1273,9 +1368,9 @@ struct ShopDrawingPDF: Sendable {
             let normal = SIMD2(-along.y, along.x)
             let drawingArea = panel.frame.insetBy(dx: 6, dy: 29)
             let anchors = [0.5, 0.35, 0.65, 0.2, 0.8].map { translated(start, by: reach * $0) }
-            func placeTag(_ label: String) -> (CTLine, CGPoint, CGRect)? {
+            func placeTag(_ label: String) -> (DrawingText, CGPoint, CGRect)? {
                 let tag = textLine(label, size: 8.5, bold: true, color: accent)
-                let width = CTLineGetTypographicBounds(tag, nil, nil, nil) + 7
+                let width = tag.width + 7
                 for anchor in anchors {
                     for offset in [9.0, -9, 15, -15] {
                         let position = translated(anchor, by: normal * offset)
@@ -1400,7 +1495,7 @@ struct ShopDrawingPDF: Sendable {
             let half = view.extents(of: sheet.size) * scale / 2
             let radius = max(half.x, half.y)
             let tag = textLine(label, size: 9, bold: true, color: accent)
-            let labelWidth = CTLineGetTypographicBounds(tag, nil, nil, nil)
+            let labelWidth = tag.width
             let width = max(label.count == 1 ? 16 : 21, labelWidth + 10)
             let offsets: [SIMD2<Double>] = [SIMD2(0.9, 0.42), SIMD2(-0.9, 0.42), SIMD2(0.9, -0.42), SIMD2(-0.9, -0.42),
                                             SIMD2(0, 0.92), SIMD2(0, -0.92)]
@@ -1518,30 +1613,38 @@ struct ShopDrawingPDF: Sendable {
         private func text(_ value: String, x: Double, y: Double, size: Double, bold: Bool = false,
                           color: CGColor? = nil, maxWidth: Double? = nil) {
             let original = textLine(value, size: size, bold: bold, color: color ?? ink)
-            let line: CTLine
-            if let maxWidth, CTLineGetTypographicBounds(original, nil, nil, nil) > maxWidth {
-                let ellipsis = textLine("…", size: size, bold: bold, color: color ?? ink)
-                guard let clipped = CTLineCreateTruncatedLine(original, maxWidth, .middle, ellipsis) else { return }
-                line = clipped
-            } else {
-                line = original
+            guard let maxWidth, original.width > maxWidth else {
+                drawText(original, x: x, y: y)
+                return
             }
-            drawText(line, x: x, y: y)
+            var best = textLine("…", size: size, bold: bold, color: color ?? ink)
+            guard best.width <= maxWidth else { return }
+            let characters = Array(value)
+            var lower = 1, upper = characters.count - 1
+            while lower <= upper {
+                let count = (lower + upper) / 2
+                let clipped = String(characters.prefix((count + 1) / 2)) + "…" + String(characters.suffix(count / 2))
+                let candidate = textLine(clipped, size: size, bold: bold, color: color ?? ink)
+                if candidate.width <= maxWidth { best = candidate; lower = count + 1 }
+                else { upper = count - 1 }
+            }
+            drawText(best, x: x, y: y)
         }
 
-        private func textLine(_ value: String, size: Double, bold: Bool, color: CGColor) -> CTLine {
-            let font = CTFontCreateWithName((bold ? "HelveticaNeue-Bold" : "HelveticaNeue") as CFString, size, nil)
+        private func textLine(_ value: String, size: Double, bold: Bool, color: CGColor) -> DrawingText {
+            let name = bold ? "HelveticaNeue-Bold" : "HelveticaNeue"
+            let font = CTFontCreateWithName(name as CFString, size, nil)
             let attributes: [NSAttributedString.Key: Any] = [
                 NSAttributedString.Key(kCTFontAttributeName as String): font,
                 NSAttributedString.Key(kCTForegroundColorAttributeName as String): color
             ]
-            return CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: attributes))
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: attributes))
+            return DrawingText(value: value, line: line, fontName: name, fontSize: size, color: color)
         }
 
-        private func drawText(_ line: CTLine, x: Double, y: Double) {
-            context.textMatrix = .identity
-            context.textPosition = CGPoint(x: x, y: y)
-            CTLineDraw(line, context)
+        private func drawText(_ text: DrawingText, x: Double, y: Double) {
+            context.drawText(text.line, value: text.value, at: CGPoint(x: x, y: y),
+                             fontName: text.fontName, size: text.fontSize, color: text.color)
         }
     }
 }

@@ -2843,6 +2843,14 @@ Reopened the part and verified both values. Suppressing the Cut changed both not
 
 The full hosted Xcode suite took 234.93 seconds with 847 passes, three opt-in skips, and zero failures. The test hosts and disposable native app exited. Managed scratch was empty with no new MacCad recovery entries. The disposable model, drawing, build copy, results, and retired test state were removed.
 
+## Native editable shop drawing export
+
+Opened a disposable 80 × 60 × 20 mm plate with a saved A3 sheet at 1:1. From the native **Shop Drawing** window, used **Export** to save PDF, SVG, and DXF. The rendered PDF and SVG showed the same orthographic views, hidden edges, hatched section at Z 16 mm, 4× Detail B, the 32 mm pocket width with +0.1/−0.05 mm tolerance, and the 8 mm pocket depth. The title block retained the text `A&B <Fixture> Ø` as editable SVG text. The DXF declared millimeters and separated visible edges, hidden edges, section lines, hatch lines, dimensions, notes, and detail geometry into layers. It retained both pocket labels as editable text.
+
+The hosted export test measured an 80 mm stock edge in the DXF, checked its closed section contours, and verified that hatching stayed out of a through hole. It also checked that all three formats rejected a sheet whose pocket dimensions had lost their source.
+
+The MCP harness verified all three exports and preserved their existing files when an overwrite attempt encountered a suppressed pocket. The full hosted Xcode suite took 228.25 seconds with 848 passes, three opt-in skips, and zero failures. The source hashes matched before and after the run. The test hosts and native walkthrough app exited, managed scratch was empty, and the temporary and recovery inventories matched their baselines after cleanup.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

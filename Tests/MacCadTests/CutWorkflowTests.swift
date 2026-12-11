@@ -12,6 +12,125 @@ import simd
 
 final class CutWorkflowTests: XCTestCase {
     @MainActor
+    func testEditableDrawingExportsPreserveScaleSectionsAndAnnotations() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(80, 60), thickness: 20, geometry: service)
+        let top = try await stock.topFace(at: 20, geometry: service)
+        let frame = SketchFrame(origin: SIMD3(0, 0, 20), xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+        var rectangle = SketchDraft()
+        let edges = try rectangle.rectangle(Point2(18, 16), Point2(50, 36), dimensioned: true)
+        let sketch = try await add(.sketch(.init(frame: frame, draft: rectangle)),
+                                   inputs: [.face(stock.version, top.key)], to: history)
+        let cut = try await add(.extrude(.init(distance: 8, direction: .reverse, mode: .cut)),
+                                inputs: [.profile(sketch.id), .target(stock.version)], name: "Mounting recess", to: history)
+        let pocketBody = try firstBody(in: history)
+        let pocketTop = try await pocketBody.topFace(at: 20, geometry: service)
+        let pattern = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 24, rowSpacing: 0)
+        let drill = try HoleParameters(frame: frame, center: Point2(12, 46), diameter: 4, depth: .throughAll,
+                                       pattern: .rectangular(pattern))
+        _ = try await add(.hole(drill), inputs: [.target(pocketBody.version), .face(pocketBody.version, pocketTop.key)],
+                          name: "Mounting holes", to: history)
+
+        let part = history.current, body = try firstBody(in: part)
+        let sheet = try await ShopDrawingSheet.prepare(for: body, sectionPosition: .coordinate(16), includesHiddenEdges: true,
+                                                       in: part, geometry: service)
+        let tolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.1, lower: 0.05)
+        let width = try ShopDrawingPocketDimension(view: .top, kind: .width, cutID: cut.id, edgeID: edges[0], tolerance: tolerance)
+        let depth = try ShopDrawingPocketDimension(view: .front, kind: .depth, cutID: cut.id)
+        let centers = sheet.centers(for: .top)
+        XCTAssertEqual(centers.count, 2)
+        let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: XCTUnwrap(centers.first).id,
+                                               second: XCTUnwrap(centers.last).id)
+        let title = try ShopDrawingSettings.TitleBlock(partNumber: "A&B <Fixture> Ø", drawingRevision: "B", material: "Aluminum")
+        let detail = try ShopDrawingSettings.DetailView(view: .top, centerX: 0.45, centerY: 46.0 / 60, magnification: .four)
+        let drawing = try ShopDrawingPDF.render(sheet, dimensions: [spacing], centerMarks: true, holeDimensionGuides: true,
+                                                hiddenEdges: true, printScale: .actualSize, titleBlock: title, detailView: detail,
+                                                pocketDimensions: [width, depth], captureVectors: true)
+        XCTAssertTrue(drawing.issues.isEmpty, drawing.issues.joined(separator: "\n"))
+        let pdfPage = try XCTUnwrap(PDFDocument(data: try ShopDrawingExportFormat.pdf.encode(drawing))?.page(at: 0))
+        try assertDrawingHasHorizontalVectorSpan(80 * ShopDrawingVectorPage.pointsPerMillimeter, on: pdfPage)
+        let plan = try XCTUnwrap(drawing.vectorPage)
+        XCTAssertEqual(plan.bounds.width / ShopDrawingVectorPage.pointsPerMillimeter, 420, accuracy: 1e-8)
+        XCTAssertEqual(plan.bounds.height / ShopDrawingVectorPage.pointsPerMillimeter, 297, accuracy: 1e-8)
+        XCTAssertTrue(Set([.visible, .hidden, .section, .hatch, .dimensions, .notes, .detail]).isSubset(of: Set(plan.items.map(\.layer))))
+
+        let svg = try ShopDrawingExportFormat.svg.encode(drawing)
+        let xml = try XMLDocument(data: svg)
+        let root = try XCTUnwrap(xml.rootElement())
+        XCTAssertEqual(root.localName, "svg")
+        XCTAssertEqual(root.attribute(forName: "width")?.stringValue, "420mm")
+        XCTAssertEqual(root.attribute(forName: "height")?.stringValue, "297mm")
+        let editableText = try xml.nodes(forXPath: "//*[local-name()='text']").compactMap(\.stringValue).joined(separator: " ")
+        for label in ["A&B <Fixture> Ø", "PD1", "PD2", "Detail B", "4×", "Scale 1:1", "Top", "Front", "Right", "Section A-A"] {
+            XCTAssertTrue(editableText.contains(label), label)
+        }
+        XCTAssertFalse(try xml.nodes(forXPath: "//*[local-name()='clipPath']").isEmpty)
+
+        let dxf = try String(decoding: ShopDrawingExportFormat.dxf.encode(drawing), as: UTF8.self)
+            .replacingOccurrences(of: "\r\n", with: "\n")
+        let records = drawingDXFRecords(dxf)
+        for layer in ["VISIBLE", "HIDDEN", "SECTION", "HATCH", "NOTES", "DETAIL", "DIMENSIONS"] {
+            XCTAssertTrue(records.contains { $0.layer == layer }, layer)
+        }
+        XCTAssertTrue(dxf.contains("$INSUNITS\n70\n4"))
+        XCTAssertTrue(records.contains { $0.name == "LWPOLYLINE" && $0.layer == "SECTION" && $0.value(70) == "1" })
+        XCTAssertTrue(records.contains { $0.name == "TEXT" && ($0.value(1)?.contains("PD2") ?? false) })
+        let visibleSpans = records.filter { $0.layer == "VISIBLE" }.flatMap(\.segments)
+        XCTAssertTrue(visibleSpans.contains { a, b in abs(abs(a.x - b.x) - 80) < 1e-5 && abs(a.y - b.y) < 1e-5 })
+        // The XY section is at the upper right of the same A3 physical layout.
+        let panelWidth = (plan.bounds.width - 68 - 305 - 16 - 14) / 2
+        let sectionCenter = SIMD2(48 + 1.5 * panelWidth, 543) / ShopDrawingVectorPage.pointsPerMillimeter
+        let boreCenter = sectionCenter + SIMD2(-28, 16)
+        let hatchSpans = records.filter { $0.layer == "HATCH" }.flatMap(\.segments)
+        XCTAssertFalse(hatchSpans.isEmpty)
+        for (a, b) in hatchSpans {
+            let span = b - a, lengthSquared = simd_length_squared(span)
+            guard lengthSquared > 0 else { continue }
+            let at = min(1, max(0, simd_dot(boreCenter - a, span) / lengthSquared))
+            XCTAssertGreaterThanOrEqual(simd_distance(boreCenter, a + at * span), 1.98)
+        }
+
+        let lost = try ShopDrawingPocketDimension(view: .front, kind: .depth, cutID: CADID())
+        let blocked = try ShopDrawingPDF.render(sheet, pocketDimensions: [lost], captureVectors: true)
+        XCTAssertTrue(blocked.issues.contains { $0.hasPrefix("PD1") })
+        for format in ShopDrawingExportFormat.allCases { XCTAssertThrowsError(try format.encode(blocked)) }
+    }
+
+    private struct DrawingDXFRecord {
+        let name: String
+        let groups: [(Int, String)]
+        var layer: String? { value(8) }
+        func value(_ code: Int) -> String? { groups.first { $0.0 == code }?.1 }
+        var segments: [(SIMD2<Double>, SIMD2<Double>)] {
+            if name == "LINE", let x1 = value(10).flatMap(Double.init), let y1 = value(20).flatMap(Double.init),
+               let x2 = value(11).flatMap(Double.init), let y2 = value(21).flatMap(Double.init) {
+                return [(SIMD2(x1, y1), SIMD2(x2, y2))]
+            }
+            guard name == "LWPOLYLINE" else { return [] }
+            let xs = groups.filter { $0.0 == 10 }.compactMap { Double($0.1) }
+            let ys = groups.filter { $0.0 == 20 }.compactMap { Double($0.1) }
+            let points = zip(xs, ys).map { SIMD2($0, $1) }
+            return Array(zip(points, points.dropFirst()))
+        }
+    }
+
+    private func drawingDXFRecords(_ source: String) -> [DrawingDXFRecord] {
+        let fields = source.split(separator: "\n", omittingEmptySubsequences: false)
+        var result: [DrawingDXFRecord] = [], name = "", groups: [(Int, String)] = []
+        for index in stride(from: 0, to: fields.count - 1, by: 2) {
+            guard let code = Int(fields[index].trimmingCharacters(in: .whitespacesAndNewlines)) else { continue }
+            let value = fields[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if code == 0 {
+                if !name.isEmpty { result.append(DrawingDXFRecord(name: name, groups: groups)) }
+                name = value
+                groups = []
+            } else { groups.append((code, value)) }
+        }
+        if !name.isEmpty { result.append(DrawingDXFRecord(name: name, groups: groups)) }
+        return result
+    }
+
+    @MainActor
     func testShopDrawingPocketDimensionsFollowNamedGeometryAndRoundTrip() async throws {
         let service = geometry
         let (history, stock, extrusion) = try await makeStockHistory(size: Point2(80, 60), thickness: 20, geometry: service)

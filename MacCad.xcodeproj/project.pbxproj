@@ -19,6 +19,9 @@
 		343A4415188A30D51EE336CE /* GeometryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D2D81B24076A742F5335410 /* GeometryService.swift */; };
 		437D58B752D7B7E813B71A64 /* ViewOrientationControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAD110606D00397D105A3091 /* ViewOrientationControl.swift */; };
 		44D91C3F9DA5F86ACD51CCCA /* ShopDrawingDimensionEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84D91FC2A3859B7475E88647 /* ShopDrawingDimensionEditor.swift */; };
+		35B87FFB591C4852962E2055 /* ShopDrawingVectorPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35B87FFB591C4852962E2056 /* ShopDrawingVectorPage.swift */; };
+		35B87FFB591C4852962E2057 /* ShopDrawingSVG.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35B87FFB591C4852962E2058 /* ShopDrawingSVG.swift */; };
+		35B87FFB591C4852962E2059 /* ShopDrawingDXF.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35B87FFB591C4852962E2060 /* ShopDrawingDXF.swift */; };
 		35B87FFB591C4852962E2051 /* ShopDrawingPocketEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35B87FFB591C4852962E2052 /* ShopDrawingPocketEditor.swift */; };
 		35B87FFB591C4852962E2053 /* ShopDrawingPockets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35B87FFB591C4852962E2054 /* ShopDrawingPockets.swift */; };
 		477ACB2B2D6EFEB5FD0C6B9C /* WorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 201C57BAF635C0DA524A0020 /* WorkspaceView.swift */; };
@@ -167,6 +170,9 @@
 		7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseThreeTests.swift; sourceTree = "<group>"; };
 		84C1AF1B05C5E2B308542333 /* SectionControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionControls.swift; sourceTree = "<group>"; };
 		84D91FC2A3859B7475E88647 /* ShopDrawingDimensionEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingDimensionEditor.swift; sourceTree = "<group>"; };
+		35B87FFB591C4852962E2056 /* ShopDrawingVectorPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingVectorPage.swift; sourceTree = "<group>"; };
+		35B87FFB591C4852962E2058 /* ShopDrawingSVG.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingSVG.swift; sourceTree = "<group>"; };
+		35B87FFB591C4852962E2060 /* ShopDrawingDXF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingDXF.swift; sourceTree = "<group>"; };
 		35B87FFB591C4852962E2052 /* ShopDrawingPocketEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingPocketEditor.swift; sourceTree = "<group>"; };
 		35B87FFB591C4852962E2054 /* ShopDrawingPockets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingPockets.swift; sourceTree = "<group>"; };
 		87C296FC1A86612B5BE990D5 /* GeometryInternal.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeometryInternal.h; sourceTree = "<group>"; };
@@ -355,6 +361,9 @@
 				176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */,
 				84C1AF1B05C5E2B308542333 /* SectionControls.swift */,
 				84D91FC2A3859B7475E88647 /* ShopDrawingDimensionEditor.swift */,
+				35B87FFB591C4852962E2056 /* ShopDrawingVectorPage.swift */,
+				35B87FFB591C4852962E2058 /* ShopDrawingSVG.swift */,
+				35B87FFB591C4852962E2060 /* ShopDrawingDXF.swift */,
 				35B87FFB591C4852962E2052 /* ShopDrawingPocketEditor.swift */,
 				35B87FFB591C4852962E2054 /* ShopDrawingPockets.swift */,
 				D16727EEAFD5E220A0C2CDF5 /* ShopDrawingHoles.swift */,
@@ -683,6 +692,9 @@
 				69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */,
 				ED51A3481F77A6B8080E7576 /* SectionControls.swift in Sources */,
 				44D91C3F9DA5F86ACD51CCCA /* ShopDrawingDimensionEditor.swift in Sources */,
+				35B87FFB591C4852962E2055 /* ShopDrawingVectorPage.swift in Sources */,
+				35B87FFB591C4852962E2057 /* ShopDrawingSVG.swift in Sources */,
+				35B87FFB591C4852962E2059 /* ShopDrawingDXF.swift in Sources */,
 				35B87FFB591C4852962E2051 /* ShopDrawingPocketEditor.swift in Sources */,
 				35B87FFB591C4852962E2053 /* ShopDrawingPockets.swift in Sources */,
 				9E52DC70B9B3560E5385D648 /* ShopDrawingHoles.swift in Sources */,

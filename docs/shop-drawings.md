@@ -8,13 +8,15 @@
 2. Choose the **Section plane** (**XY**, **XZ**, or **YZ**). Use **Percentage** to follow the body bounds or **World Coordinate** to place the cut at an exact X, Y, or Z position. Enter a coordinate in document units or a named expression such as `enclosure_height - floor_thickness / 2`, then press Return. **Reverse View** flips the looking direction. The sheet shows Top, Front, Right, and Section A–A at one scale. The cut-line arrows in Front or Right mark the chosen direction. Extension lines on Top and Right show the overall sizes in the document’s display units.
 3. Turn on **Center Marks** to mark each verified opening that faces an orthographic view and has a visible rim. Turn on **Bolt Circles** to draw a pitch centerline for circular patterns with at least two visible openings in that view. Use **Hole Dimensions… → Add Dimension** to locate a center from the left, right, bottom, or top body bound or to measure straight-line, horizontal, or vertical spacing between two centers. Pick Top, Front, or Right and click the centers on the preview. A location dimension draws a guide to the chosen bound. A spacing dimension marks the first and second centers and draws their span. Use the named menus when centers overlap. **Done** returns to the sheet with numbered marks and the current dimensions.
 4. Choose **Save Layout**, then save the MacCad part to keep the body-specific settings. Reopen **Shop Drawing…** to restore the layout. After you commit a model edit, the window refreshes the views, section, and dimensions and keeps the unsaved layout choices for the open body.
-5. Choose **Export PDF…**. If a body or required Hole result is unavailable, repair the feature or choose a different body. If a referenced center is missing or fully covered, open **Hole Dimensions…** to repair or remove its dimension. Uncovering a rim also restores its saved dimension.
+5. Choose **Export**, then **PDF…**, **SVG…**, or **DXF…**. If a body or required Hole result is unavailable, repair the feature or choose a different body. If a referenced center is missing or fully covered, open **Hole Dimensions…** to repair or remove its dimension. Uncovering a rim also restores its saved dimension.
+
+SVG keeps editable paths and text at the selected physical page size. DXF places editable linework and labels on named layers in sheet coordinates measured in millimeters. The drawing labels still use the document units. The views, printed scale, detail enlargement, and validation checks come from the same drawing as the PDF.
 
 While the drawing window is open, switching bodies keeps each body’s unsaved layout choices. Unsubmitted section text comes back if the section axis and its authoring units still match. Use **Save Layout** and save the part to keep the layout for the next session.
 
 You can visit **Percentage** and return to **World Coordinate** with the exact coordinate or expression intact, even when the slider limits the preview to 1% or 99%. Moving the percentage slider or saving the layout in Percentage mode uses the percentage position instead.
 
-You can save a layout while repairing it. **Save Layout** keeps the dimensions you have repaired, along with any unresolved dimensions or saved section expression. On reopening, continue from the saved layout. **Export PDF** becomes available once the remaining issues are resolved.
+You can save a layout while repairing it. **Save Layout** keeps the dimensions you have repaired, along with any unresolved dimensions or saved section expression. On reopening, continue from the saved layout. **Export** becomes available once the remaining issues are resolved.
 
 Choose **Tolerances…** to set the upper and lower deviations of overall X, Y, or Z. Enter the amounts in the units shown. Equal amounts print as ±. Unequal amounts print as +upper/−lower. One blank gives zero on that side, and clearing both removes the tolerance. Choose **Apply**, then **Save Layout** to keep the tolerances with the body. The drawing uses the current nominal dimensions and converts the saved deviations when display units change.
 
@@ -36,37 +38,37 @@ Turn on **Hole Dimension Guides** to show dashed dimension spans and matching D 
 
 Hole callouts include a nonzero **End Offset** for To Face depth. The signed value is measured perpendicular to the selected end face.
 
-After **Scale Body**, MacCad verifies the original holes on the resized solid. The drawing updates diameters, depths, linear pattern spacing, bolt circles, and saved center dimensions. Angles and pattern counts retain their values. If another operation changes or fills a cavity, the drawing identifies the affected Hole and disables PDF export until it can verify it again.
+After **Scale Body**, MacCad verifies the original holes on the resized solid. The drawing updates diameters, depths, linear pattern spacing, bolt circles, and saved center dimensions. Angles and pattern counts retain their values. If another operation changes or fills a cavity, the drawing identifies the affected Hole and disables drawing export until it can verify it again.
 
 Choose a **New Body** result from **Mirror Body** or **Body Pattern** to draw the copy. The sheet follows verified holes on the source at the copy feature’s position in the history. Hole locations and leaders follow the copied rims. Reflecting a bolt circle reverses the signed angular step and sweep. Use **Hole Dimensions** to place the copy’s own center dimensions and save them with its drawing layout.
 
-With **Join Source**, the drawing has separate callouts for the original holes and each set of copied holes. Pick centers across the joined copies to dimension their spacing. A saved dimension follows its chosen copy when you change the pattern pitch. If the join fills a hole or later machining changes one of the copied cavities, the drawing identifies the affected holes and disables PDF export.
+With **Join Source**, the drawing has separate callouts for the original holes and each set of copied holes. Pick centers across the joined copies to dimension their spacing. A saved dimension follows its chosen copy when you change the pattern pitch. If the join fills a hole or later machining changes one of the copied cavities, the drawing identifies the affected holes and disables drawing export.
 
 After **Split Body**, the selected half counts the original hole positions it retains. A callout with a partial pattern shows the source layout and the count verified on that half. Saved dimensions keep their original center references. If the split moves a referenced hole to the other half, repair or remove that dimension before exporting. If the split cuts through a cavity, the drawing identifies that position and omits its machining specification while preserving the callouts for intact holes.
 
-After **Boolean → Intersect**, the drawing counts verified holes from the target and its tools in the retained solid and updates dimensions from the new stock bounds. Fully removed positions leave the callout. If the cut crosses a cavity, the drawing identifies that pattern position and withholds PDF export while keeping specifications for intact holes. Saved dimensions still refer to their original centers, so a dimension on a removed hole needs repair or removal. Blueprint can anchor its callout to a surviving rim.
+After **Boolean → Intersect**, the drawing counts verified holes from the target and its tools in the retained solid and updates dimensions from the new stock bounds. Fully removed positions leave the callout. If the cut crosses a cavity, the drawing identifies that pattern position and withholds drawing export while keeping specifications for intact holes. Saved dimensions still refer to their original centers, so a dimension on a removed hole needs repair or removal. Blueprint can anchor its callout to a surviving rim.
 
 When a later Intersect reuses the same tool and retains the same opening, the hole appears once in the drawing and center picker. A saved dimension from either contributing path still resolves to that opening.
 
 Blind holes drilled from opposite faces have separate callouts when solid material separates them, even if they share an axis. Removing one bore leaves the other callout eligible when its opening, wall, and floor survive.
 
-After **Boolean → Union**, the target's drawing includes verified Hole features from the tool bodies, including consumed tools. Their center dimensions use the joined body's bounds. If added material changes a tool's cavity, the drawing identifies that Hole and withholds PDF export until the cavity is restored.
+After **Boolean → Union**, the target's drawing includes verified Hole features from the tool bodies, including consumed tools. Their center dimensions use the joined body's bounds. If added material changes a tool's cavity, the drawing identifies that Hole and withholds drawing export until the cavity is restored.
 
 Numbered hole and thread leaders attach to verified visible rims. Badge placement uses the available space around each view and favors shorter routes with fewer crossings while keeping clear of dimension labels and cut indicators.
 
 Authored Thread features add a **Thread callouts** section. For example, an M10 × 1.5 note identifies the internal or external form, handedness, threaded length, and world position of the start. The metric designation uses millimeters. Length and position use the document units. A leader attaches when the start rim is visible and identifiable.
 
-Draw a mirrored or patterned **New Body** to see the threads it inherited. **Join Source** shows a separate note for each retained occurrence. A mirror reverses handedness, and **Scale Body** updates the nominal diameter, pitch, threaded length, and start position. If machining changes a copied thread, the sheet identifies that occurrence and disables PDF export while still showing the verified threads.
+Draw a mirrored or patterned **New Body** to see the threads it inherited. **Join Source** shows a separate note for each retained occurrence. A mirror reverses handedness, and **Scale Body** updates the nominal diameter, pitch, threaded length, and start position. If machining changes a copied thread, the sheet identifies that occurrence and disables drawing export while still showing the verified threads.
 
-After **Split Body**, choose a retained half in the **Body** menu. Its sheet shows the verified threads on that half. A split through a threaded region removes the stale specification and disables PDF export for the affected half until the model is repaired.
+After **Split Body**, choose a retained half in the **Body** menu. Its sheet shows the verified threads on that half. A split through a threaded region removes the stale specification and disables drawing export for the affected half until the model is repaired.
 
-After **Boolean → Union**, the target's drawing keeps verified thread notes from both the target and its tools. If another operand fills part of a threaded region, the drawing identifies the Thread and withholds the machining note and PDF export until that region is restored.
+After **Boolean → Union**, the target's drawing keeps verified thread notes from both the target and its tools. If another operand fills part of a threaded region, the drawing identifies the Thread and withholds the machining note and drawing export until that region is restored.
 
-After **Boolean → Intersect**, the drawing keeps verified thread notes from the target and its tools when the threaded region survives. A fully removed region leaves the sheet. If the intersection clips a thread, its drawing identifies the source and blocks PDF export until the region can be verified.
+After **Boolean → Intersect**, the drawing keeps verified thread notes from the target and its tools when the threaded region survives. A fully removed region leaves the sheet. If the intersection clips a thread, its drawing identifies the source and blocks drawing export until the region can be verified.
 
 MacCad uses sampled vector linework for views of bodies with complex spline surfaces, including modeled threads in patterned copies and STEP imports. The PDF footer identifies this linework. Overall dimensions and the section still come from the exact solid. Thread callouts require a verified MacCad Thread feature in the drawing body's history.
 
-The coordinate field keeps a saved expression’s original units and shows its evaluated position in the current document units. Committing a parameter edit moves the cut to the new position. A literal world coordinate stays fixed. If the plane moves outside the body or a parameter is unavailable, the current orthographic views and **Hole Dimensions** remain available. Correct the section input or choose **Use Midpoint** to set a fixed world coordinate halfway through the current body. PDF export becomes available once the section and the rest of the sheet validate.
+The coordinate field keeps a saved expression’s original units and shows its evaluated position in the current document units. Committing a parameter edit moves the cut to the new position. A literal world coordinate stays fixed. If the plane moves outside the body or a parameter is unavailable, the current orthographic views and **Hole Dimensions** remain available. Correct the section input or choose **Use Midpoint** to set a fixed world coordinate halfway through the current body. drawing export becomes available once the section and the rest of the sheet validate.
 
 Use **Cancel Export** while MacCad is preparing the PDF. An earlier file stays intact until the new sheet is installed. MacCad reports the destination when the export finishes.
 
@@ -74,7 +76,7 @@ Use **Paper** to choose A3, A4, Letter (11 × 8.5 in), or Tabloid (17 × 11 in) 
 
 Use the plus and minus controls beside **Preview zoom** to inspect callouts, then scroll to see more of the enlarged sheet. Choose **Fit Page** to see the whole sheet again. The same body's preview keeps its zoom as the sheet updates. **Scale** still sets the print ratio.
 
-Moving or reversing the cut updates the section while reusing the other views. The previous sheet stays visible with an **Updating drawing** indicator until the new sheet is ready. PDF export uses the refreshed sheet.
+Moving or reversing the cut updates the section while reusing the other views. The previous sheet stays visible with an **Updating drawing** indicator until the new sheet is ready. drawing export uses the refreshed sheet.
 
 Use **Title Block…** to add the part number, drawing revision, or material. Choose **Apply** to update the sheet and **Save Layout** to keep the entries with that body. The model revision shown in the header continues to track the geometry.
 
@@ -94,7 +96,7 @@ For a rectangular sketch on a planar face of the target, use a one-sided **Cut**
 
 Enter optional upper and lower tolerance magnitudes, then add the dimension. **Save Layout** keeps the references with the body. The drawing pairs pocket dimensions with their **PD** guides and recalculates their values after model edits.
 
-Width remains available while the full rectangular floor and chosen visible edge survive later operations. Depth requires the intact entry and floor, and follows compatible downstream Hole features. Use **Repair** to choose a new reference, or remove the dimension. An unavailable reference leaves the current preview available and blocks PDF export.
+Width remains available while the full rectangular floor and chosen visible edge survive later operations. Depth requires the intact entry and floor, and follows compatible downstream Hole features. Use **Repair** to choose a new reference, or remove the dimension. An unavailable reference leaves the current preview available and blocks drawing export.
 
 ![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](screenshots/bolt-circle-shop-drawing.jpg)
 

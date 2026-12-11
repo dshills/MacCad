@@ -324,6 +324,15 @@ struct ShopDrawingPanel: View {
         let titleBlock: ShopDrawingSettings.TitleBlock
         let overallTolerances: ShopDrawingSettings.OverallTolerances
         let detailView: ShopDrawingSettings.DetailView?
+
+        func render(_ sheet: ShopDrawingSheet, captureVectors: Bool = false) throws -> ShopDrawingPDF {
+            try ShopDrawingPDF.render(sheet, dimensions: dimensions, centerMarks: centerMarks,
+                                      boltCircles: boltCircles, holeDimensionGuides: holeDimensionGuides,
+                                      hiddenEdges: hiddenEdges, isometricView: isometricView,
+                                      paperSize: paperSize, printScale: printScale, titleBlock: titleBlock,
+                                      overallTolerances: overallTolerances, detailView: detailView,
+                                      pocketDimensions: pocketDimensions, captureVectors: captureVectors)
+        }
     }
 
     private struct Preview {
@@ -573,9 +582,13 @@ struct ShopDrawingPanel: View {
                     Button(export.isStopping ? "Canceling…" : "Cancel Export") { stopExport(.canceled) }
                         .disabled(export.isStopping)
                 } else {
-                    Button("Export PDF…", action: exportPDF)
-                        .buttonStyle(.borderedProminent)
-                        .disabled(document.editing || hasLayoutEditor || coordinatePending || current?.pdf.issues.isEmpty != true)
+                    Menu("Export", systemImage: "square.and.arrow.up") {
+                        ForEach(ShopDrawingExportFormat.allCases, id: \.rawValue) { format in
+                            Button("\(format.title)…") { exportDrawing(format) }
+                        }
+                    }
+                    .menuStyle(.borderedButton)
+                    .disabled(document.editing || hasLayoutEditor || coordinatePending || current?.pdf.issues.isEmpty != true)
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -905,14 +918,7 @@ struct ShopDrawingPanel: View {
                                                            includesHiddenEdges: key.hiddenEdges, includesIsometricView: key.isometricView,
                                                            in: part, geometry: document.geometry)
             }
-            let pdf = try await ShopDrawingPDF.renderPreview { [sheet] in
-                try ShopDrawingPDF.render(sheet, dimensions: key.dimensions, centerMarks: key.centerMarks,
-                                          boltCircles: key.boltCircles, holeDimensionGuides: key.holeDimensionGuides,
-                                          hiddenEdges: key.hiddenEdges, isometricView: key.isometricView,
-                                          paperSize: key.paperSize, printScale: key.printScale,
-                                          titleBlock: key.titleBlock, overallTolerances: key.overallTolerances,
-                                          detailView: key.detailView, pocketDimensions: key.pocketDimensions)
-            }
+            let pdf = try await ShopDrawingPDF.renderPreview { [sheet] in try key.render(sheet) }
             try Task.checkCancellation()
             guard key == request else { return }
             guard let rendered = PDFDocument(data: pdf.data), rendered.pageCount == 1 else {
@@ -944,27 +950,47 @@ struct ShopDrawingPanel: View {
         if let request { feedback = (request, message) }
     }
 
-    private func exportPDF() {
+    private func exportDrawing(_ format: ShopDrawingExportFormat) {
         guard export == nil, !document.editing, !hasLayoutEditor, !coordinatePending,
               let current, current.pdf.issues.isEmpty else { return }
         let window = NSApp.keyWindow
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.pdf]
-        panel.nameFieldStringValue = current.sheet.bodyName.replacingOccurrences(of: "/", with: "-") + " Drawing.pdf"
+        let type: UTType = switch format {
+        case .pdf: .pdf
+        case .svg: .svg
+        case .dxf: UTType(filenameExtension: format.rawValue, conformingTo: .data) ?? .data
+        }
+        panel.title = "Export Shop Drawing as \(format.title)"
+        panel.allowedContentTypes = [type]
+        panel.allowsOtherFileTypes = false
+        let name = current.sheet.bodyName.replacingOccurrences(of: "/", with: "-")
+        panel.nameFieldStringValue = "\(name) Drawing.\(format.rawValue)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard window?.isVisible != false, !document.editing, !hasLayoutEditor, !coordinatePending, request == current.request else {
             report("The part changed. Export the refreshed drawing.")
             return
         }
+        guard url.pathExtension.lowercased() == format.rawValue else {
+            report("Use the .\(format.rawValue) extension for \(format.title) drawings.")
+            return
+        }
 
         feedback = nil
-        let key = current.request, data = current.pdf.data
+        let key = current.request, sheet = current.sheet, pdf = current.pdf
         let ticket = ShopDrawingExportTicket()
+        let validate: @Sendable () throws -> Void = {
+            try Task.checkCancellation()
+            try ticket.validate()
+        }
         let task = Task {
             defer { export = nil }
             do {
-                try await STEPDestination.write(to: url, beforeReplacement: { try ticket.validate() }) { stagedFile in
-                    try Task.checkCancellation()
+                try await STEPDestination.write(to: url, beforeReplacement: validate) { stagedFile in
+                    try validate()
+                    let drawing = format == .pdf ? pdf : try key.render(sheet, captureVectors: true)
+                    try validate()
+                    let data = try format.encode(drawing)
+                    try validate()
                     try data.write(to: stagedFile)
                 }
                 if request == key { report("Exported \(url.path)") }
@@ -973,7 +999,7 @@ struct ShopDrawingPanel: View {
                 if error is CancellationError || error is ShopDrawingExportTicket.Interruption {
                     switch ticket.reason {
                     case .drawingChanged: report("The part changed. Export the refreshed drawing.")
-                    case .canceled: report("PDF export canceled.")
+                    case .canceled: report("\(format.title) export canceled.")
                     case .closed, nil: break
                     }
                 } else {

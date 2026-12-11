@@ -12,12 +12,12 @@ MacCad is an offline, native macOS application for creating and editing precise 
 | PLAT-02 | Creating, editing, saving, recovering, importing, and exporting documents shall work without a network connection, account, or server. MacCad shall send no document content, telemetry, or crash reports to a service. |
 | PLAT-03 | The initial distribution shall be a Developer ID–signed and notarized direct download with embedded dependencies. A clean supported Mac shall launch the app without Homebrew, developer tools, or a separate OCCT installation. The release shall include third-party notices and a documented, verified redistribution route for the pinned OCCT build and bundled libraries. |
 | SCOPE-01 | A document shall contain an ordered parametric feature history and zero or more named solid bodies. Support multiple independent bodies per document and explicit references to earlier active bodies. |
-| SCOPE-02 | Open native MacCad packages. Exchange solids as STEP, export binary STL, and export single-body shop drawings and exploded assembly sheets as PDF. Import and export planar sketch geometry as bounded ASCII DXF. |
+| SCOPE-02 | Open native MacCad packages. Exchange solids as STEP and export binary STL. Export single-body shop drawings as PDF, SVG, and DXF and exploded assembly sheets as PDF. Import and export planar sketch geometry as bounded ASCII DXF. |
 | SCOPE-03 | Offer opt-in local Model Context Protocol (MCP) control of native document windows, parametric modeling, inspection, viewport presentation, and exchange. The client shall start MacCad with `--mcp` and communicate through standard input and output. |
 
 ### Out of scope
 
-Assembly mates, linked external parts, dimensioned multi-body and multi-page drawings, pocket dimensions and custom dimension placement, sheet metal, tapered, left-hand, multi-start, and nonmetric threads, tolerance-class certification, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. Drawing DXF, DWG, IGES, Parasolid, 3MF, and STL import are deferred.
+Assembly mates, linked external parts, dimensioned multi-body and multi-page drawings, custom dimension placement, sheet metal, tapered, left-hand, multi-start, and nonmetric threads, tolerance-class certification, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. Import of drawing DXF, DWG, IGES, Parasolid, 3MF, and STL is deferred.
 
 The reference workload and response targets in Section 11 define the 1.0 size envelope for interactive performance.
 
@@ -378,6 +378,8 @@ A `spline` stores `start`, `control1`, `control2`, and `end` as two-component lo
 **DRAW-20.** The exploded assembly drawing shall default to a white Engineering sheet. Offer a Presentation style with a navy background, shaded solid geometry colored by exploded group, and light vector labels and guides. A shaded inset shall show the assembled positions. Render both views from the current visible bodies and saved layout. Use the same preview generation for the PDF export and invalidate it when the style or source changes.
 
 **DRAW-21.** Pocket Dimensions shall measure a retained rectangular, untapered, one-sided fixed-depth Cut based on a sketch on the target body's planar face. Measure width along a visible native floor edge in an end-on view and depth between the native entry and floor planes in a perpendicular view. Let users pick the marked edge or span in the preview or from a named list. Save the Cut and floor-side identities, the view, and optional bilateral tolerances per body. Provide edit, repair, and removal. Each replay shall trace the exact floor through the body history in order. A later non-Hole operation shall prevent depth association. A lost, obscured, or ambiguous reference shall suppress its value and block PDF export until repaired or removed. Do not reassign a saved dimension to a different edge or Cut automatically.
+
+**DRAW-22.** Export the same current single-body sheet as PDF, SVG, or DXF through the drawing window or local MCP. Preserve the selected paper size, print scale, views, section hatching, detail crops, and verified annotations. SVG shall contain editable paths and text with physical page dimensions. DXF shall use editable sheet-space geometry in millimeters and named layers. Clip DXF strokes to the visible page geometry, including section material and covered annotation areas. Apply the same generation, repair, cancellation, and coordinated replacement checks to every format.
 
 ## 9. Implementation constraints
 
