@@ -19,14 +19,23 @@ public enum STEPDestination {
         defer { try? FileManager.default.removeItem(at: staging) }
         let stagedFile = staging.appendingPathComponent(destination.lastPathComponent)
         try await writer(stagedFile)
-        try Task.checkCancellation()
-        try replace(destination, with: stagedFile, expecting: expected, beforeReplacement: beforeReplacement)
+        let coordinator = NSFileCoordinator()
+        do {
+            try await withTaskCancellationHandler {
+                try Task.checkCancellation()
+                try replace(destination, with: stagedFile, expecting: expected, using: coordinator,
+                            beforeReplacement: beforeReplacement)
+            } onCancel: { coordinator.cancel() }
+        } catch let error as CocoaError where error.code == .userCancelled {
+            throw CancellationError()
+        }
         if let afterReplacement { await afterReplacement() }
     }
 
     private static func replace(_ destination: URL, with stagedFile: URL, expecting expected: FileVersion?,
+                                using coordinator: NSFileCoordinator,
                                 beforeReplacement: (@Sendable () throws -> Void)?) throws {
-        try coordinate(destination, writing: true) { url in
+        try coordinate(destination, writing: true, using: coordinator) { url in
             try stagedFile.withUnsafeFileSystemRepresentation { source in
                 try url.withUnsafeFileSystemRepresentation { target in
                     guard let source, let target else { throw CocoaError(.fileWriteInvalidFileName) }

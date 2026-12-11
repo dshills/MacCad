@@ -39,10 +39,10 @@ func posixError(_ code: Int32 = errno) -> NSError {
     NSError(domain: NSPOSIXErrorDomain, code: Int(code))
 }
 
-func coordinate<T>(_ url: URL, writing: Bool, body: (URL) throws -> T) throws -> T {
+func coordinate<T>(_ url: URL, writing: Bool, using coordinator: NSFileCoordinator = NSFileCoordinator(),
+                   body: (URL) throws -> T) throws -> T {
     var coordinationError: NSError?
     var result: Result<T, Error>?
-    let coordinator = NSFileCoordinator()
     if writing {
         coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { access in
             result = Result { try body(access) }

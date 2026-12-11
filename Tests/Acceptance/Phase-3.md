@@ -2609,6 +2609,14 @@ In the native app, the clipboard contained a circle with a named 4 mm radius. Af
 
 Three focused hosted checks passed. They covered both coincidence outcomes, the pasted formula after Finish Sketch, existing cross-document Paste behavior, and preview framing after a rejected placement.
 
+## Cancel a STEP export waiting for destination access
+
+The native app staged the plate export beside a disposable STEP destination held by a separate file presenter. **Cancel Export** removed the staged file and returned to the model while the presenter was still holding access. The original STEP file had the same SHA-256 digest before cancellation, before the presenter released the file, and after the app quit.
+
+The four focused exchange checks passed. They covered cancellation while waiting for a file presenter, cancellation during final replacement validation, and successful publication when cancellation arrived after replacement. The focused Paste and exchange runs overlapped in separate DerivedData folders.
+
+The integrated hosted Xcode suite for both fixes took 239.70 seconds including the build, with 795 passes, three opt-in skips, and zero failures. Both native instances and the file presenter exited. Disposable packages, STEP files, screenshots, source copies, focused builds, and Xcode results were removed. Project scratch was empty, and the temporary and recovery directories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -1619,6 +1619,50 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), try Data(contentsOf: fixture))
     }
 
+    func testSTEPExportCanCancelBeforeTheDestinationPresenterReleasesTheFile() async throws {
+        let directory = try temporaryFolder()
+        let destination = directory.appendingPathComponent("Coordinated.step")
+        let original = Data("previous export".utf8)
+        try original.write(to: destination)
+        let requested = expectation(description: "STEP export requested coordinated replacement")
+        let completed = expectation(description: "STEP export canceled while access is pending")
+        let relinquished = expectation(description: "Presenter relinquished the destination")
+        let proceed = DispatchSemaphore(value: 0)
+        let presenter = STEPWritePresenter(destination: destination) { allow in
+            requested.fulfill()
+            _ = proceed.wait(timeout: .now() + 15)
+            allow(nil)
+            relinquished.fulfill()
+        }
+        NSFileCoordinator.addFilePresenter(presenter)
+        defer {
+            proceed.signal()
+            NSFileCoordinator.removeFilePresenter(presenter)
+        }
+
+        let exporting = Task {
+            defer { completed.fulfill() }
+            try await STEPDestination.write(to: destination, afterReplacement: {
+                XCTFail("Replacement must not start while the presenter holds the file.")
+            }) { stagedFile in
+                try Data("replacement export".utf8).write(to: stagedFile)
+            }
+        }
+        await fulfillment(of: [requested], timeout: 4)
+        exporting.cancel()
+        await fulfillment(of: [completed], timeout: 4)
+        XCTAssertEqual(try Data(contentsOf: destination), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [destination.lastPathComponent])
+
+        proceed.signal()
+        await fulfillment(of: [relinquished], timeout: 4)
+        do {
+            try await exporting.value
+            XCTFail("Expected cancellation before replacing the destination.")
+        } catch is CancellationError {}
+        XCTAssertEqual(try Data(contentsOf: destination), original)
+    }
+
     func testModeledThreadsFitAndRespectTheInternalEndLimit() async throws {
         let frame = SketchFrame(.xy), pitch = 1.5, length = 6.0
         let shaftProfile = try SketchDraft.circle(center: .zero, radius: 5, positioned: true)
@@ -2862,6 +2906,23 @@ private final class STEPReadPresenter: NSObject, NSFilePresenter, @unchecked Sen
 
     func relinquishPresentedItem(toReader reader: @escaping Reader) {
         beforeRead(reader)
+    }
+}
+
+private final class STEPWritePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
+    typealias Writer = @Sendable ((@Sendable () -> Void)?) -> Void
+
+    let presentedItemURL: URL?
+    let presentedItemOperationQueue = OperationQueue()
+    private let beforeWrite: @Sendable (Writer) -> Void
+
+    init(destination: URL, beforeWrite: @escaping @Sendable (Writer) -> Void) {
+        presentedItemURL = destination
+        self.beforeWrite = beforeWrite
+    }
+
+    func relinquishPresentedItem(toWriter writer: @escaping Writer) {
+        beforeWrite(writer)
     }
 }
 
