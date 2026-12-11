@@ -2069,6 +2069,16 @@ A disposable copy with a cut through one rim kept the three verified callouts. T
 
 The full hosted Xcode suite ran on `9e572a6` plus this milestone in an isolated source snapshot during separate onboarding work. Wall time was 157.09 seconds with 743 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Project scratch was empty, and the system temporary and recovery inventories matched their baselines after cleanup. The disposable models, PDF, render, source snapshot, and Xcode results were removed.
 
+## Blueprint callouts on joined body copies
+
+On a single joined plate with two mirrored bolt circles, selecting **Mounting Bolt Circle** showed three Ø4 mm through holes, Ø8 mm countersinks at 90°, and a Ø12 mm pitch circle with a +90° step and +180° sweep. The callout stayed when selection cleared after pinning it. Changing `bore_diameter` to 5 mm updated the pinned text and the plate.
+
+On a disposable copy with a cut through an original rim, Blueprint showed no Hole callout while its pane contained only the original openings. Widening the pane to reveal the reflected set placed the leader on an intact rim. The label read **Reflected copy** and showed −90° step and −180° sweep. Suppressing the cut restored the +90° step and +180° sweep on the original rim.
+
+Five focused hosted tests passed. They verified the joined rim and angular sign, occlusion of one or both groups, an invalid original cavity, named dimension replay, Undo, Redo, and persistence. The same run checked existing Blueprint cavity validation and leaders, and shop drawings of scaled and joined copies.
+
+The full hosted Xcode suite ran on an isolated snapshot of `ec9375f` with this milestone during separate onboarding work. It finished in 157.64 seconds with 744 passes, three opt-in skips, and zero failures. The native and hosted apps exited. Project scratch was empty and the system temporary and recovery inventories matched their baselines after cleanup. The disposable documents, source snapshot, and Xcode results were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

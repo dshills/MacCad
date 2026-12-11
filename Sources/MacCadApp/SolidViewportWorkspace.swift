@@ -366,7 +366,7 @@ struct SolidViewportWorkspace: View {
     }
 
     private enum BlueprintAnchors: Sendable {
-        case hole(BlueprintHoleAnchors), face(BlueprintFaceAnchors), diameter(BlueprintDiameterCallout)
+        case hole(BlueprintHoleCallout), face(BlueprintFaceAnchors), diameter(BlueprintDiameterCallout)
     }
 
     private enum BlueprintDraftWalls: Sendable {
@@ -375,7 +375,7 @@ struct SolidViewportWorkspace: View {
     }
 
     private enum BlueprintFeature: Sendable {
-        case hole(HoleParameters, BlueprintHolePath, CutPatternDiagnostics?)
+        case hole(BlueprintHoleCallout.Source)
         case fillet(Double, Double?, BlueprintFacePath)
         case chamfer(BlueprintChamferAnnotation, BlueprintFacePath)
         case draft(Double, BlueprintFacePath, walls: BlueprintDraftWalls)
@@ -383,7 +383,7 @@ struct SolidViewportWorkspace: View {
 
         var mesh: DisplayMesh {
             switch self {
-            case .hole(_, let path, _): path.body.scene.mesh
+            case .hole(let source): source.body.scene.mesh
             case .fillet(_, _, let path), .chamfer(_, let path), .draft(_, let path, _): path.body.scene.mesh
             case .diameter(let selection): selection.body.scene.mesh
             }
@@ -391,11 +391,7 @@ struct SolidViewportWorkspace: View {
 
         func makeAnchors(using geometry: GeometryService) async throws -> BlueprintAnchors? {
             switch self {
-            case .hole(let parameters, let path, let diagnostics):
-                guard try await path.retainsCavity(using: geometry) else { return nil }
-                return .hole(BlueprintHoleAnchors(parameters: parameters, frame: path.frame,
-                                                  mesh: path.body.scene.mesh, sketchCenters: path.sketchCenters,
-                                                  diagnostics: diagnostics, lengthScale: path.lengthScale))
+            case .hole(let source): return try await source.verify(using: geometry).map(BlueprintAnchors.hole)
             case .fillet(_, _, let path): return try await .face(path.filletAnchors(using: geometry))
             case .chamfer(_, let path): return try await .face(path.chamferAnchors(using: geometry))
             case .draft(_, let path, let walls):
@@ -440,8 +436,8 @@ struct SolidViewportWorkspace: View {
             let sourceBody = bodies.first { $0.id == source.bodyId }
             let candidates = sourceBody.map { [$0] } ?? bodies
             for body in candidates {
-                guard let path = BlueprintHolePath(from: source, to: body, in: part) else { continue }
-                return BlueprintAnnotation(source: .feature(id), feature: .hole(parameters, path, part.patternCutDiagnostics[id]))
+                guard let callout = BlueprintHoleCallout.Source(hole: parameters, from: source, to: body, in: part) else { continue }
+                return BlueprintAnnotation(source: .feature(id), feature: .hole(callout))
             }
             return nil
         }
@@ -555,14 +551,10 @@ struct SolidViewportWorkspace: View {
                                 bodies: [EvaluatedBody]) -> BlueprintCalloutLabel? {
         let unit = document.unit
         switch feature {
-        case .hole(let hole, let path, let diagnostics):
-            if case .hole(let anchors) = anchors {
-                let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
-                                                         lengthScale: path.lengthScale, angularSense: path.angularSense)
-                return BlueprintCalloutLabel(tint: style.linear, lines: annotation.lines) { projection in
-                    guard simd_dot(path.outward, SIMD3<Double>(projection.camera.eyeDirection)) > 0.05
-                    else { return nil }
-                    return anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
+        case .hole:
+            if case .hole(let callout) = anchors {
+                return BlueprintCalloutLabel(tint: style.linear) { projection in
+                    callout.label(in: projection, bodies: bodies, unit: unit)
                 }
             }
         case .fillet(let radius, let endRadius, let path):
@@ -949,8 +941,8 @@ struct BlueprintRigidPlacement: Sendable {
     }
 }
 
-struct HoleBodyHistory {
-    struct Step {
+struct HoleBodyHistory: Sendable {
+    struct Step: Sendable {
         let feature: Feature
         let body: EvaluatedBody
         let copy: BodyCopyPlacement?
@@ -994,9 +986,33 @@ struct BlueprintHolePath: Sendable {
     let copies: [ShopDrawingHoleCenter.Copy]; let copyLabels: [String]
     private let evidence: CavityEvidence?
 
-    @MainActor
+    static func resolve(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation,
+                        history: HoleBodyHistory? = nil) throws -> [Self] {
+        let history = history ?? HoleBodyHistory(of: body, in: part)
+        let unavailable = ModelInputError("The Hole cannot be verified on the current body.", fields: .target)
+        guard let sourceIndex = history.steps.firstIndex(where: { $0.body.version == source }) else { throw unavailable }
+        var selections: [[CADID: JoinedBodyCopy]] = [[:]]
+        for step in history.steps[..<sourceIndex].reversed() {
+            guard let copies = part.joinedBodyCopies[step.feature.id] else { continue }
+            // Repeated joins can multiply the number of distinct cavities to verify.
+            guard selections.count <= CutPattern.maximumInstances / (copies.count + 1) else {
+                throw ModelInputError("The Hole has too many joined copies to verify.", fields: .target)
+            }
+            let previous = selections
+            for copy in copies {
+                selections += previous.map { $0.merging([step.feature.id: copy]) { _, selected in selected } }
+            }
+        }
+        return try selections.map { selection in
+            try Task.checkCancellation()
+            guard let path = Self(from: source, to: body, in: part, history: history, joinedSelections: selection)
+            else { throw unavailable }
+            return path
+        }
+    }
+
     init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation, history: HoleBodyHistory? = nil,
-          joinedSelections: [CADID: JoinedBodyCopy]? = nil) {
+          joinedSelections: [CADID: JoinedBodyCopy] = [:]) {
         let history = history ?? HoleBodyHistory(of: body, in: part)
         guard let index = history.steps.firstIndex(where: { $0.body.version == source }) else { return nil }
         let drilled = history.steps[index].body, feature = history.steps[index].feature
@@ -1037,7 +1053,7 @@ struct BlueprintHolePath: Sendable {
             let solid = step.body.scene.solid
             if let copy = step.copy { place(copy, on: solid); continue }
             let operation: GeometryService.HoleFaceTransition.Operation
-            if let joinedSelections, part.joinedBodyCopies[step.feature.id] != nil {
+            if part.joinedBodyCopies[step.feature.id] != nil {
                 if let copy = joinedSelections[step.feature.id] {
                     place(copy.placement, on: copy.solid)
                     copies.append(.init(featureID: step.feature.id, key: copy.key))
@@ -1302,8 +1318,80 @@ struct BlueprintDiameterCallout: Sendable {
     }
 }
 
+struct BlueprintHoleCallout: Sendable {
+    struct Source: Sendable {
+        let body: EvaluatedBody
+        private let hole: HoleParameters
+        private let part: PartEvaluation
+        private let version: BodyVersion
+        private let history: HoleBodyHistory
+
+        init?(hole: HoleParameters, from version: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation) {
+            let history = HoleBodyHistory(of: body, in: part)
+            guard BlueprintHolePath(from: version, to: body, in: part, history: history) != nil else { return nil }
+            self.body = body
+            self.hole = hole
+            self.part = part
+            self.version = version
+            self.history = history
+        }
+
+        func verify(using geometry: GeometryService) async throws -> BlueprintHoleCallout? {
+            let paths = try BlueprintHolePath.resolve(from: version, to: body, in: part, history: history)
+            let diagnostics = part.patternCutDiagnostics[version.featureId]
+            var openings: [Opening] = []
+            for path in paths {
+                try Task.checkCancellation()
+                do {
+                    guard try await path.retainsCavity(using: geometry) else { continue }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    continue
+                }
+                let anchors = BlueprintHoleAnchors(parameters: hole, frame: path.frame, mesh: body.scene.mesh,
+                                                  sketchCenters: path.sketchCenters, diagnostics: diagnostics,
+                                                  lengthScale: path.lengthScale)
+                guard !anchors.isEmpty else { continue }
+                openings.append(Opening(anchors: anchors, outward: path.outward, lengthScale: path.lengthScale,
+                                        angularSense: path.angularSense, copyLabels: path.copyLabels))
+            }
+            try Task.checkCancellation()
+            guard !openings.isEmpty else { return nil }
+            return BlueprintHoleCallout(version: body.version, hole: hole, diagnostics: diagnostics, openings: openings)
+        }
+    }
+
+    private struct Opening: Sendable {
+        let anchors: BlueprintHoleAnchors
+        let outward: SIMD3<Double>
+        let lengthScale: Double
+        let angularSense: Double
+        let copyLabels: [String]
+    }
+
+    private let version: BodyVersion
+    private let hole: HoleParameters
+    private let diagnostics: CutPatternDiagnostics?
+    private let openings: [Opening]
+
+    func label(in projection: BlueprintProjection, bodies: [EvaluatedBody], unit: LengthUnit) -> (point: CGPoint, lines: [String])? {
+        let eye = SIMD3<Double>(projection.camera.eyeDirection)
+        for opening in openings where simd_dot(opening.outward, eye) > 0.05 {
+            guard let point = opening.anchors.visiblePoint(in: projection, on: version, bodies: bodies) else { continue }
+            let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
+                                                     lengthScale: opening.lengthScale, angularSense: opening.angularSense)
+            let lines = opening.copyLabels.isEmpty ? annotation.lines
+                : [opening.copyLabels.joined(separator: " · ")] + annotation.lines
+            return (point, lines)
+        }
+        return nil
+    }
+}
+
 struct BlueprintHoleAnchors: Sendable {
     private let anchors: BlueprintEdgeAnchors
+    var isEmpty: Bool { anchors.edges.isEmpty }
 
     init(parameters: HoleParameters, frame: SketchFrame, mesh: DisplayMesh, sketchCenters: [Point2]? = nil,
          diagnostics: CutPatternDiagnostics? = nil, lengthScale: Double = 1) {
@@ -1525,8 +1613,16 @@ struct BlueprintCalloutPlacement {
 
 private struct BlueprintCalloutLabel {
     let tint: Color
-    let lines: [String]
-    let anchorPoint: (BlueprintProjection) -> CGPoint?
+    let resolve: (BlueprintProjection) -> (point: CGPoint, lines: [String])?
+
+    init(tint: Color, resolve: @escaping (BlueprintProjection) -> (point: CGPoint, lines: [String])?) {
+        self.tint = tint
+        self.resolve = resolve
+    }
+
+    init(tint: Color, lines: [String], anchorPoint: @escaping (BlueprintProjection) -> CGPoint?) {
+        self.init(tint: tint) { projection in anchorPoint(projection).map { ($0, lines) } }
+    }
 }
 
 private struct BlueprintCallouts: View {
@@ -1548,17 +1644,17 @@ private struct BlueprintCallouts: View {
             let font = Font.system(.caption, design: .monospaced)
             let ideal = CGFloat.greatestFiniteMagnitude
             let idealSize = CGSize(width: ideal, height: ideal)
-            let projected = labels.compactMap { label in label.anchorPoint(projection).map { (label, $0) } }
+            let projected = labels.compactMap { label in label.resolve(projection).map { (label.tint, $0.point, $0.lines) } }
             let anchors = projected.map(\.1)
             var occupied = obstructions
             var leaders: [(anchor: CGPoint, contact: CGPoint)] = []
             var ink = context
             ink.clip(to: Path(pane))
-            for (label, anchor) in projected {
-                let wrapped = BlueprintCalloutPlacement.wrappedLines(label.lines, width: width) { line in
+            for (tint, anchor, lines) in projected {
+                let wrapped = BlueprintCalloutPlacement.wrappedLines(lines, width: width) { line in
                     ink.resolve(Text(line).font(font)).measure(in: idealSize).width
                 }
-                let text = ink.resolve(Text(wrapped.joined(separator: "\n")).font(font).foregroundStyle(label.tint))
+                let text = ink.resolve(Text(wrapped.joined(separator: "\n")).font(font).foregroundStyle(tint))
                 let textSize = text.measure(in: CGSize(width: width, height: .greatestFiniteMagnitude))
                 let boxSize = CGSize(width: min(width, ceil(textSize.width)) + 2 * padding.width,
                                      height: ceil(textSize.height) + 2 * padding.height)
@@ -1570,7 +1666,7 @@ private struct BlueprintCallouts: View {
                 var leader = Path()
                 leader.move(to: anchor)
                 leader.addLine(to: placement.contact)
-                ink.stroke(leader, with: .color(label.tint.opacity(0.8)), lineWidth: 1)
+                ink.stroke(leader, with: .color(tint.opacity(0.8)), lineWidth: 1)
                 ink.fill(Path(roundedRect: placement.box, cornerRadius: 4), with: .color(style.paper.opacity(0.96)))
                 ink.draw(text, in: placement.box.insetBy(dx: padding.width, dy: padding.height))
             }

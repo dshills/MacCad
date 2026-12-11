@@ -5351,6 +5351,84 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(try ShopDrawingPDF.render(damaged).issues.contains { $0.contains(rejected.title) })
     }
 
+    @MainActor func testBlueprintUsesTheVisibleVerifiedRimOnAJoinedMirror() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 24), thickness: 8, geometry: service)
+        func diameter(_ value: Int) throws -> DocumentParameter {
+            try .init(name: "bore_diameter", kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        try await setParameters([diameter(4)], in: history)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let parameters = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 8),
+                                            pitchCircle: .init(diameter: 12, seedAngle: 0), diameter: 4, depth: .throughAll,
+                                            entrance: .countersink(diameter: 8, angle: .pi / 2),
+                                            circularPattern: .init(count: 3, center: Point2(20, 12), sweep: .pi))
+        let (drilled, hole) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)],
+                                               name: "Mounting Bolt Circle", expressions: [.init(field: .diameter, formula: .init("bore_diameter", unit: .mm))],
+                                               to: history)
+        let (_, mirror) = try await addBody(.bodyMirror(.init(offset: 0, result: .joinSource)),
+                                            inputs: [.target(drilled.version), .datum(.yz)], name: "Mirror Bracket", to: history)
+
+        func cover(at x: Double) async throws -> EvaluatedBody {
+            let stock = try await service.box(width: 39, depth: 24, height: 1)
+            let above = try await service.transform(stock, by: .init(translation: SIMD3(x, 0, 10)))
+            return EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: try await service.scene(for: above))
+        }
+        let sourceCover = try await cover(at: 0.5), copyCover = try await cover(at: -39.5)
+
+        func check(_ part: PartEvaluation, diameter: Int, expectedSource: Bool) async throws {
+            let body = try firstBody(in: part)
+            let resolved = try XCTUnwrap(part.package.manifest.features.first { $0.id == hole.id })
+            guard case .hole(let currentHole) = resolved.parameters else { return XCTFail("Expected the evaluated Hole.") }
+            let source = try XCTUnwrap(BlueprintHoleCallout.Source(hole: currentHole, from: drilled.version, to: body, in: part))
+            let verified = try await source.verify(using: service)
+            let callout = try XCTUnwrap(verified)
+            var camera = Camera()
+            camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+            camera.angles = Camera.Orientation.top.angles
+            let size = CGSize(width: 900, height: 600)
+            let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.05, size: size, displayScale: 2))
+
+            func verifyRim(bodies: [EvaluatedBody], reflected: Bool) throws {
+                let label = try XCTUnwrap(callout.label(in: projection, bodies: bodies, unit: .mm))
+                let hit = try XCTUnwrap(projection.pick(at: label.point, kind: .edge, in: bodies, radius: 0.05))
+                XCTAssertEqual(hit.version, body.version)
+                let mesh = body.scene.mesh
+                let rim = try XCTUnwrap(mesh.circularEdges.first { $0.key == hit.meshOrdinal })
+                XCTAssertEqual(rim.radius, 4, accuracy: 1e-6)
+                XCTAssertEqual(mesh.worldPoint(rim.center).z, 8, accuracy: 1e-6)
+                XCTAssertEqual(mesh.worldPoint(rim.center).x < 0, reflected)
+                let dimensions = ["3× Ø\(diameter) mm · Through All", "Countersink Ø8 mm · 90°",
+                                  reflected ? "PCD Ø12 mm · -90° step" : "PCD Ø12 mm · +90° step",
+                                  reflected ? "-180° sweep" : "+180° sweep"]
+                XCTAssertEqual(label.lines, reflected ? ["Reflected copy"] + dimensions : dimensions)
+            }
+            try verifyRim(bodies: [body], reflected: !expectedSource)
+            try verifyRim(bodies: [body, sourceCover], reflected: true)
+            XCTAssertNil(callout.label(in: projection, bodies: [body, sourceCover, copyCover], unit: .mm))
+            if !expectedSource {
+                XCTAssertNil(callout.label(in: projection, bodies: [body, copyCover], unit: .mm))
+            }
+        }
+
+        try await check(history.current, diameter: 4, expectedSource: true)
+        try await setParameters([diameter(5)], in: history, checkDownstream: true)
+        try await check(history.current, diameter: 5, expectedSource: true)
+        history.undo()
+        try await check(history.current, diameter: 4, expectedSource: true)
+        history.redo()
+        try await check(history.current, diameter: 5, expectedSource: true)
+        let reopened = try await roundTrip(history, named: "Joined Blueprint.maccad")
+        try await check(reopened, diameter: 5, expectedSource: true)
+
+        let joined = try bodyFor(mirror.id, in: history)
+        let outline = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: try .rectangle(Point2(26, 11), Point2(32, 13)), planeOffset: 8)),
+                                    inputs: [.datum(.xy)], to: history)
+        try await add(.extrude(.init(distance: 2, direction: .reverse, mode: .cut)),
+                      inputs: [.profile(outline.id), .target(joined.version)], name: "Cut Into Original Rim", to: history)
+        try await check(history.current, diameter: 5, expectedSource: false)
+    }
+
     @MainActor func testScaledBoltCircleRemainsVerifiedInDrawingAndPDF() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(size: Point2(80, 60), thickness: 10, geometry: service)

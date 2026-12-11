@@ -275,7 +275,7 @@ enum ShopDrawingHoles {
             }
             let paths: [BlueprintHolePath]
             do {
-                paths = try drawingPaths(from: drilled, to: body, in: part, history: history)
+                paths = try BlueprintHolePath.resolve(from: drilled, to: body, in: part, history: history)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -348,30 +348,6 @@ enum ShopDrawingHoles {
         }
         try Task.checkCancellation()
         return drawings
-    }
-
-    private static func drawingPaths(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation,
-                                     history: HoleBodyHistory) throws -> [BlueprintHolePath] {
-        let unavailable = ModelInputError("The Hole cannot be verified on the current body.", fields: .target)
-        guard let sourceIndex = history.steps.firstIndex(where: { $0.body.version == source }) else { throw unavailable }
-        var selections: [[CADID: JoinedBodyCopy]] = [[:]]
-        for step in history.steps[..<sourceIndex].reversed() {
-            guard let copies = part.joinedBodyCopies[step.feature.id] else { continue }
-            // Nested joins can multiply the callouts beyond the capacity of a one-page sheet.
-            guard selections.count <= CutPattern.maximumInstances / (copies.count + 1) else {
-                throw ModelInputError("The joined Hole copies exceed the space on one drawing sheet.", fields: .target)
-            }
-            let sourceSelections = selections
-            for copy in copies {
-                selections += sourceSelections.map { $0.merging([step.feature.id: copy]) { _, selected in selected } }
-            }
-        }
-        return try selections.map { selection in
-            try Task.checkCancellation()
-            guard let path = BlueprintHolePath(from: source, to: body, in: part, history: history, joinedSelections: selection)
-            else { throw unavailable }
-            return path
-        }
     }
 
     /// Match the visible arc to the authored entry in world space so a rim at another depth cannot stand in for it.

@@ -4101,7 +4101,7 @@ final class SceneDocument: ObservableObject {
         return command.holePlacementGuide(unit: unit, sketchCenters: centers)
     }
 
-    static func projectedHoleCenters(_ ids: [CADID], from sketch: EvaluatedSketch, onto face: SketchFrame) -> [Point2] {
+    nonisolated static func projectedHoleCenters(_ ids: [CADID], from sketch: EvaluatedSketch, onto face: SketchFrame) -> [Point2] {
         guard HoleParameters.canProjectSketchCenters(from: sketch.frame, onto: face) else { return [] }
         let entities = Dictionary(uniqueKeysWithValues: sketch.solution.sketch.entities.map { ($0.id, $0.curve) })
         return ids.compactMap { id in
