@@ -36,10 +36,20 @@ In Solid, fitting a sketch spline uses the bounds of the curve itself. Section f
 
 ## Exploded views
 
-- Open **View → Exploded View…** or search for **Exploded View** with Command-K. Add a group, name it, then check the bodies that should move together. Filter the list by body name and use **Add Shown** to assign the matching bodies in one step. A group can hold one body, and each body belongs to at most one group.
-- Set a world axis or choose **Custom** to give the group an X, Y, Z direction. Enter the distance in the document’s units. Leave a group at zero to label it at its assembled location. Choose **Fit** after moving groups farther apart.
-- Use **Assembled** and **Exploded** to compare the layouts. Exact measurements, Section, and Blueprint are available in the regular assembled workspace. **Save Layout** saves all groups as one undoable document edit. Save the document to keep the groups after reopening.
-- Use **View → Show Exploded View** to preview the saved layout, or **Drawing…** in the editor to place it on an [exploded assembly sheet](shop-drawings.md#export-an-exploded-assembly-drawing).
+An exploded view shows how the bodies in an assembly fit together. Each group moves as a unit by a distance and direction you can edit. Use the assembled view for exact measurements, Blueprint, and Section.
+
+1. Open **View → Exploded View…** or search for **Exploded View** with Command-K. Click **Add Group** (+), name the group, then check the bodies that should move together. Filter by body name and use **Add Shown** to assign the matching bodies in one step. Each body can belong to one group.
+2. Choose a world axis under **Direction**, or choose **Custom** to enter X, Y, and Z components. Enter **Distance** in the document’s units. Give the group that anchors the drawing a distance of zero. Ungrouped bodies appear at their assembled positions. Choose **Fit** to frame the new spread.
+3. Switch between **Assembled** and **Exploded** to check the layout. Choose **Save Layout** to record the groups as one undoable edit, then save the `.maccad` document. After reopening, choose **View → Show Exploded View** to see the saved spread or **Show Assembled View** to return to the assembly.
+4. Choose **Drawing…** in the editor or **File → Exploded Assembly Drawing…**. Choose **Engineering** for white vector linework or **Presentation** for a dark shaded sheet with an assembled inset. Choose **Export PDF…** to save the selected style. [Exploded assembly drawing guide](shop-drawings.md#export-an-exploded-assembly-drawing).
+
+### Try Cyclone’s saved layout
+
+Open a copy of the Cyclone Reducer and choose **View → Show Exploded View**. Its six groups run along +Z, from the stationary housing to the closure ring. Open **View → Exploded View…**, select **Closure ring**, and change its distance from **190 mm** to **220 mm**. The ring moves another 30 mm while the other groups keep their offsets. Choose **Save Layout**, then open the drawing to see the updated distance beside the ring’s leader. [Editable Cyclone model](../Examples/17%20Cyclone%20Reducer.maccad).
+
+![Cyclone’s native Presentation sheet with six labeled exploded groups and an assembled inset](screenshots/cyclone-presentation.png)
+
+[Engineering PDF](../Examples/drawings/cyclone-engineering.pdf) · [Presentation PDF](../Examples/drawings/cyclone-presentation.pdf)
 
 ## Measure and check interference
 
