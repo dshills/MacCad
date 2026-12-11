@@ -2711,6 +2711,12 @@ The native Body chooser, sheet heading, and PDF save panel identified two solids
 
 Three focused hosted checks passed. The new case also verified that a long title on Letter paper kept its occurrence number visible and kept the full label in PDF metadata. The integrated Xcode suite took 244.73 seconds with 802 passes, three opt-in skips, and zero failures. All test processes exited. Disposable packages, PDFs, rendered sheets, screenshots, isolated builds, Xcode results, and retired Interface Builder pipes were removed. Project scratch was empty, and no new MacCad test files remained in the system temporary or recovery directories.
 
+## Restore an exact shop-drawing cut after visiting Percentage
+
+In the native drawing for an 8 mm plate, the old build replaced Z = 7.98 mm with Z = 7.92 mm after a visit to Percentage. The fixed build showed Z = 7.92 mm at its 99% preview limit, explained how to restore the exact cut, and returned to Z = 7.98 mm in World Coordinate. Save Layout and Save recorded `sectionCoordinate: 7.98` against the original body ID. A fresh native process reopened the drawing with the same field and sheet values. All drawing test instances exited.
+
+Four focused hosted checks passed. They covered the 1% preview limit, a deliberate slider change, restoration after an upstream size or unit change, an out-of-bounds coordinate that continues to block PDF export after returning, and existing named-expression replay. The integrated Xcode suite took 247.30 seconds with 804 passes, three opt-in skips, and zero failures.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -7804,12 +7804,25 @@ final class CutWorkflowTests: XCTestCase {
 
         // This coordinate is inside the solid and closer to the end than the 1% slider minimum.
         try await verifySection(prepare(layout.sectionPosition))
+        var draft = ShopDrawingLayoutDraft(layout: layout)
+        let originalBounds = try firstBody(in: history).scene.properties
+        XCTAssertEqual(draft.selectSectionPositionMode(.percentage, bounds: originalBounds, unit: .mm) { [:] }, 0.01)
+        XCTAssertEqual(draft.section.position, .fraction(0.01))
+
+        var moved = draft
+        moved.setSectionPercentage(0.25)
+        moved.selectSectionPositionMode(.coordinate, bounds: originalBounds, unit: .mm) { [:] }
+        XCTAssertEqual(moved.section.position, .coordinate(-6))
+
         var package = history.current.package
         let extrusionIndex = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == extrusion.id })
         package.manifest.features[extrusionIndex].parameters = .extrude(.init(distance: 22))
         package.manifest.displayLengthUnit = .inch
         try history.commit(try await history.prepare(package, editing: extrusion.id))
         XCTAssertEqual(history.current.package.manifest.shopDrawings, [layout])
+        let resizedBounds = try firstBody(in: history).scene.properties
+        draft.selectSectionPositionMode(.coordinate, bounds: resizedBounds, unit: .inch) { [:] }
+        XCTAssertEqual(draft.section.position, .coordinate(coordinate))
         let resized = try await prepare(layout.sectionPosition)
         XCTAssertEqual(resized.unit, .inch)
         try verifySection(resized)
@@ -7821,7 +7834,13 @@ final class CutWorkflowTests: XCTestCase {
         package.manifest.features[moveIndex].parameters = .transform(.init(translation: SIMD3(0, 0, -8)))
         try history.commit(try await history.prepare(package, editing: move.id))
         XCTAssertEqual(history.current.package.manifest.shopDrawings, [layout])
-        let outside = try await prepare(layout.sectionPosition)
+        let movedBounds = try firstBody(in: history).scene.properties
+        XCTAssertEqual(draft.selectSectionPositionMode(.percentage, bounds: movedBounds, unit: .inch) { [:] }, 0.01)
+        let relativeAfterMove = try await prepare(draft.section.position)
+        XCTAssertTrue(try ShopDrawingPDF.render(relativeAfterMove).issues.isEmpty)
+        draft.selectSectionPositionMode(.coordinate, bounds: movedBounds, unit: .inch) { [:] }
+        XCTAssertEqual(draft.section.position, .coordinate(coordinate))
+        let outside = try await prepare(draft.section.position)
         XCTAssertNil(outside.sectionCoordinate)
         XCTAssertNil(outside.sectionMesh)
         XCTAssertEqual(outside.evaluatedSectionCoordinate, coordinate)
@@ -8049,7 +8068,7 @@ final class CutWorkflowTests: XCTestCase {
         var savedPercentage = draft
         savedPercentage.selectSectionPositionMode(.percentage, bounds: bounds, unit: .mm) { values }
         XCTAssertEqual(try savedPercentage.settings(for: stock.id).sectionPosition, .fraction(initialFraction))
-        savedPercentage.discardPausedSectionFormula()
+        savedPercentage.discardPausedWorldPosition()
         savedPercentage.selectSectionPositionMode(.coordinate, bounds: bounds, unit: .mm) { values }
         guard case .coordinate(let converted) = savedPercentage.section.position else {
             return XCTFail("Saving Percentage must retain its placement instead of the earlier formula.")
