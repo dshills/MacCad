@@ -10686,6 +10686,55 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try firstBody(in: reopened.part).scene.properties.volume, 1200, accuracy: 1e-6)
     }
 
+    @MainActor func testSketchExtendPicksOnlyEditableLineAndArcEndpoints() async throws {
+        let line = SketchEntity(.line(.zero, Point2(4, 0)))
+        let spline = SketchEntity(.spline(start: Point2(4, 0.05), control1: Point2(5, 1),
+                                         control2: Point2(6, 1), end: Point2(7, 2)))
+        let projected = SketchEntity(.line(Point2(4, -2), Point2(4, -0.05)))
+        let boundary = SketchEntity(.line(Point2(10, -4), Point2(10, 4)), construction: true)
+        let source = SketchRef(line.id, .end), projectedEnd = SketchRef(projected.id, .end)
+        let draft = SketchDraft(entities: [line, spline, projected, boundary])
+        let session = SketchSession(frame: SketchFrame(.xy), support: .datum(.xy),
+                                    projectedEdges: [.projectedEdge(BodyVersion(CADID(), CADID()), "projected", projected.id)],
+                                    draft: draft)
+        let plane = Paper(size: CGSize(width: 900, height: 900), center: .zero, zoom: 1)
+        let cursor = plane.screen(Point2(4, 0))
+        let handles = draft.entities.flatMap(\.pointHandles)
+        XCTAssertEqual(session.extensionSources, [line.id, boundary.id])
+        XCTAssertEqual(try plane.extensionEndpoint(at: cursor, handles: handles, sources: session.extensionSources,
+                                                  selected: nil), source)
+        let picked = try plane.extensionEndpoint(at: cursor, handles: handles, sources: session.extensionSources,
+                                                selected: projectedEnd)
+        XCTAssertEqual(picked, source)
+
+        let document = try makeDocument()
+        document.showSketch(session)
+        document.sketchTools.choose(.extend)
+        try document.stageSketchExtension(at: picked)
+        let preview = try XCTUnwrap(document.sketchTools.pendingExtend)
+        XCTAssertEqual(preview.added, .line(Point2(4, 0), Point2(10, 0)))
+        XCTAssertEqual(preview.boundaryCurve, SketchRef(boundary.id, .entity))
+        document.extendSketch(preview, releasingConstraints: false)
+        try await waitUntil { !document.isSolvingSketchDraft }
+        XCTAssertNil(document.error)
+        XCTAssertEqual(document.sketch?.draft.entities.first?.curve, .line(.zero, Point2(10, 0)))
+        XCTAssertEqual(document.sketch?.draft.entities.dropFirst().map(\.curve), draft.entities.dropFirst().map(\.curve))
+        XCTAssertTrue(document.sketch?.draft.constraints.contains(where: {
+            $0.kind == .pointOnCurve && $0.refs == [source, SketchRef(boundary.id, .entity)]
+        }) == true)
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, draft)
+
+        let arc = SketchEntity(.arc(center: Point2(3.2, 0), radius: 1, startAngle: 0, sweep: .pi / 2))
+        let arcStart = SketchRef(arc.id, .start)
+        let tiedCursor = plane.screen(Point2(4.1, 0))
+        let tiedHandles = line.pointHandles + arc.pointHandles
+        XCTAssertThrowsError(try plane.extensionEndpoint(at: tiedCursor, handles: tiedHandles,
+                                                        sources: [line.id, arc.id], selected: nil))
+        XCTAssertEqual(try plane.extensionEndpoint(at: tiedCursor, handles: tiedHandles,
+                                                  sources: [line.id, arc.id], selected: arcStart), arcStart)
+    }
+
     @MainActor func testSketchExtendPreviewCancelsAndAppliesAsOneUndoStep() async throws {
         let document = try makeDocument(), line = SketchEntity(.line(.zero, Point2(12, 0)))
         let boundary = SketchEntity(.line(Point2(20, 0), Point2(20, 8)))

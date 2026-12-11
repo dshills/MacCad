@@ -1937,6 +1937,22 @@ The three focused Xcode runs passed ten checks in separate temporary DerivedData
 
 The full Xcode suite ran on an isolated snapshot based on `c24dcd1` during separate onboarding work. It finished in 169.44 seconds with 720 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Managed scratch was empty after cleanup, and MacCad's system temporary and recovery locations matched their starting inventories. The temporary builds, model copies, logs, and result bundles were removed.
 
+## Pan Solid and Sketch from position-only mouse events
+
+In the native bolt-circle part, sent a right drag 64 points right and 35 down. Both sides of the Top-view comparison moved by that amount. A middle drag 44 points left and 28 up moved both panes back by the same amount, with the divider at 50% and the viewport scale unchanged. In the native Sketch canvas, a right drag 49 points left and 32 down moved the grid, line, and spline by that amount. The driver delivered the pointer positions with zero event deltas. The hosted Solid baseline reproduced both failed pans and an unintended move from a late drag after mouse-up. Focused checks verified the repaired gestures, selection, cached geometry, orbit, and cursor-anchored zoom.
+
+## Extend an editable endpoint beside a locked or unsupported curve
+
+In MacCad, clicked the line endpoint beside a spline endpoint about 0.005 mm away. Extend previewed the line to the vertical construction boundary at local X = 10 mm. Applying added a Point on Curve constraint and kept the spline in place. One Sketch Undo restored the original line and its degrees of freedom. The hosted baseline picked an adjacent projected endpoint and refused to extend it. The fix also passed the cases for a genuine tie between an editable line and arc, explicit endpoint selection, and reopening.
+
+## Fit a pitch circle after clustered picks
+
+In the native Pitch Circle tool, selected top edges 22, 23, and 24 from the body list, then added edges 21 and 20 farther around the part. The five rims measured Ø44 mm with the world center at (0, 0, 6) mm. Adding edge 19 identified Rim 6 as outside the circle. Removing it restored the Ø44 mm reading. The same real OCCT plate reproduced a false Rim 4 error before the fix. Hosted checks also passed the tilted circle and placed STEP flange cases.
+
+The focused Xcode runs passed eleven checks in separate temporary DerivedData folders.
+
+The first integrated run exposed an older orbit test that sent a drag without a mouse-down. The test now sends a complete gesture and still checks angle, path reuse, and exact picks. Both focused orbit checks passed. The final full Xcode suite ran on an isolated snapshot based on `7509533` during separate onboarding work. It finished in 135.87 seconds with 722 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Managed scratch was empty, system temporary and recovery inventories matched their starting state, and the temporary builds, fixtures, results, and pointer driver were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

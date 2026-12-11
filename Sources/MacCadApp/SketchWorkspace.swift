@@ -912,6 +912,15 @@ private final class SketchCanvasCache {
     }
 }
 
+extension SketchSession {
+    var extensionSources: Set<CADID> {
+        let locked = projectedEntities.union(linkedEntities)
+        return Set(draft.entities.lazy.filter { entity in
+            !locked.contains(entity.id) && (entity.curve.kind == .line || entity.curve.kind == .arc)
+        }.map(\.id))
+    }
+}
+
 struct SketchCanvas: View {
     @ObservedObject var document: SceneDocument
     @ObservedObject var tools: SketchTools
@@ -1673,17 +1682,14 @@ struct SketchCanvas: View {
     }
 
     private var selectedExtendEndpoint: SketchRef? {
-        guard tools.selection.count == 1, let ref = tools.selection.first, ref.role == .start || ref.role == .end else { return nil }
+        guard tools.selection.count == 1, let ref = tools.selection.first, ref.role == .start || ref.role == .end,
+              let id = ref.entityId, session.extensionSources.contains(id) else { return nil }
         return ref
     }
 
     private func extendEndpoint(at location: CGPoint, plane: Paper, handles: [(SketchRef, Point2)]) throws -> SketchRef {
-        let hits = plane.pointHits(handles.filter { $0.0.role == .start || $0.0.role == .end }, at: location, preferOrigin: false)
-        guard let nearest = hits.first else { throw SketchError.invalid("Click a line or arc endpoint to extend.") }
-        let tied = hits.filter { simd_distance($0.1, nearest.1) * plane.scale <= 1 }
-        if let selectedExtendEndpoint, tied.contains(where: { $0.0 == selectedExtendEndpoint }) { return selectedExtendEndpoint }
-        guard tied.count == 1 else { throw SketchError.invalid("Several endpoints are here. Select the intended endpoint in Entities.") }
-        return nearest.0
+        try plane.extensionEndpoint(at: location, handles: handles, sources: session.extensionSources,
+                                    selected: tools.selection.count == 1 ? tools.selection.first : nil)
     }
 
     private func hoverExtension(at location: CGPoint, plane: Paper, handles: [(SketchRef, Point2)]) {
@@ -1840,6 +1846,24 @@ struct Paper {
         }.sorted {
             $0.distance != $1.distance ? $0.distance < $1.distance : Self.pointPrecedes($0.ref, $1.ref, preferOrigin: preferOrigin)
         }.map { ($0.ref, $0.point) }
+    }
+
+    func extensionEndpoint(at location: CGPoint, handles: [(SketchRef, Point2)], sources: Set<CADID>,
+                           selected: SketchRef?) throws -> SketchRef {
+        let endpoints = handles.filter { ref, _ in
+            (ref.role == .start || ref.role == .end) && ref.entityId.map(sources.contains) == true
+        }
+        let hits = pointHits(endpoints, at: location, preferOrigin: false)
+        guard let nearest = hits.first else { throw SketchError.invalid("Click the endpoint of an editable line or arc to extend.") }
+        func distance(_ position: Point2) -> CGFloat {
+            let point = screen(position)
+            return hypot(point.x - location.x, point.y - location.y)
+        }
+        let limit = distance(nearest.1) + 1
+        let tied = hits.prefix { distance($0.1) <= limit }
+        if let selected, tied.contains(where: { $0.0 == selected }) { return selected }
+        guard tied.count == 1 else { throw SketchError.invalid("Several endpoints are here. Select the intended endpoint in Entities.") }
+        return nearest.0
     }
 
     func drawingSnap(at cursor: CGPoint, handles: [(SketchRef, Point2)], entities: [SketchEntity]) -> SnapHit? {

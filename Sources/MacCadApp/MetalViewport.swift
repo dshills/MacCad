@@ -167,6 +167,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         return sectionGeometry?.surfaces ?? []
     }
     private var mouseDownPoint: NSPoint?, previousDragLocation: NSPoint?
+    private var auxiliaryDrag: (button: Int, location: NSPoint)?
     private var didDrag = false, orbitOnly = false
     private var scrollMode: ViewportScrollMode?, scrollDivider: Double?
     private var orbit: (camera: Camera, started: TimeInterval?, presentations: ViewportPresentations)?
@@ -393,19 +394,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard let previousDragLocation else { return }
         didDrag = true
-        var horizontal = event.deltaX, vertical = event.deltaY
-        if let previous = previousDragLocation {
-            let location = event.locationInWindow
-            previousDragLocation = location
-            if horizontal == 0, vertical == 0 {
-                // Some AppKit drag events carry positions without deltas. Window Y increases upward.
-                horizontal = location.x - previous.x
-                vertical = previous.y - location.y
-            }
-        }
-        if event.modifierFlags.contains(.shift) { pan(horizontal: horizontal, vertical: vertical) }
-        else { document?.camera.orbit(horizontal: Float(horizontal), vertical: Float(vertical)) }
+        let delta = ViewportNavigation.dragDelta(for: event, from: previousDragLocation)
+        self.previousDragLocation = event.locationInWindow
+        if event.modifierFlags.contains(.shift) { pan(horizontal: delta.x, vertical: delta.y) }
+        else { document?.camera.orbit(horizontal: Float(delta.x), vertical: Float(delta.y)) }
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -568,17 +562,39 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         return !divider.isBlueprint(atX: Double(x), width: Double(bounds.width))
     }
 
-    override func rightMouseDragged(with event: NSEvent) {
-        pan(horizontal: event.deltaX, vertical: event.deltaY)
-    }
+    override func rightMouseDown(with event: NSEvent) { beginAuxiliaryPan(with: event) }
+    override func rightMouseDragged(with event: NSEvent) { updateAuxiliaryPan(with: event) }
+    override func rightMouseUp(with event: NSEvent) { endAuxiliaryPan(with: event) }
 
-    private func pan(horizontal: CGFloat, vertical: CGFloat) {
-        document?.stopCameraTurn()
-        document?.camera.pan(horizontal: Float(horizontal), vertical: Float(vertical), viewport: bounds.size)
+    override func otherMouseDown(with event: NSEvent) {
+        if event.buttonNumber == 2 { beginAuxiliaryPan(with: event) } else { super.otherMouseDown(with: event) }
     }
 
     override func otherMouseDragged(with event: NSEvent) {
-        if event.buttonNumber == 2 { rightMouseDragged(with: event) } else { super.otherMouseDragged(with: event) }
+        if event.buttonNumber == 2 { updateAuxiliaryPan(with: event) } else { super.otherMouseDragged(with: event) }
+    }
+
+    override func otherMouseUp(with event: NSEvent) {
+        if event.buttonNumber == 2 { endAuxiliaryPan(with: event) } else { super.otherMouseUp(with: event) }
+    }
+
+    private func beginAuxiliaryPan(with event: NSEvent) { auxiliaryDrag = (event.buttonNumber, event.locationInWindow) }
+
+    private func updateAuxiliaryPan(with event: NSEvent) {
+        guard let drag = auxiliaryDrag, drag.button == event.buttonNumber else { return }
+        let delta = ViewportNavigation.dragDelta(for: event, from: drag.location)
+        auxiliaryDrag?.location = event.locationInWindow
+        pan(horizontal: delta.x, vertical: delta.y)
+    }
+
+    private func endAuxiliaryPan(with event: NSEvent) {
+        if auxiliaryDrag?.button == event.buttonNumber { auxiliaryDrag = nil }
+    }
+
+    private func pan(horizontal: CGFloat, vertical: CGFloat) {
+        guard horizontal != 0 || vertical != 0 else { return }
+        document?.stopCameraTurn()
+        document?.camera.pan(horizontal: Float(horizontal), vertical: Float(vertical), viewport: bounds.size)
     }
 
     override func keyDown(with event: NSEvent) {

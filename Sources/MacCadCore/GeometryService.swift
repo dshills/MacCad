@@ -119,6 +119,13 @@ public struct PitchCircleMeasurement: Equatable, Sendable {
     public let maximumDeviation: Double
     public var diameter: Double { 2 * radius }
 
+    private struct Fit {
+        let center: SIMD3<Double>
+        let radius: Double
+
+        func deviation(at point: SIMD3<Double>) -> Double { abs(simd_distance(point, center) - radius) }
+    }
+
     public init(samples: [Sample]) throws {
         guard samples.count >= 3 else {
             throw GeometryFailure(.missingInput, "Select at least three circular rims.", fields: .edges)
@@ -153,43 +160,30 @@ public struct PitchCircleMeasurement: Equatable, Sendable {
             offsets.append(offset)
         }
 
-        func circleOffset(chord: SIMD3<Double>, through third: SIMD3<Double>) -> SIMD3<Double>? {
-            let length = simd_length(chord)
-            let normalToChord = simd_cross(planeNormal, chord / length)
-            let height = simd_dot(third, normalToChord)
-            let span = max(length, simd_length(third), simd_distance(chord, third))
-            // Triangle altitude relative to its longest side limits noise amplification.
-            guard abs(height) * (length / span) > max(tolerance, span * angularTolerance) else { return nil }
-            let acrossChord = simd_dot(third, third - chord) / (2 * height)
-            return chord / 2 + acrossChord * normalToChord
-        }
-
-        let circle: SIMD3<Double>
-        if let first = circleOffset(chord: offsets[1], through: offsets[2]) {
-            circle = first
+        let widest = Self.fit(offsets[...], normal: planeNormal, tolerance: tolerance, angularTolerance: angularTolerance)
+        let fit: Fit?
+        if let widest, offsets.allSatisfy({ widest.deviation(at: $0) <= tolerance }) {
+            fit = widest
+        } else if offsets.count > 3,
+                  let previous = Self.fit(offsets.dropLast(), normal: planeNormal, tolerance: tolerance, angularTolerance: angularTolerance),
+                  offsets.dropLast().allSatisfy({ previous.deviation(at: $0) <= tolerance }) {
+            // A new outlier can dominate the widest triangle. Check it against the preceding valid picks.
+            fit = previous
         } else {
-            // A wider triangle can recover a stable center when the first picks
-            // are bunched together. All picks still undergo the same radial check.
-            let chord = offsets.dropFirst().max { simd_length_squared($0) < simd_length_squared($1) } ?? offsets[1]
-            let normalToChord = simd_cross(planeNormal, simd_normalize(chord))
-            let widest = offsets.dropFirst().max {
-                abs(simd_dot($0, normalToChord)) < abs(simd_dot($1, normalToChord))
-            } ?? offsets[2]
-            guard let fallback = circleOffset(chord: chord, through: widest) else {
-                throw GeometryFailure(.invalidInput, "The rim centers are nearly collinear. Pick rims spread farther around the circle.",
-                                      fields: .edges)
-            }
-            circle = fallback
+            fit = widest
         }
-        let fittedRadius = simd_length(circle)
-        let fittedCenter = origin + circle
-        guard fittedRadius.isFinite, fittedRadius > tolerance,
+        guard let fit else {
+            throw GeometryFailure(.invalidInput, "The rim centers are nearly collinear. Pick rims spread farther around the circle.",
+                                  fields: .edges)
+        }
+        let fittedCenter = origin + fit.center
+        guard fit.radius.isFinite, fit.radius > tolerance,
               [fittedCenter.x, fittedCenter.y, fittedCenter.z].allSatisfy(\.isFinite) else {
             throw GeometryFailure(.invalidInput, "The pitch circle could not be measured.", fields: .edges)
         }
         var deviation = 0.0
         for (index, offset) in offsets.enumerated() {
-            let residual = abs(simd_distance(offset, circle) - fittedRadius)
+            let residual = fit.deviation(at: offset)
             guard residual.isFinite, residual <= tolerance else {
                 throw GeometryFailure(.invalidInput, "Rim \(index + 1) does not lie on the pitch circle.",
                                       fields: .edges, inputIndex: index)
@@ -198,9 +192,39 @@ public struct PitchCircleMeasurement: Equatable, Sendable {
         }
         center = fittedCenter
         normal = planeNormal
-        radius = fittedRadius
+        radius = fit.radius
         centers = samples.map(\.center)
         maximumDeviation = deviation
+    }
+
+    private static func fit(_ points: ArraySlice<SIMD3<Double>>, normal: SIMD3<Double>,
+                            tolerance: Double, angularTolerance: Double) -> Fit? {
+        var start = points[points.startIndex], chord = SIMD3<Double>.zero, lengthSquared = 0.0
+        for first in points.indices {
+            for second in (first + 1)..<points.endIndex {
+                let candidate = points[second] - points[first]
+                let squared = simd_length_squared(candidate)
+                if squared > lengthSquared {
+                    start = points[first]
+                    chord = candidate
+                    lengthSquared = squared
+                }
+            }
+        }
+        let length = sqrt(lengthSquared)
+        let normalToChord = simd_cross(normal, chord / length)
+        var third = SIMD3<Double>.zero, height = 0.0
+        for point in points {
+            let candidate = point - start, altitude = simd_dot(candidate, normalToChord)
+            if abs(altitude) > abs(height) {
+                third = candidate
+                height = altitude
+            }
+        }
+        guard abs(height) > max(tolerance, length * angularTolerance) else { return nil }
+        let acrossChord = simd_dot(third, third - chord) / (2 * height)
+        let relativeCenter = chord / 2 + acrossChord * normalToChord
+        return Fit(center: start + relativeCenter, radius: simd_length(relativeCenter))
     }
 }
 

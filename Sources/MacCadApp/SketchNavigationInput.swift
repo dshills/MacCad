@@ -4,6 +4,13 @@ import SwiftUI
 
 enum ViewportNavigation {
     static var spaceHeld: Bool { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Space)) }
+
+    static func dragDelta(for event: NSEvent, from previous: NSPoint) -> CGPoint {
+        if event.deltaX != 0 || event.deltaY != 0 { return CGPoint(x: event.deltaX, y: event.deltaY) }
+        // Some AppKit drag events carry positions without deltas. Window Y increases upward.
+        let location = event.locationInWindow
+        return CGPoint(x: location.x - previous.x, y: previous.y - location.y)
+    }
 }
 
 /// AppKit supplies the cursor location for scroll and pinch events even when the sketch is drawn in a SwiftUI Canvas.
@@ -25,7 +32,7 @@ struct SketchNavigationInput: NSViewRepresentable {
         var magnify: ((Double, CGPoint) -> Void)?
         var deleteSelection: (() -> Bool)?
         private var monitor: Any?
-        private var panning = false
+        private var panLocation: NSPoint?
 
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -44,7 +51,7 @@ struct SketchNavigationInput: NSViewRepresentable {
 
         func stopMonitoring() {
             if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil; panning = false
+            monitor = nil; panLocation = nil
         }
 
         private func handleNavigation(_ event: NSEvent) -> NSEvent? {
@@ -58,7 +65,7 @@ struct SketchNavigationInput: NSViewRepresentable {
                 return nil
             }
             let point = convert(event.locationInWindow, from: nil)
-            guard bounds.contains(point) || panning else { return event }
+            guard bounds.contains(point) || panLocation != nil else { return event }
             switch event.type {
             case .scrollWheel:
                 let trackpad = event.hasPreciseScrollingDeltas && (!event.phase.isEmpty || !event.momentumPhase.isEmpty)
@@ -70,13 +77,15 @@ struct SketchNavigationInput: NSViewRepresentable {
                     magnify?(exp(ViewportScrollMode.zoomAmount(for: y, precise: event.hasPreciseScrollingDeltas)), point)
                 }
             case .magnify: magnify?(max(0.1, 1 + event.magnification), point)
-            case .rightMouseDown: panning = true
+            case .rightMouseDown: panLocation = event.locationInWindow
             case .rightMouseDragged:
-                guard panning else { return event }
-                pan?(CGSize(width: event.deltaX, height: event.deltaY))
+                guard let panLocation else { return event }
+                let delta = ViewportNavigation.dragDelta(for: event, from: panLocation)
+                self.panLocation = event.locationInWindow
+                if delta != .zero { pan?(CGSize(width: delta.x, height: delta.y)) }
             case .rightMouseUp:
-                guard panning else { return event }
-                panning = false
+                guard panLocation != nil else { return event }
+                panLocation = nil
             default: return event
             }
             return nil

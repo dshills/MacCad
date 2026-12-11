@@ -2052,6 +2052,49 @@ final class CutWorkflowTests: XCTestCase {
         }
     }
 
+    @MainActor func testPitchCircleUsesWellSpacedSelectedRimsAfterClusteredPicks() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(60, 60), origin: Point2(-30, -30), thickness: 6)
+        let angles = [0.0, 0.03, 0.06, 2.1, 4.2], perturbation = 0.4 * SketchSolver.linearTolerance
+        let centers = angles.enumerated().map { index, angle in
+            (22 + (index == 1 ? perturbation : 0)) * Point2(cos(angle), sin(angle))
+        }
+        let outlier = Point2(-29.5, -29.5), holeRadius = 0.14
+        let bores = (centers + [outlier]).map { SketchEntity(.circle(center: $0, radius: holeRadius)) }
+        let sketch = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: SketchDraft(entities: bores))),
+                                   inputs: [.datum(.xy)], to: history)
+        try await append(.extrude(sketch.id, distance: 6, mode: .cut, extraInputs: [.target(stock.version)]), to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        let manifest = document.part.package.manifest, plate = try firstBody(in: document.part)
+        let picks = try (centers + [outlier]).map {
+            SceneDocument.Pick(kind: .edge, version: plate.version, key: try plate.holeRim(center: $0, height: 6, radius: holeRadius))
+        }
+
+        func settled() async throws -> MeasurementState {
+            try await waitUntil { document.measurement != .ready && document.measurement != .working }
+            return document.measurement
+        }
+        document.measurePitchCircle()
+        for pick in picks.dropLast() { document.selectCurrent(pick, additive: true) }
+        let reading = try await settled()
+        guard case .pitchCircle(let circle) = reading else { return XCTFail("Expected a valid pitch circle, got \(reading).") }
+        XCTAssertEqual(circle.diameter, 44, accuracy: 1e-8)
+        assertDistance(circle.center, SIMD3(0, 0, 6), accuracy: 1e-8)
+        XCTAssertEqual(circle.maximumDeviation, perturbation, accuracy: 1e-8)
+        XCTAssertEqual(document.picks, Array(picks.dropLast()))
+        XCTAssertEqual(document.viewportPitchCircle, circle)
+
+        let extra = try XCTUnwrap(picks.last)
+        document.selectCurrent(extra, additive: true)
+        guard case .failed(let message) = try await settled() else {
+            return XCTFail("The extra rim is outside the measured circle.")
+        }
+        XCTAssertTrue(message.contains("Rim 6"), message)
+        document.selectCurrent(extra, additive: true)
+        let repaired = try await settled()
+        XCTAssertEqual(repaired, .pitchCircle(circle))
+        XCTAssertEqual(document.part.package.manifest, manifest)
+    }
+
     @MainActor func testHoleDepthKeepsAUniqueStockFaceThroughEditAndReopen() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 10)
         let top = try await stock.topFace(at: 10, geometry: geometry)

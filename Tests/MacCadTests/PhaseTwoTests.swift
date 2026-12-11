@@ -5959,10 +5959,11 @@ final class PhaseTwoTests: XCTestCase {
         window.orderFrontRegardless()
         defer { canvas.stopMonitoring(); window.close() }
 
-        var pans = 0, deletes = 0
-        canvas.pan = { _ in pans += 1 }
+        var pans: [CGSize] = []
+        var deletes = 0
+        canvas.pan = { pans.append($0) }
         canvas.deleteSelection = { deletes += 1; return true }
-        let inside = CGPoint(x: 60, y: 60), outside = CGPoint(x: 260, y: 60)
+        let inside = CGPoint(x: 60, y: 60), outside = CGPoint(x: 260, y: 90)
         func pointer(_ kind: NSEvent.EventType, at point: CGPoint) throws {
             let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 0,
                                                        windowNumber: window.windowNumber, context: nil, eventNumber: 1,
@@ -5979,7 +5980,7 @@ final class PhaseTwoTests: XCTestCase {
         try pointer(.rightMouseDown, at: inside)
         try pointer(.rightMouseDragged, at: outside)
         try pointer(.rightMouseUp, at: outside)
-        XCTAssertEqual(pans, 1)
+        XCTAssertEqual(pans, [CGSize(width: 200, height: -30)])
         XCTAssertTrue(window.forwarded.isEmpty)
         try pointer(.rightMouseDown, at: outside)
         XCTAssertEqual(window.forwarded, [.rightMouseDown])
@@ -7163,11 +7164,16 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertGreaterThan(uploads, 0)
 
         let source = try XCTUnwrap(CGEventSource(stateID: .privateState))
-        let drag = try XCTUnwrap(CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged,
-                                         mouseCursorPosition: CGPoint(x: 450, y: 350), mouseButton: .left))
-        drag.flags = []
-        drag.setIntegerValueField(.mouseEventDeltaY, value: 12)
-        viewport.mouseDragged(with: try XCTUnwrap(NSEvent(cgEvent: drag)))
+        func pointer(_ type: CGEventType, y: Double, delta: Int64 = 0) throws -> NSEvent {
+            let event = try XCTUnwrap(CGEvent(mouseEventSource: source, mouseType: type,
+                                               mouseCursorPosition: CGPoint(x: 450, y: y), mouseButton: .left))
+            event.flags = []
+            event.setIntegerValueField(.mouseEventDeltaY, value: delta)
+            return try XCTUnwrap(NSEvent(cgEvent: event))
+        }
+        viewport.mouseDown(with: try pointer(.leftMouseDown, y: 338))
+        viewport.mouseDragged(with: try pointer(.leftMouseDragged, y: 350, delta: 12))
+        viewport.mouseUp(with: try pointer(.leftMouseUp, y: 350))
         XCTAssertEqual(document.camera.angles.y, 0.108, accuracy: 1e-6)
         viewport.requestQualificationFrame()
         let tilted = try XCTUnwrap(viewport.sketchPaths.first)
@@ -7271,8 +7277,48 @@ final class PhaseTwoTests: XCTestCase {
         update()
         XCTAssertEqual(viewport.meshUploadCount, uploads)
 
-        viewport.mouseDown(with: try pointer(.leftMouseDown, at: start))
-        viewport.mouseUp(with: try pointer(.leftMouseUp, at: start))
+        viewport.rightMouseDown(with: try pointer(.rightMouseDown, at: start))
+        let rightDrag = try pointer(.rightMouseDragged, at: first)
+        XCTAssertEqual(rightDrag.deltaX, 0)
+        XCTAssertEqual(rightDrag.deltaY, 0)
+        expectedCamera.pan(horizontal: 32, vertical: -16, viewport: viewport.bounds.size)
+        viewport.rightMouseDragged(with: rightDrag)
+        viewport.rightMouseUp(with: try pointer(.rightMouseUp, at: first))
+        XCTAssertEqual(document.camera, expectedCamera, "Right drag must pan even when AppKit supplies only pointer locations.")
+
+        func middle(_ type: CGEventType, at point: CGPoint) throws -> NSEvent {
+            let event = try XCTUnwrap(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .center))
+            event.setIntegerValueField(.mouseEventDeltaX, value: 0)
+            event.setIntegerValueField(.mouseEventDeltaY, value: 0)
+            return try XCTUnwrap(NSEvent(cgEvent: event))
+        }
+        let middleDown = try middle(.otherMouseDown, at: second)
+        let middleDrag = try middle(.otherMouseDragged, at: panEnd)
+        XCTAssertEqual(middleDown.buttonNumber, 2)
+        viewport.otherMouseDown(with: middleDown)
+        expectedCamera.pan(horizontal: Float(middleDrag.locationInWindow.x - middleDown.locationInWindow.x),
+                           vertical: Float(middleDown.locationInWindow.y - middleDrag.locationInWindow.y), viewport: viewport.bounds.size)
+        viewport.otherMouseDragged(with: middleDrag)
+        viewport.otherMouseUp(with: try middle(.otherMouseUp, at: panEnd))
+        XCTAssertEqual(document.camera, expectedCamera, "Middle drag must also pan from pointer locations.")
+        XCTAssertEqual(document.picks, originalSelection, "A navigation-button gesture must not change the selection.")
+
+        let inactiveDrag = try XCTUnwrap(CGEvent(mouseEventSource: nil, mouseType: .rightMouseDragged,
+                                                mouseCursorPosition: first, mouseButton: .right))
+        inactiveDrag.setIntegerValueField(.mouseEventDeltaX, value: 20)
+        viewport.rightMouseDragged(with: try XCTUnwrap(NSEvent(cgEvent: inactiveDrag)))
+        XCTAssertEqual(document.camera, expectedCamera, "A late drag event after mouse-up must leave the view intact.")
+        update()
+        XCTAssertEqual(viewport.meshUploadCount, uploads)
+
+        let lens = document.camera.matrix(aspect: Float(viewport.drawableSize.width / viewport.drawableSize.height),
+                                          relativeTo: document.camera.center)
+        let bounds = body.scene.properties
+        let center = (bounds.minimum + bounds.maximum) / 2
+        let point = try XCTUnwrap(document.camera.screenPoint(center, matrix: lens, size: viewport.bounds.size))
+        let pick = viewport.convert(CGPoint(x: point.x, y: viewport.isFlipped ? point.y : viewport.bounds.height - point.y), to: nil)
+        viewport.mouseDown(with: try pointer(.leftMouseDown, at: pick))
+        viewport.mouseUp(with: try pointer(.leftMouseUp, at: pick))
         XCTAssertEqual(document.picks.first?.version, body.version, "A fresh click still picks the visible body.")
         XCTAssertEqual(document.camera, expectedCamera)
         XCTAssertEqual(document.part.package.manifest, originalManifest)
