@@ -2717,6 +2717,12 @@ In the native drawing for an 8 mm plate, the old build replaced Z = 7.98 mm with
 
 Four focused hosted checks passed. They covered the 1% preview limit, a deliberate slider change, restoration after an upstream size or unit change, an out-of-bounds coordinate that continues to block PDF export after returning, and existing named-expression replay. The integrated Xcode suite took 247.30 seconds with 804 passes, three opt-in skips, and zero failures.
 
+## Open a straight-path sketch at the minimum remaining span
+
+In the native app, **Sketch Normal to Path** used a 10 mm line from X = −10 mm to the origin. **From Start** at 9.9991 mm showed the minimum-span warning and disabled Open Sketch. Changing the distance to 9.999 mm enabled it. A centered circle finished on the new plane. Save recorded the path reference, the 9.999 mm distance, and the plane origin at X = −0.001 mm. A fresh app process reopened the sketch as Valid and allowed Edit Path Position.
+
+Six focused hosted checks passed. They covered either authored line direction, offsets measured from either end, straight lines near the origin and far from it, shorter-span rejection, and the existing arc, spline, and Sweep workflows. The integrated Xcode suite took 247.30 seconds with 804 passes, three opt-in skips, and zero failures. All test instances exited. The disposable models, isolated builds, Xcode results, test window state, and retired Interface Builder pipes were removed. Project scratch was empty and no new MacCad recovery entries remained.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

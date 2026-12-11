@@ -11271,6 +11271,71 @@ final class PhaseThreeTests: XCTestCase {
                                                                   at: .distanceFromEnd, in: basis, pathDistance: 5))
     }
 
+    func testStraightPathStationsAcceptTheMinimumRemainingSpanInBothDirections() throws {
+        let minimum = SketchParameters.pathDistanceRange.lowerBound
+        let path = SketchFrame(.xy)
+        let positions: [SketchPathEndpoint] = [.distanceFromStart, .distanceFromEnd]
+        let segments = [(Point2(-10, 0), Point2.zero),
+                        (Point2(90_000, -70_000), Point2(90_006, -69_992))]
+        for (first, last) in segments {
+            for (start, end) in [(first, last), (last, first)] {
+                let line = Curve.line(start, end)
+                let length = try SketchFrame.pathLength(line)
+                let direction = simd_normalize(end - start)
+                for position in positions {
+                    let fromStart = position == .distanceFromStart
+                    let remote = fromStart ? end : start
+                    let inward = fromStart ? direction : -direction
+                    let offset = length - minimum
+                    let retained = try SketchFrame.pathSegment(line, at: position, distance: offset)
+                    XCTAssertEqual(retained.point(fromStart ? .end : .start), remote)
+                    XCTAssertEqual(try SketchFrame.pathLength(retained), minimum, accuracy: 2e-11)
+
+                    let frame = try SketchFrame.perpendicularToPath(line, at: position, in: path, pathDistance: offset)
+                    assertDistance(frame.origin, path.world(remote - inward * minimum), accuracy: 2e-11)
+                    assertDistance(frame.normal, SIMD3(inward.x, inward.y, 0), accuracy: 2e-8)
+                    XCTAssertThrowsError(try SketchFrame.pathSegment(line, at: position, distance: offset + 32 * length.ulp)) {
+                        XCTAssertEqual(($0 as? GeometryFailure)?.fields, [.pathDistance])
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor func testPathPlanePickerOpensAndReplaysTheMinimumRemainingStraightSpan() async throws {
+        let history = makeHistory(), segment = SketchEntity(.line(Point2(-10, 0), .zero))
+        let path = try await add(sweepPath([segment]), to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.selectFeature(path.id)
+        document.choosePathPlane()
+        document.setPathPlaneEndpoint(.distanceFromStart)
+        let midpoint = try XCTUnwrap(document.viewportPathPlane)
+        document.setPathPlaneDistance("9.9991 mm")
+        XCTAssertNotNil(document.pathPlane?.currentDistanceIssue)
+        XCTAssertEqual(document.viewportPathPlane, midpoint)
+        document.openPathPlaneSketch()
+        XCTAssertNil(document.sketch)
+
+        document.setPathPlaneDistance("9.999 mm")
+        XCTAssertNil(document.pathPlane?.currentDistanceIssue)
+        let guide = try XCTUnwrap(document.viewportPathPlane)
+        assertDistance(guide.frame.origin, SIMD3(-0.001, 0, 0), accuracy: 1e-12)
+        document.openPathPlaneSketch()
+        let support = FeatureInput.pathNormal(path.id, segment.id, .distanceFromStart)
+        XCTAssertEqual(document.sketch?.support, support)
+        document.editSketch { $0.entities.append(.init(.circle(center: .zero, radius: 1))) }
+        await waitForWorker(document)
+        document.finishSketch()
+        await waitForWorker(document)
+
+        let section = try XCTUnwrap(document.selectedRecord)
+        let reopened = try await saveAndReopenDocument(document, named: "Minimum Span Path Station.maccad").document
+        XCTAssertEqual(reopened.part.states[section.id], .valid)
+        let frame = try XCTUnwrap(reopened.part.sketches[section.id]?.frame)
+        XCTAssertEqual(frame, guide.frame)
+    }
+
     func testPathDistanceRequiresAnInteriorStationSupportInTheManifest() throws {
         let line = SketchEntity(.line(.zero, Point2(20, 0)))
         let path = sweepPath([line])

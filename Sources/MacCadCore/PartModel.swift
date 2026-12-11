@@ -191,17 +191,28 @@ public struct SketchFrame: Codable, Equatable, Sendable {
         }
         try SketchParameters.validatePathDistance(distance)
         let length = try pathLength(curve)
+        let remaining = length - distance
+        let minimum = SketchParameters.pathDistanceRange.lowerBound
         let lengthRoundoff = 4 * max(length.ulp, distance.ulp)
-        guard length - distance + lengthRoundoff >= SketchParameters.pathDistanceRange.lowerBound else {
+        guard remaining + lengthRoundoff >= minimum else {
             throw GeometryFailure(.reference, "Leave at least 0.001 mm between the station and the opposite endpoint.",
                                   fields: .pathDistance)
         }
         let fromStart = position == .distanceFromStart
-        let traveled = fromStart ? distance : length - distance
+        let traveled = fromStart ? distance : remaining
         let result: Curve
         switch curve {
         case .line(let start, let end):
-            let station = start + (end - start) * (traveled / length)
+            // Interpolate from the nearer endpoint. Retain the minimum span
+            // when subtracting an accepted distance rounded it just below the limit.
+            let direction = (end - start) / length
+            let station: Point2
+            if distance <= remaining {
+                station = fromStart ? start + direction * distance : end - direction * distance
+            } else {
+                let span = max(remaining, minimum)
+                station = fromStart ? end - direction * span : start + direction * span
+            }
             result = fromStart ? .line(station, end) : .line(start, station)
         case .arc(let center, let radius, let start, let sweep):
             let walkedAngle = (sweep > 0 ? 1.0 : -1.0) * (traveled / radius)
