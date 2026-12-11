@@ -2938,6 +2938,116 @@ final class PhaseTwoTests: XCTestCase {
         }
     }
 
+    @MainActor func testBlueprintTracksTaperedPocketWallsThroughJoinedPatternAndMirror() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(36, 24), thickness: 12, geometry: service)
+        func taper(_ degrees: Int) throws -> DocumentParameter {
+            try .init(name: "pocket_taper", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))
+        }
+        try await setParameters([taper(10)], in: history)
+        let outline = try await add(Feature.sketch(.circleDraft(Point2(12, 12), radius: 6), offset: 12), to: history)
+        let (pocket, cut) = try await addBody(.extrude(.init(distance: 6, direction: .reverse, mode: .cut, draftAngle: .pi / 18)),
+                                             inputs: [.profile(outline.id), .target(stock.version)], name: "Draft Pocket",
+                                             expressions: [.init(field: .extrudeDraftAngle, formula: .init("pocket_taper", unit: .mm))], to: history)
+        let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 36, rowSpacing: 0)
+        let settings = try BodyPatternParameters(plane: .xy, pattern: .rectangular(grid), result: .joinSource)
+        let (patterned, _) = try await addBody(.bodyPattern(settings), inputs: [.target(pocket.version)], name: "Join Pocket Tiles", to: history)
+        let (joined, _) = try await addBody(.bodyMirror(.init(offset: 0, result: .joinSource)),
+                                            inputs: [.target(patterned.version), .datum(.yz)], name: "Mirror Pocket Tiles", to: history)
+
+        func label(on body: EvaluatedBody, in part: PartEvaluation) async throws -> BlueprintFaceCallout {
+            let feature = try XCTUnwrap(part.package.manifest.features.first { $0.id == cut.id })
+            let source = try XCTUnwrap(BlueprintFaceCallout.Source(feature: feature, bodies: [body], in: part))
+            let result = try await source.verify(using: service)
+            return try XCTUnwrap(result)
+        }
+        func projection(at x: Double) throws -> BlueprintProjection {
+            let size = CGSize(width: 660, height: 460), split = 0.5
+            let pane = CGRect(x: size.width / 2, y: 0, width: size.width / 2, height: size.height)
+            let center = SIMD3(x, 12, 9), margin = SIMD3<Double>(6, 6, 3)
+            var camera = Camera()
+            camera.angles = Camera.Orientation.top.angles
+            camera.fit(minimum: center - margin, maximum: center + margin, viewport: size, region: pane)
+            return try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: 2))
+        }
+        func verify(_ callout: BlueprintFaceCallout, on body: EvaluatedBody, x: Double, degrees: Int) async throws {
+            let lens = try projection(at: x)
+            let label = try XCTUnwrap(callout.label(in: lens, bodies: [body], unit: .mm), "Expected the pocket wall at X = \(x)")
+            XCTAssertEqual(label.lines, ["Draft \(degrees)°"])
+            let hit = try XCTUnwrap(lens.pick(at: label.point, kind: .face, in: [body]))
+            XCTAssertEqual(hit.version, body.version)
+            let face = try XCTUnwrap(hit.meshOrdinal)
+            XCTAssertFalse(body.scene.mesh.planarFaceKeys.contains(face))
+            let (_, center) = try await service.measure(body.scene.solid, key: "", kind: .area, meshOrdinal: face)
+            XCTAssertEqual(center.x, x, accuracy: 1e-6)
+            XCTAssertEqual(center.y, 12, accuracy: 1e-6)
+        }
+        let initial = try await label(on: joined, in: history.current)
+        for x in [-48.0, -12, 12, 48] { try await verify(initial, on: joined, x: x, degrees: 10) }
+
+        // Fill just one original pocket. The label must keep following verified walls elsewhere.
+        let plug = try await add(Feature.sketch(.circleDraft(Point2(12, 12), radius: 7), offset: 5), to: history)
+        let (filled, _) = try await addBody(.extrude(.init(distance: 7, mode: .join)),
+                                            inputs: [.profile(plug.id), .target(joined.version)], name: "Fill Original Pocket", to: history)
+        let remaining = try await label(on: filled, in: history.current)
+        XCTAssertNil(remaining.label(in: try projection(at: 12), bodies: [filled], unit: .mm))
+        try await verify(remaining, on: filled, x: -48, degrees: 10)
+        try await setParameters([taper(14)], in: history, checkDownstream: true)
+        let reopened = try await roundTrip(history, named: "Joined Taper.maccad")
+        let replayed = try firstBody(in: reopened)
+        let replayedLabel = try await label(on: replayed, in: reopened)
+        XCTAssertNil(replayedLabel.label(in: try projection(at: 12), bodies: [replayed], unit: .mm))
+        try await verify(replayedLabel, on: replayed, x: -48, degrees: 14)
+    }
+
+    @MainActor func testBlueprintFinishLeadersUseVisibleIndependentCopiesAndTheirScale() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(26, 18), thickness: 8, geometry: service)
+        let front = try stock.edgeKey { points in
+            points.count == 2 && points.allSatisfy { abs($0.y) < 1e-7 && abs($0.z - 8) < 1e-7 }
+        }
+        let (rounded, fillet) = try await addBody(.fillet(1.5), inputs: [.target(stock.version), .edge(stock.version, front)], to: history)
+        let back = try rounded.edgeKey { points in
+            points.count == 2 && points.allSatisfy { abs($0.y - 18) < 1e-7 && abs($0.z - 8) < 1e-7 }
+        }
+        let (finished, chamfer) = try await addBody(.chamfer(2), inputs: [.target(rounded.version), .edge(rounded.version, back)], to: history)
+        let mirror = try await add(.bodyMirror(.init(offset: 30)), inputs: [.target(finished.version), .datum(.yz)], to: history)
+        let mirrored = try bodyFor(mirror.id, in: history)
+        let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 70, rowSpacing: 0)
+        let copies = try BodyPatternParameters(plane: .xy, pattern: .rectangular(grid))
+        let pattern = try await add(.bodyPattern(copies), inputs: [.target(mirrored.version)], to: history)
+        let translated = try bodyFor(pattern.id, in: history)
+        let scale = try await add(.bodyScale(.init(factor: 2, pivot: .custom(SIMD3(117, 0, 0)))),
+                                  inputs: [.target(translated.version)], to: history)
+        let enlarged = try bodyFor(scale.id, in: history)
+        let bodies = [finished, mirrored, enlarged]
+        let size = CGSize(width: 640, height: 440), split = 0.45
+        let pane = CGRect(x: size.width * split, y: 0, width: size.width * (1 - split), height: size.height)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: enlarged.scene.properties.minimum, maximum: enlarged.scene.properties.maximum, viewport: size, region: pane)
+        let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: split, size: size, displayScale: 2))
+        for frontBody in [finished, mirrored] {
+            let rightEdge = try XCTUnwrap(projection.projectedPoint(frontBody.scene.properties.maximum))
+            XCTAssertLessThan(rightEdge.x, projection.pane.minX)
+        }
+        for (id, line, isRound) in [(fillet.id, "R 3 mm", true), (chamfer.id, "Chamfer 4 mm", false)] {
+            let feature = try XCTUnwrap(history.current.package.manifest.features.first { $0.id == id })
+            let source = try XCTUnwrap(BlueprintFaceCallout.Source(feature: feature, bodies: bodies, in: history.current))
+            let result = try await source.verify(using: service)
+            let callout = try XCTUnwrap(result)
+            let label = try XCTUnwrap(callout.label(in: projection, bodies: bodies, unit: .mm))
+            let hit = try XCTUnwrap(projection.pick(at: label.point, kind: .face, in: bodies))
+            XCTAssertEqual(hit.version, enlarged.version)
+            XCTAssertEqual(label.lines, [line])
+            let face = try XCTUnwrap(hit.meshOrdinal)
+            XCTAssertEqual(enlarged.scene.mesh.planarFaceKeys.contains(face), !isRound)
+            let (_, centroid) = try await service.measure(enlarged.scene.solid, key: "", kind: .area, meshOrdinal: face)
+            XCTAssertGreaterThan(centroid.z, 12)
+            XCTAssertEqual(centroid.y < 6, isRound)
+        }
+    }
+
     @MainActor func testBlueprintFilletLeaderUsesItsVisibleGeneratedFace() async throws {
         let history = makeHistory()
         var draft = try SketchDraft.rectangle(.zero, Point2(60, 40))

@@ -2079,6 +2079,16 @@ Five focused hosted tests passed. They verified the joined rim and angular sign,
 
 The full hosted Xcode suite ran on an isolated snapshot of `ec9375f` with this milestone during separate onboarding work. It finished in 157.64 seconds with 744 passes, three opt-in skips, and zero failures. The native and hosted apps exited. Project scratch was empty and the system temporary and recovery inventories matched their baselines after cleanup. The disposable documents, source snapshot, and Xcode results were removed.
 
+## Blueprint draft and finish callouts on body copies
+
+MacCad displayed three surviving tapered pockets on a 144 × 24 × 12 mm joined strip after the original pocket was filled. In the top Blueprint pane, selecting **Draft Pocket** placed its 10° leader on the remaining patterned pocket. After pinning the callout, framing a reflected pocket moved the leader onto its wall. Applying `pocket_taper = 14 deg` updated the pinned label to **Draft 14°** in the same close-up view.
+
+A second document had a source body, a mirror, and a patterned copy scaled by two. With the scaled copy in Blueprint, selecting **Fillet** marked its curved face **R 3 mm**, and selecting **Chamfer** marked the opposite bevel **Chamfer 4 mm**. The original feature inputs were 1.5 mm and 2 mm.
+
+Seven focused hosted checks passed. They included the four exact drafted wall centroids on a nested joined pattern and mirror, rejection of a filled pocket, a named taper edit and reopening, and the two scaled finish labels on the correct faces. A native OCCT probe also checked independent translations and reflections, rejected an internal mirror seam and a mismatched copy scope, and verified that cutting off one end removed only that copy's face reference.
+
+The full hosted Xcode suite ran on an isolated snapshot of `18bb9f7` plus this milestone during separate onboarding work. It finished in 151.26 seconds with 746 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Project scratch was empty and the temporary and recovery inventories matched their baselines. The disposable models, source snapshot, and Xcode results were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

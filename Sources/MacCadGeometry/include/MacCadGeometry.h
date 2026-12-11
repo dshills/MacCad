@@ -194,6 +194,9 @@ const char *mcg_subshape_key(const MCGShape *shape, MCGSubshape type, uint32_t o
 const char *mcg_face_lineage_key(const MCGShape *shape, const char *key);
 const char *mcg_legacy_face_key(const MCGShape *shape, uint32_t ordinal, const char *current);
 MCGStatus mcg_follow_face(const MCGShape *shape, const char *previousKey, const char **out);
+/* Pass the unqualified copy position for a Body Pattern, or null for Mirror. */
+MCGStatus mcg_follow_joined_copy_face(const MCGShape *joined, const MCGShape *copy, const char *previousKey,
+                                      const char *featureKey, const char *patternPosition, const char **out);
 typedef enum { MCG_HOLE_FACE_TRIM, MCG_HOLE_FACE_MOVE, MCG_HOLE_FACE_JOIN,
                MCG_HOLE_FACE_SCALE, MCG_HOLE_FACE_REFLECT } MCGHoleFaceStepKind;
 typedef struct {

@@ -21,7 +21,7 @@ struct SolidViewportWorkspace: View {
         }
 
         let source: Source
-        let mesh: UUID
+        let meshes: [UUID]
     }
 
     private struct BlueprintResult: Sendable {
@@ -32,7 +32,7 @@ struct SolidViewportWorkspace: View {
         let source: BlueprintRequest.Source
         let feature: BlueprintFeature
 
-        var request: BlueprintRequest { BlueprintRequest(source: source, mesh: feature.mesh.id) }
+        var request: BlueprintRequest { BlueprintRequest(source: source, meshes: feature.meshes) }
     }
 
     private enum BlueprintPinSource: Hashable {
@@ -366,40 +366,26 @@ struct SolidViewportWorkspace: View {
     }
 
     private enum BlueprintAnchors: Sendable {
-        case hole(BlueprintHoleCallout), face(BlueprintFaceAnchors), diameter(BlueprintDiameterCallout)
-    }
-
-    private enum BlueprintDraftWalls: Sendable {
-        case selected(Set<String>)
-        case extrusion
+        case hole(BlueprintHoleCallout), face(BlueprintFaceCallout), diameter(BlueprintDiameterCallout)
     }
 
     private enum BlueprintFeature: Sendable {
         case hole(BlueprintHoleCallout.Source)
-        case fillet(Double, Double?, BlueprintFacePath)
-        case chamfer(BlueprintChamferAnnotation, BlueprintFacePath)
-        case draft(Double, BlueprintFacePath, walls: BlueprintDraftWalls)
+        case face(BlueprintFaceCallout.Source)
         case diameter(BlueprintDiameterSelection)
 
-        var mesh: DisplayMesh {
+        var meshes: [UUID] {
             switch self {
-            case .hole(let source): source.body.scene.mesh
-            case .fillet(_, _, let path), .chamfer(_, let path), .draft(_, let path, _): path.body.scene.mesh
-            case .diameter(let selection): selection.body.scene.mesh
+            case .hole(let source): [source.body.scene.mesh.id]
+            case .face(let source): source.meshes
+            case .diameter(let selection): [selection.body.scene.mesh.id]
             }
         }
 
         func makeAnchors(using geometry: GeometryService) async throws -> BlueprintAnchors? {
             switch self {
             case .hole(let source): return try await source.verify(using: geometry).map(BlueprintAnchors.hole)
-            case .fillet(_, _, let path): return try await .face(path.filletAnchors(using: geometry))
-            case .chamfer(_, let path): return try await .face(path.chamferAnchors(using: geometry))
-            case .draft(_, let path, let walls):
-                let anchors = switch walls {
-                case .selected(let keys): try await path.draftAnchors(walls: keys, using: geometry)
-                case .extrusion: try await path.extrudeDraftAnchors(using: geometry)
-                }
-                return anchors.isEmpty ? nil : .face(anchors)
+            case .face(let source): return try await source.verify(using: geometry).map(BlueprintAnchors.face)
             case .diameter(let selection): return await selection.callout(using: geometry).map(BlueprintAnchors.diameter)
             }
         }
@@ -429,10 +415,10 @@ struct SolidViewportWorkspace: View {
 
     private func featureAnnotation(_ id: CADID, in part: PartEvaluation, bodies: [EvaluatedBody]) -> BlueprintAnnotation? {
         guard part.states[id] == .valid,
-              let feature = part.package.manifest.features.first(where: { $0.id == id }),
-              let output = feature.outputs.first else { return nil }
-        let source = BodyVersion(output.bodyId, id)
+              let feature = part.package.manifest.features.first(where: { $0.id == id }) else { return nil }
         if case .hole(let parameters) = feature.parameters {
+            guard let output = feature.outputs.first else { return nil }
+            let source = BodyVersion(output.bodyId, id)
             let sourceBody = bodies.first { $0.id == source.bodyId }
             let candidates = sourceBody.map { [$0] } ?? bodies
             for body in candidates {
@@ -441,32 +427,8 @@ struct SolidViewportWorkspace: View {
             }
             return nil
         }
-        guard let body = bodies.first(where: { $0.id == source.bodyId }) else { return nil }
-        let annotation: BlueprintFeature
-        switch feature.parameters {
-        case .fillet(let radius):
-            guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
-            annotation = .fillet(radius * path.lengthScale, nil, path)
-        case .variableFillet(let parameters):
-            guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
-            annotation = .fillet(parameters.startRadius * path.lengthScale, parameters.endRadius * path.lengthScale, path)
-        case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer:
-            guard let path = BlueprintFacePath(from: source, to: body, in: part),
-                  let chamfer = BlueprintChamferAnnotation(feature.parameters, lengthScale: path.lengthScale) else { return nil }
-            annotation = .chamfer(chamfer, path)
-        case .draft(let parameters):
-            guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
-            let walls = Set(feature.inputs.dropFirst(2).compactMap { if case .face(_, let k) = $0 { return k }; return nil })
-            annotation = .draft(parameters.angle, path, walls: .selected(walls))
-        case .extrude(let parameters):
-            guard let angle = parameters.draftAngle, angle != 0,
-                  part.versions[source]?.scene.mesh.taperWallFaceKeys.isEmpty == false,
-                  let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
-            annotation = .draft(angle, path, walls: .extrusion)
-        default:
-            return nil
-        }
-        return BlueprintAnnotation(source: .feature(id), feature: annotation)
+        guard let source = BlueprintFaceCallout.Source(feature: feature, bodies: bodies, in: part) else { return nil }
+        return BlueprintAnnotation(source: .feature(id), feature: .face(source))
     }
 
     private func blueprintAnnotations(selected: BlueprintAnnotation?, in bodies: [EvaluatedBody]) -> [BlueprintAnnotation] {
@@ -557,28 +519,10 @@ struct SolidViewportWorkspace: View {
                     callout.label(in: projection, bodies: bodies, unit: unit)
                 }
             }
-        case .fillet(let radius, let endRadius, let path):
-            if case .face(let anchors) = anchors {
-                let value = Dimensions.format(radius, unit: unit)
-                let annotation = endRadius.map { end in
-                    String(localized: "R \(value) → \(Dimensions.format(end, unit: unit)) \(unit.rawValue)")
-                } ?? String(localized: "R \(value) \(unit.rawValue)")
-                return BlueprintCalloutLabel(tint: style.linear, lines: [annotation]) { projection in
-                    anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
-                }
-            }
-        case .chamfer(let annotation, let path):
-            if case .face(let anchors) = anchors {
-                return BlueprintCalloutLabel(tint: annotation.usesAngle ? style.count : style.linear,
-                                             lines: [annotation.label(unit: unit)]) { projection in
-                    anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
-                }
-            }
-        case .draft(let angle, let path, _):
-            if case .face(let anchors) = anchors {
-                let value = Dimensions.formatAngle(angle)
-                return BlueprintCalloutLabel(tint: style.count, lines: [String(localized: "Draft \(value)°")]) { projection in
-                    anchors.visiblePoint(in: projection, on: path.body.version, bodies: bodies)
+        case .face:
+            if case .face(let callout) = anchors {
+                return BlueprintCalloutLabel(tint: callout.usesAngle ? style.count : style.linear) { projection in
+                    callout.label(in: projection, bodies: bodies, unit: unit)
                 }
             }
         case .diameter(let selection):
@@ -941,7 +885,7 @@ struct BlueprintRigidPlacement: Sendable {
     }
 }
 
-struct HoleBodyHistory: Sendable {
+struct BodyFeatureHistory: Sendable {
     struct Step: Sendable {
         let feature: Feature
         let body: EvaluatedBody
@@ -965,7 +909,7 @@ struct HoleBodyHistory: Sendable {
             steps.append(Step(feature: feature, body: current, copy: copy?.placement))
             let target = feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
             guard let target,
-                  (output.disposition == .update && target.bodyId == current.id) || isIndependentCopy,
+                  (output.disposition == .update && target.bodyId == current.id) || copy != nil,
                   let previous = part.versions[copy?.source ?? target] else { break }
             current = previous
         }
@@ -987,8 +931,8 @@ struct BlueprintHolePath: Sendable {
     private let evidence: CavityEvidence?
 
     static func resolve(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation,
-                        history: HoleBodyHistory? = nil) throws -> [Self] {
-        let history = history ?? HoleBodyHistory(of: body, in: part)
+                        history: BodyFeatureHistory? = nil) throws -> [Self] {
+        let history = history ?? BodyFeatureHistory(of: body, in: part)
         let unavailable = ModelInputError("The Hole cannot be verified on the current body.", fields: .target)
         guard let sourceIndex = history.steps.firstIndex(where: { $0.body.version == source }) else { throw unavailable }
         var selections: [[CADID: JoinedBodyCopy]] = [[:]]
@@ -1011,9 +955,9 @@ struct BlueprintHolePath: Sendable {
         }
     }
 
-    init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation, history: HoleBodyHistory? = nil,
+    init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation, history: BodyFeatureHistory? = nil,
           joinedSelections: [CADID: JoinedBodyCopy] = [:]) {
-        let history = history ?? HoleBodyHistory(of: body, in: part)
+        let history = history ?? BodyFeatureHistory(of: body, in: part)
         guard let index = history.steps.firstIndex(where: { $0.body.version == source }) else { return nil }
         let drilled = history.steps[index].body, feature = history.steps[index].feature
         let steps = history.steps[..<index].reversed()
@@ -1130,24 +1074,35 @@ struct BlueprintHolePath: Sendable {
 struct BlueprintFacePath: Sendable {
     let body: EvaluatedBody
     let lengthScale: Double
-    private let source: EvaluatedBody; private let downstream: [Solid]; private let onlyRigidMoves: Bool
+    private let source: EvaluatedBody
+    private let downstream: [GeometryService.FaceTransition]
+    private let onlyRigidMoves: Bool
 
-    init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation) {
-        guard let original = part.versions[source], let steps = part.targetChain(from: source, to: body) else { return nil }
+    init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation, history: BodyFeatureHistory? = nil) {
+        let history = history ?? BodyFeatureHistory(of: body, in: part)
+        guard let index = history.steps.firstIndex(where: { $0.body.version == source }) else { return nil }
+        let steps = history.steps[..<index].reversed()
         let lengthScale = steps.reduce(1.0) { scale, step in
             if case .bodyScale(let parameters) = step.feature.parameters { return scale * parameters.factor }
             return scale
         }
         guard lengthScale.isFinite, lengthScale > 0 else { return nil }
         self.lengthScale = lengthScale
-        self.body = body; self.source = original
-        downstream = steps.map(\.body.scene.solid); onlyRigidMoves = steps.allSatisfy(\.feature.isRigidTransform)
+        self.body = body
+        self.source = history.steps[index].body
+        downstream = steps.map { step in
+            let isPattern = if case .bodyPattern = step.feature.parameters { true } else { false }
+            return .init(solid: step.body.scene.solid, copies: part.joinedBodyCopies[step.feature.id] ?? [],
+                         featureID: step.feature.id, isPattern: isPattern)
+        }
+        onlyRigidMoves = steps.allSatisfy { $0.copy == nil && $0.feature.isRigidTransform }
     }
 
     func filletAnchors(using geometry: GeometryService) async throws -> BlueprintFaceAnchors { try await finishAnchors(\.filletFaceKeys, using: geometry) }
     func chamferAnchors(using geometry: GeometryService) async throws -> BlueprintFaceAnchors { try await finishAnchors(\.chamferFaceKeys, using: geometry) }
     func draftAnchors(walls: Set<String>, using geometry: GeometryService) async throws -> BlueprintFaceAnchors {
-        anchors(for: try await geometry.survivingFaceKeys(walls, through: [source.scene.solid] + downstream))
+        let steps = [.init(solid: source.scene.solid)] + downstream
+        return anchors(for: try await geometry.survivingFaceKeys(walls, throughBodyHistory: steps), includeEveryFace: true)
     }
 
     func extrudeDraftAnchors(using geometry: GeometryService) async throws -> BlueprintFaceAnchors {
@@ -1156,7 +1111,7 @@ struct BlueprintFacePath: Sendable {
             return BlueprintFaceAnchors(mesh: mesh, faces: mesh.taperWallFaceKeys, includeEveryFace: true)
         }
         let keys = Set(mesh.taperWallFaceKeys.compactMap { mesh.faceReferences[$0] })
-        return anchors(for: try await geometry.survivingFaceKeys(keys, through: downstream), includeEveryFace: true)
+        return anchors(for: try await geometry.survivingFaceKeys(keys, throughBodyHistory: downstream), includeEveryFace: true)
     }
 
     private func finishAnchors(_ faceKeys: KeyPath<DisplayMesh, Set<UInt32>>,
@@ -1164,13 +1119,108 @@ struct BlueprintFacePath: Sendable {
         if onlyRigidMoves { return BlueprintFaceAnchors(mesh: body.scene.mesh, faces: body.scene.mesh[keyPath: faceKeys]) }
         let original = source.scene.mesh
         let keys = Set(original[keyPath: faceKeys].compactMap { original.faceReferences[$0] })
-        return anchors(for: try await geometry.survivingFaceKeys(keys, through: downstream))
+        return anchors(for: try await geometry.survivingFaceKeys(keys, throughBodyHistory: downstream), includeEveryFace: true)
     }
 
     private func anchors(for surviving: Set<String>, includeEveryFace: Bool = false) -> BlueprintFaceAnchors {
         let mesh = body.scene.mesh
         let faces = Set(mesh.faceReferences.compactMap { surviving.contains($0.value) ? $0.key : nil })
         return BlueprintFaceAnchors(mesh: mesh, faces: faces, includeEveryFace: includeEveryFace)
+    }
+}
+
+struct BlueprintFaceCallout: Sendable {
+    struct Source: Sendable {
+        private let definition: Definition
+        private let versions: Set<BodyVersion>
+        private let bodies: [EvaluatedBody]
+        private let part: PartEvaluation
+
+        var meshes: [UUID] { bodies.map { $0.scene.mesh.id } }
+
+        init?(feature: Feature, bodies: [EvaluatedBody], in part: PartEvaluation) {
+            switch feature.parameters {
+            case .fillet(let radius): definition = .fillet(radius, nil)
+            case .variableFillet(let fillet): definition = .fillet(fillet.startRadius, fillet.endRadius)
+            case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: definition = .chamfer(feature.parameters)
+            case .draft(let draft):
+                let walls = feature.inputs.dropFirst(2).compactMap { if case .face(_, let key) = $0 { key } else { nil } }
+                definition = .draft(draft.angle, walls: Set(walls))
+            case .extrude(let extrude):
+                guard let angle = extrude.draftAngle, angle != 0 else { return nil }
+                definition = .draft(angle, walls: nil)
+            default: return nil
+            }
+            guard !feature.outputs.isEmpty, !bodies.isEmpty else { return nil }
+            versions = Set(feature.outputs.map { BodyVersion($0.bodyId, feature.id) })
+            self.bodies = bodies
+            self.part = part
+        }
+
+        func verify(using geometry: GeometryService) async throws -> BlueprintFaceCallout? {
+            var faces: [VisibleFaces] = []
+            for body in bodies {
+                try Task.checkCancellation()
+                let history = BodyFeatureHistory(of: body, in: part)
+                guard let origin = history.steps.first(where: { versions.contains($0.body.version) }),
+                      let path = BlueprintFacePath(from: origin.body.version, to: body, in: part, history: history) else { continue }
+                let anchors: BlueprintFaceAnchors
+                switch definition {
+                case .fillet: anchors = try await path.filletAnchors(using: geometry)
+                case .chamfer: anchors = try await path.chamferAnchors(using: geometry)
+                case .draft(_, let walls?): anchors = try await path.draftAnchors(walls: walls, using: geometry)
+                case .draft(_, nil): anchors = try await path.extrudeDraftAnchors(using: geometry)
+                }
+                if !anchors.isEmpty {
+                    faces.append(VisibleFaces(version: path.body.version, anchors: anchors, lengthScale: path.lengthScale))
+                }
+            }
+            return faces.isEmpty ? nil : BlueprintFaceCallout(definition: definition, faces: faces)
+        }
+    }
+
+    private enum Definition: Sendable {
+        case fillet(Double, Double?), chamfer(Feature.Parameters), draft(Double, walls: Set<String>?)
+
+        var usesAngle: Bool {
+            switch self {
+            case .fillet: false
+            case .chamfer(let parameters): BlueprintChamferAnnotation(parameters)?.usesAngle == true
+            case .draft: true
+            }
+        }
+
+        func text(unit: LengthUnit, scale: Double) -> String? {
+            switch self {
+            case .fillet(let radius, let end):
+                let value = Dimensions.format(radius * scale, unit: unit)
+                return end.map { String(localized: "R \(value) → \(Dimensions.format($0 * scale, unit: unit)) \(unit.rawValue)") }
+                    ?? String(localized: "R \(value) \(unit.rawValue)")
+            case .chamfer(let parameters):
+                return BlueprintChamferAnnotation(parameters, lengthScale: scale)?.label(unit: unit)
+            case .draft(let angle, _):
+                return String(localized: "Draft \(Dimensions.formatAngle(angle))°")
+            }
+        }
+    }
+
+    private struct VisibleFaces: Sendable {
+        let version: BodyVersion
+        let anchors: BlueprintFaceAnchors
+        let lengthScale: Double
+    }
+
+    private let definition: Definition
+    private let faces: [VisibleFaces]
+    var usesAngle: Bool { definition.usesAngle }
+
+    func label(in projection: BlueprintProjection, bodies: [EvaluatedBody], unit: LengthUnit) -> (point: CGPoint, lines: [String])? {
+        for face in faces {
+            guard let point = face.anchors.visiblePoint(in: projection, on: face.version, bodies: bodies),
+                  let text = definition.text(unit: unit, scale: face.lengthScale) else { continue }
+            return (point, [text])
+        }
+        return nil
     }
 }
 
@@ -1324,10 +1374,10 @@ struct BlueprintHoleCallout: Sendable {
         private let hole: HoleParameters
         private let part: PartEvaluation
         private let version: BodyVersion
-        private let history: HoleBodyHistory
+        private let history: BodyFeatureHistory
 
         init?(hole: HoleParameters, from version: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation) {
-            let history = HoleBodyHistory(of: body, in: part)
+            let history = BodyFeatureHistory(of: body, in: part)
             guard BlueprintHolePath(from: version, to: body, in: part, history: history) != nil else { return nil }
             self.body = body
             self.hole = hole

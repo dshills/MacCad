@@ -254,7 +254,7 @@ enum ShopDrawingHoles {
         }
         var drawings: [ShopDrawingHole] = []
         let unit = part.package.manifest.displayLengthUnit
-        let history = HoleBodyHistory(of: body, in: part)
+        let history = BodyFeatureHistory(of: body, in: part)
         let inheritedVersions = Set(history.steps.map(\.body.version))
         for feature in part.package.manifest.features {
             guard feature.enabled, case .hole(let hole) = feature.parameters,

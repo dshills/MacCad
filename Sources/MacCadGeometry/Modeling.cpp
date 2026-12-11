@@ -6439,6 +6439,14 @@ bool isCoincidentRoundCopy(const MCGShape &source, const MCGCutCircle *circle) {
         && round->center.x == circle->sketchCenter.x && round->center.y == circle->sketchCenter.y;
 }
 
+std::string patternPositionKey(const std::string &source, const std::string &position) {
+    return subshapeKey("pattern", "position", {source, position});
+}
+
+std::string joinedCopyScope(std::string_view key, bool pattern) {
+    return std::string(pattern ? "joined-pattern/" : "mirror/").append(key);
+}
+
 MCGShape placePatternProfile(const MCGShape &source, const TopLoc_Location &location, const std::string &key) {
     MCGShape copy{source.solid.Moved(location)};
     copy.cutSideFaces = source.cutSideFaces;
@@ -6447,7 +6455,7 @@ MCGShape placePatternProfile(const MCGShape &source, const TopLoc_Location &loca
     const auto placeTags = [&](const std::vector<ShapeTag> &tags, std::vector<ShapeTag> &result) {
         result.reserve(tags.size());
         for (const auto &tag : tags) {
-            auto name = key.empty() ? tag.key : subshapeKey("pattern", "position", {tag.key, key});
+            auto name = key.empty() ? tag.key : patternPositionKey(tag.key, key);
             result.push_back({tag.shape.Moved(location), std::move(name), tag.ordinal});
         }
     };
@@ -7327,10 +7335,45 @@ MCGStatus mcg_join_body_copies(const MCGShape *source, const MCGBodyCopy *copies
             if (!copy.key || !*copy.key || !keys.emplace(copy.key).second) {
                 return status(MCG_INVALID_INPUT, "Each pattern copy requires a distinct position identifier.");
             }
-            placed.push_back(placePatternProfile(*copy.shape, {}, "joined-pattern/" + std::string(copy.key)));
+            placed.push_back(placePatternProfile(*copy.shape, {}, joinedCopyScope(copy.key, true)));
             tools.push_back(&placed.back());
         }
         return booleanResult<BRepAlgoAPI_Fuse, BooleanPolicy::bodyPatternJoin>(source, tools.data(), tools.size(), out);
+    });
+}
+
+MCGStatus mcg_follow_joined_copy_face(const MCGShape *joined, const MCGShape *copy, const char *previousKey,
+                                      const char *featureKey, const char *patternPosition, const char **out) {
+    if (!joined || !copy || !previousKey || !featureKey || !*featureKey || !out) {
+        return status(MCG_INVALID_INPUT, "The joined result, its exact copied operand, and the prior face key are required.");
+    }
+    *out = nullptr;
+    return guarded([&] {
+        const char *copiedKey = nullptr;
+        const auto check = mcg_follow_face(copy, previousKey, &copiedKey);
+        if (check.code != MCG_OK || !copiedKey) { return check; }
+        const auto *face = resolve(copy, TopAbs_FACE, copiedKey);
+        if (!face) { return status(); }
+        // The merge qualifies the operand's preferred tag. A published
+        // lineage key or a rigid alias is not itself part of that namespace.
+        const auto &tags = preferredTags(*copy);
+        const auto tag = std::find_if(tags.begin(), tags.end(), [&](const ShapeTag &entry) {
+            return entry.shape.IsSame(*face);
+        });
+        if (tag == tags.end() || !resolve(copy, TopAbs_FACE, tag->key.c_str())) { return status(); }
+        const auto key = patternPosition ? std::string(featureKey) + '/' + patternPosition : std::string(featureKey);
+        const auto qualified = patternPositionKey(tag->key, joinedCopyScope(key, patternPosition != nullptr));
+        const auto direct = subshapeKey("history", "direct", qualified);
+        // Joined copy operands have qualified tags and no prior lineage. A
+        // direct record proves the Boolean left just one descendant of this
+        // face and did not merge it with another input's face.
+        for (const auto &lineage : joined->faceLineage) {
+            if (lineage.tag.key == direct) {
+                *out = mcg_subshape_key(joined, MCG_FACE, lineage.tag.ordinal);
+                break;
+            }
+        }
+        return status();
     });
 }
 
@@ -7936,7 +7979,7 @@ MCGStatus mcg_reflect_join_with_copy(const MCGShape *target, MCGPoint origin, MC
         if (check.code != MCG_OK) { return check; }
         // Qualify the copy before both halves contribute to Boolean history.
         // The original and reflected topology must have independent ancestry.
-        const auto mirrored = placePatternProfile(*copy, {}, "mirror/" + std::string(seed));
+        const auto mirrored = placePatternProfile(*copy, {}, joinedCopyScope(seed, false));
         const auto *tool = &mirrored;
         const auto joined = booleanResult<BRepAlgoAPI_Fuse, BooleanPolicy::mirrorJoin>(target, &tool, 1, out);
         if (joined.code == MCG_OK && reflectedCopy) { *reflectedCopy = copy.release(); }

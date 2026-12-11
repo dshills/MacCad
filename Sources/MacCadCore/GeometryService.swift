@@ -1369,15 +1369,54 @@ public final class GeometryService: Sendable {
 
     /// Follows unique retained or modified faces across consecutive versions of one body.
     public func survivingFaceKeys(_ keys: Set<String>, through nextVersions: [Solid]) async throws -> Set<String> {
-        guard !keys.isEmpty, !nextVersions.isEmpty else { return keys }
-        return try await run {
+        try await survivingFaceKeys(keys, throughBodyHistory: nextVersions.map { FaceTransition(solid: $0) })
+    }
+
+    public struct FaceTransition: Sendable {
+        let solid: Solid
+        let copies: [JoinedBodyCopy]
+        let featureID: CADID?
+        let isPattern: Bool
+
+        public init(solid: Solid, copies: [JoinedBodyCopy] = [], featureID: CADID? = nil, isPattern: Bool = false) {
+            self.solid = solid
+            self.copies = copies
+            self.featureID = featureID
+            self.isPattern = isPattern
+        }
+    }
+
+    /// Follows faces in order and adds the uniquely identifiable contribution of each joined copy.
+    public func survivingFaceKeys(_ keys: Set<String>, throughBodyHistory steps: [FaceTransition]) async throws -> Set<String> {
+        guard !keys.isEmpty, !steps.isEmpty else { return keys }
+        return try await runCancellable { checkCancelled in
             var current = keys
-            for version in nextVersions {
+            for step in steps {
                 var following: Set<String> = []
+                let seed = step.featureID?.description
                 for key in current {
-                    var result: UnsafePointer<CChar>?
-                    try key.withCString { try Self.check(mcg_follow_face(version.pointer, $0, &result)) }
-                    if let result { following.insert(String(cString: result)) }
+                    try checkCancelled()
+                    try key.withCString { prior in
+                        var result: UnsafePointer<CChar>?
+                        try Self.check(mcg_follow_face(step.solid.pointer, prior, &result))
+                        if let result { following.insert(String(cString: result)) }
+                        guard let seed else { return }
+                        try seed.withCString { feature in
+                            for copy in step.copies {
+                                try checkCancelled()
+                                if step.isPattern {
+                                    try copy.key.withCString { position in
+                                        try Self.check(mcg_follow_joined_copy_face(step.solid.pointer, copy.solid.pointer,
+                                                                                   prior, feature, position, &result))
+                                    }
+                                } else {
+                                    try Self.check(mcg_follow_joined_copy_face(step.solid.pointer, copy.solid.pointer,
+                                                                               prior, feature, nil, &result))
+                                }
+                                if let result { following.insert(String(cString: result)) }
+                            }
+                        }
+                    }
                 }
                 current = following
                 if current.isEmpty { break }
