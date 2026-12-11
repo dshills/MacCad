@@ -14,4 +14,15 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Very complex | [08 Split Transition Duct](08%20Split%20Transition%20Duct.maccad) | Inspect the four loft profiles, including a rounded rectangle and an offset round outlet. Change `duct_wall` from 2.5 to 3 mm to rebuild both halves of the split duct. |
 | Very complex | [09 100-Body STEP Assembly](09%20100-Body%20STEP%20Assembly.maccad) | Switch the body navigator to **By Assembly**. Search for `Plate-r6` and isolate or hide matching bodies. The STEP solids and assembly hierarchy are embedded in the package. |
 
+## Recent modeling and drawing features
+
+| Level | Model | What to try |
+| --- | --- | --- |
+| Advanced | [10 Metric Thread Pair](10%20Metric%20Thread%20Pair.maccad) | Inspect the modeled M10 × 1.5 threads on the steel stud and inside the aluminum nut. Change `engagement` from 4.5 to 6 mm to lengthen both threads. Use **Section** to look into the bore. |
+| Advanced | [11 Tangent Spline Tube](11%20Tangent%20Spline%20Tube.maccad) | Change `guide_rise` from 4 to 7 mm to move a spline control point. The two spans stay tangent at the join and the hollow sweep follows the new path. |
+| Advanced | [12 Drafted Housing with Linked Drawing](12%20Drafted%20Housing%20with%20Linked%20Drawing.maccad) | Select **Drafted Housing Blank** in Blueprint to see the draft callout, then change `draft_angle` from 8° to 10°. Open the saved **Tabloid** shop drawing and change `section_z` from 2 to 8 mm to move the cut from the floor into the open cavity. |
+| Advanced | [13 Face-Offset Fixture](13%20Face-Offset%20Fixture.maccad) | Change `roof_gap` from 1.5 to 2.5 mm to shorten the joined riser while preserving its slope. Change `pocket_floor` from 2 to 3 mm to leave a thicker floor under the separate pocket. |
+| Intermediate | [14 Blind Counterbore Grid](14%20Blind%20Counterbore%20Grid.maccad) | Change `hole_floor` from 2 to 3 mm to raise the floors of all six counterbores. The saved **Letter** drawing sections through the middle row and shows the signed end offset. |
+| Intermediate | [15 Curve-Guided Bore](15%20Curve-Guided%20Bore.maccad) | Edit **Sliding Bore Center on Construction Rail** and drag the circle center along the finite guide. Change `rail_end_height` from 10 to 22 mm to tilt the guide and move the through bore with it. |
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
