@@ -12,6 +12,8 @@
 
 While the drawing window is open, switching bodies keeps each body’s unsaved layout choices. Unsubmitted section text comes back if the section axis and its authoring units still match. Use **Save Layout** and save the part to keep the layout for the next session.
 
+You can save a layout while repairing it. **Save Layout** keeps the dimensions you have repaired, along with any unresolved dimensions or saved section expression. On reopening, continue from the saved layout. **Export PDF** becomes available once the remaining issues are resolved.
+
 Choose **Horizontal Spacing** or **Vertical Spacing** for the distance along one axis of the selected view. **Center Spacing** measures the straight-line span in that view. All three dimensions can use the same pair of centers and will update when the part changes.
 
 You can switch to the model while the **Hole Dimensions** editor is open. When the drawing refreshes, the editor keeps your picks and reads them against the updated sheet. If a picked rim is no longer available, select a replacement before adding or updating the dimension.

@@ -90,6 +90,15 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         titleBlock = layout?.titleBlock ?? .init()
     }
 
+    func settings(for bodyID: CADID) throws -> ShopDrawingSettings {
+        try ShopDrawingSettings(bodyID: bodyID, sectionPosition: section.position,
+                                sectionAxis: section.axis, sectionReversed: section.reversed,
+                                centerMarks: centerMarks, boltCircles: boltCircles,
+                                holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
+                                isometricView: isometricView, paperSize: paperSize, printScale: printScale,
+                                dimensions: dimensions, titleBlock: titleBlock)
+    }
+
     /// Picks up committed changes and returns whether pending coordinate text still has the same interpretation.
     mutating func reconcile(from previous: SavedSelection, to next: SavedSelection, displayUnit: LengthUnit) -> Bool {
         let saved = Self(layout: next.layout)
@@ -319,12 +328,8 @@ struct ShopDrawingPanel: View {
         return draft != ShopDrawingLayoutDraft(layout: layout)
     }
     private var canSaveLayout: Bool {
-        guard !document.editing, !showsTitleBlockEditor, !coordinatePending, hasLayoutChanges,
-              let current, current.sheet.sectionPositionIssue == nil else { return false }
-        return current.request.dimensions.allSatisfy {
-            let resolved = current.sheet.resolve($0)
-            return resolved.issue == nil && resolved.value != nil
-        }
+        export == nil && !document.editing && !document.saving && !showsTitleBlockEditor
+            && !coordinatePending && selectedBounds != nil && hasLayoutChanges
     }
 
     var body: some View {
@@ -432,7 +437,7 @@ struct ShopDrawingPanel: View {
                 Button("Hole Dimensions…") { showsDimensionEditor = true }
                     .disabled(export != nil || document.editing || editorSheet == nil)
                 Button("Save Layout", action: saveLayout)
-                    .disabled(export != nil || !canSaveLayout)
+                    .disabled(!canSaveLayout)
                 if let export {
                     ProgressView().controlSize(.small)
                     Button(export.isStopping ? "Canceling…" : "Cancel Export") { stopExport(.canceled) }
@@ -760,15 +765,9 @@ struct ShopDrawingPanel: View {
     }
 
     private func saveLayout() {
-        guard canSaveLayout, let current else { return }
+        guard canSaveLayout, let selectedBody else { return }
         do {
-            let key = current.request
-            let layout = try ShopDrawingSettings(bodyID: key.bodyID, sectionPosition: key.section.position,
-                                                 sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
-                                                 centerMarks: key.centerMarks, boltCircles: key.boltCircles,
-                                                 holeDimensionGuides: key.holeDimensionGuides, hiddenEdges: key.hiddenEdges,
-                                                 isometricView: key.isometricView, paperSize: key.paperSize, printScale: key.printScale,
-                                                 dimensions: key.dimensions, titleBlock: key.titleBlock)
+            let layout = try draft.settings(for: selectedBody)
             if document.saveShopDrawing(layout) { report("Layout saved in the part. Save the part to keep it on disk.") }
             else { report(document.error ?? "The layout couldn’t be saved.") }
         } catch { report(error.localizedDescription) }

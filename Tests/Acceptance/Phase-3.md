@@ -2337,6 +2337,16 @@ Three focused hosted tests passed. They covered framing the authored section, pr
 
 The full hosted Xcode suite took 159.42 seconds on an isolated snapshot of the committed app and the Loft inspection changes. It passed 766 tests with three opt-in skips and zero failures. All test instances closed, project scratch was empty, and the system temporary and recovery directories returned to their pre-test inventories.
 
+## Save a partly repaired shop drawing
+
+A disposable bolt-circle flange opened with D1 and D2 referencing omitted hole positions and `section_level` placing the cut at Z = 50 mm, outside the 0–14 mm body. In **Hole Dimensions**, replacing D1's second center with Instance 3 kept Instance 1 and produced 38.105118 mm. **Save Layout** committed that repair while the editor still reported D2 and the section as unavailable. The saved package retained both dimension IDs and the original section expression.
+
+A fresh MacCad process opened the same 38.105118 mm D1 with D2 and the section still blocking PDF export. **Use Midpoint** placed the cut at Z = 7 mm. Repairing D2 with Instance 1 gave 54 mm from the left bound. The completed sheet showed both values and opened the native PDF save panel. The test dismissed the panel and closed both app instances.
+
+Three focused hosted tests passed. They covered partial repairs through Undo, Redo, and save/reopen, retaining a missing section expression when changing paper, and leaving PDF export blocked while a saved definition remains unresolved.
+
+The full hosted Xcode suite took 159.45 seconds on an isolated snapshot of the committed app and these drawing changes. It passed 766 tests with three opt-in skips and zero failures. The test app exited, project scratch was empty, and cleanup left no new entries in the temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

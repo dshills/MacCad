@@ -6338,6 +6338,31 @@ final class CutWorkflowTests: XCTestCase {
                                                   holeDimensionGuides: layout.holeDimensionGuides)
         XCTAssertEqual(omittedPDF.issues.filter { $0.contains("visible entry rim") }.count, 2)
         try verifyDimensionLabels(in: omittedPDF, guides: false)
+
+        var repair = ShopDrawingDimensionDraft(editing: right, available: [first])
+        XCTAssertTrue(repair.pick(first))
+        let repaired = try XCTUnwrap(repair.dimension())
+        var draft = ShopDrawingLayoutDraft(layout: layout)
+        draft.dimensions[0] = repaired
+        let partialLayout = try draft.settings(for: stock.id)
+        let solid = try firstBody(in: history).scene.solid
+        XCTAssertTrue(try history.saveShopDrawing(partialLayout))
+        XCTAssertTrue(try firstBody(in: history).scene.solid === solid)
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [layout])
+        history.redo()
+        let partialReopen = try await roundTrip(history, named: "Partly Repaired Drawing.maccad")
+        XCTAssertEqual(partialReopen.package.manifest.shopDrawings, [partialLayout])
+        XCTAssertEqual(partialLayout.dimensions.map(\.id), [right.id, top.id])
+        history.open(partialReopen)
+        let repairedSheet = try await prepare()
+        XCTAssertEqual(try XCTUnwrap(repairedSheet.resolve(partialLayout.dimensions[0]).value), 52, accuracy: 1e-7)
+        XCTAssertNil(repairedSheet.resolve(partialLayout.dimensions[1]).value)
+        let partialPDF = try ShopDrawingPDF.render(repairedSheet, dimensions: partialLayout.dimensions)
+        XCTAssertEqual(partialPDF.issues.filter { $0.contains("visible entry rim") }.count, 1)
+        let partialText = try XCTUnwrap(PDFDocument(data: partialPDF.data)?.page(at: 0)?.string)
+        XCTAssertTrue(partialText.contains("52 mm"))
+        XCTAssertFalse(partialText.contains("31 mm"))
     }
 
     @MainActor func testShopDrawingRepairsAViewUsingTheOriginalOrderedCenters() async throws {
@@ -7025,6 +7050,18 @@ final class CutWorkflowTests: XCTestCase {
         let missingIssue = try XCTUnwrap(partial.sectionPositionIssue)
         XCTAssertTrue(missingIssue.contains("section_bias"), missingIssue)
         XCTAssertEqual(try ShopDrawingPDF.render(partial).issues, [missingIssue])
+
+        history.open(missing)
+        var draft = ShopDrawingLayoutDraft(layout: renamedLayout)
+        draft.paperSize = .letter
+        let savedWithMissingSection = try draft.settings(for: stock.id)
+        XCTAssertTrue(try history.saveShopDrawing(savedWithMissingSection))
+        let edited = try await roundTrip(history, named: "Saved Layout With Missing Section.maccad")
+        XCTAssertEqual(edited.package.manifest.shopDrawings, [savedWithMissingSection])
+        XCTAssertEqual(savedWithMissingSection.sectionPosition, .coordinateFormula(renamed))
+        XCTAssertEqual(savedWithMissingSection.paperSize, .letter)
+        let editedSheet = try await prepare(edited)
+        XCTAssertEqual(try ShopDrawingPDF.render(editedSheet, paperSize: .letter).issues, [missingIssue])
     }
 
     private static func topFace(of body: EvaluatedBody, at height: Double, geometry: GeometryService) async throws
