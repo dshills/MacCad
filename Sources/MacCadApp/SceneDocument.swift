@@ -502,6 +502,8 @@ final class SceneDocument: ObservableObject {
     private var pendingNativeInsertionPicker = false
     private var pendingPartLibrary: Bool?
     private var pendingPartsList = false
+    private var pendingCameraViews = false
+    @Published var showsSavedCameraViews = false
 
     private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft? {
         get { if case .projection(let v) = sketchSubEditor { v } else { nil } }
@@ -1589,6 +1591,13 @@ final class SceneDocument: ObservableObject {
         return pendingPartsList && canShowPartsList
     }
 
+    func requestSavedCameraViews() { pendingCameraViews = true }
+
+    func takeSavedCameraViewsRequest() -> Bool {
+        defer { pendingCameraViews = false }
+        return pendingCameraViews && canManageSavedCameraViews
+    }
+
     func captureLibraryPart(bodyID: CADID) async throws -> PartLibraryWindow.Capture {
         guard canCaptureLibraryPart, !commandSearch, part.active[bodyID] != nil else {
             throw SketchError.invalid("Choose an active solid body after finishing the current edit.")
@@ -1855,6 +1864,42 @@ final class SceneDocument: ObservableObject {
     func stopCameraTurn() { cameraTurn?.cancel(); cameraTurn = nil }
     func orient(_ orientation: Camera.Orientation, animated: Bool = true) { orient(to: orientation.angles, animated: animated) }
     func lookAtSection(_ plane: ViewportSection, animated: Bool = true) { lookAt(normal: plane.cutSide, animated: animated) }
+
+    var canManageSavedCameraViews: Bool { !editing && !showsSketchCanvas && !saving && !fileFinalizing }
+
+    func showSavedCameraViews() {
+        if canManageSavedCameraViews { showsSavedCameraViews = true }
+    }
+
+    func saveCameraView(named name: String) throws {
+        guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before saving a view.") }
+        stopCameraAnimations()
+        _ = try history.addSavedCameraView(name: name, pose: camera.savedPose())
+        refresh(retainingVisiblePicks: true)
+    }
+
+    func recallCameraView(_ id: CADID) {
+        guard canManageSavedCameraViews, let view = part.package.manifest.savedCameraViews.first(where: { $0.id == id }) else { return }
+        stopCameraAnimations()
+        camera = Camera(savedPose: view.pose)
+        showsSavedCameraViews = false
+    }
+
+    func renameCameraView(_ id: CADID, name: String) throws {
+        guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before renaming a view.") }
+        if try history.renameSavedCameraView(id, name: name) { refresh(retainingVisiblePicks: true) }
+    }
+
+    func updateCameraView(_ id: CADID) throws {
+        guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before updating a view.") }
+        stopCameraAnimations()
+        if try history.updateSavedCameraView(id, pose: camera.savedPose()) { refresh(retainingVisiblePicks: true) }
+    }
+
+    func removeCameraView(_ id: CADID) throws {
+        guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before removing a view.") }
+        if try history.removeSavedCameraView(id) { refresh(retainingVisiblePicks: true) }
+    }
 
     func lookAtPatternPlane(animated: Bool = true) {
         guard let command, command.kind == .bodyPattern, confirmation == nil, let frame = command.bodyPatternFrame else { return }

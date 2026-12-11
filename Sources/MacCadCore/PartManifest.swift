@@ -735,6 +735,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var writtenWithOCCT: String
     private var drawingLayouts: [ShopDrawingSettings]?
     public var shopDrawings: [ShopDrawingSettings] { drawingLayouts ?? [] }
+    private var cameraViews: [SavedCameraView]?
+    public var savedCameraViews: [SavedCameraView] { cameraViews ?? [] }
     private var explodedLayout: ExplodedViewLayout?
     private var savedAssemblyJoints: [AssemblyJoint]?
     public var assemblyJoints: [AssemblyJoint] { savedAssemblyJoints ?? [] }
@@ -750,6 +752,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case schemaVersion, documentId, revision, displayLengthUnit, features, parameters
         case bodies, sketchVisibility, payloads, writtenWithOCCT
         case drawingLayouts = "shopDrawings"
+        case cameraViews = "savedCameraViews"
         case explodedLayout = "explodedView"
         case savedAssemblyJoints = "assemblyJoints"
         case savedScrewDrives = "screwDrives"
@@ -762,7 +765,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         self.documentId = documentId; revision = 0; displayLengthUnit = .mm
         features = []; parameters = nil; bodies = []; sketchVisibility = [:]; payloads = []; writtenWithOCCT = occt
         savedParameterIdentities = nil; savedLockedParameterIDs = nil; savedConfigurations = nil
-        drawingLayouts = nil; explodedLayout = nil; savedAssemblyJoints = nil; savedScrewDrives = nil
+        drawingLayouts = nil; cameraViews = nil; explodedLayout = nil; savedAssemblyJoints = nil; savedScrewDrives = nil
     }
 
     public mutating func reidentify(_ id: CADID) { documentId = id }
@@ -802,7 +805,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
                                                            "shopDrawings", "explodedView", "assemblyJoints", "screwDrives",
-                                                           "parameterIdentities", "lockedParameterIds", "configurations"])
+                                                           "parameterIdentities", "lockedParameterIds", "configurations", "savedCameraViews"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
         documentId = try object.get("documentId"); revision = try object.get("revision")
         displayLengthUnit = try object.get("displayLengthUnit"); features = try object.get("features")
@@ -817,6 +820,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         writtenWithOCCT = try object.get("writtenWithOCCT")
         let drawings: [ShopDrawingSettings]? = try object.getPresent("shopDrawings")
         drawingLayouts = drawings?.isEmpty == false ? drawings : nil
+        let views: [SavedCameraView]? = try object.getPresent("savedCameraViews")
+        cameraViews = views?.isEmpty == false ? views : nil
         let layout: ExplodedViewLayout? = try object.getPresent("explodedView")
         explodedView = layout
         let joints: [AssemblyJoint]? = try object.getPresent("assemblyJoints")
@@ -830,6 +835,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         if parameters == nil, features.allSatisfy(\.expressions.isEmpty) { try validateResolved(); return }
         var resolved = self; try resolved.resolveParameters(); try resolved.validateResolved()
     }
+
+    mutating func setSavedCameraViews(_ views: [SavedCameraView]) { cameraViews = views.isEmpty ? nil : views }
 
     public mutating func setParameters(_ values: [DocumentParameter]) {
         if savedParameterIdentities != nil || savedConfigurations != nil {
@@ -1000,6 +1007,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         ids.formUnion(bodies.map(\.id))
         ids.formUnion(assemblyJoints.map(\.id))
         ids.formUnion(screwDrives.map(\.id))
+        ids.formUnion(savedCameraViews.map(\.id))
         if let identities = savedParameterIdentities { ids.formUnion(identities.values) }
         for configuration in configurations {
             ids.insert(configuration.id)
@@ -1331,6 +1339,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
             try define(joint.id)
         }
         for drive in screwDrives { try define(drive.id) }
+        guard savedCameraViews.count <= SavedCameraView.maximumCount else {
+            throw SketchError.invalid("A project supports at most \(SavedCameraView.maximumCount) saved views.")
+        }
+        guard Set(savedCameraViews.map(\.nameKey)).count == savedCameraViews.count else {
+            throw SketchError.invalid("A saved view with this name already exists.")
+        }
+        for view in savedCameraViews { try define(view.id) }
         let parameterIdentities = savedParameterIdentities ?? [:]
         let parameterIDs = Set(parameterIdentities.values)
         let parameterNames = Set((parameters ?? []).map(\.name))

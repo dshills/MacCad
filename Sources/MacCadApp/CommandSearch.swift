@@ -12,6 +12,7 @@ struct CommandSearch: View {
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, partsList
+        case savedViews
         case productConfigurations, manufacturingChecks
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
 
@@ -147,6 +148,9 @@ struct CommandSearch: View {
             case .partsList: Spec("Parts List", "bill of materials BOM quantity linked occurrences hidden bodies CSV", {
                 $0.canShowPartsList ? nil : "Create or import a solid body"
             }) { $0.requestPartsList() }
+            case .savedViews: Spec("Saved Views", "camera bookmark named position orbit zoom restore recall", {
+                $0.canManageSavedCameraViews ? nil : "Finish the active command"
+            }) { $0.requestSavedCameraViews() }
             case .alignFaces: Spec("Align Faces", "position move rotate mating planar faces contact gap centroids", { $0.canBeginAlignment(.faces) ? nil : "Create two active bodies with planar faces" }) { $0.beginAlignment(.faces) }
             case .alignCircularEdges: Spec("Align Circular Edges", "position move rotate coaxial axis shaft bore hole rim concentric center offset twist", { $0.canBeginAlignment(.circularEdges) ? nil : "Create two active bodies with circular edges" }) { $0.beginAlignment(.circularEdges) }
             case .thinExtrude: Spec("Thin Extrude", "thin wall rib open path sketch profile thickness extrusion", { $0.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinExtrude() }
@@ -199,7 +203,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
-                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks] : []
+                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .savedViews] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
                     + [.thinExtrude, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]

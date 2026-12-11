@@ -144,6 +144,7 @@ public struct PartEvaluation: Sendable {
     mutating func setRevision(_ revision: UInt64) { package.manifest.revision = revision }
     mutating func setParameterMetadata(_ manifest: PartManifest) { package.manifest = manifest }
     mutating func setShopDrawing(_ settings: ShopDrawingSettings) throws { try package.manifest.setShopDrawing(settings) }
+    mutating func setSavedCameraViews(_ views: [SavedCameraView]) { package.manifest.setSavedCameraViews(views) }
     mutating func setExplodedView(_ layout: ExplodedViewLayout?) { package.manifest.explodedView = layout }
     mutating func setBodyVisibility(_ shown: Bool, for ids: Set<CADID>) -> Bool {
         var changed = false

@@ -534,6 +534,7 @@ struct WorkspaceView: View {
     private func openRequestedPartCommand() {
         if let capturing = document.takePartLibraryRequest() { openPartLibrary(capturing) }
         else if document.takePartsListRequest() { openPartsList() }
+        else if document.takeSavedCameraViewsRequest() { document.showSavedCameraViews() }
         else if document.takeNativeInsertionPickerRequest() { openReusablePart() }
     }
 

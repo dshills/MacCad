@@ -8,6 +8,12 @@ In Solid, drag with or without Space held, or swipe with two fingers to orbit. S
 
 In Solid, fitting a sketch spline uses the bounds of the curve itself. Section fits the surviving curve, including where it crosses the cutting plane.
 
+## Save a camera view
+
+Frame the solid, then choose **Saved Views → Save Current View…** above the viewport. You can also open **View → Saved Views…** or find **Saved Views** with Command-K. Name the view and save the MacCad document. Up to 20 views retain their orbit angle, pan, zoom, and orthographic or perspective projection.
+
+Click a saved name to recall its camera immediately. The row menu can rename it, update it from the current camera, or delete it. These changes are undoable. Recalling a view leaves body visibility, Blueprint, and Section controls as set.
+
 ## Find commands and control visibility
 
 - Press **Command-K** to find commands for the current workspace. Search by name, by terms such as “bevel” and “drill,” or with a quick-insert phrase such as `add fillet`. An unavailable exact match shows what it needs and keeps the palette open when you press Return. Use the arrow keys to select another available result. The feature trail in the viewport opens the contributing features in the inspector.

@@ -801,6 +801,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func showShopDrawing() { current?.showShopDrawing() }
     @objc private func showExplodedDrawing() { current?.showExplodedDrawing() }
     @objc private func showPartsList() { current?.showPartsList() }
+    @objc private func showSavedCameraViews() {
+        guard let current, current.window?.attachedSheet == nil else { return }
+        current.window?.makeKeyAndOrderFront(nil)
+        current.sceneDocument.showSavedCameraViews()
+    }
     @objc private func editExplodedView() { current?.sceneDocument.beginExplodedView() }
     @objc private func editAssemblyMotion() { current?.sceneDocument.beginAssemblyMotion() }
     @objc private func toggleExplodedView() { current?.sceneDocument.toggleSavedExplodedView() }
@@ -925,6 +930,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(showShopDrawing): return doc?.canShowShopDrawing == true
         case #selector(showExplodedDrawing): return doc?.canShowExplodedDrawing == true
         case #selector(showPartsList): return doc?.canShowPartsList == true
+        case #selector(showSavedCameraViews): return doc?.canManageSavedCameraViews == true
         case #selector(editExplodedView): return doc?.canEditExplodedView == true
         case #selector(editAssemblyMotion): return doc?.canEditAssemblyMotion == true
         case #selector(toggleExplodedView):
@@ -1029,6 +1035,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         view.addItem(.separator())
         add("Fit All", #selector(fit), key: "0", to: view)
         add("Fit Selection", #selector(fitSelection), key: "0", modifiers: [.command, .shift], to: view)
+        add("Saved Views…", #selector(showSavedCameraViews), to: view)
         addItems([("Isolate Selection", #selector(isolateSelection), ""), ("Exit Isolation", #selector(exitBodyIsolation), ""),
                   ("Show All Bodies", #selector(showAllBodies), ""), ("Hide All Bodies", #selector(hideAllBodies), ""),
                   ("Show Tangent Edges", #selector(toggleTangentEdges), "")], to: view)

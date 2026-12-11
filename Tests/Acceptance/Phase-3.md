@@ -3003,6 +3003,10 @@ The focused hosted tests loaded a library containing a verified editable copy an
 
 The integrated December 11, 2026 Xcode run covered both milestones with 924 passes, three opt-in skips, and zero failures in 279.86 seconds of testing. A separate three-test hosted run verified the AppKit panel after desktop automation could not attach to the test window. Source checksums matched the full-suite snapshot. All walkthrough and test instances exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the temporary macOS window state.
 
+## Saved camera views
+
+In the hosted MacCad app, orbited, panned, and zoomed a perspective view of an offset solid. Saved the view, wrote the native document, and reopened it. Recall interrupted an in-flight camera turn and restored the same perspective amount, world center, radius, zoom scale, angles, and viewport projection matrix. Blueprint, Section, feature history, and document revision were unchanged by recall. Additional tests checked both projection records, undoable metadata edits, strict limits, legacy documents, whole-document copies, and independent insertion.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

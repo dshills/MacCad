@@ -1,4 +1,5 @@
 import CoreGraphics
+import MacCadCore
 import simd
 
 struct Camera: Equatable {
@@ -216,6 +217,23 @@ struct Camera: Equatable {
         let distance = simd_dot((origin - center) - near, normal) / facing
         guard (0...1).contains(distance) else { return nil }
         return center + (near + distance * ray)
+    }
+}
+
+extension Camera {
+    init(savedPose: SavedCameraView.Pose) {
+        self.init()
+        angles = SIMD2(savedPose.yaw, savedPose.pitch)
+        center = savedPose.center
+        radius = savedPose.radius
+        scale = savedPose.scale
+        projection = savedPose.projection == .perspective ? .perspective : .orthographic
+        perspectiveAmount = projection.perspectiveAmount
+    }
+
+    func savedPose() throws -> SavedCameraView.Pose {
+        try .init(yaw: angles.x, pitch: angles.y, center: center, radius: radius, scale: scale,
+                  projection: projection == .perspective ? .perspective : .orthographic)
     }
 }
 

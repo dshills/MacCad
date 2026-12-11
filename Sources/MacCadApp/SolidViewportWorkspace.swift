@@ -177,6 +177,11 @@ struct SolidViewportWorkspace: View {
                             .accessibilityLabel(activeSection == nil ? "Show Section" : "Hide Section")
                             .help(exploded ? "Close Exploded View to inspect a section." : "Inspect an interior section through visible bodies")
                             .disabled(exploded || (section == nil && bodies.isEmpty))
+                            Button("Saved Views", systemImage: "bookmark") { document.showSavedCameraViews() }
+                                .disabled(!document.canManageSavedCameraViews)
+                                .popover(isPresented: $document.showsSavedCameraViews, arrowEdge: .top) {
+                                    SavedCameraViews(document: document)
+                                }
                             if let split = comparison {
                                 HStack(spacing: 8) {
                                     dimensionControls(dimensions, split: split, sectionActive: activeSection != nil,

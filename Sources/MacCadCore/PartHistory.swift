@@ -612,6 +612,44 @@ public final class PartHistory {
         return true
     }
 
+    @discardableResult
+    public func addSavedCameraView(name: String, pose: SavedCameraView.Pose) throws -> SavedCameraView {
+        let view = try SavedCameraView(name: name, pose: pose)
+        try commitSavedCameraViews(current.package.manifest.savedCameraViews + [view])
+        return view
+    }
+
+    @discardableResult
+    public func removeSavedCameraView(_ id: CADID) throws -> Bool {
+        try commitSavedCameraViews(current.package.manifest.savedCameraViews.filter { $0.id != id })
+    }
+
+    @discardableResult
+    public func renameSavedCameraView(_ id: CADID, name: String) throws -> Bool {
+        try editSavedCameraView(id) { try SavedCameraView(id: $0.id, name: name, pose: $0.pose) }
+    }
+
+    @discardableResult
+    public func updateSavedCameraView(_ id: CADID, pose: SavedCameraView.Pose) throws -> Bool {
+        try editSavedCameraView(id) { try SavedCameraView(id: $0.id, name: $0.name, pose: pose) }
+    }
+
+    private func editSavedCameraView(_ id: CADID, transform: (SavedCameraView) throws -> SavedCameraView) throws -> Bool {
+        var views = current.package.manifest.savedCameraViews
+        guard let index = views.firstIndex(where: { $0.id == id }) else { return false }
+        views[index] = try transform(views[index])
+        return try commitSavedCameraViews(views)
+    }
+
+    @discardableResult
+    private func commitSavedCameraViews(_ views: [SavedCameraView]) throws -> Bool {
+        guard current.package.manifest.savedCameraViews != views else { return false }
+        var result = current
+        result.setSavedCameraViews(views)
+        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
+        return true
+    }
+
     /// Explosion layout edits reuse the assembled geometry and form one undo entry.
     public func saveExplodedView(_ layout: ExplodedViewLayout?) throws -> Bool {
         var result = current
