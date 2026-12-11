@@ -6626,10 +6626,23 @@ final class SceneDocument: ObservableObject {
     }
 
     private func compatibleMeasurementPicks() -> [Pick] {
-        let accepted = picks.filter(acceptsMeasurementPick)
+        let accepted = picks.filter { acceptsMeasurementPick($0) && (measurementMode != .angle || isAnglePreselection($0)) }
         guard measuresMixedDistance else { return accepted }
         var kinds = Set<Pick.Kind>()
         return accepted.filter { kinds.insert($0.kind).inserted }
+    }
+
+    private func isAnglePreselection(_ pick: Pick) -> Bool {
+        guard part.active[pick.version.bodyId] == pick.version,
+              let mesh = part.versions[pick.version]?.scene.mesh else { return false }
+        switch angleSource {
+        case .faces:
+            guard let ordinal = mesh.faceOrdinal(for: mesh.preferredFaceReference(pick.key), hint: pick.meshOrdinal) else { return false }
+            return mesh.planarFaceKeys.contains(ordinal)
+        case .edges:
+            guard let ordinal = mesh.edgeOrdinal(for: mesh.preferredEdgeReference(pick.key), hint: pick.meshOrdinal) else { return false }
+            return mesh.edges.contains { $0.key == ordinal && $0.isStraight }
+        }
     }
 
     func setMeasurementMode(_ mode: MeasurementMode) {
@@ -6731,7 +6744,7 @@ final class SceneDocument: ObservableObject {
 
     func setAngleSource(_ source: AngleMeasurementSource) {
         guard measurementMode == .angle, source != angleSource else { return }
-        angleSource = source; picks = picks.filter { $0.kind == source.pickKind }; queueMeasurement()
+        angleSource = source; picks = compatibleMeasurementPicks(); queueMeasurement()
     }
 
     func clearMeasurementSelection() {

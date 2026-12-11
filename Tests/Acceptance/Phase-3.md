@@ -1835,6 +1835,12 @@ The full Xcode suite ran on an isolated snapshot based on `1c34aff` during separ
 
 In the native rounded enclosure in Top view, **Straight Edges** accepted the straight side when clicked within reach from its adjoining arc. **Diameter → Edge** accepted the rounded corner from beside the straight side and reported 16 mm. Document Undo remained disabled. Hosted checks verified both competing edge picks, the cap and wall filters on a cylinder, and exact measurements on rotated bodies and imported STEP geometry.
 
+### Angle preselection
+
+On the native counterbored plate, entering **Planar Faces** with a selected cylindrical bore wall started the measurement with an empty selection. Picking the top and side read 90° with a 90° supplement. Entering the remembered **Straight Edges** mode with a selected circular rim also started empty. Two perpendicular stock edges then read 90°.
+
+Both focused hosted angle tests passed. They checked retaining compatible imported STEP faces and edges in pick order, changing source, diagnostics for explicit invalid inputs, and unchanged document history. The integrated 222.32-second Xcode suite finished with 771 passes, three opt-in skips, and zero failures. Verification instances closed and the scratch directories were cleaned up.
+
 ## Hole preview after changing support
 
 In the native two-plate fixture, a valid blind Hole on Support Plate removed 98.175 mm³. **Change Support → Back to Hole** restored the 19,101.825 mm³ preview and enabled Apply. Changing support to Drilled Plate, whose aperture contained the seed, produced the center error while retaining the same preview volume and disabling Apply. Choosing Support Plate again restored a valid preview, and the command applied as a Valid Hole. Hosted coverage checked the solid instance identity, failed and in-flight previews, and the unchanged committed manifest until Apply.

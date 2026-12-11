@@ -14640,6 +14640,82 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(document.canUndo)
     }
 
+    @MainActor func testAngleFiltersIncompatiblePreselectionOnEntryAndSourceChange() async throws {
+        let service = geometry, directory = try temporaryFolder()
+        var profile = try SketchDraft.rectangle(.zero, Point2(20, 14))
+        profile.entities.append(SketchEntity(.circle(center: Point2(6, 6), radius: 2.5)))
+        let solids = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 6)
+        let solid = try XCTUnwrap(solids.first?.solid)
+        let step = directory.appendingPathComponent("Angle Preselection.step")
+        try await service.writeSTEP(solid, to: step)
+        let document = try makeDocument(geometry: service, recoveryRoot: directory)
+        await document.openSTEP(step).value
+        let plate = try XCTUnwrap(document.part.bodies.first, document.error ?? "Missing imported plate.")
+        let mesh = plate.scene.mesh, original = document.part.package.manifest, couldUndo = document.canUndo
+
+        func face(normal direction: SIMD3<Double>) async throws -> SceneDocument.Pick {
+            for ordinal in mesh.planarFaceKeys {
+                let plane = try await service.plane(ofFace: "", on: plate.scene.solid, meshOrdinal: ordinal)
+                if simd_distance(plane.normal, direction) < 1e-8 {
+                    return .init(kind: .face, version: plate.version, key: "", meshOrdinal: ordinal)
+                }
+            }
+            return try XCTUnwrap(nil, "Missing planar STEP face with normal \(direction).")
+        }
+        func edge(along direction: SIMD3<Double>) async throws -> SceneDocument.Pick {
+            for edge in mesh.edges where edge.isStraight && edge.role != .seam {
+                let axis = try await service.lineDirection(ofEdge: "", on: plate.scene.solid, meshOrdinal: edge.key)
+                if abs(simd_dot(axis, direction)) > 1 - 1e-8 {
+                    return .init(kind: .edge, version: plate.version, key: "", meshOrdinal: edge.key)
+                }
+            }
+            return try XCTUnwrap(nil, "Missing straight STEP edge along \(direction).")
+        }
+        func expectRightAngle() async throws {
+            for _ in 0..<200 {
+                if case .reading(let reading) = document.measurement {
+                    XCTAssertEqual(reading.mode, .angle)
+                    XCTAssertEqual(reading.magnitude, .pi / 2, accuracy: 1e-8)
+                    return
+                }
+                if case .failed(let error) = document.measurement { return XCTFail(error) }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTFail("No angle measurement was published.")
+        }
+
+        let top = try await face(normal: SIMD3(0, 0, 1)), front = try await face(normal: SIMD3(0, -1, 0))
+        let cylinder = SceneDocument.Pick(kind: .face, version: plate.version, key: "",
+                                          meshOrdinal: try XCTUnwrap(mesh.cylindricalFaceKeys.first))
+        document.selectCurrent(top)
+        document.selectCurrent(cylinder, additive: true)
+        document.selectCurrent(front, additive: true)
+        CommandSearch.Command.measureAngle.run(in: document)
+        XCTAssertEqual(document.measurementMode, .angle)
+        XCTAssertEqual(document.picks, [top, front])
+        try await expectRightAngle()
+
+        let lineY = try await edge(along: SIMD3(0, 1, 0)), lineX = try await edge(along: SIMD3(1, 0, 0))
+        let rim = SceneDocument.Pick(kind: .edge, version: plate.version, key: "",
+                                     meshOrdinal: try XCTUnwrap(mesh.circularEdges.first?.key))
+        document.picks = [lineY, rim, top, lineX]
+        document.setAngleSource(.edges)
+        XCTAssertEqual(document.picks, [lineY, lineX])
+        try await expectRightAngle()
+
+        document.finishMeasurement()
+        document.selectCurrent(rim)
+        document.selectCurrent(lineX, additive: true)
+        CommandSearch.Command.measureAngle.run(in: document)
+        XCTAssertEqual(document.angleSource, .edges)
+        XCTAssertEqual(document.picks, [lineX])
+        XCTAssertEqual(document.measurement, .ready)
+        document.selectCurrent(lineY, additive: true)
+        try await expectRightAngle()
+        XCTAssertEqual(document.part.package.manifest, original)
+        XCTAssertEqual(document.canUndo, couldUndo)
+    }
+
     @MainActor func testCanceledMeasurementCannotReplaceTheCurrentReading() async throws {
         let entered = expectation(description: "Edge measurement entered OCCT"), release = DispatchSemaphore(value: 0)
         defer { release.signal() }
