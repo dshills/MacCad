@@ -249,11 +249,21 @@ final class PhaseThreeTests: XCTestCase {
         document.redo()
         XCTAssertEqual(document.part.package.manifest.shopDrawings, [exact])
 
+        let available = try XCTUnwrap(ShopDrawingBodyOption.options(in: document, retaining: nil).first)
+        XCTAssertEqual(available.id, stock.id)
+        XCTAssertTrue(available.isAvailable)
+        XCTAssertTrue(available.hasSavedLayout)
+        XCTAssertTrue(available.matches("saved layout"))
         document.selectFeature(extrusion.id)
         document.toggleSuppressed()
         await waitForWorker(document)
         XCTAssertNil(document.part.active[stock.id])
         XCTAssertEqual(document.part.package.manifest.shopDrawings, [exact])
+        let unavailable = try XCTUnwrap(ShopDrawingBodyOption.options(in: document, retaining: stock.id).first)
+        XCTAssertEqual(unavailable.id, stock.id)
+        XCTAssertFalse(unavailable.isAvailable)
+        XCTAssertTrue(unavailable.hasSavedLayout)
+        XCTAssertTrue(unavailable.matches("unavailable"))
         XCTAssertFalse(document.saveShopDrawing(exact))
         await document.saveAndAssert(to: drawingFile)
 
@@ -15726,10 +15736,23 @@ final class PhaseThreeTests: XCTestCase {
                        ["colored-nested-occurrences.step (1)", "Stock Run", "Carrier B"])
         XCTAssertEqual(repeatedChecklist.scope.bodies.first { $0.id == second[1].bodyId }?.assemblyPath,
                        ["colored-nested-occurrences.step (2)", "Stock Run", "Carrier B"])
+        func checkDrawingBodies() {
+            let choices = ShopDrawingBodyOption.options(in: document, retaining: nil)
+            XCTAssertEqual(Set(choices.map(\.name)).count, 6)
+            XCTAssertTrue(choices.allSatisfy(\.isAvailable))
+            XCTAssertEqual(choices.filter { $0.matches("carrier b") }.map(\.id),
+                           [first[1].bodyId, second[1].bodyId])
+            XCTAssertEqual(choices.filter { $0.matches("step (2)") }.map(\.id), second.map(\.bodyId))
+            XCTAssertEqual(choices.filter { $0.matches("stock child (5 of 6)") }.map(\.id),
+                           [second[1].bodyId])
+            XCTAssertTrue(choices.filter { $0.matches("carrier z") }.isEmpty)
+        }
+        checkDrawingBodies()
         let file = directory.appendingPathComponent("Named Assemblies.maccad")
         await document.saveAndAssert(to: file)
         await document.openPart(file).value
         XCTAssertEqual(document.part.package.manifest.features, features)
+        checkDrawingBodies()
         let reopened = AssemblyNavigator(features: document.part.package.manifest.features, activeBodies: Set(document.part.active.keys))
         XCTAssertEqual(reopened.rows(matching: active, collapsed: []).map(\.id), rows.map(\.id))
         let afterConsumption = active.subtracting([first[1].bodyId])

@@ -157,6 +157,43 @@ struct ShopDrawingDrafts {
     }
 }
 
+struct ShopDrawingBodyOption: Identifiable {
+    let id: CADID
+    let name: String
+    let assemblyPath: [String]
+    let isAvailable: Bool
+    let hasSavedLayout: Bool
+
+    var status: String? {
+        if !isAvailable { return "Unavailable" }
+        return hasSavedLayout ? "Saved layout" : nil
+    }
+
+    func matches(_ phrase: String) -> Bool {
+        phrase.isEmpty || name.localizedStandardContains(phrase)
+            || assemblyPath.joined(separator: " › ").localizedStandardContains(phrase)
+            || status?.localizedStandardContains(phrase) == true
+    }
+
+    @MainActor static func options(in document: SceneDocument, retaining selection: CADID?) -> [Self] {
+        let part = document.part, manifest = part.package.manifest
+        let saved = Set(manifest.shopDrawings.map(\.bodyID))
+        let active = Set(part.active.keys)
+        var candidates = active.union(saved)
+        if let selection { candidates.insert(selection) }
+        let recorded = manifest.bodies.map(\.id).filter { candidates.contains($0) }
+        let records = Set(recorded)
+        var ids = recorded + manifest.shopDrawings.map(\.bodyID).filter { !records.contains($0) }
+        if let selection, !ids.contains(selection) { ids.append(selection) }
+        let paths = document.assemblyNavigator.breadcrumbsByBody
+        let names = document.bodyDisplayNames
+        return ids.map { id in
+            Self(id: id, name: records.contains(id) ? names.label(for: id) : "Saved body", assemblyPath: paths[id] ?? [],
+                 isAvailable: active.contains(id), hasSavedLayout: saved.contains(id))
+        }
+    }
+}
+
 struct ShopDrawingPanel: View {
     private typealias PositionMode = ShopDrawingLayoutDraft.PositionMode
     private typealias Section = ShopDrawingLayoutDraft.Section
@@ -204,6 +241,7 @@ struct ShopDrawingPanel: View {
     @State private var draft: ShopDrawingLayoutDraft
     @State private var layoutBaseline: ShopDrawingLayoutDraft.SavedSelection
     @State private var bodyDrafts = ShopDrawingDrafts()
+    @State private var showsBodyPicker = false
     @State private var showsDimensionEditor = false
     @State private var showsTitleBlockEditor = false
     @State private var preview: Preview?
@@ -225,14 +263,6 @@ struct ShopDrawingPanel: View {
         _selectedBody = State(initialValue: body)
         _draft = State(initialValue: ShopDrawingLayoutDraft(layout: layout))
         _layoutBaseline = State(initialValue: .init(documentID: manifest.documentId, bodyID: body, layout: layout))
-    }
-
-    private var bodyOptions: [CADID] {
-        let manifest = document.part.package.manifest
-        var ids = manifest.bodies.filter { document.part.active[$0.id] != nil }.map(\.id)
-        for layout in manifest.shopDrawings where !ids.contains(layout.bodyID) { ids.append(layout.bodyID) }
-        if let selectedBody, !ids.contains(selectedBody) { ids.append(selectedBody) }
-        return ids
     }
 
     private var request: Request? { drawingRequest(for: document.part) }
@@ -337,6 +367,7 @@ struct ShopDrawingPanel: View {
                 report("Finish the current drawing operation before switching bodies.")
                 return
             }
+            showsBodyPicker = false
             selectBody(bodyID)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
@@ -390,14 +421,7 @@ struct ShopDrawingPanel: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Picker("Body", selection: Binding(get: { selectedBody }, set: selectBody)) {
-                    if selectedBody == nil { Text("Choose a body").tag(nil as CADID?) }
-                    ForEach(bodyOptions, id: \.self) { id in
-                        let name = document.part.package.manifest.bodies.first { $0.id == id }?.name ?? "Saved body"
-                        let available = document.part.active[id] != nil
-                        Text(available ? name : "\(name) · Unavailable").tag(Optional(id))
-                    }
-                }.frame(maxWidth: 260).disabled(export != nil)
+                bodyPicker
                 Spacer()
                 if document.editing {
                     Text("Showing committed geometry").font(.callout).foregroundStyle(.secondary).lineLimit(1)
@@ -434,6 +458,35 @@ struct ShopDrawingPanel: View {
             .font(.callout)
             .disabled(export != nil || selectedBounds == nil)
         }.padding(12)
+    }
+
+    private var bodyPicker: some View {
+        let options = ShopDrawingBodyOption.options(in: document, retaining: selectedBody)
+        let current = options.first { $0.id == selectedBody }
+        let title = current.map { $0.isAvailable ? $0.name : "\($0.name) · Unavailable" } ?? "Choose a body"
+        let breadcrumb = current?.assemblyPath.joined(separator: " › ") ?? ""
+        return HStack(spacing: 5) {
+            Text("Body")
+            Button {
+                showsBodyPicker = true
+            } label: {
+                HStack(spacing: 6) {
+                    Text(title).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                }
+            }
+            .accessibilityLabel("Body")
+            .accessibilityValue(title)
+            .help(breadcrumb.isEmpty ? title : breadcrumb)
+            .popover(isPresented: $showsBodyPicker, arrowEdge: .bottom) {
+                ShopDrawingBodyPicker(options: options, selection: selectedBody) { id in
+                    showsBodyPicker = false
+                    selectBody(id)
+                }
+            }
+        }
+        .frame(maxWidth: 260, alignment: .leading)
+        .disabled(export != nil || options.isEmpty)
     }
 
     private var drawingControls: some View {
@@ -757,6 +810,105 @@ struct ShopDrawingPanel: View {
         export.ticket.stop(reason)
         export.task.cancel()
         self.export?.isStopping = true
+    }
+}
+
+private struct ShopDrawingBodyPicker: View {
+    let options: [ShopDrawingBodyOption]
+    let selection: CADID?
+    let choose: (CADID) -> Void
+    @State private var query = ""
+    @State private var keyboardChoice: CADID?
+    @FocusState private var searchFocused: Bool
+
+    private var matching: [ShopDrawingBodyOption] {
+        let phrase = query.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return options.filter { $0.matches(phrase) }
+    }
+
+    var body: some View {
+        let matches = matching
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Filter bodies", text: $query)
+                .focused($searchFocused)
+                .onChange(of: query) { keyboardChoice = nil }
+                .onKeyPress(.upArrow) { move(-1, in: matches); return .handled }
+                .onKeyPress(.downArrow) { move(1, in: matches); return .handled }
+                .onSubmit {
+                    if let id = keyboardChoice, matches.contains(where: { $0.id == id }) { choose(id) }
+                    else if matches.count == 1, let match = matches.first { choose(match.id) }
+                }
+            if matches.isEmpty {
+                Text("No bodies match the filter.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(matches) { option in
+                                row(option).id(option.id)
+                            }
+                        }
+                    }
+                    .onAppear {
+                        if let selection, matches.contains(where: { $0.id == selection }) {
+                            proxy.scrollTo(selection)
+                        }
+                    }
+                    .onChange(of: keyboardChoice) { _, id in
+                        if let id { proxy.scrollTo(id) }
+                    }
+                    .onChange(of: query) {
+                        if let first = matches.first { proxy.scrollTo(first.id, anchor: .top) }
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(width: 390, height: 288)
+        .defaultFocus($searchFocused, true)
+    }
+
+    private func row(_ option: ShopDrawingBodyOption) -> some View {
+        let breadcrumb = option.assemblyPath.joined(separator: " › ")
+        return Button { choose(option.id) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                    .opacity(option.id == selection ? 1 : 0)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.name).lineLimit(1)
+                    if !breadcrumb.isEmpty {
+                        Text(breadcrumb).font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let status = option.status {
+                    Text(status).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 6).padding(.vertical, 5)
+            .background {
+                if keyboardChoice == option.id {
+                    RoundedRectangle(cornerRadius: 5).fill(Color.accentColor.opacity(0.16))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(breadcrumb.isEmpty ? option.name : breadcrumb)
+        .accessibilityAddTraits(option.id == selection ? .isSelected : [])
+    }
+
+    private func move(_ direction: Int, in matches: [ShopDrawingBodyOption]) {
+        guard !matches.isEmpty else { return }
+        if let index = matches.firstIndex(where: { $0.id == keyboardChoice }) {
+            keyboardChoice = matches[min(max(0, index + direction), matches.count - 1)].id
+        } else {
+            keyboardChoice = direction < 0 ? matches.last?.id : matches.first?.id
+        }
     }
 }
 

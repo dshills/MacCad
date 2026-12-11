@@ -2249,6 +2249,14 @@ The same review in STL kept both plates checked. The binary file contained 24 ou
 
 The full hosted Xcode suite ran on an isolated snapshot of `614d327` with the checklist changes, excluding concurrent onboarding edits. It finished in 160.32 seconds with 761 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Choose a repeated STEP part for a shop drawing
+
+The native Body chooser showed four distinct Stock Child labels and the assembly path to each carrier. A search for an absent carrier displayed an empty result, and Return kept the current body. Typing Carrier D and pressing Return selected Stock Child (4 of 4). Its YZ section read X 54 mm. After saving that layout, the arrow keys selected Carrier C, which showed its own default XY section at Z 5 mm. Filtering for Saved layout and pressing Return restored Carrier D and its YZ section. The package manifest stored the layout against Carrier D’s body ID, and the package reopened in a fresh process with the same body and section.
+
+Four focused hosted checks passed. They covered duplicate names and repeated assembly branches, saved layouts remaining listed after their shapes were suppressed, and unsaved layout choices surviving switches between bodies.
+
+The full hosted Xcode suite ran on an isolated snapshot of `f40ae97` with the drawing changes, excluding concurrent onboarding edits. It finished in 159.36 seconds with 761 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
