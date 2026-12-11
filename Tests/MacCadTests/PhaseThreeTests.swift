@@ -12429,6 +12429,98 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(other.sketch?.draft, foreign.session.draft)
     }
 
+    @MainActor func testSketchPasteAnchorsLinkedCoordinatesAfterParameterChanges() async throws {
+        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        func origin(_ value: Int) throws -> DocumentParameter {
+            try DocumentParameter(name: "stock_origin", kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        try await setParameters([origin(7)], in: history)
+
+        let originalAnchor = Point2(7, -6), guideOffset = Point2(30, 18)
+        var original = SketchDraft()
+        let outline = try original.rectangle(originalAnchor, Point2(31, 8), dimensioned: true)
+        let first = try XCTUnwrap(outline.first)
+        let anchor = try XCTUnwrap(original.constraints.first { $0.kind == .fixPoint })
+        XCTAssertEqual(anchor.refs, [SketchRef(first, .start)])
+        let guide = SketchEntity(.line(Point2(35, 12), Point2(39, 12)), construction: true)
+        let guideRef = SketchRef(guide.id, .entity)
+        let guideFix = SketchConstraint(.fixPoint, [guideRef], .point(originalAnchor + guideOffset))
+        original.entities.append(guide)
+        original.constraints += [guideFix, SketchConstraint(.horizontal, [guideRef]),
+                                 SketchConstraint(.length, [guideRef], .scalar(4))]
+        let sourceExpressions = try [
+            FeatureExpression(field: .sketchDimension(.coordinate(anchor.id, 0)), formula: .init("stock_origin", unit: .mm)),
+            FeatureExpression(field: .sketchDimension(.coordinate(guideFix.id, 0)), formula: .init("stock_origin + 30 mm", unit: .mm))
+        ]
+        let source = Feature(.sketch(.init(frame: frame, draft: original)), inputs: [.datum(.xy)], name: "Linked Paste Source",
+                             expressions: sourceExpressions)
+        try await append(source, to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        document.editFeature(source.id)
+        await document.waitUntilIdle()
+        for id in [guide.id] + Array(outline.reversed()) { document.sketchTools.select(.init(id, .entity), additive: true) }
+        let payload = try document.copySketchCurves()
+        assertDistance(payload.geometry.anchor, originalAnchor)
+        XCTAssertEqual(payload.geometry.entities.first?.id, first)
+        document.cancelSketchEditing()
+
+        func editOrigin(_ value: Int) async throws {
+            document.applyParameters([try origin(value)], onReady: {}, onError: { XCTFail($0) })
+            await document.waitUntilIdle()
+            let sourceDraft = try XCTUnwrap(document.part.sketches[source.id]?.solution.sketch)
+            let expected = Point2(Double(value), originalAnchor.y)
+            assertDistance(try XCTUnwrap(sourceDraft.point(.init(first, .start))), expected)
+            assertDistance(try XCTUnwrap(sourceDraft.fixPointLocation(guideRef)), expected + guideOffset)
+        }
+
+        try await editOrigin(12)
+        let baseline = document.part.package.manifest
+        document.beginSketch()
+        let target = Point2(80, 36)
+        document.beginSketchPaste(payload)
+        document.setSketchPasteCoordinate("80 mm", axis: 0)
+        document.setSketchPasteCoordinate("36 mm", axis: 1)
+        document.previewSketchPaste()
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplySketchPaste, document.error ?? "Expected a linked paste preview.")
+        let preview = try XCTUnwrap(document.sketchPaste?.preview)
+        let pasted = preview.session.draft
+        let pastedFirst = try XCTUnwrap(pasted.entities.first { !$0.construction && preview.created.contains($0.id) })
+        let pastedGuide = try XCTUnwrap(pasted.entities.first { $0.construction && preview.created.contains($0.id) })
+        let pastedAnchorRef = SketchRef(pastedFirst.id, .start), pastedGuideRef = SketchRef(pastedGuide.id, .entity)
+
+        func checkPlacement(_ draft: SketchDraft, anchor: Point2, file: StaticString = #filePath, line: UInt = #line) throws {
+            assertDistance(try XCTUnwrap(draft.point(pastedAnchorRef), file: file, line: line), anchor, file: file, line: line)
+            let end = SketchRef(pastedFirst.id, .end)
+            assertDistance(try XCTUnwrap(draft.point(end), file: file, line: line), anchor + Point2(24, 0), file: file, line: line)
+            assertDistance(try XCTUnwrap(draft.fixPointLocation(pastedGuideRef), file: file, line: line), anchor + guideOffset,
+                           file: file, line: line)
+        }
+
+        try checkPlacement(pasted, anchor: target)
+        document.applySketchPaste()
+        XCTAssertNil(document.sketchPaste)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        try checkPlacement(XCTUnwrap(document.sketch?.draft), anchor: target)
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.sketch)
+        let pastedID = preview.session.id
+        let committed = try XCTUnwrap(document.part.sketches[pastedID]?.solution.sketch)
+        try checkPlacement(committed, anchor: target)
+        let saved = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == pastedID })
+        for ref in [pastedAnchorRef, pastedGuideRef] {
+            let fixed = try XCTUnwrap(committed.constraints.first { $0.kind == .fixPoint && $0.refs == [ref] })
+            let field = ModelInputError.Field.sketchDimension(.coordinate(fixed.id, 0))
+            let expression = try XCTUnwrap(saved.expressions.first { $0.field == field })
+            XCTAssertEqual(try expression.formula.references(), ["stock_origin"])
+        }
+
+        try await editOrigin(13)
+        let replayed = try XCTUnwrap(document.part.sketches[pastedID]?.solution.sketch)
+        try checkPlacement(replayed, anchor: Point2(81, 36))
+    }
+
     @MainActor func testSketchMoveRetainsFormulasLinkedOutlineAndExtrudedBodyThroughReopen() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let parameters = try [("stock_width", 60), ("stock_x", 7), ("stock_y", -6), ("wall_width", 3)].map { name, value in

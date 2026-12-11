@@ -2915,7 +2915,10 @@ final class SceneDocument: ObservableObject {
         run(previewing: true) { document in
             let placed = try source.draft.pasting(paste.payload.geometry, at: point)
             var proposed = source; proposed.draft = placed.draft
-            if paste.formulasKept { proposed.dimensionFormulas.merge(try paste.payload.formulas(for: placed)) { _, new in new } }
+            if paste.formulasKept {
+                let formulas = try paste.payload.formulas(for: placed, parameters: document.parameterValues)
+                proposed.dimensionFormulas.merge(formulas) { _, new in new }
+            }
             let (preview, _) = try await document.evaluateSketchGeometry(proposed, source: [], created: Set(placed.entityIDs.values),
                                                                          action: "paste", allowingDownstreamProblems: true)
             guard document.sketchPaste?.id == paste.id, document.sketchPaste?.placement == point else { return }

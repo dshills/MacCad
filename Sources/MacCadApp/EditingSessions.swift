@@ -268,7 +268,7 @@ struct SketchClipboardPayload: Codable, Sendable {
     let omittedConstraints: Int, detachedOffsets: Int, detachedProjections: Int
     var detachedPatterns: Int? = nil, detachedMirrors: Int? = nil
 
-    func formulas(for paste: SketchPaste) throws -> [SketchDimensionField: ParameterFormula] {
+    func formulas(for paste: SketchPaste, parameters: [String: ParameterValue]) throws -> [SketchDimensionField: ParameterFormula] {
         let constraints = Dictionary(uniqueKeysWithValues: geometry.constraints.map { ($0.id, $0) })
         var result: [SketchDimensionField: ParameterFormula] = [:]
         for (field, formula) in dimensionFormulas {
@@ -277,7 +277,10 @@ struct SketchClipboardPayload: Codable, Sendable {
                 if let id = paste.constraintIDs[original], constraints[original]?.kind.hasScalar == true { result[.scalar(id)] = formula }
             case .coordinate(let original, let axis):
                 if (0..<2).contains(axis), let id = paste.constraintIDs[original], case .point(let point)? = constraints[original]?.value {
-                    result[.coordinate(id, axis)] = try formula.adjusted(from: point[axis], to: point[axis] + paste.translation[axis], as: .length)
+                    let placedCoordinate = point[axis] + paste.translation[axis]
+                    let currentCoordinate = try evaluateSketchFormula(formula.localized(), kind: .length,
+                                                                      unit: formula.lengthUnit, parameters: parameters).value
+                    result[.coordinate(id, axis)] = try formula.adjusted(from: currentCoordinate, to: placedCoordinate, as: .length)
                 }
             case .outlineOffset(let original):
                 if let id = paste.outlineIDs[original] { result[.outlineOffset(id)] = formula }

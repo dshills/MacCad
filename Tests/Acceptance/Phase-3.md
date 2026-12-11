@@ -2587,6 +2587,14 @@ Hosted checks verified the exact cut volume after both **Through All** and **To 
 
 The full hosted Xcode suite took 176.69 seconds with 790 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Place pasted sketch geometry with linked coordinates
+
+In the native app, the copied 24 × 14 mm rectangle had an X anchor linked to `stock_origin = 7 mm`. After changing the parameter to 12 mm, Paste at (80, 36) mm had landed at (85, 36) mm in the prior build. The fixed app applied the paste at (80, 36) mm and saved `stock_origin + 68 mm` as the anchor expression. Changing the parameter to 13 mm moved the pasted rectangle to (81, 36) mm, which the inspector confirmed after a fresh reopen.
+
+Hosted checks verified the typed anchor and an independently fixed construction line in Preview, Apply, and parameter replay after finishing the sketch. The existing same-document and cross-document paste checks also passed.
+
+The full hosted Xcode suite took 177.61 seconds with 791 passes, three opt-in skips, and zero failures. All test instances exited, the clipboard test restored the previous contents, and the disposable packages, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

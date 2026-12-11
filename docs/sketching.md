@@ -36,6 +36,8 @@ Press **Delete** or choose **Delete Selected Curves** in the sketch ledger to re
 
 Press **Command-C** to copy selected curves in Sketch Select. Open the destination sketch and press **Command-V**. Click to place the anchor, or enter exact X and Y coordinates and choose **Preview**. **Apply Paste** adds the curves and their internal constraints in one Sketch Undo step. Copies within the same document preserve dimension formulas. Copies between documents use the evaluated dimensions. Complete offset groups stay linked to their copied sources, while partial groups and projected geometry become independent.
 
+If a named parameter changes between Copy and Paste in the same document, linked fixed points still land at the chosen placement. Later changes to the parameter continue to move the pasted geometry.
+
 To reposition existing geometry, select whole curves and choose **Move**. Enter signed X and Y displacements and preview the move. The inspector reports any changes in solid volume before you choose **Apply Move**. The curves keep their identities and internal constraints. Select every curve in an attached group or linked offset boundary so it can move together. A projection must be made independent before it can move.
 
 ## Draw a tangent arc
