@@ -3816,6 +3816,100 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(reopened.part.sketches[session.id]?.solution.sketch.constraints.first { $0.kind == .tangentAtJoin }, junction)
     }
 
+    @MainActor func testTangentSplineContinuationUsesTheLiveEndpointDuringAnEdit() async throws {
+        let document = try makeDocument(), tools = document.sketchTools
+        defer { document.cancelOperations() }
+        let oldEnd = Point2(30, 0), lastHandle = Point2(20, 0)
+        let first = SketchEntity(.spline(start: .zero, control1: Point2(8, 3), control2: lastHandle, end: oldEnd))
+        let firstEnd = SketchRef(first.id, .end)
+        let endpoint = SketchConstraint(.fixPoint, [firstEnd], .point(oldEnd))
+        let control = SketchConstraint(.fixPoint, [SketchRef(first.id, .control2)], .point(lastHandle))
+        let draft = SketchDraft(entities: [first], constraints: [
+            .init(.fixPoint, [SketchRef(first.id, .start)], .point(.zero)),
+            .init(.fixPoint, [SketchRef(first.id, .control1)], .point(Point2(8, 3))),
+            control, endpoint
+        ])
+        let session = document.showSketch(draft: draft)
+        tools.choose(.spline)
+        tools.placeSplinePoint(oldEnd, snap: .point(firstEnd), in: document)
+        tools.usesTangentSplineJoin = true
+
+        func moveSourceEnd(to point: Point2) async throws -> SketchDraft {
+            document.replaceSketchConstraint(endpoint.id, with: .init(.fixPoint, [firstEnd], .point(point), id: endpoint.id), scrubbing: false)
+            try await waitUntil { !document.isSolvingSketchDraft }
+            let solved = try XCTUnwrap(document.sketch?.draft)
+            assertDistance(try XCTUnwrap(solved.point(firstEnd)), point, accuracy: 1e-7)
+            return solved
+        }
+
+        let movedEnd = Point2(32, 0)
+        let moved = try await moveSourceEnd(to: movedEnd)
+        assertDistance(try XCTUnwrap(tools.splinePreviewGuides(in: moved).first), movedEnd, accuracy: 1e-7)
+        tools.placeSplinePoint(movedEnd, snap: .point(firstEnd), in: document)
+        XCTAssertEqual(tools.guides.count, 1)
+        XCTAssertEqual(tools.guideSnaps, [.point(firstEnd)])
+        XCTAssertTrue(document.error?.contains("first handle forward") == true)
+        XCTAssertEqual(document.sketch?.draft, moved)
+
+        func moveSourceHandle(to point: Point2) async throws {
+            document.editSketch { draft in
+                let index = try XCTUnwrap(draft.entities.firstIndex { $0.id == first.id })
+                draft.entities[index].curve = .spline(start: .zero, control1: Point2(8, 3), control2: point, end: movedEnd)
+                let anchor = try XCTUnwrap(draft.constraints.firstIndex { $0.id == control.id })
+                draft.constraints[anchor].value = .point(point)
+            }
+            try await waitUntil { !document.isSolvingSketchDraft }
+        }
+        try await moveSourceHandle(to: movedEnd)
+        let noTangent = try XCTUnwrap(document.sketch?.draft)
+        XCTAssertEqual(noTangent.point(SketchRef(first.id, .control2)), noTangent.point(firstEnd))
+        XCTAssertNil(tools.splineJoin(in: noTangent))
+        tools.placeSplinePoint(Point2(40, 0), snap: nil, in: document)
+        XCTAssertEqual(tools.guides.count, 1)
+        XCTAssertTrue(document.error?.contains("no longer has a defined tangent") == true)
+        XCTAssertEqual(document.sketch?.draft, noTangent)
+        try await moveSourceHandle(to: lastHandle)
+
+        let firstHandle = Point2(40, 0), secondHandle = Point2(44, 5)
+        tools.placeSplinePoint(firstHandle, snap: nil, in: document)
+        tools.placeSplinePoint(secondHandle, snap: nil, in: document)
+        let tiltedEnd = Point2(32, 2)
+        let tilted = try await moveSourceEnd(to: tiltedEnd)
+        tools.refreshCurveStart(in: tilted)
+        XCTAssertEqual(tools.guides.count, 3)
+        assertDistance(try XCTUnwrap(tools.guides.first), tiltedEnd, accuracy: 1e-7)
+        XCTAssertEqual(tools.guides.last, secondHandle)
+        let outgoing = simd_normalize(tiltedEnd - lastHandle)
+        let expectedHandle = tiltedEnd + simd_dot(firstHandle - tiltedEnd, outgoing) * outgoing
+        let guides = tools.splinePreviewGuides(in: tilted)
+        XCTAssertEqual(guides.count, 3)
+        assertDistance(guides[1], expectedHandle, accuracy: 1e-7)
+        XCTAssertEqual(guides[2], secondHandle)
+
+        tools.placeSplinePoint(Point2(50, 8), snap: nil, in: document)
+        try await waitUntil { !document.isSolvingSketchDraft }
+        let connected = try XCTUnwrap(document.sketch?.draft, document.error ?? "Expected the connected spline spans.")
+        tools.resolveCurveSpan(in: connected)
+        XCTAssertEqual(connected.entities.count, 2)
+        let continuation = try XCTUnwrap(connected.entities.first { $0.id != first.id })
+        assertDistance(try XCTUnwrap(continuation.curve.point(.start)), tiltedEnd, accuracy: 1e-7)
+        assertDistance(try XCTUnwrap(continuation.curve.point(.control1)), expectedHandle, accuracy: 1e-7)
+        let continuationStart = SketchRef(continuation.id, .start)
+        let coincidence = try XCTUnwrap(connected.constraints.first { $0.kind == .coincident && $0.refs == [continuationStart, firstEnd] })
+        let tangent = try XCTUnwrap(connected.constraints.first { $0.kind == .tangentAtJoin && $0.refs == [firstEnd, continuationStart] })
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, tilted)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, connected)
+        await document.finishSketchAndWait()
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Moved Spline Continuation.maccad")
+        defer { reopened.cancelOperations() }
+        let rebuilt = try XCTUnwrap(reopened.part.sketches[session.id]?.solution.sketch)
+        XCTAssertEqual(rebuilt.entities.map(\.id), [first.id, continuation.id])
+        XCTAssertTrue(rebuilt.constraints.contains(coincidence))
+        XCTAssertTrue(rebuilt.constraints.contains(tangent))
+    }
+
     @MainActor func testTangentJoinKeepsConnectedCubicSweepAfterHandleEdit() async throws {
         let history = makeHistory(), frame = SketchFrame(.xy)
         let first = SketchEntity(.spline(start: .zero, control1: Point2(10, 0), control2: Point2(20, 3), end: Point2(30, 9)))

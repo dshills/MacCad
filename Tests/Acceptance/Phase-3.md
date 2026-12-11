@@ -2505,6 +2505,16 @@ On the committed baseline, the camera target sat 222.117 mm from the selected pa
 
 The full hosted Xcode suite took 167.64 seconds with 782 passes, three opt-in skips, and zero failures. All test instances exited. The disposable package, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty and the temporary and recovery directories had no new entries after cleanup.
 
+## Refresh an active tangent spline continuation
+
+In the native sketch editor, a new spline snapped to an existing spline endpoint at X = 2 mm. With **Tangent Join** on, editing the source endpoint to X = 8 mm in the ledger moved the guide to the new endpoint. Clicking just behind that endpoint rejected the collapsed handle and kept the first-handle step active. On the prior build the orange start marker stayed at X = 2 mm and clicking at the live endpoint advanced to control point 2.
+
+A forward handle completed the tangent span. Sketch Undo removed it and Sketch Redo restored it. The saved model contained two cubic spans sharing (8, 0) mm, with Coincident and Tangent at Join constraints referring to the source endpoint and the continuation's start. Both spans reappeared in a fresh native app process.
+
+Hosted regression coverage includes an undefined source tangent, a change in direction with two staged handles, stable join references, Sketch Undo and Redo, and native package replay. The existing connected extrusion and tangent arc checks also passed.
+
+The full hosted Xcode suite took 173.33 seconds with 783 passes, three opt-in skips, and zero failures. All test app instances exited. The disposable package, screenshots, source snapshot, Xcode results, and test-created temporary entries were removed. Project scratch was empty and the recovery inventory matched its baseline.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

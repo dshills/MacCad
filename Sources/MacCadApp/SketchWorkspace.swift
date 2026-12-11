@@ -678,6 +678,11 @@ final class SketchTools: ObservableObject {
         return Self.endpointContinuation(from: start, in: draft)
     }
 
+    var requestsSplineTangent: Bool {
+        guard tool == .spline, usesTangentSplineJoin, case .point(let start)? = guideSnaps.first ?? nil else { return false }
+        return start.role == .start || start.role == .end
+    }
+
     private static func endpointContinuation(from start: SketchRef, in draft: SketchDraft) -> (anchor: Point2, direction: Point2)? {
         guard let curve = draft.entities.first(where: { $0.id == start.entityId })?.curve,
               let anchor = curve.point(start.role), let tangent = curve.tangentAwayFromEndpoint(start.role) else { return nil }
@@ -745,23 +750,42 @@ final class SketchTools: ObservableObject {
         return arc
     }
 
-    func refreshArcStart(in draft: SketchDraft) {
-        guard tool == .arc, !placingCurveSpan, case .point(let start)? = guideSnaps.first ?? nil else { return }
+    func refreshCurveStart(in draft: SketchDraft) {
+        guard tool == .arc || (tool == .spline && usesTangentSplineJoin),
+              !placingCurveSpan, case .point(let start)? = guideSnaps.first ?? nil else { return }
         guard let position = draft.point(start) else { resetDrawingPoints(); return }
         if guides[0] != position { guides[0] = position }
     }
 
+    private static func projectSplineHandle(_ point: Point2, from join: (anchor: Point2, direction: Point2)) -> Point2 {
+        join.anchor + max(0, simd_dot(point - join.anchor, join.direction)) * join.direction
+    }
+
     func constrainedSplineHandle(_ point: Point2, in draft: SketchDraft) -> Point2? {
-        guard usesTangentSplineJoin, guides.count == 1, let join = splineJoin(in: draft) else { return nil }
-        return join.anchor + max(0, simd_dot(point - join.anchor, join.direction)) * join.direction
+        guard requestsSplineTangent, guides.count == 1, let join = splineJoin(in: draft) else { return nil }
+        return Self.projectSplineHandle(point, from: join)
+    }
+
+    func splinePreviewGuides(in draft: SketchDraft) -> [Point2] {
+        guard requestsSplineTangent, !guides.isEmpty, let join = splineJoin(in: draft) else { return guides }
+        var points = guides
+        points[0] = join.anchor
+        if points.count > 1 { points[1] = Self.projectSplineHandle(points[1], from: join) }
+        return points
     }
 
     func placeSplinePoint(_ point: Point2, snap: SketchSnap?, in document: SceneDocument) {
         guard tool == .spline, document.canChooseSketchTool, let draft = document.sketch?.draft else { return }
         if !document.isSolvingSketchDraft { resolveCurveSpan(in: draft) }
+        refreshCurveStart(in: draft)
         guard !placingCurveSpan, guides.count < Tool.spline.pointCount else { return }
-        if let handle = constrainedSplineHandle(point, in: draft), let start = guides.first {
-            guard Curve.line(start, handle).isValid(in: draft.coordinateSpace) else {
+        let tangent = requestsSplineTangent, join = tangent ? splineJoin(in: draft) : nil
+        if tangent && join == nil {
+            document.report(SketchError.invalid("The start endpoint no longer has a defined tangent.")); return
+        }
+        if guides.count == 1, let join {
+            let handle = Self.projectSplineHandle(point, from: join)
+            guard Curve.line(join.anchor, handle).isValid(in: draft.coordinateSpace) else {
                 document.report(SketchError.invalid("Place the first handle forward along the tangent guide.")); return
             }
             guides.append(handle); guideSnaps.append(nil)
@@ -770,7 +794,6 @@ final class SketchTools: ObservableObject {
         }
         guard guides.count == Tool.spline.pointCount else { return }
         let id = CADID(), points = guides, snaps = guideSnaps
-        let tangent = usesTangentSplineJoin && splineJoin(in: draft) != nil
         pendingCurveSpan = PendingCurveSpan(id: id, continuesFromEnd: snap == nil)
         document.editSketch { try Self.draw(.spline, guides: points, snaps: snaps, in: &$0, curveID: id, tangentAtStart: tangent) }
     }
@@ -811,7 +834,7 @@ final class SketchTools: ObservableObject {
                 guard case .point(let start)? = snaps[0], let join = endpointContinuation(from: start, in: draft) else {
                     throw SketchError.invalid("Choose a start endpoint with a defined tangent.")
                 }
-                firstHandle = first + max(0, simd_dot(second - first, join.direction)) * join.direction
+                firstHandle = Self.projectSplineHandle(second, from: join)
                 tangent = SketchConstraint(.tangentAtJoin, [start, SketchRef(curveID, .start)])
             }
             let curve = Curve.spline(start: first, control1: firstHandle, control2: points[2], end: points[3])
@@ -1088,7 +1111,7 @@ struct SketchCanvas: View {
         }
         .onChange(of: session.draft) { _, draft in
             interaction.trim = nil; interaction.extend = nil; cancelMarqueeDrag()
-            tools.refreshArcStart(in: draft)
+            tools.refreshCurveStart(in: draft)
         }
         .onChange(of: document.hasSketchPreviewCommand) { _, previewing in if previewing { cancelMarqueeDrag() } }
         .onChange(of: document.sketchPaste != nil || document.sketchMove != nil) { _, _ in interaction.clearTransientPointers() }
@@ -1115,7 +1138,7 @@ struct SketchCanvas: View {
             Text(prompt).foregroundStyle(style.ink)
             if !tools.guides.isEmpty {
                 HStack(spacing: 8) {
-                    if canJoin {
+                    if canJoin || tools.requestsSplineTangent {
                         Toggle("Tangent Join", isOn: $tools.usesTangentSplineJoin).toggleStyle(.checkbox)
                             .disabled(tools.guides.count != 1)
                             .help("Match the tangent of the curve at the shared start point")
@@ -1480,7 +1503,7 @@ struct SketchCanvas: View {
     }
 
     private func guidePath(in plane: Paper) -> Path {
-        var points = tools.guides
+        var points = tools.tool == .spline ? tools.splinePreviewGuides(in: session.draft) : tools.guides
         if tools.tool == .spline, points.count == 4 {
             return plane.path(for: .spline(start: points[0], control1: points[1], control2: points[2], end: points[3]))
         }
