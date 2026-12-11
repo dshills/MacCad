@@ -6,7 +6,7 @@ import simd
 public enum ModelDiagnostics {
     public enum Command: String {
         case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
-        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread
+        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut
         case stepImport, open, save
     }
     public enum Phase: String { case solve, evaluate, read, write }
@@ -142,6 +142,7 @@ public struct PartEvaluation: Sendable {
     }
     mutating func reidentify(_ id: CADID) { package.manifest.reidentify(id) }
     mutating func setRevision(_ revision: UInt64) { package.manifest.revision = revision }
+    mutating func setParameterMetadata(_ manifest: PartManifest) { package.manifest = manifest }
     mutating func setShopDrawing(_ settings: ShopDrawingSettings) throws { try package.manifest.setShopDrawing(settings) }
     mutating func setExplodedView(_ layout: ExplodedViewLayout?) { package.manifest.explodedView = layout }
     mutating func setBodyVisibility(_ shown: Bool, for ids: Set<CADID>) -> Bool {
@@ -179,6 +180,12 @@ public struct PartEvaluation: Sendable {
 
     public func authoredPlacement(for version: BodyVersion) -> AssemblyRigidPose {
         authoredPlacements[version] ?? .identity
+    }
+
+    public func leadScrewParameters(for version: BodyVersion) -> LeadScrewParameters? {
+        guard versions[version] != nil, let row = feature(id: version.featureId), case .leadScrew(let parameters) = row.parameters
+        else { return nil }
+        return parameters
     }
 
     public func resolvedPlacement(for version: BodyVersion) -> AssemblyRigidPose {
@@ -356,7 +363,7 @@ public struct PartEvaluation: Sendable {
         result.package.geometry = package.geometry.filter { payloadPaths.contains($0.key) }
         result.active = Dictionary(uniqueKeysWithValues: bodies(before: anchor).map { ($0.id, $0.version) })
         result.assembly = .empty
-        result.package.manifest.clearAssemblyJoints()
+        result.package.manifest.clearAssembly()
         result.states = states.filter { featureIDs.contains($0.key) }
         result.sketches = sketches.filter { featureIDs.contains($0.key) }
         result.versions = versions.filter { featureIDs.contains($0.key.featureId) }
@@ -629,6 +636,9 @@ public struct PartEvaluation: Sendable {
             guard versions[version] != nil else { continue }
             if case .fittedPart(let fit) = feature.parameters, let input {
                 authoredPlacements[version] = fit.fixedPlacement?.pose ?? authoredPlacement(for: input)
+            } else if case .matchingNut = feature.parameters, let input, let screw = leadScrewParameters(for: input) {
+                authoredPlacements[version] = AssemblyRigidPose(rotation: AssemblyRigidPose.identity.rotation,
+                                                                translation: SIMD3(screw.nutRestOffset, 0, 0))
             } else if case .transform = feature.parameters, let input {
                 let placement: AssemblyRigidPose
                 if let moved = resolvedAxisMoves[featureID] {
@@ -839,7 +849,7 @@ public struct PartEvaluator: Sendable {
                 result.states[feature.id] = .failed(error.localizedDescription)
             }
         }
-        if includingAssembly, !package.manifest.assemblyJoints.isEmpty || !result.fitFollowLinks.isEmpty {
+        if includingAssembly, !package.manifest.assemblyJoints.isEmpty || !package.manifest.screwDrives.isEmpty || !result.fitFollowLinks.isEmpty {
             result.assembly = try await AssemblyJoint.solve(package.manifest.assemblyJoints, in: result, using: geometry)
             for (id, message) in result.assembly.fittedDiagnostics { result.states[id] = .blocked(message) }
         }
@@ -1160,6 +1170,24 @@ public struct PartEvaluator: Sendable {
             case .intersect: try await geometry.intersect(target, with: tools)
             }
             try await publishUpdate(solid, of: inputs.target, feature, index, &result)
+        case .leadScrew(let parameters):
+            let solid = try await geometry.leadScrew(parameters, id: feature.id)
+            try publishBodies([(Feature.leadScrewOutputKey(for: feature.id), try await geometry.scene(for: solid), nil)],
+                              initialName: "Lead Screw", for: feature, at: index, result: &result)
+        case .matchingNut(let parameters):
+            let source = try requireTarget(feature, in: result, role: .source, message: "Select the original lead screw for the matching nut.")
+            guard let screw = result.leadScrewParameters(for: source.version) else {
+                throw GeometryFailure(.reference, "Choose the original modeled lead screw.", fields: .target)
+            }
+            do { try parameters.validate(for: screw) }
+            catch let issue as ModelInputError {
+                throw GeometryFailure(.invalidInput, issue.message, fields: issue.fields.first ?? .threadLength)
+            }
+            let local = try await geometry.matchingNut(parameters, for: source.scene.solid, screw: screw, id: feature.id)
+            let placed = try await geometry.transform(local, by: ResolvedFaceMove(rotation: AssemblyRigidPose.identity.rotation,
+                                                                                  translation: SIMD3(screw.nutRestOffset, 0, 0)))
+            try publishBodies([(Feature.matchingNutOutputKey(for: feature.id), try await geometry.scene(for: placed), nil)],
+                              initialName: "Matching Nut", for: feature, at: index, result: &result)
         case .transform(let transform):
             let body = try requireTarget(feature, in: result, kind: .invalidInput, message: "Select the body to move.")
             let target = body.scene.solid
@@ -1535,7 +1563,7 @@ public struct PartEvaluator: Sendable {
     }
 
     private func publishBodies(_ added: [(key: String, scene: SolidScene, sweepCaps: SweepCapKeys?)],
-                               rgba: [Double]? = nil, initialAppearance: BodyAppearancePreset = .default,
+                               rgba: [Double]? = nil, initialAppearance: BodyAppearancePreset = .default, initialName: String? = nil,
                                replacing source: (body: EvaluatedBody, with: SolidScene?)? = nil,
                                reserving dormantKey: String? = nil,
                                for feature: Feature, at index: Int, result: inout PartEvaluation) throws {
@@ -1555,7 +1583,8 @@ public struct PartEvaluator: Sendable {
             if let priorIndex { outputs[priorIndex] = output }
             else {
                 outputs.append(output)
-                records.append(BodyRecord(id: output.bodyId, name: "Body \(result.package.manifest.bodies.count + records.count + 1)",
+                let name = initialName ?? "Body \(result.package.manifest.bodies.count + records.count + 1)"
+                records.append(BodyRecord(id: output.bodyId, name: name,
                                           appearance: initialAppearance))
             }
             return output.bodyId
@@ -1613,6 +1642,7 @@ private extension Feature {
         case .boolean: .boolean; case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: .chamfer
         case .shell: .shell; case .draft: .draft; case .transform: .transform
         case .thread: .thread
+        case .leadScrew: .leadScrew; case .matchingNut: .matchingNut
         case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale
         case .bodyInstance: .bodyInstance; case .fittedPart: .fittedPart
         case .fillet, .variableFillet: .fillet; case .importSTEP: .stepImport

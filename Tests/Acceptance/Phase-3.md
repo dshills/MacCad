@@ -2891,6 +2891,40 @@ MacCad's local MCP executable independently previewed and applied the enclosure,
 
 The 13 focused Xcode tests passed. The full hosted suite reported 865 passes, three opt-in skips, and zero failures in 197.69 seconds. Source hashes matched before and after the run. All test processes exited, managed scratch was empty, and temporary and recovery inventories matched their starting values after cleanup.
 
+## Modeled lead screws and matching nuts
+
+Built the 8 mm diameter, 2 mm pitch, 18 mm right-hand trapezoidal shaft with four starts and an 8 mm lead. Its separate 10 mm nut inherited the shaft profile and used 0.1 mm radial clearance. OCCT verified each start, both flanks, and entry reliefs at both nut ends. A 50 mm diameter, 0.5 mm pitch right-hand Acme pair exposed a periodic-cylinder seam trimming failure. Reclocking the native stock seam kept the thread phase and removal tolerance and produced one valid solid for each part. The native cancellation probe returned a canceled operation with no published solid.
+
+The native hosted editor covered inch and millimeter inputs, suggested nut dimensions, current previews, rejection of an invalid clearance with the last valid preview still visible, Cancel, timeline editing, and save/reopen. A left-hand two-start Acme pair retained its shaft and nut body IDs and end face references after named edits. Reusable insertion remapped the source relationship, and suppressing or deleting the shaft produced a repairable blocked nut.
+
+Native probes generated and tessellated ten pairs spanning one to four starts, both hands and profiles, the pitch bounds, and representative diameter and clearance limits. Direct coaxial Common checks returned 0 mm³ of overlap on a right-hand one-start trapezoidal pair and a left-hand two-start Acme pair. MacCad's executable measured the unassembled four-start shaft at 744.073319 mm³ and its nut at 628.451220 mm³. It rebuilt both after a named diameter change from 8 to 8.5 mm, retained both IDs after native reopening, and imported its exported STEP as two solids with matching volumes within 0.001 mm³.
+
+The initial focused run's test host exited before the three-start result. The test passed when rerun in isolation, in all 16 focused cases on the final build, and in the integrated suite. The full Xcode suite reported 871 passes, three opt-in skips, and zero failures in 257.52 seconds with matching source hashes. All test instances exited, temporary and recovery inventories matched their starting values, and managed scratch was empty.
+
+## Native screw-drive motion
+
+Used a 6 mm diameter right-hand shaft with 1 mm pitch, one start, and 7 mm length, with a 5 mm matching nut. With the shaft prepositioned along world +X, a +90° drive kept the shaft origin fixed, spun the shaft around +X, and kept the nut oriented while moving its near end from 1 to 0.75 mm along that axis. The asymmetric four-start fixture with a 17 mm shaft and 10 mm nut gave −225° to +90° for right hand and −90° to +225° for left hand.
+
+The regression covers fitted parts following the shaft and an ordinary fixed joint following the nut. The nut mounts by a persistent native outer rim. A tilted nut initially exposed an orientation-dependent volume integration error of about 0.000039 mm³. Native rigid moves now preserve the verified source volume and independently validate the new topology and bounds.
+
+Shortening the shaft from 7 to 6 mm made a saved +60° angle unavailable. The drive remained in history with a diagnostic after reopening, and changing it to −60° restored the current assembly. Detach preserved both moved bodies in one undoable change. Whole-model reusable insertion remapped both endpoints and verified both assembled placements.
+
+The MacCad executable opened a disposable saved +90° drive and measured the nut at Z = 0.75–5.75 mm. Saving and reopening preserved that angle and both endpoint IDs. Importing its positioned STEP reproduced both solids and the nut's measured range.
+
+The hosted native editor found Screw Drive through Command-K, previewed and canceled a neutral placement, then applied only the current +90° draft. Check Travel sampled 0°, 22.5°, 45°, 67.5°, and 90°. All 17 focused cases passed, and the full Xcode suite reported 875 passes, three opt-in skips, and zero failures in 263.68 seconds. Source hashes matched. All test instances exited, the temporary and recovery inventories returned to baseline, and managed test scratch was empty.
+
+## Named product configurations
+
+Compared a 10 × 6 × 4 mm plate and two-body pattern with a saved 0.25 in depth and three-body pattern. OCCT reported depths of 4 and 6.35 mm and volumes of 240 and 381 mm³ per body. The first two body IDs survived both variants. The third body's comparison ID survived Apply, Undo/Redo, and native save/reopen. A reusable copy kept the destination's existing configuration library.
+
+The hosted app found Product Configurations through Command-K, captured and edited variants, previewed the thicker plate, canceled back to the current geometry, then compared and applied the chosen row in one edit. Capture and metadata edits retained the live native evaluation. Renaming a target and a formula dependency preserved their bindings. Removing and recreating a name left old bindings retired, and locked or invalid variants reported their own errors.
+
+One comparison shortened a shaft from 7 to 6 mm while a +60° screw drive was saved. The variant reported the drive's invalid travel, another row succeeded, and the live nut kept its pose and native body. Invalidating that comparison retired its Apply token.
+
+The MacCad executable reopened a native document with a quarter-inch variant and a second variant whose dependency was retired. It rejected a direct edit to a locked parameter, then rebuilt the unlocked depth from 4 to 6.35 mm while preserving the body ID. Save and reopen retained both variant records, their stable parameter IDs, the lock, and the original authoring unit.
+
+All 12 focused tests passed. The full Xcode suite reported 880 passes, three opt-in skips, and zero failures in 267.91 seconds. The source hashes matched before and after testing. All test instances exited, managed scratch was empty, and temporary and recovery inventories matched their starting values.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

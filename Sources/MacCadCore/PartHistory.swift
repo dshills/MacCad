@@ -25,6 +25,7 @@ public final class PartHistory {
     private var future: [PartEvaluation] = []
     private let evaluator: PartEvaluator
     private var generation = UUID()
+    private var configurationComparisonRequest: UUID?
 
     public init(evaluator: PartEvaluator) {
         self.evaluator = evaluator
@@ -40,7 +41,116 @@ public final class PartHistory {
     }
 
     public func prepareParameterEdit(_ package: PartPackage) async throws -> Candidate {
-        try await prepare(package, editing: nil, deletingOrSuppressing: nil, review: .edit, validatingParameterSketches: true)
+        try validateLockedParameters(in: package.manifest)
+        if package.manifest.isOnlyConfigurationMetadataDifferent(from: current.package.manifest), package.geometry == current.package.geometry {
+            try package.manifest.validateResolved()
+            if package.manifest.configurations != current.package.manifest.configurations {
+                try Self.checkSaveSize(package.manifest, overLimit: "These configurations would exceed the 32 MiB native manifest limit.")
+            }
+            var result = current
+            result.setParameterMetadata(package.manifest)
+            return Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil)
+        }
+        return try await prepare(package, editing: nil, deletingOrSuppressing: nil, review: .edit, validatingParameterSketches: true)
+    }
+
+    private func validateLockedParameters(in manifest: PartManifest) throws {
+        let currentManifest = current.package.manifest
+        let definitions = currentManifest.parameters ?? []
+        let locked = definitions.filter { currentManifest.isParameterLocked($0.name) }
+        guard !locked.isEmpty else { return }
+        let proposed = manifest.parameters ?? []
+        let renamed = Dictionary(uniqueKeysWithValues: definitions.compactMap { parameter -> (String, String)? in
+            guard let identity = currentManifest.parameterIdentity(named: parameter.name),
+                  let name = manifest.parameterName(for: identity), name != parameter.name else { return nil }
+            return (parameter.name, name)
+        })
+        for parameter in locked {
+            guard let identity = currentManifest.parameterIdentity(named: parameter.name),
+                  let name = manifest.parameterName(for: identity), let next = proposed.first(where: { $0.name == name }) else {
+                throw SketchError.invalid("Unlock “\(parameter.name)” before deleting it.")
+            }
+            guard manifest.isParameterLocked(name) else { continue }
+            guard parameter.kind == next.kind, try parameter.formula.remappingReferences(renamed) == next.formula else {
+                throw SketchError.invalid("Unlock “\(name)” before editing its formula or dimension.")
+            }
+        }
+    }
+
+    public func compareConfigurations(_ ids: [CADID]) async throws -> ConfigurationComparison {
+        guard (1...ConfigurationComparison.maximumVariants).contains(ids.count), Set(ids).count == ids.count else {
+            throw SketchError.invalid("Choose one to eight distinct configurations to compare.")
+        }
+        let base = current, preparing = generation
+        let saved = Dictionary(uniqueKeysWithValues: base.package.manifest.configurations.map { ($0.id, $0) })
+        let selections = try ids.map { id in
+            guard let configuration = saved[id] else { throw SketchError.invalid("A selected configuration is no longer available.") }
+            return configuration
+        }
+        let request = UUID()
+        configurationComparisonRequest = request
+        var rows: [ConfigurationComparison.Row] = []
+        var budget = ConfigurationMeshBudget()
+        for selection in selections {
+            try checkConfigurationComparison(request: request, generation: preparing)
+            do {
+                var package = base.package
+                try package.manifest.applyConfiguration(selection.id)
+                let candidate = try await prepareParameterEdit(package)
+                try checkConfigurationComparison(request: request, generation: preparing)
+                try validateConfigurationResult(candidate.result)
+                try budget.retain(candidate.result)
+                let names = Dictionary(uniqueKeysWithValues: candidate.result.package.manifest.bodies.map { ($0.id, $0.name) })
+                let bodies = candidate.result.assembledBodies.map { ConfigurationBody(body: $0, name: names[$0.id] ?? "Body") }
+                rows.append(.init(id: selection.id, name: selection.name, bodies: bodies, error: nil, candidate: candidate))
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try checkConfigurationComparison(request: request, generation: preparing)
+                rows.append(.init(id: selection.id, name: selection.name, bodies: [], error: error.localizedDescription, candidate: nil))
+            }
+        }
+        try checkConfigurationComparison(request: request, generation: preparing)
+        return ConfigurationComparison(request: request, generation: preparing, rows: rows)
+    }
+
+    public func configurationComparisonIsCurrent(_ comparison: ConfigurationComparison) -> Bool {
+        comparison.generation == generation && configurationComparisonRequest == comparison.request
+    }
+
+    public func invalidateConfigurationComparison() { configurationComparisonRequest = nil }
+
+    public func prepareConfigurationApply(_ comparison: ConfigurationComparison, configurationID: CADID) throws -> Candidate {
+        guard configurationComparisonIsCurrent(comparison) else {
+            throw SketchError.invalid("This comparison expired. Compare the configurations again before applying one.")
+        }
+        guard let candidate = comparison.rows.first(where: { $0.id == configurationID })?.candidate else {
+            throw SketchError.invalid("Choose a configuration with a successful native comparison.")
+        }
+        return candidate
+    }
+
+    private func checkConfigurationComparison(request: UUID, generation preparing: UUID) throws {
+        try Task.checkCancellation()
+        guard generation == preparing, configurationComparisonRequest == request else { throw CancellationError() }
+    }
+
+    private func validateConfigurationResult(_ result: PartEvaluation) throws {
+        for feature in result.package.manifest.features {
+            if let failure = result.states[feature.id]?.message {
+                throw SketchError.invalid("\(feature.name): \(failure)")
+            }
+        }
+        for joint in result.package.manifest.assemblyJoints {
+            if let failure = result.assembly.diagnostics[joint.id] {
+                throw SketchError.invalid("\(joint.name): \(failure)")
+            }
+        }
+        for drive in result.package.manifest.screwDrives {
+            if let failure = result.assembly.screwDriveDiagnostics[drive.id] {
+                throw SketchError.invalid("\(drive.name): \(failure)")
+            }
+        }
     }
 
     public func prepareIndependentInstance(_ instance: CADID) async throws -> Candidate {
@@ -58,39 +168,44 @@ public final class PartHistory {
         let insertion = try NativePartInsertion(source: source, selection: selection, destination: destination)
         let result = try await insertion.replay(using: evaluator)
         try Task.checkCancellation()
-        var manifest = result.package.manifest
-        manifest.payloads.removeAll { $0.purpose == .derivedBRep }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .withoutEscapingSlashes
-        guard try encoder.encode(manifest).count <= PartManifest.maximumManifestBytes else {
-            throw SketchError.invalid("Inserting this model would exceed the 32 MiB native manifest limit.")
-        }
+        try Self.checkSaveSize(result.package.manifest, overLimit: "Inserting this model would exceed the 32 MiB native manifest limit.")
         guard generation == preparing else { throw SketchError.invalid("The document changed while preparing the reusable part.") }
         return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
     }
 
+    private static func checkSaveSize(_ snapshot: PartManifest, overLimit: String) throws {
+        var manifest = snapshot
+        manifest.payloads.removeAll { $0.purpose == .derivedBRep }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        guard try encoder.encode(manifest).count <= PartManifest.maximumManifestBytes else {
+            throw SketchError.invalid(overLimit)
+        }
+    }
+
     public func prepareAssemblyJoints(_ joints: [AssemblyJoint]) async throws -> Candidate {
+        try await prepareAssemblyConfiguration(.init(joints: joints, drives: current.package.manifest.screwDrives))
+    }
+
+    public func prepareAssemblyConfiguration(_ configuration: AssemblyConfiguration) async throws -> Candidate {
         var package = current.package
-        try package.manifest.setAssemblyJoints(joints)
+        try package.manifest.setAssemblyConfiguration(configuration)
         return try await prepareAssemblyChange(package)
     }
 
     /// Removes the mating relationship and retains its last verified world pose as an editable move.
     public func prepareAssemblyDetach(_ id: CADID) async throws -> Candidate {
         let before = current
+        if let drive = before.package.manifest.screwDrives.first(where: { $0.id == id }) {
+            return try await prepareScrewDriveDetach(drive)
+        }
         let joints = before.package.manifest.assemblyJoints
         guard let joint = joints.first(where: { $0.id == id }),
               let placement = before.assembly.placements[joint.child.bodyID],
               let target = before.active[joint.child.bodyID], let posed = before.assembledBody(target) else {
             throw SketchError.invalid("Repair the joint before detaching at its current pose, or remove it to restore the authored position.")
         }
-        let basis = simd_double3x3(placement.rotation)
-        let horizontal = hypot(basis.columns.0.x, basis.columns.0.y)
-        let pitch = atan2(-basis.columns.0.z, horizontal)
-        let yaw = horizontal > 1e-12 ? atan2(basis.columns.0.y, basis.columns.0.x) : atan2(-basis.columns.1.x, basis.columns.1.y)
-        let roll = horizontal > 1e-12 ? atan2(basis.columns.1.z, basis.columns.2.z) : 0
-        let transform = RigidTransform(rotation: SIMD3(roll, pitch, yaw), translation: placement.translation)
-        let move = Feature(.transform(transform), inputs: [.target(target)], name: "Detached Assembly Placement")
+        let move = Feature(.transform(placement.editableTransform), inputs: [.target(target)], name: "Detached Assembly Placement")
         var package = before.package
         package.manifest.features.append(move)
         try package.manifest.setAssemblyJoints(joints.filter { $0.id != id })
@@ -111,6 +226,53 @@ public final class PartHistory {
         return candidate
     }
 
+    private func prepareScrewDriveDetach(_ drive: ScrewDrive) async throws -> Candidate {
+        let before = current, configuration = before.package.manifest.assemblyConfiguration
+        let message = "The screw and nut need verified poses to detach. Repair the drive or remove it to restore the authored positions."
+        guard before.assembly.screwDriveDiagnostics[drive.id] == nil else { throw SketchError.invalid(message) }
+        let members = try [drive.shaft.bodyID, drive.nut.bodyID].map { bodyID in
+            guard let placement = before.assembly.placements[bodyID], let version = before.active[bodyID],
+                  let authored = before.versions[version], let posed = before.assembly.bodies[bodyID] else {
+                throw SketchError.invalid(message)
+            }
+            let move = Feature(.transform(placement.editableTransform), inputs: [.target(version)], name: "Detached Screw Drive Placement")
+            return (placement: placement, authored: authored, posed: posed, move: move)
+        }
+        var package = before.package
+        package.manifest.features.append(contentsOf: members.map(\.move))
+        try package.manifest.setAssemblyConfiguration(.init(joints: configuration.joints, drives: configuration.drives.filter { $0.id != drive.id }))
+        let candidate = try await prepareAssemblyChange(package)
+        let result = candidate.result
+        for member in members {
+            let version = BodyVersion(member.authored.id, member.move.id)
+            // Verify the native Move used the exact same operand and the same
+            // rigid motion as the assembly overlay. Coincident helical faces
+            // can make a Common operation unreliable even on the same solid.
+            guard result.versions[member.authored.version]?.scene.solid === member.authored.scene.solid,
+                  result.active[version.bodyId] == version,
+                  let baked = result.assembledBody(version), let move = result.resolvedAxisMoves[member.move.id],
+                  member.placement.matches(.init(rotation: move.rotation, translation: move.translation)),
+                  Self.samePoseBounds(member.posed, baked) else {
+                throw SketchError.invalid("The detached screw and nut could not keep both verified poses.")
+            }
+        }
+        let moving = AssemblyJoint.movingBodies(for: drive, with: configuration, in: before)
+        for id in moving.subtracting([drive.shaft.bodyID, drive.nut.bodyID]) {
+            guard let version = before.active[id], let old = before.assembledBody(version) else { continue }
+            guard let new = result.assembledBody(version), Self.samePoseBounds(old, new),
+                  before.resolvedPlacement(for: version).matches(result.resolvedPlacement(for: version)) else {
+                throw SketchError.invalid("A connected body could not keep its placement after detaching the screw drive.")
+            }
+        }
+        return candidate
+    }
+
+    private static func samePoseBounds(_ first: EvaluatedBody, _ second: EvaluatedBody) -> Bool {
+        let a = first.scene.properties, b = second.scene.properties
+        return a.solidCount == b.solidCount && simd_distance(a.minimum, b.minimum) <= 1e-6 &&
+            simd_distance(a.maximum, b.maximum) <= 1e-6 && abs(a.volume - b.volume) <= max(1e-8, a.volume * 1e-8)
+    }
+
     private func prepareAssemblyChange(_ package: PartPackage) async throws -> Candidate {
         let before = current, preparing = generation
         try package.manifest.validate()
@@ -126,6 +288,12 @@ public final class PartHistory {
         }
         for (id, diagnostic) in result.assembly.fittedDiagnostics where before.assembly.fittedDiagnostics[id] != diagnostic {
             throw SketchError.invalid(diagnostic)
+        }
+        for drive in package.manifest.screwDrives {
+            guard let diagnostic = result.assembly.screwDriveDiagnostics[drive.id] else { continue }
+            if !before.package.manifest.screwDrives.contains(drive) || before.assembly.screwDriveDiagnostics[drive.id] != diagnostic {
+                throw SketchError.invalid(diagnostic)
+            }
         }
         return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
     }
@@ -225,7 +393,8 @@ public final class PartHistory {
         let result = try await evaluator.evaluate(package, reusing: base, parametersResolved: true)
         if let editing, case .fittedPart? = result.package.manifest.features.first(where: { $0.id == editing })?.parameters {
             let links = result.fitFollowLinks.filter { result.active[$0.child.bodyId] != nil }
-            try AssemblyJoint.validate(result.package.manifest.assemblyJoints, fittedLinks: links)
+            try AssemblyJoint.validate(result.package.manifest.assemblyJoints, drives: result.package.manifest.screwDrives,
+                                       fittedLinks: links)
         }
         if let editing, let failure = result.geometryFailures[editing] { throw failure }
         if let editing, let message = result.states[editing]?.message { throw SketchError.invalid(message) }
@@ -270,7 +439,12 @@ public final class PartHistory {
             guard depends || (state.message != nil && changedFailure) else { return nil }
             return DownstreamProblem(id: feature.id, name: feature.name, state: state, reviewDetail: nil)
         }
-        return Candidate(generation: evaluating, result: result, downstreamProblems: problems,
+        let driveProblems = result.package.manifest.screwDrives.compactMap { drive -> DownstreamProblem? in
+            guard let diagnostic = result.assembly.screwDriveDiagnostics[drive.id],
+                  base.assembly.screwDriveDiagnostics[drive.id] != diagnostic else { return nil }
+            return DownstreamProblem(id: drive.id, name: drive.name, state: .blocked(diagnostic), reviewDetail: nil)
+        }
+        return Candidate(generation: evaluating, result: result, downstreamProblems: problems + driveProblems,
                          insertionContinuation: insertionContinuation)
     }
 
@@ -334,7 +508,10 @@ public final class PartHistory {
         try await evaluator.evaluate(package, reusing: nil, validatingRequiredImports: true)
     }
 
-    public func open(_ loaded: PartEvaluation) { current = loaded; past.removeAll(); future.removeAll(); generation = UUID() }
+    public func open(_ loaded: PartEvaluation) {
+        current = loaded; past.removeAll(); future.removeAll(); generation = UUID()
+        invalidateConfigurationComparison()
+    }
 
     public func reopen(_ loaded: PartEvaluation) throws {
         let floor = max(current.package.manifest.revision, loaded.package.manifest.revision)
@@ -349,6 +526,7 @@ public final class PartHistory {
         for index in past.indices { past[index].reidentify(id) }
         for index in future.indices { future[index].reidentify(id) }
         generation = UUID()
+        invalidateConfigurationComparison()
         guard let candidate, candidate.generation == previousGeneration else { return nil }
         var result = candidate.result; result.reidentify(id)
         return Candidate(generation: generation, result: result, downstreamProblems: candidate.downstreamProblems,
@@ -418,5 +596,23 @@ public final class PartHistory {
     private func advance(to result: PartEvaluation) {
         let revision = current.package.manifest.revision + 1
         current = result; current.setRevision(revision); generation = UUID()
+        invalidateConfigurationComparison()
+    }
+}
+
+extension AssemblyRigidPose {
+    func matches(_ other: Self) -> Bool {
+        let a = rotation.vector, b = other.rotation.vector
+        return simd_distance(translation, other.translation) <= 1e-7 &&
+            min(simd_length(a - b), simd_length(a + b)) <= 1e-9
+    }
+
+    fileprivate var editableTransform: RigidTransform {
+        let basis = simd_double3x3(rotation)
+        let horizontal = hypot(basis.columns.0.x, basis.columns.0.y)
+        let pitch = atan2(-basis.columns.0.z, horizontal)
+        let yaw = horizontal > 1e-12 ? atan2(basis.columns.0.y, basis.columns.0.x) : atan2(-basis.columns.1.x, basis.columns.1.y)
+        let roll = horizontal > 1e-12 ? atan2(basis.columns.1.z, basis.columns.2.z) : 0
+        return RigidTransform(rotation: SIMD3(roll, pitch, yaw), translation: translation)
     }
 }

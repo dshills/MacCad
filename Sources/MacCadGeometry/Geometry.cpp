@@ -692,7 +692,8 @@ std::optional<SolidMoments> integrateSolidMoments(const TopoDS_Shape &solid, con
 }
 }
 
-MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double coordinateLimit, MCGCode emptyCode) {
+MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double coordinateLimit, MCGCode emptyCode,
+                     std::optional<double> rigidVolume) {
     if (shape.IsNull()) { return status(emptyCode, "The shape contains no closed solid."); }
     if (!BRepCheck_Analyzer(shape).IsValid()) { return status(MCG_INVALID_SHAPE, "The shape failed OCCT topology validation."); }
     const auto solids = mapShapes(shape, TopAbs_SOLID);
@@ -702,8 +703,10 @@ MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double co
         const auto &solid = solids(index);
         const auto solidBounds = solidGeometryBounds(solid);
         if (solidBounds.IsVoid() || solidBounds.IsOpen()) { return status(MCG_INVALID_SHAPE, "The shape has unbounded properties."); }
-        const auto sections = circularRuledSections(solid);
-        std::optional<double> mass = sections ? std::optional<double>(sections->volume()) : std::nullopt;
+        std::optional<double> mass = solids.Extent() == 1 ? rigidVolume : std::nullopt;
+        if (!mass) {
+            if (const auto sections = circularRuledSections(solid)) { mass = sections->volume(); }
+        }
         if (!mass) {
             const auto first = solidBounds.CornerMin(), last = solidBounds.CornerMax();
             // Integrate about a local plane. OCCT's point-based integral can lose
@@ -1189,7 +1192,7 @@ MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out) {
     if (!shape || !out) { return status(MCG_INVALID_INPUT, "A shape and property output are required."); }
     return guarded([&] {
         MCGProperties result{};
-        const auto check = properties(shape->solid, result);
+        const auto check = properties(shape->solid, result, kEnvelopeLimit, MCG_INVALID_SHAPE, shape->rigidVolume);
         if (check.code == MCG_OK) { *out = result; }
         return check;
     });
@@ -1217,7 +1220,7 @@ MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out) {
             return status(MCG_INVALID_SHAPE, "The body's mass properties could not be measured.");
         }
         const auto &t = moments->inertia;
-        *out = {moments->volume, area.Mass(), toPoint(moments->centroid),
+        *out = {shape->rigidVolume.value_or(moments->volume), area.Mass(), toPoint(moments->centroid),
                 {t.Value(1, 1), t.Value(2, 2), t.Value(3, 3)}, {t.Value(1, 2), t.Value(1, 3), t.Value(2, 3)}};
         return status();
     });

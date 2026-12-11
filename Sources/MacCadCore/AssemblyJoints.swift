@@ -156,10 +156,31 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     public static func validate(_ joints: [Self]) throws { _ = try parentFirst(joints) }
 
     public static func validate(_ joints: [Self], fittedLinks: [FittedPartFollowLink]) throws {
+        try validate(joints, drives: [], fittedLinks: fittedLinks)
+    }
+
+    public static func validate(_ joints: [Self], drives: [ScrewDrive], fittedLinks: [FittedPartFollowLink]) throws {
         try validate(joints)
-        let graph = PlacementGraph(joints: joints, fittedLinks: fittedLinks)
+        try validateDriveRecords(joints, drives: drives)
+        let graph = PlacementGraph(joints: joints, drives: drives, fittedLinks: fittedLinks)
+        if graph.pending.contains(where: { if case .drive = $0 { return true }; return false }) {
+            throw SketchError.invalid(PlacementGraph.cycleMessage)
+        }
+        if let diagnostic = drives.lazy.compactMap({ graph.driveDiagnostics[$0.id] }).first {
+            throw SketchError.invalid(diagnostic)
+        }
         guard graph.conflicts.isEmpty else { throw SketchError.invalid(PlacementGraph.conflictMessage) }
         guard graph.pending.isEmpty else { throw SketchError.invalid(PlacementGraph.cycleMessage) }
+    }
+
+    private static func validateDriveRecords(_ joints: [Self], drives: [ScrewDrive]) throws {
+        guard drives.count <= maximumCount - joints.count else {
+            throw SketchError.invalid("An assembly can contain up to \(maximumCount) joints and screw drives combined.")
+        }
+        let ids = joints.map(\.id) + drives.map(\.id)
+        guard Set(ids).count == ids.count else {
+            throw SketchError.invalid("Each assembly joint and screw drive needs a unique identity.")
+        }
     }
 
     private static func parentFirst(_ joints: [Self]) throws -> [Self] {
@@ -185,15 +206,46 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         return ordered
     }
 
-    public static func solve(_ joints: [Self], in part: PartEvaluation, using geometry: GeometryService) async throws -> AssemblyPose {
+    public static func solve(_ joints: [Self], drives: [ScrewDrive]? = nil,
+                             in part: PartEvaluation, using geometry: GeometryService) async throws -> AssemblyPose {
+        let drives = drives ?? part.package.manifest.screwDrives
         try validate(joints)
-        let graph = PlacementGraph(joints: joints, fittedLinks: liveFittedLinks(in: part))
+        try validateDriveRecords(joints, drives: drives)
+        let graph = PlacementGraph(joints: joints, drives: drives, fittedLinks: liveFittedLinks(in: part))
         var pose = AssemblyPose.empty
-        var unavailable = graph.conflicts
+        pose.screwDriveDiagnostics = graph.driveDiagnostics
+        var unavailableDriveBodies = graph.unavailableDriveBodies
+
+        // The shaft is a root but also moves. Compute both drive bodies before
+        // placing any descendants of either shaft or nut.
+        for drive in drives where graph.driveDiagnostics[drive.id] == nil {
+            try Task.checkCancellation()
+            do {
+                let solved = try await drive.solve(in: part, using: geometry)
+                pose.bodies[solved.shaft.id] = solved.shaft
+                pose.bodies[solved.nut.id] = solved.nut
+                pose.placements[solved.shaft.id] = solved.shaftPose
+                pose.placements[solved.nut.id] = solved.nutPose
+                pose.axisByJoint[drive.id] = solved.axis
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                pose.screwDriveDiagnostics[drive.id] = error.localizedDescription
+                unavailableDriveBodies.formUnion([drive.shaft.bodyID, drive.nut.bodyID])
+            }
+        }
+
+        var unavailable = graph.conflicts.union(unavailableDriveBodies)
         for relationship in graph.ordered {
             try Task.checkCancellation()
+            if case .drive = relationship { continue }
             if graph.conflicts.contains(relationship.childID) {
                 relationship.diagnose(PlacementGraph.conflictMessage, in: &pose)
+                continue
+            }
+            if unavailableDriveBodies.contains(relationship.childID) {
+                relationship.diagnose("Repair the screw drive before placing this body.", in: &pose)
                 continue
             }
             if unavailable.contains(relationship.parentID) {
@@ -214,6 +266,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
                     let solved = try await link.solve(in: part, parentPose: parentPose, using: geometry)
                     pose.bodies[solved.body.id] = solved.body
                     pose.placements[solved.body.id] = solved.placement
+                case .drive: break
                 }
             } catch is CancellationError {
                 throw CancellationError()
@@ -233,9 +286,26 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
 
     /// The selected root and every descendant whose placement follows it.
     public static func movingBodies(from bodyID: CADID, with joints: [Self], in part: PartEvaluation) -> Set<CADID> {
-        let relationships = joints.map(PlacementRelationship.joint) + liveFittedLinks(in: part).map(PlacementRelationship.fitted)
+        movingBodies(from: bodyID, with: AssemblyConfiguration(joints: joints, drives: part.package.manifest.screwDrives), in: part)
+    }
+
+    public static func movingBodies(from bodyID: CADID, with configuration: AssemblyConfiguration,
+                                    in part: PartEvaluation) -> Set<CADID> {
+        movingBodies(from: [bodyID], with: configuration, in: part)
+    }
+
+    /// A screw drive moves the shaft, the nut, and both sets of descendants.
+    public static func movingBodies(for drive: ScrewDrive, with configuration: AssemblyConfiguration,
+                                    in part: PartEvaluation) -> Set<CADID> {
+        movingBodies(from: [drive.shaft.bodyID, drive.nut.bodyID], with: configuration, in: part)
+    }
+
+    private static func movingBodies(from roots: [CADID], with configuration: AssemblyConfiguration,
+                                     in part: PartEvaluation) -> Set<CADID> {
+        let relationships = PlacementRelationship.all(joints: configuration.joints, drives: configuration.drives,
+                                                        fittedLinks: liveFittedLinks(in: part))
         let children = Dictionary(grouping: relationships, by: \.parentID)
-        var moving: Set<CADID> = [], pending = [bodyID]
+        var moving: Set<CADID> = [], pending = roots
         while let parent = pending.popLast() {
             guard moving.insert(parent).inserted else { continue }
             pending.append(contentsOf: (children[parent] ?? []).map(\.childID))
@@ -331,6 +401,7 @@ public struct AssemblyPose: Sendable {
     public fileprivate(set) var placements: [CADID: AssemblyRigidPose] = [:]
     public fileprivate(set) var diagnostics: [CADID: String] = [:]
     public fileprivate(set) var fittedDiagnostics: [CADID: String] = [:]
+    public fileprivate(set) var screwDriveDiagnostics: [CADID: String] = [:]
     public fileprivate(set) var axisByJoint: [CADID: AssemblyAxis] = [:]
 
     public static let empty = Self()
@@ -339,39 +410,56 @@ public struct AssemblyPose: Sendable {
 private enum PlacementRelationship {
     case joint(AssemblyJoint)
     case fitted(FittedPartFollowLink)
+    case drive(ScrewDrive)
 
     var parentID: CADID {
-        switch self { case .joint(let joint): joint.parent.bodyID; case .fitted(let link): link.source.bodyId }
+        switch self {
+        case .joint(let joint): joint.parent.bodyID
+        case .fitted(let link): link.source.bodyId
+        case .drive(let drive): drive.shaft.bodyID
+        }
     }
 
     var childID: CADID {
-        switch self { case .joint(let joint): joint.child.bodyID; case .fitted(let link): link.child.bodyId }
+        switch self {
+        case .joint(let joint): joint.child.bodyID
+        case .fitted(let link): link.child.bodyId
+        case .drive(let drive): drive.nut.bodyID
+        }
     }
 
     func diagnose(_ message: String, in pose: inout AssemblyPose) {
         switch self {
         case .joint(let joint): pose.diagnostics[joint.id] = message
         case .fitted(let link): pose.fittedDiagnostics[link.featureID] = message
+        case .drive(let drive): pose.screwDriveDiagnostics[drive.id] = message
         }
+    }
+
+    static func all(joints: [AssemblyJoint], drives: [ScrewDrive], fittedLinks: [FittedPartFollowLink]) -> [Self] {
+        joints.map(Self.joint) + fittedLinks.map(Self.fitted) + drives.map(Self.drive)
     }
 }
 
 private struct PlacementGraph {
     static let conflictMessage = "A body can have only one placement parent. Turn off Follow Source Position or remove the competing joint."
-    static let cycleMessage = "Assembly joints and fitted parts form or depend on a placement cycle. Remove a relationship to restore placement."
+    static let cycleMessage = "Assembly relationships form or depend on a placement cycle. Remove a relationship to restore placement."
 
     let ordered: [PlacementRelationship]
     let pending: [PlacementRelationship]
     let conflicts: Set<CADID>
+    let driveDiagnostics: [CADID: String]
+    let unavailableDriveBodies: Set<CADID>
 
-    init(joints: [AssemblyJoint], fittedLinks: [FittedPartFollowLink]) {
-        let relationships = joints.map(PlacementRelationship.joint) + fittedLinks.map(PlacementRelationship.fitted)
+    init(joints: [AssemblyJoint], drives: [ScrewDrive], fittedLinks: [FittedPartFollowLink]) {
+        let relationships = PlacementRelationship.all(joints: joints, drives: drives, fittedLinks: fittedLinks)
         var incoming: [CADID: Int] = [:], children: [CADID: [Int]] = [:]
         for (index, relationship) in relationships.enumerated() {
             incoming[relationship.childID, default: 0] += 1
             children[relationship.parentID, default: []].append(index)
         }
         conflicts = Set(incoming.compactMap { $0.value > 1 ? $0.key : nil })
+        (driveDiagnostics, unavailableDriveBodies) = Self.checkDrives(drives, incoming: incoming)
 
         var roots: Set<CADID> = []
         var ready = relationships.compactMap { relationship -> CADID? in
@@ -392,6 +480,34 @@ private struct PlacementGraph {
         }
         self.ordered = ordered
         pending = relationships.enumerated().compactMap { visited.contains($0.offset) ? nil : $0.element }
+    }
+
+    private static func checkDrives(_ drives: [ScrewDrive], incoming: [CADID: Int]) -> ([CADID: String], Set<CADID>) {
+        let shafts = Dictionary(grouping: drives, by: { $0.shaft.bodyID })
+        var diagnostics: [CADID: String] = [:], unavailable: Set<CADID> = []
+        for drive in drives {
+            let shaft = drive.shaft.bodyID, nut = drive.nut.bodyID
+            if incoming[shaft] != nil || shafts[shaft, default: []].count > 1 {
+                diagnostics[drive.id] = "A screw drive needs a rooted shaft with one matching nut and no incoming placement relationship."
+            } else if incoming[nut, default: 0] > 1 {
+                diagnostics[drive.id] = "A screw drive's nut cannot have a second placement parent."
+            }
+            if diagnostics[drive.id] != nil { unavailable.formUnion([shaft, nut]) }
+        }
+        // An invalid drive may share an endpoint with an otherwise valid
+        // drive. Resolve the conflict before posing either of those pairs.
+        var affectedCount = -1
+        while affectedCount != unavailable.count {
+            affectedCount = unavailable.count
+            for drive in drives where diagnostics[drive.id] == nil {
+                let shaft = drive.shaft.bodyID, nut = drive.nut.bodyID
+                if unavailable.contains(shaft) || unavailable.contains(nut) {
+                    diagnostics[drive.id] = "Repair the other screw drive that shares this shaft or nut."
+                    unavailable.formUnion([shaft, nut])
+                }
+            }
+        }
+        return (diagnostics, unavailable)
     }
 }
 

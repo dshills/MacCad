@@ -1,0 +1,104 @@
+import Foundation
+import MacCadSketch
+
+/// A saved set of parameter expressions for an alternate model.
+public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
+    public struct Override: Codable, Equatable, Identifiable, Sendable {
+        public let parameterID: CADID
+        public let parameterName: String
+        public let formula: ParameterFormula
+        public var id: CADID { parameterID }
+
+        private let bindings: [String: CADID]
+        var referencedParameterIDs: Set<CADID> { Set(bindings.values).union([parameterID]) }
+
+        private enum CodingKeys: String, CodingKey {
+            case parameterID = "parameterId"
+            case parameterName, formula, bindings
+        }
+
+        init(parameter: DocumentParameter, formula: ParameterFormula, in manifest: PartManifest) throws {
+            guard let id = manifest.parameterIdentity(named: parameter.name) else {
+                throw SketchError.invalid("The parameter “\(parameter.name)” has no document identity.")
+            }
+            var bindings: [String: CADID] = [:]
+            for symbol in try formula.references().sorted() {
+                guard let dependency = manifest.parameterIdentity(named: symbol) else {
+                    throw SketchError.invalid("Unknown parameter “\(symbol)” in the expression for “\(parameter.name)”.")
+                }
+                bindings[symbol] = dependency
+            }
+            try self.init(parameterID: id, parameterName: parameter.name, formula: formula, bindings: bindings)
+        }
+
+        private init(parameterID: CADID, parameterName: String, formula: ParameterFormula,
+                     bindings: [String: CADID]) throws {
+            try DocumentParameter.validateName(parameterName)
+            guard bindings.count <= ModelConfiguration.maximumOverrides, Set(bindings.values).count == bindings.count,
+                  try Set(bindings.keys) == formula.references() else {
+                throw SketchError.invalid("A configuration expression has missing or unexpected parameter bindings.")
+            }
+            for symbol in bindings.keys { try DocumentParameter.validateName(symbol) }
+            self.parameterID = parameterID
+            self.parameterName = parameterName
+            self.formula = formula
+            self.bindings = bindings
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["parameterId", "parameterName", "formula", "bindings"])
+            try self.init(parameterID: object.get("parameterId"), parameterName: object.get("parameterName"),
+                          formula: object.get("formula"), bindings: object.get("bindings"))
+        }
+
+        /// Presents the expression using current names for the original bound parameters.
+        public func resolvedFormula(in manifest: PartManifest) throws -> ParameterFormula {
+            var names: [String: String] = [:]
+            for (savedName, id) in bindings.sorted(by: { $0.key < $1.key }) {
+                guard let currentName = manifest.parameterName(for: id) else {
+                    throw SketchError.invalid("The expression for “\(parameterName)” references the deleted parameter “\(savedName)”. Edit or recapture this configuration.")
+                }
+                names[savedName] = currentName
+            }
+            return try formula.remappingReferences(names)
+        }
+    }
+
+    public static let maximumCount = 16
+    public static let maximumNameLength = 80
+    static let maximumOverrides = 128
+
+    public let id: CADID
+    public let name: String
+    public let overrides: [Override]
+
+    init(id: CADID, name: String, overrides: [Override]) throws {
+        guard Self.isValidName(name) else {
+            throw SketchError.invalid("Enter a configuration name from 1 to \(Self.maximumNameLength) characters.")
+        }
+        guard (1...Self.maximumOverrides).contains(overrides.count),
+              Set(overrides.map(\.parameterID)).count == overrides.count else {
+            throw SketchError.invalid("A configuration needs 1 to \(Self.maximumOverrides) distinct parameter expressions.")
+        }
+        self.id = id
+        self.name = name
+        self.overrides = overrides
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["id", "name", "overrides"])
+        try self.init(id: object.get("id"), name: object.get("name"), overrides: object.get("overrides"))
+    }
+
+    static func isValidName(_ name: String) -> Bool {
+        (1...maximumNameLength).contains(name.unicodeScalars.count) && name == normalizedName(name)
+    }
+
+    static func normalizedName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func nameKey(_ name: String) -> String {
+        name.folding(options: .caseInsensitive, locale: ParameterFormula.wireLocale)
+    }
+}

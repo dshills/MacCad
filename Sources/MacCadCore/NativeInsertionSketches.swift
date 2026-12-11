@@ -60,7 +60,7 @@ struct NativeInsertionSketches {
                 sketchCenters: newCenters, endOffset: hole.endOffset).preservingLegacyPlacement(from: hole))
         // Loft's stations and projected/path-normal sketch links are represented by FeatureInput.
         // The importer remaps import occurrences and their immutable payload paths separately.
-        case .loft, .hollowLoft, .loftOnBody, .thread, .boolean, .fillet, .chamfer, .shell, .draft, .variableFillet,
+        case .loft, .hollowLoft, .loftOnBody, .thread, .leadScrew, .matchingNut, .boolean, .fillet, .chamfer, .shell, .draft, .variableFillet,
              .twoDistanceChamfer, .distanceAngleChamfer, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit,
              .bodyInstance, .fittedPart, .importSTEP:
             return sourceFeature.parameters

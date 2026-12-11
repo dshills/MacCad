@@ -25,6 +25,15 @@
 - Use **Filter parameters** to find a parameter by name. For example, searching for `stock width` shows `stock_width`. Change or clear the filter as you edit different parameters. Preview and Apply evaluate all draft edits together. A parameter link in the **Uses** list scrolls to that parameter and clears the filter if needed. **Add Parameter** remains available above the list.
 - Click a parameter name to rename it. **Apply** updates its references throughout the document in one undo step. Click the link count beside a parameter to see dependent parameters, features with linked formulas, and later features that use their results.
 
+### Compare product configurations
+
+1. Define the part's dimensions in **Parameters**. Use the lock control on parameters that should keep their current definitions across variants.
+2. Open **Product Configurations** with Command-K. Choose **Capture Current** to save the unlocked formulas under a name. Select a saved configuration to edit its name and formulas or recapture it from the current model.
+3. Select up to eight saved configurations and choose **Compare**. Each row shows its rebuilt bodies, sizes, and volumes or reports what needs repair. Select a successful row and choose **Preview** to inspect it in the viewport.
+4. Choose **Apply** to switch to the previewed variant in one undoable edit, or **Cancel** to close comparison. Save the document to keep the configuration list.
+
+Parameter renames carry through to saved formulas. Newly added parameters keep their current values when a variant is recalled. After removing a captured parameter or locking it, recapture any affected configuration you want to reuse. A document can store up to 16 configurations.
+
 ## Solid appearance
 
 Select a body and use **Appearance** in its inspector to choose **Plastic**, **Steel**, or **Aluminum**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.
@@ -65,6 +74,15 @@ After **Preview**, the **Cut positions** count shows how many copies remove mate
 4. Use **Export STEP** to exchange the modeled thread surfaces with the solid. Threads in this tool use a right-hand 60° metric profile with modeled clearance for the matching pair.
 
 For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for the unavailable body, wall, or start rim. A rim repair keeps the selected wall and the thread dimensions. Pick a circular end rim in the viewport or use **Choose Rim**, then preview and apply the repair.
+
+## Build a lead screw and matching nut
+
+1. Choose **Model → Lead Screw** or search for **Lead Screw** with Command-K. Choose **Trapezoidal** (30°) or **Acme** (29°), one to four starts, and right or left hand. Enter the shaft diameter, pitch, and length. The lead shown in the inspector is the pitch times the number of starts.
+2. Choose **Preview**, then **Apply**. For an 8 mm lead, try an 8 mm diameter, 2 mm pitch, four starts, and an 18 mm shaft length.
+3. Select the original screw and choose **Model → Matching Nut**. The nut inherits the screw's profile, pitch, diameter, starts, and hand. For the example, enter a 10 mm nut length and 0.1 mm radial clearance. Choose **Preview**, then **Apply**. MacCad checks the thread flanks and creates the nut beside the screw with reliefs at both ends.
+4. Use **Edit Feature** to revise either solid. Lengths and clearance accept named parameters. When a shaft edit stays within the pair's allowed ranges, the nut rebuilds from the new shaft dimensions. Use **Insert Reusable Part → All Bodies** to copy the linked model.
+
+Use a 0.5–6 mm pitch and a diameter from three pitches to 50 mm. The shaft is 5–14 pitches long for one or two starts and 5–10 pitches long for three or four. The nut is 4.75–8 or 4.75–6 pitches long respectively, with 2.5–10% of one pitch as radial clearance. Leave at least one pitch between the shaft and nut lengths. Create the nut while the original shaft is available in the timeline, then add moves or other modeling features.
 
 ## Pattern a sketch cut
 
@@ -140,6 +158,15 @@ With **Follow Source Position** on, the part follows both rigid source moves and
 4. Use **Check Travel** to check five positions from the saved position to the proposed one, including both endpoints. Hidden bodies participate. A check can be incomplete when a pose or native overlap cannot be verified. The results apply to those sampled positions. Choose **Apply** to save the pose or **Cancel** to discard it.
 
 Reopen **Assembly Motion** to edit a joint. Use **Detach at Current Pose** to keep its verified placement as a Move / Rotate feature, or **Remove Joint** and **Apply** to return the moving branch to its authored placement. To repair a missing anchor, select a current planar face and preview the joint. STEP and STL use the applied assembly positions. Feature and sketch editing use the authored positions, and linked solid-edge sketch projections require independent curves before joints can be added.
+
+### Drive a lead screw and nut
+
+1. Model a lead screw and its linked matching nut. Choose **Assembly Motion → Add Joint → Screw Drive** and select the **Matching Nut**. The linked shaft supplies the axis, hand, and lead. The initial position is a whole pitch at or below the middle of the usable shaft.
+2. Enter a signed **Screw Angle** or use the slider. The shaft turns around its own axis and the nut stays oriented while it translates. Positive angles move a right-hand nut toward the shaft origin and a left-hand nut away from it. The inspector shows the current nut position and the available angle range.
+3. Choose **Preview** and **Check Travel**. The check samples five positions and includes descendants of both bodies. A native overlap check that cannot be evaluated appears as incomplete. Choose **Apply** to save the new pose in one edit or **Cancel** to return to the prior pose.
+4. Choose **Detach at Current Pose** to bake both bodies into editable Move / Rotate features in one undoable operation. Use **Remove Joint** and **Apply** to return the pair to its authored positions. If a source or a saved angle needs repair, reopen **Assembly Motion** to select a valid linked pair or bring the angle within the new range.
+
+Save the native document to retain the drive. Use **Insert Reusable Part → All Bodies** to bring the linked assembly into another model.
 
 ## Insert a reusable part
 

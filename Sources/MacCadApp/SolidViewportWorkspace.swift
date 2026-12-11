@@ -319,6 +319,7 @@ struct SolidViewportWorkspace: View {
         if let pick = document.holePatternPick { return (pick.prompt, "scope", style.count) }
         if document.isPickingBooleanTools { return ("Click a body to include or remove it. Choose Done Picking to finish.", "cursorarrow", style.count) }
         if let role = document.bodyPickRole {
+            if document.command?.kind == .matchingNut { return ("Click an original Lead Screw body.", "cursorarrow", style.linear) }
             let name = document.command?.bodyRoleTitle(role) ?? role.rawValue
             return ("Click a visible body for the \(name.lowercased()).", "cursorarrow", role == .target ? style.linear : style.count)
         }
@@ -2130,6 +2131,8 @@ extension Feature.Parameters {
         case .revolve: "arrow.trianglehead.clockwise.rotate.90"
         case .hole: "circle.dotted.circle"
         case .thread: "nut"
+        case .leadScrew: "screw"
+        case .matchingNut: "nut"
         case .boolean: "square.on.square"
         case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "triangle"
         case .transform: "move.3d"

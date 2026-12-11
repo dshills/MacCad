@@ -15,6 +15,7 @@ typedef struct MCGSTLMesh MCGSTLMesh;
 typedef struct MCGBytes MCGBytes;
 typedef struct MCGSolids MCGSolids;
 typedef struct MCGImport MCGImport;
+typedef int32_t (*MCGShouldCancel)(const void *context);
 
 typedef enum {
     MCG_OK = 0,
@@ -181,6 +182,20 @@ MCGStatus mcg_thread_rims(const MCGShape *target, const char *wall, uint32_t *or
 MCGStatus mcg_thread_support(const MCGShape *target, const char *wall, const char *start, MCGThreadSupport *out);
 MCGStatus mcg_thread(const MCGShape *target, const char *wall, const char *start, double nominalDiameter, double pitch,
                      double length, const char *seed, MCGShape **out);
+/* Construct hardware on +Z with its near end at Z=0. Matching nuts expect the canonical screw shape. */
+MCGStatus mcg_make_lead_screw(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,
+                             int32_t acme, const char *seed, MCGShape **out);
+MCGStatus mcg_make_matching_nut(const MCGShape *screw, double diameter, double pitch, double screwLength,
+                               double nutLength, double radialClearance, int32_t starts, int32_t leftHand, int32_t acme,
+                               const char *seed, MCGShape **out);
+/* The optional cancellation callback and its context are borrowed only for the call. */
+MCGStatus mcg_make_lead_screw_cancellable(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,
+                                         int32_t acme, const char *seed, MCGShouldCancel shouldCancel,
+                                         const void *context, MCGShape **out);
+MCGStatus mcg_make_matching_nut_cancellable(const MCGShape *screw, double diameter, double pitch, double screwLength,
+                                           double nutLength, double radialClearance, int32_t starts, int32_t leftHand,
+                                           int32_t acme, const char *seed, MCGShouldCancel shouldCancel,
+                                           const void *context, MCGShape **out);
 MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
                                       const char *wall, const char *start, double nominalDiameter, double pitch, double length,
                                       MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged);
@@ -487,7 +502,6 @@ MCGStatus mcg_edge_projection_geometry(const MCGShape *shape, const char *key, u
 MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out);
 MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out);
 MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out);
-typedef int32_t (*MCGShouldCancel)(const void *context);
 // A positive triangle budget caps the packed display mesh. The optional thread-safe cancellation
 // callback and its context are borrowed only for this call. Budget refusal or cancellation returns no output.
 MCGStatus mcg_tessellate_with_budget(const MCGShape *shape, double linear, double angular,

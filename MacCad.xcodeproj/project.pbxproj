@@ -13,9 +13,14 @@
 		B47E677002ED48838DB20702 /* NativeInsertionSketches.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20701 /* NativeInsertionSketches.swift */; };
 		B47E677002ED48838DB20602 /* NativeInsertionResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20601 /* NativeInsertionResources.swift */; };
 		B47E677002ED48838DB20402 /* AssemblyMotionEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */; };
+		C0F160010000000000000006 /* ProductConfigurationsEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000005 /* ProductConfigurationsEditor.swift */; };
 		B47E677002ED48838DB20302 /* AssemblyInterference.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20301 /* AssemblyInterference.swift */; };
 		B47E677002ED48838DB20202 /* AssemblyJoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20201 /* AssemblyJoints.swift */; };
 		F110A7101C23400000000002 /* FittedPartGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000001 /* FittedPartGeometry.swift */; };
+		1EAD5C4E0010000000000002 /* LeadScrewParameters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAD5C4E0010000000000001 /* LeadScrewParameters.swift */; };
+		5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E0D410000000000000001 /* ScrewDrive.swift */; };
+		C0F160010000000000000002 /* ModelConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000001 /* ModelConfiguration.swift */; };
+		C0F160010000000000000004 /* ConfigurationComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000003 /* ConfigurationComparison.swift */; };
 		F110A7101C23400000000004 /* FittedPartPlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000003 /* FittedPartPlacement.swift */; };
 		0803D7BBD1C0FDFDB87981A1 /* PartModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26C482F17841222BDC3BC358 /* PartModel.swift */; };
 		049117FAB4384529A754AD23 /* IndependentInstance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77935D5998FA4514839BCF2B /* IndependentInstance.swift */; };
@@ -64,6 +69,9 @@
 		6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36248757049640418BBED964 /* TutorialTests.swift */; };
 		B47E677002ED48838DB20502 /* AssemblyMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */; };
 		F110A7101C23400000000006 /* FittedPartTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000005 /* FittedPartTests.swift */; };
+		1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAD5C4E0010000000000003 /* LeadScrewTests.swift */; };
+		5C4E0D410000000000000004 /* ScrewDriveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E0D410000000000000003 /* ScrewDriveTests.swift */; };
+		C0F160010000000000000008 /* ModelConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000007 /* ModelConfigurationTests.swift */; };
 		82F45F4C24C1F7755DD52E4D /* ModelDimensionField.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */; };
 		85D13E6477413A22303B041A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 216D19A265F795E00E801C03 /* Assets.xcassets */; };
 		86DA3A0E62828990E8939959 /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15EBFE741B6BC72B225F4610 /* Camera.swift */; };
@@ -155,9 +163,14 @@
 		B47E677002ED48838DB20701 /* NativeInsertionSketches.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeInsertionSketches.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20601 /* NativeInsertionResources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeInsertionResources.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyMotionEditor.swift; sourceTree = "<group>"; };
+		C0F160010000000000000005 /* ProductConfigurationsEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductConfigurationsEditor.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20301 /* AssemblyInterference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyInterference.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20201 /* AssemblyJoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyJoints.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000001 /* FittedPartGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartGeometry.swift; sourceTree = "<group>"; };
+		1EAD5C4E0010000000000001 /* LeadScrewParameters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadScrewParameters.swift; sourceTree = "<group>"; };
+		5C4E0D410000000000000001 /* ScrewDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrewDrive.swift; sourceTree = "<group>"; };
+		C0F160010000000000000001 /* ModelConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelConfiguration.swift; sourceTree = "<group>"; };
+		C0F160010000000000000003 /* ConfigurationComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationComparison.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000003 /* FittedPartPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartPlacement.swift; sourceTree = "<group>"; };
 		0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchWorkspace.swift; sourceTree = "<group>"; };
 		0F3F6D3B21BADC3A21797C9F /* TestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSupport.swift; sourceTree = "<group>"; };
@@ -229,6 +242,9 @@
 		36248757049640418BBED964 /* TutorialTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialTests.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyMotionTests.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000005 /* FittedPartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartTests.swift; sourceTree = "<group>"; };
+		1EAD5C4E0010000000000003 /* LeadScrewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadScrewTests.swift; sourceTree = "<group>"; };
+		5C4E0D410000000000000003 /* ScrewDriveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrewDriveTests.swift; sourceTree = "<group>"; };
+		C0F160010000000000000007 /* ModelConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelConfigurationTests.swift; sourceTree = "<group>"; };
 		CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDimensionField.swift; sourceTree = "<group>"; };
 		D16727EEAFD5E220A0C2CDF5 /* ShopDrawingHoles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingHoles.swift; sourceTree = "<group>"; };
 		D24DE108EE4F1E2D5F68410B /* Sketch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sketch.swift; sourceTree = "<group>"; };
@@ -288,6 +304,9 @@
 				36248757049640418BBED964 /* TutorialTests.swift */,
 				B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */,
 				F110A7101C23400000000005 /* FittedPartTests.swift */,
+				1EAD5C4E0010000000000003 /* LeadScrewTests.swift */,
+				5C4E0D410000000000000003 /* ScrewDriveTests.swift */,
+				C0F160010000000000000007 /* ModelConfigurationTests.swift */,
 				B47E677002ED48838DB21001 /* NativeInsertionTests.swift */,
 				7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */,
 				E32523AC333078061FF09FBA /* PhaseTwoTests.swift */,
@@ -334,6 +353,10 @@
 				B47E677002ED48838DB20301 /* AssemblyInterference.swift */,
 				B47E677002ED48838DB20201 /* AssemblyJoints.swift */,
 				F110A7101C23400000000001 /* FittedPartGeometry.swift */,
+				1EAD5C4E0010000000000001 /* LeadScrewParameters.swift */,
+				5C4E0D410000000000000001 /* ScrewDrive.swift */,
+				C0F160010000000000000001 /* ModelConfiguration.swift */,
+				C0F160010000000000000003 /* ConfigurationComparison.swift */,
 				F110A7101C23400000000003 /* FittedPartPlacement.swift */,
 				1B9694E7E58B3A8598A93090 /* PartManifest.swift */,
 				26C482F17841222BDC3BC358 /* PartModel.swift */,
@@ -383,6 +406,7 @@
 				6D1DB3408512E6B3F4857BD9 /* DocumentParametersView.swift */,
 				35B87FFB591C4852962E2042 /* ExplodedViewEditor.swift */,
 				B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */,
+				C0F160010000000000000005 /* ProductConfigurationsEditor.swift */,
 				B47E677002ED48838DB20901 /* NativeInsertionEditor.swift */,
 				35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */,
 				35B87FFB591C4852962E2046 /* ExplodedAssemblyPresentation.swift */,
@@ -720,6 +744,7 @@
 				80A573A68CDBFA3C113C2DB4 /* DocumentParametersView.swift in Sources */,
 				35B87FFB591C4852962E2041 /* ExplodedViewEditor.swift in Sources */,
 				B47E677002ED48838DB20402 /* AssemblyMotionEditor.swift in Sources */,
+				C0F160010000000000000006 /* ProductConfigurationsEditor.swift in Sources */,
 				B47E677002ED48838DB20902 /* NativeInsertionEditor.swift in Sources */,
 				35B87FFB591C4852962E2043 /* ExplodedAssemblyDrawing.swift in Sources */,
 				35B87FFB591C4852962E2045 /* ExplodedAssemblyPresentation.swift in Sources */,
@@ -777,6 +802,10 @@
 				B47E677002ED48838DB20302 /* AssemblyInterference.swift in Sources */,
 				B47E677002ED48838DB20202 /* AssemblyJoints.swift in Sources */,
 				F110A7101C23400000000002 /* FittedPartGeometry.swift in Sources */,
+				1EAD5C4E0010000000000002 /* LeadScrewParameters.swift in Sources */,
+				5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */,
+				C0F160010000000000000002 /* ModelConfiguration.swift in Sources */,
+				C0F160010000000000000004 /* ConfigurationComparison.swift in Sources */,
 				F110A7101C23400000000004 /* FittedPartPlacement.swift in Sources */,
 				F5BEBC5C101CF2A7634FC379 /* PartManifest.swift in Sources */,
 				0803D7BBD1C0FDFDB87981A1 /* PartModel.swift in Sources */,
@@ -792,6 +821,9 @@
 				6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */,
 				B47E677002ED48838DB20502 /* AssemblyMotionTests.swift in Sources */,
 				F110A7101C23400000000006 /* FittedPartTests.swift in Sources */,
+				1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */,
+				5C4E0D410000000000000004 /* ScrewDriveTests.swift in Sources */,
+				C0F160010000000000000008 /* ModelConfigurationTests.swift in Sources */,
 				B47E677002ED48838DB21002 /* NativeInsertionTests.swift in Sources */,
 				5C702451172634A7983827F5 /* PhaseThreeTests.swift in Sources */,
 				0E032160288DB2FF3A2D0D3C /* PhaseTwoTests.swift in Sources */,

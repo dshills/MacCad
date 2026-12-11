@@ -10,8 +10,9 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
-        case vertexPlaneSketch, explodedView, assemblyMotion
+        case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart
+        case productConfigurations
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
 
         private struct Spec {
@@ -29,6 +30,8 @@ struct CommandSearch: View {
             let (keywords, missing): (String, String) = switch kind {
             case .hole: ("drill blind through countersink counterbore bolt circle layout sketch centers", "Select one planar face")
             case .thread: ("tap tapped metric screw bolt shaft bore helix threaded pitch internal external", "Create or import a cylindrical bore or shaft")
+            case .leadScrew: ("leadscrew acme trapezoidal threaded shaft power screw motion left hand starts", "Finish the current edit")
+            case .matchingNut: ("nut acme trapezoidal lead screw threaded radial clearance", "Create a Lead Screw")
             case .cut: ("pocket rectangular circular pattern array through face taper tapered draft angle", "Finish a closed sketch and create a body")
             case .fillet: ("round roundover radius edge variable radius taper blend", solid)
             case .chamfer: ("bevel edge two distances unequal asymmetric setback distance and angle slope", solid)
@@ -93,8 +96,15 @@ struct CommandSearch: View {
                 $0.part.bodies.isEmpty ? "Create or import a solid first" : nil
             }) { $0.beginExplodedView() }
             case .assemblyMotion: Spec("Assembly Motion", "joint mate fixed hinge slider drive travel interference", {
-                $0.part.active.count >= 2 || !$0.assemblyMotionJoints.isEmpty ? nil : "Create or import two bodies"
+                $0.part.active.count >= 2 || !$0.assemblyMotionJoints.isEmpty || !$0.assemblyMotionScrewDrives.isEmpty
+                    ? nil : "Create or import two bodies"
             }) { $0.beginAssemblyMotion() }
+            case .screwDrive: Spec("Screw Drive", "create edit lead screw match nut threaded joint assemble axial travel", {
+                $0.canStartScrewDriveSearch ? nil : "Choose an available lead screw and matching nut"
+            }) { $0.beginScrewDrive() }
+            case .productConfigurations: Spec("Product Configurations", "parameter overrides save current capture recapture compare variant alternatives family table", {
+                $0.documentParameters.isEmpty && $0.productConfigurations.isEmpty ? "Add document parameters" : nil
+            }) { $0.beginProductConfigurations() }
             case .fitSelection: Spec("Fit Selection", "zoom selected detail focus", { $0.canFitSelection ? nil : "Select a visible sketch, body, or subshape" }) { $0.fitSelection() }
             case .tangentEdges: Spec("Toggle Tangent Edges", "show hide smooth joins viewport") { $0.toggleTangentEdges() }
             case .projectEdge: Spec("Project Edge", "linked profile construction reference solid spline", { $0.canProjectSketchEdge ? nil : "Finish the current interaction and choose an earlier solid with a projectable edge" }) { $0.beginSketchProjection() }
@@ -178,7 +188,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
-                       .assemblyMotion] : []
+                       .assemblyMotion, .screwDrive, .productConfigurations] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
                     + [.thinExtrude, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]

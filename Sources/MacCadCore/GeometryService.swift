@@ -351,6 +351,22 @@ public struct DisplayMesh: Sendable {
     /// Spatial index in the same local coordinates as the mesh geometry.
     public let pickIndex: MeshPickIndex
 
+    /// Render buffers, picking hierarchy, and conservative lookup storage.
+    var retainedStorageBytes: Int {
+        func buffer<Element>(_ values: [Element]) -> Int { values.count * MemoryLayout<Element>.stride }
+        func lookup<Key: Hashable>(_ values: [Key: String]) -> Int {
+            values.count * 2 * MemoryLayout<(Key, String)>.stride + values.values.reduce(0) { $0 + $1.utf8.count }
+        }
+        let faceSets = [planarFaceKeys, cylindricalFaceKeys, conicalFaceKeys, filletFaceKeys, chamferFaceKeys, taperWallFaceKeys]
+        let classificationBytes = faceSets.reduce(0) { $0 + $1.count * 2 * MemoryLayout<UInt32>.stride }
+        let buffers = buffer(vertices) + buffer(indices) + buffer(faceKeys) + buffer(edgePoints) + buffer(edgeDisplayIndices)
+            + buffer(edges) + buffer(circularEdges) + buffer(corners) + buffer(cornerRoles)
+        let references = lookup(faceReferences) + lookup(edgeReferences) + lookup(vertexReferences)
+            + lookup(legacyFaceReferences) + lookup(legacyEdgeReferences)
+            + legacyFaceReferences.keys.reduce(0) { $0 + $1.utf8.count } + legacyEdgeReferences.keys.reduce(0) { $0 + $1.utf8.count }
+        return buffers + references + classificationBytes + pickIndex.storageBytes
+    }
+
     public func worldPoint(_ local: SIMD3<Double>) -> SIMD3<Double> { origin + local }
 
     /// Visits the local-coordinate segments used for rendering and Blueprint edge picking and callouts.
@@ -491,6 +507,11 @@ public final class GeometryService: Sendable {
     private struct WorkerCancellation: Sendable {
         private let flag = OSAllocatedUnfairLock(initialState: false)
 
+        static let nativeCheck: MCGShouldCancel = { context in
+            guard let context else { return 0 }
+            return context.assumingMemoryBound(to: Self.self).pointee.isCancelled ? 1 : 0
+        }
+
         var isCancelled: Bool { flag.withLock { $0 } }
         func callAsFunction() throws { if isCancelled { throw CancellationError() } }
         func cancel() { flag.withLock { $0 = true } }
@@ -572,10 +593,7 @@ public final class GeometryService: Sendable {
         var mesh: OpaquePointer?
         let status = if let limit {
             withUnsafePointer(to: limit.cancellation) { context in
-                mcg_tessellate_with_budget(shape, linear, angular, limit.maximumTriangleCount, { context in
-                    guard let context else { return 0 }
-                    return context.assumingMemoryBound(to: WorkerCancellation.self).pointee.isCancelled ? 1 : 0
-                }, context, &mesh)
+                mcg_tessellate_with_budget(shape, linear, angular, limit.maximumTriangleCount, WorkerCancellation.nativeCheck, context, &mesh)
             }
         } else {
             mcg_tessellate(shape, linear, angular, &mesh)
@@ -1392,6 +1410,35 @@ public final class GeometryService: Sendable {
                     try self.makeSolid {
                         mcg_thread(solid.pointer, wallKey, rimKey, nominalDiameter, pitch, length, seed, $0)
                     }
+                }
+            }
+        }
+    }
+
+    func leadScrew(_ screw: LeadScrewParameters, id: CADID) async throws -> Solid {
+        try await runLeadHardware(id: id) { seed, cancellation, output in
+            mcg_make_lead_screw_cancellable(screw.nominalDiameter, screw.pitch, screw.length, Int32(screw.starts),
+                                            screw.hand == .left ? 1 : 0, screw.family == .acme ? 1 : 0, seed,
+                                            WorkerCancellation.nativeCheck, cancellation, output)
+        }
+    }
+
+    func matchingNut(_ nut: MatchingNutParameters, for shaft: Solid, screw: LeadScrewParameters, id: CADID) async throws -> Solid {
+        try await runLeadHardware(id: id) { seed, cancellation, output in
+            mcg_make_matching_nut_cancellable(shaft.pointer, screw.nominalDiameter, screw.pitch, screw.length, nut.length,
+                                              nut.radialClearance, Int32(screw.starts), screw.hand == .left ? 1 : 0,
+                                              screw.family == .acme ? 1 : 0, seed, WorkerCancellation.nativeCheck,
+                                              cancellation, output)
+        }
+    }
+
+    private func runLeadHardware(id: CADID, _ build: @escaping @Sendable (
+        UnsafePointer<CChar>, UnsafeRawPointer, UnsafeMutablePointer<OpaquePointer?>
+    ) -> MCGStatus) async throws -> Solid {
+        try await runCancellable { cancellation in
+            try id.description.withCString { seed in
+                try withUnsafePointer(to: cancellation) { context in
+                    try self.makeSolid { build(seed, context, $0) }
                 }
             }
         }
@@ -2244,7 +2291,9 @@ public final class GeometryService: Sendable {
 
     private func makeSolid(_ make: (UnsafeMutablePointer<OpaquePointer?>) -> MCGStatus) throws -> Solid {
         var pointer: OpaquePointer?
-        try Self.check(make(&pointer))
+        let status = make(&pointer)
+        if status.code == MCG_CANCELLED { throw CancellationError() }
+        try Self.check(status)
         guard let pointer else { throw GeometryFailure(.kernel, "OCCT returned no solid.") }
         return Solid(pointer, didRelease: didRelease)
     }
