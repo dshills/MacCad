@@ -207,6 +207,12 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         didClose?()
     }
 
+    func windowDidResignKey(_ notification: Notification) {
+        if let macWindow = notification.object as? NSWindow, macWindow === window {
+            sceneDocument.cancelDirectBodyPlacement()
+        }
+    }
+
     func showShopDrawing() {
         guard sceneDocument.canShowShopDrawing else { return }
         if let drawingPanel {
@@ -832,14 +838,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func exportViewportPNG() { current?.chooseImageExport(.viewport) }
     @objc private func exportSelectedPartPNG() { current?.chooseImageExport(.selectedPart) }
     @objc private func exportSketchPNG() { current?.chooseImageExport(.sketch) }
+    @objc private func exportStudioPNG() { current?.chooseImageExport(.studio) }
+    @objc private func toggleStudio() { current?.sceneDocument.toggleStudio() }
     @objc private func showShopDrawing() { current?.showShopDrawing() }
     @objc private func showExplodedDrawing() { current?.showExplodedDrawing() }
     @objc private func showPartsList() { current?.showPartsList() }
     @objc private func showSavedCameraViews() {
         guard let current, current.window?.attachedSheet == nil else { return }
         current.window?.makeKeyAndOrderFront(nil)
-    @objc private func exportStudioPNG() { current?.chooseImageExport(.studio) }
-    @objc private func toggleStudio() { current?.sceneDocument.toggleStudio() }
         current.sceneDocument.showSavedCameraViews()
     }
     @objc private func editExplodedView() { current?.sceneDocument.beginExplodedView() }
@@ -966,16 +972,16 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(exportViewportPNG): return doc?.canExportImage(.viewport) == true && current?.window?.attachedSheet == nil
         case #selector(exportSelectedPartPNG): return doc?.canExportImage(.selectedPart) == true && current?.window?.attachedSheet == nil
         case #selector(exportSketchPNG): return doc?.canExportImage(.sketch) == true && current?.window?.attachedSheet == nil
+        case #selector(exportStudioPNG): return doc?.canExportImage(.studio) == true && current?.window?.attachedSheet == nil
+        case #selector(toggleStudio):
+            menuItem.title = doc?.showsStudio == true ? "Switch to Model" : "Photo Studio"
+            return doc?.showsStudio == true || doc?.canSwitchStudio == true
         case #selector(showShopDrawing): return doc?.canShowShopDrawing == true
         case #selector(showExplodedDrawing): return doc?.canShowExplodedDrawing == true
         case #selector(showPartsList): return doc?.canShowPartsList == true
         case #selector(showSavedCameraViews): return doc?.canManageSavedCameraViews == true
         case #selector(editExplodedView): return doc?.canEditExplodedView == true
         case #selector(editAssemblyMotion): return doc?.canEditAssemblyMotion == true
-        case #selector(exportStudioPNG): return doc?.canExportImage(.studio) == true && current?.window?.attachedSheet == nil
-        case #selector(toggleStudio):
-            menuItem.title = doc?.showsStudio == true ? "Switch to Model" : "Photo Studio"
-            return doc?.showsStudio == true || doc?.canSwitchStudio == true
         case #selector(toggleExplodedView):
             menuItem.title = doc?.isShowingExplodedView == true ? "Show Assembled View" : "Show Exploded View"
             return doc?.canToggleExplodedView == true
@@ -1042,13 +1048,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Import Sketch DXF…", #selector(importSketchDXF), ""), ("Export Sketch DXF…", #selector(exportSketchDXF), ""),
                   ("Export Viewport PNG…", #selector(exportViewportPNG), ""),
                   ("Export Selected Part PNG…", #selector(exportSelectedPartPNG), ""), ("Export Sketch PNG…", #selector(exportSketchPNG), ""),
+                  ("Export Studio PNG…", #selector(exportStudioPNG), ""),
                   ("Shop Drawing…", #selector(showShopDrawing), ""), ("Exploded Assembly Drawing…", #selector(showExplodedDrawing), ""),
                   ("Parts List…", #selector(showPartsList), ""), nil,
                   ("Close", #selector(closeDocument), "w")], to: menu("File"))
 
         let edit = menu("Edit")
         add("Undo", #selector(undo), key: "z", to: edit)
-                  ("Export Studio PNG…", #selector(exportStudioPNG), ""),
         add("Redo", #selector(redo), key: "Z", modifiers: [.command, .shift], to: edit)
         edit.addItem(.separator())
         add("Cut", #selector(NSText.cut(_:)), key: "x", target: nil, to: edit)
@@ -1082,13 +1088,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Fit All", #selector(fit), key: "0", to: view)
         add("Fit Selection", #selector(fitSelection), key: "0", modifiers: [.command, .shift], to: view)
         add("Saved Views…", #selector(showSavedCameraViews), to: view)
+        add("Photo Studio", #selector(toggleStudio), to: view)
         addItems([("Isolate Selection", #selector(isolateSelection), ""), ("Exit Isolation", #selector(exitBodyIsolation), ""),
                   ("Show All Bodies", #selector(showAllBodies), ""), ("Hide All Bodies", #selector(hideAllBodies), ""),
                   ("Show Tangent Edges", #selector(toggleTangentEdges), "")], to: view)
         add("Select Body…", #selector(selectBodyFromNavigator), key: "b", modifiers: [.command, .option], to: view)
         view.addItem(.separator())
         for (index, orientation) in Camera.Orientation.allCases.enumerated() {
-        add("Photo Studio", #selector(toggleStudio), to: view)
             add(orientation.rawValue, #selector(orient(_:)), tag: index, to: view)
         }
         NSApp.windowsMenu = menu("Window")

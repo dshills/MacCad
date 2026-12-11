@@ -124,8 +124,13 @@ struct SolidViewportWorkspace: View {
                 if !exploded, !studio, !document.editing, let centroid = document.viewportMassCentroid {
                     pointGuide(at: centroid, title: "Center of mass", section: activeSection)
                 }
-                if !exploded, !studio, let pivot = document.viewportTransformPivot {
+                if !exploded, !studio, document.directBodyPlacementActiveAxis == nil, let pivot = document.viewportTransformPivot {
                     pointGuide(at: pivot.point, title: pivot.title, section: activeSection)
+                }
+                if !exploded, !studio, comparison == nil, activeSection == nil,
+                   let handles = document.solidViewport?.placementHandles(camera: viewportCamera.value, size: geometry.size) {
+                    BodyPlacementHandleOverlay(handles: handles,
+                                               activeAxis: document.directBodyPlacementActiveAxis.flatMap(BodyPlacementHandles.Axis.init(rawValue:)))
                 }
                 if !exploded, !studio, !document.editing, let pitchCircle = document.viewportPitchCircle {
                     PitchCircleOverlay(measurement: pitchCircle, unit: document.unit, camera: viewportCamera.value,

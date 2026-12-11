@@ -313,7 +313,10 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var fileFinalizing = false
     @Published private(set) var saveConflict = false
     @Published private(set) var savedRevision: UInt64 = 0
-    @Published private(set) var viewportGeneration = UUID()
+    @Published private(set) var viewportGeneration = UUID() {
+        didSet { if viewportGeneration != oldValue { cancelDirectBodyPlacement() } }
+    }
+    @Published private var directBodyPlacement: DirectBodyPlacementGesture?
     @Published private(set) var showsTangentEdges = false
     @Published private var solveDraft: Task<Void, Never>?
 
@@ -340,6 +343,15 @@ final class SceneDocument: ObservableObject {
     private struct SketchSupportScrub {
         let field: ModelInputError.Field, gesture: UUID
         let initial: SketchDimensionInput, accepted: SketchDimensionInput
+    }
+    private struct DirectBodyPlacementGesture {
+        let guide: DirectBodyPlacementGuide
+        let draft: ModelCommand
+        let axis: Int
+        let limit: ClosedRange<Double>
+        let viewportGeneration: UUID
+        let documentRevision: UInt64
+        var offset = 0.0
     }
     private struct ProfileRepair {
         let command: ModelCommand; let selectedFeature: CADID?; let selectedBody: CADID?; let picks: [Pick]
@@ -466,6 +478,7 @@ final class SceneDocument: ObservableObject {
     var command: ModelCommand? {
         get { if case .command(let v) = editingMode { v } else { nil } }
         set {
+            if directBodyPlacement != nil, command != newValue { cancelDirectBodyPlacement() }
             if command?.id != newValue?.id { linkedModelScrub = nil; inspectedLoftSection = nil }
             else if inspectedLoftSection != nil, command?.editingProfile != newValue?.editingProfile { inspectedLoftSection = nil }
             if let newValue { editingMode = .command(newValue) } else if case .command = editingMode { editingMode = .none }
@@ -594,9 +607,11 @@ final class SceneDocument: ObservableObject {
     }
     var canUndo: Bool { sketch == nil ? !editing && history.canUndo : canTraverseSketchHistory && sketchHistory.canUndo }
     var canRedo: Bool { sketch == nil ? !editing && history.canRedo : canTraverseSketchHistory && sketchHistory.canRedo }
-    var canApplyPreview: Bool { preview != nil && previewMatchesInputs && !isWorking && confirmation == nil && inputIssue == nil }
+    var canApplyPreview: Bool {
+        directBodyPlacementActiveAxis == nil && preview != nil && previewMatchesInputs && !isWorking && confirmation == nil && inputIssue == nil
+    }
     var canPreviewCommand: Bool {
-        command != nil && !isWorking && !isPlacingHolePoint && modelPlacement == nil && confirmation == nil
+        directBodyPlacementActiveAxis == nil && command != nil && !isWorking && !isPlacingHolePoint && modelPlacement == nil && confirmation == nil
             && !isCheckingVariableFilletEndpoints && (command?.kind != .shell || !isCheckingShellOpenings)
             && (command?.kind != .draft || (command?.draftNeutral != nil && command?.draftWalls.isEmpty == false))
             && (command?.kind != .thread || (command?.threadWall != nil && command?.threadRim != nil))
@@ -1836,6 +1851,7 @@ final class SceneDocument: ObservableObject {
             case .viewport: "Export Viewport PNG"
             case .selectedPart: "Export Selected Part PNG"
             case .sketch: "Export Sketch PNG"
+            case .studio: "Export Studio PNG"
             }
         }
     }
@@ -1850,8 +1866,8 @@ final class SceneDocument: ObservableObject {
         let content: Content
         fileprivate let documentID: CADID, evaluationID: UUID, revision: UInt64, generation: UUID
         fileprivate let section: ViewportSection?, split: Double?
+        fileprivate let studio: StudioSettings?
     }
-            case .studio: "Export Studio PNG"
 
     private struct ImageExportTicket: Sendable {
         private let stale = OSAllocatedUnfairLock(initialState: false)
@@ -1866,9 +1882,9 @@ final class SceneDocument: ObservableObject {
 
     func canExportImage(_ subject: ImageExportSubject) -> Bool {
         guard !isWorking, !saving, !fileFinalizing, !isExporting, !waitingForInitialContents, exportRequest == nil else { return false }
-        fileprivate let studio: StudioSettings?
         if subject == .sketch { return sketchImageSource != nil }
         guard !hasCloseableDraft, !showsSketchCanvas, solidViewport != nil else { return false }
+        if subject == .studio, effectiveStudioSettings == nil { return false }
         if subject == .selectedPart { return focusedBody != nil }
         return !visibleGeometry.isEmpty || legacyViewportScene != nil
     }
@@ -1884,7 +1900,6 @@ final class SceneDocument: ObservableObject {
             name = source.name
         case .viewport, .selectedPart, .studio:
             guard let solidViewport else { throw SketchError.invalid("Open the Solid workspace before exporting.") }
-        if subject == .studio, effectiveStudioSettings == nil { return false }
             let body = subject == .selectedPart ? focusedBody : nil
             content = .solid(try solidViewport.pngSnapshot(selected: body))
             let modelName = body.map { bodyDisplayNames.label(for: $0.id) } ?? url?.deletingPathExtension().lastPathComponent ?? "MacCad View"
@@ -1929,6 +1944,10 @@ final class SceneDocument: ObservableObject {
             report(SketchError.invalid("The sketch changed. Export the current sketch again."))
             return nil
         }
+        if case .solid = request.content, request.studio != effectiveStudioSettings {
+            report(SketchError.invalid("The Studio settings changed. Export the current image again."))
+            return nil
+        }
         let ticket = ImageExportTicket()
         let common = [$part.dropFirst().map { _ in () }.eraseToAnyPublisher(),
                       $viewportGeneration.dropFirst().map { _ in () }.eraseToAnyPublisher()]
@@ -1946,10 +1965,6 @@ final class SceneDocument: ObservableObject {
         return startFileExport(to: url, activity: "Rendering PNG…") {
             try ticket.validate()
             switch request.content {
-        if case .solid = request.content, request.studio != effectiveStudioSettings {
-            report(SketchError.invalid("The Studio settings changed. Export the current image again."))
-            return nil
-        }
             case .solid(let snapshot):
                 try await ViewportPNG.write(snapshot, resolution: resolution, to: url, replacingExisting: replacingExisting,
                                             beforeReplacement: { try ticket.validate() }, validate: { try ticket.validate() })
@@ -2014,21 +2029,6 @@ final class SceneDocument: ObservableObject {
     func orient(_ orientation: Camera.Orientation, animated: Bool = true) { orient(to: orientation.angles, animated: animated) }
     func lookAtSection(_ plane: ViewportSection, animated: Bool = true) { lookAt(normal: plane.cutSide, animated: animated) }
 
-    var canManageSavedCameraViews: Bool { !editing && !showsSketchCanvas && !saving && !fileFinalizing }
-
-    func showSavedCameraViews() {
-        if canManageSavedCameraViews { showsSavedCameraViews = true }
-    }
-
-    func saveCameraView(named name: String) throws {
-        guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before saving a view.") }
-        stopCameraAnimations()
-        _ = try history.addSavedCameraView(name: name, pose: camera.savedPose())
-        refresh(retainingVisiblePicks: true)
-    }
-
-    func recallCameraView(_ id: CADID) {
-        guard canManageSavedCameraViews, let view = part.package.manifest.savedCameraViews.first(where: { $0.id == id }) else { return }
     var canSwitchStudio: Bool {
         canPresentStudio && !visibleGeometry.isEmpty
     }
@@ -2057,6 +2057,21 @@ final class SceneDocument: ObservableObject {
         studioSettings = StudioSettings()
     }
 
+    var canManageSavedCameraViews: Bool { !editing && !showsSketchCanvas && !saving && !fileFinalizing }
+
+    func showSavedCameraViews() {
+        if canManageSavedCameraViews { showsSavedCameraViews = true }
+    }
+
+    func saveCameraView(named name: String) throws {
+        guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before saving a view.") }
+        stopCameraAnimations()
+        _ = try history.addSavedCameraView(name: name, pose: camera.savedPose())
+        refresh(retainingVisiblePicks: true)
+    }
+
+    func recallCameraView(_ id: CADID) {
+        guard canManageSavedCameraViews, let view = part.package.manifest.savedCameraViews.first(where: { $0.id == id }) else { return }
         stopCameraAnimations()
         camera = Camera(savedPose: view.pose)
         showsSavedCameraViews = false
@@ -6422,6 +6437,105 @@ final class SceneDocument: ObservableObject {
         changeCommand { $0.transformPivot = pivot }
     }
 
+    struct DirectBodyPlacementGuide: Equatable {
+        let bodyID: CADID
+        /// World point on the presented body's bounds before the incremental drag offset.
+        let origin: SIMD3<Double>
+        let translation: SIMD3<Double>
+    }
+
+    private var currentDirectBodyPlacement: DirectBodyPlacementGesture? {
+        guard let drag = directBodyPlacement, drag.viewportGeneration == viewportGeneration,
+              drag.documentRevision == part.package.manifest.revision else { return nil }
+        return drag
+    }
+
+    var directBodyPlacementActiveAxis: Int? { currentDirectBodyPlacement?.axis }
+
+    var directBodyPlacementDelta: SIMD3<Double> {
+        guard let drag = currentDirectBodyPlacement else { return .zero }
+        var delta = SIMD3<Double>.zero
+        delta[drag.axis] = drag.offset
+        return delta
+    }
+
+    var directBodyPlacementGuide: DirectBodyPlacementGuide? {
+        currentDirectBodyPlacement?.guide ?? directBodyPlacementSource()?.guide
+    }
+
+    private func directBodyPlacementSource() -> (guide: DirectBodyPlacementGuide, draft: ModelCommand, bounds: SolidProperties)? {
+        guard let command, command.enabled, command.kind == .transform, command.transformMode == .axes,
+              let target = command.target, authoringVisibleBodyIDs.contains(target.bodyId),
+              !isWorking, !fileFinalizing, !commandSearch, confirmation == nil,
+              !hasActiveModelPlacement, inputIssue == nil,
+              let feature = try? command.feature(unit: unit), case .transform(let move) = feature.parameters else { return nil }
+
+        let displayedVersion: BodyVersion
+        if preview != nil {
+            guard previewMatchesInputs, let published = previewFeature,
+                  published.inputs == feature.inputs, case .transform(let settled) = published.parameters,
+                  settled == move else { return nil }
+            displayedVersion = BodyVersion(target.bodyId, command.id)
+        } else {
+            // The source body already depicts an identity draft. Other values need a settled native preview.
+            guard move.rotation == .zero, move.translation == .zero else { return nil }
+            displayedVersion = target
+        }
+        guard let body = visibleGeometry.first(where: { $0.version == displayedVersion }),
+              body.scene.properties.solidCount == 1 else { return nil }
+        let bounds = body.scene.properties
+        let origin = bounds.minimum + (bounds.maximum - bounds.minimum) / 2
+        let guide = DirectBodyPlacementGuide(bodyID: body.id, origin: origin, translation: move.translation)
+        return (guide, command, bounds)
+    }
+
+    @discardableResult
+    func beginDirectBodyPlacement(axis: Int) -> Bool {
+        guard (0..<3).contains(axis), currentDirectBodyPlacement == nil, let starting = directBodyPlacementSource() else { return false }
+        let envelope = SketchCoordinateSpace.worldLimit
+        let lower = -envelope - starting.bounds.minimum[axis]
+        let upper = envelope - starting.bounds.maximum[axis]
+        guard lower <= 0, upper >= 0 else { return false }
+        directBodyPlacement = DirectBodyPlacementGesture(guide: starting.guide, draft: starting.draft,
+                                                         axis: axis, limit: lower...upper,
+                                                         viewportGeneration: viewportGeneration,
+                                                         documentRevision: part.package.manifest.revision)
+        return true
+    }
+
+    func updateDirectBodyPlacement(offset: Double) {
+        guard var drag = currentDirectBodyPlacement, !isWorking, !fileFinalizing, !commandSearch else {
+            cancelDirectBodyPlacement(); return
+        }
+        guard offset.isFinite else { return }
+        let bounded = min(drag.limit.upperBound, max(drag.limit.lowerBound, offset))
+        guard bounded != drag.offset else { return }
+        drag.offset = bounded
+        directBodyPlacement = drag
+    }
+
+    func finishDirectBodyPlacement() {
+        let drag = currentDirectBodyPlacement
+        cancelDirectBodyPlacement()
+        guard let drag, drag.offset != 0, command == drag.draft, !isWorking, !fileFinalizing, !commandSearch,
+              let input = ModelNumericInput(.translation(drag.axis), for: drag.draft, sketchSpace: .datum) else { return }
+        var edited = drag.draft
+        do {
+            let value = drag.guide.translation[drag.axis] + drag.offset
+            _ = try input.scrub(to: value, unit: unit, gesture: nil, previous: nil, in: &edited)
+            changeCommand(livePreview: true) { $0 = edited }
+        } catch {
+            report(error)
+        }
+    }
+
+    @discardableResult
+    func cancelDirectBodyPlacement() -> Bool {
+        guard directBodyPlacement != nil else { return false }
+        directBodyPlacement = nil
+        return true
+    }
+
     var viewportTransformPivot: (point: SIMD3<Double>, title: String)? {
         guard let command, command.usesTransformPivot, command.target != nil else { return nil }
         let title = command.kind == .bodyScale ? "Scale pivot" : "Rotation pivot"
@@ -6744,6 +6858,7 @@ final class SceneDocument: ObservableObject {
 
     func showCommandInputs() {
         guard command != nil, confirmation == nil, !isWorking || isPreviewing else { return }
+        cancelDirectBodyPlacement()
         cancelHolePointPlacement(); clearEdgeInspection(); automaticPreview = false
         if isPreviewing { cancelLoad() }
         settledPreview = nil; modelPlacement = nil; resumesPreviewAfterPlacement = false
@@ -7200,6 +7315,7 @@ final class SceneDocument: ObservableObject {
 
     func cancelCommand() {
         guard !fileFinalizing else { return }
+        if cancelDirectBodyPlacement() { return }
         if assemblyMotionFaceRequest != nil { assemblyMotionFaceRequest = nil; viewportGeneration = UUID(); return }
         if explodedEditorID != nil { closeExplodedEditor(); return }
         if isShowingExplodedView { showExplodedView(false); return }
@@ -8729,6 +8845,7 @@ final class SceneDocument: ObservableObject {
             if restoringSketchSelection { selectedFeature = previousView.selectedFeature; selectedBody = previousView.selectedBody }
         }
         previousView = nil; reviewCamera = nil; reviewProfileFeature = nil; profileRepair = nil
+        cancelDirectBodyPlacement()
         linkedModelScrub = nil; inspectedLoftSection = nil
         sketchSupportScrub = nil
         if sketch != nil { sketchTools.reset() }

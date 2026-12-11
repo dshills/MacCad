@@ -143,6 +143,12 @@ struct MetalViewport: NSViewRepresentable {
 
 final class DrawableViewport: MTKView, MTKViewDelegate {
     private struct MeshSource: Equatable { let id: UUID; let color: SIMD3<Float>? }
+    private struct PendingPlacement {
+        let command: ModelCommand
+        let bodyID: CADID
+        let meshID: UUID
+        let offset: SIMD3<Double>
+    }
 
     var changeSplit: ((Double?) -> Void)?
     var toggleFeatureTrail: (() -> Void)?
@@ -172,6 +178,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         return sectionGeometry?.surfaces ?? []
     }
     private var mouseDownPoint: NSPoint?, previousDragLocation: NSPoint?
+    private var placementDrag: BodyPlacementHandles.Drag?
+    private var pendingPlacement: PendingPlacement?
     private var auxiliaryDrag: (button: Int, location: NSPoint)?
     private var didDrag = false, orbitOnly = false
     private var scrollMode: ViewportScrollMode?, scrollDivider: Double?
@@ -200,6 +208,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             throw SketchError.invalid("Wait for the current viewport to finish updating before exporting.")
         }
         let scale = max(1, Int(convertToBacking(NSSize(width: 1, height: 1)).width.rounded()))
+        let studio = document.effectiveStudioSettings
         let presets = document.viewportAppearancePresets
         func imageBody(_ body: EvaluatedBody, offset: SIMD3<Double>) -> ViewportPNG.Body {
             let rgb = body.rgba.flatMap { values in
@@ -208,7 +217,6 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset)
         }
         var camera = document.camera
-        let studio = document.effectiveStudioSettings
         if let body {
             let bounds = body.scene.properties
             camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
@@ -232,6 +240,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                      showsTangentEdges: document.viewportShowsTangentEdges, backingScale: scale, studio: studio)
     }
 
+    func placementHandles(camera: Camera, size: CGSize) -> BodyPlacementHandles? {
+        guard let document, let guide = document.directBodyPlacementGuide else { return nil }
+        let aspect = drawableSize.width > 0 && drawableSize.height > 0
+            ? Float(drawableSize.width / drawableSize.height) : nil
+        return BodyPlacementHandles(camera: camera, center: guide.origin + document.directBodyPlacementDelta, size: size, aspect: aspect)
+    }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { libraryDrop(sender) == nil ? [] : .copy }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
@@ -243,6 +258,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     private func libraryDrop(_ sender: NSDraggingInfo) -> (id: UUID, point: SIMD3<Double>)? {
         guard let document, document.canInsertReusablePart, !document.showsSketchCanvas,
+              document.effectiveStudioSettings == nil,
               sender.draggingSource != nil, dropLibraryPart != nil,
               let id = PartLibraryWindow.draggedEntryID(sender.draggingPasteboard.data(forType: PartLibraryWindow.entryDragType)) else { return nil }
         let point = convert(sender.draggingLocation, from: nil)
@@ -258,7 +274,6 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let divider = ViewportDivider(split, drawableWidth: Int(drawableSize.width))
         let blueprint = divider?.isBlueprint(atX: Double(point.x), width: Double(size.width)) == true
         let matrix = camera.matrix(aspect: Float(drawableSize.width / drawableSize.height),
-              document.effectiveStudioSettings == nil,
                                    projection: blueprint ? .orthographic : nil, relativeTo: camera.center)
         return camera.point(onPlaneAt: .zero, normal: SIMD3(0, 0, 1), under: point, size: size, matrix: matrix)
     }
@@ -357,7 +372,17 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             displayedGeneration = document.viewportGeneration
             displayedRefinements = refinementIDs
         }
-        let bodyOffsets = exploded ? document.explodedPreviewOffsets : [:]
+        var bodyOffsets = exploded ? document.explodedPreviewOffsets : [:]
+        if document.directBodyPlacementActiveAxis != nil, let guide = document.directBodyPlacementGuide {
+            bodyOffsets[guide.bodyID] = document.directBodyPlacementDelta
+        } else if let pendingPlacement {
+            if document.command == pendingPlacement.command, !document.canApplyPreview, document.error == nil,
+               displayedBodies.contains(where: { $0.id == pendingPlacement.bodyID && $0.scene.mesh.id == pendingPlacement.meshID }) {
+                bodyOffsets[pendingPlacement.bodyID] = pendingPlacement.offset
+            } else {
+                self.pendingPlacement = nil
+            }
+        }
         if rebuild || bodyOffsets != displayedBodyOffsets {
             renderer.setBodyOffsets(bodyOffsets.isEmpty ? [] : displayedBodies.map { bodyOffsets[$0.id] ?? .zero })
             displayedBodyOffsets = bodyOffsets
@@ -458,7 +483,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 setAccessibilityValue(error.localizedDescription)
             }
         }
+        let studio = orbit == nil ? document.effectiveStudioSettings : nil
         if renderingFailed { pass.colorAttachments[0].clearColor = MTLClearColorMake(0.19, 0.08, 0.09, 1) }
+        else if studio != nil {
+            pass.colorAttachments[0].clearColor = StudioSettings.clearColor(studio, light: light, increasedContrast: increasedContrast)
+        }
         let aspect = Float(drawableSize.width / drawableSize.height)
         var camera = document.camera
         if var playback = orbit {
@@ -482,16 +511,30 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self); document?.stopCameraTurn()
-        mouseDownPoint = convert(event.locationInWindow, from: nil)
-        let studio = orbit == nil ? document.effectiveStudioSettings : nil
-        previousDragLocation = event.locationInWindow
-        else if studio != nil {
-            pass.colorAttachments[0].clearColor = StudioSettings.clearColor(studio, light: light, increasedContrast: increasedContrast)
+        let point = convert(event.locationInWindow, from: nil)
+        let cursor = viewportPoint(point)
+        if let document, !ViewportNavigation.spaceHeld, !renderingFailed,
+           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
+           blueprintSplit == nil, section == nil, document.effectiveStudioSettings == nil,
+           displayedGeneration == document.viewportGeneration,
+           let handles = placementHandles(camera: document.camera, size: bounds.size), let axis = handles.axis(at: cursor),
+           let drag = handles.beginDrag(on: axis, at: cursor), document.beginDirectBodyPlacement(axis: axis.rawValue) {
+            placementDrag = drag
+            mouseDownPoint = nil; previousDragLocation = nil
+            return
         }
+        mouseDownPoint = point
+        previousDragLocation = event.locationInWindow
         didDrag = false; orbitOnly = ViewportNavigation.spaceHeld
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if let placementDrag {
+            if let distance = placementDrag.distance(to: viewportPoint(convert(event.locationInWindow, from: nil))) {
+                document?.updateDirectBodyPlacement(offset: distance)
+            }
+            return
+        }
         guard let previousDragLocation else { return }
         didDrag = true
         let delta = ViewportNavigation.dragDelta(for: event, from: previousDragLocation)
@@ -501,12 +544,29 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { mouseDownPoint = nil; previousDragLocation = nil; orbitOnly = false }
+        defer { mouseDownPoint = nil; previousDragLocation = nil; orbitOnly = false; placementDrag = nil }
+        if let placementDrag {
+            if let document, let distance = placementDrag.distance(to: viewportPoint(convert(event.locationInWindow, from: nil))) {
+                document.updateDirectBodyPlacement(offset: distance)
+                let guide = document.directBodyPlacementGuide
+                let delta = document.directBodyPlacementDelta
+                let before = document.command
+                document.finishDirectBodyPlacement()
+                if delta != .zero, let guide, let command = document.command, command != before,
+                   let body = displayedBodies.first(where: { $0.id == guide.bodyID }) {
+                    // Keep the final drag position visible only until its exact native preview replaces this mesh.
+                    pendingPlacement = PendingPlacement(command: command, bodyID: body.id, meshID: body.scene.mesh.id, offset: delta)
+                }
+            } else {
+                document?.cancelDirectBodyPlacement()
+            }
+            return
+        }
         guard let point = mouseDownPoint, !didDrag, !orbitOnly, !renderingFailed, let document,
               !document.isShowingExplodedView, document.effectiveStudioSettings == nil, document.canPickInViewport,
               bounds.width > 0, bounds.height > 0,
               let generation = displayedGeneration, generation == document.viewportGeneration else { return }
-        let cursor = CGPoint(x: point.x, y: isFlipped ? point.y : bounds.height - point.y)
+        let cursor = viewportPoint(point)
         if document.isPickingPatternCenter || document.isPickingHoleOmissions {
             guard drawableSize.width > 0, drawableSize.height > 0 else { return }
             let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(drawableSize.width))
@@ -523,6 +583,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard sectionAllowsPicking(atX: point.x) else { return }
         do { try updateSketchPaths(for: document) } catch { needsDisplay = true; return }
         performPick(at: cursor, event: event, document: document, generation: generation)
+    }
+
+    private func viewportPoint(_ point: CGPoint) -> CGPoint {
+        let y = point.y - bounds.minY
+        return CGPoint(x: point.x - bounds.minX, y: isFlipped ? y : bounds.height - y)
     }
 
     private func performPick(at cursor: CGPoint, event: NSEvent, document: SceneDocument, generation: UUID) {
@@ -699,7 +764,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     private func pan(horizontal: CGFloat, vertical: CGFloat) {
-        guard horizontal != 0 || vertical != 0 else { return }
+        guard placementDrag == nil, horizontal != 0 || vertical != 0 else { return }
         document?.stopCameraTurn()
         document?.camera.pan(horizontal: Float(horizontal), vertical: Float(vertical), viewport: bounds.size)
     }
@@ -712,6 +777,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        guard placementDrag == nil else { return }
         let precise = event.hasPreciseScrollingDeltas && (!event.phase.isEmpty || !event.momentumPhase.isEmpty)
         guard precise else {
             zoom(-Float(ViewportScrollMode.zoomAmount(for: event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas)),
@@ -759,7 +825,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     func zoom(_ amount: Float, atViewportPoint anchor: CGPoint) {
-        guard let document, amount != 0, bounds.width > 0, bounds.height > 0 else { return }
+        guard placementDrag == nil, let document, amount != 0, bounds.width > 0, bounds.height > 0 else { return }
         document.stopCameraTurn()
         let size = bounds.size, projectionSize = drawableSize.width > 0 && drawableSize.height > 0 ? drawableSize : size
         let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(projectionSize.width))

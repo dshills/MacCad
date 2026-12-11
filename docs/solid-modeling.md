@@ -165,6 +165,12 @@ When you replace a reference edge after Preview, the picker shows the input geom
 
 With **New Bodies**, changing the **Source** or switching between **Rectangular** and **Circular** creates separate copies. Restore the earlier source and layout to recover each matching copy’s saved name and visibility.
 
+## Drag a body along a world axis
+
+Select one visible solid and start **Move / Rotate**. In the shaded viewport, drag an **X**, **Y**, or **Z** handle to move the body along that world axis. Release to run native Preview, then choose **Apply** to commit the move in one Undo step. Existing rotation, pivot, and linked translation expressions remain editable.
+
+Press Escape during the drag to restore the previous draft. Use the inspector fields for an axis that points into the camera, or while Blueprint or Section is open. If you change the numeric move before dragging, choose **Preview** first to place the handles on the current native result.
+
 ## Place a linked instance
 
 Select a source solid and choose **Create Linked Instance…** in its inspector or **Model → Linked Instance…**. Each feature creates one placed copy. Enter its rotation, pivot, and signed displacement, using named parameters if needed. Choose **Preview** and **Fit Source and Instance**, then **Apply**. Each instance has its own body name, visibility, and placement. Select its **Linked Instance** feature to change its placement or find the source in **References**.

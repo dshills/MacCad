@@ -137,6 +137,10 @@
 		51A74C170000000000000022 /* StudioPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000021 /* StudioPanel.swift */; };
 		51A74C170000000000000032 /* StudioRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000031 /* StudioRenderTests.swift */; };
 		51A74C170000000000000042 /* StudioWorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000041 /* StudioWorkspaceTests.swift */; };
+		51A74C170000000000000052 /* BodyPlacementHandles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000051 /* BodyPlacementHandles.swift */; };
+		51A74C170000000000000062 /* BodyPlacementHandlesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000061 /* BodyPlacementHandlesTests.swift */; };
+		51A74C170000000000000072 /* DirectBodyPlacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000071 /* DirectBodyPlacementTests.swift */; };
+		51A74C170000000000000082 /* DirectPlacementViewportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000081 /* DirectPlacementViewportTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -328,6 +332,10 @@
 		51A74C170000000000000021 /* StudioPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPanel.swift; sourceTree = "<group>"; };
 		51A74C170000000000000031 /* StudioRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioRenderTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000041 /* StudioWorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioWorkspaceTests.swift; sourceTree = "<group>"; };
+		51A74C170000000000000051 /* BodyPlacementHandles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyPlacementHandles.swift; sourceTree = "<group>"; };
+		51A74C170000000000000061 /* BodyPlacementHandlesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyPlacementHandlesTests.swift; sourceTree = "<group>"; };
+		51A74C170000000000000071 /* DirectBodyPlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectBodyPlacementTests.swift; sourceTree = "<group>"; };
+		51A74C170000000000000081 /* DirectPlacementViewportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectPlacementViewportTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -394,6 +402,9 @@
 				19E46A170000000000000091 /* ImageExportWorkflowTests.swift */,
 				19E46A170000000000000081 /* SketchPNGTests.swift */,
 				19E46A170000000000000071 /* ViewportPNGTests.swift */,
+				51A74C170000000000000081 /* DirectPlacementViewportTests.swift */,
+				51A74C170000000000000071 /* DirectBodyPlacementTests.swift */,
+				51A74C170000000000000061 /* BodyPlacementHandlesTests.swift */,
 				51A74C170000000000000041 /* StudioWorkspaceTests.swift */,
 				51A74C170000000000000031 /* StudioRenderTests.swift */,
 				19E46A170000000000000041 /* SavedCameraViewWorkspaceTests.swift */,
@@ -511,6 +522,7 @@
 				5D505C170000000000000031 /* PartsListPanel.swift */,
 				19E46A170000000000000061 /* SketchPNG.swift */,
 				19E46A170000000000000051 /* ViewportPNG.swift */,
+				51A74C170000000000000051 /* BodyPlacementHandles.swift */,
 				51A74C170000000000000011 /* StudioSettings.swift */,
 				19E46A170000000000000021 /* SavedCameraViews.swift */,
 				51A74C170000000000000021 /* StudioPanel.swift */,
@@ -858,6 +870,7 @@
 				5D505C170000000000000032 /* PartsListPanel.swift in Sources */,
 				19E46A170000000000000062 /* SketchPNG.swift in Sources */,
 				19E46A170000000000000052 /* ViewportPNG.swift in Sources */,
+				51A74C170000000000000052 /* BodyPlacementHandles.swift in Sources */,
 				51A74C170000000000000012 /* StudioSettings.swift in Sources */,
 				19E46A170000000000000022 /* SavedCameraViews.swift in Sources */,
 				51A74C170000000000000022 /* StudioPanel.swift in Sources */,
@@ -956,6 +969,9 @@
 				19E46A170000000000000092 /* ImageExportWorkflowTests.swift in Sources */,
 				19E46A170000000000000082 /* SketchPNGTests.swift in Sources */,
 				19E46A170000000000000072 /* ViewportPNGTests.swift in Sources */,
+				51A74C170000000000000082 /* DirectPlacementViewportTests.swift in Sources */,
+				51A74C170000000000000072 /* DirectBodyPlacementTests.swift in Sources */,
+				51A74C170000000000000062 /* BodyPlacementHandlesTests.swift in Sources */,
 				51A74C170000000000000042 /* StudioWorkspaceTests.swift in Sources */,
 				51A74C170000000000000032 /* StudioRenderTests.swift in Sources */,
 				19E46A170000000000000042 /* SavedCameraViewWorkspaceTests.swift in Sources */,
