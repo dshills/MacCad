@@ -67,6 +67,7 @@ final class ViewportRenderer {
         let edges: Overlay?, tangentEdges: Overlay?
         let origins: [SIMD3<Double>]
         let faces: [UInt32: [Range<Int>]]
+        var shadowBounds: StudioGroundShadow.Bounds? = nil
     }
 
     private struct ActiveBody {
@@ -233,6 +234,8 @@ final class ViewportRenderer {
     private let blueprintContourPipeline: MTLRenderPipelineState
     private let blueprintPipelines: BlueprintPipelines?
     private var blueprintTargets: BlueprintTargets?
+    private lazy var studioGroundShadow = StudioGroundShadow(device: device)
+    private(set) var studioGroundShadowMaskPassCount = 0
     private static let blueprintSamples = 4
     private let faceDepth: MTLDepthStencilState
     private let edgeDepth: MTLDepthStencilState
@@ -256,6 +259,7 @@ final class ViewportRenderer {
     private var interference: Overlay?
     private var profileDiagnostic: Overlay?
     private var sectionFill: Overlay?
+    private var sectionShadowID: UUID?
     private var sectionOutline: Overlay?
     private var sectionRanges: [BodyVersion: (fill: Range<Int>, outline: Range<Int>)] = [:]
     var focusedSectionBody: BodyVersion?
@@ -604,8 +608,10 @@ final class ViewportRenderer {
         var grid = GridOrigins(), surface: [Vertex] = [], wire: [Vertex] = [], tangentWire: [Vertex] = []
         surface.reserveCapacity(mesh.vertices.count)
         wire.reserveCapacity(mesh.edgePoints.count * 2)
+        var minimum = SIMD3<Double>(repeating: .infinity), maximum = SIMD3<Double>(repeating: -.infinity)
         for vertex in mesh.vertices {
             surface.append(grid.vertex(vertex.position, relativeTo: mesh.origin, normal: vertex.normal, color: .zero))
+            minimum = simd_min(minimum, vertex.position); maximum = simd_max(maximum, vertex.position)
         }
         for edge in mesh.edges where edge.role != .seam {
             mesh.forEachDisplaySegment(of: edge) { a, b in
@@ -621,7 +627,8 @@ final class ViewportRenderer {
             vertices: vertexBuffer, indices: indexBuffer, indexCount: mesh.indices.count,
             edges: try makeOverlay(wire, primitive: .line),
             tangentEdges: try makeOverlay(tangentWire, primitive: .line),
-            origins: grid.origins, faces: Self.faceRanges(mesh.faceKeys)
+            origins: grid.origins, faces: Self.faceRanges(mesh.faceKeys),
+            shadowBounds: .init(minimum: minimum + mesh.origin, maximum: maximum + mesh.origin)
         )
         meshCache[mesh.id] = cached
         return cached
@@ -745,7 +752,7 @@ final class ViewportRenderer {
     }
 
     func setSection(_ section: ViewportSectionGeometry?) throws {
-        sectionFill = nil; sectionOutline = nil; sectionRanges = [:]; origins[OriginBatch.section.rawValue] = []
+        sectionFill = nil; sectionOutline = nil; sectionShadowID = nil; sectionRanges = [:]; origins[OriginBatch.section.rawValue] = []
         guard let section else { return }
         var triangles: [Vertex] = [], outlines: [Vertex] = [], grid = GridOrigins()
         triangles.reserveCapacity(section.surfaces.reduce(0) { $0 + $1.mesh.indices.count })
@@ -761,6 +768,7 @@ final class ViewportRenderer {
         sectionFill = try makeOverlay(triangles, primitive: .triangle)
         sectionOutline = try makeOverlay(outlines, primitive: .line)
         origins[OriginBatch.section.rawValue] = grid.origins
+        sectionShadowID = section.id
     }
 
     func setHolePlacementGuide(_ placement: HolePlacementGuide?, light: Bool) {
@@ -844,6 +852,24 @@ final class ViewportRenderer {
         [(fills, MTLPrimitiveType.triangle), (outlines, .line)].compactMap { try? makeOverlay($0, primitive: $1) }
     }
 
+    private func prepareStudioGroundShadow(section: ViewportSection?, camera: Camera, projection: simd_float4x4,
+                                           on command: MTLCommandBuffer) -> StudioGroundShadow.Receiver? {
+        guard !activeBodies.isEmpty, bodyRotations.isEmpty, !usesVertexColor, let studioGroundShadow else { return nil }
+        var casters = activeBodies.enumerated().compactMap { index, body -> StudioGroundShadow.Caster? in
+            guard body.mesh.indexCount > 0, let bounds = body.mesh.shadowBounds else { return nil }
+            let offset = bodyOffsets.indices.contains(index) ? bodyOffsets[index] : .zero
+            return .init(id: body.id, vertices: body.mesh.vertices, indices: body.mesh.indices, count: body.mesh.indexCount,
+                         origins: body.mesh.origins, offset: offset, bounds: bounds.translated(by: offset))
+        }
+        if section != nil, let sectionFill, let sectionShadowID {
+            casters.append(.init(id: sectionShadowID, vertices: sectionFill.buffer, indices: nil, count: sectionFill.count,
+                                 origins: origins[OriginBatch.section.rawValue], offset: .zero, bounds: nil))
+        }
+        let receiver = studioGroundShadow.prepare(casters, section: section, camera: camera, projection: projection, on: command)
+        studioGroundShadowMaskPassCount = studioGroundShadow.maskPassCount
+        return receiver
+    }
+
     func encode(on command: MTLCommandBuffer, pass: MTLRenderPassDescriptor, camera: Camera, aspect: Float,
                 blueprintSplit: Double? = nil, section: ViewportSection? = nil, light: Bool = false,
                 contourWidth: Int = 1, framing: CaptureFraming? = nil, allowsBlueprintMultisampling: Bool = true,
@@ -860,10 +886,14 @@ final class ViewportRenderer {
                                            let depth = pass.depthAttachment.texture, depth.usage.contains(.shaderRead) { depth } else { nil }
         guard let frame = prepareFrameOrigins(center: camera.center) else { return false }
         let sectionEquation = section.map { SIMD4<Float>($0.equation(relativeTo: camera.center)) }
+        func projectionMatrix(_ projection: Camera.Projection? = nil) -> simd_float4x4 {
+            let matrix = camera.matrix(aspect: framing?.sourceAspect ?? aspect, projection: projection, relativeTo: camera.center)
+            return framing?.transform(matrix) ?? matrix
+        }
+        let shadedProjection = projectionMatrix()
         func setProjection(on encoder: MTLRenderCommandEncoder, projection: Camera.Projection? = nil,
                            usesStudioLighting: Bool = false) {
-            var transform = camera.matrix(aspect: framing?.sourceAspect ?? aspect, projection: projection, relativeTo: camera.center)
-            if let framing { transform = framing.transform(transform) }
+            var transform = projection == nil ? shadedProjection : projectionMatrix(projection)
             encoder.setVertexBytes(&transform, length: MemoryLayout<simd_float4x4>.stride, index: 1)
             // The perspective matrix's w row encodes the inverse distance to the eye.
             let eyeDirection = camera.eyeDirection
@@ -877,6 +907,10 @@ final class ViewportRenderer {
             if let buffer = frame.buffer { encoder.setVertexBuffer(buffer, offset: 0, index: 2) }
             else { originOffsetsScratch.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) } }
         }
+
+        let shadow = if divider == nil, studio?.showsGroundShadow == true {
+            prepareStudioGroundShadow(section: section, camera: camera, projection: shadedProjection, on: command)
+        } else { nil as StudioGroundShadow.Receiver? }
 
         let originalDepthStore = pass.depthAttachment.storeAction
         if contourDepth != nil { pass.depthAttachment.storeAction = .store }
@@ -924,6 +958,7 @@ final class ViewportRenderer {
             }
         } else {
             draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, section: sectionEquation, studio: studio)
+            if let shadow { studioGroundShadow?.draw(shadow, camera: camera, projection: shadedProjection, in: encoder) }
             encoder.endEncoding()
         }
         return true

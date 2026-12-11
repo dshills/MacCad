@@ -221,6 +221,8 @@ All operations shall require the inputs listed below. Normal orientation for a s
 
 **MOD-51.** Move / Rotate shall offer onscreen rotation rings for one eligible solid. Each ring shall adjust its matching signed Euler field in the kernel's rotation order around the selected world origin, exact body centroid, or custom point. Position the ring center at the translated pivot. Hide edge-on rings and preserve formula-aware drafts, transient viewport feedback, and native Preview and Apply semantics.
 
+**MOD-52.** Photo Studio shall offer a session-only soft ground shadow from visible solids in their current placements. Live Studio and PNG export shall use the same shadow, including partial alpha in transparent PNGs. Exclude geometry removed by the active section and keep the shadow below the retained solids. Reuse the shadow during camera changes while its caster geometry and placement are unchanged.
+
 **MOD-07.** A typed modeling failure shall carry a human-readable reason and the affected feature or selectable inputs when known. Distinguish missing input, invalid parameter, unsupported topology, empty or multiple target results, invalid geometry, cancellation, and internal kernel failure. The inspector shall keep editable inputs after a recoverable failure. Errors from C++ shall be translated at the bridge boundary, and C++ exceptions shall never unwind into Swift.
 
 **MOD-08.** Use the greater of 0.000001 mm³ and one part per billion of the target volume as the minimum volume change for Cut. Apply the same threshold to the common volume for Join or Union. Below or equal to this threshold, reject the command as no material effect. End-of-command bounds and validity checks shall run before a successful result enters the document.

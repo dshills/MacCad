@@ -54,14 +54,16 @@ struct StudioSettings: Equatable, Sendable {
     var backdrop: Backdrop
     var transparentPNG: Bool
     var showsModelEdges: Bool
+    var showsGroundShadow: Bool
 
     init(lightRig: LightRig = .softbox, lightRotation: Double = 0, exposure: Double = 0, finish: Finish = .original,
-         backdrop: Backdrop = .theme, transparentPNG: Bool = false, showsModelEdges: Bool = false) {
+         backdrop: Backdrop = .theme, transparentPNG: Bool = false, showsModelEdges: Bool = false, showsGroundShadow: Bool = false) {
         self.lightRig = lightRig
         self.lightRotation = Self.bounded(lightRotation, to: Self.lightRotationRange)
         self.exposure = Self.bounded(exposure, to: Self.exposureRange)
         self.finish = finish; self.backdrop = backdrop
         self.transparentPNG = transparentPNG; self.showsModelEdges = showsModelEdges
+        self.showsGroundShadow = showsGroundShadow
     }
 
     static func clearColor(_ studio: Self?, light: Bool, increasedContrast: Bool, forPNG: Bool = false) -> MTLClearColor {

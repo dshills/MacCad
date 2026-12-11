@@ -1,0 +1,225 @@
+import Foundation
+import Metal
+import os
+import simd
+
+/// A world-space shadow mask. Orbiting changes the receiver projection and leaves the mask cached.
+@MainActor
+final class StudioGroundShadow {
+    struct Bounds {
+        let minimum: SIMD3<Double>
+        let maximum: SIMD3<Double>
+
+        func translated(by offset: SIMD3<Double>) -> Self {
+            .init(minimum: minimum + offset, maximum: maximum + offset)
+        }
+
+        func canCast(in section: ViewportSection?) -> Bool {
+            guard let section else { return true }
+            let direction = -section.cutSide
+            let furthest = SIMD3(direction.x >= 0 ? maximum.x : minimum.x,
+                                 direction.y >= 0 ? maximum.y : minimum.y,
+                                 direction.z >= 0 ? maximum.z : minimum.z)
+            return section.retains(furthest, relativeTo: .zero)
+        }
+    }
+
+    struct Caster {
+        let id: UUID
+        let vertices: MTLBuffer
+        let indices: MTLBuffer?
+        let count: Int
+        let origins: [SIMD3<Double>]
+        let offset: SIMD3<Double>
+        /// Only solids contribute bounds. Section caps inherit the solids' footprint.
+        let bounds: Bounds?
+    }
+
+    struct Receiver {
+        let center: SIMD3<Double>
+        let size: SIMD2<Double>
+
+        fileprivate func facesCamera(_ camera: Camera, projection: simd_float4x4) -> Bool {
+            let direction = camera.eyeDirection
+            let w = SIMD3(projection.columns.0.w, projection.columns.1.w, projection.columns.2.w)
+            let inverseDistance = -simd_dot(w, direction)
+            // Works during perspective transitions and when the camera is above
+            // the world plane but looking upward at an angle.
+            return Double(direction.z) + (camera.center.z - center.z) * Double(inverseDistance) > 1e-6
+        }
+    }
+
+    private struct Key: Equatable {
+        struct Part: Equatable {
+            let meshID: UUID
+            let offset: SIMD3<Double>
+        }
+
+        let parts: [Part]
+        let section: ViewportSection?
+    }
+
+    private struct Cached {
+        let key: Key
+        let receiver: Receiver
+        let completed: OSAllocatedUnfairLock<Bool>
+    }
+
+    private static let maskSize = 256
+    private static let direction = SIMD2<Double>(0.28, 0.20)
+    private let device: MTLDevice
+    private let pipeline: MTLRenderPipelineState
+    private let blurPipeline: MTLRenderPipelineState
+    private let groundPipeline: MTLRenderPipelineState
+    private let depth: MTLDepthStencilState
+    private let mask: MTLTexture
+    private let blur: MTLTexture
+    private var cached: Cached?
+    private(set) var maskPassCount = 0
+
+    init?(device: MTLDevice) {
+        guard let library = try? device.makeDefaultLibrary(bundle: .main) else { return nil }
+        func makePipeline(_ vertex: String, _ fragment: String, output: MTLPixelFormat,
+                          blendsOverScene: Bool = false) -> MTLRenderPipelineState? {
+            let descriptor = MTLRenderPipelineDescriptor()
+            guard let vertex = library.makeFunction(name: vertex), let fragment = library.makeFunction(name: fragment) else { return nil }
+            descriptor.vertexFunction = vertex; descriptor.fragmentFunction = fragment
+            let color = descriptor.colorAttachments[0]!
+            color.pixelFormat = output
+            if blendsOverScene {
+                descriptor.depthAttachmentPixelFormat = .depth32Float
+                color.isBlendingEnabled = true
+                color.sourceRGBBlendFactor = .one; color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+                color.sourceAlphaBlendFactor = .one; color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            }
+            return try? device.makeRenderPipelineState(descriptor: descriptor)
+        }
+        let texture = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: Self.maskSize,
+                                                               height: Self.maskSize, mipmapped: false)
+        texture.storageMode = .private; texture.usage = [.renderTarget, .shaderRead]
+        let depthDescriptor = MTLDepthStencilDescriptor()
+        depthDescriptor.depthCompareFunction = .lessEqual
+        depthDescriptor.isDepthWriteEnabled = false
+        guard let pipeline = makePipeline("studioShadowCasterVertex", "studioShadowCasterFragment", output: .r8Unorm),
+              let blurPipeline = makePipeline("blueprintContourVertex", "studioShadowBlurFragment", output: .r8Unorm),
+              let groundPipeline = makePipeline("studioShadowReceiverVertex", "studioShadowReceiverFragment", output: .bgra8Unorm,
+                                                blendsOverScene: true),
+              let depth = device.makeDepthStencilState(descriptor: depthDescriptor),
+              let mask = device.makeTexture(descriptor: texture), let blur = device.makeTexture(descriptor: texture) else { return nil }
+        self.device = device; self.pipeline = pipeline; self.blurPipeline = blurPipeline
+        self.groundPipeline = groundPipeline; self.depth = depth; self.mask = mask; self.blur = blur
+    }
+
+    func prepare(_ casters: [Caster], section: ViewportSection?, camera: Camera,
+                 projection: simd_float4x4, on command: MTLCommandBuffer) -> Receiver? {
+        guard !casters.isEmpty else { cached = nil; return nil }
+        let key = Key(parts: casters.map { .init(meshID: $0.id, offset: $0.offset) }, section: section)
+        if let cached, cached.key == key, cached.completed.withLock({ $0 }) {
+            return cached.receiver.facesCamera(camera, projection: projection) ? cached.receiver : nil
+        }
+
+        let retained = casters.filter { $0.bounds?.canCast(in: section) ?? true }
+        guard let receiver = receiver(for: retained), receiver.facesCamera(camera, projection: projection) else { return nil }
+        // Retire the old key before reusing the textures. A dropped or failed command
+        // cannot publish its replacement as reusable on the next frame.
+        cached = nil
+        guard encodeMask(retained, receiver: receiver, section: section, on: command),
+              encodeBlur(mask, writingTo: blur, direction: SIMD2(0.01, 0), on: command),
+              encodeBlur(blur, writingTo: mask, direction: SIMD2(0, 0.01), on: command) else { return nil }
+        let completed = OSAllocatedUnfairLock(initialState: false)
+        command.addCompletedHandler { command in
+            let succeeded = command.status == .completed
+            completed.withLock { $0 = succeeded }
+        }
+        cached = Cached(key: key, receiver: receiver, completed: completed)
+        maskPassCount += 1
+        return receiver
+    }
+
+    private func receiver(for casters: [Caster]) -> Receiver? {
+        var low = SIMD3<Double>(repeating: .infinity), high = SIMD3<Double>(repeating: -.infinity)
+        for caster in casters {
+            if let bounds = caster.bounds {
+                low = simd_min(low, bounds.minimum); high = simd_max(high, bounds.maximum)
+            }
+        }
+        let span = high - low, diagonal = simd_length(span)
+        guard diagonal.isFinite, diagonal > 0 else { return nil }
+        let floor = low.z - diagonal * 0.0005
+        let lower = SIMD2(low.x, low.y) + Self.direction * (low.z - floor)
+        let upper = SIMD2(high.x, high.y) + Self.direction * (high.z - floor)
+        let dimensions = upper - lower
+        let margin = simd_reduce_max(dimensions) * 0.10
+        let size = dimensions + SIMD2(repeating: 2 * margin)
+        guard size.x.isFinite, size.y.isFinite, size.x > 0, size.y > 0 else { return nil }
+        return Receiver(center: SIMD3((lower + upper) / 2, floor), size: size)
+    }
+
+    private func pass(for texture: MTLTexture, clear: Bool) -> MTLRenderPassDescriptor {
+        let pass = MTLRenderPassDescriptor()
+        let target = pass.colorAttachments[0]!
+        target.texture = texture
+        target.clearColor = MTLClearColorMake(0, 0, 0, 0)
+        target.loadAction = clear ? .clear : .dontCare; target.storeAction = .store
+        return pass
+    }
+
+    private func encodeMask(_ casters: [Caster], receiver: Receiver, section: ViewportSection?, on command: MTLCommandBuffer) -> Bool {
+        var starts: [UInt32] = [], origins: [SIMD4<Float>] = []
+        starts.reserveCapacity(casters.count)
+        for caster in casters {
+            starts.append(UInt32(origins.count))
+            let translation = caster.offset - receiver.center
+            origins.append(contentsOf: caster.origins.lazy.map { SIMD4(SIMD3<Float>($0 + translation), 0) })
+        }
+        let buffer = origins.withUnsafeBytes { bytes in
+            bytes.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared) }
+        }
+        guard let buffer, let encoder = command.makeRenderCommandEncoder(descriptor: pass(for: mask, clear: true)) else { return false }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setCullMode(.none)
+        encoder.setVertexBuffer(buffer, offset: 0, index: 1)
+        var footprint = SIMD4<Float>(lowHalf: SIMD2<Float>(2 / receiver.size), highHalf: SIMD2<Float>(Self.direction))
+        encoder.setVertexBytes(&footprint, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        let clipping = section.map { SIMD4<Float>($0.equation(relativeTo: receiver.center)) }
+        for (index, caster) in casters.enumerated() {
+            var start = starts[index], plane = caster.bounds == nil ? .zero : (clipping ?? .zero)
+            encoder.setVertexBuffer(caster.vertices, offset: 0, index: 0)
+            encoder.setVertexBytes(&start, length: MemoryLayout<UInt32>.stride, index: 3)
+            encoder.setFragmentBytes(&plane, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+            if let indices = caster.indices {
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: caster.count, indexType: .uint32, indexBuffer: indices,
+                                              indexBufferOffset: 0)
+            } else {
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: caster.count)
+            }
+        }
+        encoder.endEncoding()
+        return true
+    }
+
+    private func encodeBlur(_ source: MTLTexture, writingTo target: MTLTexture, direction: SIMD2<Float>,
+                            on command: MTLCommandBuffer) -> Bool {
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass(for: target, clear: false)) else { return false }
+        encoder.setRenderPipelineState(blurPipeline)
+        encoder.setFragmentTexture(source, index: 0)
+        var direction = direction
+        encoder.setFragmentBytes(&direction, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        return true
+    }
+
+    func draw(_ receiver: Receiver, camera: Camera, projection: simd_float4x4, in encoder: MTLRenderCommandEncoder) {
+        encoder.setRenderPipelineState(groundPipeline)
+        encoder.setDepthStencilState(depth)
+        encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
+        var center = SIMD4(SIMD3<Float>(receiver.center - camera.center), 0)
+        var size = SIMD2<Float>(receiver.size), projection = projection
+        encoder.setVertexBytes(&center, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        encoder.setVertexBytes(&size, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+        encoder.setVertexBytes(&projection, length: MemoryLayout<simd_float4x4>.stride, index: 2)
+        encoder.setFragmentTexture(mask, index: 0)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+    }
+}

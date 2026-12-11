@@ -37,6 +37,9 @@ struct StudioPanel: View {
                 }
                 Toggle("Show Model Edges", isOn: $document.studioSettings.showsModelEdges)
                     .toggleStyle(.checkbox)
+                Toggle("Ground Shadow", isOn: $document.studioSettings.showsGroundShadow)
+                    .toggleStyle(.checkbox)
+                    .help("Cast a soft shadow beneath the visible solids in Studio and in the exported PNG.")
                 Toggle("Transparent PNG", isOn: $document.studioSettings.transparentPNG)
                     .toggleStyle(.checkbox)
                     .help("Export without the backdrop. The viewport keeps its preview color.")

@@ -26,6 +26,7 @@ final class StudioWorkspaceTests: XCTestCase {
         document.studioSettings.lightRig = .warm
         document.studioSettings.exposure = 1.2
         document.studioSettings.backdrop = .sand
+        document.studioSettings.showsGroundShadow = true
         document.studioSettings.transparentPNG = true
         viewport.update(increasedContrast: false, light: false)
         XCTAssertEqual(viewport.meshUploadCount, uploads)
@@ -64,7 +65,7 @@ final class StudioWorkspaceTests: XCTestCase {
         await (try XCTUnwrap(document.exportImage(opaque, resolution: .hd, to: photo, replacingExisting: false))).value
         XCTAssertNil(document.error)
         let attachment = XCTAttachment(contentsOfFile: photo)
-        attachment.name = "Warm Workshop bolt circle"
+        attachment.name = "Warm Workshop bolt circle with ground shadow"
         attachment.lifetime = .keepAlways
         add(attachment)
 

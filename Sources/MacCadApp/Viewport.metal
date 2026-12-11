@@ -258,3 +258,54 @@ fragment float4 blueprintCompositeFragment(float4 position [[position]],
                                            texture2d<float, access::read> resolved [[texture(0)]]) {
     return resolved.read(uint2(position.xy));
 }
+
+struct StudioShadowCaster {
+    float4 position [[position]];
+    float3 original;
+};
+
+vertex StudioShadowCaster studioShadowCasterVertex(const device Vertex *vertices [[buffer(0)]],
+                                                    const device float4 *origins [[buffer(1)]],
+                                                    constant float4 &footprint [[buffer(2)]],
+                                                    constant uint &originStart [[buffer(3)]],
+                                                    uint index [[vertex_id]]) {
+    const Vertex v = vertices[index];
+    const float3 original = as_type<float3>(v.positionAndOrigin.xyz) + origins[originStart + v.positionAndOrigin.w].xyz;
+    const float2 projected = original.xy + footprint.zw * original.z;
+    return {float4(projected * footprint.xy, 0, 1), original};
+}
+
+fragment float4 studioShadowCasterFragment(StudioShadowCaster v [[stage_in]], constant float4 &section [[buffer(0)]]) {
+    if (dot(section, float4(v.original, 1)) < 0.0) { discard_fragment(); }
+    return float4(1, 0, 0, 1);
+}
+
+fragment float4 studioShadowBlurFragment(float4 position [[position]], texture2d<float> source [[texture(0)]],
+                                         constant float2 &direction [[buffer(0)]]) {
+    constexpr sampler linearClamp(min_filter::linear, mag_filter::linear, address::clamp_to_edge);
+    const float2 pixel = position.xy / float2(source.get_width(), source.get_height());
+    float mask = 0.0;
+    for (int i = -2; i <= 2; ++i) {
+        mask += source.sample(linearClamp, pixel + float(i) * direction).r * float(3 - abs(i));
+    }
+    return float4(mask / 9.0, 0, 0, 1);
+}
+
+struct StudioShadowReceiver {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex StudioShadowReceiver studioShadowReceiverVertex(constant float4 &center [[buffer(0)]],
+                                                        constant float2 &size [[buffer(1)]],
+                                                        constant float4x4 &projection [[buffer(2)]], uint index [[vertex_id]]) {
+    const float2 quad[] = {float2(-0.5, -0.5), float2(0.5, -0.5), float2(-0.5, 0.5), float2(0.5, 0.5)};
+    const float2 xy = quad[index];
+    const float3 point = center.xyz + float3(xy * size, 0);
+    return {projection * float4(point, 1), float2(xy.x + 0.5, 0.5 - xy.y)};
+}
+
+fragment float4 studioShadowReceiverFragment(StudioShadowReceiver v [[stage_in]], texture2d<float> shadow [[texture(0)]]) {
+    constexpr sampler linearClamp(min_filter::linear, mag_filter::linear, address::clamp_to_edge);
+    return float4(0, 0, 0, shadow.sample(linearClamp, v.uv).r * 0.22);
+}

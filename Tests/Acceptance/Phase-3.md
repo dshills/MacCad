@@ -3017,6 +3017,10 @@ Fourteen focused tests passed in 2.77 seconds of testing. The three hosted camer
 
 The hosted MacCad app exported the Steel Bolt-Circle Flange at 1920 × 1080 using Warm Workshop on the Sand backdrop. Inspected the PNG and confirmed the shaded central bore and six countersinks. The Metal tests checked live and PNG pixels, the three light rigs, world-axis rotation, exposure, finish precedence, and alpha in the exported file. Returning to Model restored the technical view and its Blueprint split. Switching modes and adjusting lights uploaded no new meshes and did not change the manifest or Undo history. Opening a copy reset the Studio settings, and a stale export request preserved the existing PNG.
 
+## Studio ground shadows
+
+Enabled **Ground Shadow** in the hosted MacCad document and inspected its 1920 × 1080 Warm Workshop PNG of the Steel Bolt-Circle Flange. The soft shadow sat beneath the flange with the bore and all six countersinks visible. A transparent test PNG kept the model opaque, rendered partial alpha in the shadow, and cleared the distant corners. Metal checks verified that orbit and exposure reused the mask. Changing placement regenerated it, Section removed the shadow of the clipped geometry, and hidden solids and underside views left no stray shadows.
+
 ## Direct world-axis placement
 
 Delivered AppKit mouse-down, drag, and mouse-up events to the hosted native viewport for a 20 × 12 × 4 mm solid. The X handle moved its display by +15 mm with the original mesh and document revision. Escape returned to the pre-drag position. Releasing the second drag ran native Preview and moved the bounding-box minimum to X = 15 mm. Apply kept the body identity and its 960 mm³ volume, and one Undo recovered its initial version.
