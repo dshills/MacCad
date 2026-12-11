@@ -9,6 +9,7 @@
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
@@ -4942,6 +4943,55 @@ bool orientedThreadFaceMatches(const TopoDS_Face &a, const TopoDS_Face &b) {
     return true;
 }
 
+bool threadPlanarFacesUnchanged(const std::vector<TopoDS_Face> &before, const std::vector<TopoDS_Face> &after,
+                                const Bnd_Box &region) {
+    struct PlaneFaces { gp_Pln plane; std::array<NCollection_List<TopoDS_Shape>, 2> sides; };
+    std::vector<PlaneFaces> groups;
+    const auto groupFaces = [&](const std::vector<TopoDS_Face> &faces, size_t side) {
+        for (const auto &face : faces) {
+            gp_Pln plane;
+            if (!isOriented(face) || !supportPlane(face, plane)) { return false; }
+            auto match = std::find_if(groups.begin(), groups.end(), [&](const auto &group) {
+                return group.plane.Axis().Direction().IsEqual(plane.Axis().Direction(), Precision::Angular())
+                    && group.plane.Distance(plane.Location()) <= Precision::Confusion();
+            });
+            if (match == groups.end()) { groups.push_back({plane, {}}); match = groups.end() - 1; }
+            match->sides[side].Append(face);
+        }
+        return true;
+    };
+    if (!groupFaces(before, 0) || !groupFaces(after, 1)) { return false; }
+
+    double xMin, yMin, zMin, xMax, yMax, zMax;
+    region.Get(xMin, yMin, zMin, xMax, yMax, zMax);
+    NCollection_List<TopoDS_Shape> tools;
+    tools.Append(BRepPrimAPI_MakeBox(gp_Pnt(xMin, yMin, zMin), gp_Pnt(xMax, yMax, zMax)).Shape());
+    const auto negligibleArea = [](const TopoDS_Shape &shape) {
+        if (shape.IsNull()) { return true; }
+        GProp_GProps measured;
+        BRepGProp::SurfaceProperties(shape, measured);
+        return std::isfinite(measured.Mass()) && std::abs(measured.Mass()) <= tolerance * tolerance;
+    };
+    for (const auto &group : groups) {
+        std::array<TopoDS_Shape, 2> clipped;
+        for (size_t side = 0; side < clipped.size(); ++side) {
+            if (group.sides[side].IsEmpty()) { continue; }
+            BRepAlgoAPI_Common common;
+            if (!runBoolean(common, group.sides[side], tools) || common.HasWarnings() || common.Shape().IsNull()) { return false; }
+            clipped[side] = common.Shape();
+        }
+        const bool emptyA = negligibleArea(clipped[0]), emptyB = negligibleArea(clipped[1]);
+        if (emptyA != emptyB) { return false; }
+        if (emptyA) { continue; }
+        for (size_t side = 0; side < clipped.size(); ++side) {
+            BRepAlgoAPI_Cut difference;
+            if (!runBoolean(difference, clipped[side], clipped[1 - side]) || difference.HasWarnings()
+                || difference.Shape().IsNull() || !negligibleArea(difference.Shape())) { return false; }
+        }
+    }
+    return true;
+}
+
 bool threadRegionBoundaryUnchanged(const TopoDS_Shape &original, const TopoDS_Shape &final,
                                    const Bnd_Box &region, const Bnd_Box &inside) {
     const auto regionalFaces = [&](const TopoDS_Shape &solid) {
@@ -4955,15 +5005,16 @@ bool threadRegionBoundaryUnchanged(const TopoDS_Shape &original, const TopoDS_Sh
         return faces;
     };
     const auto before = regionalFaces(original), after = regionalFaces(final);
-    if (before.empty() || before.size() != after.size()) { return false; }
+    if (before.empty() || after.empty()) { return false; }
     std::vector<bool> matched(after.size(), false);
+    std::vector<TopoDS_Face> unmatchedBefore, unmatchedAfter;
     bool witnessed = false;
     for (const auto &face : before) {
         size_t index = 0;
         for (; index < after.size(); ++index) {
             if (!matched[index] && orientedThreadFaceMatches(face, after[index])) { break; }
         }
-        if (index == after.size()) { return false; }
+        if (index == after.size()) { unmatchedBefore.push_back(face); continue; }
         matched[index] = true;
         if (witnessed || !isOriented(face)) { continue; }
         // Conservative bounds alone can overlap the region even if the face
@@ -4975,7 +5026,89 @@ bool threadRegionBoundaryUnchanged(const TopoDS_Shape &original, const TopoDS_Sh
             }
         }
     }
-    return witnessed;
+    if (!witnessed) { return false; }
+    for (size_t index = 0; index < after.size(); ++index) {
+        if (!matched[index]) { unmatchedAfter.push_back(after[index]); }
+    }
+    // A remote cut or a joined tile can change the topological identity of a
+    // surrounding cap without changing its local coverage around the thread.
+    // Verify those planar faces separately from complex helical surfaces.
+    return (unmatchedBefore.empty() && unmatchedAfter.empty())
+        || threadPlanarFacesUnchanged(unmatchedBefore, unmatchedAfter, region);
+}
+
+bool validThreadInspection(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                           const char *wallKey, const char *startKey, double nominalDiameter, double pitch, double length) {
+    return stock && threaded && current && wallKey && startKey && nominalDiameter > 0 && pitch > 0 && length > 0
+        && std::isfinite(nominalDiameter) && std::isfinite(pitch) && std::isfinite(length);
+}
+
+bool threadJoinOperandsClear(const MCGShape *const *bodies, size_t count, const TopLoc_Location &localization,
+                             const Bnd_Box &region, const gp_Ax2 &probeFrame, double radius, double depth) {
+    TopoDS_Shape cylinder;
+    for (size_t index = 0; index < count; ++index) {
+        const auto operand = bodies[index]->solid.Moved(localization);
+        Bnd_Box bounds;
+        BRepBndLib::AddOptimal(operand, bounds, false, true);
+        if (!bounds.IsVoid() && !bounds.IsOpen() && region.IsOut(bounds)) { continue; }
+        if (cylinder.IsNull()) { cylinder = BRepPrimAPI_MakeCylinder(probeFrame, radius, depth).Shape(); }
+        BRepAlgoAPI_Common overlap;
+        if (!runBoolean(overlap, operand, cylinder) || overlap.HasWarnings() || overlap.Shape().IsNull()
+            || TopExp_Explorer(overlap.Shape(), TopAbs_SOLID).More()) { return false; }
+    }
+    return count != 0;
+}
+
+bool threadRegionUnchanged(const MCGShape &threaded, const MCGShape &current, const ThreadWall &wall,
+                           double nominalDiameter, double pitch, double length, double scale, const gp_Trsf &toLocal,
+                           const MCGShape *const *addedBodies = nullptr, size_t addedBodyCount = 0) {
+    const double stockRadius = wall.cylinder.Radius(), depth = std::min(length, wall.length) * scale;
+    const auto groove = metricGroove(wall.internal, nominalDiameter / 2, pitch, stockRadius);
+    // Keep the sleeve clear of the end faces at the current scale, including
+    // when the thread was shrunk below the original modeling tolerance.
+    const double endMargin = 2 * tolerance * std::max(1.0, scale);
+    const double radialMargin = std::max(endMargin, 0.01 * pitch * scale);
+    const double inner = std::min(groove.innerRadius, stockRadius) * scale - radialMargin;
+    const double outer = std::max(groove.outerRadius, stockRadius) * scale + radialMargin;
+    if (!std::isfinite(depth) || !std::isfinite(inner) || !std::isfinite(outer) || outer <= tolerance) { return false; }
+    const TopLoc_Location localization(toLocal);
+    const auto original = threaded.solid.Moved(localization);
+    const auto final = current.solid.Moved(localization);
+
+    Bnd_Box region, inside;
+    const double positionTolerance = Precision::Confusion();
+    region.Update(-outer, -outer, -endMargin, outer, outer, depth + endMargin);
+    region.Enlarge(positionTolerance);
+    inside.Update(-outer + positionTolerance, -outer + positionTolerance, -endMargin + positionTolerance,
+                  outer - positionTolerance, outer - positionTolerance, depth + endMargin - positionTolerance);
+    const gp_Ax2 probeFrame(gp_Pnt(0, 0, -endMargin), gp_Dir(0, 0, 1));
+    const double probeDepth = depth + 2 * endMargin;
+    // In a union of exact operands, a member keeps its thread when no other
+    // member contributes material to the inspection cylinder. Cap merging
+    // can change the topology even when that local material stays the same.
+    if (threadJoinOperandsClear(addedBodies, addedBodyCount, localization, region, probeFrame, outer, probeDepth)) { return true; }
+    if (threadRegionBoundaryUnchanged(original, final, region, inside)) { return true; }
+
+    auto probe = BRepPrimAPI_MakeCylinder(probeFrame, outer, probeDepth).Shape();
+    if (inner > tolerance) {
+        const auto bore = BRepPrimAPI_MakeCylinder(probeFrame, inner, probeDepth).Shape();
+        BRepAlgoAPI_Cut sleeve;
+        if (!runBoolean(sleeve, probe, bore) || sleeve.HasWarnings() || sleeve.Shape().IsNull()) { return false; }
+        probe = sleeve.Shape();
+    }
+    BRepAlgoAPI_Common originalRegion, finalRegion;
+    if (!runBoolean(originalRegion, original, probe) || originalRegion.HasWarnings() || originalRegion.Shape().IsNull()
+        || !TopExp_Explorer(originalRegion.Shape(), TopAbs_SOLID).More()
+        || !runBoolean(finalRegion, final, probe) || finalRegion.HasWarnings() || finalRegion.Shape().IsNull()
+        || !TopExp_Explorer(finalRegion.Shape(), TopAbs_SOLID).More()) { return false; }
+
+    const double innerRadius = std::max(0.0, inner);
+    const double scaledFloor = 1e-6 * scale * scale * scale;
+    const double volumeLimit = std::max(scaledFloor, kPi * (outer * outer - innerRadius * innerRadius) * probeDepth * 1e-9);
+    // A fill and a trim can cancel in an ordinary volume comparison. Test
+    // both directional differences so each type of change is visible.
+    return threadRegionDifferenceIsNegligible(originalRegion.Shape(), finalRegion.Shape(), volumeLimit)
+        && threadRegionDifferenceIsNegligible(finalRegion.Shape(), originalRegion.Shape(), volumeLimit);
 }
 }
 
@@ -5016,8 +5149,7 @@ MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *thr
     if (!unchanged) { return status(MCG_INVALID_INPUT, "A thread inspection result is required."); }
     *unchanged = 0;
     const auto quaternionScale = std::max({std::abs(rotation.x), std::abs(rotation.y), std::abs(rotation.z), std::abs(rotation.w)});
-    if (!stock || !threaded || !current || !wallKey || !startKey || !(nominalDiameter > 0 && pitch > 0 && length > 0)
-        || !std::isfinite(nominalDiameter) || !std::isfinite(pitch) || !std::isfinite(length)
+    if (!validThreadInspection(stock, threaded, current, wallKey, startKey, nominalDiameter, pitch, length)
         || !isFinite(translation) || quaternionScale == 0
         || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z) || !std::isfinite(rotation.w)) {
         return status(MCG_INVALID_INPUT, "A valid thread and finite placement are required.");
@@ -5027,13 +5159,6 @@ MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *thr
         size_t start = 0;
         if (auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
         if (length > wall.length + tolerance) { return status(); }
-        const double stockRadius = wall.cylinder.Radius(), depth = std::min(length, wall.length);
-        const auto groove = metricGroove(wall.internal, nominalDiameter / 2, pitch, stockRadius);
-        // Inspect the groove and some backing material. Extend the end planes by a
-        // modeling tolerance margin to keep the probe from sharing a thread end face.
-        const double endMargin = 2 * tolerance, radialMargin = std::max(endMargin, 0.01 * pitch);
-        const double inner = std::min(groove.innerRadius, stockRadius) - radialMargin;
-        const double outer = std::max(groove.outerRadius, stockRadius) + radialMargin;
         gp_Trsf toLocal;
         toLocal.SetDisplacement(threadFrame(wall, start), gp_Ax3());
         gp_Quaternion unit(rotation.x / quaternionScale, rotation.y / quaternionScale,
@@ -5042,42 +5167,38 @@ MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *thr
         gp_Trsf move;
         move.SetRotation(unit);
         move.SetTranslationPart(toVec(translation));
-        const TopLoc_Location localization(toLocal * move.Inverted());
-        const auto original = threaded->solid.Moved(localization);
-        const auto final = current->solid.Moved(localization);
+        *unchanged = threadRegionUnchanged(*threaded, *current, wall, nominalDiameter, pitch, length, 1, toLocal * move.Inverted());
+        return status();
+    });
+}
 
-        Bnd_Box region, inside;
-        const double positionTolerance = Precision::Confusion();
-        region.Update(-outer, -outer, -endMargin, outer, outer, depth + endMargin);
-        region.Enlarge(positionTolerance);
-        inside.Update(-outer + positionTolerance, -outer + positionTolerance, -endMargin + positionTolerance,
-                      outer - positionTolerance, outer - positionTolerance, depth + endMargin - positionTolerance);
-        if (threadRegionBoundaryUnchanged(original, final, region, inside)) {
-            *unchanged = 1;
-            return status();
-        }
-
-        const gp_Ax2 probeFrame(gp_Pnt(0, 0, -endMargin), gp_Dir(0, 0, 1));
-        const double probeDepth = depth + 2 * endMargin;
-        auto probe = BRepPrimAPI_MakeCylinder(probeFrame, outer, probeDepth).Shape();
-        if (inner > tolerance) {
-            const auto bore = BRepPrimAPI_MakeCylinder(probeFrame, inner, probeDepth).Shape();
-            BRepAlgoAPI_Cut sleeve;
-            if (!runBoolean(sleeve, probe, bore) || sleeve.HasWarnings() || sleeve.Shape().IsNull()) { return status(); }
-            probe = sleeve.Shape();
-        }
-        BRepAlgoAPI_Common originalRegion, finalRegion;
-        if (!runBoolean(originalRegion, original, probe) || originalRegion.HasWarnings() || originalRegion.Shape().IsNull()
-            || !TopExp_Explorer(originalRegion.Shape(), TopAbs_SOLID).More()
-            || !runBoolean(finalRegion, final, probe) || finalRegion.HasWarnings() || finalRegion.Shape().IsNull()
-            || !TopExp_Explorer(finalRegion.Shape(), TopAbs_SOLID).More()) { return status(); }
-
-        const double innerRadius = std::max(0.0, inner);
-        const double volumeLimit = std::max(1e-6, kPi * (outer * outer - innerRadius * innerRadius) * probeDepth * 1e-9);
-        // A fill and a trim can cancel in an ordinary volume comparison. Test
-        // both directional differences so each type of change is visible.
-        *unchanged = threadRegionDifferenceIsNegligible(originalRegion.Shape(), finalRegion.Shape(), volumeLimit)
-            && threadRegionDifferenceIsNegligible(finalRegion.Shape(), originalRegion.Shape(), volumeLimit);
+MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                             const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
+                                             double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                             const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged) {
+    if (!unchanged) { return status(MCG_INVALID_INPUT, "A thread inspection result is required."); }
+    *unchanged = 0;
+    gp_Pnt origin;
+    gp_Dir axis;
+    if (!validThreadInspection(stock, threaded, current, wallKey, startKey, nominalDiameter, pitch, length)
+        || !parseOriginNormal(startCenter, inward, origin, axis) || !(lengthScale > 0) || !std::isfinite(lengthScale)
+        || (addedBodyCount && !addedBodies)) {
+        return status(MCG_INVALID_INPUT, "A valid thread and finite placement are required.");
+    }
+    for (size_t index = 0; index < addedBodyCount; ++index) {
+        if (!addedBodies[index]) { return status(MCG_INVALID_INPUT, "An added body is missing."); }
+    }
+    return guarded([&] {
+        ThreadWall wall;
+        size_t start = 0;
+        if (const auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
+        if (length > wall.length + tolerance) { return status(); }
+        // The sleeve is coaxial and independent of the roll angle. A proper
+        // transform localizes both actual solids without reflecting them again.
+        gp_Trsf toLocal;
+        toLocal.SetDisplacement(gp_Ax3(origin, axis), gp_Ax3());
+        *unchanged = threadRegionUnchanged(*threaded, *current, wall, nominalDiameter, pitch, length, lengthScale, toLocal,
+                                          addedBodies, addedBodyCount);
         return status();
     });
 }

@@ -45,47 +45,87 @@ struct ShopDrawingThread: Sendable {
     let entry: Entry?
     let issue: String?
 
+    private struct Placement {
+        var center: SIMD3<Double>
+        var inward: SIMD3<Double>
+        var scale = 1.0
+        var isRightHanded = true
+
+        mutating func place(_ placement: BodyCopyPlacement) {
+            switch placement {
+            case .move(let rotation, let translation):
+                center = rotation.act(center) + translation
+                inward = rotation.act(inward)
+            case .reflection(let origin, let normal):
+                let offset = center - origin
+                center -= 2 * simd_dot(offset, normal) * normal
+                inward -= 2 * simd_dot(inward, normal) * normal
+                isRightHanded.toggle()
+            }
+        }
+    }
+
     @MainActor
     static func resolve(for body: EvaluatedBody, in part: PartEvaluation,
                         using geometry: GeometryService) async throws -> [Self] {
         let unit = part.package.manifest.displayLengthUnit
         func length(_ value: Double) -> String { "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
+        let history = BodyFeatureHistory(of: body, in: part)
+        let indices = Dictionary(uniqueKeysWithValues: history.steps.enumerated().map { ($0.element.body.version, $0.offset) })
         var threads: [Self] = []
         for feature in part.package.manifest.features {
             guard feature.enabled, case .thread(let parameters) = feature.parameters,
-                  case .target(let target)? = feature.inputs.first, target.bodyId == body.id else { continue }
+                  case .target(let target)? = feature.inputs.first else { continue }
+            let source = BodyVersion(target.bodyId, feature.id)
+            let sourceIndex = indices[source]
+            guard target.bodyId == body.id || sourceIndex != nil else { continue }
             try Task.checkCancellation()
-            func unavailable(_ issue: String) -> Self {
-                Self(id: feature.id, title: feature.name, lines: [], entry: nil, issue: issue)
+            func unavailable(_ issue: String, title: String? = nil) -> Self {
+                Self(id: feature.id, title: title ?? feature.name, lines: [], entry: nil, issue: issue)
             }
-            let source = BodyVersion(body.id, feature.id)
             guard part.states[feature.id] == .valid, let threaded = part.versions[source] else {
                 threads.append(unavailable(part.states[feature.id]?.message ?? "The Thread result is unavailable."))
                 continue
             }
-            guard let stock = part.versions[target], let steps = part.targetChain(from: source, to: body),
-                  !steps.contains(where: { if case .bodyScale = $0.feature.parameters { true } else { false } }) else {
+            guard let stock = part.versions[target], let sourceIndex else {
                 threads.append(unavailable("The authored thread cannot be verified on the current body."))
+                continue
+            }
+            guard let selections = history.joinedSelections(after: sourceIndex, in: part) else {
+                threads.append(unavailable("The Thread has too many joined copies to verify."))
                 continue
             }
             do {
                 let input = try feature.validatedThreadInputs()
                 let support = try await geometry.threadSupport(stock.scene.solid, wall: input.wall, start: input.rim)
-                guard let placement = try await retainedPlacement(stock: stock.scene.solid, threaded: threaded.scene.solid, input: input,
-                                                                  parameters: parameters, steps: steps, part: part, geometry: geometry) else {
-                    threads.append(unavailable("Later modeling changed the threaded region."))
-                    continue
+                let original = Placement(center: support.startCenter, inward: support.inward)
+                let steps = history.steps[..<sourceIndex].reversed()
+                for selection in selections {
+                    let title = ([feature.name] + steps.compactMap { selection[$0.feature.id]?.label }).joined(separator: " · ")
+                    do {
+                        guard let placement = try await retainedPlacement(original, stock: stock.scene.solid, threaded: threaded.scene.solid,
+                                                                          input: input, parameters: parameters, steps: steps, selection: selection,
+                                                                          part: part, geometry: geometry) else {
+                            threads.append(unavailable("Later modeling changed the threaded region.", title: title))
+                            continue
+                        }
+                        let center = placement.center
+                        let entry = Entry(center: center, outward: -placement.inward, radius: support.stockDiameter * placement.scale / 2)
+                        let diameter = Dimensions.format(parameters.nominalDiameter * placement.scale, unit: .mm)
+                        let pitch = Dimensions.format(parameters.pitch * placement.scale, unit: .mm)
+                        let form = support.isInternal ? "Internal" : "External"
+                        let hand = placement.isRightHanded ? "Right-hand" : "Left-hand"
+                        let depth = min(parameters.length, support.availableLength) * placement.scale
+                        let lines = ["M\(diameter) × \(pitch) · \(form) · \(hand)",
+                                     "Threaded length \(length(depth))",
+                                     "Start X \(length(center.x)) · Y \(length(center.y)) · Z \(length(center.z))"]
+                        threads.append(Self(id: feature.id, title: title, lines: lines, entry: entry, issue: nil))
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        threads.append(unavailable("The threaded region could not be verified. \(error.localizedDescription)", title: title))
+                    }
                 }
-                let center = placement.point(support.startCenter)
-                let entry = Entry(center: center, outward: placement.direction(-support.inward), radius: support.stockDiameter / 2)
-                let diameter = Dimensions.format(parameters.nominalDiameter, unit: .mm)
-                let pitch = Dimensions.format(parameters.pitch, unit: .mm)
-                let form = support.isInternal ? "Internal" : "External"
-                let depth = min(parameters.length, support.availableLength)
-                let lines = ["M\(diameter) × \(pitch) · \(form) · Right-hand",
-                             "Threaded length \(length(depth))",
-                             "Start X \(length(center.x)) · Y \(length(center.y)) · Z \(length(center.z))"]
-                threads.append(Self(id: feature.id, title: feature.name, lines: lines, entry: entry, issue: nil))
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -96,21 +136,39 @@ struct ShopDrawingThread: Sendable {
         return threads
     }
 
-    private static func retainedPlacement(stock: Solid, threaded: Solid, input: (target: BodyVersion, wall: String, rim: String),
-                                          parameters: ThreadParameters, steps: [(feature: Feature, body: EvaluatedBody)],
-                                          part: PartEvaluation, geometry: GeometryService) async throws -> BlueprintRigidPlacement? {
-        var placement = BlueprintRigidPlacement.identity
+    private static func retainedPlacement(_ original: Placement, stock: Solid, threaded: Solid,
+                                          input: (target: BodyVersion, wall: String, rim: String), parameters: ThreadParameters,
+                                          steps: some Sequence<BodyFeatureHistory.Step>,
+                                          selection: [CADID: JoinedBodyCopy], part: PartEvaluation,
+                                          geometry: GeometryService) async throws -> Placement? {
+        var placement = original
         var previous = threaded
         for step in steps {
             try Task.checkCancellation()
             let current = step.body.scene.solid
-            if step.feature.isRigidTransform {
-                guard let move = BlueprintRigidPlacement(movesAlong: [step], in: part) else { return nil }
-                placement = placement.followed(by: move)
+            if let copy = step.copy {
+                placement.place(copy)
+            } else if step.feature.isRigidTransform {
+                guard let move = BlueprintRigidPlacement(movesAlong: [(step.feature, step.body)], in: part) else { return nil }
+                placement.place(.move(rotation: move.rotation, translation: move.translation))
+            } else if case .bodyScale(let parameters) = step.feature.parameters {
+                guard let pivot = part.resolvedBodyScalePivots[step.feature.id] else { return nil }
+                placement.center = pivot + parameters.factor * (placement.center - pivot)
+                placement.scale *= parameters.factor
+                guard placement.scale.isFinite, placement.scale > 0, placement.center.x.isFinite,
+                      placement.center.y.isFinite, placement.center.z.isFinite else { return nil }
             } else {
+                var otherOperands = part.joinedBodyCopies[step.feature.id]?.map(\.solid) ?? []
+                if let copy = selection[step.feature.id] {
+                    otherOperands.removeAll { $0 === copy.solid }
+                    otherOperands.append(previous)
+                    placement.place(copy.placement)
+                    previous = copy.solid
+                }
                 guard try await geometry.threadRegionUnchanged(stock: stock, previous: previous, current: current,
                                                                 wall: input.wall, start: input.rim, parameters: parameters,
-                                                                rotation: placement.rotation, translation: placement.translation) else { return nil }
+                                                                startCenter: placement.center, inward: placement.inward,
+                                                                lengthScale: placement.scale, addedBodies: otherOperands) else { return nil }
             }
             previous = current
         }
@@ -118,17 +176,17 @@ struct ShopDrawingThread: Sendable {
     }
 
     static func visibleEntries(of threads: [Self], in view: ShopDrawingSheet.View,
-                               arcs: [GeometryService.DrawingCircularArc]) -> [CADID: SIMD3<Double>] {
+                               arcs: [GeometryService.DrawingCircularArc]) -> [Int: SIMD3<Double>] {
         let tolerance = SketchSolver.linearTolerance
         let angularTolerance = sin(SketchSolver.angularTolerance)
-        var entries: [CADID: SIMD3<Double>] = [:]
-        for thread in threads {
+        var entries: [Int: SIMD3<Double>] = [:]
+        for (index, thread) in threads.enumerated() {
             guard let entry = thread.entry, simd_dot(entry.outward, view.towardViewer) >= 0.65 else { continue }
             let arc = arcs.first {
                 abs($0.radius - entry.radius) <= tolerance && simd_distance($0.center, entry.center) <= tolerance &&
                     simd_length(simd_cross(entry.outward, $0.normal)) <= angularTolerance
             }
-            entries[thread.id] = arc?.point
+            entries[index] = arc?.point
         }
         return entries
     }

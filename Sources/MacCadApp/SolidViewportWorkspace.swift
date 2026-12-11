@@ -915,6 +915,20 @@ struct BodyFeatureHistory: Sendable {
         }
         self.steps = steps
     }
+
+    func joinedSelections(after sourceIndex: Int, in part: PartEvaluation) -> [[CADID: JoinedBodyCopy]]? {
+        var selections: [[CADID: JoinedBodyCopy]] = [[:]]
+        for step in steps[..<sourceIndex].reversed() {
+            guard let copies = part.joinedBodyCopies[step.feature.id] else { continue }
+            // Each join can multiply the number of occurrences to verify.
+            guard selections.count <= CutPattern.maximumInstances / (copies.count + 1) else { return nil }
+            let previous = selections
+            for copy in copies {
+                selections += previous.map { $0.merging([step.feature.id: copy]) { _, selected in selected } }
+            }
+        }
+        return selections
+    }
 }
 
 struct BlueprintHolePath: Sendable {
@@ -935,17 +949,8 @@ struct BlueprintHolePath: Sendable {
         let history = history ?? BodyFeatureHistory(of: body, in: part)
         let unavailable = ModelInputError("The Hole cannot be verified on the current body.", fields: .target)
         guard let sourceIndex = history.steps.firstIndex(where: { $0.body.version == source }) else { throw unavailable }
-        var selections: [[CADID: JoinedBodyCopy]] = [[:]]
-        for step in history.steps[..<sourceIndex].reversed() {
-            guard let copies = part.joinedBodyCopies[step.feature.id] else { continue }
-            // Repeated joins can multiply the number of distinct cavities to verify.
-            guard selections.count <= CutPattern.maximumInstances / (copies.count + 1) else {
-                throw ModelInputError("The Hole has too many joined copies to verify.", fields: .target)
-            }
-            let previous = selections
-            for copy in copies {
-                selections += previous.map { $0.merging([step.feature.id: copy]) { _, selected in selected } }
-            }
+        guard let selections = history.joinedSelections(after: sourceIndex, in: part) else {
+            throw ModelInputError("The Hole has too many joined copies to verify.", fields: .target)
         }
         return try selections.map { selection in
             try Task.checkCancellation()

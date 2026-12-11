@@ -84,7 +84,7 @@ struct ShopDrawingSheet: Sendable {
     private(set) var hiddenOutlines: [View: [[SIMD2<Double>]]]? = nil
     private(set) var isometricOutlines: [[SIMD2<Double>]]? = nil
     let visibleEntries: [View: [ShopDrawingHoleCenter: SIMD3<Double>]]
-    let visibleThreadEntries: [View: [CADID: SIMD3<Double>]]
+    let visibleThreadEntries: [View: [Int: SIMD3<Double>]]
     let sectionMesh: DisplayMesh?
     let holes: [ShopDrawingHole]
     let threads: [ShopDrawingThread]
@@ -1050,7 +1050,7 @@ struct ShopDrawingPDF: Sendable {
             for (index, thread) in sheet.threads.prefix(threadCount).enumerated() {
                 guard let entry = thread.entry else { continue }
                 place("T\(index + 1)", outward: entry.outward) { view in
-                    if let point = sheet.visibleThreadEntries[view]?[thread.id] { return [point] }
+                    if let point = sheet.visibleThreadEntries[view]?[index] { return [point] }
                     return []
                 }
             }

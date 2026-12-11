@@ -184,6 +184,11 @@ MCGStatus mcg_thread(const MCGShape *target, const char *wall, const char *start
 MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
                                       const char *wall, const char *start, double nominalDiameter, double pitch, double length,
                                       MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged);
+/* Compare actual solids in the same pose around the transformed start and axis of the authored thread. */
+MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                             const char *wall, const char *start, double nominalDiameter, double pitch,
+                                             double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                             const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged);
 typedef struct { const char *start, *end; } MCGSweepCapKeys;
 size_t mcg_solid_count(const MCGSolids *solids);
 const char *mcg_profile_key(const MCGSolids *solids, size_t index);

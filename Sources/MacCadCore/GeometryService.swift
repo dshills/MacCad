@@ -1328,6 +1328,28 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Checks solids already in the same pose against the authored thread at its current start and scale.
+    /// For a union, addedBodies may supply every exact operand other than previous.
+    public func threadRegionUnchanged(stock: Solid, previous: Solid, current: Solid, wall: String, start: String,
+                                      parameters: ThreadParameters, startCenter: SIMD3<Double>, inward: SIMD3<Double>,
+                                      lengthScale: Double = 1, addedBodies: [Solid] = []) async throws -> Bool {
+        try await runWithCString(wall) { wallKey in
+            try start.withCString { rimKey in
+                let operands = addedBodies.map { Optional($0.pointer) }
+                return try withExtendedLifetime(addedBodies) {
+                    try operands.withUnsafeBufferPointer { buffer in
+                        var unchanged: Int32 = 0
+                        try Self.check(mcg_thread_region_unchanged_at_pose(stock.pointer, previous.pointer, current.pointer, wallKey, rimKey,
+                                                                           parameters.nominalDiameter, parameters.pitch, parameters.length,
+                                                                           MCGPoint(startCenter), MCGPoint(inward), lengthScale,
+                                                                           buffer.baseAddress, buffer.count, &unchanged))
+                        return unchanged != 0
+                    }
+                }
+            }
+        }
+    }
+
     /// A positive angle in radians tapers material inward away from the neutral face.
     func draft(_ solid: Solid, neutral: String, walls: [String], angle: Double, id: CADID) async throws -> Solid {
         try await runWithCString(neutral) { key in

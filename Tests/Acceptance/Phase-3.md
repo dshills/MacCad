@@ -2089,6 +2089,16 @@ Seven focused hosted checks passed. They included the four exact drafted wall ce
 
 The full hosted Xcode suite ran on an isolated snapshot of `18bb9f7` plus this milestone during separate onboarding work. It finished in 151.26 seconds with 746 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Project scratch was empty and the temporary and recovery inventories matched their baselines. The disposable models, source snapshot, and Xcode results were removed.
 
+## Shop-drawing thread callouts on body copies
+
+MacCad opened a plate with two mirrored pairs of internal M10 × 1.5 threads. The drawing attached four separate leaders and reported two right-hand and two left-hand threads, each 4.5 mm long. Applying `tile_pitch = 38 mm` moved the copied start coordinates from X 50 and 30 mm to X 48 and 28 mm. The plate width changed from 80 to 78 mm. The native one-page A3 PDF showed all four updated leaders, both handedness labels, the hatched section, and the sampled linework note. PDFKit verified the handedness counts and new start coordinates.
+
+On a disposable part with 0.5 mm removed from the top of one patterned tile, the drawing identified **Insert Thread · Row 1, column 2**, omitted the stale specification, and disabled **Export PDF**. The other three notes and leaders stayed visible.
+
+Four focused Xcode tests passed. They checked the copied start coordinates and entry arcs, handedness, named pitch replay and reopening, diameter, pitch, and length after scaling, and the damaged-occurrence export block. Nine standalone OCCT checks exercised disjoint and overlapping joins, reflection, scaling, and machining near and away from the thread. A copied thread survived remote machining even when the operation changed a surrounding cap, and was rejected when machining cut through the thread or a join filled it.
+
+The full hosted Xcode suite ran on an isolated snapshot of `555bf67` plus this milestone during separate onboarding work. It finished in 169.82 seconds with 747 passes, three opt-in skips, and zero failures. All test instances exited. Project scratch was empty, the temporary and recovery inventories matched their baselines, and the disposable documents, PDF, render, source snapshot, and Xcode results were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

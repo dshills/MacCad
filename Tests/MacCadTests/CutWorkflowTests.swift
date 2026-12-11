@@ -5663,9 +5663,98 @@ final class CutWorkflowTests: XCTestCase {
         let copy = try XCTUnwrap(history.current.bodies.first { $0.version.featureId == pattern.id })
         let copySheet = try await drawing(for: copy)
         XCTAssertTrue(copySheet.usesFacetedVisibility)
-        XCTAssertTrue(copySheet.threads.isEmpty)
+        XCTAssertEqual(copySheet.threads.map(\.id), [thread.id])
+        let copyNote = try XCTUnwrap(copySheet.threads.first)
+        XCTAssertNil(copyNote.issue)
+        XCTAssertEqual(copyNote.lines.first, "M10 × 1.5 · External · Right-hand")
+        assertDistance(try XCTUnwrap(copyNote.entry?.center), SIMD3(18, 0, 8), accuracy: 1e-7)
         XCTAssertEqual(copySheet.origin.x, 18, accuracy: 1e-7)
         XCTAssertTrue(try ShopDrawingPDF.render(copySheet).issues.isEmpty)
+    }
+
+    @MainActor func testShopDrawingVerifiesJoinedThreadCopiesAndTheirHandedness() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        var outline = try SketchDraft.rectangle(.zero, Point2(20, 16))
+        try outline.positionedCircle(center: Point2(10, 8), radius: 4.25)
+        let profile = try await add(Feature.sketch(outline), to: history)
+        let (tile, _) = try await addBody(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)], to: history)
+        let mesh = tile.scene.mesh
+        let wall = try XCTUnwrap(mesh.cylindricalFaceKeys.sorted().first.flatMap { mesh.faceReferences[$0] })
+        let rims = Set(try await service.threadRims(tile.scene.solid, wall: wall))
+        let top = try XCTUnwrap(mesh.circularEdges.first { rims.contains($0.key) && abs(mesh.worldPoint($0.center).z - 8) < 1e-7 })
+        let rim = try XCTUnwrap(mesh.edgeReferences[top.key])
+        let (threaded, thread) = try await addBody(.thread(.init(nominalDiameter: 10, pitch: 1.5, length: 4.5)),
+                                                    inputs: [.target(tile.version), .face(tile.version, wall), .edge(tile.version, rim)],
+                                                    name: "Insert Thread", to: history)
+        let (reflected, _) = try await addBody(.bodyMirror(.init(offset: 0, result: .joinSource)),
+                                              inputs: [.target(threaded.version), .datum(.yz)], name: "Mirror Tiles", to: history)
+        func pitch(_ value: Int) throws -> DocumentParameter {
+            try .init(name: "tile_pitch", kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        try await setParameters([pitch(40)], in: history)
+        let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 40, rowSpacing: 0)
+        let settings = try BodyPatternParameters(plane: .xy, pattern: .rectangular(grid), result: .joinSource)
+        let (joined, _) = try await addBody(.bodyPattern(settings), inputs: [.target(reflected.version)], name: "Join Thread Tiles",
+                                            expressions: [.init(field: .columnSpacing, formula: .init("tile_pitch", unit: .mm))], to: history)
+        let layout = try ShopDrawingSettings(bodyID: joined.id, sectionAxis: .x)
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+        func drawing(in part: PartEvaluation) async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: firstBody(in: part), named: "Joined Thread Tiles", sectionFraction: 0.5,
+                                               sectionAxis: .x, in: part, geometry: service)
+        }
+        func verify(_ part: PartEvaluation, pitch: Double, scale: Double = 1) async throws {
+            let sheet = try await drawing(in: part)
+            let centers = [10.0, -10, pitch + 10, pitch - 10]
+            XCTAssertEqual(sheet.threads.map(\.id), Array(repeating: thread.id, count: 4))
+            XCTAssertTrue(sheet.usesFacetedVisibility)
+            for (index, pair) in zip(sheet.threads, centers).enumerated() {
+                let (note, x) = pair
+                XCTAssertNil(note.issue, note.title)
+                let rightHanded = index.isMultiple(of: 2)
+                let hand = rightHanded ? "Right-hand" : "Left-hand"
+                let diameter = Dimensions.format(10 * scale, unit: .mm)
+                let spacing = Dimensions.format(1.5 * scale, unit: .mm)
+                XCTAssertEqual(note.lines.first, "M\(diameter) × \(spacing) · Internal · \(hand)")
+                XCTAssertEqual(note.lines.dropFirst().first, "Threaded length \(Dimensions.format(4.5 * scale, unit: .mm)) mm")
+                let center = SIMD3(x, 8, 8) * scale
+                let entry = try XCTUnwrap(note.entry)
+                assertDistance(entry.center, center, accuracy: 1e-7)
+                assertDistance(entry.outward, SIMD3(0, 0, 1), accuracy: 1e-7)
+                XCTAssertEqual(entry.radius, 4.25 * scale, accuracy: 1e-7)
+                let anchor = try XCTUnwrap(sheet.visibleThreadEntries[.top]?[index], note.title)
+                XCTAssertEqual(anchor.z, center.z, accuracy: 1e-7)
+                XCTAssertEqual(simd_distance(anchor, center), entry.radius, accuracy: 1e-6)
+            }
+            let pdf = try ShopDrawingPDF.render(sheet)
+            XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+            let document = try XCTUnwrap(PDFDocument(data: pdf.data))
+            XCTAssertEqual(document.pageCount, 1)
+            let text = try XCTUnwrap(document.page(at: 0)?.string)
+            XCTAssertTrue(text.contains("Right-hand"))
+            XCTAssertTrue(text.contains("Left-hand"))
+        }
+        try await verify(history.current, pitch: 40)
+        try await setParameters([pitch(38)], in: history, checkDownstream: true)
+        let replayed = try await roundTrip(history, named: "Joined Thread Drawing.maccad")
+        XCTAssertEqual(replayed.package.manifest.shopDrawings, [layout])
+        try await verify(replayed, pitch: 38)
+
+        let beforeScale = history.current
+        try await add(.bodyScale(.init(factor: 1.2, pivot: .custom(.zero))), inputs: [.target(joined.version)], to: history)
+        try await verify(history.current, pitch: 38, scale: 1.2)
+        history.open(beforeScale)
+
+        let trim = try await add(Feature.rectSketch(Point2(40, -2), Point2(62, 18), offset: 7.5), to: history)
+        try await add(.extrude(.init(distance: 2, mode: .cut)), inputs: [.profile(trim.id), .target(joined.version)],
+                      name: "Trim One Thread Start", to: history)
+        let changed = try await drawing(in: history.current)
+        XCTAssertEqual(changed.threads.map { $0.issue != nil }, [false, false, true, false])
+        let rejected = try XCTUnwrap(changed.threads.dropFirst(2).first)
+        XCTAssertEqual(rejected.title, "Insert Thread · Row 1, column 2")
+        XCTAssertEqual(rejected.lines, [])
+        XCTAssertNil(changed.visibleThreadEntries[.top]?[2])
+        let withheld = try ShopDrawingPDF.render(changed)
+        XCTAssertTrue(withheld.issues.contains { $0.contains("Insert Thread · Row 1, column 2") })
     }
 
     @MainActor func testShopDrawingInternalThreadKeepsItsMetricDesignationInAnInchDrawing() async throws {
@@ -5695,7 +5784,7 @@ final class CutWorkflowTests: XCTestCase {
                                                         in: history.current, geometry: service)
         XCTAssertEqual(drawing.threads.map(\.id), [thread.id])
         XCTAssertNil(drawing.threads.first?.issue)
-        XCTAssertNil(drawing.visibleThreadEntries[.top]?[thread.id], "The opposite rim must not identify a thread started from below.")
+        XCTAssertNil(drawing.visibleThreadEntries[.top]?[0], "The opposite rim must not identify a thread started from below.")
         let output = try ShopDrawingPDF.render(drawing)
         XCTAssertTrue(output.issues.isEmpty, output.issues.joined(separator: "\n"))
         let text = try XCTUnwrap(PDFDocument(data: output.data)?.page(at: 0)?.string)

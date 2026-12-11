@@ -28,9 +28,11 @@ With **Join Source**, the drawing has separate callouts for the original holes a
 
 Numbered hole and thread leaders attach to verified visible rims. Badge placement uses the available space around each view and favors shorter routes with fewer crossings while keeping clear of dimension labels and cut indicators.
 
-Authored Thread features add a **Thread callouts** section. For example, an M10 × 1.5 note identifies the internal or external form, right-hand direction, threaded length, and world position of the start. The metric designation uses millimeters. Length and position use the document units. A leader attaches when the start rim is visible and identifiable. If later modeling changes the threaded region or MacCad cannot verify it, inspect the identified Thread before exporting.
+Authored Thread features add a **Thread callouts** section. For example, an M10 × 1.5 note identifies the internal or external form, handedness, threaded length, and world position of the start. The metric designation uses millimeters. Length and position use the document units. A leader attaches when the start rim is visible and identifiable.
 
-MacCad uses sampled vector linework for views of bodies with complex spline surfaces, including modeled threads in patterned copies and STEP imports. The PDF footer identifies this linework. Overall dimensions and the section still come from the exact solid. Thread callouts require a verified MacCad Thread feature on the drawing body.
+Draw a mirrored or patterned **New Body** to see the threads it inherited. **Join Source** shows a separate note for each retained occurrence. A mirror reverses handedness, and **Scale Body** updates the nominal diameter, pitch, threaded length, and start position. If machining changes a copied thread, the sheet identifies that occurrence and disables PDF export while still showing the verified threads.
+
+MacCad uses sampled vector linework for views of bodies with complex spline surfaces, including modeled threads in patterned copies and STEP imports. The PDF footer identifies this linework. Overall dimensions and the section still come from the exact solid. Thread callouts require a verified MacCad Thread feature in the drawing body's history.
 
 The coordinate field keeps a saved expression’s original units and shows its evaluated position in the current document units. Committing a parameter edit moves the cut to the new position. A literal world coordinate stays fixed. If a result falls outside the body or a parameter is unavailable, correct the expression or position to restore the drawing and PDF export.
 
