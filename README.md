@@ -15,7 +15,13 @@ MacCad is open-source parametric mechanical CAD for Apple Silicon Macs running m
 - **Design parts you can revise.** Start with constrained sketches, use named parameters to drive dimensions, and add features such as shells, tapered cuts, bolt circles, and modeled internal or external threads.
 - **Check how parts fit.** Use Blueprint and Section to see inside a model. Measure wall thickness and check clearance or interference between bodies, including solids from an imported STEP assembly.
 - **Prepare parts for fabrication.** Create PDF shop drawings with orthographic views, sections, and hole callouts that update with the model. Export AP242 STEP for CAD exchange or binary STL for slicing.
-- **Learn or automate.** Start the visual tutorial from Help, open an editable example, or connect a local MCP client to create, edit, inspect, and export models.
+- **Learn by doing.** Start the visual tutorial from Help or open an editable example to see how its features were built.
+
+## AI automation with MCP
+
+MacCad includes a local Model Context Protocol (MCP) server that lets an AI client automate the CAD workflow from sketch to shop drawing. Create a model or import STEP geometry, build and revise parametric features, check dimensions and clearances, then save the editable `.maccad` file and export PDF, STEP, or STL.
+
+For example, ask your AI client to change the spindle cartridge’s mounting pitch circle from 88 to 90 mm, check the fit between the spindle and housing, and export an updated drawing. Edits appear in the native MacCad window, where you can review them, undo them, or continue by hand. [Connect an MCP client](docs/mcp.md#connect-a-client).
 
 ## Build and test
 
