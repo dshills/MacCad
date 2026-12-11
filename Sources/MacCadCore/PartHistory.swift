@@ -173,6 +173,32 @@ public final class PartHistory {
         return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
     }
 
+    public func prepareManufacturingCorrection(in report: ManufacturingChecks.Report,
+                                                findingID: String) async throws -> ManufacturingCorrectionPreview {
+        let base = current, preparing = generation
+        let manifest = base.package.manifest
+        guard report.documentID == manifest.documentId, report.revision == manifest.revision,
+              report.evaluationID == base.evaluationID,
+              let finding = report.findings.first(where: { $0.id == findingID }),
+              let correction = finding.correction else {
+            throw SketchError.invalid("Run Manufacturing Checks again before previewing this correction.")
+        }
+        let package = try ManufacturingCorrectionPreview.edit(correction, in: base)
+        let candidate = try await prepare(package, editing: correction.featureID)
+        try await ManufacturingCorrectionPreview.verify(candidate, against: base, bodies: finding.bodyIDs, using: evaluator.geometry)
+        let updated = try await ManufacturingChecks.evaluate(candidate.result, settings: report.settings, using: evaluator.geometry)
+        try Task.checkCancellation()
+        guard preparing == generation else {
+            throw SketchError.invalid("The model changed during preview. Run Manufacturing Checks again.")
+        }
+        guard !updated.findings.contains(where: { $0.id == findingID }) else {
+            throw SketchError.invalid("The native rebuild did not resolve the selected finding.")
+        }
+        return ManufacturingCorrectionPreview(candidate: candidate, updatedReport: updated, findingID: findingID,
+                                               reportID: report.id, sourceEvaluationID: base.evaluationID,
+                                               featureID: correction.featureID)
+    }
+
     private static func checkSaveSize(_ snapshot: PartManifest, overLimit: String) throws {
         var manifest = snapshot
         manifest.payloads.removeAll { $0.purpose == .derivedBRep }

@@ -470,6 +470,7 @@ struct WorkspaceView: View {
             }
             GeometryReader { geometry in
                 let isWideEditor = document.isEditingParameters || document.productConfigurationEditorID != nil
+                    || document.manufacturingChecksEditorID != nil
                 let ledgerWidth = isWideEditor
                     ? max(300, min(460, geometry.size.width - 365)) : max(300, geometry.size.width * 0.32)
                 let idealWidth = isWideEditor ? ledgerWidth : max(300, geometry.size.width * 0.31)
@@ -537,6 +538,7 @@ struct WorkspaceView: View {
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
             || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
             || document.independentInstance != nil || document.nativeInsertion != nil || document.productConfigurationEditorID != nil
+            || document.manufacturingChecksEditorID != nil
             || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
         return VStack(spacing: 0) {
             if dedicatedInspector {
@@ -559,6 +561,9 @@ struct WorkspaceView: View {
     }
 
     private var currentLedgerStatus: (title: String, icon: String, color: Color)? {
+        if document.showsManufacturingCorrection {
+            return ("Correction Preview · Uncommitted", "eye", style.count)
+        }
         if document.productConfigurationEditorID != nil {
             if document.isPreviewing { return ("Comparing Configurations", "arrow.clockwise", style.count) }
             if document.showsUncommittedGeometry { return ("Configuration Preview · Uncommitted", "eye", style.count) }
@@ -690,6 +695,7 @@ struct WorkspaceView: View {
                     Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
                     Button("Product Configurations…", action: document.beginProductConfigurations).disabled(!document.canEditProductConfigurations)
                     Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
+                    Button("Manufacturing Checks…", action: document.beginManufacturingChecks).disabled(!document.canBeginManufacturingChecks)
                     Button("Exploded View…", action: document.beginExplodedView).disabled(!document.canEditExplodedView)
                     Button("Make Independent…", action: document.beginMakeInstanceIndependent)
                         .disabled(!document.canMakeInstanceIndependent)
@@ -730,6 +736,8 @@ struct WorkspaceView: View {
         } else if let configurationEditorID = document.productConfigurationEditorID {
             ProductConfigurationsEditor(document: document, chooseSTLArchive: chooseConfigurationSTLArchive,
                                         chooseFabricationPackage: chooseConfigurationFabricationPackage).id(configurationEditorID)
+        } else if let checksEditorID = document.manufacturingChecksEditorID {
+            ManufacturingChecksEditor(document: document).id(checksEditorID)
         } else if let motionEditorID = document.assemblyMotionEditorID {
             AssemblyMotionEditor(document: document).id(motionEditorID)
         } else if let explodedEditorID = document.explodedEditorID {

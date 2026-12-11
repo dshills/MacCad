@@ -72,6 +72,11 @@ public struct SolidProperties: Sendable {
     }
 }
 
+public struct LaserCapEvidence: Sendable {
+    public let thickness: Double
+    public let occupiedArea: Double
+}
+
 /// A supported opening in the published solid's face map.
 public struct ShellFaceOpening: Equatable, Sendable {
     public let ordinal: UInt32, normal: SIMD3<Double>, area: Double, depth: Double
@@ -2034,6 +2039,25 @@ public final class GeometryService: Sendable {
             var plane = MCGPlane()
             try Self.check(mcg_planar_face_centroid(solid.pointer, name, &plane))
             return (plane.origin.vector, plane.normal.vector)
+        }
+    }
+
+    /// Verifies complete opposing sheet caps and their occupied volume along the expected extrusion axis.
+    public func laserCapEvidence(_ solid: Solid, firstCap: String, secondCap: String, axis: SIMD3<Double>) async throws -> LaserCapEvidence? {
+        try await runCancellable { cancellation in
+            try withUnsafePointer(to: cancellation) { context in
+                try firstCap.withCString { first in
+                    try secondCap.withCString { second in
+                        var proof = MCGLaserCapProof()
+                        let status = mcg_laser_cap_evidence(solid.pointer, first, second, MCGPoint(axis),
+                                                            WorkerCancellation.nativeCheck, context, &proof)
+                        if status.code == MCG_CANCELLED { throw CancellationError() }
+                        try Self.check(status)
+                        guard proof.outcome == MCG_LASER_CAP_VERIFIED else { return nil }
+                        return LaserCapEvidence(thickness: proof.thickness, occupiedArea: proof.occupiedArea)
+                    }
+                }
+            }
         }
     }
 

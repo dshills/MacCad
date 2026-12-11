@@ -227,9 +227,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 : (increasedContrast ? MTLClearColorMake(0.015, 0.02, 0.03, 1) : ViewportRenderer.background)
             let baseParts = document.visibleGeometry
             var parts = refinements.isEmpty ? baseParts : baseParts.map { $0.usingDisplayMesh(in: refinements) }
-            let colliding = document.assemblyMotionInterference?.collidingBodyIDs ?? []
+            let highlighted = (document.assemblyMotionInterference?.collidingBodyIDs ?? []).union(document.manufacturingHighlightedBodyIDs)
             let colors = baseParts.map { body -> SIMD3<Float>? in
-                if colliding.contains(body.id) { return SIMD3(0.96, 0.41, 0.14) }
+                if highlighted.contains(body.id) { return SIMD3(0.96, 0.41, 0.14) }
                 guard let rgba = body.rgba, rgba.count == 4 else { return nil }
                 return SIMD3(Float(rgba[0]), Float(rgba[1]), Float(rgba[2]))
             }
@@ -256,18 +256,19 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                     else if showingRoles { indices { $0.version == document.command?.target } }
                     else if measureSubshapes || document.confirmation != nil || document.showsUncommittedGeometry
                                 || document.isChoosingSketchPlane || document.pathPlane != nil || document.midplane != nil
-                                || document.angledPlane != nil || document.vertexPlane != nil || document.assemblyMotionEditorID != nil { IndexSet() }
+                                || document.angledPlane != nil || document.vertexPlane != nil || document.assemblyMotionEditorID != nil
+                                || document.manufacturingChecksEditorID != nil { IndexSet() }
                     else { indices { Set(document.focusedBodies.map(\.id)).contains($0.id) } }
                 let tools: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.second } }
                     else if showingRoles { indices { Set(document.command?.booleanTools ?? []).contains($0.version) } }
                     else { IndexSet() }
                 let presets = document.viewportAppearancePresets
                 let visiblePresets = presets.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: parts.enumerated().compactMap { index, body in
-                    colliding.contains(body.id) ? nil : presets[body.id].map { (index, $0) }
+                    highlighted.contains(body.id) ? nil : presets[body.id].map { (index, $0) }
                 })
                 renderer.bodyAppearance = .init(selectedBodies: selection, tools: tools, showingRoles: showingRoles,
                                                 checkingInterference: checkingInterference,
-                                                changedBodies: document.changedBodyIndices(in: parts).subtracting(indices { colliding.contains($0.id) }),
+                                                changedBodies: document.changedBodyIndices(in: parts).subtracting(indices { highlighted.contains($0.id) }),
                                                 increasedContrast: increasedContrast, light: light, presets: visiblePresets)
                 sketches = exploded ? [] : document.viewportSketches; sketchProjection = nil
                 try updateSketchPaths(for: document)

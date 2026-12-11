@@ -2969,6 +2969,18 @@ Rendered and visually inspected the final native A3 PDF. The orthographic views 
 
 The December 11, 2026 full Xcode run reported 898 passes, three opt-in skips, and zero failures in 281.26 seconds of testing. The source checksums matched the focused snapshot. All test instances exited, managed scratch was empty, and recovery matched its baseline.
 
+## Manufacturing Checks
+
+FDM measured 80 mm² of downward-facing facets on a moved T-shaped solid using its current build plane. Flat stock resting on its own build plane produced no overhang finding. A hidden solid that shared 32 mm³ with its neighbor appeared in the interference report. A face-touching solid produced no positive-volume finding. The bounded facet scan reported incomplete coverage when its triangle allowance was exhausted.
+
+CNC flagged a 2.5 mm bore against a 4 mm tool and its 4.8× blind depth. The correction changed the shaft dimension, cleared both findings, preserved its separate depth binding and shared parameter definition, and kept the native body identity through Undo, Redo, and reopening. A correction above the counterbore's diameter could not produce a candidate. A valid correction preserved the seat and cleared the old tap-drill preset. Fitted-part checks identified the authored wall and clearance, and the clearance preview measured the proposed 0.3 mm gap.
+
+Laser verified axial through-cuts on a 3 mm plate and verified an extrusion born sideways after it was moved upright. A tilted body, a counterbore, and two identical cap openings separated by an interior web required review. Native cap probes also rejected equal-area shifted openings and an enclosed missing volume while accepting round holes and a rounded through slot.
+
+In the development app, opened a disposable counterbored mounting plate through **Model → Manufacturing Checks**. The CNC check with a 6 mm tool highlighted the plate in orange and reported its 5.2 mm shaft diameter. **Fit Finding** framed it. Switched between **Show Current** and the uncommitted preview. **Apply Correction** displayed a 6 mm shaft and retained the 10 mm counterbore. Undo restored the 5.2 mm shaft and its `bore_diameter` link. Discarded the trial changes and quit the test app. The native hosted workflow also verified temporary reveal of hidden stock, stale-preview invalidation after rechecking, and one-step Undo.
+
+The final inspector walkthrough showed the finding, preview status, and Apply control alongside the highlighted plate. The seven focused Xcode checks passed in 2.33 seconds. The December 11, 2026 full Xcode run reported 905 passes, three opt-in skips, and zero failures in 280.86 seconds of testing. Source checksums matched the focused run and the final integrated build. Both walkthrough instances and the test host exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test window’s temporary macOS state.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

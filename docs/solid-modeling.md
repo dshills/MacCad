@@ -46,6 +46,18 @@ Unzip the archive and open `project.maccad` to continue editing the variant. Kee
 
 The fabrication package supports up to 64 solids and a 64 MiB ZIP. If the export reports an invalid body, insufficient mesh precision, or an unavailable drawing annotation, fix the indicated issue and compare again. Some modeled helical parts can exceed the STEP round-trip tolerance. For those parts, use the regular STEP export when you need a STEP file. Export keeps the live model and its history available, and a failed or canceled export preserves any existing ZIP.
 
+## Run manufacturing checks
+
+1. Choose **Model → Manufacturing Checks** or open it from Command Search. Pick **FDM**, **CNC**, or **Laser**, set the thresholds for your setup, and choose **Check**. The report includes active solids at their assembled positions, including hidden solids.
+2. Select a finding to highlight its bodies. **Fit Finding** frames those bodies. Use **Show Feature** to locate the authored operation when the finding has one. Closing the inspector restores the previous view and selection.
+3. For a supported dimension change, choose **Preview Correction**. Switch between **Show Current** and **Show Preview** to compare the model. Choose **Apply Correction** to keep the verified edit in one Undo step. A correction sets the selected feature field to the proposed value. Its shared parameter definitions and other bindings remain available.
+
+- **FDM** measures downward-facing display facets above each part's own lowest world Z. The overhang angle is measured from the horizontal build plane. Review support structures and bridging separately.
+- **CNC** compares authored Hole shaft diameters with the selected tool and marks blind holes deeper than four shaft diameters for reach review. Check through-holes, general pockets and access against the planned setup.
+- **Laser** checks retained axial extrusions and straight through-cuts. For verified sheet bodies, the trimmed end profiles coincide through the thickness and enclose the expected volume. Review stock, kerf and local web sizes before cutting.
+
+All three reports screen authored fitted walls, fit clearances, unmodified extrusion thicknesses, and positive-volume solid interference at the current pose. **Check Incomplete** lists any geometry or limits that prevented full screening. These checks cover the documented geometry and setup assumptions.
+
 ## Solid appearance
 
 Select a body and use **Appearance** in its inspector to choose **Plastic**, **Steel**, or **Aluminum**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.

@@ -12,7 +12,7 @@ struct CommandSearch: View {
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart
-        case productConfigurations
+        case productConfigurations, manufacturingChecks
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
 
         private struct Spec {
@@ -106,6 +106,9 @@ struct CommandSearch: View {
             case .productConfigurations: Spec("Product Configurations", "parameter overrides save current capture recapture compare variant alternatives family table", {
                 $0.documentParameters.isEmpty && $0.productConfigurations.isEmpty ? "Add document parameters" : nil
             }) { $0.beginProductConfigurations() }
+            case .manufacturingChecks: Spec("Manufacturing Checks", "fabrication fdm 3d printing cnc machining laser sheet cutting overhang tool fit clearance minimum wall", {
+                $0.part.active.isEmpty ? "Create or import a solid" : nil
+            }) { $0.beginManufacturingChecks() }
             case .fitSelection: Spec("Fit Selection", "zoom selected detail focus", { $0.canFitSelection ? nil : "Select a visible sketch, body, or subshape" }) { $0.fitSelection() }
             case .tangentEdges: Spec("Toggle Tangent Edges", "show hide smooth joins viewport") { $0.toggleTangentEdges() }
             case .projectEdge: Spec("Project Edge", "linked profile construction reference solid spline", { $0.canProjectSketchEdge ? nil : "Finish the current interaction and choose an earlier solid with a projectable edge" }) { $0.beginSketchProjection() }
@@ -189,7 +192,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
-                       .assemblyMotion, .screwDrive, .productConfigurations] : []
+                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
                     + [.thinExtrude, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]

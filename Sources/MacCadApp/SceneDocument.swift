@@ -152,7 +152,7 @@ final class SceneDocument: ObservableObject {
         case none, sketch(SketchSession), sketchPlane([ViewportDatum]), pathPlane(PathPlaneDraft)
         case midplane(MidplaneDraft), angledPlane(AngledPlaneDraft), vertexPlane(VertexPlaneDraft)
         case faceRepair(FaceReferenceRepair), command(ModelCommand), parameters, featureMove(FeatureMoveDraft)
-        case independentInstance(CADID), productConfigurations(UUID)
+        case independentInstance(CADID), productConfigurations(UUID), manufacturingChecks(UUID)
         case nativeInsertion(NativeInsertionDraft)
     }
 
@@ -217,6 +217,10 @@ final class SceneDocument: ObservableObject {
     @Published private var savedConfigurationComparison: ConfigurationComparison?
     @Published private(set) var productConfigurationPreviewID: CADID?
     @Published private(set) var configurationFabricationDrawingBodyID: CADID?
+    @Published private var savedManufacturingChecksReport: ManufacturingChecks.Report?
+    @Published private(set) var manufacturingFindingID: String?
+    @Published private var manufacturingCorrectionPreview: ManufacturingCorrectionPreview?
+    @Published private(set) var showsManufacturingCorrection = false
     enum AssemblyMotionStart {
         case standard, createDrive(preferredNut: CADID?), selectDrive(CADID)
     }
@@ -483,6 +487,11 @@ final class SceneDocument: ObservableObject {
         return nil
     }
 
+    var manufacturingChecksEditorID: UUID? {
+        if case .manufacturingChecks(let id) = editingMode { return id }
+        return nil
+    }
+
     private(set) var nativeInsertion: NativeInsertionDraft? {
         get { if case .nativeInsertion(let draft) = editingMode { draft } else { nil } }
         set {
@@ -588,6 +597,7 @@ final class SceneDocument: ObservableObject {
         if assemblyMotionEditorID != nil { return assemblyMotionFaceRequest != nil && !isWorking }
         return !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
             && independentInstance == nil && nativeInsertion == nil && productConfigurationEditorID == nil && confirmation == nil
+            && manufacturingChecksEditorID == nil
             && (faceRepair != nil || (!isWorking && preview == nil && (sketch == nil || sketchEdgeProjection != nil)))
     }
     var unit: LengthUnit { part.package.manifest.displayLengthUnit }
@@ -663,6 +673,132 @@ final class SceneDocument: ObservableObject {
         let candidate = try await history.prepareParameterEdit(package)
         try Task.checkCancellation()
         return candidate
+    }
+
+    var canBeginManufacturingChecks: Bool {
+        canStartFeature && featureInsertion == nil && !saving && !isExporting && exportRequest == nil && !commandSearch
+            && !part.active.isEmpty
+    }
+
+    var manufacturingChecksReport: ManufacturingChecks.Report? {
+        guard manufacturingChecksEditorID != nil, let report = savedManufacturingChecksReport,
+              report.evaluationID == part.evaluationID, report.documentID == part.package.manifest.documentId,
+              report.revision == part.package.manifest.revision else { return nil }
+        return report
+    }
+
+    var selectedManufacturingFindingID: String? { selectedManufacturingFinding?.id }
+
+    var selectedManufacturingFinding: ManufacturingChecks.Finding? {
+        guard let id = manufacturingFindingID else { return nil }
+        return manufacturingChecksReport?.findings.first { $0.id == id }
+    }
+
+    var manufacturingHighlightedBodyIDs: Set<CADID> {
+        Set(selectedManufacturingFinding?.bodyIDs ?? [])
+    }
+
+    private var currentManufacturingCorrection: ManufacturingCorrectionPreview? {
+        guard let preview = manufacturingCorrectionPreview, let report = manufacturingChecksReport,
+              preview.reportID == report.id, preview.sourceEvaluationID == report.evaluationID,
+              preview.findingID == manufacturingFindingID, preview.updatedReport.settings == report.settings else { return nil }
+        return preview
+    }
+
+    var manufacturingCorrectionReport: ManufacturingChecks.Report? { currentManufacturingCorrection?.updatedReport }
+
+    var canApplyManufacturingCorrection: Bool {
+        showsManufacturingCorrection && currentManufacturingCorrection != nil && !isWorking && !saving && !fileFinalizing
+    }
+
+    func beginManufacturingChecks() {
+        guard canBeginManufacturingChecks else { return }
+        finishMeasurement(); saveViewForEditing()
+        error = nil; editingMode = .manufacturingChecks(UUID()); viewportGeneration = UUID()
+    }
+
+    func cancelManufacturingChecks() {
+        guard manufacturingChecksEditorID != nil, !fileFinalizing else { return }
+        cancelLoad(); closeEditor(restoringSketchSelection: true); error = nil
+    }
+
+    func invalidateManufacturingChecks() {
+        guard manufacturingChecksEditorID != nil, !fileFinalizing else { return }
+        if isPreviewing { cancelLoad() }
+        clearManufacturingChecks(); error = nil
+    }
+
+    private func clearManufacturingChecks() {
+        savedManufacturingChecksReport = nil; manufacturingFindingID = nil
+        manufacturingCorrectionPreview = nil; showsManufacturingCorrection = false
+        viewportGeneration = UUID()
+    }
+
+    @discardableResult
+    func runManufacturingChecks(_ settings: ManufacturingChecks.Settings) -> Task<Void, Never>? {
+        guard let editor = manufacturingChecksEditorID, !isWorking, !saving, !fileFinalizing else { return nil }
+        invalidateManufacturingChecks()
+        let source = part
+        return run(previewing: true) { document in
+            let report = try await ManufacturingChecks.evaluate(source, settings: settings, using: document.geometry)
+            try Task.checkCancellation()
+            guard document.manufacturingChecksEditorID == editor, document.part.evaluationID == report.evaluationID,
+                  report.documentID == document.part.package.manifest.documentId,
+                  report.revision == document.part.package.manifest.revision else { return }
+            document.savedManufacturingChecksReport = report
+        }
+    }
+
+    func selectManufacturingFinding(_ id: String?) {
+        guard let report = manufacturingChecksReport, !fileFinalizing, id != manufacturingFindingID,
+              id == nil || report.findings.contains(where: { $0.id == id }) else { return }
+        if isPreviewing { cancelLoad() }
+        manufacturingFindingID = id; manufacturingCorrectionPreview = nil; showsManufacturingCorrection = false
+        error = nil; viewportGeneration = UUID()
+    }
+
+    func fitManufacturingFinding() {
+        let ids = manufacturingHighlightedBodyIDs
+        var bounds = ViewBounds()
+        for body in visibleGeometry where ids.contains(body.id) { bounds.include(body.scene.properties) }
+        guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
+        stopCameraAnimations(); camera.fit(minimum: minimum, maximum: maximum)
+    }
+
+    func openManufacturingFindingFeature() {
+        guard !isWorking, !fileFinalizing, let featureID = selectedManufacturingFinding?.featureID else { return }
+        cancelManufacturingChecks(); selectFeature(featureID)
+    }
+
+    @discardableResult
+    func previewManufacturingCorrection() -> Task<Void, Never>? {
+        guard let editor = manufacturingChecksEditorID, let report = manufacturingChecksReport,
+              let finding = selectedManufacturingFinding, finding.correction != nil, !isWorking, !saving, !fileFinalizing else { return nil }
+        manufacturingCorrectionPreview = nil; showsManufacturingCorrection = false; viewportGeneration = UUID()
+        return run(previewing: true) { document in
+            let preview = try await document.history.prepareManufacturingCorrection(in: report, findingID: finding.id)
+            try Task.checkCancellation()
+            guard document.manufacturingChecksEditorID == editor, document.manufacturingChecksReport?.id == preview.reportID,
+                  document.manufacturingFindingID == preview.findingID, document.part.evaluationID == preview.sourceEvaluationID else { return }
+            document.manufacturingCorrectionPreview = preview
+            document.showsManufacturingCorrection = true
+            document.viewportGeneration = UUID()
+        }
+    }
+
+    func showCurrentManufacturingGeometry() { setManufacturingCorrectionVisible(false) }
+
+    func showManufacturingCorrectionPreview() { setManufacturingCorrectionVisible(true) }
+
+    private func setManufacturingCorrectionVisible(_ visible: Bool) {
+        guard currentManufacturingCorrection != nil, !isWorking, !fileFinalizing, showsManufacturingCorrection != visible else { return }
+        showsManufacturingCorrection = visible; viewportGeneration = UUID()
+    }
+
+    func applyManufacturingCorrection() {
+        guard canApplyManufacturingCorrection, let preview = currentManufacturingCorrection else { return }
+        do { try accept(preview.candidate, selection: preview.featureID) }
+        catch { report(error) }
     }
 
     var productConfigurations: [ModelConfiguration] { part.package.manifest.configurations }
@@ -1013,7 +1149,8 @@ final class SceneDocument: ObservableObject {
 
     var viewportSubshapePicks: [Pick] {
         if let pick = assemblyMotionFaceSelection?.pick { return [pick] }
-        guard showsModelInputs, !isChoosingSketchPlane, !isEditingParameters, productConfigurationEditorID == nil else { return [] }
+        guard showsModelInputs, !isChoosingSketchPlane, !isEditingParameters,
+              productConfigurationEditorID == nil, manufacturingChecksEditorID == nil else { return [] }
         if let projection = sketchEdgeProjection { return [projection.source].compactMap { $0 } }
         switch editingMode {
         case .angledPlane(let draft):
@@ -1065,12 +1202,14 @@ final class SceneDocument: ObservableObject {
 
     var showsUncommittedGeometry: Bool {
         if assemblyMotionCandidate != nil || nativeInsertion?.candidate != nil || productConfigurationPreview != nil { return true }
+        if showsManufacturingCorrection && currentManufacturingCorrection != nil { return true }
         return confirmation != nil || isEditingParameters ? reviewView == .proposed && (confirmation != nil || preview != nil) : preview != nil
     }
     var displayPart: PartEvaluation {
         if let assemblyMotionCandidate { return assemblyMotionCandidate.result }
         if let candidate = nativeInsertion?.candidate { return candidate.result }
         if let preview = productConfigurationPreview { return preview }
+        if showsManufacturingCorrection, let correction = currentManufacturingCorrection { return correction.candidate.result }
         if let confirmation { return reviewView == .proposed ? confirmation.result : part }
         return showsUncommittedGeometry ? preview?.result ?? authoringPart : authoringPart
     }
@@ -1199,6 +1338,12 @@ final class SceneDocument: ObservableObject {
         default: break
         }
         let displayed = displayPart
+        if manufacturingChecksEditorID != nil {
+            let highlighted = manufacturingHighlightedBodyIDs
+            return displayed.assembledBodies.filter { body in
+                highlighted.contains(body.id) || (visible.contains(body.id) && (bodyIsolation?.ids.contains(body.id) ?? true))
+            }
+        }
         if nativeInsertion?.candidate != nil {
             return displayed.bodies.compactMap { body in
                 guard part.active[body.id] == nil || visible.contains(body.id) else { return nil }
@@ -2023,6 +2168,7 @@ final class SceneDocument: ObservableObject {
     @discardableResult
     func openPart(_ url: URL, replacing: Bool = false) -> Task<Void, Never> {
         if configurationArchiveRequest != nil { cancelExport() }
+        if manufacturingChecksEditorID != nil { cancelManufacturingChecks() }
         return run(openingNativeFile: true) { document in
             do {
                 let loaded = try await NativePackage.load(url)
@@ -2055,6 +2201,7 @@ final class SceneDocument: ObservableObject {
     @discardableResult
     func openCopy(_ source: PartPackage, claim: RecoveryStore.Claim? = nil) -> Task<Void, Never> {
         if configurationArchiveRequest != nil { cancelExport() }
+        if manufacturingChecksEditorID != nil { cancelManufacturingChecks() }
         return run(openingNativeFile: true) { document in
             var package = source; package.manifest.reidentify(CADID()); package.manifest.revision = 1
             let evaluated = try await document.history.prepareOpen(package)
@@ -2105,6 +2252,7 @@ final class SceneDocument: ObservableObject {
                     if let copiedID {
                         if self.isPreviewing { self.cancelLoad() }
                         if self.productConfigurationEditorID != nil { self.clearProductConfigurationComparison() }
+                        if self.manufacturingChecksEditorID != nil { self.clearManufacturingChecks() }
                         let candidate = self.history.reidentify(copiedID, preserving: self.nativeInsertion?.candidate ?? self.confirmation)
                         if self.nativeInsertion != nil { self.nativeInsertion?.candidate = candidate }
                         else { self.confirmation = candidate }
@@ -6832,6 +6980,7 @@ final class SceneDocument: ObservableObject {
         if commandSearch { commandSearch = false; return }
         if assemblyMotionEditorID != nil { cancelAssemblyMotion(); return }
         if productConfigurationEditorID != nil { cancelProductConfigurations(); return }
+        if manufacturingChecksEditorID != nil { cancelManufacturingChecks(); return }
         if !editing, measurementMode != nil { finishMeasurement(); return }
         if !editing { picks = []; selectedBody = nil; selectedFeature = nil }
         resolveImport(accept: false); cancelLoad(); restoreReviewCamera()
@@ -8287,6 +8436,7 @@ final class SceneDocument: ObservableObject {
     private func closeEditor(restoringSketchSelection: Bool = false) {
         if assemblyMotionEditorID != nil { cancelAssemblyMotion() }
         if productConfigurationEditorID != nil { clearProductConfigurationComparison() }
+        if manufacturingChecksEditorID != nil { clearManufacturingChecks() }
         if explodedEditorID != nil || isShowingExplodedView { closeExplodedEditor() }
         clearEdgeInspection(); retireSketchSolves()
         canceledSketchGestures.removeAll()

@@ -9889,6 +9889,110 @@ MCGStatus mcg_planar_face_centroid(const MCGShape *shape, const char *key, MCGPl
     });
 }
 
+MCGStatus mcg_laser_cap_evidence(const MCGShape *solid, const char *firstCap, const char *secondCap, MCGPoint axis,
+                                 MCGShouldCancel shouldCancel, const void *context, MCGLaserCapProof *proof) {
+    if (!proof) { return status(MCG_INVALID_INPUT, "A laser cap evidence output is required."); }
+    *proof = {};
+    gp_Pnt unused;
+    gp_Dir stockAxis;
+    if (!solid || !firstCap || !secondCap || !*firstCap || !*secondCap || !parseOriginNormal({}, axis, unused, stockAxis)) {
+        return status(MCG_INVALID_INPUT, "Laser cap evidence requires a solid, two cap references and an extrusion axis.");
+    }
+    const auto cancelled = status(MCG_CANCELLED, "Laser cap verification was canceled.");
+    if (shouldCancel && shouldCancel(context)) { return cancelled; }
+    const auto check = guarded([&] {
+        occ::handle<LeadProgress> progress;
+        if (shouldCancel) { progress = new LeadProgress(shouldCancel, context); }
+        const auto reject = [&](MCGLaserCapOutcome outcome) {
+            proof->outcome = outcome;
+            return status();
+        };
+        // Limit the exact face Boolean and whole-body measurement to tractable
+        // extrusion geometry. An exhausted proof is an unsupported check.
+        if (mapShapes(solid->solid, TopAbs_FACE).Extent() > 256 || mapShapes(solid->solid, TopAbs_EDGE).Extent() > 1024) {
+            return reject(MCG_LASER_CAP_UNAVAILABLE);
+        }
+        MCGProperties measured{};
+        if (oneValidSolid(solid->solid, measured).code != MCG_OK) { return reject(MCG_LASER_CAP_UNAVAILABLE); }
+        if (leadCancelled(progress)) { return cancelled; }
+
+        TopoDS_Face first, second;
+        gp_Pln firstPlane, secondPlane;
+        if (resolvePlanarFace(solid, firstCap, first, firstPlane, true).code != MCG_OK
+            || resolvePlanarFace(solid, secondCap, second, secondPlane, true).code != MCG_OK
+            || !isOriented(first) || !isOriented(second) || first.IsSame(second)) {
+            return reject(MCG_LASER_CAP_REFERENCE);
+        }
+        const auto closedTrim = [](const TopoDS_Face &face) {
+            if (BRepTools::OuterWire(face).IsNull()) { return false; }
+            for (TopoDS_Iterator it(face); it.More(); it.Next()) {
+                const auto &wire = it.Value();
+                if (wire.ShapeType() != TopAbs_WIRE || !isOriented(wire) || !BRep_Tool::IsClosed(wire)) { return false; }
+            }
+            return true;
+        };
+        if (!closedTrim(first) || !closedTrim(second)) { return reject(MCG_LASER_CAP_REFERENCE); }
+        constexpr double angularTolerance = 1e-9;
+        const auto normal = firstPlane.Axis().Direction();
+        const auto inward = normal.Reversed(), opposite = secondPlane.Axis().Direction();
+        if (!normal.IsParallel(stockAxis, angularTolerance) || !normal.IsOpposite(opposite, angularTolerance)) {
+            return reject(MCG_LASER_CAP_AXIS);
+        }
+        const double thickness = gp_Vec(firstPlane.Location(), secondPlane.Location()).Dot(gp_Vec(inward));
+        if (!(thickness > Precision::Confusion()) || !std::isfinite(thickness)) { return reject(MCG_LASER_CAP_AXIS); }
+
+        gp_Trsf transform;
+        transform.SetDisplacement(gp_Ax3(firstPlane.Location(), inward), gp_Ax3());
+        const TopLoc_Location local(transform);
+        Bnd_Box bounds;
+        BRepBndLib::AddOptimal(solid->solid.Moved(local), bounds, false, false);
+        const double boundsTolerance = std::max(Precision::Confusion(), thickness * 1e-9);
+        if (bounds.IsVoid() || bounds.IsOpen() || std::abs(bounds.CornerMin().Z()) > boundsTolerance
+            || std::abs(bounds.CornerMax().Z() - thickness) > boundsTolerance) {
+            return reject(MCG_LASER_CAP_STOCK_BOUNDS);
+        }
+        if (leadCancelled(progress)) { return cancelled; }
+
+        // Preserve complete planar trims, including every opening. Move only
+        // along the thickness axis, so a shifted opening cannot be registered away.
+        const auto shift = translationLocation(gp_Vec(0, 0, -thickness));
+        const auto bottom = BRepBuilderAPI_Copy(first.Moved(local).Oriented(TopAbs_FORWARD), false, false).Shape();
+        const auto top = BRepBuilderAPI_Copy(second.Moved(shift * local).Oriented(TopAbs_FORWARD), false, false).Shape();
+        BRepAlgoAPI_Common common;
+        NCollection_List<TopoDS_Shape> faces, tools;
+        faces.Append(bottom);
+        tools.Append(top);
+        common.SetArguments(faces);
+        common.SetTools(tools);
+        common.SetNonDestructive(true);
+        common.SetRunParallel(false);
+        common.SetToFillHistory(false);
+        common.Build(Message_ProgressIndicator::Start(progress));
+        if (leadCancelled(progress)) { return cancelled; }
+        if (!common.IsDone() || common.HasErrors() || common.HasWarnings() || common.Shape().IsNull()) {
+            return reject(MCG_LASER_CAP_UNAVAILABLE);
+        }
+        const double firstArea = surfaceArea(bottom, 1e-10), secondArea = surfaceArea(top, 1e-10);
+        const double occupied = surfaceArea(common.Shape(), 1e-10);
+        const double areaTolerance = std::max(1e-8, std::max(firstArea, secondArea) * 1e-9);
+        if (!(std::isfinite(firstArea) && std::isfinite(secondArea) && std::isfinite(occupied)
+            && firstArea > 0 && secondArea > 0 && occupied > 0 && std::abs(firstArea - occupied) <= areaTolerance
+            && std::abs(secondArea - occupied) <= areaTolerance)) {
+            return reject(MCG_LASER_CAP_REGION);
+        }
+        const double sheetVolume = occupied * thickness;
+        if (!(std::isfinite(sheetVolume)
+            && std::abs(measured.volume - sheetVolume) <= std::max(1e-7, sheetVolume * 1e-8))) {
+            return reject(MCG_LASER_CAP_VOLUME);
+        }
+        if (leadCancelled(progress)) { return cancelled; }
+        *proof = {MCG_LASER_CAP_VERIFIED, thickness, occupied};
+        return status();
+    });
+    if (shouldCancel && shouldCancel(context)) { *proof = {}; return cancelled; }
+    return check;
+}
+
 namespace {
 MCGStatus trimmedDistance(TopAbs_ShapeEnum firstType, const MCGShape *first, const char *firstKey, uint32_t firstOrdinal,
                           TopAbs_ShapeEnum secondType, const MCGShape *second, const char *secondKey, uint32_t secondOrdinal,

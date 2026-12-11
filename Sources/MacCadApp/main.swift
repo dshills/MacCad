@@ -755,6 +755,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func measure() { current?.sceneDocument.measure() }
     @objc private func editParameters() { current?.sceneDocument.beginParameterEditing() }
     @objc private func editProductConfigurations() { current?.sceneDocument.beginProductConfigurations() }
+    @objc private func manufacturingChecks() { current?.sceneDocument.beginManufacturingChecks() }
     @objc private func fit() { current?.sceneDocument.fit() }
     @objc private func fitSelection() { current?.sceneDocument.fitSelection() }
     @objc private func isolateSelection() { current?.sceneDocument.isolateSelection() }
@@ -834,6 +835,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(selectBodyFromNavigator): return doc.map { !$0.editing && !$0.part.bodies.isEmpty } ?? false
         case #selector(editParameters): return doc?.canEditParameters == true
         case #selector(editProductConfigurations): return doc?.canEditProductConfigurations == true
+        case #selector(manufacturingChecks): return doc?.canBeginManufacturingChecks == true
         case #selector(findCommand): return doc?.canFindCommand == true
         case #selector(findInNavigator): return doc?.canFindInNavigator == true
         case #selector(newSketch): return doc?.canStartFeature == true && doc?.commandSearch == false
@@ -914,6 +916,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         modeling.addItem(.separator())
         add("Make Independent…", #selector(makeInstanceIndependent), to: modeling)
         add("Assembly Motion…", #selector(editAssemblyMotion), to: modeling)
+        add("Manufacturing Checks…", #selector(manufacturingChecks), to: modeling)
         add("Measure", #selector(measure), to: modeling)
 
         let view = menu("View")

@@ -310,6 +310,14 @@ typedef struct { const char *key; uint32_t ordinal; } MCGFaceAlias;
 size_t mcg_rigid_face_alias_capacity(const MCGShape *shape);
 MCGStatus mcg_rigid_face_aliases(const MCGShape *shape, MCGFaceAlias *aliases, size_t capacity, size_t *count);
 MCGStatus mcg_face_plane(const MCGShape *shape, const char *key, uint32_t meshOrdinal, MCGPlane *out);
+typedef enum {
+    MCG_LASER_CAP_UNAVAILABLE, MCG_LASER_CAP_VERIFIED, MCG_LASER_CAP_REFERENCE,
+    MCG_LASER_CAP_AXIS, MCG_LASER_CAP_STOCK_BOUNDS, MCG_LASER_CAP_REGION, MCG_LASER_CAP_VOLUME
+} MCGLaserCapOutcome;
+typedef struct { MCGLaserCapOutcome outcome; double thickness, occupiedArea; } MCGLaserCapProof;
+/* Prove the current solid's opposing trim regions and nominal sheet volume along the given axis. */
+MCGStatus mcg_laser_cap_evidence(const MCGShape *solid, const char *firstCap, const char *secondCap, MCGPoint axis,
+                                 MCGShouldCancel shouldCancel, const void *context, MCGLaserCapProof *proof);
 // Lists persistent straight boundary edges by their one-based mesh ordinals.
 // Pass NULL and zero capacity to query the count before allocating the buffer.
 MCGStatus mcg_face_hinge_edges(const MCGShape *shape, const char *faceKey,
