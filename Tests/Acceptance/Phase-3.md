@@ -2199,6 +2199,14 @@ Two focused hosted tests passed. The repair test exercised a missing rim, a pers
 
 The full hosted Xcode suite ran on an isolated snapshot of `e4b7e0a` with the thread changes, excluding concurrent onboarding edits. It finished in 159.19 seconds with 760 passes, three opt-in skips, and zero failures. All test app instances exited. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Find and edit parameters in a large ledger
+
+Opened a disposable enclosure with 77 named parameters. Searching for **Enclosure height** and **wall thick** found `enclosure_height` and `wall_thickness` below the 72 auxiliary entries. Return in the filter did not start Preview. Each edit survived changing the search. Following **lid_clearance** from **Uses of enclosure_height** cleared the filter, scrolled to the dependent row, and showed its updated 24.5 mm value. **Add Parameter** remained visible with no search results, and Return in its rename popover named the new draft.
+
+With every edited row filtered out, Preview and Apply increased the enclosure height from 26 to 28 mm and the wall from 3 to 3.5 mm, producing 39,030.92 mm³. One Undo restored the original 34,611.734 mm³ solid and Redo restored the changes. After reopening, the enclosure was Valid and the new `inspection_gap` still evaluated `lid_clearance / 2` as 12.25 mm. Five focused hosted tests passed, covering name matching, links and rename, preview and scrub transactions, and native package replay.
+
+The full hosted Xcode suite ran on an isolated snapshot of `09c64b8` with the parameter editor changes, excluding concurrent onboarding edits. It finished in 159.12 seconds with 760 passes, three opt-in skips, and zero failures. All test app instances exited. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

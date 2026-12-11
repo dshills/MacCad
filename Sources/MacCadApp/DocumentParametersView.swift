@@ -65,6 +65,9 @@ struct DocumentParametersView: View {
     @State private var renameError: String?
     @State private var scrubError: String?
     @State private var scrubbedManifest: PartManifest?
+    @State private var filterText = ""
+    @State private var revealedParameter: UUID?
+    @FocusState private var filterFocused: Bool
     @FocusState private var renameFocused: Bool
     @FocusState private var focusedExpression: UUID?
     @State private var inspectedUses: UUID?
@@ -86,24 +89,13 @@ struct DocumentParametersView: View {
         let hasChanges = evaluation.manifest != document.part.package.manifest
         let canApply = hasChanges && (evaluation.validDraft.map(document.canApplyParameterPreview) ?? false)
         VStack(alignment: .leading, spacing: 10) {
-            Text("Document Parameters").font(.headline).accessibilityAddTraits(.isHeader)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if items.isEmpty {
-                        Text("Use parameter names in sketch dimensions, modeling inputs, and shop drawing section coordinates.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    ForEach($items) { $item in
-                        let usage = evaluation.uses?[item.name] ?? ParameterUsage()
-                        parameterRow($item, value: evaluation.values?[item.name], usage: evaluation.uses == nil ? nil : usage)
-                        if inspectedUses == item.id, evaluation.uses != nil {
-                            usagePanel(item, usage: usage, canOpenFeature: !hasChanges && !document.isWorking)
-                        }
-                        Divider()
-                    }
-                    Button("Add Parameter", systemImage: "plus", action: add).disabled(items.count >= 128)
-                }.frame(maxWidth: .infinity, alignment: .leading)
+            HStack {
+                Text("Document Parameters").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 6)
+                Button("Add Parameter", systemImage: "plus", action: add).controlSize(.small).disabled(items.count >= 128)
             }
+            if !items.isEmpty { filterField }
+            parameterList(canOpenFeature: !hasChanges && !document.isWorking)
             if document.preview != nil, document.confirmation == nil { comparison }
             if let error = evaluation.error ?? scrubError ?? document.error { ErrorBanner(message: error) }
             HStack {
@@ -111,7 +103,7 @@ struct DocumentParametersView: View {
                 Spacer(minLength: 8)
                 if document.isPreviewing { ProgressView().controlSize(.small) }
                 Button(canApply ? "Apply" : "Preview") { submitDraft(applying: canApply) }
-                    .keyboardShortcut(focusedExpression == nil ? .defaultAction : nil)
+                    .keyboardShortcut(focusedExpression == nil && !filterFocused && renaming == nil ? .defaultAction : nil)
                     .buttonStyle(.borderedProminent)
                     .disabled(evaluation.validDraft == nil || !hasChanges || document.isWorking)
             }
@@ -127,6 +119,53 @@ struct DocumentParametersView: View {
                 document.previewParameterScrub(evaluation.validDraft)
             } else {
                 document.parameterDraftChanged(evaluation.validDraft)
+            }
+        }
+    }
+
+    private var filterField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField("Filter parameters", text: $filterText)
+                .textFieldStyle(.plain)
+                .focused($filterFocused)
+                .onSubmit { filterFocused = false }
+            if !filterText.isEmpty {
+                Button { filterText = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.plain).accessibilityLabel("Clear parameter filter")
+            }
+        }
+        .font(.caption).padding(.horizontal, 8).padding(.vertical, 5)
+        .background(WorkspaceStyle(light: colorScheme == .light).window, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func parameterList(canOpenFeature: Bool) -> some View {
+        let filter = NavigatorFilter(filterText)
+        return ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if items.isEmpty {
+                        Text("Use parameter names in sketch dimensions, modeling inputs, and shop drawing section coordinates.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else if filter.isActive && !items.contains(where: { filter.matches($0.name) }) {
+                        Text("No matching parameters").font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach($items) { $item in
+                        if filter.matches(item.name) {
+                            let usage = evaluation.uses?[item.name] ?? ParameterUsage()
+                            VStack(alignment: .leading, spacing: 10) {
+                                parameterRow($item, value: evaluation.values?[item.name], usage: evaluation.uses == nil ? nil : usage)
+                                if inspectedUses == item.id, evaluation.uses != nil {
+                                    usagePanel(item, usage: usage, canOpenFeature: canOpenFeature)
+                                }
+                                Divider()
+                            }.id(item.id)
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onChange(of: revealedParameter) { _, id in
+                if let id { scroll.scrollTo(id, anchor: .top); revealedParameter = nil }
             }
         }
     }
@@ -269,7 +308,7 @@ struct DocumentParametersView: View {
         .popover(isPresented: Binding(get: { renaming == item.id }, set: { if !$0 && renaming == item.id { renaming = nil } })) {
             VStack(alignment: .leading, spacing: 9) {
                 Text("Rename Parameter").font(.headline)
-                TextField("Parameter name", text: $newName).focused($renameFocused)
+                TextField("Parameter name", text: $newName).focused($renameFocused).onSubmit { rename(item) }
                 if let renameError { ErrorBanner(message: renameError) }
                 HStack {
                     Spacer()
@@ -298,7 +337,7 @@ struct DocumentParametersView: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(usage.parameters, id: \.self) { name in
-                        Button { inspectedUses = items.first { $0.name == name }?.id } label: { Label(name, systemImage: "function") }
+                        Button { showDependentParameter(named: name) } label: { Label(name, systemImage: "function") }
                             .buttonStyle(.borderless)
                     }
                     ForEach(usage.features) { feature in
@@ -323,7 +362,19 @@ struct DocumentParametersView: View {
         }.font(.caption)
     }
 
-    private func requestRename(_ item: Draft) { renameError = nil; newName = item.name; renaming = item.id }
+    private func showDependentParameter(named name: String) {
+        guard let item = items.first(where: { $0.name == name }) else { return }
+        if !NavigatorFilter(filterText).matches(name) { filterText = "" }
+        inspectedUses = item.id
+        revealedParameter = item.id
+    }
+
+    private func requestRename(_ item: Draft) {
+        filterFocused = false
+        renameError = nil
+        newName = item.name
+        renaming = item.id
+    }
 
     private func rename(_ item: Draft) {
         do {
@@ -352,7 +403,9 @@ struct DocumentParametersView: View {
         while used.contains("parameter_\(index)") { index += 1 }
         let item = Draft(name: "parameter_\(index)", kind: .length, text: "0")
         clearScrubPreviewSource()
+        filterText = ""
         items.append(item)
+        revealedParameter = item.id
         requestRename(item)
     }
 }
