@@ -155,7 +155,7 @@ While replacing either face, the viewport shows the bodies in their input positi
 
 1. Search for **Align Circular Edges** with Command-K, or open that mode in **Move / Rotate**. Choose the moving body, then pick one of its circular rims and a fixed rim on another body. The rim menus show diameters and include eligible rims on hidden bodies.
 2. Check the arrows for both axes. Use **Same Direction** or **Opposed** to orient the moving body. **Axial Offset** moves its rim center along the fixed arrow. **Twist** rotates it around that axis. Both fields accept named parameters.
-3. **Preview** and **Apply**. The feature keeps both rim references and rebuilds the moving body when either input changes. If a rim is lost, choose **Replace Reference**, then **Fit Reference Bodies** to frame the choices. The assigned bodies are available at their earlier positions even when hidden. The other rim stays assigned.
+3. Choose **Preview** to inspect the arrows at the displayed rim positions. If an edit fails, the arrows stay with the last valid preview. **Apply** keeps both rim references and rebuilds the moving body when either input changes. If a rim is lost, choose **Replace Reference**, then **Fit Reference Bodies** to frame the choices. The assigned bodies are available at their earlier positions even when hidden. The other rim stays assigned.
 
 ## Shell an enclosure
 

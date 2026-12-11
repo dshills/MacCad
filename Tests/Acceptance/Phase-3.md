@@ -2633,6 +2633,14 @@ The focused hosted checks covered omitted positions in both patterns, applying n
 
 The full hosted Xcode suite took 177.92 seconds with 796 passes, three opt-in skips, and zero failures. All test instances exited. The disposable part, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Keep both circular alignment axes visible in Preview
+
+In the native app, aligning a Ø10 mm horizontal pin with a Ø10.4 mm bore showed the two arrows before Preview. The prior build hid both arrows when it displayed the opposed alignment with a −4 mm axial offset and 30° twist. The fixed build showed the moving arrow pointing up from the proposed pin rim and the fixed arrow pointing down from the bore rim. Entering 100,001 mm disabled Apply and left both arrows at the last valid placement. Cancel preserved the saved part byte for byte.
+
+The hosted checks compared the arrows to the exact moving and fixed rims for both axis relations and offset signs. They also covered reference picking, rejecting an edit, switching between Current and Proposed with the same body version ID, and hiding an arrow when its assigned body was hidden or had moved in a later feature.
+
+The full hosted Xcode suite took 177.24 seconds with 796 passes, three opt-in skips, and zero failures. Both native instances exited. The disposable part, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

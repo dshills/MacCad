@@ -5420,15 +5420,44 @@ final class SceneDocument: ObservableObject {
         })
     }
 
+    private func circularAlignmentGuide(_ role: ModelCommand.AlignmentRole, key: String,
+                                        on body: EvaluatedBody?) -> CircularAlignmentGuide? {
+        guard let mesh = body?.scene.mesh, let edge = circularAlignmentEdge(key, in: mesh) else { return nil }
+        return CircularAlignmentGuide(role: role, center: mesh.worldPoint(edge.center), normal: edge.normal, radius: edge.radius)
+    }
+
     var circularAlignmentGuides: [CircularAlignmentGuide] {
-        guard showsModelInputs, let command, command.transformMode == .circularEdges else { return [] }
-        let displayed = visibleGeometry
-        return ModelCommand.AlignmentRole.allCases.compactMap { role in
-            guard let selection = command.alignmentSelection(command.alignmentReference(for: role)),
-                  let mesh = displayed.first(where: { $0.version == selection.body })?.scene.mesh,
-                  let edge = circularAlignmentEdge(selection.key, in: mesh) else { return nil }
-            return CircularAlignmentGuide(role: role, center: mesh.worldPoint(edge.center), normal: edge.normal, radius: edge.radius)
+        guard let command, command.kind == .transform else { return [] }
+        if showsModelInputs {
+            guard command.transformMode == .circularEdges else { return [] }
+            let displayed = visibleGeometry
+            return ModelCommand.AlignmentRole.allCases.compactMap { role in
+                guard let selection = command.alignmentSelection(command.alignmentReference(for: role)) else { return nil }
+                return circularAlignmentGuide(role, key: selection.key, on: displayed.first { $0.version == selection.body })
+            }
         }
+
+        guard showsUncommittedGeometry else { return [] }
+        let result = displayPart
+        guard let feature = result.package.manifest.features.first(where: { $0.id == command.id }),
+              case .transform(let transform) = feature.parameters, transform.faceAlignment?.referenceKind == .circularEdge,
+              let move = result.resolvedFaceMoves[feature.id],
+              case .edge(let moving, let movingKey)? = feature.inputs.dropFirst().first,
+              case .edge(let fixed, let fixedKey)? = feature.inputs.dropFirst(2).first else { return [] }
+
+        // A later version can retain the rim identity after moving or reshaping it.
+        let visible = visibleGeometry
+        let movingOutput = BodyVersion(moving.bodyId, feature.id)
+        var guides: [CircularAlignmentGuide] = []
+        if visible.contains(where: { $0.version == movingOutput }),
+           let input = circularAlignmentGuide(.moving, key: movingKey, on: result.versions[moving]) {
+            guides.append(CircularAlignmentGuide(role: input.role, center: move.rotation.act(input.center) + move.translation,
+                                                 normal: move.rotation.act(input.normal), radius: input.radius))
+        }
+        if let guide = circularAlignmentGuide(.fixed, key: fixedKey, on: visible.first(where: { $0.version == fixed })) {
+            guides.append(guide)
+        }
+        return guides
     }
 
     func canPickAlignmentReferenceInViewport(_ role: ModelCommand.AlignmentRole) -> Bool {

@@ -19311,6 +19311,79 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(abs(simd_dot(frame.normal, expectedNormal)), 1, accuracy: 1e-8)
         }
         try await check(history.current, fixedShift: .zero, offset: 3, twist: .pi / 6, same: true)
+        do {
+            let guideHistory = makeHistory(geometry: service)
+            guideHistory.open(history.current)
+            // The committed far cap is at Z27. An opposed preview at Z−2 leaves this +Z extrusion without an end face.
+            let start = try Feature.rectSketch(Point2(5, 3), Point2(7, 5), offset: 26)
+            let capLimited = Feature.extrude(start.id, distance: 1, extent: .toFace,
+                                             extraInputs: [.face(placedVersion, farCap)])
+            try await append([start, capLimited], to: guideHistory)
+            let guideDocument = try await openDocument(copyOf: guideHistory.current.package, geometry: service)
+            defer { guideDocument.cancelOperations() }
+            let before = guideDocument.part.package.manifest
+            func checkGuides(at center: SIMD3<Double>, pointing normal: SIMD3<Double>,
+                             file: StaticString = #filePath, line: UInt = #line) throws {
+                let axes = guideDocument.circularAlignmentGuides
+                XCTAssertEqual(axes.map(\.role), [.moving, .fixed], file: file, line: line)
+                let shaftAxis = try XCTUnwrap(axes.first { $0.role == .moving }, file: file, line: line)
+                let boreAxis = try XCTUnwrap(axes.first { $0.role == .fixed }, file: file, line: line)
+                assertDistance(shaftAxis.center, center, accuracy: 1e-8, file: file, line: line)
+                assertDistance(shaftAxis.normal, normal, accuracy: 1e-8, file: file, line: line)
+                assertDistance(boreAxis.center, fixedCenter, accuracy: 1e-8, file: file, line: line)
+                assertDistance(boreAxis.normal, fixedNormal, accuracy: 1e-8, file: file, line: line)
+                XCTAssertEqual(shaftAxis.radius, 4, accuracy: 1e-8, file: file, line: line)
+                XCTAssertEqual(boreAxis.radius, 5, accuracy: 1e-8, file: file, line: line)
+            }
+
+            guideDocument.editFeature(alignment.id)
+            try checkGuides(at: movingCenter, pointing: movingNormal)
+            await guideDocument.previewAndAssert()
+            let committedCenter = fixedCenter + 3 * fixedNormal
+            try checkGuides(at: committedCenter, pointing: fixedNormal)
+
+            guideDocument.toggleAlignmentReferencePicking(.fixed)
+            XCTAssertTrue(guideDocument.isPickingAlignmentReference(.fixed))
+            try checkGuides(at: movingCenter, pointing: movingNormal)
+            guideDocument.toggleAlignmentReferencePicking(.fixed)
+            await guideDocument.waitUntilIdle()
+            XCTAssertFalse(guideDocument.isPickingAlignmentReference(.fixed))
+            try checkGuides(at: committedCenter, pointing: fixedNormal)
+
+            await guideDocument.previewCommand {
+                $0.alignmentNormalRelation = .opposed
+                $0.alignmentGap = "-4 mm"
+            }
+            XCTAssertTrue(guideDocument.canApplyPreview, guideDocument.error ?? "")
+            let proposedCenter = fixedCenter - 4 * fixedNormal
+            try checkGuides(at: proposedCenter, pointing: -fixedNormal)
+
+            await guideDocument.previewCommand {
+                $0.alignmentNormalRelation = .same
+                $0.alignmentGap = "100001 mm"
+            }
+            XCTAssertEqual(guideDocument.inputIssue?.fields, [.alignmentGap])
+            XCTAssertFalse(guideDocument.canApplyPreview)
+            try checkGuides(at: proposedCenter, pointing: -fixedNormal)
+
+            await guideDocument.previewCommand {
+                $0.alignmentNormalRelation = .opposed
+                $0.alignmentGap = "-4 mm"
+            }
+            guideDocument.applyPreview()
+            XCTAssertTrue(try XCTUnwrap(guideDocument.confirmation).downstreamProblems.contains { $0.id == capLimited.id })
+            try checkGuides(at: proposedCenter, pointing: -fixedNormal)
+            guideDocument.setReviewView(.current)
+            XCTAssertTrue(guideDocument.visibleGeometry.contains { $0.version == placedVersion })
+            let currentShaft = try XCTUnwrap(guideDocument.visibleGeometry.first { $0.version == placedVersion })
+            let currentRim = try await service.circularEdgePlane(currentShaft.scene.solid, key: movingRim)
+            assertDistance(currentRim.center, committedCenter, accuracy: 1e-8)
+            XCTAssertTrue(guideDocument.circularAlignmentGuides.isEmpty)
+            guideDocument.setReviewView(.proposed)
+            XCTAssertTrue(guideDocument.visibleGeometry.contains { $0.version == placedVersion })
+            try checkGuides(at: proposedCenter, pointing: -fixedNormal)
+            XCTAssertEqual(guideDocument.part.package.manifest, before)
+        }
         var revised = history.current.package
         let newShift = SIMD3<Double>(7, -2, 4)
         let fixedIndex = try XCTUnwrap(revised.manifest.features.firstIndex { $0.id == fixedPose.id })
@@ -19327,6 +19400,15 @@ final class PhaseThreeTests: XCTestCase {
         try await check(reopened, fixedShift: newShift, offset: -2, twist: -.pi / 4, same: false)
         let laterMove = try await add(.transform(.init(translation: SIMD3(500, 0, 0))),
                                       inputs: [.target(fixed.version)], name: "Move Fixture After Alignment", to: history)
+        let laterFixed = BodyVersion(fixed.id, laterMove.id)
+        do {
+            let laterDocument = try await openDocument(copyOf: history.current.package, geometry: service)
+            defer { laterDocument.cancelOperations() }
+            laterDocument.editFeature(alignment.id)
+            await laterDocument.previewAndAssert()
+            XCTAssertTrue(laterDocument.visibleGeometry.contains { $0.version == laterFixed })
+            XCTAssertEqual(laterDocument.circularAlignmentGuides.map(\.role), [.moving])
+        }
         var missing = history.current.package
         missing.manifest.features[alignmentIndex].inputs[2] = .edge(fixed.version, "unavailable-rim")
         for index in missing.manifest.bodies.indices { missing.manifest.bodies[index].visible = false }
@@ -19339,7 +19421,6 @@ final class PhaseThreeTests: XCTestCase {
         let file = directory.appendingPathComponent("Hidden Fixture Rim.maccad")
         _ = try await NativePackage.save(blocked.result.package, to: file)
         let document = try await openDocument(at: file)
-        let laterFixed = BodyVersion(fixed.id, laterMove.id)
         XCTAssertTrue(document.visibleGeometry.isEmpty)
         XCTAssertEqual(document.part.active[fixed.id], laterFixed)
         document.editFeature(alignment.id)
@@ -19365,7 +19446,9 @@ final class PhaseThreeTests: XCTestCase {
         else { return XCTFail("The viewport did not pick the historical fixture rim.") }
         XCTAssertEqual(fixedPick.key, fixedRim)
         document.selectCurrent(fixedPick)
-        await document.applyAndWait()
+        await document.previewAndAssert()
+        XCTAssertEqual(document.circularAlignmentGuides.map(\.role), [.moving])
+        document.applyPreview()
         XCTAssertEqual(document.selectedRecord?.inputs, references)
         XCTAssertEqual(document.selectedRecord?.expressions, expressions)
         XCTAssertEqual(document.part.active[shaftBody.id], placedVersion)
