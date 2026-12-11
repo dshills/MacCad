@@ -1471,7 +1471,7 @@ public final class GeometryService: Sendable {
 
     public struct HoleFaceTransition: Sendable {
         public enum Operation: Sendable {
-            case trim, intersection, move(rotation: simd_quatd, translation: SIMD3<Double>), join
+            case trim, intersection, union, move(rotation: simd_quatd, translation: SIMD3<Double>), join
             case scale(factor: Double, pivot: SIMD3<Double>)
             case reflect(origin: SIMD3<Double>, normal: SIMD3<Double>)
             case split(origin: SIMD3<Double>, inward: SIMD3<Double>)
@@ -1491,6 +1491,7 @@ public final class GeometryService: Sendable {
             switch operation {
             case .trim: step.kind = MCG_HOLE_FACE_TRIM
             case .intersection: step.kind = MCG_HOLE_FACE_INTERSECTION
+            case .union: step.kind = MCG_HOLE_FACE_UNION
             case .join: step.kind = MCG_HOLE_FACE_JOIN
             case .move(let rotation, let translation):
                 step.kind = MCG_HOLE_FACE_MOVE

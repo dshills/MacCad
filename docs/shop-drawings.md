@@ -36,6 +36,8 @@ After **Split Body**, the selected half counts the original hole positions it re
 
 If **Boolean → Intersect** trims material away from the target's holes, the drawing keeps their verified callouts and updates dimensions from the new stock bounds. If the intersection changes a cavity, the drawing identifies the affected Hole and withholds PDF export.
 
+After **Boolean → Union**, the target's drawing includes verified Hole features from the tool bodies, including consumed tools. Their center dimensions use the joined body's bounds. If added material changes a tool's cavity, the drawing identifies that Hole and withholds PDF export until the cavity is restored.
+
 Numbered hole and thread leaders attach to verified visible rims. Badge placement uses the available space around each view and favors shorter routes with fewer crossings while keeping clear of dimension labels and cut indicators.
 
 Authored Thread features add a **Thread callouts** section. For example, an M10 × 1.5 note identifies the internal or external form, handedness, threaded length, and world position of the start. The metric designation uses millimeters. Length and position use the document units. A leader attaches when the start rim is visible and identifiable.

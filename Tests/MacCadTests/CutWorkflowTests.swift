@@ -5883,6 +5883,140 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == drilled.id }, layout)
     }
 
+    @MainActor func testUnionToolHoleCalloutsFollowTheTargetAndInvalidateWhenPadFillsASeat() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
+        let fixture = examples.appendingPathComponent("02 Counterbored Mounting Plate.maccad")
+        let original = try await NativePackage.open(fixture)
+        history.open(try await history.prepareOpen(original))
+        let plate = try firstBody(in: history)
+        let hole = try XCTUnwrap(original.manifest.features.last)
+        guard case .hole(let parameters) = hole.parameters else { return XCTFail("Expected the mounting plate counterbores.") }
+
+        func namedParameters(padX: Int) throws -> [DocumentParameter] {
+            let x = try DocumentParameter(name: "union_pad_x", kind: .length, formula: .init("\(padX) mm", unit: .mm))
+            return (original.manifest.parameters ?? []) + [x]
+        }
+        try await setParameters(namedParameters(padX: -10), in: history)
+        let padSketch = try await add(Feature.rectSketch(.zero, Point2(13, 55)), to: history)
+        let padFeature = try await add(Feature.extrude(padSketch.id, distance: 10, name: "Union Pad"), to: history)
+        let pad = try bodyFor(padFeature.id, in: history)
+        let move = try await add(.transform(.init(translation: SIMD3(-10, 0, 0))), inputs: [.target(pad.version)],
+                                 name: "Position Union Pad",
+                                 expressions: [.init(field: .translation(0), formula: try .init("union_pad_x", unit: .mm))], to: history)
+        let movedPad = BodyVersion(pad.id, move.id)
+        // This additional tool is fully contained in uncut plate material.
+        let insertSketch = try await add(Feature.rectSketch(Point2(30, 24), Point2(32, 26), offset: 1), to: history)
+        let insertFeature = try await add(Feature.extrude(insertSketch.id, distance: 1, name: "Embedded Union Tool"), to: history)
+        let insert = try bodyFor(insertFeature.id, in: history)
+        let union = try await add(.boolean(.union), inputs: [.target(movedPad), .tool(plate.version), .tool(insert.version)],
+                                  name: "Join Pad and Counterbored Plate", to: history)
+        let result = BodyVersion(pad.id, union.id)
+
+        func resultBody(in part: PartEvaluation) throws -> EvaluatedBody {
+            XCTAssertEqual(part.active[pad.id], result)
+            return try XCTUnwrap(part.versions[result])
+        }
+        let joined = try resultBody(in: history.current)
+        let notes = try await ShopDrawingHoles.resolve(for: joined, in: history.current, using: service)
+        XCTAssertEqual(notes.map(\.id), [hole.id])
+        let centers = try XCTUnwrap(notes.first?.centers)
+        let centerIDs = centers.map(\.id)
+        XCTAssertEqual(centerIDs.map(\.featureID), Array(repeating: hole.id, count: 4))
+        XCTAssertTrue(centerIDs.allSatisfy { $0.copies.map(\.featureID) == [union.id] })
+        XCTAssertEqual(Set(centerIDs).count, 4)
+        let firstCenter = try XCTUnwrap(centerIDs.first { $0.position == .rectangular(row: 1, column: 1) })
+        let dimension = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: firstCenter)
+        let layout = try ShopDrawingSettings(bodyID: pad.id, sectionAxis: .y, centerMarks: true, dimensions: [dimension])
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        func check(_ part: PartEvaluation, seatsIntact: Bool) async throws {
+            let body = try resultBody(in: part)
+            let drawing = try await ShopDrawingSheet.prepare(for: body, named: "Joined Counterbored Plate",
+                                                             sectionFraction: 0.5, sectionAxis: .y, in: part, geometry: service)
+            let pdf = try ShopDrawingPDF.render(drawing, dimensions: [dimension], centerMarks: true)
+            let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+            let source = try XCTUnwrap(BlueprintHoleCallout.Source(hole: parameters, from: plate.version, bodies: [body], in: part))
+            let callout = try await source.verify(using: service)
+
+            if seatsIntact {
+                XCTAssertEqual(body.scene.properties.volume, plate.scene.properties.volume + 5_500, accuracy: 1e-6)
+                XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+                XCTAssertTrue(page.contains("4× Ø5.2 mm · Through All"))
+                XCTAssertTrue(page.contains("Counterbore Ø10 mm · 3 mm deep"))
+                XCTAssertEqual(drawing.centers(for: .top).map(\.id), centerIDs)
+                for center in drawing.centers(for: .top) {
+                    guard case .rectangular(let row, let column) = center.id.position else {
+                        XCTFail("Expected each transferred center to keep its grid position.")
+                        continue
+                    }
+                    assertDistance(center.world, SIMD3(column == 1 ? 12 : 68, row == 1 ? 12 : 43, 10), accuracy: 1e-7)
+                }
+                XCTAssertEqual(try XCTUnwrap(drawing.resolve(dimension).value), 22, accuracy: 1e-7)
+                var camera = Camera()
+                camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+                camera.angles = Camera.Orientation.top.angles
+                let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.05,
+                                                                    size: CGSize(width: 900, height: 600), displayScale: 2))
+                let label = try XCTUnwrap(callout?.label(in: projection, bodies: [body], unit: .mm))
+                XCTAssertTrue(label.lines.contains("4× Ø5.2 mm · Through All"))
+                let edge = try XCTUnwrap(projection.pick(at: label.point, kind: .edge, in: [body], radius: 0.05))
+                XCTAssertEqual(edge.version, result)
+                let rim = try XCTUnwrap(body.scene.mesh.circularEdges.first { $0.key == edge.meshOrdinal })
+                XCTAssertEqual(rim.radius, 5, accuracy: 1e-7)
+            } else {
+                // The pad ends at X 9 and clips a circular segment from each left seat. Their shafts start at X 9.4.
+                let seatSegment = 25 * acos(3.0 / 5) - 12
+                XCTAssertEqual(body.scene.properties.volume, plate.scene.properties.volume + 2_200 + 6 * seatSegment, accuracy: 1e-6)
+                XCTAssertTrue(drawing.holes.contains { $0.id == hole.id && $0.issue != nil })
+                XCTAssertFalse(page.contains("4× Ø5.2 mm"))
+                XCTAssertNil(drawing.resolve(dimension).value)
+                XCTAssertFalse(pdf.issues.isEmpty)
+                XCTAssertNil(callout)
+            }
+        }
+
+        XCTAssertEqual(history.current.active, [pad.id: result])
+        try await check(history.current, seatsIntact: true)
+        try await setParameters(namedParameters(padX: -4), in: history, checkDownstream: true)
+        try await check(history.current, seatsIntact: false)
+        history.undo()
+        try await check(history.current, seatsIntact: true)
+        history.redo()
+        try await check(history.current, seatsIntact: false)
+        history.undo()
+
+        try await editFeature(union.id, in: history, checkDownstream: true) {
+            $0.parameters = .boolean(.union, keepTool: true)
+            $0.inputs = [.target(movedPad), .tool(insert.version), .tool(plate.version)]
+        }
+        XCTAssertEqual(history.current.active, [pad.id: result, plate.id: plate.version, insert.id: insert.version])
+        let kept = try XCTUnwrap(history.current.versions[plate.version])
+        let independentNotes = try await ShopDrawingHoles.resolve(for: kept, in: history.current, using: service)
+        XCTAssertEqual(independentNotes.map(\.id), [hole.id])
+        XCTAssertNil(independentNotes.first?.issue)
+        let independentCenters = try XCTUnwrap(independentNotes.first?.centers).map(\.id)
+        XCTAssertEqual(independentCenters.map(\.position), centerIDs.map(\.position))
+        XCTAssertTrue(independentCenters.allSatisfy { $0.copies.isEmpty })
+        try await check(history.current, seatsIntact: true)
+
+        let reopened = try await roundTrip(history, named: "Joined Counterbored Plate.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [layout])
+        XCTAssertEqual(reopened.active, history.current.active)
+        try await check(reopened, seatsIntact: true)
+
+        let repeated = try await add(.boolean(.union, keepTool: true), inputs: [.target(result), .tool(plate.version)],
+                                      name: "Rejoin the Same Plate", to: history)
+        let repeatedBody = try bodyFor(repeated.id, in: history)
+        let repeatedDrawing = try await ShopDrawingSheet.prepare(for: repeatedBody, named: "Joined Counterbored Plate",
+                                                                  sectionFraction: 0.5, sectionAxis: .y,
+                                                                  in: history.current, geometry: service)
+        XCTAssertEqual(repeatedDrawing.holes.count, 1)
+        XCTAssertEqual(repeatedDrawing.centers(for: .top).map(\.id), centerIDs)
+        XCTAssertEqual(try XCTUnwrap(repeatedDrawing.resolve(dimension).value), 22, accuracy: 1e-7)
+        XCTAssertTrue(try ShopDrawingPDF.render(repeatedDrawing, dimensions: [dimension], centerMarks: true).issues.isEmpty)
+    }
+
     @MainActor func testShopDrawingThreadCalloutSurvivesPlacementAndDisjointCutButRejectsTrim() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let profile = try Feature.sketch(.circle(center: .zero, radius: 5, positioned: true))

@@ -366,13 +366,12 @@ enum ShopDrawingHoles {
         }
         var drawings: [ShopDrawingHole] = []
         let unit = part.package.manifest.displayLengthUnit
-        let history = BodyFeatureHistory(of: body, in: part, followingSplitOutputs: true)
-        let inheritedVersions = Set(history.steps.map(\.body.version))
+        let history = HoleFeatureHistory(of: body, in: part)
         for feature in part.package.manifest.features {
             guard feature.enabled, case .hole(let hole) = feature.parameters,
                   case .target(let target)? = feature.inputs.first else { continue }
             let drilled = BodyVersion(target.bodyId, feature.id)
-            guard target.bodyId == body.id || inheritedVersions.contains(drilled) else { continue }
+            guard target.bodyId == body.id || history.contains(drilled) else { continue }
             try Task.checkCancellation()
 
             func unavailable(_ message: String, title: String? = nil) -> ShopDrawingHole {

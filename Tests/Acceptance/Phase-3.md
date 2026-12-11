@@ -2419,6 +2419,16 @@ Moving the named clipping boundary to bisect the right bores reduced the plate w
 
 The isolated drawing and angle test builds overlapped with separate DerivedData paths. The integrated full hosted Xcode suite took 222.32 seconds with 771 passes, three opt-in skips, and zero failures. All test instances closed and the project scratch, system temporary, and recovery directories returned to their pre-test inventories.
 
+## Keep a consumed Union tool’s verified hole callouts
+
+The mounting plate was the consumed tool in a Union with an overlapping pad. The native target retained its own body identity and measured 90 × 55 × 10 mm. Blueprint anchored the four-hole callout to a surviving rim. The exported single-page drawing identified the Mounting Plate tool, showed four Ø5.2 mm through holes with Ø10 mm counterbores 3 mm deep, and retained the saved 22 mm center location from the joined body's left edge.
+
+Changing the pad's named position moved it into both left counterbore seats. The native drawing identified the changed cavity, withheld the machining note and saved center value, and disabled export. Undo, save, and reopening restored the carried-over callout and dimension.
+
+The focused hosted checks covered the exact joined and partially filled volumes, tool reordering, independent drawings when Keep Tools is enabled, and replay through Undo, Redo, and reopening. A repeated Union with the same retained tool left one machining note and kept its original center references. The adjacent Split, Intersect, body-copy, and existing Join checks also passed.
+
+The full hosted Xcode suite took 161.60 seconds with 772 passes, three opt-in skips, and zero failures. All test instances closed and the project scratch, system temporary, and recovery directories returned to their pre-test inventories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

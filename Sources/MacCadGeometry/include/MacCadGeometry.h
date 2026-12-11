@@ -210,7 +210,7 @@ MCGStatus mcg_follow_joined_copy_face(const MCGShape *joined, const MCGShape *co
                                       const char *featureKey, const char *patternPosition, const char **out);
 typedef enum { MCG_HOLE_FACE_TRIM, MCG_HOLE_FACE_MOVE, MCG_HOLE_FACE_JOIN,
                MCG_HOLE_FACE_SCALE, MCG_HOLE_FACE_REFLECT, MCG_HOLE_FACE_SPLIT,
-               MCG_HOLE_FACE_INTERSECTION } MCGHoleFaceStepKind;
+               MCG_HOLE_FACE_INTERSECTION, MCG_HOLE_FACE_UNION } MCGHoleFaceStepKind;
 typedef struct {
     const MCGShape *solid;
     MCGHoleFaceStepKind kind;
@@ -222,7 +222,7 @@ typedef struct {
     MCGPlane split; /* Normal points into the retained side. */
 } MCGHoleFaceStep;
 /* Requires the same trimmed cavity faces, or exact face history after a move, uniform scale, or reflection.
- * An intersection can also prove unmodified trims on its unique face descendants.
+ * Boolean Intersect and Union can also prove unmodified trims on their unique face descendants.
  * For joins, the authored tool checks whether new material enters the cavity.
  * An end plane trims that tool at every hole position. A zero tool length with
  * no end plane bounds the inspection by the original stock. */

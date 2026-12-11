@@ -3911,6 +3911,16 @@ bool coincidentCavityTrim(const TopoDS_Shape &before, const TopoDS_Shape &after)
     return std::abs(surfaceArea(common.Shape()) - area) <= threshold;
 }
 
+int uniqueCoincidentCavityTrim(const TopoDS_Shape &before, const ShapeMap &candidates) {
+    int match = 0;
+    for (int ordinal = 1; ordinal <= candidates.Extent(); ++ordinal) {
+        if (!coincidentCavityTrim(before, candidates(ordinal))) { continue; }
+        if (match) { return 0; }
+        match = ordinal;
+    }
+    return match;
+}
+
 MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const MCGPoint *centers, size_t centerCount,
                          MCGPoint outward, MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane,
                          const MCGHoleFaceStep *steps, size_t count, int32_t *unchanged, bool selectedOnly) {
@@ -4002,7 +4012,10 @@ MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const M
         std::vector<TopoDS_Shape> witnesses; witnesses.reserve(protectedFaces.size());
         for (const auto ordinal : protectedFaces) { witnesses.push_back(currentFaces(ordinal)); }
         std::vector<TopoDS_Shape> tools;
-        if (count && std::any_of(steps, steps + count, [](const auto &step) { return step.kind == MCG_HOLE_FACE_JOIN; })) {
+        const auto addsMaterial = [](const auto &step) {
+            return step.kind == MCG_HOLE_FACE_JOIN || step.kind == MCG_HOLE_FACE_UNION;
+        };
+        if (count && std::any_of(steps, steps + count, addsMaterial)) {
             tools = holeInspectionTools(stock->solid, mouths, holeOutward, tool, pointDepth, termination);
             if (tools.empty()) { return status(); }
         }
@@ -4014,14 +4027,15 @@ MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const M
             const bool moved = step.kind == MCG_HOLE_FACE_MOVE;
             const bool scaled = step.kind == MCG_HOLE_FACE_SCALE;
             const bool reflected = step.kind == MCG_HOLE_FACE_REFLECT;
-            const bool intersected = step.kind == MCG_HOLE_FACE_INTERSECTION;
+            const bool united = step.kind == MCG_HOLE_FACE_UNION;
+            const bool allowsCoincidentTrim = step.kind == MCG_HOLE_FACE_INTERSECTION || united;
             gp_Trsf placement;
             if (const auto placed = holeInspectionPlacement(step, placement); placed.code != MCG_OK) { return placed; }
             auto nextFaces = mapShapes(next->solid, TopAbs_FACE);
             std::set<int> seen;
             for (auto &face : witnesses) {
                 int ordinal = 0;
-                if (moved || scaled || reflected || (intersected && !nextFaces.Contains(face))) {
+                if (moved || scaled || reflected || (allowsCoincidentTrim && !nextFaces.Contains(face))) {
                     const auto prior = currentFaces.FindIndex(face);
                     const auto *key = prior ? mcg_subshape_key(current, MCG_FACE, static_cast<uint32_t>(prior)) : nullptr;
                     const char *following = nullptr;
@@ -4029,7 +4043,9 @@ MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const M
                     if (const auto mapped = mcg_follow_face(next, key, &following); mapped.code != MCG_OK) { return mapped; }
                     const auto *candidate = following ? resolve(next, TopAbs_FACE, following) : nullptr;
                     ordinal = candidate ? nextFaces.FindIndex(*candidate) : 0;
-                    if (ordinal && intersected && !coincidentCavityTrim(face, nextFaces(ordinal))) { return status(); }
+                    if (ordinal && allowsCoincidentTrim && !coincidentCavityTrim(face, nextFaces(ordinal))) { ordinal = 0; }
+                    // A repeated Union input can make lineage ambiguous even when exactly one unchanged trim survives.
+                    if (!ordinal && united) { ordinal = uniqueCoincidentCavityTrim(face, nextFaces); }
                 } else {
                     // Only the exact same oriented trim guarantees the bore did not change.
                     ordinal = nextFaces.FindIndex(face);
@@ -4040,7 +4056,7 @@ MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const M
             }
             if (!moveHoleInspectionTools(tools, step, placement)) { return status(); }
             // A pin can enter the bore without touching any original wall or floor.
-            if (step.kind == MCG_HOLE_FACE_JOIN && !addedMaterialStaysOutsideHoles(current->solid, next->solid, tools)) {
+            if (addsMaterial(step) && !addedMaterialStaysOutsideHoles(current->solid, next->solid, tools)) {
                 return status();
             }
             current = next;
