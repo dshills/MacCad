@@ -188,6 +188,19 @@ struct Camera: Equatable {
         ViewportClip.screenPoint(SIMD4<Double>(matrix * SIMD4(SIMD3<Float>(world - center), 1)), size: size, clipDepth: true)
     }
 
+    func mayShow(minimum: SIMD3<Double>, maximum: SIMD3<Double>, aspect: Float, projection: Projection? = nil) -> Bool {
+        let transform = ViewportClip.preciseTransform(matrix(aspect: aspect, projection: projection, relativeTo: center))
+        let lower = minimum - center, upper = maximum - center
+        // Reframe only when one frustum plane excludes the entire box.
+        return ViewportClip.frustum.allSatisfy { plane in
+            let local = transform.transpose * plane
+            let farthest = SIMD4(local.x >= 0 ? upper.x : lower.x,
+                                 local.y >= 0 ? upper.y : lower.y,
+                                 local.z >= 0 ? upper.z : lower.z, 1)
+            return simd_dot(farthest, local) >= 0
+        }
+    }
+
     func point(onPlaneAt origin: SIMD3<Double>, normal: SIMD3<Double>, under screen: CGPoint,
                size: CGSize, matrix: simd_float4x4) -> SIMD3<Double>? {
         guard CGRect(origin: .zero, size: size).contains(screen) else { return nil }

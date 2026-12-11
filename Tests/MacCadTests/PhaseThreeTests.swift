@@ -16929,6 +16929,58 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(Set(scene.mesh.vertexReferences.values), keys("vertex", count: 8))
     }
 
+    @MainActor func testHistoricalEditorFramesOffscreenInputsAndReplayedResult() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
+        let edge = try stock.edgeKey { points in
+            points.count == 2 && points.allSatisfy { abs($0.y) < 1e-8 && abs($0.z - 8) < 1e-8 }
+        }
+        let finish = try await add(.chamfer(1), inputs: [.target(stock.version), .edge(stock.version, edge)], to: history)
+        let finished = try firstBody(in: history)
+        let move = RigidTransform(rotation: .zero, translation: SIMD3(1000, 0, 0))
+        let (placed, placement) = try await addBody(.transform(move), inputs: [.target(finished.version)], to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+        let input = stock.scene.properties, result = placed.scene.properties
+
+        document.camera.fit(minimum: input.minimum, maximum: input.maximum)
+        document.camera.zoom(-0.4, anchoredAt: CGPoint(x: 200, y: 150), in: CGSize(width: 400, height: 300))
+        let closeUp = document.camera
+        document.selectFeature(finish.id)
+        document.editSelected()
+        XCTAssertEqual(document.camera, closeUp, "Editing a visible input should preserve its close-up.")
+        document.cancelEditing()
+
+        document.fit()
+        document.setProjection(.perspective, animated: false)
+        let saved = document.camera
+        XCTAssertFalse(saved.mayShow(minimum: input.minimum, maximum: input.maximum, aspect: 1))
+        document.editSelected()
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
+        XCTAssertEqual(document.camera.projection, .perspective)
+        XCTAssertEqual(document.camera.angles, saved.angles)
+        XCTAssertTrue(document.camera.mayShow(minimum: input.minimum, maximum: input.maximum, aspect: 1))
+        await document.previewAndAssert()
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [placed.version])
+        XCTAssertEqual(document.camera, saved)
+        document.showCommandInputs()
+        XCTAssertTrue(document.camera.mayShow(minimum: input.minimum, maximum: input.maximum, aspect: 1))
+        document.cancelEditing()
+        XCTAssertEqual(document.camera, saved)
+        XCTAssertEqual(document.part.package.manifest, original)
+        XCTAssertFalse(document.canUndo)
+
+        document.editSelected()
+        document.changeCommand { $0.amount = "2 mm" }
+        await document.previewAndAssert()
+        XCTAssertTrue(document.camera.mayShow(minimum: result.minimum, maximum: result.maximum, aspect: 1))
+        await document.applyAndWait()
+        XCTAssertEqual(document.part.active[stock.id], placed.version)
+        XCTAssertEqual(document.part.states[placement.id], .valid)
+        XCTAssertLessThan(try document.firstBody().scene.properties.volume, result.volume)
+        XCTAssertTrue(document.canUndo)
+    }
+
     @MainActor func testFitSelectionFollowsCommandEdgesAndRetargetedPreview() async throws {
         let history = makeHistory(), frame = SketchFrame(.xy)
         for (first, last) in [(Point2.zero, Point2(60, 40)), (Point2(100, 20), Point2(120, 30))] {
@@ -16952,6 +17004,7 @@ final class PhaseThreeTests: XCTestCase {
         assertDistance(document.camera.center, SIMD3(30, 0, 10), accuracy: 1e-9)
         document.cancelEditing()
         document.selectBody(stock.id)
+        let beforeMove = document.camera
         document.beginCommand(.transform)
         document.setCommandBody(second.version, for: .target)
         document.fitSelection()
@@ -16974,6 +17027,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.command?.target, second.version)
         XCTAssertEqual(document.command?.translation[0], "1000")
         document.cancelEditing()
+        XCTAssertEqual(document.camera, beforeMove, "Cancel should return to the committed view before the Move preview.")
         XCTAssertEqual(document.selectedBody, stock.id)
         XCTAssertEqual(document.part.package.manifest, committed)
         XCTAssertFalse(document.canUndo)

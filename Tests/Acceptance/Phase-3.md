@@ -2207,6 +2207,16 @@ With every edited row filtered out, Preview and Apply increased the enclosure he
 
 The full hosted Xcode suite ran on an isolated snapshot of `09c64b8` with the parameter editor changes, excluding concurrent onboarding edits. It finished in 159.12 seconds with 760 passes, three opt-in skips, and zero failures. All test app instances exited. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Keep historical command inputs in view
+
+On a disposable bolt-circle flange with a downstream 1,000 mm Move, **Edit Feature** had opened the original Hole inputs offscreen. The fixed app framed the earlier flange and its six placement guides. Preview returned to the moved, drilled result. **Show Inputs** returned to the earlier flange, and **Cancel** restored the committed view without adding an undo step.
+
+Changing the shaft diameter from 4 to 5 mm rebuilt the moved flange at 39,698.736 mm³. Undo restored the 40,218.669 mm³ solid, and Redo and save and reopen retained the larger holes and the Valid Move. Hosted checks cover preserving an existing close-up, the perspective camera, moving between the historical inputs and replayed solid, and canceling back to the committed view after framing a moved preview.
+
+In the final native build, a new 1,000 mm Move preview was fitted explicitly. **Show Inputs** and **Cancel** kept the committed flange visible, left its volume at 39,698.736 mm³, and left Undo disabled.
+
+The final hosted Xcode suite ran on an isolated snapshot of `7a68aeb` with the framing changes, excluding concurrent onboarding edits. The build and suite finished in 214.21 seconds with 761 passes, three opt-in skips, and zero failures. All test app instances exited. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

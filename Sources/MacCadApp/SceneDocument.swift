@@ -155,6 +155,11 @@ final class SceneDocument: ObservableObject {
 
     private enum CameraAnimation: Sendable { case turn, projection }
 
+    private struct CommandFraming {
+        let original: Camera
+        var reframed = false
+    }
+
     private struct ManifestCache {
         var parameterValues: [String: ParameterValue]?
         var bodyDisplayNames: BodyDisplayNames?
@@ -197,6 +202,9 @@ final class SceneDocument: ObservableObject {
         didSet {
             let oldCommand: ModelCommand? = if case .command(let v) = oldValue { v } else { nil }
             let newCommand: ModelCommand? = if case .command(let v) = editingMode { v } else { nil }
+            if oldCommand?.id != newCommand?.id {
+                commandFraming = newCommand != nil && previousView == nil ? CommandFraming(original: camera) : nil
+            }
             if oldCommand?.usesChamferReferenceFace == true || newCommand?.usesChamferReferenceFace == true,
                oldCommand?.id != newCommand?.id || oldCommand?.target != newCommand?.target
                || oldCommand?.edgeSlots != newCommand?.edgeSlots
@@ -311,6 +319,7 @@ final class SceneDocument: ObservableObject {
     private var pendingSketchEdits: [SketchEdit] = [], sketchHistory = SketchDraftHistory(), sketchRevision = 0
     private var solvingSketchGesture: UUID?, canceledSketchGestures: Set<UUID> = []
     private var profileRepair: ProfileRepair?, previousView: EditingView?, reviewCamera: Camera?
+    private var commandFraming: CommandFraming?
     private var saveRequest: UUID?, saveDestination: NativeDocumentLocation?, replacementToken = UUID()
     private let recovery: RecoveryStore.Session, recoveryDelay: Duration
     private var recoveryClaim: RecoveryStore.Claim?, recoveryTask: Task<Void, Never>?
@@ -1446,6 +1455,25 @@ final class SceneDocument: ObservableObject {
         let bounds = selectionBounds(in: solidViewport?.fittingSection, picks: picks)
         guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
         stopCameraTurn(); camera.fit(minimum: minimum, maximum: maximum)
+    }
+
+    private func reframeCommandIfOffscreen() {
+        guard command != nil, confirmation == nil, featureInsertion == nil else { return }
+        let bounds = selectionBounds(in: solidViewport?.fittingSection, picks: [])
+        guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
+        let size = solidViewport?.bounds.size ?? .zero
+        let aspect = size.width > 0 && size.height > 0 ? Float(size.width / size.height) : 1
+        func mayShow(_ camera: Camera) -> Bool {
+            camera.mayShow(minimum: minimum, maximum: maximum, aspect: aspect)
+                || (blueprintSplit != nil && camera.mayShow(minimum: minimum, maximum: maximum, aspect: aspect, projection: .orthographic))
+        }
+        guard !mayShow(camera) else { return }
+        stopCameraAnimations()
+        commandFraming?.reframed = true
+        if let origin = commandFraming?.original, origin.angles == camera.angles,
+           origin.projection == camera.projection, mayShow(origin) {
+            camera = origin
+        } else { camera.fit(minimum: minimum, maximum: maximum) }
     }
 
     func cancelLoad(keepingPreview: Bool = false) {
@@ -4237,6 +4265,7 @@ final class SceneDocument: ObservableObject {
     func editSelected() {
         guard let feature = selectedRecord, !editing else { return }
         finishMeasurement()
+        defer { reframeCommandIfOffscreen() }
         let blockedInput = part.blockedInput(for: feature.id)
         if case .sketch(let parameters) = feature.parameters, !feature.projectedEdgeInputs.isEmpty,
            blockedInput?.fields.contains(.edges) == true, let support = feature.inputs.first {
@@ -5317,6 +5346,7 @@ final class SceneDocument: ObservableObject {
         settledPreview = nil; modelPlacement = nil; resumesPreviewAfterPlacement = false
         if inputIssue == nil { error = nil }
         profileIssues = []; viewportGeneration = UUID()
+        reframeCommandIfOffscreen()
     }
 
     private func requestPreview(_ command: ModelCommand, delay: Duration = .zero, liveUpdate: Bool = false) {
@@ -5418,7 +5448,12 @@ final class SceneDocument: ObservableObject {
                     transientPreview = candidate
                 } else {
                     if case .parameters(let manifest) = request.input { parameterPreviewManifest = manifest }
+                    let firstPreview = preview == nil
                     previewMatchesInputs = true; settledPreview = candidate; transientPreview = nil
+                    if firstPreview, !request.allowsTransientResult, case .feature(let feature) = request.input,
+                       commandFraming?.reframed == true || part.package.manifest.features.contains(where: { $0.id == feature.id }) {
+                        reframeCommandIfOffscreen()
+                    }
                 }
                 profileIssues = []; viewportGeneration = UUID()
             } catch is CancellationError { throw CancellationError() }
@@ -5685,7 +5720,9 @@ final class SceneDocument: ObservableObject {
         let restoreSelection: Bool = featureInsertion != nil || {
             switch editingMode { case .sketch, .sketchPlane, .pathPlane, .midplane, .angledPlane, .vertexPlane: true; default: false }
         }()
+        let framingOrigin = commandFraming?.reframed == true ? commandFraming?.original : nil
         closeEditor(restoringSketchSelection: restoreSelection)
+        if let framingOrigin { stopCameraAnimations(); camera = framingOrigin }
         error = nil
     }
 
