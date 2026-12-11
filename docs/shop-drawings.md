@@ -16,6 +16,8 @@ You can visit **Percentage** and return to **World Coordinate** with the exact c
 
 You can save a layout while repairing it. **Save Layout** keeps the dimensions you have repaired, along with any unresolved dimensions or saved section expression. On reopening, continue from the saved layout. **Export PDF** becomes available once the remaining issues are resolved.
 
+Choose **Tolerances…** to set the upper and lower deviations of overall X, Y, or Z. Enter the amounts in the units shown. Equal amounts print as ±. Unequal amounts print as +upper/−lower. One blank gives zero on that side, and clearing both removes the tolerance. Choose **Apply**, then **Save Layout** to keep the tolerances with the body. The drawing uses the current nominal dimensions and converts the saved deviations when display units change.
+
 Choose **Horizontal Spacing** or **Vertical Spacing** for the distance along one axis of the selected view. **Center Spacing** measures the straight-line span in that view. All three dimensions can use the same pair of centers and will update when the part changes.
 
 Hole center menus show the row and column, circular instance, or sketch center first. If two choices share that label, use the callout number to match the opening to its note. The saved dimensions list shows the full Hole name and tool or copy name.

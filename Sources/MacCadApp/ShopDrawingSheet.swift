@@ -286,6 +286,17 @@ struct ShopDrawingSheet: Sendable {
     func length(_ value: Double) -> String {
         "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)"
     }
+
+    func overallDimensionLabel(for axis: SectionAxis, tolerance: ShopDrawingSettings.DimensionTolerance?) -> String {
+        let value = size[axis.index]
+        guard let tolerance else { return length(value) }
+        func deviation(_ millimeters: Double) -> String {
+            Dimensions.formatMeasurement(millimeters / unit.multiplier, fractionDigits: 6, grouped: false)
+        }
+        let limits = tolerance.upper == tolerance.lower ? "±\(deviation(tolerance.upper))"
+            : "+\(deviation(tolerance.upper))/−\(deviation(tolerance.lower))"
+        return "\(Dimensions.format(value, unit: unit)) \(limits) \(unit.rawValue)"
+    }
 }
 
 extension ShopDrawingSettings.SectionAxis {
@@ -322,7 +333,8 @@ struct ShopDrawingPDF: Sendable {
                        isometricView: Bool = false,
                        paperSize: ShopDrawingSettings.PaperSize = .a3,
                        printScale: ShopDrawingSettings.PrintScale = .automatic,
-                       titleBlock: ShopDrawingSettings.TitleBlock = .init()) throws -> Self {
+                       titleBlock: ShopDrawingSettings.TitleBlock = .init(),
+                       overallTolerances: ShopDrawingSettings.OverallTolerances = .init()) throws -> Self {
         try Task.checkCancellation()
         guard !hiddenEdges || sheet.hiddenOutlines != nil else {
             throw ShopDrawingError.message("The hidden drawing edges have not been prepared.")
@@ -357,7 +369,8 @@ struct ShopDrawingPDF: Sendable {
                                        boltCircles: boltCircles, holeDimensionGuides: holeDimensionGuides,
                                        hiddenEdges: hiddenEdges, isometricView: isometricView,
                                        paperSize: paperSize, printScale: printScale,
-                                       titleBlock: titleBlock, page: page, pointsPerMillimeter: pointsPerMillimeter)
+                                       titleBlock: titleBlock, overallTolerances: overallTolerances,
+                                       page: page, pointsPerMillimeter: pointsPerMillimeter)
         }
         return Self(data: bytes as Data, issues: issues)
     }
@@ -473,7 +486,8 @@ struct ShopDrawingPDF: Sendable {
                   holeDimensionGuides: Bool, hiddenEdges: Bool,
                   isometricView: Bool,
                   paperSize: ShopDrawingSettings.PaperSize, printScale: ShopDrawingSettings.PrintScale,
-                  titleBlock: ShopDrawingSettings.TitleBlock, page: CGRect, pointsPerMillimeter: Double) throws -> [String] {
+                  titleBlock: ShopDrawingSettings.TitleBlock, overallTolerances: ShopDrawingSettings.OverallTolerances,
+                  page: CGRect, pointsPerMillimeter: Double) throws -> [String] {
             let layout = Layout(paperSize: paperSize, pageHeight: page.height)
             let margin = layout.margin
             let width = page.width - 2 * margin
@@ -545,7 +559,8 @@ struct ShopDrawingPDF: Sendable {
                     if view == sheet.cutView, let coordinate = sheet.sectionCoordinate {
                         cutAreas = drawCut(sheet, coordinate: coordinate, in: panel, scale: scale)
                     }
-                    dimensionAreas[view] = drawDimensions(sheet, view: view, panel: panel, scale: scale)
+                    dimensionAreas[view] = drawDimensions(sheet, view: view, panel: panel, scale: scale,
+                                                           tolerances: overallTolerances)
                 }
             }
 
@@ -562,7 +577,7 @@ struct ShopDrawingPDF: Sendable {
             let titleBlockLimit = drawTitleBlock(titleBlock, x: noteX, top: top + panelHeight, bottom: bottom, width: notesWidth)
             if titleBlockLimit == nil { issues.append("The title block does not fit on the \(paperSize.rawValue) sheet. Shorten its fields.") }
             let notesBottom = titleBlockLimit ?? bottom
-            let shown = drawNotes(sheet, dimensions: dimensions.rows, x: noteX, top: top + panelHeight,
+            let shown = drawNotes(sheet, dimensions: dimensions.rows, tolerances: overallTolerances, x: noteX, top: top + panelHeight,
                                   width: notesWidth, bottom: notesBottom)
             if shown.holes < sheet.holes.count { issues.append("The verified hole callouts exceed the space on one sheet.") }
             if shown.dimensions < dimensions.rows.count { issues.append("The hole dimensions exceed the space on the \(paperSize.rawValue) sheet.") }
@@ -664,19 +679,22 @@ struct ShopDrawingPDF: Sendable {
         }
 
         private func drawDimensions(_ sheet: ShopDrawingSheet, view: ShopDrawingSheet.View,
-                                    panel: Panel, scale: Double) -> [CGRect] {
+                                    panel: Panel, scale: Double, tolerances: ShopDrawingSettings.OverallTolerances) -> [CGRect] {
             let half = view.extents(of: sheet.size) / 2
             let lower = panel.point(-half, scale: scale), upper = panel.point(half, scale: scale)
+            func label(_ axis: ShopDrawingSheet.SectionAxis) -> String {
+                sheet.overallDimensionLabel(for: axis, tolerance: tolerances[axis])
+            }
             switch view {
             case .top:
                 return [
-                    dimension(sheet.length(sheet.size.x), from: lower, to: CGPoint(x: upper.x, y: lower.y),
+                    dimension(label(.x), from: lower, to: CGPoint(x: upper.x, y: lower.y),
                               outward: SIMD2(0, -1)),
-                    dimension(sheet.length(sheet.size.y), from: lower, to: CGPoint(x: lower.x, y: upper.y),
+                    dimension(label(.y), from: lower, to: CGPoint(x: lower.x, y: upper.y),
                               outward: SIMD2(-1, 0))
                 ]
             case .right:
-                return [dimension(sheet.length(sheet.size.z), from: CGPoint(x: upper.x, y: lower.y), to: upper,
+                return [dimension(label(.z), from: CGPoint(x: upper.x, y: lower.y), to: upper,
                                   outward: SIMD2(1, 0))]
             case .front, .section, .isometric:
                 return []
@@ -853,15 +871,15 @@ struct ShopDrawingPDF: Sendable {
         }
 
         private func drawNotes(_ sheet: ShopDrawingSheet, dimensions: [HoleDimensions.Row],
+                               tolerances: ShopDrawingSettings.OverallTolerances,
                                x: Double, top: Double, width: Double, bottom: Double)
             -> (holes: Int, dimensions: Int, threads: Int, nextY: Double) {
             text("Overall dimensions", x: x, y: top - 25, size: 15, bold: true)
-            let overall = [("X", sheet.size.x), ("Y", sheet.size.y), ("Z", sheet.size.z)]
             var dimensionDepth = 0.0
-            for (index, dimension) in overall.enumerated() {
-                let left = x + Double(index) * width / 3
-                text(dimension.0, x: left, y: top - 47, size: 11, bold: true, color: secondary)
-                let lines = wrap(sheet.length(dimension.1), width: width / 3 - 6, size: 13)
+            for axis in ShopDrawingSheet.SectionAxis.allCases {
+                let left = x + Double(axis.index) * width / 3
+                text(axis.rawValue.uppercased(), x: left, y: top - 47, size: 11, bold: true, color: secondary)
+                let lines = wrap(sheet.overallDimensionLabel(for: axis, tolerance: tolerances[axis]), width: width / 3 - 6, size: 13)
                 for (line, value) in lines.enumerated() {
                     text(value, x: left, y: top - 66 - Double(line) * 15, size: 13)
                 }

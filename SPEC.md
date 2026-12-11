@@ -17,7 +17,7 @@ MacCad is an offline, native macOS application for creating and editing precise 
 
 ### Out of scope
 
-Assembly mates, linked external parts, multi-body and multi-page drawings, drawing tolerances and custom dimension placement, sheet metal, tapered, left-hand, multi-start, and nonmetric threads, tolerance-class certification, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. Drawing DXF, DWG, IGES, Parasolid, 3MF, and STL import are deferred.
+Assembly mates, linked external parts, multi-body and multi-page drawings, feature-dimension tolerances and custom dimension placement, sheet metal, tapered, left-hand, multi-start, and nonmetric threads, tolerance-class certification, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. Drawing DXF, DWG, IGES, Parasolid, 3MF, and STL import are deferred.
 
 The reference workload and response targets in Section 11 define the 1.0 size envelope for interactive performance.
 
@@ -360,6 +360,8 @@ A `spline` stores `start`, `control1`, `control2`, and `end` as two-component lo
 **DRAW-13.** Show each verified authored Thread on the selected body with a numbered metric designation, internal or external form, handedness, threaded length, and world start coordinates. Use millimeters for the metric designation and document units for length and position. Attach a matching leader when a visible circular arc of the start rim can be verified at the correct model depth. For modeled threaded bodies, use bounded sampled hidden-line projection for the vector outlines and identify the sampled linework on the sheet. Continue deriving the section and note values from the B-rep. After a rigid move, use the current position. After material edits, verify that the local thread geometry was retained before publishing the note. Suppression shall remove the callout. If an enabled Thread is unavailable or its geometry cannot be verified, identify the feature, omit the stale specification, and block PDF export.
 
 **DRAW-14.** Choose bounded sampled hidden-line projection when the source B-rep contains complex spline surfaces, including modeled threads retained by body patterns or STEP exchange. Use the same method for orthographic, hidden, and optional isometric lines. Label sampled views on the sheet. Derive the bounds and section from the B-rep, and require verified authored features for machining callouts.
+
+**DRAW-15.** Let users enter optional upper and lower dimensional tolerances on overall X, Y, and Z measurements. Render equal limits with ± and unequal limits with distinct signed values in the sheet and PDF. Store tolerances with the body's layout in physical units. Preserve declared tolerances as the model rebuilds and convert them with display units. Existing layouts open with no tolerance applied.
 
 ## 9. Implementation constraints
 

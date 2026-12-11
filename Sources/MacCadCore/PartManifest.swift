@@ -336,6 +336,52 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         }
     }
 
+    public struct DimensionTolerance: Codable, Equatable, Sendable {
+        /// Positive deviation magnitudes in millimeters. Lower is subtracted from the nominal size.
+        public let upper: Double
+        public let lower: Double
+
+        public init(upper: Double, lower: Double) throws {
+            let range = 0...ModelLimits.signedOffset.upperBound
+            guard range.contains(upper), range.contains(lower) else {
+                throw SketchError.invalid("Enter tolerance magnitudes from 0 to 100,000 mm.")
+            }
+            self.upper = upper == 0 ? 0 : upper
+            self.lower = lower == 0 ? 0 : lower
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["upper", "lower"])
+            try self.init(upper: object.get("upper"), lower: object.get("lower"))
+        }
+    }
+
+    public struct OverallTolerances: Codable, Equatable, Sendable {
+        public var x: DimensionTolerance?
+        public var y: DimensionTolerance?
+        public var z: DimensionTolerance?
+
+        public init(x: DimensionTolerance? = nil, y: DimensionTolerance? = nil, z: DimensionTolerance? = nil) {
+            self.x = x; self.y = y; self.z = z
+        }
+
+        public var isEmpty: Bool { x == nil && y == nil && z == nil }
+
+        public subscript(axis: SectionAxis) -> DimensionTolerance? {
+            get {
+                switch axis { case .x: x; case .y: y; case .z: z }
+            }
+            set {
+                switch axis { case .x: x = newValue; case .y: y = newValue; case .z: z = newValue }
+            }
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["x", "y", "z"])
+            try self.init(x: object.getPresent("x"), y: object.getPresent("y"), z: object.getPresent("z"))
+        }
+    }
+
     public static let sectionRange = 0.01...0.99
     public static let sectionCoordinateRange = ModelLimits.signedOffset
     public static let maximumCount = 16
@@ -354,28 +400,32 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public let printScale: PrintScale
     public let dimensions: [ShopDrawingDimension]
     public let titleBlock: TitleBlock
+    public let overallTolerances: OverallTolerances
 
     private enum CodingKeys: String, CodingKey {
         case bodyID = "bodyId"
         case sectionFraction, sectionCoordinate, sectionFormula, sectionAxis, sectionReversed
         case centerMarks, boltCircles, holeDimensionGuides, paperSize, printScale, dimensions
-        case hiddenEdges, isometricView, titleBlock
+        case hiddenEdges, isometricView, titleBlock, overallTolerances
     }
 
     public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false,
                 hiddenEdges: Bool = false, isometricView: Bool = false, paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
-                dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init()) throws {
+                dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init(),
+                overallTolerances: OverallTolerances = .init()) throws {
         try self.init(bodyID: bodyID, sectionPosition: .fraction(sectionFraction), sectionAxis: sectionAxis,
                       sectionReversed: sectionReversed, centerMarks: centerMarks, boltCircles: boltCircles,
                       holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
-                      isometricView: isometricView, paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock)
+                      isometricView: isometricView, paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock,
+                      overallTolerances: overallTolerances)
     }
 
     public init(bodyID: CADID, sectionPosition: SectionPosition, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false,
                 hiddenEdges: Bool = false, isometricView: Bool = false, paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
-                dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init()) throws {
+                dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init(),
+                overallTolerances: OverallTolerances = .init()) throws {
         switch sectionPosition {
         case .fraction(let fraction):
             guard Self.sectionRange.contains(fraction) else {
@@ -408,13 +458,14 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         self.printScale = printScale
         self.dimensions = dimensions
         self.titleBlock = titleBlock
+        self.overallTolerances = overallTolerances
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate", "sectionFormula",
                                                           "sectionAxis", "sectionReversed", "centerMarks", "boltCircles",
                                                           "holeDimensionGuides", "hiddenEdges", "isometricView", "paperSize",
-                                                          "printScale", "dimensions", "titleBlock"])
+                                                          "printScale", "dimensions", "titleBlock", "overallTolerances"])
         let fraction: Double? = try object.getPresent("sectionFraction")
         let coordinate: Double? = try object.getPresent("sectionCoordinate")
         let formula: ParameterFormula? = try object.getPresent("sectionFormula")
@@ -436,7 +487,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
                       paperSize: object.getPresent("paperSize") ?? .a3,
                       printScale: object.getPresent("printScale") ?? .automatic,
                       dimensions: object.getPresent("dimensions") ?? [],
-                      titleBlock: object.getPresent("titleBlock") ?? .init())
+                      titleBlock: object.getPresent("titleBlock") ?? .init(),
+                      overallTolerances: object.getPresent("overallTolerances") ?? .init())
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -458,6 +510,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         if printScale != .automatic { try object.encode(printScale, forKey: .printScale) }
         if !dimensions.isEmpty { try object.encode(dimensions, forKey: .dimensions) }
         if !titleBlock.isEmpty { try object.encode(titleBlock, forKey: .titleBlock) }
+        if !overallTolerances.isEmpty { try object.encode(overallTolerances, forKey: .overallTolerances) }
     }
 }
 

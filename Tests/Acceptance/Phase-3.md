@@ -2777,6 +2777,12 @@ The native import opened an inch profile as an editable XY sketch. Finish Sketch
 
 Four focused codec tests passed. OpenSCAD independently imported the analytic line and arc outline with its circular opening and extruded it to 25 × 10 × 3 mm. Its measured mesh volume was 590.577015 mm³ against an analytic 590.575222 mm³. The integrated suite ran 826 tests in 256.81 seconds, with 823 passes, three opt-in skips, and zero failures. The test app exited and the disposable files and scratch were cleared.
 
+## Save overall shop drawing tolerances
+
+The native 60 × 40 × 8 mm plate showed 60 ±0.1 mm, 40 +0.3/−0.1 mm, and 8 +0/−0.2 mm after Apply. Reopening the saved layout in the drawing window reproduced the annotations. The exported one-page landscape A3 PDF contained all three values.
+
+Six focused drawing checks passed. They covered invalid entries, unit conversion, older layout compatibility, one-step Undo and Redo, save and reopen, and rebuilding the nominal depth while the tolerance remained fixed. The integrated suite ran 826 tests in 256.81 seconds, with 823 passes, three opt-in skips, and zero failures. No test host or managed scratch remained after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -4851,6 +4851,111 @@ final class CutWorkflowTests: XCTestCase {
                              title: longName + " (2 of 2)", heading: "(2 of 2)", paper: .letter)
     }
 
+    func testShopDrawingOverallTolerancesValidateAndKeepUntouchedUnitConversions() throws {
+        typealias Settings = ShopDrawingSettings
+        let old = try Settings(bodyID: CADID())
+        let oldData = try JSONEncoder().encode(old)
+        let oldWire = try XCTUnwrap(JSONSerialization.jsonObject(with: oldData) as? [String: Any])
+        XCTAssertNil(oldWire["overallTolerances"])
+        XCTAssertTrue(try JSONDecoder().decode(Settings.self, from: oldData).overallTolerances.isEmpty)
+
+        let saved = try Settings.OverallTolerances(x: .init(upper: 0.1, lower: 0.1), z: .init(upper: 0, lower: 0.2))
+        let layout = try Settings(bodyID: old.bodyID, overallTolerances: saved)
+        let encoded = try JSONEncoder().encode(layout)
+        XCTAssertEqual(try JSONDecoder().decode(Settings.self, from: encoded), layout)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let fields = try XCTUnwrap(wire["overallTolerances"] as? [String: [String: Double]])
+        XCTAssertEqual(fields, ["x": ["upper": 0.1, "lower": 0.1], "z": ["upper": 0, "lower": 0.2]])
+        let badFields: [[String: Any]] = [
+            ["x": ["upper": -0.1, "lower": 0.1]], ["x": ["upper": 100_001, "lower": 0]],
+            ["x": ["upper": 0.1]], ["x": NSNull()], ["other": ["upper": 1, "lower": 1]]
+        ]
+        for invalid in badFields {
+            var malformed = oldWire
+            malformed["overallTolerances"] = invalid
+            let data = try JSONSerialization.data(withJSONObject: malformed)
+            XCTAssertThrowsError(try JSONDecoder().decode(Settings.self, from: data))
+        }
+        XCTAssertThrowsError(try Settings.DimensionTolerance(upper: .infinity, lower: 0))
+
+        var input = ShopDrawingToleranceInput(saved, unit: .inch)
+        XCTAssertEqual(try input.applying(to: saved), saved)
+        input[.x].upper = "0.005 in"
+        input[.y].lower = "0.25 mm"
+        input[.z] = .init()
+        let edited = try input.applying(to: saved)
+        XCTAssertEqual(try XCTUnwrap(edited.x).upper, 0.127, accuracy: 1e-12)
+        XCTAssertEqual(edited.x?.lower, 0.1, "An unchanged field must keep the original millimeter value.")
+        XCTAssertEqual(edited.y, try .init(upper: 0, lower: 0.25))
+        XCTAssertNil(edited.z)
+        input[.x].upper = "-1 mm"
+        XCTAssertThrowsError(try input.applying(to: saved)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("X dimension"))
+        }
+    }
+
+    @MainActor func testShopDrawingOverallTolerancesFollowTheBodyThroughUnitsRebuildAndReopen() async throws {
+        let service = geometry
+        let (history, stock, extrusion) = try await makeStockHistory(thickness: 8, geometry: service)
+        let (_, otherExtrusion) = try await makeStock(in: history, size: Point2(20, 16), origin: Point2(80, 0), thickness: 4)
+        let other = try bodyFor(otherExtrusion.id, in: history)
+        let otherLayout = try ShopDrawingSettings(bodyID: other.id, overallTolerances: .init(y: .init(upper: 1, lower: 1)))
+        XCTAssertTrue(try history.saveShopDrawing(otherLayout))
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        var draft = ShopDrawingLayoutDraft(layout: nil)
+        draft.paperSize = .a4
+        draft.overallTolerances = try .init(x: .init(upper: 0.1, lower: 0.1), y: .init(upper: 0.3, lower: 0.1),
+                                            z: .init(upper: 0, lower: 0.2))
+        let layout = try draft.settings(for: stock.id)
+        XCTAssertTrue(document.saveShopDrawing(layout))
+        XCTAssertTrue(document.canUndo)
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.shopDrawings, [otherLayout])
+        XCTAssertFalse(document.canUndo)
+        document.redo()
+        XCTAssertEqual(document.part.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, layout)
+
+        func checkDrawing(_ part: PartEvaluation, z: Double, unit: LengthUnit, paper: ShopDrawingSettings.PaperSize,
+                          expectedX: String, expectedY: String, expectedZ: String) async throws {
+            let saved = try XCTUnwrap(part.package.manifest.shopDrawings.first { $0.bodyID == stock.id })
+            XCTAssertEqual(saved, layout)
+            XCTAssertEqual(part.package.manifest.shopDrawings.first { $0.bodyID == other.id }, otherLayout)
+            XCTAssertEqual(part.active[stock.id], stock.version)
+            let body = try XCTUnwrap(part.versions[stock.version])
+            let sheet = try await ShopDrawingSheet.prepare(for: body, sectionPosition: saved.sectionPosition,
+                                                           in: part, geometry: service)
+            XCTAssertEqual(sheet.source.bodyID, stock.id)
+            XCTAssertEqual(sheet.size.z, z, accuracy: 1e-7)
+            XCTAssertEqual(sheet.unit, unit)
+            XCTAssertEqual(sheet.overallDimensionLabel(for: .x, tolerance: saved.overallTolerances.x), expectedX)
+            XCTAssertEqual(sheet.overallDimensionLabel(for: .y, tolerance: saved.overallTolerances.y), expectedY)
+            XCTAssertEqual(sheet.overallDimensionLabel(for: .z, tolerance: saved.overallTolerances.z), expectedZ)
+            let rendered = try ShopDrawingPDF.render(sheet, paperSize: paper, overallTolerances: saved.overallTolerances)
+            XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))
+            let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+            XCTAssertEqual(pdf.pageCount, 1)
+            let text = try XCTUnwrap(pdf.page(at: 0)?.string)
+            for label in [expectedX, expectedY, expectedZ] { XCTAssertTrue(text.contains(label), "Missing dimension \(label) in \(text)") }
+        }
+        try await checkDrawing(document.part, z: 8, unit: .mm, paper: .a4,
+                               expectedX: "60 ±0.1 mm", expectedY: "40 +0.3/−0.1 mm", expectedZ: "8 +0/−0.2 mm")
+        document.setUnits(.inch)
+        await document.waitUntilIdle()
+        try await checkDrawing(document.part, z: 8, unit: .inch, paper: .letter,
+                               expectedX: "2.362205 ±0.003937 in", expectedY: "1.574803 +0.011811/−0.003937 in",
+                               expectedZ: "0.314961 +0/−0.007874 in")
+        document.undo()
+        document.editFeature(extrusion.id)
+        await document.applyCommand { $0.amount = "12 mm" }
+        try await checkDrawing(document.part, z: 12, unit: .mm, paper: .a3,
+                               expectedX: "60 ±0.1 mm", expectedY: "40 +0.3/−0.1 mm", expectedZ: "12 +0/−0.2 mm")
+        let reopened = try await saveAndReopenDocument(document, named: "Overall Tolerances.maccad").document
+        defer { reopened.cancelOperations() }
+        try await checkDrawing(reopened.part, z: 12, unit: .mm, paper: .a4,
+                               expectedX: "60 ±0.1 mm", expectedY: "40 +0.3/−0.1 mm", expectedZ: "12 +0/−0.2 mm")
+    }
+
     @MainActor func testShopDrawingTitleBlockPersistsPerBodyAndRejectsMalformedData() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)

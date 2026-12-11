@@ -77,6 +77,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
     var printScale: ShopDrawingSettings.PrintScale
     var dimensions: [ShopDrawingDimension]
     var titleBlock: ShopDrawingSettings.TitleBlock
+    var overallTolerances: ShopDrawingSettings.OverallTolerances
 
     init(layout: ShopDrawingSettings?) {
         section = Section(layout: layout)
@@ -89,6 +90,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         printScale = layout?.printScale ?? .automatic
         dimensions = layout?.dimensions ?? []
         titleBlock = layout?.titleBlock ?? .init()
+        overallTolerances = layout?.overallTolerances ?? .init()
     }
 
     func settings(for bodyID: CADID) throws -> ShopDrawingSettings {
@@ -97,7 +99,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
                                 centerMarks: centerMarks, boltCircles: boltCircles,
                                 holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
                                 isometricView: isometricView, paperSize: paperSize, printScale: printScale,
-                                dimensions: dimensions, titleBlock: titleBlock)
+                                dimensions: dimensions, titleBlock: titleBlock, overallTolerances: overallTolerances)
     }
 
     /// Returns the clamped percentage when the section moved to fit the slider range.
@@ -187,6 +189,9 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         update(\.printScale)
         update(\.dimensions)
         update(\.titleBlock)
+        for axis in ShopDrawingSettings.SectionAxis.allCases where overallTolerances[axis] == old.overallTolerances[axis] {
+            overallTolerances[axis] = saved.overallTolerances[axis]
+        }
         return before.axis == section.axis && section.mode == .coordinate
             && before.authoringUnit(displayUnit: displayUnit) == section.authoringUnit(displayUnit: displayUnit)
     }
@@ -281,6 +286,7 @@ struct ShopDrawingPanel: View {
         let printScale: ShopDrawingSettings.PrintScale
         let dimensions: [ShopDrawingDimension]
         let titleBlock: ShopDrawingSettings.TitleBlock
+        let overallTolerances: ShopDrawingSettings.OverallTolerances
     }
 
     private struct Preview {
@@ -307,6 +313,7 @@ struct ShopDrawingPanel: View {
     @State private var showsBodyPicker = false
     @State private var showsDimensionEditor = false
     @State private var showsTitleBlockEditor = false
+    @State private var showsToleranceEditor = false
     @State private var preview: Preview?
     @State private var failure: (Request, String)?
     @State private var feedback: (request: Request, message: String)?
@@ -338,7 +345,7 @@ struct ShopDrawingPanel: View {
                        section: draft.section, centerMarks: draft.centerMarks, boltCircles: draft.boltCircles,
                        holeDimensionGuides: draft.holeDimensionGuides, hiddenEdges: draft.hiddenEdges,
                        isometricView: draft.isometricView, paperSize: draft.paperSize, printScale: draft.printScale,
-                       dimensions: draft.dimensions, titleBlock: draft.titleBlock)
+                       dimensions: draft.dimensions, titleBlock: draft.titleBlock, overallTolerances: draft.overallTolerances)
     }
 
     private var current: Preview? { preview.flatMap { $0.request == request ? $0 : nil } }
@@ -386,8 +393,10 @@ struct ShopDrawingPanel: View {
         activeDraft.discardPausedWorldPosition()
         return activeDraft != ShopDrawingLayoutDraft(layout: layout)
     }
+    private var hasLayoutEditor: Bool { showsDimensionEditor || showsTitleBlockEditor || showsToleranceEditor }
+
     private var canSaveLayout: Bool {
-        export == nil && !document.editing && !document.saving && !showsTitleBlockEditor
+        export == nil && !document.editing && !document.saving && !hasLayoutEditor
             && !coordinatePending && selectedBounds != nil && hasLayoutChanges
     }
 
@@ -436,7 +445,7 @@ struct ShopDrawingPanel: View {
         }
         .onReceive(bodyRequests) { bodyID in
             guard bodyID != selectedBody, document.part.active[bodyID] != nil else { return }
-            guard export == nil, !showsDimensionEditor, !showsTitleBlockEditor else {
+            guard export == nil, !hasLayoutEditor else {
                 report("Finish the current drawing operation before switching bodies.")
                 return
             }
@@ -478,6 +487,12 @@ struct ShopDrawingPanel: View {
         .sheet(isPresented: $showsTitleBlockEditor) {
             ShopDrawingTitleBlockEditor(titleBlock: draft.titleBlock) { draft.titleBlock = $0 }
         }
+        .sheet(isPresented: $showsToleranceEditor) {
+            ShopDrawingToleranceEditor(tolerances: draft.overallTolerances, bounds: selectedBounds, unit: document.unit) {
+                draft.overallTolerances = $0
+            }
+            .id(layoutBaseline.documentID)
+        }
     }
 
     @ViewBuilder private var previewPlaceholder: some View {
@@ -512,7 +527,7 @@ struct ShopDrawingPanel: View {
                 } else {
                     Button("Export PDF…", action: exportPDF)
                         .buttonStyle(.borderedProminent)
-                        .disabled(document.editing || showsTitleBlockEditor || coordinatePending || current?.pdf.issues.isEmpty != true)
+                        .disabled(document.editing || hasLayoutEditor || coordinatePending || current?.pdf.issues.isEmpty != true)
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -616,6 +631,9 @@ struct ShopDrawingPanel: View {
             }
             .fixedSize()
             .help("Set the print scale for the orthographic and section views")
+            Button("Tolerances…") { showsToleranceEditor = true }
+                .disabled(document.editing)
+                .help("Set upper and lower deviations for the overall dimensions")
         }
     }
 
@@ -799,7 +817,7 @@ struct ShopDrawingPanel: View {
                                           boltCircles: key.boltCircles, holeDimensionGuides: key.holeDimensionGuides,
                                           hiddenEdges: key.hiddenEdges, isometricView: key.isometricView,
                                           paperSize: key.paperSize, printScale: key.printScale,
-                                          titleBlock: key.titleBlock)
+                                          titleBlock: key.titleBlock, overallTolerances: key.overallTolerances)
             }
             try Task.checkCancellation()
             guard key == request else { return }
@@ -833,14 +851,14 @@ struct ShopDrawingPanel: View {
     }
 
     private func exportPDF() {
-        guard export == nil, !document.editing, !showsTitleBlockEditor, !coordinatePending,
+        guard export == nil, !document.editing, !hasLayoutEditor, !coordinatePending,
               let current, current.pdf.issues.isEmpty else { return }
         let window = NSApp.keyWindow
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = current.sheet.bodyName.replacingOccurrences(of: "/", with: "-") + " Drawing.pdf"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard window?.isVisible != false, !document.editing, !showsTitleBlockEditor, !coordinatePending, request == current.request else {
+        guard window?.isVisible != false, !document.editing, !hasLayoutEditor, !coordinatePending, request == current.request else {
             report("The part changed. Export the refreshed drawing.")
             return
         }
@@ -976,6 +994,126 @@ private struct ShopDrawingBodyPicker: View {
         } else {
             keyboardChoice = direction < 0 ? matches.last?.id : matches.first?.id
         }
+    }
+}
+
+struct ShopDrawingToleranceInput {
+    typealias Axis = ShopDrawingSettings.SectionAxis
+    typealias Tolerances = ShopDrawingSettings.OverallTolerances
+
+    struct Fields: Equatable { var upper = "", lower = "" }
+
+    let unit: LengthUnit
+    private let original: Tolerances
+    private var edits: [Axis: Fields] = [:]
+
+    init(_ tolerances: Tolerances, unit: LengthUnit) {
+        original = tolerances; self.unit = unit
+    }
+
+    subscript(axis: Axis) -> Fields {
+        get { edits[axis] ?? originalFields(for: axis) }
+        set { edits[axis] = newValue }
+    }
+
+    private func originalFields(for axis: Axis) -> Fields {
+        guard let tolerance = original[axis] else { return Fields() }
+        func text(_ value: Double) -> String {
+            Dimensions.formatMeasurement(value / unit.multiplier, fractionDigits: 12, grouped: false)
+        }
+        return Fields(upper: text(tolerance.upper), lower: text(tolerance.lower))
+    }
+
+    func applying(to current: Tolerances) throws -> Tolerances {
+        var result = current
+        for axis in Axis.allCases {
+            let old = originalFields(for: axis), fields = self[axis]
+            guard fields != old else { continue }
+            let upper = fields.upper.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = fields.lower.trimmingCharacters(in: .whitespacesAndNewlines)
+            if upper.isEmpty && lower.isEmpty {
+                result[axis] = nil
+                continue
+            }
+            func magnitude(_ text: String, originally prior: String, exact: Double?) throws -> Double {
+                if let exact, text == prior { return exact }
+                return text.isEmpty ? 0 : try Dimensions.length(text, unit: unit)
+            }
+            do {
+                let exact = current[axis] ?? original[axis]
+                result[axis] = try .init(upper: magnitude(upper, originally: old.upper, exact: exact?.upper),
+                                         lower: magnitude(lower, originally: old.lower, exact: exact?.lower))
+            } catch {
+                throw ShopDrawingError.message("\(axis.rawValue.uppercased()) dimension. \(error.localizedDescription)")
+            }
+        }
+        return result
+    }
+}
+
+private struct ShopDrawingToleranceEditor: View {
+    typealias Axis = ShopDrawingSettings.SectionAxis
+    typealias Tolerances = ShopDrawingSettings.OverallTolerances
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var input: ShopDrawingToleranceInput
+    let tolerances: Tolerances
+    let bounds: SolidProperties?
+    let onApply: (Tolerances) -> Void
+
+    init(tolerances: Tolerances, bounds: SolidProperties?, unit: LengthUnit, onApply: @escaping (Tolerances) -> Void) {
+        self.tolerances = tolerances; self.bounds = bounds; self.onApply = onApply
+        _input = State(initialValue: ShopDrawingToleranceInput(tolerances, unit: unit))
+    }
+
+    var body: some View {
+        let validation = Result { try input.applying(to: tolerances) }
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Overall Tolerances").font(.title2.bold())
+            Text("Enter positive deviations in \(input.unit.rawValue). One blank means zero. Leave both blank to omit the tolerance.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow {
+                    Text("Axis")
+                    Text("Nominal")
+                    Text("Upper (+)")
+                    Text("Lower (−)")
+                }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(Axis.allCases, id: \.self) { axis in
+                    let title = axis.rawValue.uppercased()
+                    let nominal = bounds.map { Dimensions.format($0.maximum[axis.index] - $0.minimum[axis.index], unit: input.unit) }
+                    GridRow {
+                        Text(title).fontWeight(.medium)
+                        Text(nominal ?? "Unavailable").monospacedDigit()
+                        toleranceField("\(title) upper tolerance", axis: axis, field: \.upper)
+                        toleranceField("\(title) lower tolerance", axis: axis, field: \.lower)
+                    }
+                }
+            }.textFieldStyle(.roundedBorder)
+            if case .failure(let error) = validation {
+                Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") {
+                    if let accepted = try? validation.get(), bounds != nil {
+                        onApply(accepted)
+                        dismiss()
+                    }
+                }
+                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                .disabled(bounds == nil || (try? validation.get()) == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 510)
+    }
+
+    private func toleranceField(_ title: String, axis: Axis, field: WritableKeyPath<ShopDrawingToleranceInput.Fields, String>) -> some View {
+        TextField(title, text: Binding(get: { input[axis][keyPath: field] }, set: { input[axis][keyPath: field] = $0 }))
+            .labelsHidden().monospacedDigit()
     }
 }
 
