@@ -38,6 +38,8 @@ Use **Change Support** to pick a new entry face. **Back to Hole** restores the p
 
 Set **Depth** to **To Face** to stop at a planar face on the target or another earlier body. Use **Pick End Face** in the viewport or **Choose End Face** for a face on a hidden body. Set **End Offset** to leave material with a positive value or extend past the face with a negative value. To measure inward from the hole's entry plane, choose the entry face as **End Face** and enter a negative offset. The offset is measured perpendicular to the face and accepts a named length parameter. Every included copy stops on the same offset plane, so a sloped face can give different depths across a pattern. The plane follows the referenced face through model edits, and Blueprint shows the signed offset. For a blocked end reference, **Replace Reference** opens the end-face picker with the entry face still assigned.
 
+With a counterbore, the sloped plane must clear the entire flat shoulder. MacCad checks the 0.001 mm minimum shaft depth beyond the entrance across the narrower shaft at each included position.
+
 Set **Placement Origin** to **Face Centroid** when the hole or bolt circle should follow the face as the stock moves or changes size. Switching origins keeps the current positions. Use **Center Hole on Face** for a single hole or **Center Pattern on Face** for a circular pattern, or enter offsets from the centroid. The blue cross marks the reference origin. On a ring, the centroid can lie in the opening. A centered bolt circle still places its seed at the pitch radius.
 
 To leave individual positions undrilled, choose **Pick Positions** and click the visible hole centers in the viewport, or uncheck them in **Pattern Positions**. Use the list for centers behind another body or a section cap. An × marks each omitted position. Choose **Done Picking** to keep the selection changes, or press Escape to restore the previous selection. The seed stays included. Omissions follow their row and column or circular instance number when the dimensions change. If a smaller pattern hides an omitted position, growing it again restores that omission.
@@ -71,6 +73,8 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 1. Finish a closed profile and open **Model → Revolve**. Choose **Sketch X** or **Sketch Y** to turn about a local axis through the sketch origin. Choose **Construction Line** to use a straight line in the sketch instead.
 2. To follow an existing solid edge, choose **Reference Edge** and pick a straight edge in the profile's plane from the **Edge** menu or with the viewport picker. Orbit the view or use the menu if another solid covers the edge. If an upstream edit moves the edge, the revolve follows it. If the edge leaves the profile plane, use **Edit Feature** to choose an eligible replacement.
 3. Use a negative angle to turn in the opposite direction. **Preview** and **Apply** use the same axis for New Body, Join, or Cut.
+
+When you replace a reference edge after Preview, the picker shows the input geometry. Escape restores the preview. If the replacement crosses the profile, the last valid result stays visible and **Apply** stays disabled until the inputs are valid.
 
 ## Pattern a revolved cut or join
 
@@ -232,6 +236,7 @@ Drag the station distance, custom angle, or its arrows to move the section guide
 
 - If Fillet or Chamfer needs more edges from a tangent contour, Preview marks the missing edges in the list. Choose **Add Tangent Edges** to add the exact continuation to your selection, then review the preview before applying.
 - For a constant-radius Fillet or any Chamfer, choose **Add Face Edges → Outer Perimeter** to select a planar face’s outer edges in one step. **All Boundary Loops** also includes hole rims and other openings. Click the face in the viewport or choose it by name. MacCad adds the edges to your current selection so you can review or remove individual edges before Preview.
+- After Preview, **Add Face Edges** shows the input solid while you pick. Escape restores the preview. If the added edges and current dimensions cannot produce a finish, the last valid result stays visible and **Apply** stays disabled until you adjust the selection or dimensions.
 
 ## Edit feature history and repair references
 

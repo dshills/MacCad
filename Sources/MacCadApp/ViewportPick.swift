@@ -86,6 +86,15 @@ struct ViewportSketch: Equatable {
     var extentPoints: [SIMD3<Double>] { extentPoints(in: nil) }
 
     func extentPoints(in section: ViewportSection?) -> [SIMD3<Double>] {
+        if case .spline = curve {
+            let directions = (0..<3).map { Point2(frame.xDirection[$0], frame.yDirection[$0]) }
+            let halfPlane = section.map { section in
+                let equation = section.equation(relativeTo: frame.origin)
+                let normal = SIMD3(equation.x, equation.y, equation.z)
+                return (normal: Point2(simd_dot(normal, frame.xDirection), simd_dot(normal, frame.yDirection)), offset: -equation.w)
+            }
+            return curve.splineExtrema(along: directions, retainedBy: halfPlane)?.map(frame.world) ?? []
+        }
         guard let arc else {
             let points = curve.points.map(frame.world)
             guard let section else { return points }

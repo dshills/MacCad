@@ -2608,6 +2608,74 @@ final class PhaseOneTests: XCTestCase {
         }
     }
 
+    func testSolidViewportFitsTheVisibleSplineExtentWhenSectioned() throws {
+        let curve = Curve.spline(start: .zero, control1: Point2(100.0 / 3, 120),
+                                 control2: Point2(200.0 / 3, 120), end: Point2(100, 0))
+        let reference = ViewportSketchPath.Reference(profile: CADID(), entity: CADID(), isAxis: false)
+        let sketch = ViewportSketch(reference: reference, curve: curve, frame: SketchFrame(.xy))
+        XCTAssertEqual(try XCTUnwrap(sketch.extentPoints.map(\.y).max()), 90, accuracy: 1e-10)
+
+        let cut = ViewportSection(axis: .y, offset: 87)
+        let exposed = sketch.extentPoints(in: cut)
+        let halfWidth = 100 * sqrt(3.0 / 360)
+        XCTAssertEqual(try XCTUnwrap(exposed.map(\.x).min()), 50 - halfWidth, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(exposed.map(\.x).max()), 50 + halfWidth, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(exposed.map(\.y).min()), 87, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(exposed.map(\.y).max()), 90, accuracy: 1e-9)
+        let reversed = sketch.extentPoints(in: .init(axis: .y, offset: cut.offset, keepPositive: false))
+        XCTAssertEqual(try XCTUnwrap(reversed.map(\.x).min()), 0, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(reversed.map(\.x).max()), 100, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(reversed.map(\.y).max()), 87, accuracy: 1e-9)
+        XCTAssertTrue(sketch.extentPoints(in: .init(axis: .y, offset: 100)).isEmpty,
+                      "A cut beyond the curve must hide it even when the controls cross the plane.")
+
+        let frame = SketchFrame(origin: SIMD3(95_000, -90_000, 80_000), xDirection: SIMD3(1, 0, 0),
+                                yDirection: SIMD3(0, 0.6, 0.8))
+        let placed = ViewportSketch(reference: reference, curve: curve, frame: frame)
+        let tangentCut = ViewportSection(plane: .face(origin: frame.origin, inward: frame.yDirection), offset: 90)
+        let tangent = placed.extentPoints(in: tangentCut)
+        XCTAssertFalse(tangent.isEmpty, "The point touching a tangent section remains visible.")
+        XCTAssertTrue(tangent.allSatisfy { simd_distance($0, frame.world(Point2(50, 90))) < 1e-8 })
+        XCTAssertEqual(sketch.extentPoints(in: .init(axis: .z, offset: 0)), sketch.extentPoints,
+                       "A coplanar section retains the entire curve.")
+    }
+
+    @MainActor func testFitSelectionFramesOnlyTheVisibleSpline() async throws {
+        let history = makeHistory()
+        let profile = try Feature.rectSketch(.zero, Point2(100, 135))
+        let curve = Curve.spline(start: .zero, control1: Point2(100.0 / 3, 270),
+                                 control2: Point2(200.0 / 3, 0), end: Point2(100, 0))
+        let spline = Feature.sketch(.init(entities: [SketchEntity(curve)]), offset: 10, name: "Spline over stock")
+        try await append([profile, .extrude(profile.id, distance: 8), spline], to: history)
+        let document = try await saveAndOpenDocument(history)
+        let viewport = try DrawableViewport(document: document)
+        viewport.update(increasedContrast: false, light: false)
+        document.selectFeature(spline.id)
+        XCTAssertTrue(document.canFitSelection)
+        document.fitSelection()
+        XCTAssertEqual(document.camera.center.y, 60, accuracy: 1e-8)
+
+        // The apex is at t = 1/3. Neither adjacent 1/64 sample reaches this section.
+        viewport.update(increasedContrast: false, light: false, section: .init(axis: .y, offset: 119.99))
+        XCTAssertTrue(document.canFitSelection)
+        document.fitSelection()
+        XCTAssertEqual(document.camera.center.x, 100.0 / 3, accuracy: 0.001)
+        XCTAssertEqual(document.camera.center.y, 119.995, accuracy: 1e-8)
+        XCTAssertLessThan(document.camera.radius, 1)
+
+        let clipped = ViewportSection(axis: .y, offset: 125)
+        viewport.update(increasedContrast: false, light: false, section: clipped)
+        XCTAssertFalse(document.canFitSelection)
+        let cameraBeforeFit = document.camera
+        document.fitSelection()
+        XCTAssertEqual(document.camera, cameraBeforeFit)
+
+        viewport.update(increasedContrast: false, light: false, blueprintSplit: 0.5, section: clipped)
+        XCTAssertTrue(document.canFitSelection, "The uncut comparison lens still shows the spline.")
+        document.fitSelection()
+        XCTAssertEqual(document.camera.center.y, 60, accuracy: 1e-8)
+    }
+
     @MainActor func testComparisonPicksUseTheVisibleLensAndDrawableDivider() async throws {
         let box = try await geometry.box(width: 60, depth: 40, height: 25)
         let scene = try await geometry.scene(for: box)

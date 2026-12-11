@@ -10,6 +10,98 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testFilletKeepsTheLastValidPreviewWhenAddingAnotherFacePerimeter() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
+        let top = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        let bottom = try await stock.planarFace(normal: SIMD3(0, 0, -1), geometry: geometry)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+        document.selectBody(stock.id)
+        document.beginCommand(.fillet) { $0.amount = "5 mm" }
+        document.beginFinishFaceEdgePicking(.outer)
+        let topLookup = try XCTUnwrap(document.addFinishFaceEdges(top))
+        await topLookup.value
+        let topEdges = try XCTUnwrap(document.command?.edgeSlots)
+        XCTAssertEqual(topEdges.count, 4)
+        await document.previewAndAssert()
+        let rounded = try document.firstPreviewBody()
+
+        document.beginFinishFaceEdgePicking(.outer)
+        XCTAssertNil(document.preview)
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
+        document.cancelCommand()
+        XCTAssertFalse(document.isWorking)
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === rounded.scene.solid)
+
+        document.beginFinishFaceEdgePicking(.outer)
+        let bottomLookup = try XCTUnwrap(document.addFinishFaceEdges(bottom))
+        await bottomLookup.value
+        await document.waitUntilIdle()
+        XCTAssertNil(document.finishFaceEdgeScope)
+        XCTAssertEqual(document.command?.edgeSlots.count, 8)
+        XCTAssertNotNil(document.inputIssue)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === rounded.scene.solid)
+        XCTAssertEqual(document.part.package.manifest, original)
+
+        await document.changeAndAssertPreview { $0.amount = "2 mm" }
+        document.applyPreview()
+        XCTAssertEqual(document.part.bodies.first?.id, stock.id)
+        XCTAssertEqual(document.selectedRecord?.inputs.count, 9)
+        document.undo()
+        XCTAssertEqual(document.part.active, [stock.id: stock.version])
+    }
+
+    @MainActor func testRevolveKeepsTheLastValidPreviewWhenAReplacementAxisCrossesItsProfile() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(10, 6), thickness: 4, direction: .reverse)
+        let profile = Feature.sketch(try .circle(center: Point2(10, 13), radius: 2), name: "Turning Profile")
+        try await append(profile, to: history)
+        func axis(at x: Double) throws -> String {
+            try stock.edgeKey { points in
+                points.count == 2 && points.allSatisfy { abs($0.x - x) < 1e-8 && abs($0.z) < 1e-8 }
+            }
+        }
+        let outerAxis = try axis(at: 0), crossingAxis = try axis(at: 10)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+        document.selectFeature(profile.id)
+        document.beginCommand(.revolve) { $0.amount = "90 deg" }
+        document.setRevolveAxisSource(.referenceEdge)
+        document.setRevolveAxisEdge(stock.version, key: outerAxis)
+        await document.previewAndAssert()
+        let turned = try document.firstPreviewBody()
+        XCTAssertEqual(turned.scene.properties.volume, 20 * .pi * .pi, accuracy: 1e-6)
+
+        document.toggleRevolveAxisEdgePicking()
+        XCTAssertNil(document.preview)
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
+        document.cancelCommand()
+        XCTAssertFalse(document.isWorking)
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === turned.scene.solid)
+
+        document.toggleRevolveAxisEdgePicking()
+        document.selectCurrent(.init(kind: .edge, version: stock.version, key: crossingAxis))
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.isPickingRevolveAxisEdge)
+        XCTAssertEqual(document.command?.revolveAxisEdge?.key, crossingAxis)
+        XCTAssertNotNil(document.inputIssue)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === turned.scene.solid)
+        XCTAssertEqual(document.part.package.manifest, original)
+
+        document.toggleRevolveAxisEdgePicking()
+        document.selectCurrent(.init(kind: .edge, version: stock.version, key: outerAxis))
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        XCTAssertEqual(document.selectedRecord?.inputs, [.profile(profile.id), .edge(stock.version, outerAxis)])
+        XCTAssertEqual(document.part.active[stock.id], stock.version)
+    }
+
     @MainActor func testSplitBodyKeepsTheLastValidResultWhileReplacingItsPlane() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(30, 20), thickness: 10)
         let side = try await stock.planarFace(normal: SIMD3(1, 0, 0), geometry: geometry)

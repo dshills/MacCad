@@ -321,7 +321,8 @@ final class SceneDocument: ObservableObject {
     var preview: PartHistory.Candidate? {
         let pickingThreadInput = command?.kind == .thread && (threadReferencePick != nil || bodyPickRole != nil)
         let pickingPattern = isPickingPatternCenter || holePatternPick != nil || isPickingHoleOmissions
-        return isPickingProfileContour || pickingPattern || isPickingModelPlaneFace || isPickingBooleanTools || pickingThreadInput
+        let pickingModelReference = isPickingModelPlaneFace || isPickingRevolveAxisEdge || finishFaceEdgeScope != nil
+        return isPickingProfileContour || pickingPattern || pickingModelReference || isPickingBooleanTools || pickingThreadInput
             ? nil : (transientPreview ?? settledPreview)
     }
     var isPlacingHolePoint: Bool { holePointPlacement != nil }
@@ -3689,8 +3690,11 @@ final class SceneDocument: ObservableObject {
     }
 
     func toggleRevolveAxisEdgePicking() {
-        if isPickingRevolveAxisEdge { if stopModelPlacement() { previewCommand() } }
-        else if canPickRevolveAxisEdge { beginModelPlacement(.revolveAxisEdge, preservingResume: false) }
+        if isPickingRevolveAxisEdge {
+            if stopModelPlacement(), !canApplyPreview { previewCommand() }
+        } else if canPickRevolveAxisEdge {
+            beginModelPlacement(.revolveAxisEdge, keepingPreview: true, includingAutomatic: true)
+        }
     }
 
     func setRevolveAxisEdge(_ version: BodyVersion, key: String) {
@@ -3702,7 +3706,7 @@ final class SceneDocument: ObservableObject {
         let resume = isPickingRevolveAxisEdge && stopModelPlacement()
         error = nil; inputIssue = nil
         changeCommand { $0.revolveAxisSource = .referenceEdge; $0.revolveAxisEdge = slot }
-        if resume { previewCommand() }
+        if resume, !canApplyPreview { previewCommand() }
     }
 
     func clearRevolveAxisEdge() { if command?.kind == .revolve { changeCommand { $0.revolveAxisEdge = nil } } }
@@ -5917,13 +5921,13 @@ final class SceneDocument: ObservableObject {
 
     func beginFinishFaceEdgePicking(_ scope: GeometryService.FaceBoundaryScope) {
         guard canPickFinishFaceEdges else { return }
-        beginModelPlacement(.finishFaceEdges(scope))
+        beginModelPlacement(.finishFaceEdges(scope), keepingPreview: true, includingAutomatic: true)
     }
 
     func stopFinishFaceEdgePicking() {
         guard finishFaceEdgeScope != nil else { return }
         if isWorking { cancelLoad(keepingPreview: true) }
-        if stopModelPlacement() { previewCommand() }
+        if stopModelPlacement(), !canApplyPreview { previewCommand() }
     }
 
     @discardableResult

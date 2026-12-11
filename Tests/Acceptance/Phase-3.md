@@ -2001,6 +2001,26 @@ The focused Xcode runs passed fifteen checks in separate temporary DerivedData f
 
 The full Xcode suite ran on an isolated snapshot based on `a02f225` during separate onboarding work. It finished in 171.30 seconds with 731 passes, three opt-in skips and zero failures. All native and hosted test instances exited. Managed scratch was empty, system temporary and recovery inventories matched their starting state, and the temporary builds, fixtures, PDF, renders and results were removed.
 
+## Keep Fillet and Revolve previews while picking references
+
+In MacCad, a 5 mm Fillet on the top perimeter of a 60 × 40 × 8 mm plate previewed 18,174.926 mm³. **Add Face Edges** showed the input plate and Escape restored the preview. Adding the bottom perimeter caused a topology validation error. The previous volume stayed visible with Apply disabled. Reducing the radius to 2 mm previewed 18,862.773 mm³. Apply produced a valid Fillet and Undo restored the plate.
+
+A 90° Revolve around the stock edge at X = 0 previewed 197.392 mm³. Escape restored the result after opening the axis picker. The opposite stock edge crossed the profile and made Apply unavailable. The 197.392 mm³ solid remained visible. Picking the original edge and applying produced a valid Revolve. Both new hosted tests failed on the baseline and passed on the fix, which reused the same solid after canceling the pick or rejecting a replacement.
+
+## Preserve the shoulder of an oblique counterbore
+
+In MacCad, editing a rectangular pair of To Face holes with Ø8 mm shafts and Ø12 × 2 mm counterbores to an end offset of 0.178438225 mm produced a 37,243.844 mm³ plate. An offset of 0.179332652 mm identified the clipped shoulder at Column 1, Row 1, kept the previous volume visible, and disabled Apply. Restoring the valid offset, applying, saving, and reopening kept the Hole and the sketch attached to its floor valid at the same volume.
+
+The hosted run verified an upstream end-plane edit, exact cut volume, Undo and Redo, and persistence of the floor reference. A probe through the geometry bridge confirmed that the baseline rejected a shoulder with 0.0005 mm of clearance and 1.0005 mm of shaft beyond the entrance. The fixed bridge also rejected a clipped shoulder and a shaft below its minimum depth.
+
+## Fit the visible part of a sectioned spline
+
+In MacCad, **Fit Selection** framed the visible tip of a cubic spline at an XZ section offset of 119.99 mm. At 125 mm, the entire spline was clipped and Fit Selection was disabled. Opening Blueprint at the same offset restored Fit Selection through the uncut pane. The hosted tests checked the curve's bounds and its intersections with the cut, including a tangent section and a surviving tip between the old sample points. Both new tests failed on the baseline and passed on the fix.
+
+The three focused Xcode runs passed eleven checks in separate temporary DerivedData folders.
+
+The full hosted Xcode suite ran on a snapshot of `1b22549` with these changes during separate onboarding work. It finished in 172.07 seconds with 736 passes, three opt-in skips and zero failures. All native and hosted test instances exited. The project scratch folders were empty, and the system temporary and recovery folders had no new entries after cleanup. The disposable documents, isolated build and test results were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

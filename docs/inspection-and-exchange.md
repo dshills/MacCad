@@ -6,6 +6,8 @@
 
 In Solid, drag with or without Space held, or swipe with two fingers to orbit. Shift-drag or right-drag pans in either workspace. A middle-button drag also pans in Solid. In Sketch, Space-drag and two-finger scrolling also pan. Pinch or use the mouse wheel to zoom around the pointer. Pick a face of the orientation cube for a standard view. Use **Projection** to transition between orthographic and perspective around the current view center. **Command-0** fits the visible workspace. **View → Fit Selection** (**Shift-Command-0**) frames selected curves and points in Sketch, or the selected sketch, body, or subshape in Solid. A single sketch point is centered at the current zoom. In a single-pane Section, Fit Selection frames the portion kept by the cut.
 
+In Solid, fitting a sketch spline uses the bounds of the curve itself. Section fits the surviving curve, including where it crosses the cutting plane.
+
 ## Find commands and control visibility
 
 - Press **Command-K** to find a CAD command by name or by terms such as “bevel” and “drill.” The feature trail in the viewport opens the contributing features in the inspector.

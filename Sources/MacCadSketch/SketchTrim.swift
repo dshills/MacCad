@@ -951,6 +951,24 @@ private struct ThinWallPath {
 }
 
 extension Curve {
+    /// Returns points attaining the cubic spline's extrema along the supplied directions.
+    /// The optional half-plane retains points whose dot product with its normal is at least its offset.
+    public func splineExtrema(along directions: [Point2],
+                              retainedBy halfPlane: (normal: Point2, offset: Double)? = nil) -> [Point2]? {
+        guard case .spline(let a, let b, let c, let d) = self else { return nil }
+        let points = [a, b, c, d], spline = TrimSpline(a, b, c, d)
+        var parameters = [0.0, 1.0]
+        for direction in directions {
+            let projection = BernsteinPolynomial(points.map { simd_dot($0 - a, direction) })
+            parameters += projection.derivative.roots.filter { $0 > 0 && $0 < 1 }
+        }
+        if let halfPlane {
+            let side = BernsteinPolynomial(points.map { simd_dot($0, halfPlane.normal) - halfPlane.offset })
+            parameters = parameters.filter { side.value(at: $0) >= 0 } + side.roots
+        }
+        return parameters.map(spline.point(at:))
+    }
+
     fileprivate func outlineTangent(at role: SketchRef.Role) -> Point2? {
         switch self {
         case .line(let start, let end): return simd_normalize(end - start)

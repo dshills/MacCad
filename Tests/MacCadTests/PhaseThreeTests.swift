@@ -3062,6 +3062,62 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(replayedFloor.origin.z, 11, accuracy: 1e-8)
     }
 
+    @MainActor func testObliqueCounterboreChecksShoulderAndShaftClearanceSeparately() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 16)
+        let entry = try await stock.topFace(at: 16, geometry: geometry)
+        let stop = try await makeObliquePatternStop(intercept: 15.8, in: history, using: geometry)
+        let displacement = SIMD3(10.0, 20, 16) - entry.frame.origin
+        let center = Point2(simd_dot(displacement, entry.frame.xDirection), simd_dot(displacement, entry.frame.yDirection))
+        let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 16, rowSpacing: 0)
+        let parameters = try HoleParameters(frame: entry.frame, center: center, diameter: 8, depth: .toFace,
+                                            entrance: .counterbore(diameter: 12, depth: 2), pattern: .rectangular(grid))
+        let hole = try await add(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, entry.key),
+                                                             .face(stop.body.version, stop.key)], to: history)
+        let version = BodyVersion(stock.id, hole.id)
+        let initial = try XCTUnwrap(history.current.versions[version])
+        let floorNormal = simd_normalize(SIMD3(0.5, 0, 1))
+        let floors = try await patternCaps(on: initial, normal: floorNormal, using: geometry)
+        XCTAssertEqual(floors.count, 2)
+        let floor = try XCTUnwrap(floors.first)
+        let floorFrame = try await geometry.frame(of: floor.key, on: initial.scene.solid)
+        let attached = try await add(.sketch(.init(frame: floorFrame, draft: try .rectangle(.zero, Point2(1, 1)))),
+                                     inputs: [.face(version, floor.key)], to: history)
+        guard case .transform(let tilt) = stop.move.parameters else { return XCTFail("Expected the rotated stop.") }
+        func raisingStop(by lift: Double) async throws -> PartHistory.Candidate {
+            var proposed = history.current.package
+            let index = try XCTUnwrap(proposed.manifest.features.firstIndex { $0.id == stop.move.id })
+            proposed.manifest.features[index].parameters = .transform(.init(rotation: tilt.rotation,
+                                                                             translation: tilt.translation + SIMD3(0, 0, lift)))
+            return try await history.prepare(proposed, editing: stop.move.id)
+        }
+
+        // At the seed the nearest edge of the outer shoulder has 0.0005 mm of
+        // clearance; at the shaft there is still 1.0005 mm below the entrance.
+        let raised = try await raisingStop(by: 0.1995)
+        XCTAssertTrue(raised.downstreamProblems.isEmpty, raised.downstreamProblems.map(\.message).joined(separator: "\n"))
+        let rebuilt = try XCTUnwrap(raised.result.versions[version])
+        XCTAssertEqual(raised.result.active, [stock.id: version, stop.body.id: stop.body.version])
+        let removedVolume = (16 * (5.0005 + 13.0005) + 2 * (36 - 16) * 2) * Double.pi
+        XCTAssertEqual(rebuilt.scene.properties.volume, 38_400 - removedVolume, accuracy: 1e-7)
+        let rebuiltFloor = try await geometry.plane(ofFace: floor.key, on: rebuilt.scene.solid)
+        XCTAssertEqual(simd_dot(rebuiltFloor.origin - SIMD3(10, 20, 10.9995), floorNormal), 0, accuracy: 1e-8)
+        try history.commit(raised)
+        history.undo()
+        XCTAssertTrue(history.current.versions[version]?.scene.solid === initial.scene.solid)
+        history.redo()
+        XCTAssertTrue(history.current.versions[version]?.scene.solid === rebuilt.scene.solid)
+
+        let clipped = try await raisingStop(by: 0.2005)
+        XCTAssertEqual(clipped.result.geometryFailures[hole.id]?.fields, [.endFace])
+        XCTAssertTrue(clipped.result.geometryFailures[hole.id]?.message.hasPrefix("Column 1, Row 1:") == true)
+        XCTAssertTrue(history.current.versions[version]?.scene.solid === rebuilt.scene.solid)
+        let reopened = try await roundTrip(history, named: "Close Counterbore Shoulder.maccad")
+        XCTAssertEqual(reopened.active, [stock.id: version, stop.body.id: stop.body.version])
+        XCTAssertEqual(reopened.states[attached.id], .valid)
+        let reopenedFloor = try XCTUnwrap(reopened.sketches[attached.id]?.frame)
+        XCTAssertEqual(simd_dot(reopenedFloor.origin - SIMD3(10, 20, 10.9995), floorNormal), 0, accuracy: 1e-8)
+    }
+
     @MainActor func testShellDiscoversOpeningsAndHollowsARotatedImportedPrism() async throws {
         let service = geometry, directory = try temporaryFolder()
         let step = directory.appendingPathComponent("Rotated Enclosure Blank.step")

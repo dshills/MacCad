@@ -7028,8 +7028,8 @@ MCGStatus cutHoleToPlane(const MCGShape *target, MCGFrame frame, MCGHoleTool hol
         }
         const double gradient = inward.CrossMagnitude(planeNormal) / std::abs(incidence);
         const bool parallel = gradient <= 1e-12, standard = hole.entrance == MCG_HOLE_STANDARD;
+        const bool counterbore = hole.entrance == MCG_HOLE_COUNTERBORE;
         const auto shaft = hole.diameter / 2, entrance = standard ? shaft : hole.entranceDiameter / 2;
-        const auto seatRadius = hole.entrance == MCG_HOLE_COUNTERBORE ? entrance : shaft;
         const auto seedDepth = gp_Vec(mouth, plane.Location()).Dot(planeNormal) / incidence;
         double farthest = 0;
         for (uint32_t position = 0; position < positions; ++position) {
@@ -7039,7 +7039,12 @@ MCGStatus cutHoleToPlane(const MCGShape *target, MCGFrame frame, MCGHoleTool hol
             if (depth - entrance * gradient < 0.001) {
                 return annotate(status(MCG_INVALID_INPUT, "The end face must lie ahead of the entire hole opening.", MCG_INPUT_HOLE_END_FACE, position + 1));
             }
-            if (!standard && depth - seatRadius * gradient < hole.entranceDepth + 0.001) {
+            // Preserve the entire annular shoulder, then measure shaft depth
+            // at the shaft radius where that material actually exists.
+            if (counterbore && depth - entrance * gradient < hole.entranceDepth) {
+                return annotate(status(MCG_INVALID_INPUT, "The end face would clip the counterbore shoulder.", MCG_INPUT_HOLE_END_FACE, position + 1));
+            }
+            if (!standard && depth - shaft * gradient < hole.entranceDepth + 0.001) {
                 return annotate(status(MCG_INVALID_INPUT, "The end face must leave at least 0.001 mm of shaft past the entrance.", MCG_INPUT_HOLE_END_FACE, position + 1));
             }
             const auto maxTravel = depth + shaft * gradient;
