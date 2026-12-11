@@ -2525,6 +2525,16 @@ The hosted regression covers named fields in both placement modes, invalid inact
 
 The full hosted Xcode suite took 210.41 seconds with 784 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Verify holes inherited from an Intersect tool
+
+The native Intersect used a plain blank as target and the counterbored mounting plate as tool. With the target's right boundary at X = 57 mm, Blueprint attached the tool's note to a surviving counterbore rim. The native one-page PDF showed the tool name, two Ø5.2 mm through holes, Ø10 mm counterbores 3 mm deep, and the saved 31 mm vertical center spacing. The rendered page showed one leader on a visible Top-view rim, both center markers, and the hatched section.
+
+Changing the named boundary to X = 68 mm bisected the two right counterbores. The refreshed drawing retained the left pair's machining note and 31 mm dimension. It identified both affected positions, disabled PDF export, and kept the earlier PDF bytes intact.
+
+Hosted coverage verifies both exact solid volumes, the target body identity, stable saved hole center references, Blueprint picking on a retained rim, PDF notes and export eligibility, Undo and Redo, and native package replay. The Union tool control also passed.
+
+The full hosted Xcode suite took 192.80 seconds with 785 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, exported PDF, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -72,11 +72,11 @@ struct ShopDrawingThread: Sendable {
     }
 
     @MainActor
-    static func resolve(for body: EvaluatedBody, in part: PartEvaluation, history: BodyFeatureGraph? = nil,
+    static func resolve(for body: EvaluatedBody, in part: PartEvaluation,
                         using geometry: GeometryService) async throws -> [Self] {
         let unit = part.package.manifest.displayLengthUnit
         func length(_ value: Double) -> String { "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
-        let history = history ?? BodyFeatureGraph(of: body, in: part)
+        let history = BodyFeatureGraph(of: body, in: part)
         let bodyNames = BodyDisplayNames(part.package.manifest.bodies)
         var threads: [Self] = []
         for feature in part.package.manifest.features {
@@ -107,7 +107,7 @@ struct ShopDrawingThread: Sendable {
                 let original = Placement(center: support.startCenter, inward: support.inward)
                 for occurrence in occurrences {
                     let steps = occurrence.subsequentSteps
-                    let labels = steps.compactMap { occurrence.joinedCopies[$0.feature.id]?.label ?? $0.unionToolLabel(using: bodyNames) }
+                    let labels = steps.compactMap { occurrence.joinedCopies[$0.feature.id]?.label ?? $0.booleanToolLabel(using: bodyNames) }
                     let title = ([feature.name] + labels).joined(separator: " · ")
                     do {
                         let result = try await retention(of: original, stock: stock.scene.solid, threaded: threaded.scene.solid,
@@ -197,7 +197,7 @@ struct ShopDrawingThread: Sendable {
                     guard case .target(let target)? = step.feature.inputs.first else {
                         return .changed("The Union target could not be verified.")
                     }
-                    let incoming = step.unionTool ?? target
+                    let incoming = step.booleanTool ?? target
                     let operands = [target] + step.feature.booleanTools
                     let otherVersions = operands.filter { $0 != incoming }
                     otherOperands = otherVersions.compactMap { part.versions[$0]?.scene.solid }
@@ -374,14 +374,14 @@ extension ShopDrawingSheet {
 
 @MainActor
 enum ShopDrawingHoles {
-    static func resolve(for body: EvaluatedBody, in part: PartEvaluation, history: BodyFeatureGraph? = nil,
+    static func resolve(for body: EvaluatedBody, in part: PartEvaluation,
                         using geometry: GeometryService) async throws -> [ShopDrawingHole] {
         guard part.active[body.id] == body.version, part.versions[body.version]?.scene.mesh.id == body.scene.mesh.id else {
             throw ModelInputError("The drawing body has changed. Regenerate the drawing.", fields: .target)
         }
         var drawings: [ShopDrawingHole] = []
         let unit = part.package.manifest.displayLengthUnit
-        let history = history ?? BodyFeatureGraph(of: body, in: part)
+        let history = BodyFeatureGraph(of: body, in: part, includingIntersectionTools: true)
         for feature in part.package.manifest.features {
             guard feature.enabled, case .hole(let hole) = feature.parameters,
                   case .target(let target)? = feature.inputs.first else { continue }

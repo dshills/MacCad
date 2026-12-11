@@ -138,8 +138,7 @@ struct ShopDrawingSheet: Sendable {
         let size = properties.maximum - properties.minimum
         let origin = properties.minimum + size / 2
         let unit = part.package.manifest.displayLengthUnit
-        let history = BodyFeatureGraph(of: body, in: part)
-        let threads = try await ShopDrawingThread.resolve(for: body, in: part, history: history, using: geometry)
+        let threads = try await ShopDrawingThread.resolve(for: body, in: part, using: geometry)
         // OCCT's exact hidden-line pass can stall on modelled helical sidewalls.
         let hasModeledThread = threads.contains { part.states[$0.id] == .valid }
         var projections: [View: GeometryService.DrawingProjection] = [:]
@@ -157,7 +156,7 @@ struct ShopDrawingSheet: Sendable {
         try Task.checkCancellation()
         let section = try await prepareSection(sectionPosition, axis: sectionAxis, reversed: sectionReversed,
                                                origin: origin, of: body, in: part, geometry: geometry)
-        let holes = try await ShopDrawingHoles.resolve(for: body, in: part, history: history, using: geometry)
+        let holes = try await ShopDrawingHoles.resolve(for: body, in: part, using: geometry)
         let visibleEntries = Dictionary(uniqueKeysWithValues: projections.map { view, projection in
             (view, ShopDrawingHoles.visibleEntries(of: holes, in: view, arcs: projection.visibleCircularArcs))
         })

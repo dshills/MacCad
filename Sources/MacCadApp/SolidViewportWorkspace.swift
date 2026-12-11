@@ -890,10 +890,10 @@ struct BodyFeatureHistory: Sendable {
         let body: EvaluatedBody
         let copy: BodyCopyPlacement?
         let splitSide: (origin: SIMD3<Double>, inward: SIMD3<Double>)?
-        var unionTool: BodyVersion? = nil
+        var booleanTool: BodyVersion? = nil
 
-        func unionToolLabel(using names: BodyDisplayNames) -> String? {
-            unionTool.map { "Tool \(names.label(for: $0.bodyId))" }
+        func booleanToolLabel(using names: BodyDisplayNames) -> String? {
+            booleanTool.map { "Tool \(names.label(for: $0.bodyId))" }
         }
     }
 
@@ -976,7 +976,7 @@ struct BodyFeatureGraph: Sendable {
     private let nodes: [BodyVersion: Node]
     private let successors: [BodyVersion: [BodyVersion]]
 
-    init(of body: EvaluatedBody, in part: PartEvaluation) {
+    init(of body: EvaluatedBody, in part: PartEvaluation, includingIntersectionTools: Bool = false) {
         result = body.version
         let features = Dictionary(uniqueKeysWithValues: part.package.manifest.features.map { ($0.id, $0) })
         var nodes: [BodyVersion: Node] = [:], successors: [BodyVersion: [BodyVersion]] = [:]
@@ -985,10 +985,12 @@ struct BodyFeatureGraph: Sendable {
             guard nodes[current.version] == nil, let feature = features[current.version.featureId],
                   let (step, target) = BodyFeatureHistory.step(of: current, producedBy: feature, in: part,
                                                               followingSplitOutputs: true) else { continue }
-            // Only Union can carry a tool's existing machining features into the result.
-            let tools: [BodyVersion] = if case .boolean(.union, _) = feature.parameters {
-                feature.booleanTools.sorted { $0.bodyId.description < $1.bodyId.description }
-            } else { [] }
+            let followsTools: Bool = switch feature.parameters {
+            case .boolean(.union, _): true
+            case .boolean(.intersect, _): includingIntersectionTools
+            default: false
+            }
+            let tools = followsTools ? feature.booleanTools.sorted { $0.bodyId.description < $1.bodyId.description } : []
             let node = Node(step: step, target: target, tools: tools)
             nodes[current.version] = node
             for predecessor in node.predecessors {
@@ -1033,7 +1035,7 @@ struct BodyFeatureGraph: Sendable {
                   let node = nodes[version] else { continue }
             if version == source {
                 guard routes.count < CutPattern.maximumInstances else {
-                    throw ModelInputError("There are too many Union paths to verify this feature.", fields: .target)
+                    throw ModelInputError("There are too many Boolean paths to verify this feature.", fields: .target)
                 }
                 var steps = [node.step], next = downstream
                 while let index = next {
@@ -1046,8 +1048,10 @@ struct BodyFeatureGraph: Sendable {
             }
             for prior in node.predecessors.reversed() where descendants.contains(prior) {
                 var step = node.step
-                if node.tools.contains(prior) { step.unionTool = prior }
-                let group = node.tools.isEmpty ? routeSteps.count : downstreamOfUnion
+                if node.tools.contains(prior) { step.booleanTool = prior }
+                let group: Int?
+                if case .boolean(.union, _) = step.feature.parameters { group = downstreamOfUnion }
+                else { group = routeSteps.count }
                 pending.append((prior, routeSteps.count, group))
                 routeSteps.append(.init(step: step, downstream: downstream))
             }
@@ -1081,7 +1085,7 @@ struct BlueprintHolePath: Sendable {
 
     static func resolve(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation,
                         history: BodyFeatureGraph? = nil) throws -> [Self] {
-        let history = history ?? BodyFeatureGraph(of: body, in: part)
+        let history = history ?? BodyFeatureGraph(of: body, in: part, includingIntersectionTools: true)
         let unavailable = ModelInputError("The Hole cannot be verified on the current body.", fields: .target)
         let occurrences = try history.occurrences(from: source, in: part)
         guard !occurrences.isEmpty else { throw unavailable }
@@ -1135,6 +1139,10 @@ struct BlueprintHolePath: Sendable {
         for step in steps {
             let solid = step.body.scene.solid
             if let copy = step.copy { place(copy, on: solid); continue }
+            if let tool = step.booleanTool, let label = step.booleanToolLabel(using: bodyNames) {
+                copies.append(.init(featureID: step.feature.id, key: "tool/\(tool.bodyId.description)"))
+                copyLabels.append(label)
+            }
             let operation: GeometryService.HoleFaceTransition.Operation
             if part.joinedBodyCopies[step.feature.id] != nil {
                 if let copy = joinedSelections[step.feature.id] {
@@ -1161,10 +1169,6 @@ struct BlueprintHolePath: Sendable {
                 requiresEvidence = true
                 operation = .split(origin: split.origin, inward: split.inward)
             } else if case .boolean(.union, _) = step.feature.parameters {
-                if let tool = step.unionTool, let label = step.unionToolLabel(using: bodyNames) {
-                    copies.append(.init(featureID: step.feature.id, key: "tool/\(tool.bodyId.description)"))
-                    copyLabels.append(label)
-                }
                 requiresEvidence = true
                 operation = .union
             } else if case .boolean(.intersect, _) = step.feature.parameters {
@@ -1603,7 +1607,7 @@ struct BlueprintHoleCallout: Sendable {
             var openings: [Opening] = []
             for body in bodies {
                 try Task.checkCancellation()
-                let history = BodyFeatureGraph(of: body, in: part)
+                let history = BodyFeatureGraph(of: body, in: part, includingIntersectionTools: true)
                 guard history.contains(version),
                       let paths = try? BlueprintHolePath.resolve(from: version, to: body, in: part, history: history) else { continue }
                 for path in paths {
