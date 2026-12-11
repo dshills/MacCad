@@ -319,7 +319,8 @@ struct ShopDrawingPanel: View {
         return draft != ShopDrawingLayoutDraft(layout: layout)
     }
     private var canSaveLayout: Bool {
-        guard !document.editing, !showsTitleBlockEditor, !coordinatePending, hasLayoutChanges, let current else { return false }
+        guard !document.editing, !showsTitleBlockEditor, !coordinatePending, hasLayoutChanges,
+              let current, current.sheet.sectionPositionIssue == nil else { return false }
         return current.request.dimensions.allSatisfy {
             let resolved = current.sheet.resolve($0)
             return resolved.issue == nil && resolved.value != nil
@@ -565,8 +566,8 @@ struct ShopDrawingPanel: View {
                         .help("Set a position between the body’s lower and upper bounds along the section axis")
                     Text(fraction.formatted(.percent.precision(.fractionLength(0...2))))
                         .monospacedDigit().frame(width: 58, alignment: .trailing)
-                    if let current {
-                        Text("\(draft.section.axis.rawValue.uppercased()) \(current.sheet.length(current.sheet.sectionCoordinate))")
+                    if let coordinate = current?.sheet.sectionCoordinate, let current {
+                        Text("\(draft.section.axis.rawValue.uppercased()) \(current.sheet.length(coordinate))")
                             .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                     }
                 case .coordinate, .coordinateFormula:
@@ -587,10 +588,15 @@ struct ShopDrawingPanel: View {
                     Button("Set", action: commitCoordinate)
                         .accessibilityLabel("Set section position")
                         .disabled(!coordinatePending)
-                    if !coordinatePending, case .coordinateFormula = draft.section.position, let current {
-                        Text("= \(current.sheet.length(current.sheet.sectionCoordinate))")
+                    if !coordinatePending, case .coordinateFormula = draft.section.position,
+                       let current, let coordinate = current.sheet.evaluatedSectionCoordinate {
+                        Text("= \(current.sheet.length(coordinate))")
                             .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
-                            .accessibilityLabel("Evaluated section coordinate \(current.sheet.length(current.sheet.sectionCoordinate))")
+                            .accessibilityLabel("Evaluated section coordinate \(current.sheet.length(coordinate))")
+                    }
+                    if current?.sheet.sectionPositionIssue != nil {
+                        Button("Use Midpoint", action: useSectionMidpoint)
+                            .help("Replace the world section position with a fixed coordinate halfway through the current body.")
                     }
                 }
                 Spacer(minLength: 0)
@@ -600,6 +606,13 @@ struct ShopDrawingPanel: View {
                     .font(.caption).foregroundStyle(.red)
             }
         }
+    }
+
+    private func useSectionMidpoint() {
+        guard let bounds = selectedBounds else { return }
+        let extent = draft.section.axis.worldBounds(of: bounds)
+        resetCoordinateInput()
+        draft.section.position = .coordinate(extent.lowerBound + (extent.upperBound - extent.lowerBound) / 2)
     }
 
     private func selectSectionAxis(_ axis: ShopDrawingSettings.SectionAxis) {

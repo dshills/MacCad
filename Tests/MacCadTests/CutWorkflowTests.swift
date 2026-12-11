@@ -5767,7 +5767,7 @@ final class CutWorkflowTests: XCTestCase {
                                               "Countersink Ø\(Dimensions.format(8, unit: .cm)) cm · 90°"])
         let drawing = try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Drawing Test Plate",
                                                         sectionFraction: 0.5, in: history.current, geometry: service)
-        XCTAssertEqual(drawing.sectionCoordinate, 5, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(drawing.sectionCoordinate), 5, accuracy: 1e-7)
         XCTAssertEqual(drawing.sectionAxis, .z)
         XCTAssertFalse(drawing.sectionReversed)
         XCTAssertFalse(try XCTUnwrap(drawing.sectionMesh).edges.isEmpty)
@@ -6368,6 +6368,14 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertNil(rotated.resolve(top).value)
         XCTAssertFalse(try ShopDrawingPDF.render(rotated, dimensions: [top]).issues.isEmpty)
 
+        let incomplete = try await ShopDrawingSheet.prepare(for: firstBody(in: history.current), named: "Rotated Drilling Plate",
+                                                            sectionPosition: .coordinate(100), in: history.current, geometry: service)
+        XCTAssertNil(incomplete.sectionCoordinate)
+        XCTAssertNil(incomplete.sectionMesh)
+        XCTAssertEqual(incomplete.evaluatedSectionCoordinate, 100)
+        XCTAssertEqual(incomplete.outlines, rotated.outlines)
+        XCTAssertEqual(incomplete.centers(for: .right).map(\.id), rotated.centers(for: .right).map(\.id))
+
         let absent = ShopDrawingHoleCenter(featureID: CADID(), position: .seed)
         let missing = try ShopDrawingDimension(view: .top, kind: .horizontalSpacing, first: first, second: absent)
         XCTAssertTrue(rotated.repairViews(for: missing).isEmpty, "Another view must resolve the exact original pair.")
@@ -6383,6 +6391,14 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(rotated.resolve(repaired).points.map(\.id), [first, second])
         XCTAssertEqual(try XCTUnwrap(rotated.resolve(repaired).value), 18, accuracy: 1e-7)
         XCTAssertTrue(try ShopDrawingPDF.render(rotated, dimensions: [repaired]).issues.isEmpty)
+        let incompletePDF = try ShopDrawingPDF.render(incomplete, dimensions: [repaired])
+        let sectionIssue = try XCTUnwrap(incomplete.sectionPositionIssue)
+        XCTAssertEqual(incompletePDF.issues, [sectionIssue])
+        let partialText = try XCTUnwrap(PDFDocument(data: incompletePDF.data)?.page(at: 0)?.string)
+        XCTAssertTrue(partialText.contains("Section position unavailable"))
+        XCTAssertTrue(partialText.contains("Right · P1 to P2 horizontal"))
+        XCTAssertTrue(partialText.contains("18 mm"))
+        XCTAssertFalse(partialText.contains("Section plane · Z"))
         XCTAssertEqual(history.current.package.manifest.shopDrawings, [originalLayout])
         let revisedLayout = try ShopDrawingSettings(bodyID: drilled.id, dimensions: [repaired])
         XCTAssertTrue(try history.saveShopDrawing(revisedLayout))
@@ -6678,7 +6694,7 @@ final class CutWorkflowTests: XCTestCase {
         }
 
         func verifySection(_ drawing: ShopDrawingSheet, coordinate: Double, materialArea: Double) throws -> [SIMD3<Double>] {
-            XCTAssertEqual(drawing.sectionCoordinate, coordinate, accuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(drawing.sectionCoordinate), coordinate, accuracy: 1e-7)
             let mesh = try XCTUnwrap(drawing.sectionMesh)
             let world = mesh.vertices.map { mesh.worldPoint($0.position) }
             XCTAssertFalse(world.isEmpty)
@@ -6747,7 +6763,7 @@ final class CutWorkflowTests: XCTestCase {
         }
 
         func verifySection(_ drawing: ShopDrawingSheet) throws {
-            XCTAssertEqual(drawing.sectionCoordinate, coordinate, accuracy: 1e-9)
+            XCTAssertEqual(try XCTUnwrap(drawing.sectionCoordinate), coordinate, accuracy: 1e-9)
             XCTAssertTrue(drawing.sectionReversed)
             let mesh = try XCTUnwrap(drawing.sectionMesh)
             XCTAssertFalse(mesh.vertices.isEmpty)
@@ -6770,22 +6786,24 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(resized.unit, .inch)
         try verifySection(resized)
         let relative = try await prepare(.fraction(0.5))
-        XCTAssertEqual(relative.sectionCoordinate, 1, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(relative.sectionCoordinate), 1, accuracy: 1e-7)
 
         package = history.current.package
         let moveIndex = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == move.id })
         package.manifest.features[moveIndex].parameters = .transform(.init(translation: SIMD3(0, 0, -8)))
         try history.commit(try await history.prepare(package, editing: move.id))
         XCTAssertEqual(history.current.package.manifest.shopDrawings, [layout])
-        do {
-            _ = try await prepare(layout.sectionPosition)
-            XCTFail("A fixed section outside the resized body must not produce an exportable sheet.")
-        } catch let error as ShopDrawingError {
-            XCTAssertTrue(error.localizedDescription.contains("world Z coordinate"))
-            XCTAssertTrue(error.localizedDescription.contains(" in"))
-        }
+        let outside = try await prepare(layout.sectionPosition)
+        XCTAssertNil(outside.sectionCoordinate)
+        XCTAssertNil(outside.sectionMesh)
+        XCTAssertEqual(outside.evaluatedSectionCoordinate, coordinate)
+        XCTAssertFalse(try XCTUnwrap(outside.outlines[.front]).isEmpty)
+        let issue = try XCTUnwrap(outside.sectionPositionIssue)
+        XCTAssertTrue(issue.contains("world Z coordinate"))
+        XCTAssertTrue(issue.contains(" in"))
+        XCTAssertEqual(try ShopDrawingPDF.render(outside).issues, [issue])
         let repaired = try await prepare(.coordinate(-3.125))
-        XCTAssertEqual(repaired.sectionCoordinate, -3.125, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(repaired.sectionCoordinate), -3.125, accuracy: 1e-9)
         XCTAssertTrue(try ShopDrawingPDF.render(repaired).issues.isEmpty)
     }
 
@@ -6930,7 +6948,7 @@ final class CutWorkflowTests: XCTestCase {
             let drawing = try await prepare(part)
             XCTAssertTrue(drawing.sectionReversed)
             XCTAssertEqual(drawing.unit, unit)
-            XCTAssertEqual(drawing.sectionCoordinate, coordinate, accuracy: 1e-9)
+            XCTAssertEqual(try XCTUnwrap(drawing.sectionCoordinate), coordinate, accuracy: 1e-9)
             let mesh = try XCTUnwrap(drawing.sectionMesh)
             XCTAssertFalse(mesh.vertices.isEmpty)
             for vertex in mesh.vertices {
@@ -6986,12 +7004,13 @@ final class CutWorkflowTests: XCTestCase {
                                         try parameter("section_bias", millimeters: 50)])
         try history.commit(try await history.prepare(package))
         assertValid(history.current, extrusion.id)
-        do {
-            _ = try await prepare(history.current)
-            XCTFail("A formula outside the body must not produce an exportable drawing.")
-        } catch {
-            XCTAssertTrue(error.localizedDescription.contains("world Z coordinate"), error.localizedDescription)
-        }
+        let outside = try await prepare(history.current)
+        XCTAssertNil(outside.sectionCoordinate)
+        XCTAssertNil(outside.sectionMesh)
+        XCTAssertEqual(try XCTUnwrap(outside.evaluatedSectionCoordinate), 58.825, accuracy: 1e-9)
+        let outsideIssue = try XCTUnwrap(outside.sectionPositionIssue)
+        XCTAssertTrue(outsideIssue.contains("world Z coordinate"), outsideIssue)
+        XCTAssertEqual(try ShopDrawingPDF.render(outside).issues, [outsideIssue])
 
         package = history.current.package
         package.manifest.setParameters([try parameter("stock_height", millimeters: 24)])
@@ -6999,12 +7018,13 @@ final class CutWorkflowTests: XCTestCase {
         let missing = try await roundTrip(history, named: "Section With Missing Parameter.maccad")
         assertValid(missing, extrusion.id)
         XCTAssertEqual(missing.package.manifest.shopDrawings, [renamedLayout])
-        do {
-            _ = try await prepare(missing)
-            XCTFail("A missing drawing parameter must not produce a section from the previous revision.")
-        } catch {
-            XCTAssertTrue(error.localizedDescription.contains("section_bias"), error.localizedDescription)
-        }
+        let partial = try await prepare(missing)
+        XCTAssertNil(partial.sectionCoordinate)
+        XCTAssertNil(partial.evaluatedSectionCoordinate)
+        XCTAssertNil(partial.sectionMesh)
+        let missingIssue = try XCTUnwrap(partial.sectionPositionIssue)
+        XCTAssertTrue(missingIssue.contains("section_bias"), missingIssue)
+        XCTAssertEqual(try ShopDrawingPDF.render(partial).issues, [missingIssue])
     }
 
     private static func topFace(of body: EvaluatedBody, at height: Double, geometry: GeometryService) async throws

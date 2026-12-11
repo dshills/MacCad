@@ -71,6 +71,11 @@ struct ShopDrawingSheet: Sendable {
         }
     }
 
+    enum Section: Sendable {
+        case placed(Double, DisplayMesh?)
+        case invalidPosition(requested: Double?, message: String)
+    }
+
     let bodyName: String
     let unit: LengthUnit
     let revision: UInt64
@@ -78,20 +83,25 @@ struct ShopDrawingSheet: Sendable {
     let size: SIMD3<Double>
     let sectionAxis: SectionAxis
     let sectionReversed: Bool
-    let sectionCoordinate: Double
+    let section: Section
     let outlines: [View: [[SIMD2<Double>]]]
     let usesFacetedVisibility: Bool
     private(set) var hiddenOutlines: [View: [[SIMD2<Double>]]]? = nil
     private(set) var isometricOutlines: [[SIMD2<Double>]]? = nil
     let visibleEntries: [View: [ShopDrawingHoleCenter: SIMD3<Double>]]
     let visibleThreadEntries: [View: [Int: SIMD3<Double>]]
-    let sectionMesh: DisplayMesh?
     let holes: [ShopDrawingHole]
     let threads: [ShopDrawingThread]
     let sourceIssues: [String]
 
     var sectionView: View { .section(axis: sectionAxis, reversed: sectionReversed) }
     var cutView: View { sectionAxis == .y ? .right : .front }
+    var sectionCoordinate: Double? { if case .placed(let coordinate, _) = section { coordinate } else { nil } }
+    var sectionMesh: DisplayMesh? { if case .placed(_, let mesh) = section { mesh } else { nil } }
+    var sectionPositionIssue: String? { if case .invalidPosition(_, let message) = section { message } else { nil } }
+    var evaluatedSectionCoordinate: Double? {
+        if case .invalidPosition(let requested, _) = section { requested } else { sectionCoordinate }
+    }
 
     @MainActor
     static func prepare(for body: EvaluatedBody, named name: String, sectionFraction: Double,
@@ -112,14 +122,6 @@ struct ShopDrawingSheet: Sendable {
         let size = properties.maximum - properties.minimum
         let origin = properties.minimum + size / 2
         let unit = part.package.manifest.displayLengthUnit
-        let parameters: [String: ParameterValue] = if case .coordinateFormula = sectionPosition {
-            try part.package.manifest.parameterValues()
-        } else { [:] }
-        let coordinate = try resolveSectionCoordinate(sectionPosition, axis: sectionAxis, bounds: properties, unit: unit,
-                                                      parameters: parameters)
-        var sectionOrigin = origin
-        sectionOrigin[sectionAxis.index] = coordinate
-        let sectionView = View.section(axis: sectionAxis, reversed: sectionReversed)
         let threads = try await ShopDrawingThread.resolve(for: body, in: part, using: geometry)
         // OCCT's exact hidden-line pass can stall on modelled helical sidewalls.
         let hasModeledThread = threads.contains { part.states[$0.id] == .valid }
@@ -136,7 +138,8 @@ struct ShopDrawingSheet: Sendable {
             projections[view] = projection
         }
         try Task.checkCancellation()
-        let section = try await geometry.section(of: body.scene.solid, origin: sectionOrigin, normal: sectionView.towardViewer)
+        let section = try await prepareSection(sectionPosition, axis: sectionAxis, reversed: sectionReversed,
+                                               origin: origin, of: body, in: part, geometry: geometry)
         let holes = try await ShopDrawingHoles.resolve(for: body, in: part, using: geometry)
         let visibleEntries = Dictionary(uniqueKeysWithValues: projections.map { view, projection in
             (view, ShopDrawingHoles.visibleEntries(of: holes, in: view, arcs: projection.visibleCircularArcs))
@@ -151,15 +154,44 @@ struct ShopDrawingSheet: Sendable {
         }
         let sheet = Self(bodyName: name, unit: unit,
                          revision: part.package.manifest.revision, origin: origin, size: size,
-                         sectionAxis: sectionAxis, sectionReversed: sectionReversed, sectionCoordinate: coordinate,
+                         sectionAxis: sectionAxis, sectionReversed: sectionReversed, section: section,
                          outlines: projections.mapValues(\.lines),
                          usesFacetedVisibility: projections.values.contains(where: \.usesFacetedVisibility),
                          hiddenOutlines: includesHiddenEdges ? projections.mapValues(\.hiddenLines) : nil,
                          visibleEntries: visibleEntries, visibleThreadEntries: visibleThreadEntries,
-                         sectionMesh: section?.mesh, holes: holes, threads: threads,
+                         holes: holes, threads: threads,
                          sourceIssues: sourceIssues)
         if includesIsometricView { return try await sheet.addingIsometricView(of: body.scene.solid, geometry: geometry) }
         return sheet
+    }
+
+    @MainActor
+    private static func prepareSection(_ position: SectionPosition, axis: SectionAxis, reversed: Bool,
+                                       origin: SIMD3<Double>, of body: EvaluatedBody,
+                                       in part: PartEvaluation, geometry: GeometryService) async throws -> Section {
+        let manifest = part.package.manifest
+        let requested: Double?
+        do {
+            let parameters: [String: ParameterValue] = if case .coordinateFormula = position {
+                try manifest.parameterValues()
+            } else { [:] }
+            requested = try position.coordinateValue(using: parameters)
+        } catch {
+            return .invalidPosition(requested: nil, message: "Check the world section coordinate. \(error.localizedDescription)")
+        }
+        let coordinate: Double
+        do {
+            coordinate = try resolveSectionCoordinate(requested.map(SectionPosition.coordinate) ?? position,
+                                                      axis: axis, bounds: body.scene.properties,
+                                                      unit: manifest.displayLengthUnit)
+        } catch {
+            return .invalidPosition(requested: requested, message: error.localizedDescription)
+        }
+        var sectionOrigin = origin
+        sectionOrigin[axis.index] = coordinate
+        let view = View.section(axis: axis, reversed: reversed)
+        let slice = try await geometry.section(of: body.scene.solid, origin: sectionOrigin, normal: view.towardViewer)
+        return .placed(coordinate, slice?.mesh)
     }
 
     func addingHiddenEdges(of solid: Solid, geometry: GeometryService) async throws -> Self {
@@ -452,7 +484,8 @@ struct ShopDrawingPDF: Sendable {
                 if view == sheet.sectionView {
                     try drawSection(sheet, in: panel, scale: scale)
                     if sheet.sectionMesh == nil {
-                        text("No material at this position", x: panel.frame.minX + 12, y: panel.frame.minY + 12,
+                        text(sheet.sectionPositionIssue == nil ? "No material at this position" : "Section position unavailable",
+                             x: panel.frame.minX + 12, y: panel.frame.minY + 12,
                              size: 12, color: secondary)
                     }
                 } else {
@@ -472,19 +505,23 @@ struct ShopDrawingPDF: Sendable {
                             drawCenterCross(at: point, halfLength: 3.25, color: secondary, width: 0.45)
                         }
                     }
-                    if view == sheet.cutView { cutAreas = drawCut(sheet, in: panel, scale: scale) }
+                    if view == sheet.cutView, let coordinate = sheet.sectionCoordinate {
+                        cutAreas = drawCut(sheet, coordinate: coordinate, in: panel, scale: scale)
+                    }
                     dimensionAreas[view] = drawDimensions(sheet, view: view, panel: panel, scale: scale)
                 }
             }
 
-            var issues: [String] = []
+            var issues = sheet.sectionPositionIssue.map { [$0] } ?? []
             if !scaleFits {
                 issues.append("Scale \(printScale.title) does not fit the \(paperSize.rawValue) sheet. Preview uses \(scaleLabel). Choose Automatic or a smaller scale.")
             }
             issues += sheet.sourceIssues + sheet.holes.compactMap { hole in hole.issue.map { "\(hole.title) — \($0)" } }
             issues += sheet.threads.compactMap { thread in thread.issue.map { "\(thread.title) — \($0)" } }
             issues += dimensions.issues
-            if sheet.sectionMesh == nil { issues.append("The section plane misses the body. Change the section position.") }
+            if sheet.sectionPositionIssue == nil, sheet.sectionMesh == nil {
+                issues.append("The section plane misses the body. Change the section position.")
+            }
             let titleBlockLimit = drawTitleBlock(titleBlock, x: noteX, top: top + panelHeight, bottom: bottom, width: notesWidth)
             if titleBlockLimit == nil { issues.append("The title block does not fit on the \(paperSize.rawValue) sheet. Shorten its fields.") }
             let notesBottom = titleBlockLimit ?? bottom
@@ -563,10 +600,10 @@ struct ShopDrawingPDF: Sendable {
             return true
         }
 
-        private func drawCut(_ sheet: ShopDrawingSheet, in panel: Panel, scale: Double) -> [CGRect] {
+        private func drawCut(_ sheet: ShopDrawingSheet, coordinate: Double, in panel: Panel, scale: Double) -> [CGRect] {
             let axis = sheet.sectionAxis.index
             var offset = SIMD3<Double>.zero
-            offset[axis] = sheet.sectionCoordinate - sheet.origin[axis]
+            offset[axis] = coordinate - sheet.origin[axis]
             let center = panel.point(sheet.cutView.project(offset), scale: scale)
             let direction = sheet.cutView.project(-sheet.sectionView.towardViewer)
             let along = SIMD2(abs(direction.y), abs(direction.x))
@@ -794,8 +831,10 @@ struct ShopDrawingPDF: Sendable {
                 dimensionDepth = max(dimensionDepth, Double(lines.count - 1) * 15)
             }
             let notesTop = top - dimensionDepth
-            let sectionCoordinate = "\(sheet.sectionAxis.rawValue.uppercased()) \(sheet.length(sheet.sectionCoordinate))"
-            text("Section plane · \(sectionCoordinate)", x: x, y: notesTop - 93, size: 12, color: secondary)
+            let sectionNote = sheet.sectionCoordinate.map {
+                "Section plane · \(sheet.sectionAxis.rawValue.uppercased()) \(sheet.length($0))"
+            } ?? "Section plane unavailable"
+            text(sectionNote, x: x, y: notesTop - 93, size: 12, color: secondary)
             line([CGPoint(x: x, y: notesTop - 108), CGPoint(x: x + width, y: notesTop - 108)], color: rule)
             if !sheet.holes.isEmpty || sheet.threads.isEmpty {
                 text("Hole callouts", x: x, y: notesTop - 134, size: 15, bold: true)

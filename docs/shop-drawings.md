@@ -42,7 +42,7 @@ After **Split Body**, choose a retained half in the **Body** menu. Its sheet sho
 
 MacCad uses sampled vector linework for views of bodies with complex spline surfaces, including modeled threads in patterned copies and STEP imports. The PDF footer identifies this linework. Overall dimensions and the section still come from the exact solid. Thread callouts require a verified MacCad Thread feature in the drawing body's history.
 
-The coordinate field keeps a saved expression’s original units and shows its evaluated position in the current document units. Committing a parameter edit moves the cut to the new position. A literal world coordinate stays fixed. If a result falls outside the body or a parameter is unavailable, correct the expression or position to restore the drawing and PDF export.
+The coordinate field keeps a saved expression’s original units and shows its evaluated position in the current document units. Committing a parameter edit moves the cut to the new position. A literal world coordinate stays fixed. If the plane moves outside the body or a parameter is unavailable, the current orthographic views and **Hole Dimensions** remain available. Correct the section input or choose **Use Midpoint** to set a fixed world coordinate halfway through the current body. PDF export becomes available once the section and the rest of the sheet validate.
 
 Use **Cancel Export** while MacCad is preparing the PDF. An earlier file stays intact until the new sheet is installed. MacCad reports the destination when the export finishes.
 

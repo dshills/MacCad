@@ -2293,6 +2293,16 @@ The exported and rendered A3 landscape PDF showed D1 in the Right view with P1 a
 
 The full hosted Xcode suite ran on an isolated snapshot of `87be40b` with the view repair changes, excluding concurrent onboarding edits. It finished in 159.16 seconds with 765 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Keep the drawing usable when its section is out of range
+
+A disposable 80 × 55 × 10 mm mounting plate opened with the saved `section_level` formula evaluating to Z = 50 mm. The native sheet showed the allowed 0–10 mm bounds, current Top, Front, and Right views, four verified counterbores, and the 56 mm D1 guide. The Section A–A panel reported an unavailable position without drawing a cut line. PDF export was disabled, and **Hole Dimensions** still opened with the same 56 mm reading.
+
+**Use Midpoint** replaced the section expression with a fixed world coordinate at Z = 5 mm. It restored the cut line, hatched section with four clear voids, and PDF export. The rendered one-page A3 PDF displayed the restored section and the original D1 guide and note. The saved package kept the D1 record and the `section_level` document parameter. A fresh MacCad process reopened the same layout and fixed section.
+
+Four focused hosted tests passed, covering literal and formula coordinates outside the part, a missing formula parameter, current orthographic geometry and verified dimensions in an incomplete sheet, and normal section rendering.
+
+The full hosted Xcode suite ran on an isolated snapshot of `854e496` with the section recovery changes, excluding concurrent onboarding edits. It finished in 159.61 seconds with 765 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
