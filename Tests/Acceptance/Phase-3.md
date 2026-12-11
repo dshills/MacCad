@@ -2691,6 +2691,14 @@ The full hosted Xcode suite took 185.56 seconds with 799 passes, three opt-in sk
 
 One native app process at `e635266` opened disposable copies of all 15 gallery models. The check exercised the documented parameter changes, a change from six holes to five on the bolt-circle flange, suppression of the final fillet, and visibility changes for the ten `Plate-r6` bodies in the STEP assembly. The bolt-circle flange, drafted housing, and counterbore grid exported their saved PDF layouts before and after the edits. Every example saved and reopened with the same edited body IDs, volumes, and bounds. The run took 12.12 seconds using MacCad’s local stdio tools. The process exited, and managed scratch removed the disposable packages and exports.
 
+## Follow a live snap while drawing a sketch curve
+
+In the native Circle tool, the center snapped to a spline endpoint at (32, 6) mm. After changing the end Y field to 2 mm, the prior build kept the amber marker and dashed circle at the old center until placement. The fixed build moved both to (32, 2) mm before the radius click. A screenshot pixel check confirmed the marker moved. The placed circle saved with a 12.0185 mm radius and the original Coincident reference to the spline endpoint. A fresh native process opened the same geometry.
+
+The focused hosted tests verified live endpoint and midpoint previews against the resulting circle and line, preservation of both rectangle corner snaps, and the tangent spline recovery. All test instances exited.
+
+The full hosted Xcode suite took 184.87 seconds with 800 passes, three opt-in skips, and zero failures. The disposable model, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

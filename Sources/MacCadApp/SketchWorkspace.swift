@@ -766,11 +766,11 @@ final class SketchTools: ObservableObject {
         return Self.projectSplineHandle(point, from: join)
     }
 
-    func splinePreviewGuides(in draft: SketchDraft) -> [Point2] {
-        guard requestsSplineTangent, !guides.isEmpty, let join = splineJoin(in: draft) else { return guides }
-        var points = guides
-        points[0] = join.anchor
-        if points.count > 1 { points[1] = Self.projectSplineHandle(points[1], from: join) }
+    func drawingPreviewGuides(in draft: SketchDraft) -> [Point2] {
+        var points = zip(guides, guideSnaps).map { point, snap in snap?.position(in: draft) ?? point }
+        if requestsSplineTangent, points.count > 1, let join = splineJoin(in: draft) {
+            points[1] = Self.projectSplineHandle(points[1], from: join)
+        }
         return points
     }
 
@@ -1384,7 +1384,7 @@ struct SketchCanvas: View {
                 }
                 context.stroke(directionMark, with: .color(style.linear), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
             }
-            let guidePoints = tools.tool == .spline ? tools.splinePreviewGuides(in: session.draft) : tools.guides
+            let guidePoints = tools.drawingPreviewGuides(in: session.draft)
             if !guidePoints.isEmpty {
                 context.stroke(guidePath(guidePoints, in: plane), with: .color(style.count), style: StrokeStyle(lineWidth: 1, dash: [4]))
                 for point in guidePoints {

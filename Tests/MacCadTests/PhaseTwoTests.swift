@@ -3686,6 +3686,40 @@ final class PhaseTwoTests: XCTestCase {
         assertXY(last, position.x + 1, position.y, accuracy: 1e-6)
     }
 
+    @MainActor func testDrawingPreviewFollowsMovedEndpointAndMidpointSnaps() throws {
+        let tools = SketchTools()
+        let rail = SketchEntity(.line(.zero, Point2(10, 0)), construction: true)
+        let oldDraft = SketchDraft(entities: [rail])
+        var editedDraft = oldDraft
+        let newEnd = Point2(10, 6)
+        editedDraft.entities[0].curve = .line(.zero, newEnd)
+        let end = SketchRef(rail.id, .end)
+
+        tools.choose(.circle)
+        tools.guides = [Point2(10, 0)]
+        tools.guideSnaps = [.point(end)]
+        XCTAssertEqual(tools.drawingPreviewGuides(in: oldDraft), [Point2(10, 0)])
+        XCTAssertEqual(tools.drawingPreviewGuides(in: editedDraft), [newEnd])
+        var circleDraft = editedDraft
+        try SketchTools.draw(.circle, guides: tools.guides + [Point2(18, 12)], snaps: tools.guideSnaps + [nil], in: &circleDraft)
+        let circle = try XCTUnwrap(circleDraft.entities.last)
+        XCTAssertEqual(circle.curve, .circle(center: newEnd, radius: 10))
+        XCTAssertEqual(circleDraft.constraints.last?.refs, [SketchRef(circle.id, .center), end])
+
+        tools.choose(.line)
+        let freeEnd = Point2(9, 11), newMidpoint = Point2(5, 3)
+        tools.guides = [Point2(5, 0), freeEnd]
+        tools.guideSnaps = [.midpoint(rail.id), nil]
+        XCTAssertEqual(tools.drawingPreviewGuides(in: oldDraft), [Point2(5, 0), freeEnd])
+        XCTAssertEqual(tools.drawingPreviewGuides(in: editedDraft), [newMidpoint, freeEnd])
+        var lineDraft = editedDraft
+        try SketchTools.draw(.line, guides: tools.guides, snaps: tools.guideSnaps, in: &lineDraft)
+        let line = try XCTUnwrap(lineDraft.entities.last)
+        XCTAssertEqual(line.curve, .line(newMidpoint, freeEnd))
+        XCTAssertEqual(lineDraft.constraints.last?.kind, .midpoint)
+        XCTAssertEqual(lineDraft.constraints.last?.refs, [SketchRef(line.id, .start), SketchRef(rail.id, .entity)])
+    }
+
     func testOppositeRectangleCornersKeepBothSnapReferences() throws {
         let support = SketchEntity(.line(Point2(10, 0), Point2(0, 8)), construction: true)
         let start = SketchRef(support.id, .start), end = SketchRef(support.id, .end)
@@ -3844,7 +3878,7 @@ final class PhaseTwoTests: XCTestCase {
 
         let movedEnd = Point2(32, 0)
         let moved = try await moveSourceEnd(to: movedEnd)
-        assertDistance(try XCTUnwrap(tools.splinePreviewGuides(in: moved).first), movedEnd, accuracy: 1e-7)
+        assertDistance(try XCTUnwrap(tools.drawingPreviewGuides(in: moved).first), movedEnd, accuracy: 1e-7)
         tools.placeSplinePoint(movedEnd, snap: .point(firstEnd), in: document)
         XCTAssertEqual(tools.guides.count, 1)
         XCTAssertEqual(tools.guideSnaps, [.point(firstEnd)])
@@ -3881,14 +3915,14 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(tools.guides.last, secondHandle)
         let outgoing = simd_normalize(tiltedEnd - lastHandle)
         let expectedHandle = tiltedEnd + simd_dot(firstHandle - tiltedEnd, outgoing) * outgoing
-        let guides = tools.splinePreviewGuides(in: tilted)
+        let guides = tools.drawingPreviewGuides(in: tilted)
         XCTAssertEqual(guides.count, 3)
         assertDistance(guides[1], expectedHandle, accuracy: 1e-7)
         XCTAssertEqual(guides[2], secondHandle)
 
         let shiftedEnd = Point2(46, 2)
         let shifted = try await moveSourceEnd(to: shiftedEnd)
-        let collapsed = tools.splinePreviewGuides(in: shifted)
+        let collapsed = tools.drawingPreviewGuides(in: shifted)
         assertDistance(try XCTUnwrap(collapsed.first), shiftedEnd, accuracy: 1e-7)
         assertDistance(try XCTUnwrap(collapsed.dropFirst().first), shiftedEnd, accuracy: 1e-7)
         tools.placeSplinePoint(Point2(50, 8), snap: nil, in: document)
