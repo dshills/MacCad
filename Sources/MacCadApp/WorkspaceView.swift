@@ -2403,13 +2403,19 @@ private struct ModelingInspectorView: View {
             ForEach(command.booleanTools.indices, id: \.self) { index in
                 booleanToolRow(index).id(command.booleanTools[index])
             }
-            Menu("Add Tool", systemImage: "plus") {
-                ForEach(options, id: \.version) { body in
-                    Button(names.label(for: body.id, includingVisibility: true)) { document.setBooleanTool(body.version) }
+            HStack {
+                Menu("Add Tool", systemImage: "plus") {
+                    ForEach(options, id: \.version) { body in
+                        Button(names.label(for: body.id, includingVisibility: true)) { document.setBooleanTool(body.version) }
+                    }
+                }
+                .disabled(options.isEmpty || command.booleanTools.count >= Feature.booleanToolLimit)
+                .modelInput(.tool, issue: command.booleanTools.isEmpty ? document.inputIssue : nil, tint: style.invalid)
+                if document.showsModelInputs {
+                    Button("Fit Operands", systemImage: "viewfinder", action: document.fitSelection)
+                        .disabled(!document.canFitSelection)
                 }
             }
-            .disabled(options.isEmpty || command.booleanTools.count >= Feature.booleanToolLimit)
-            .modelInput(.tool, issue: command.booleanTools.isEmpty ? document.inputIssue : nil, tint: style.invalid)
             Toggle("Keep Tools", isOn: field(\.keepBooleanTool))
                 .help("Retain the selected tools as separate bodies for later features").disabled(picking)
         }

@@ -125,7 +125,7 @@ When you replace a reference edge after Preview, the picker shows the input geom
 
 1. Select the body you want to update and choose **Model → Boolean**. Add one or more tool bodies by name with **Add Tool**, including hidden bodies. With **Pick Tools**, click visible bodies to include or remove them, then choose **Done Picking**. Escape restores the previous picks and their ready preview if the other inputs are unchanged.
 2. Choose **Union** to combine the bodies, **Cut** to remove all the tool volumes from the target, or **Intersect** to keep the material shared by the target and every tool. Turn on **Keep Tools** to reuse the tools in later features.
-3. Choose **Preview** to see the result with the tools hidden. **Show Inputs** brings back the operands. **Apply** keeps the target's identity and consumes the tools unless you chose to keep them. To edit a saved operation, select its Boolean feature. You can replace a tool in its named menu or remove its row.
+3. Choose **Preview** to see the result with the tools hidden. **Show Inputs** brings back the target and assigned tools, including bodies you chose by name while they were hidden. **Fit Operands** frames those inputs. Their saved visibility stays as set. **Apply** keeps the target's identity and consumes the tools unless you chose to keep them. To edit a saved operation, select its Boolean feature. You can replace a tool in its named menu or remove its row.
 
 ## Rotate a solid around a pivot
 

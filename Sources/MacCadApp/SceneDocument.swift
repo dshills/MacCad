@@ -864,6 +864,10 @@ final class SceneDocument: ObservableObject {
         case .command(let command) where showsModelInputs:
             // The edited result can occlude its own profile or axis.
             let available = authoringPart.bodies(before: command.id)
+            if command.kind == .boolean && bodyPickRole != .target {
+                let operands = Set(command.booleanTools + [command.target].compactMap { $0 })
+                return available.filter { visible.contains($0.id) || operands.contains($0.version) }
+            }
             if command.kind == .transform && command.alignsReferences && bodyPickRole == nil {
                 let picked = viewportSubshapePicks.map(\.version)
                 return available.filter { visible.contains($0.id) || picked.contains($0.version) }
@@ -6092,8 +6096,12 @@ final class SceneDocument: ObservableObject {
 
     func canPickBody(for role: ModelCommand.BodyRole) -> Bool {
         guard let command, command.accepts(role), confirmation == nil, !isWorking || isPreviewing else { return false }
-        let visible = visibleBodyIDs
-        return commandBodies(for: command).contains { visible.contains($0.id) && (role != .tool || $0.id != command.target?.bodyId) }
+        let visible = authoringVisibleBodyIDs
+        return commandBodies(for: command).contains { body in
+            if role == .target { return visible.contains(body.id) }
+            return body.id != command.target?.bodyId &&
+                (visible.contains(body.id) || (command.kind == .boolean && command.booleanTools.contains(body.version)))
+        }
     }
 
     func commandBodies(for command: ModelCommand) -> [EvaluatedBody] {

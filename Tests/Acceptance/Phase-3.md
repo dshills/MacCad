@@ -2375,6 +2375,16 @@ Four focused hosted tests passed. They exercised viewport selection on hidden st
 
 The full hosted Xcode suite took 193.40 seconds with 767 passes, three opt-in skips, and zero failures. All test instances closed and the project scratch, system temporary, and recovery directories returned to their pre-test state.
 
+## Inspect hidden Boolean operands
+
+The disposable document opened with all four bodies hidden. Editing **Cut Two Openings** showed the blue stock and both amber cutters at their positions before a later Move. **Preview** showed only the two-opening result at 8,640 mm³. **Show Inputs** restored the three operands, and **Fit Operands** framed them. The unrelated fixture stayed hidden.
+
+Clicking Left Cutter during **Pick Tools** removed it. Escape restored both tools and the ready two-opening preview. Repeating the pick and choosing **Done Picking** produced one opening at 9,120 mm³. Undo restored 8,640 mm³. Redo and reopening restored 9,120 mm³. The saved edit retained the original target, Keep Tools, the later Move, and all four hidden flags.
+
+Five focused hosted tests passed. They covered historical operand visibility, exact viewport selection, Escape restoring the ready preview, body roles and names, and replay and repair of a multi-tool Cut.
+
+The full hosted Xcode suite took 194.00 seconds with 768 passes, three opt-in skips, and zero failures. All test instances closed and the project scratch, system temporary, and recovery directories returned to their pre-test state.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

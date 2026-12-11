@@ -15191,6 +15191,81 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.bodies.map(\.id), [target.bodyId])
     }
 
+    @MainActor func testBooleanShowInputsRevealsOnlyTheHistoricalHiddenOperands() async throws {
+        let history = makeHistory()
+        func operand(size: Point2, origin: Point2 = .zero, thickness: Double) async throws -> EvaluatedBody {
+            let (_, feature) = try await makeStock(in: history, size: size, origin: origin, thickness: thickness)
+            return try bodyFor(feature.id, in: history)
+        }
+        let stock = try await operand(size: Point2(40, 24), thickness: 10)
+        let left = try await operand(size: Point2(8, 6), origin: Point2(4, 5), thickness: 13)
+        let right = try await operand(size: Point2(6, 8), origin: Point2(22, 10), thickness: 13)
+        let unrelated = try await operand(size: Point2(6, 6), origin: Point2(500, 0), thickness: 12)
+        let inputs: [FeatureInput] = [.target(stock.version), .tool(left.version), .tool(right.version)]
+        let boolean = try await add(.boolean(.cut, keepTool: true), inputs: inputs, name: "Cut Two Openings", to: history)
+        let moved = try await add(.transform(.init(translation: SIMD3(80, 0, 20))), inputs: [.target(left.version)],
+                                  name: "Move Left Cutter After Cut", to: history)
+        let result = BodyVersion(stock.id, boolean.id), movedLeft = BodyVersion(left.id, moved.id)
+        var package = history.current.package
+        package.manifest.bodies = [
+            BodyRecord(id: stock.id, name: "Stock", visible: false),
+            BodyRecord(id: left.id, name: "Left Cutter", visible: false),
+            BodyRecord(id: right.id, name: "Right Cutter", visible: false),
+            BodyRecord(id: unrelated.id, name: "Fixture", visible: false)
+        ]
+        let document = try await openDocument(copyOf: package)
+        let baseline = document.part.package.manifest
+        let operands = [stock.version, left.version, right.version]
+        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        XCTAssertEqual(document.part.active[left.id], movedLeft)
+        document.editFeature(boolean.id)
+        XCTAssertEqual(document.visibleGeometry.map(\.version), operands)
+
+        await document.previewAndAssert()
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [result])
+        XCTAssertEqual(try document.firstPreviewBody().scene.properties.volume, 8640, accuracy: 1e-7)
+        document.showCommandInputs()
+        XCTAssertEqual(document.visibleGeometry.map(\.version), operands)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.orient(.top, animated: false)
+        XCTAssertTrue(document.canFitSelection)
+        document.fitSelection()
+        assertDistance(document.camera.center, SIMD3(20, 12, 6.5), accuracy: 1e-9)
+
+        await document.previewAndAssert()
+        let settled = try document.firstPreviewBody()
+        XCTAssertTrue(document.canPickBody(for: .tool))
+        document.toggleBooleanToolPicking()
+        XCTAssertTrue(document.isPickingBooleanTools)
+        let camera = document.camera, size = CGSize(width: 512, height: 512)
+        let point = SIMD3<Double>(8, 8, 13)
+        let clip = camera.matrix(aspect: 1, relativeTo: camera.center) * SIMD4(SIMD3<Float>(point - camera.center), 1)
+        let cursor = (SIMD2(clip.x, clip.y) / clip.w + 1) * 256
+        guard case .solid(let pick)? = ViewportPick.findSelection(point: cursor, size: size, camera: camera,
+                                                                   bodies: document.visibleGeometry, kind: .body)
+        else { return XCTFail("The viewport did not pick the historical Left Cutter.") }
+        XCTAssertEqual(pick.version, left.version)
+        document.selectCurrent(pick)
+        XCTAssertEqual(document.command?.booleanTools, [right.version])
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version, right.version])
+        document.cancelCommand()
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertEqual(document.command?.booleanTools, [left.version, right.version])
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === settled.scene.solid)
+
+        document.toggleBooleanToolPicking()
+        document.selectCurrent(pick)
+        document.toggleBooleanToolPicking()
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertEqual(try document.firstPreviewBody().scene.properties.volume, 9120, accuracy: 1e-7)
+        document.applyPreview()
+        XCTAssertEqual(document.selectedRecord?.inputs, [.target(stock.version), .tool(right.version)])
+        XCTAssertEqual(document.part.active[left.id], movedLeft)
+        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        XCTAssertEqual(document.part.package.manifest.bodies, baseline.bodies)
+    }
+
     func testMultiToolBooleanUnionCombinesAnOverlappingChainInOneTarget() async throws {
         let service = geometry
         let stock = try await service.box(width: 10, depth: 10, height: 10)
