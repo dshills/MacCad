@@ -917,6 +917,7 @@ struct ModelCommand: Equatable {
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false
     private var inactiveHoleOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
+    private var retainsInactiveHoleOrbit = false
     private var restoresPitchCircle = false
     var threadWall: String?, threadRim: String?
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
@@ -1405,12 +1406,18 @@ struct ModelCommand: Equatable {
             try updateHoleCenterCoordinate(.centerX, original: seed.x, value: seed.x + shift.x, unit: unit, resetting: centering && !circular, in: &updated)
             try updateHoleCenterCoordinate(.centerY, original: seed.y, value: seed.y + shift.y, unit: unit, resetting: centering && !circular, in: &updated)
         }
-        if circular {
-            let center = try patternCenter(unit: unit), next = center + shift
-            try updateHoleCenterCoordinate(.patternCenterX, original: center.x, value: next.x, unit: unit, resetting: centering, in: &updated)
-            try updateHoleCenterCoordinate(.patternCenterY, original: center.y, value: next.y, unit: unit, resetting: centering, in: &updated)
+        if circular || (!centering && retainsInactiveHoleOrbit) {
+            for (field, offset) in [(ModelInputError.Field.patternCenterX, shift.x), (.patternCenterY, shift.y)] {
+                // An invalid hidden field has no physical coordinate to rebase. Keep its text for later repair.
+                let original: Double? = if circular { try dimensionValue(field, unit: unit) }
+                    else { try? dimensionValue(field, unit: unit) }
+                if let original {
+                    try updateHoleCenterCoordinate(field, original: original, value: original + offset, unit: unit,
+                                                   resetting: centering, checkingBounds: circular, in: &updated)
+                }
+            }
             if usesPitchCircle {
-                let seed = try hole.pitchCircle(unit: unit).center(around: next)
+                let seed = try hole.pitchCircle(unit: unit).center(around: updated.patternCenter(unit: unit))
                 guard SketchCoordinateSpace.planarFace.contains(seed) else {
                     throw ModelInputError("The seed center would fall outside the supported coordinates.", fields: .pitchDiameter, .seedAngle)
                 }
@@ -1421,9 +1428,10 @@ struct ModelCommand: Equatable {
     }
 
     private func updateHoleCenterCoordinate(_ field: ModelInputError.Field, original: Double, value: Double,
-                                            unit: LengthUnit, resetting: Bool, in updated: inout ModelCommand) throws {
+                                            unit: LengthUnit, resetting: Bool, checkingBounds: Bool = true,
+                                            in updated: inout ModelCommand) throws {
         guard let input = ModelNumericInput(field, for: self, sketchSpace: .planarFace),
-              input.bounds(at: value).contains(value), let text = input.text(in: self) else {
+              (!checkingBounds || input.bounds(at: value).contains(value)), let text = input.text(in: self) else {
             throw ModelInputError("The center would fall outside the supported coordinates.", fields: field)
         }
         if resetting {
@@ -1473,6 +1481,7 @@ struct ModelCommand: Equatable {
         if let omissions = hole?.omittedPositions {
             if patternKind != .none { inactiveHoleOmissions[patternKind] = omissions.isEmpty ? nil : omissions }
             hole?.omittedPositions = inactiveHoleOmissions.removeValue(forKey: pattern) ?? []
+            if patternKind == .circular || pattern == .circular { retainsInactiveHoleOrbit = pattern != .circular }
         }
         patternKind = pattern
         if pattern == .circular, restoresPitchCircle {

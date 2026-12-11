@@ -2753,6 +2753,12 @@ In the native baseline, the first three rims on a five-hole plate measured Ø20 
 
 The fixed hosted app check ran the same ordered viewport-pick sequence. Both the fourth and fifth picks reported Rim 4. Removing that rim restored Ø20 mm with the four compatible rims retained and Undo disabled. Five focused tests passed, including clustered valid selections, the placed STEP flange, and the neighboring Circle Centers check. The integrated Xcode suite took 236.19 seconds with 813 passes, three opt-in skips, and zero failures. The console locked after the baseline walkthrough, so post-fix pointer playback was unavailable during this run.
 
+## Keep a paused circular Hole orbit in the same place
+
+The native baseline showed a named 44 mm pitch on a six-hole flange. Switching **Pattern** to **None**, changing **Placement Origin** to **Face Centroid**, and returning to **Circular** shifted the orbit and changed the pitch to 32.984845 mm. Cancel preserved the original package. The console later locked before a post-fix pointer walkthrough could run.
+
+The fixed hosted editor followed the same settings sequence, applied the preview, saved the part, and reopened it. All four exact rim centers in the hosted fixture, the body UUID, and the B-rep volume matched the original. The saved Hole used Face Centroid and retained the named pitch and both rebased orbit expressions. Focused checks covered transitions through None and Rectangular, Cartesian and Pitch Circle seed placement, and invalid hidden orbit text. The final integrated Xcode suite took 199.96 seconds with 814 passes, three opt-in skips, and zero failures. All test instances exited. Disposable models, focused builds, Xcode results, window state, and retired Interface Builder pipes were removed. Managed scratch was empty and the tests added no MacCad recovery entries.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
