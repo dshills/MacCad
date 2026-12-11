@@ -2267,6 +2267,14 @@ Four focused hosted checks passed, covering the unordered profile, saved-failure
 
 The full hosted Xcode suite ran on an isolated snapshot of `1f51105` with the repair changes, excluding concurrent onboarding edits. It finished in 158.85 seconds with 762 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Locate a failed profile during downstream review
+
+In a disposable 60 × 40 × 8 mm plate, deleting one sketch side and choosing **Finish Sketch** opened **Downstream Features** with Plate Extrusion marked Failed. **Current** showed the original solid. **Fit Profile Issue** switched to **Proposed**, revealed the hidden sketch, and framed the two red curves ending at the gap. Switching to Current and back displayed the same diagnosis. **Back to Sketch** reopened the draft with the same highlights and the open-profile message. Canceling the draft restored the original solid and left the saved manifest byte-for-byte unchanged.
+
+Four focused hosted checks passed. They covered the proposed-only diagnostic, switching comparison views, the handoff to the edited sketch, a section that clips away the issue, and cancellation with an independent solid still present. Existing checks also verified that the review can still fit the current solid and that a canceled review restores the camera.
+
+The full hosted Xcode suite ran on an isolated snapshot of `27019f1` with the review changes, excluding concurrent onboarding edits. It finished in 158.39 seconds with 763 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

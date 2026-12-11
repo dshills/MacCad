@@ -197,6 +197,7 @@ final class SceneDocument: ObservableObject {
     @Published private var transientPreview: PartHistory.Candidate?
     @Published private(set) var confirmation: PartHistory.Candidate?
     @Published private(set) var reviewView = ReviewView.proposed
+    private var reviewProfileFeature: CADID?
     @Published private(set) var featureInsertion: FeatureInsertionDraft?
     @Published private var editingMode = EditingMode.none {
         didSet {
@@ -655,8 +656,14 @@ final class SceneDocument: ObservableObject {
         return part.invalidProfile(for: selectedFeature)
     }
 
+    private var visibleInvalidProfile: (sketch: CADID, failure: GeometryFailure)? {
+        if reviewView == .proposed, let reviewProfileFeature,
+           let issue = confirmation?.result.invalidProfile(for: reviewProfileFeature) { return issue }
+        return selectedInvalidProfile
+    }
+
     var viewportProfileDiagnostic: (sketch: CADID?, curves: Set<String>) {
-        if let diagnosed = selectedInvalidProfile {
+        if let diagnosed = visibleInvalidProfile {
             return (diagnosed.sketch, diagnosed.failure.affectedSketchEntities)
         }
         let singleProfile = command.map { $0.acceptsSweepExtent || $0.kind == .revolve } == true
@@ -664,12 +671,12 @@ final class SceneDocument: ObservableObject {
     }
 
     var viewportHighlightedProfile: CADID? {
+        if let diagnosed = visibleInvalidProfile { return diagnosed.sketch }
         guard showsModelInputs, !isEditingParameters else { return nil }
         if let command {
             return command.acceptsSelectedContours && command.profileCurveIDs != nil ? nil : (command.kind.usesProfile ? command.editingProfile : nil)
         }
         if let pathPlane { return pathPlane.path }
-        if let diagnosed = selectedInvalidProfile { return diagnosed.sketch }
         return inspectingSolidDuringSketch ? sketch?.id : selectedFeature
     }
 
@@ -945,7 +952,7 @@ final class SceneDocument: ObservableObject {
     private var visibleSketches: [(id: CADID, sketch: EvaluatedSketch)] {
         if faceRepair != nil || showsBodyIsolation { return [] }
         let displayed = displayPart, inputCommand = showsModelInputs ? command : nil
-        let diagnosed = selectedInvalidProfile?.sketch
+        let diagnosed = visibleInvalidProfile?.sketch
         return displayed.package.manifest.features.prefix { $0.id != inputCommand?.id }.compactMap { feature in
             let id = feature.id
             guard let sketch = displayed.sketches[id],
@@ -5583,6 +5590,7 @@ final class SceneDocument: ObservableObject {
 
     private func review(_ candidate: PartHistory.Candidate) {
         var saved = camera; saved.projection = camera.projection
+        reviewProfileFeature = nil
         reviewCamera = saved; reviewView = .proposed; confirmation = candidate
         if featureInsertion != nil, command != nil {
             stopCameraTurn(); cancelProjectionTransition(); camera = saved
@@ -5634,13 +5642,20 @@ final class SceneDocument: ObservableObject {
 
     func returnToEditorFromReview() {
         guard canReturnToEditorFromReview, let candidate = confirmation else { return }
+        let issue = reviewProfileFeature.flatMap { candidate.result.invalidProfile(for: $0) }
         restoreReviewCamera()
-        if sketch != nil { inspectingSolidDuringSketch = false }
-        else if featureMove == nil { previewMatchesInputs = true; settledPreview = candidate }
+        if let sketch {
+            inspectingSolidDuringSketch = false
+            if let issue, issue.sketch == sketch.id {
+                profileIssues = issue.failure.affectedSketchEntities
+                error = issue.failure.message
+            }
+        } else if featureMove == nil { previewMatchesInputs = true; settledPreview = candidate }
         confirmation = nil; viewportGeneration = UUID()
     }
 
     private func restoreReviewCamera() {
+        reviewProfileFeature = nil
         guard let reviewCamera else { return }
         stopCameraTurn(); cancelProjectionTransition(); camera = reviewCamera; self.reviewCamera = nil
     }
@@ -5658,6 +5673,7 @@ final class SceneDocument: ObservableObject {
         var bounds = ViewBounds()
         for body in continuationBodies { bounds.include(body, in: section, caps: []) }
         guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
+        clearReviewProfileFocus()
         stopCameraTurn(); camera.fit(minimum: minimum, maximum: maximum)
     }
 
@@ -5683,7 +5699,43 @@ final class SceneDocument: ObservableObject {
         var bounds = ViewBounds()
         for body in reviewBodies(for: featureID, in: evaluation) { bounds.include(body, in: section, caps: caps[body.version] ?? []) }
         guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
+        clearReviewProfileFocus()
         stopCameraTurn(); setReviewView(view); camera.fit(minimum: minimum, maximum: maximum)
+    }
+
+    func hasReviewProfileIssue(for id: CADID) -> Bool {
+        guard let candidate = confirmation, candidate.downstreamProblems.contains(where: { $0.id == id }) else { return false }
+        return candidate.result.invalidProfile(for: id) != nil
+    }
+
+    private func reviewProfileBounds(for id: CADID, in section: ViewportSection?) -> ViewBounds {
+        var bounds = ViewBounds()
+        guard hasReviewProfileIssue(for: id), let result = confirmation?.result, let issue = result.invalidProfile(for: id),
+              let sketch = result.sketches[issue.sketch] else { return bounds }
+        for entity in sketch.solution.sketch.entities
+            where !entity.construction && issue.failure.affectedSketchEntities.contains(entity.id.description) {
+            let ref = ViewportSketchPath.Reference(profile: issue.sketch, entity: entity.id, isAxis: false)
+            let curve = ViewportSketch(reference: ref, curve: entity.curve, frame: sketch.frame)
+            for point in curve.extentPoints(in: section) { bounds.include(point) }
+        }
+        return bounds
+    }
+
+    func canFitReviewProfileIssue(for id: CADID, section: ViewportSection? = nil) -> Bool {
+        reviewProfileBounds(for: id, in: section).minimum != nil
+    }
+
+    func fitReviewProfileIssue(for id: CADID, section: ViewportSection? = nil) {
+        let bounds = reviewProfileBounds(for: id, in: section)
+        guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
+        reviewProfileFeature = id
+        stopCameraTurn(); setReviewView(.proposed)
+        camera.fit(minimum: minimum, maximum: maximum); viewportGeneration = UUID()
+    }
+
+    private func clearReviewProfileFocus() {
+        guard reviewProfileFeature != nil else { return }
+        reviewProfileFeature = nil; viewportGeneration = UUID()
     }
 
     private func reviewBodies(for featureID: CADID, in evaluation: PartEvaluation) -> [EvaluatedBody] {
@@ -6763,7 +6815,7 @@ final class SceneDocument: ObservableObject {
             camera = previousView.camera; picks = previousView.picks
             if restoringSketchSelection { selectedFeature = previousView.selectedFeature; selectedBody = previousView.selectedBody }
         }
-        previousView = nil; reviewCamera = nil; profileRepair = nil
+        previousView = nil; reviewCamera = nil; reviewProfileFeature = nil; profileRepair = nil
         linkedModelScrub = nil
         sketchSupportScrub = nil
         if sketch != nil { sketchTools.reset() }

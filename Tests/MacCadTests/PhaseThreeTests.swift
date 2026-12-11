@@ -17224,6 +17224,74 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.camera.matrix(aspect: 1), framing)
     }
 
+    @MainActor func testDownstreamReviewFitsTheProposedProfileGapWithoutCommitting() async throws {
+        let history = makeHistory()
+        let corners = [Point2(100, 15), Point2(160, 15), Point2(160, 55), Point2(100, 55)]
+        let lines = corners.indices.map { SketchEntity(.line(corners[$0], corners[($0 + 1) % corners.count])) }
+        let layout = Feature.sketch(SketchDraft(entities: [lines[1], lines[0], lines[2], lines[3]]))
+        let extrusion = Feature.extrude(layout.id, distance: 8)
+        let remote = try Feature.rectSketch(Point2(300, 0), Point2(325, 20))
+        let remoteExtrude = Feature.extrude(remote.id, distance: 12)
+        try await append([layout, extrusion, remote, remoteExtrude], to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.orient(.top, animated: false)
+        let committed = document.part.package.manifest, camera = document.camera
+        let stock = try bodyFor(extrusion.id, in: document.part)
+        let unaffected = try bodyFor(remoteExtrude.id, in: document.part)
+        XCTAssertFalse(document.part.sketchVisible(layout.id))
+        document.editFeature(layout.id)
+        document.editSketch { $0.entities.removeAll { $0.id == lines[3].id } }
+        await document.finishSketchAndWait()
+        let candidate = try XCTUnwrap(document.confirmation)
+        XCTAssertEqual(candidate.downstreamProblems.map(\.id), [extrusion.id])
+        XCTAssertEqual(document.visibleGeometry.map(\.id), [unaffected.id])
+        XCTAssertEqual(document.reviewFitView(for: extrusion.id), .current)
+        XCTAssertTrue(document.hasReviewProfileIssue(for: extrusion.id))
+        XCTAssertFalse(document.hasReviewProfileIssue(for: remoteExtrude.id))
+        XCTAssertTrue(document.canFitReviewProfileIssue(for: extrusion.id))
+        let above = ViewportSection(axis: .z, offset: 1, keepPositive: true)
+        XCTAssertFalse(document.canFitReviewProfileIssue(for: extrusion.id, section: above))
+
+        document.setReviewView(.current)
+        let before = document.camera
+        document.fitReviewProfileIssue(for: extrusion.id, section: above)
+        XCTAssertEqual(document.camera, before)
+        XCTAssertEqual(document.reviewView, .current)
+        document.fitReviewProfileIssue(for: extrusion.id)
+        let affected: Set<String> = [lines[0].id.description, lines[2].id.description]
+        XCTAssertEqual(document.reviewView, .proposed)
+        XCTAssertEqual(document.camera.center, SIMD3(130, 35, 0))
+        XCTAssertEqual(document.viewportProfileDiagnostic.sketch, layout.id)
+        XCTAssertEqual(document.viewportProfileDiagnostic.curves, affected)
+        XCTAssertEqual(document.viewportSketches.filter { $0.reference.profile == layout.id }.count, 3)
+        XCTAssertEqual(document.part.package.manifest, committed)
+        XCTAssertEqual(document.confirmation?.result.package.manifest, candidate.result.package.manifest)
+        XCTAssertEqual(document.selectedFeature, layout.id)
+
+        document.setReviewView(.current)
+        XCTAssertTrue(document.viewportProfileDiagnostic.curves.isEmpty)
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), [stock.id, unaffected.id])
+        XCTAssertFalse(document.viewportSketches.contains { $0.reference.profile == layout.id })
+        document.setReviewView(.proposed)
+        XCTAssertEqual(document.viewportProfileDiagnostic.curves, affected)
+        document.fitReviewGeometry(for: extrusion.id)
+        XCTAssertEqual(document.reviewView, .current)
+        document.setReviewView(.proposed)
+        XCTAssertTrue(document.viewportProfileDiagnostic.curves.isEmpty)
+        document.fitReviewProfileIssue(for: extrusion.id)
+        document.returnToEditorFromReview()
+        XCTAssertEqual(document.sketch?.draft.entities.count, 3)
+        XCTAssertEqual(document.profileIssues, affected)
+        XCTAssertEqual(document.error, candidate.result.states[extrusion.id]?.message)
+        XCTAssertNil(document.confirmation)
+        document.cancelSketchEditing()
+        XCTAssertEqual(document.part.package.manifest, committed)
+        XCTAssertTrue(document.viewportProfileDiagnostic.curves.isEmpty)
+        XCTAssertEqual(document.camera, camera)
+        XCTAssertFalse(document.canUndo)
+    }
+
     @MainActor func testDownstreamReviewComparesGeometryAndKeepsTheCommittedRevisionOnDisk() async throws {
         let directory = try temporaryFolder(), source = fixtures.appendingPathComponent("Performance/plate-25-v1.maccad")
         let document = try await openDocument(at: source, recoveryRoot: directory, assertNoError: false)

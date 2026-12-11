@@ -1064,6 +1064,14 @@ struct WorkspaceView: View {
                                 Label(label, systemImage: "arrow.turn.down.right").font(.caption).foregroundStyle(style.secondary)
                                     .accessibilityLabel("\(blockingRole(blocker)). \(label)").fixedSize(horizontal: false, vertical: true)
                             }
+                            if document.hasReviewProfileIssue(for: issue.id) {
+                                Button("Fit Profile Issue", systemImage: "viewfinder") {
+                                    document.fitReviewProfileIssue(for: issue.id, section: section)
+                                }
+                                .buttonStyle(.borderless).font(.caption)
+                                .disabled(!document.canFitReviewProfileIssue(for: issue.id, section: section))
+                                .help("Show the flagged profile curves in Proposed.")
+                            }
                             if let view = document.reviewFitView(for: issue.id, section: section) {
                                 Button(view == document.reviewView ? "Fit Affected Geometry" : "Fit \(view.rawValue) Geometry", systemImage: "viewfinder") {
                                     document.fitReviewGeometry(for: issue.id, section: section)
