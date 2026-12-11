@@ -2617,6 +2617,14 @@ The four focused exchange checks passed. They covered cancellation while waiting
 
 The integrated hosted Xcode suite for both fixes took 239.70 seconds including the build, with 795 passes, three opt-in skips, and zero failures. Both native instances and the file presenter exited. Disposable packages, STEP files, screenshots, source copies, focused builds, and Xcode results were removed. Project scratch was empty, and the temporary and recovery directories matched their baselines.
 
+## Restore a named shop drawing section after visiting Percentage
+
+The native drawing placed its XY section at Z = 5.825 mm on a 16 mm plate. Visiting **Percentage** showed 36.41% at the same cut. Returning to **World Coordinate** restored `plate_height / 2 - 0.125 + section_bias` in its original inch authoring units. After changing `plate_height` to 24 mm, both the drawing and a fresh app process showed Z = 9.825 mm. The exported and rendered one-page PDF showed the regenerated section position, updated 24 mm height, hatching, and cut line.
+
+The focused hosted checks covered an untouched mode visit, a deliberate slider move, body and axis changes, saving a percentage, parameter rename and loss, and exact section replay through PDF generation and native reopening.
+
+The full hosted Xcode suite, including the new tutorial test, took 177.85 seconds with 796 passes, three opt-in skips, and zero failures. Both native instances exited. The disposable part, PDF, rendered sheet, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, with no new MacCad entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

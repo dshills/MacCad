@@ -67,6 +67,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
     }
 
     var section: Section
+    private var pausedSectionFormula: ParameterFormula?
     var centerMarks: Bool
     var boltCircles: Bool
     var holeDimensionGuides: Bool
@@ -99,6 +100,56 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
                                 dimensions: dimensions, titleBlock: titleBlock)
     }
 
+    /// Returns the clamped percentage when the section moved to fit the slider range.
+    @discardableResult
+    mutating func selectSectionPositionMode(_ mode: PositionMode, bounds: SolidProperties, unit: LengthUnit,
+                                            parameters: () throws -> [String: ParameterValue]) -> Double? {
+        guard section.mode != mode else { return nil }
+        switch section.position {
+        case .fraction:
+            if let formula = pausedSectionFormula {
+                section.position = .coordinateFormula(formula)
+                pausedSectionFormula = nil
+            } else if let coordinate = try? ShopDrawingSheet.resolveSectionCoordinate(section.position, axis: section.axis,
+                                                                                        bounds: bounds, unit: unit) {
+                section.position = .coordinate(coordinate)
+            }
+            return nil
+        case .coordinate, .coordinateFormula:
+            if case .coordinateFormula(let formula) = section.position {
+                pausedSectionFormula = formula
+            }
+            let extent = section.axis.worldBounds(of: bounds)
+            let width = extent.upperBound - extent.lowerBound
+            let coordinate = try? section.position.coordinateValue(using: parameters())
+            let fraction = width > 0 ? coordinate.map { ($0 - extent.lowerBound) / width } ?? 0.5 : 0.5
+            let limits = ShopDrawingSettings.sectionRange
+            let selected = min(limits.upperBound, max(limits.lowerBound, fraction))
+            section.position = .fraction(selected)
+            return selected == fraction ? nil : selected
+        }
+    }
+
+    mutating func setSectionPercentage(_ fraction: Double) {
+        guard case .fraction(let previous) = section.position, previous != fraction else { return }
+        discardPausedSectionFormula()
+        section.position = .fraction(fraction)
+    }
+
+    mutating func selectSectionAxis(_ axis: ShopDrawingSettings.SectionAxis, bounds: SolidProperties) {
+        guard section.axis != axis else { return }
+        discardPausedSectionFormula()
+        section.axis = axis
+        if case .coordinate = section.position {
+            let extent = axis.worldBounds(of: bounds)
+            section.position = .coordinate(extent.lowerBound + (extent.upperBound - extent.lowerBound) / 2)
+        }
+    }
+
+    mutating func discardPausedSectionFormula() {
+        pausedSectionFormula = nil
+    }
+
     /// Picks up committed changes and returns whether pending coordinate text still has the same interpretation.
     mutating func reconcile(from previous: SavedSelection, to next: SavedSelection, displayUnit: LengthUnit) -> Bool {
         let saved = Self(layout: next.layout)
@@ -117,6 +168,17 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         if section.axis == old.section.axis, section.position == old.section.position {
             section.axis = saved.section.axis
             section.position = saved.section.position
+        }
+        if section.axis != before.axis || section.mode != .percentage {
+            discardPausedSectionFormula()
+        } else if let formula = pausedSectionFormula, before.axis == old.section.axis,
+                  old.section.position == .coordinateFormula(formula) {
+            // A suspended formula from the saved layout follows updates such as a parameter rename.
+            if saved.section.axis == before.axis, case .coordinateFormula(let updatedFormula) = saved.section.position {
+                pausedSectionFormula = updatedFormula
+            } else {
+                discardPausedSectionFormula()
+            }
         }
         update(\.section.reversed)
         update(\.centerMarks)
@@ -323,7 +385,9 @@ struct ShopDrawingPanel: View {
     }
     private var hasLayoutChanges: Bool {
         guard let layout = savedSelection.layout else { return true }
-        return draft != ShopDrawingLayoutDraft(layout: layout)
+        var activeDraft = draft
+        activeDraft.discardPausedSectionFormula()
+        return activeDraft != ShopDrawingLayoutDraft(layout: layout)
     }
     private var canSaveLayout: Bool {
         export == nil && !document.editing && !document.saving && !showsTitleBlockEditor
@@ -570,7 +634,7 @@ struct ShopDrawingPanel: View {
                 .help("Position the cut relative to the body or use an exact world coordinate")
                 switch draft.section.position {
                 case .fraction(let fraction):
-                    Slider(value: Binding(get: { fraction }, set: { draft.section.position = .fraction($0) }),
+                    Slider(value: Binding(get: { fraction }, set: { draft.setSectionPercentage($0) }),
                            in: ShopDrawingSettings.sectionRange, step: 0.01) { Text("Section position") }
                         .labelsHidden()
                         .frame(minWidth: 90, maxWidth: 235)
@@ -628,36 +692,18 @@ struct ShopDrawingPanel: View {
 
     private func selectSectionAxis(_ axis: ShopDrawingSettings.SectionAxis) {
         guard draft.section.axis != axis, let bounds = selectedBounds else { return }
-        var changed = draft.section
-        changed.axis = axis
-        if case .coordinate = draft.section.position {
-            let extent = axis.worldBounds(of: bounds)
-            changed.position = .coordinate(extent.lowerBound + (extent.upperBound - extent.lowerBound) / 2)
-        }
         resetCoordinateInput()
-        draft.section = changed
+        draft.selectSectionAxis(axis, bounds: bounds)
     }
 
     private func selectPositionMode(_ mode: PositionMode) {
         guard draft.section.mode != mode, let bounds = selectedBounds else { return }
         resetCoordinateInput()
-        switch draft.section.position {
-        case .fraction:
-            if let coordinate = try? ShopDrawingSheet.resolveSectionCoordinate(draft.section.position, axis: draft.section.axis,
-                                                                                bounds: bounds, unit: document.unit) {
-                draft.section.position = .coordinate(coordinate)
-            }
-        case .coordinate, .coordinateFormula:
-            let extent = draft.section.axis.worldBounds(of: bounds)
-            let width = extent.upperBound - extent.lowerBound
-            let coordinate = try? draft.section.position.coordinateValue(using: document.part.package.manifest.parameterValues())
-            let fraction = width > 0 ? coordinate.map { ($0 - extent.lowerBound) / width } ?? 0.5 : 0.5
-            let limits = ShopDrawingSettings.sectionRange
-            let selected = min(limits.upperBound, max(limits.lowerBound, fraction))
-            draft.section.position = .fraction(selected)
-            if selected != fraction {
-                report("The Percentage slider uses 1% to 99%. The section moved to \(selected.formatted(.percent)).")
-            }
+        let clamped = draft.selectSectionPositionMode(mode, bounds: bounds, unit: document.unit) {
+            try document.part.package.manifest.parameterValues()
+        }
+        if let clamped {
+            report("The Percentage slider uses 1% to 99%. The section moved to \(clamped.formatted(.percent)).")
         }
     }
 
@@ -777,8 +823,12 @@ struct ShopDrawingPanel: View {
         guard canSaveLayout, let selectedBody else { return }
         do {
             let layout = try draft.settings(for: selectedBody)
-            if document.saveShopDrawing(layout) { report("Layout saved in the part. Save the part to keep it on disk.") }
-            else { report(document.error ?? "The layout couldn’t be saved.") }
+            if document.saveShopDrawing(layout) {
+                draft.discardPausedSectionFormula()
+                report("Layout saved in the part. Save the part to keep it on disk.")
+            } else {
+                report(document.error ?? "The layout couldn’t be saved.")
+            }
         } catch { report(error.localizedDescription) }
     }
 

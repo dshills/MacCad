@@ -7954,7 +7954,62 @@ final class CutWorkflowTests: XCTestCase {
         let heightFormula = try ParameterFormula("plate_height", unit: .mm)
         package.manifest.features[index].expressions = [.init(field: .amount, formula: heightFormula)]
         try history.commit(try await history.prepare(package, editing: extrusion.id))
-        XCTAssertTrue(try history.saveShopDrawing(layout))
+        let bounds = try firstBody(in: history.current).scene.properties
+        let values = try history.current.package.manifest.parameterValues()
+        var draft = ShopDrawingLayoutDraft(layout: layout)
+        XCTAssertNil(draft.selectSectionPositionMode(.percentage, bounds: bounds, unit: .mm) { values })
+        guard case .fraction(let initialFraction) = draft.section.position else {
+            return XCTFail("Percentage must preview the current world section as a fraction.")
+        }
+        XCTAssertEqual(initialFraction, 5.825 / 16, accuracy: 1e-9)
+
+        typealias Selection = ShopDrawingLayoutDraft.SavedSelection
+        let documentID = history.current.package.manifest.documentId
+        let plateSelection = Selection(documentID: documentID, bodyID: stock.id, layout: layout)
+        var bodyDrafts = ShopDrawingDrafts()
+        bodyDrafts.store(draft, coordinate: nil, for: plateSelection)
+        let otherSelection = Selection(documentID: documentID, bodyID: CADID(), layout: nil)
+        var otherDraft = bodyDrafts.restore(otherSelection, displayUnit: .mm).layout
+        otherDraft.selectSectionPositionMode(.coordinate, bounds: bounds, unit: .mm) { values }
+        guard case .coordinate(let midpoint) = otherDraft.section.position else {
+            return XCTFail("A different body cannot reuse the authored section.")
+        }
+        XCTAssertEqual(midpoint, 8, accuracy: 1e-9)
+
+        draft = bodyDrafts.restore(plateSelection, displayUnit: .mm).layout
+        draft.setSectionPercentage(initialFraction)
+        draft.selectSectionPositionMode(.coordinate, bounds: bounds, unit: .mm) { values }
+        XCTAssertEqual(draft.section.position, .coordinateFormula(formula))
+        XCTAssertEqual(draft.section.authoringUnit(displayUnit: .mm), .inch)
+        XCTAssertTrue(try history.saveShopDrawing(draft.settings(for: stock.id)))
+
+        var moved = draft
+        moved.selectSectionPositionMode(.percentage, bounds: bounds, unit: .mm) { values }
+        moved.setSectionPercentage(0.75)
+        moved.selectSectionPositionMode(.coordinate, bounds: bounds, unit: .mm) { values }
+        guard case .coordinate(let movedCoordinate) = moved.section.position else {
+            return XCTFail("Editing Percentage must leave the coordinate at the adjusted position.")
+        }
+        XCTAssertEqual(movedCoordinate, 12, accuracy: 1e-9)
+
+        var axisChanged = draft
+        axisChanged.selectSectionPositionMode(.percentage, bounds: bounds, unit: .mm) { values }
+        axisChanged.selectSectionAxis(.x, bounds: bounds)
+        axisChanged.selectSectionPositionMode(.coordinate, bounds: bounds, unit: .mm) { values }
+        XCTAssertEqual(axisChanged.section.axis, .x)
+        guard case .coordinate = axisChanged.section.position else {
+            return XCTFail("A formula paused on Z cannot be applied to the X section.")
+        }
+
+        var savedPercentage = draft
+        savedPercentage.selectSectionPositionMode(.percentage, bounds: bounds, unit: .mm) { values }
+        XCTAssertEqual(try savedPercentage.settings(for: stock.id).sectionPosition, .fraction(initialFraction))
+        savedPercentage.discardPausedSectionFormula()
+        savedPercentage.selectSectionPositionMode(.coordinate, bounds: bounds, unit: .mm) { values }
+        guard case .coordinate(let converted) = savedPercentage.section.position else {
+            return XCTFail("Saving Percentage must retain its placement instead of the earlier formula.")
+        }
+        XCTAssertEqual(converted, 5.825, accuracy: 1e-9)
         let usage = try history.current.package.manifest.parameterUsage()
         XCTAssertEqual(usage["section_bias"]?.drawings.map(\.id), [stock.id])
         XCTAssertEqual(usage["section_bias"]?.features, [])
@@ -7971,12 +8026,22 @@ final class CutWorkflowTests: XCTestCase {
         try await verify(history.current, coordinate: 5.825, height: 16, unit: .mm)
         history.redo()
 
+        let restoredBounds = try firstBody(in: history.current).scene.properties
+        draft.selectSectionPositionMode(.percentage, bounds: restoredBounds, unit: .cm) {
+            try history.current.package.manifest.parameterValues()
+        }
         package = history.current.package
         try package.manifest.renameParameter("plate_height", to: "stock_height")
         try history.commit(try await history.prepare(package))
         let renamed = try ParameterFormula("stock_height / 2 - 0.125 + section_bias", unit: .inch, locale: authoringLocale)
         let renamedLayout = try ShopDrawingSettings(bodyID: stock.id, sectionPosition: .coordinateFormula(renamed),
                                                     sectionReversed: true, titleBlock: titleBlock)
+        let renamedSelection = Selection(documentID: documentID, bodyID: stock.id, layout: renamedLayout)
+        XCTAssertFalse(draft.reconcile(from: plateSelection, to: renamedSelection, displayUnit: .cm))
+        draft.selectSectionPositionMode(.coordinate, bounds: restoredBounds, unit: .cm) {
+            try history.current.package.manifest.parameterValues()
+        }
+        XCTAssertEqual(draft.section.position, .coordinateFormula(renamed))
         let reopened = try await roundTrip(history, named: "Named Section.maccad")
         XCTAssertEqual(reopened.package.manifest.shopDrawings, [renamedLayout])
         XCTAssertEqual(reopened.package.manifest.features[index].expressions.first?.formula.text, "stock_height")
@@ -8010,7 +8075,15 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(try ShopDrawingPDF.render(partial).issues, [missingIssue])
 
         history.open(missing)
-        var draft = ShopDrawingLayoutDraft(layout: renamedLayout)
+        draft = ShopDrawingLayoutDraft(layout: renamedLayout)
+        draft.selectSectionPositionMode(.percentage, bounds: restoredBounds, unit: .cm) {
+            try history.current.package.manifest.parameterValues()
+        }
+        XCTAssertEqual(draft.section.position, .fraction(0.5))
+        draft.selectSectionPositionMode(.coordinate, bounds: restoredBounds, unit: .cm) {
+            try history.current.package.manifest.parameterValues()
+        }
+        XCTAssertEqual(draft.section.position, .coordinateFormula(renamed))
         draft.paperSize = .letter
         let savedWithMissingSection = try draft.settings(for: stock.id)
         XCTAssertTrue(try history.saveShopDrawing(savedWithMissingSection))

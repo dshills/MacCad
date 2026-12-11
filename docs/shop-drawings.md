@@ -12,6 +12,8 @@
 
 While the drawing window is open, switching bodies keeps each body’s unsaved layout choices. Unsubmitted section text comes back if the section axis and its authoring units still match. Use **Save Layout** and save the part to keep the layout for the next session.
 
+You can visit **Percentage** and return to **World Coordinate** with the section expression intact. Moving the percentage slider or saving the layout in Percentage mode uses the percentage position instead.
+
 You can save a layout while repairing it. **Save Layout** keeps the dimensions you have repaired, along with any unresolved dimensions or saved section expression. On reopening, continue from the saved layout. **Export PDF** becomes available once the remaining issues are resolved.
 
 Choose **Horizontal Spacing** or **Vertical Spacing** for the distance along one axis of the selected view. **Center Spacing** measures the straight-line span in that view. All three dimensions can use the same pair of centers and will update when the part changes.
