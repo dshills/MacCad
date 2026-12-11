@@ -2819,6 +2819,14 @@ After reopening, **View → Show Exploded View** restored the spread. **Return t
 
 The full hosted Xcode suite took 235.87 seconds with 835 passes, three opt-in skips, and zero failures. Source hashes matched before and after the run. The walkthrough app and hosted tests exited. Managed scratch was empty, and the test run added no MacCad recovery entries. The disposable assembly, app copy, rendered page, hosted results, and retired test pipes were removed. The native PDF was retained separately.
 
+## Native shop drawing detail view
+
+On a disposable Bolt-Circle Flange, **Detail View** marked the right-hand countersink as B in Top and enlarged it 4× at 84% horizontal and 50% vertical. The native drawing still printed the base views at 1:1 and showed the hole notes, section, and isometric reference.
+
+After saving and reopening the part, Detail B returned at the saved location and enlargement. Editing the six-hole pattern's bore from 4 to 5 mm updated the detail and callout. Moving the crop to the empty lower-left corner left the base sheet visible and disabled PDF export. Restoring the crop enabled export again. The native A3 vector PDF showed the updated bore, clipped bolt circle, and center mark.
+
+The full hosted Xcode suite took 242.02 seconds with 840 passes, three opt-in skips, and zero failures. The walkthrough app and hosted test processes exited. Managed scratch was empty, and the disposable drawing, model, Xcode results, and retired test state were removed.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

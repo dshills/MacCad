@@ -10,6 +10,36 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    func testShopDrawingDetailDraftReconcilesSavedChangesWithoutDroppingLocalEdits() throws {
+        let documentID = CADID(), bodyID = CADID()
+        func selection(_ detail: ShopDrawingSettings.DetailView?, body: CADID) throws -> ShopDrawingLayoutDraft.SavedSelection {
+            try .init(documentID: documentID, bodyID: body, layout: .init(bodyID: body, detailView: detail))
+        }
+        let original = try selection(nil, body: bodyID)
+        let saved = try ShopDrawingSettings.DetailView(view: .right, centerX: 0.7, centerY: 0.25, magnification: .four)
+        let updated = try selection(saved, body: bodyID)
+        var draft = ShopDrawingLayoutDraft(layout: original.layout)
+        XCTAssertNil(draft.detail.setting)
+        draft.reconcile(from: original, to: updated, displayUnit: .inch)
+        XCTAssertEqual(draft.detail.setting, saved)
+
+        draft.detail.centerX = 0.15
+        draft.detail.isEnabled = false
+        XCTAssertNil(try draft.settings(for: bodyID).detailView)
+        draft.detail.isEnabled = true
+        draft.reconcile(from: updated, to: original, displayUnit: .mm)
+        let changed = try XCTUnwrap(draft.settings(for: bodyID).detailView)
+        XCTAssertEqual(changed.centerX, 0.15)
+        XCTAssertEqual(changed.centerY, saved.centerY)
+        XCTAssertEqual(changed.view, saved.view)
+        XCTAssertEqual(changed.magnification, saved.magnification)
+
+        let otherBodyID = CADID()
+        let other = try selection(nil, body: otherBodyID)
+        draft.reconcile(from: original, to: other, displayUnit: .mm)
+        XCTAssertNil(try draft.settings(for: otherBodyID).detailView)
+    }
+
     @MainActor func testExplodedViewEditorSavesPresentationAndRestoresAssembledCamera() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(10, 10), thickness: 4)
         let profile = try Feature.rectSketch(Point2(25, 0), Point2(37, 12))

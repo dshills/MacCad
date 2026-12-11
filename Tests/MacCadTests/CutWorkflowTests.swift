@@ -5284,6 +5284,122 @@ final class CutWorkflowTests: XCTestCase {
         }
     }
 
+    @MainActor func testShopDrawingDetailClipsVectorsAndKeepsPhysicalMagnificationOnAllPaperSizes() async throws {
+        let service = geometry
+        func plate(width: Double, depth: Double) async throws -> ShopDrawingSheet {
+            let (history, stock, _) = try await makeStockHistory(size: Point2(width, depth), thickness: 8, geometry: service)
+            return try await ShopDrawingSheet.prepare(for: stock, named: "Detail Test Plate", sectionFraction: 0.5,
+                                                       in: history.current, geometry: service)
+        }
+        let full = try await plate(width: 56, depth: 40), small = try await plate(width: 48, depth: 36)
+        let millimeter = 72.0 / 25.4
+        let rendered = try ShopDrawingPDF.render(full, printScale: .actualSize)
+        XCTAssertTrue(rendered.issues.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(PDFDocument(data: rendered.data)?.page(at: 0)?.string).contains("Detail B"))
+
+        for paper in ShopDrawingSettings.PaperSize.allCases {
+            let compact = paper == .a4 || paper == .letter
+            let sheet = compact ? small : full
+            let windowWidth = Double(compact ? 230 : 305) - 24
+            for magnification in ShopDrawingSettings.DetailView.Magnification.allCases {
+                let detail = try ShopDrawingSettings.DetailView(view: .front, centerX: 0.525, centerY: 0.625,
+                                                                magnification: magnification)
+                let rendered = try ShopDrawingPDF.render(sheet, paperSize: paper, printScale: .actualSize, detailView: detail)
+                XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: " "))
+                let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+                XCTAssertEqual(pdf.pageCount, 1)
+                let page = try XCTUnwrap(pdf.page(at: 0)), media = page.bounds(for: .mediaBox)
+                let caption = "Detail B · Front · \(magnification.rawValue)×"
+                let text = try XCTUnwrap(page.string).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                XCTAssertTrue(text.contains(caption), text)
+                XCTAssertTrue(text.contains("Scale 1:1 at full size"), text)
+                let paths = try drawingVectorSpans(on: page)
+                let notesX = media.maxX - Double(compact ? 254 : 339)
+                let factor = Double(magnification.rawValue)
+                func horizontal(_ length: Double) -> [(CGPoint, CGPoint)] {
+                    paths.filter { start, end in
+                        abs(start.y - end.y) < 0.01 && abs(abs(start.x - end.x) - length) < 0.015
+                    }
+                }
+                let base = horizontal(sheet.size.x * millimeter).filter { $0.0.y < media.midY && $0.0.x < notesX }
+                XCTAssertEqual(base.count, 2, "The Front view keeps its two uncut full-scale horizontal edges.")
+                let crop = horizontal(windowWidth / factor).filter { $0.0.y < media.midY && $0.0.x < notesX }
+                XCTAssertEqual(crop.count, 2, "The B rectangle must be on Front and exactly 1/\(factor) of the inset window width.")
+                let baseCenter = (base.map { $0.0.y }.reduce(0, +)) / 2
+                let cropCenter = (crop.map { $0.0.y }.reduce(0, +)) / 2
+                XCTAssertEqual(cropCenter - baseCenter, millimeter, accuracy: 0.015, "The normalized Y coordinate increases upward.")
+                let baseEdge = try XCTUnwrap(base.first), cropEdge = try XCTUnwrap(crop.first)
+                let baseMidX = baseEdge.0.x + baseEdge.1.x, cropMidX = cropEdge.0.x + cropEdge.1.x
+                XCTAssertEqual((cropMidX - baseMidX) / 2, 0.025 * sheet.size.x * millimeter, accuracy: 0.015)
+                let detailEdges = horizontal(windowWidth).filter { min($0.0.x, $0.1.x) > notesX + 11 }
+                XCTAssertEqual(detailEdges.count, 2, "Both original endpoints are outside the crop, so only the clipped interval should remain.")
+                let ys = detailEdges.map { $0.0.y }.sorted()
+                XCTAssertEqual(try XCTUnwrap(ys.last) - XCTUnwrap(ys.first), 8 * millimeter * factor, accuracy: 0.015)
+            }
+        }
+    }
+
+    @MainActor func testShopDrawingDetailReportsEmptyAndCrowdedCropsAndCoexistsWithNotes() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(56, 40), thickness: 8, geometry: service)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let hole = try HoleParameters(frame: top.frame, center: Point2(28, 31), diameter: 4, depth: .throughAll)
+        let feature = try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+        let center = ShopDrawingHoleCenter(featureID: feature.id, position: .seed)
+        let dimension = try ShopDrawingDimension(view: .top, kind: .fromBottom, first: center)
+        let title = try ShopDrawingSettings.TitleBlock(partNumber: "DETAIL-56", drawingRevision: "", material: "")
+        let body = try firstBody(in: history)
+        let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Detail Plate", sectionFraction: 0.5,
+                                                       includesIsometricView: true, in: history.current, geometry: service)
+        let opening = try XCTUnwrap(sheet.centers(for: .top).first)
+        let projected = ShopDrawingSheet.View.top.project(opening.world - sheet.origin)
+        let aroundHole = try ShopDrawingSettings.DetailView(view: .top, centerX: 0.5 + projected.x / sheet.size.x,
+                                                            centerY: 0.5 + projected.y / sheet.size.y, magnification: .four)
+        let blank = try ShopDrawingSettings.DetailView(view: .top, centerX: 0.5, centerY: 0.2, magnification: .four)
+        let enlarged = try ShopDrawingPDF.render(sheet, dimensions: [dimension], centerMarks: true, isometricView: true,
+                                                  printScale: .actualSize, titleBlock: title, detailView: aroundHole)
+        XCTAssertTrue(enlarged.issues.isEmpty, enlarged.issues.joined(separator: " "))
+        let enlargedPDF = try XCTUnwrap(PDFDocument(data: enlarged.data))
+        let page = try XCTUnwrap(enlargedPDF.page(at: 0))
+        let text = try XCTUnwrap(page.string).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        for label in ["Overall dimensions", "Hole callouts", "Hole dimensions", "DETAIL-56", "Isometric (NTS)", "Detail B · Top · 4×"] {
+            XCTAssertTrue(text.contains(label), text)
+        }
+        let notesX = page.bounds(for: .mediaBox).maxX - 339
+        func insetCrosses(_ page: PDFPage) throws -> Int {
+            try drawingVectorSpans(on: page).filter { start, end in
+                min(start.x, end.x) > notesX && abs(start.y - end.y) < 0.01 && abs(abs(end.x - start.x) - 6.5) < 0.01
+            }.count
+        }
+        let plain = try ShopDrawingPDF.render(sheet, dimensions: [dimension], isometricView: true,
+                                              printScale: .actualSize, titleBlock: title, detailView: aroundHole)
+        let plainPDF = try XCTUnwrap(PDFDocument(data: plain.data))
+        XCTAssertEqual(try insetCrosses(page), try insetCrosses(XCTUnwrap(plainPDF.page(at: 0))) + 1)
+
+        let empty = try ShopDrawingPDF.render(sheet, dimensions: [dimension], isometricView: true,
+                                              printScale: .actualSize, titleBlock: title, detailView: blank)
+        XCTAssertEqual(empty.issues.count, 1, empty.issues.joined(separator: " "))
+        XCTAssertTrue(empty.issues.first?.contains("Detail B has no visible outline") == true)
+        let emptyText = try XCTUnwrap(PDFDocument(data: empty.data)?.page(at: 0)?.string)
+        XCTAssertTrue(emptyText.contains("No visible outline"), emptyText)
+        XCTAssertTrue(emptyText.contains("Export unavailable"), emptyText)
+        XCTAssertTrue(emptyText.contains("Isometric (NTS)"), emptyText)
+
+        let crowded = try (0..<7).map { _ in try ShopDrawingDimension(view: .top, kind: .fromBottom, first: center) }
+        for paper in [ShopDrawingSettings.PaperSize.a4, .letter] {
+            for isometric in [false, true] {
+                let limited = try ShopDrawingPDF.render(sheet, dimensions: crowded, isometricView: isometric,
+                                                        paperSize: paper, printScale: .halfSize, detailView: aroundHole)
+                XCTAssertTrue(limited.issues.contains { $0.contains("Detail B does not fit on the \(paper.rawValue) sheet") },
+                              limited.issues.joined(separator: " "))
+                let limitedText = try XCTUnwrap(PDFDocument(data: limited.data)?.page(at: 0)?.string)
+                XCTAssertTrue(limitedText.contains("D7"), limitedText)
+                XCTAssertFalse(limitedText.contains("Detail B · Top"), limitedText)
+                XCTAssertTrue(limitedText.contains("Export unavailable"), limitedText)
+            }
+        }
+    }
+
     @MainActor func testShopDrawingIsometricViewPersistsAndDefaultsOff() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)

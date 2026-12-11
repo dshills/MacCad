@@ -298,6 +298,35 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         }
     }
 
+    public struct DetailView: Codable, Equatable, Sendable {
+        public enum Magnification: Int, Codable, CaseIterable, Sendable {
+            case two = 2, three = 3, four = 4
+        }
+
+        public let view: ShopDrawingDimension.View
+        /// Fractions of the current projected body bounds, measured from the left and bottom.
+        public let centerX: Double
+        public let centerY: Double
+        public let magnification: Magnification
+
+        public init(view: ShopDrawingDimension.View, centerX: Double, centerY: Double,
+                    magnification: Magnification) throws {
+            guard (0...1).contains(centerX), (0...1).contains(centerY) else {
+                throw SketchError.invalid("Set the detail center between 0% and 100% along each view axis.")
+            }
+            self.view = view
+            self.centerX = centerX == 0 ? 0 : centerX
+            self.centerY = centerY == 0 ? 0 : centerY
+            self.magnification = magnification
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["view", "centerX", "centerY", "magnification"])
+            try self.init(view: object.get("view"), centerX: object.get("centerX"), centerY: object.get("centerY"),
+                          magnification: object.get("magnification"))
+        }
+    }
+
     public struct TitleBlock: Codable, Equatable, Sendable {
         public let partNumber: String
         public let drawingRevision: String
@@ -399,6 +428,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public let holeDimensionGuides: Bool
     public let hiddenEdges: Bool
     public let isometricView: Bool
+    public let detailView: DetailView?
     public let paperSize: PaperSize
     public let printScale: PrintScale
     public let dimensions: [ShopDrawingDimension]
@@ -409,26 +439,26 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         case bodyID = "bodyId"
         case sectionFraction, sectionCoordinate, sectionFormula, sectionAxis, sectionReversed
         case centerMarks, boltCircles, holeDimensionGuides, paperSize, printScale, dimensions
-        case hiddenEdges, isometricView, titleBlock, overallTolerances
+        case hiddenEdges, isometricView, titleBlock, overallTolerances, detailView
     }
 
     public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false,
                 hiddenEdges: Bool = false, isometricView: Bool = false, paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init(),
-                overallTolerances: OverallTolerances = .init()) throws {
+                overallTolerances: OverallTolerances = .init(), detailView: DetailView? = nil) throws {
         try self.init(bodyID: bodyID, sectionPosition: .fraction(sectionFraction), sectionAxis: sectionAxis,
                       sectionReversed: sectionReversed, centerMarks: centerMarks, boltCircles: boltCircles,
                       holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
                       isometricView: isometricView, paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock,
-                      overallTolerances: overallTolerances)
+                      overallTolerances: overallTolerances, detailView: detailView)
     }
 
     public init(bodyID: CADID, sectionPosition: SectionPosition, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false,
                 hiddenEdges: Bool = false, isometricView: Bool = false, paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init(),
-                overallTolerances: OverallTolerances = .init()) throws {
+                overallTolerances: OverallTolerances = .init(), detailView: DetailView? = nil) throws {
         switch sectionPosition {
         case .fraction(let fraction):
             guard Self.sectionRange.contains(fraction) else {
@@ -457,6 +487,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         self.holeDimensionGuides = holeDimensionGuides
         self.hiddenEdges = hiddenEdges
         self.isometricView = isometricView
+        self.detailView = detailView
         self.paperSize = paperSize
         self.printScale = printScale
         self.dimensions = dimensions
@@ -468,7 +499,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate", "sectionFormula",
                                                           "sectionAxis", "sectionReversed", "centerMarks", "boltCircles",
                                                           "holeDimensionGuides", "hiddenEdges", "isometricView", "paperSize",
-                                                          "printScale", "dimensions", "titleBlock", "overallTolerances"])
+                                                          "printScale", "dimensions", "titleBlock", "overallTolerances", "detailView"])
         let fraction: Double? = try object.getPresent("sectionFraction")
         let coordinate: Double? = try object.getPresent("sectionCoordinate")
         let formula: ParameterFormula? = try object.getPresent("sectionFormula")
@@ -491,7 +522,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
                       printScale: object.getPresent("printScale") ?? .automatic,
                       dimensions: object.getPresent("dimensions") ?? [],
                       titleBlock: object.getPresent("titleBlock") ?? .init(),
-                      overallTolerances: object.getPresent("overallTolerances") ?? .init())
+                      overallTolerances: object.getPresent("overallTolerances") ?? .init(), detailView: object.getPresent("detailView"))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -514,6 +545,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         if !dimensions.isEmpty { try object.encode(dimensions, forKey: .dimensions) }
         if !titleBlock.isEmpty { try object.encode(titleBlock, forKey: .titleBlock) }
         if !overallTolerances.isEmpty { try object.encode(overallTolerances, forKey: .overallTolerances) }
+        if let detailView { try object.encode(detailView, forKey: .detailView) }
     }
 }
 

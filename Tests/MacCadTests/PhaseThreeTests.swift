@@ -199,6 +199,99 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertThrowsError(try decode((0...ShopDrawingSettings.maximumCount).map { _ in record(CADID()) }))
     }
 
+    func testShopDrawingDetailWireValidationAndLegacyDefault() throws {
+        typealias Detail = ShopDrawingSettings.DetailView
+        let body = CADID()
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let legacy = try ShopDrawingSettings(bodyID: body)
+        let legacyData = try encoder.encode(legacy)
+        let legacyRecord = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyData) as? [String: Any])
+        XCTAssertNil(legacyRecord["detailView"])
+        XCTAssertNil(try decoder.decode(ShopDrawingSettings.self, from: legacyData).detailView)
+
+        for (view, magnification) in zip(ShopDrawingDimension.View.allCases, Detail.Magnification.allCases) {
+            let detail = try Detail(view: view, centerX: 0, centerY: 1, magnification: magnification)
+            let settings = try ShopDrawingSettings(bodyID: body, detailView: detail)
+            let encoded = try encoder.encode(settings)
+            let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+            let record = try XCTUnwrap(wire["detailView"] as? [String: Any])
+            XCTAssertEqual(Set(record.keys), ["view", "centerX", "centerY", "magnification"])
+            XCTAssertEqual(record["view"] as? String, view.rawValue)
+            XCTAssertEqual(record["centerX"] as? Double, 0)
+            XCTAssertEqual(record["centerY"] as? Double, 1)
+            XCTAssertEqual(record["magnification"] as? Int, magnification.rawValue)
+            XCTAssertEqual(try decoder.decode(ShopDrawingSettings.self, from: encoded), settings)
+        }
+
+        let record: [String: Any] = ["view": "front", "centerX": 0.25, "centerY": 0.8, "magnification": 3]
+        func decode(detail: Any) throws -> ShopDrawingSettings {
+            var wire = legacyRecord
+            wire["detailView"] = detail
+            return try decoder.decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: wire))
+        }
+        XCTAssertThrowsError(try decode(detail: NSNull()))
+        XCTAssertThrowsError(try decode(detail: ["view": "front", "centerX": 0.5, "magnification": 3]))
+        for (key, value): (String, Any) in [("view", "section"), ("centerX", -0.01), ("centerY", 1.01),
+                                             ("centerY", "0.8"), ("magnification", 5), ("extra", true)] {
+            var invalid = record
+            invalid[key] = value
+            XCTAssertThrowsError(try decode(detail: invalid), key)
+        }
+        for invalid in [Double.nan, .infinity, -.infinity] {
+            XCTAssertThrowsError(try Detail(view: .right, centerX: invalid, centerY: 0.5, magnification: .two))
+            XCTAssertThrowsError(try Detail(view: .right, centerX: 0.5, centerY: invalid, magnification: .two))
+        }
+    }
+
+    @MainActor func testShopDrawingDetailReopensAndUndoesByBodyIdentity() async throws {
+        typealias Detail = ShopDrawingSettings.DetailView
+        let (history, first, firstExtrusion) = try await makeStockHistory(size: Point2(30, 20), thickness: 12)
+        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(40, 10), thickness: 5)
+        let second = try bodyFor(secondExtrusion.id, in: history)
+        let height = try DocumentParameter(name: "stock_height", kind: .length,
+                                           formula: ParameterFormula("12 mm", unit: .mm))
+        try await setParameters([height], in: history)
+
+        let baseline = history.current
+        let firstDetail = try Detail(view: .top, centerX: 0.35, centerY: 0.9, magnification: .three)
+        let secondDetail = try Detail(view: .right, centerX: 0.8, centerY: 0.1, magnification: .four)
+        let section = try ParameterFormula("stock_height / 2", unit: .mm)
+        let firstLayout = try ShopDrawingSettings(bodyID: first.id, sectionPosition: .coordinateFormula(section),
+                                                 detailView: firstDetail)
+        let secondLayout = try ShopDrawingSettings(bodyID: second.id, sectionFraction: 0.3, detailView: secondDetail)
+        XCTAssertTrue(try history.saveShopDrawing(firstLayout))
+        XCTAssertTrue(try history.saveShopDrawing(secondLayout))
+        XCTAssertFalse(try history.saveShopDrawing(secondLayout))
+        XCTAssertEqual(history.current.package.manifest.revision, baseline.package.manifest.revision + 2)
+        XCTAssertEqual(history.current.active, baseline.active)
+        XCTAssertTrue(history.current.versions[first.version]?.scene.solid === baseline.versions[first.version]?.scene.solid)
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [firstLayout, secondLayout])
+
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [firstLayout])
+        history.redo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [firstLayout, secondLayout])
+
+        try await edit(history) { try $0.manifest.renameParameter("stock_height", to: "plate_height") }
+        let renamed = try XCTUnwrap(history.current.package.manifest.shopDrawings.first)
+        XCTAssertEqual(renamed.bodyID, first.id)
+        XCTAssertEqual(renamed.detailView, firstDetail)
+        XCTAssertEqual(renamed.sectionPosition, .coordinateFormula(try ParameterFormula("plate_height / 2", unit: .mm)))
+
+        let suppression = try await prepareFeatureEdit(firstExtrusion.id, in: history, deletingOrSuppressing: firstExtrusion.id) {
+            $0.enabled = false
+        }
+        try history.commit(suppression)
+        let reopened = try await roundTrip(history, named: "Saved Detail Views.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [renamed, secondLayout])
+        XCTAssertNil(reopened.active[first.id])
+        XCTAssertNotNil(reopened.active[second.id])
+        history.open(reopened)
+        try await editFeature(firstExtrusion.id, in: history) { $0.enabled = true }
+        XCTAssertEqual(history.current.active[first.id], first.version)
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [renamed, secondLayout])
+    }
+
     func testShopDrawingHoleDimensionWirePreservesAuthoredPositions() throws {
         let body = CADID(), feature = CADID(), entity = CADID()
         let seed = ShopDrawingHoleCenter(featureID: feature, position: .seed)

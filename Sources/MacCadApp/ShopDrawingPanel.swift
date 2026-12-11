@@ -66,6 +66,29 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         let layout: ShopDrawingSettings?
     }
 
+    struct Detail: Equatable, Sendable {
+        var isEnabled: Bool
+        var view: ShopDrawingDimension.View
+        var centerX: Double
+        var centerY: Double
+        var magnification: ShopDrawingSettings.DetailView.Magnification
+
+        init(_ saved: ShopDrawingSettings.DetailView?) {
+            isEnabled = saved != nil
+            view = saved?.view ?? .top
+            centerX = saved?.centerX ?? 0.5
+            centerY = saved?.centerY ?? 0.5
+            magnification = saved?.magnification ?? .two
+        }
+
+        var setting: ShopDrawingSettings.DetailView? { try? validatedSetting() }
+
+        func validatedSetting() throws -> ShopDrawingSettings.DetailView? {
+            guard isEnabled else { return nil }
+            return try .init(view: view, centerX: centerX, centerY: centerY, magnification: magnification)
+        }
+    }
+
     var section: Section
     private var pausedWorldPosition: ShopDrawingSettings.SectionPosition?
     var centerMarks: Bool
@@ -73,6 +96,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
     var holeDimensionGuides: Bool
     var hiddenEdges: Bool
     var isometricView: Bool
+    var detail: Detail
     var paperSize: ShopDrawingSettings.PaperSize
     var printScale: ShopDrawingSettings.PrintScale
     var dimensions: [ShopDrawingDimension]
@@ -86,6 +110,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         holeDimensionGuides = layout?.holeDimensionGuides ?? false
         hiddenEdges = layout?.hiddenEdges ?? false
         isometricView = layout?.isometricView ?? false
+        detail = Detail(layout?.detailView)
         paperSize = layout?.paperSize ?? .a3
         printScale = layout?.printScale ?? .automatic
         dimensions = layout?.dimensions ?? []
@@ -99,7 +124,8 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
                                 centerMarks: centerMarks, boltCircles: boltCircles,
                                 holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
                                 isometricView: isometricView, paperSize: paperSize, printScale: printScale,
-                                dimensions: dimensions, titleBlock: titleBlock, overallTolerances: overallTolerances)
+                                dimensions: dimensions, titleBlock: titleBlock, overallTolerances: overallTolerances,
+                                detailView: detail.validatedSetting())
     }
 
     /// Returns the clamped percentage when the section moved to fit the slider range.
@@ -185,6 +211,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         update(\.holeDimensionGuides)
         update(\.hiddenEdges)
         update(\.isometricView)
+        if detail.setting == old.detail.setting, old.detail.setting != saved.detail.setting { detail = saved.detail }
         update(\.paperSize)
         update(\.printScale)
         update(\.dimensions)
@@ -287,6 +314,7 @@ struct ShopDrawingPanel: View {
         let dimensions: [ShopDrawingDimension]
         let titleBlock: ShopDrawingSettings.TitleBlock
         let overallTolerances: ShopDrawingSettings.OverallTolerances
+        let detailView: ShopDrawingSettings.DetailView?
     }
 
     private struct Preview {
@@ -314,6 +342,7 @@ struct ShopDrawingPanel: View {
     @State private var showsDimensionEditor = false
     @State private var showsTitleBlockEditor = false
     @State private var showsToleranceEditor = false
+    @State private var showsDetailControls = false
     @State private var preview: Preview?
     @State private var failure: (Request, String)?
     @State private var feedback: (request: Request, message: String)?
@@ -345,7 +374,8 @@ struct ShopDrawingPanel: View {
                        section: draft.section, centerMarks: draft.centerMarks, boltCircles: draft.boltCircles,
                        holeDimensionGuides: draft.holeDimensionGuides, hiddenEdges: draft.hiddenEdges,
                        isometricView: draft.isometricView, paperSize: draft.paperSize, printScale: draft.printScale,
-                       dimensions: draft.dimensions, titleBlock: draft.titleBlock, overallTolerances: draft.overallTolerances)
+                       dimensions: draft.dimensions, titleBlock: draft.titleBlock, overallTolerances: draft.overallTolerances,
+                       detailView: draft.detail.setting)
     }
 
     private var current: Preview? { preview.flatMap { $0.request == request ? $0 : nil } }
@@ -391,6 +421,7 @@ struct ShopDrawingPanel: View {
         guard let layout = savedSelection.layout else { return true }
         var activeDraft = draft
         activeDraft.discardPausedWorldPosition()
+        if !activeDraft.detail.isEnabled { activeDraft.detail = .init(nil) }
         return activeDraft != ShopDrawingLayoutDraft(layout: layout)
     }
     private var hasLayoutEditor: Bool { showsDimensionEditor || showsTitleBlockEditor || showsToleranceEditor }
@@ -634,6 +665,49 @@ struct ShopDrawingPanel: View {
             Button("Tolerances…") { showsToleranceEditor = true }
                 .disabled(document.editing)
                 .help("Set upper and lower deviations for the overall dimensions")
+            Button("Detail View…") { showsDetailControls = true }
+                .fixedSize()
+                .disabled(document.editing)
+                .help("Show an enlarged crop of an orthographic view")
+                .popover(isPresented: $showsDetailControls, arrowEdge: .bottom) { detailControls }
+        }
+    }
+
+    private var detailControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Show Detail View", isOn: $draft.detail.isEnabled).toggleStyle(.checkbox)
+            if draft.detail.isEnabled {
+                Picker("Source View", selection: $draft.detail.view) {
+                    ForEach(ShopDrawingDimension.View.allCases, id: \.self) { view in
+                        Text(ShopDrawingSheet.View(dimensionView: view).title).tag(view)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Picker("Enlargement", selection: $draft.detail.magnification) {
+                    ForEach(ShopDrawingSettings.DetailView.Magnification.allCases, id: \.self) { value in
+                        Text("\(value.rawValue)×").tag(value)
+                    }
+                }
+                .pickerStyle(.segmented)
+                detailCenter("Horizontal Center", position: $draft.detail.centerX)
+                detailCenter("Vertical Center", position: $draft.detail.centerY)
+            }
+            Button("Done") { showsDetailControls = false }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(14)
+        .frame(width: 290)
+    }
+
+    private func detailCenter(_ label: String, position: Binding<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(label)
+                Spacer()
+                Text(position.wrappedValue, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+            }
+            Slider(value: position, in: 0...1, step: 0.01)
+                .accessibilityLabel(label)
         }
     }
 
@@ -795,7 +869,9 @@ struct ShopDrawingPanel: View {
         do {
             var sheet: ShopDrawingSheet
             if let preview, preview.sheet.source == key.source {
-                if preview.request.section != key.section { try await Task.sleep(for: .milliseconds(140)) }
+                if preview.request.section != key.section || preview.request.detailView != key.detailView {
+                    try await Task.sleep(for: .milliseconds(140))
+                }
                 sheet = try await preview.sheet.updatingSection(key.section.position, axis: key.section.axis,
                                                                reversed: key.section.reversed, for: body, in: part,
                                                                geometry: document.geometry)
@@ -817,7 +893,8 @@ struct ShopDrawingPanel: View {
                                           boltCircles: key.boltCircles, holeDimensionGuides: key.holeDimensionGuides,
                                           hiddenEdges: key.hiddenEdges, isometricView: key.isometricView,
                                           paperSize: key.paperSize, printScale: key.printScale,
-                                          titleBlock: key.titleBlock, overallTolerances: key.overallTolerances)
+                                          titleBlock: key.titleBlock, overallTolerances: key.overallTolerances,
+                                          detailView: key.detailView)
             }
             try Task.checkCancellation()
             guard key == request else { return }

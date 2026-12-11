@@ -82,6 +82,12 @@ Turn on **Hidden Edges** to show concealed edges as dashed lines in Top, Front, 
 
 Turn on **Isometric View** to add a reference view of the part. The **Isometric (NTS)** inset fits the spare space beside the notes. Use the orthographic and section views for measurements and printing at the stated scale. **Save Layout** keeps the option with the body.
 
+### Enlarge part of a view
+
+Choose **Detail View… → Show Detail View**, then pick **Top**, **Front**, or **Right** and select **2×**, **3×**, or **4×**. Move the crop with **Horizontal Center** and **Vertical Center**. The percentages run from the left or bottom of the projected body to its right or top. The B marker shows the region enlarged in **Detail B**. The inset follows the current model and uses the source view’s printed scale multiplied by the chosen enlargement.
+
+Use **Save Layout** to keep the crop with the selected body, then save the part. If the crop contains no visible outline, move it toward an edge or opening. If the inset and notes do not fit, choose a larger paper size or adjust the optional views. The base drawing stays available while you correct the crop.
+
 ![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](screenshots/bolt-circle-shop-drawing.jpg)
 
 ## Export an exploded assembly drawing

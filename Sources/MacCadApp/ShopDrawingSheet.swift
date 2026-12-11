@@ -337,7 +337,8 @@ struct ShopDrawingPDF: Sendable {
                        paperSize: ShopDrawingSettings.PaperSize = .a3,
                        printScale: ShopDrawingSettings.PrintScale = .automatic,
                        titleBlock: ShopDrawingSettings.TitleBlock = .init(),
-                       overallTolerances: ShopDrawingSettings.OverallTolerances = .init()) throws -> Self {
+                       overallTolerances: ShopDrawingSettings.OverallTolerances = .init(),
+                       detailView: ShopDrawingSettings.DetailView? = nil) throws -> Self {
         try Task.checkCancellation()
         guard !hiddenEdges || sheet.hiddenOutlines != nil else {
             throw ShopDrawingError.message("The hidden drawing edges have not been prepared.")
@@ -370,7 +371,7 @@ struct ShopDrawingPDF: Sendable {
             }
             issues = try designer.draw(sheet, dimensions: HoleDimensions(sheet: sheet, definitions: dimensions), centerMarks: centerMarks,
                                        boltCircles: boltCircles, holeDimensionGuides: holeDimensionGuides,
-                                       hiddenEdges: hiddenEdges, isometricView: isometricView,
+                                       hiddenEdges: hiddenEdges, isometricView: isometricView, detailView: detailView,
                                        paperSize: paperSize, printScale: printScale,
                                        titleBlock: titleBlock, overallTolerances: overallTolerances,
                                        page: page, pointsPerMillimeter: pointsPerMillimeter)
@@ -481,6 +482,55 @@ struct ShopDrawingPDF: Sendable {
             }
         }
 
+        private struct DetailWindow {
+            let view: ShopDrawingSheet.View
+            let center: SIMD2<Double>
+            let halfSize: SIMD2<Double>
+            let scale: Double
+            let sourceFrame: CGRect
+            let insetSize: CGSize
+
+            func contains(_ point: SIMD2<Double>) -> Bool {
+                abs(point.x - center.x) <= halfSize.x && abs(point.y - center.y) <= halfSize.y
+            }
+
+            func clip(_ start: SIMD2<Double>, _ end: SIMD2<Double>) -> (SIMD2<Double>, SIMD2<Double>)? {
+                let delta = end - start
+                guard delta != .zero else { return nil }
+                var low = 0.0, high = 1.0
+                for axis in 0..<2 {
+                    let minimum = center[axis] - halfSize[axis], maximum = center[axis] + halfSize[axis]
+                    if delta[axis] == 0 {
+                        guard (minimum...maximum).contains(start[axis]) else { return nil }
+                    } else {
+                        let a = (minimum - start[axis]) / delta[axis], b = (maximum - start[axis]) / delta[axis]
+                        low = max(low, min(a, b))
+                        high = min(high, max(a, b))
+                        guard low < high else { return nil }
+                    }
+                }
+                return (low == 0 ? start : start + delta * low, high == 1 ? end : start + delta * high)
+            }
+
+            func clipping(_ outlines: [[SIMD2<Double>]]) throws -> [[SIMD2<Double>]] {
+                var clipped: [[SIMD2<Double>]] = []
+                for outline in outlines {
+                    try Task.checkCancellation()
+                    var current: [SIMD2<Double>] = []
+                    for (start, end) in zip(outline, outline.dropFirst()) {
+                        guard let (from, to) = clip(start, end) else { continue }
+                        if current.last == from { current.append(to) }
+                        else {
+                            if !current.isEmpty { clipped.append(current) }
+                            current = [from, to]
+                        }
+                    }
+                    if !current.isEmpty { clipped.append(current) }
+                }
+                return clipped
+            }
+        }
+
         let context: CGContext
         private let ink = CGColor(red: 0.09, green: 0.14, blue: 0.20, alpha: 1)
         private let secondary = CGColor(red: 0.30, green: 0.38, blue: 0.46, alpha: 1)
@@ -490,7 +540,7 @@ struct ShopDrawingPDF: Sendable {
 
         func draw(_ sheet: ShopDrawingSheet, dimensions: HoleDimensions, centerMarks: Bool, boltCircles: Bool,
                   holeDimensionGuides: Bool, hiddenEdges: Bool,
-                  isometricView: Bool,
+                  isometricView: Bool, detailView: ShopDrawingSettings.DetailView?,
                   paperSize: ShopDrawingSettings.PaperSize, printScale: ShopDrawingSettings.PrintScale,
                   titleBlock: ShopDrawingSettings.TitleBlock, overallTolerances: ShopDrawingSettings.OverallTolerances,
                   page: CGRect, pointsPerMillimeter: Double) throws -> [String] {
@@ -547,7 +597,11 @@ struct ShopDrawingPDF: Sendable {
                     }
                 } else {
                     if hiddenEdges, let spans = sheet.hiddenOutlines?[view] { try drawHiddenEdges(spans, in: panel, scale: scale) }
-                    if boltCircles { drawBoltCircles(sheet, view: view, in: panel, scale: scale) }
+                    if boltCircles {
+                        drawBoltCircles(sheet, view: view, in: panel.frame.insetBy(dx: 6, dy: 30), scale: scale) {
+                            panel.point($0, scale: scale)
+                        }
+                    }
                     for span in sheet.outlines[view] ?? [] {
                         try Task.checkCancellation()
                         line(span.map { panel.point($0, scale: scale) }, color: ink, width: 0.9)
@@ -588,12 +642,36 @@ struct ShopDrawingPDF: Sendable {
             if shown.holes < sheet.holes.count { issues.append("The verified hole callouts exceed the space on one sheet.") }
             if shown.dimensions < dimensions.rows.count { issues.append("The hole dimensions exceed the space on the \(paperSize.rawValue) sheet.") }
             if shown.threads < sheet.threads.count { issues.append("The thread callouts exceed the space on the \(paperSize.rawValue) sheet.") }
+            let completeNotes = titleBlockLimit != nil && shown.holes == sheet.holes.count
+                && shown.dimensions == dimensions.rows.count && shown.threads == sheet.threads.count
+            let insetSpace = shown.nextY - notesBottom
+            let insetGap = 10.0, minimumIsometricHeight = 80.0
+            var detailWindow: DetailWindow?
+            if let detailView {
+                let view = ShopDrawingSheet.View(dimensionView: detailView.view)
+                let height = insetSpace - (isometricView ? minimumIsometricHeight + insetGap : 0)
+                if completeNotes, let panel = panels[view] {
+                    detailWindow = planDetail(detailView, view: view, sheet: sheet, panel: panel, scale: scale,
+                                              width: notesWidth, height: height)
+                }
+                if detailWindow == nil {
+                    let suggestion = switch (paperSize, isometricView) {
+                    case (.a4, _): "Choose A3 or adjust the detail crop."
+                    case (.letter, _): "Choose Tabloid or adjust the detail crop."
+                    case (_, true): "Move the detail crop or turn off Isometric View."
+                    case (_, false): "Move the detail crop or make room in the drawing notes."
+                    }
+                    issues.append("Detail B does not fit on the \(paperSize.rawValue) sheet. \(suggestion)")
+                }
+            }
+            var detailBottom = notesBottom
             if isometricView, let outlines = sheet.isometricOutlines {
-                let insetHeight = min(170, shown.nextY - notesBottom)
-                if titleBlockLimit != nil, shown.holes == sheet.holes.count, shown.dimensions == dimensions.rows.count,
-                   shown.threads == sheet.threads.count, insetHeight >= 80 {
+                let reserved = detailWindow.map { $0.insetSize.height + insetGap } ?? 0
+                let insetHeight = min(170, insetSpace - reserved)
+                if completeNotes, insetHeight >= minimumIsometricHeight - 1e-8 {
                     let frame = CGRect(x: noteX, y: notesBottom, width: notesWidth, height: insetHeight)
                     if try !drawIsometricView(outlines, in: frame) { issues.append("The isometric view has no drawable outline.") }
+                    detailBottom += insetHeight + insetGap
                 } else {
                     let suggestion = switch paperSize {
                     case .a4: "Choose A3 or turn off Isometric View."
@@ -604,6 +682,15 @@ struct ShopDrawingPDF: Sendable {
                 }
             }
             dimensionAreas[sheet.cutView, default: []] += cutAreas
+            if let detailView, let detailWindow {
+                let frame = CGRect(origin: CGPoint(x: noteX, y: detailBottom), size: detailWindow.insetSize)
+                if try !drawDetailSheet(detailWindow, settings: detailView, in: frame, sheet: sheet,
+                                        centerMarks: centerMarks, boltCircles: boltCircles, hiddenEdges: hiddenEdges) {
+                    issues.append("Detail B has no visible outline. Move the crop toward a visible feature or choose a lower magnification.")
+                }
+                let badge = drawDetailSource(detailWindow.sourceFrame, avoiding: dimensionAreas[detailWindow.view] ?? [])
+                dimensionAreas[detailWindow.view, default: []].append(badge)
+            }
             issues += drawCenterMarks(dimensions.marks, sheet: sheet, panels: panels, scale: scale,
                                      protecting: standaloneMarks, avoiding: &dimensionAreas)
             let leaderAreas = drawLeaders(sheet, holeCount: shown.holes, threadCount: shown.threads,
@@ -625,6 +712,92 @@ struct ShopDrawingPDF: Sendable {
             text(issues.isEmpty ? "MacCad" : "PREVIEW · Export unavailable",
                  x: noteX, y: layout.footerRule - 27, size: 12, bold: true, color: issues.isEmpty ? secondary : accent)
             return issues
+        }
+
+        private func planDetail(_ settings: ShopDrawingSettings.DetailView, view: ShopDrawingSheet.View,
+                                sheet: ShopDrawingSheet, panel: Panel, scale: Double, width: Double, height: Double) -> DetailWindow? {
+            let magnification = Double(settings.magnification.rawValue)
+            let detailScale = scale * magnification
+            guard detailScale.isFinite, detailScale > 0 else { return nil }
+            let extent = view.extents(of: sheet.size)
+            let center = (SIMD2(settings.centerX, settings.centerY) - SIMD2(repeating: 0.5)) * extent
+            let sourceCenter = panel.point(center, scale: scale)
+            let sourceArea = panel.frame.insetBy(dx: 7, dy: 30)
+            let sourceWidth = 2 * min(sourceCenter.x - sourceArea.minX, sourceArea.maxX - sourceCenter.x)
+            let sourceHeight = 2 * min(sourceCenter.y - sourceArea.minY, sourceArea.maxY - sourceCenter.y)
+            // Shorten the viewing window at the panel's edge. Its scale and authored center stay fixed.
+            let detailWidth = min(width - 24, sourceWidth * magnification)
+            let detailHeight = min(min(height, 170) - 40, sourceHeight * magnification)
+            guard detailWidth >= 72, detailHeight >= 40 else { return nil }
+            let halfSize = SIMD2(detailWidth, detailHeight) / (2 * detailScale)
+            let sourceFrame = CGRect(x: sourceCenter.x - detailWidth / (2 * magnification),
+                                     y: sourceCenter.y - detailHeight / (2 * magnification),
+                                     width: detailWidth / magnification, height: detailHeight / magnification)
+            let insetSize = CGSize(width: detailWidth + 24, height: detailHeight + 40)
+            return DetailWindow(view: view, center: center, halfSize: halfSize, scale: detailScale,
+                                sourceFrame: sourceFrame, insetSize: insetSize)
+        }
+
+        private func drawDetailSource(_ crop: CGRect, avoiding occupied: [CGRect]) -> CGRect {
+            let corners = [CGPoint(x: crop.minX, y: crop.minY), CGPoint(x: crop.maxX, y: crop.minY),
+                           CGPoint(x: crop.maxX, y: crop.maxY), CGPoint(x: crop.minX, y: crop.maxY)]
+            context.saveGState()
+            context.setLineDash(phase: 0, lengths: [4, 2])
+            line(corners + [corners[0]], color: accent, width: 0.75)
+            context.restoreGState()
+
+            let boxes = [crop.maxY, crop.minY].flatMap { y in
+                [crop.minX + 2, crop.maxX - 16].map { CGRect(x: $0, y: y - 7, width: 14, height: 14) }
+            }
+            let badge = boxes.first { box in !occupied.contains { $0.intersects(box.insetBy(dx: -2, dy: -2)) } } ?? boxes[0]
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fill(badge)
+            context.setStrokeColor(accent)
+            context.setLineWidth(0.7)
+            context.stroke(badge)
+            text("B", x: badge.minX + 4, y: badge.minY + 3.5, size: 10, bold: true, color: accent)
+            return badge
+        }
+
+        private func drawDetailSheet(_ crop: DetailWindow, settings: ShopDrawingSettings.DetailView, in frame: CGRect,
+                                     sheet: ShopDrawingSheet, centerMarks: Bool, boltCircles: Bool, hiddenEdges: Bool) throws -> Bool {
+            let outlines = try crop.clipping(sheet.outlines[crop.view] ?? [])
+            let area = CGRect(x: frame.minX + 12, y: frame.minY + 10, width: frame.width - 24, height: frame.height - 40)
+            func point(_ vector: SIMD2<Double>) -> CGPoint {
+                let p = (vector - crop.center) * crop.scale
+                return CGPoint(x: area.midX + p.x, y: area.midY + p.y)
+            }
+            context.setStrokeColor(rule)
+            context.setLineWidth(0.6)
+            context.stroke(frame)
+            text("Detail B · \(crop.view.title) · \(settings.magnification.rawValue)×", x: frame.minX + 12,
+                 y: frame.maxY - 22, size: 13, bold: true, maxWidth: area.width)
+            guard !outlines.isEmpty else {
+                text("No visible outline", x: area.minX, y: area.midY - 4, size: 11, color: secondary, maxWidth: area.width)
+                return false
+            }
+
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.clip(to: area.insetBy(dx: -0.45, dy: -0.45))
+            if hiddenEdges, let spans = sheet.hiddenOutlines?[crop.view] {
+                let hidden = try crop.clipping(spans)
+                context.setLineDash(phase: 0, lengths: [3, 2])
+                for span in hidden { line(span.map(point), color: secondary, width: 0.55) }
+                context.setLineDash(phase: 0, lengths: [])
+            }
+            if boltCircles { drawBoltCircles(sheet, view: crop.view, in: area, scale: crop.scale, point: point) }
+            for span in outlines {
+                try Task.checkCancellation()
+                line(span.map(point), color: ink, width: 0.9)
+            }
+            if centerMarks {
+                for opening in sheet.standaloneCenterMarks(in: crop.view) {
+                    let center = crop.view.project(opening.world - sheet.origin)
+                    if crop.contains(center) { drawCenterCross(at: point(center), halfLength: 3.25, color: secondary, width: 0.45) }
+                }
+            }
+            return true
         }
 
         private func drawIsometricView(_ outlines: [[SIMD2<Double>]], in frame: CGRect) throws -> Bool {
@@ -1107,17 +1280,18 @@ struct ShopDrawingPDF: Sendable {
             }
         }
 
-        private func drawBoltCircles(_ sheet: ShopDrawingSheet, view: ShopDrawingSheet.View, in panel: Panel, scale: Double) {
+        private func drawBoltCircles(_ sheet: ShopDrawingSheet, view: ShopDrawingSheet.View, in area: CGRect, scale: Double,
+                                     point: (SIMD2<Double>) -> CGPoint) {
             let circles = sheet.boltCircles(in: view)
             guard !circles.isEmpty else { return }
             context.saveGState()
             defer { context.restoreGState() }
-            context.clip(to: panel.frame.insetBy(dx: 6, dy: 30))
+            context.clip(to: area)
             context.setStrokeColor(hatch)
             context.setLineWidth(0.5)
             context.setLineDash(phase: 0, lengths: [6, 2, 1.5, 2])
             for circle in circles {
-                let center = panel.point(view.project(circle.center - sheet.origin), scale: scale)
+                let center = point(view.project(circle.center - sheet.origin))
                 let radius = circle.radius * scale
                 context.strokeEllipse(in: CGRect(x: center.x - radius, y: center.y - radius,
                                                  width: 2 * radius, height: 2 * radius))
