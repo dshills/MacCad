@@ -4617,9 +4617,18 @@ final class SceneDocument: ObservableObject {
         return options + ProfileContour.closed(in: subset).filter { !represented.isSuperset(of: $0.entities) }
     }
 
-    var hasUnavailableProfileContours: Bool {
-        guard let command, command.acceptsSelectedContours, let ids = command.profileCurveIDs, !ids.isEmpty else { return false }
-        return Set(profileContourOptions.filter { Set(ids).isSuperset(of: $0.entities) }.flatMap(\.entities)) != Set(ids)
+    func unavailableProfileCurves(among contours: [ProfileContour]) -> Set<CADID> {
+        guard let command, command.acceptsSelectedContours, let ids = command.profileCurveIDs, !ids.isEmpty,
+              let profile = command.profile, authoringPart.sketches[profile] != nil else { return [] }
+        let selected = Set(ids)
+        let closedCurves = contours.lazy.filter { selected.isSuperset(of: $0.entities) }.flatMap(\.entities)
+        return selected.subtracting(closedCurves)
+    }
+
+    func removeUnavailableProfileCurves() {
+        let unavailable = unavailableProfileCurves(among: profileContourOptions)
+        guard !unavailable.isEmpty else { return }
+        changeCommand { $0.profileCurveIDs?.removeAll(where: unavailable.contains) }
     }
 
     func setUsesSelectedContours(_ enabled: Bool) {

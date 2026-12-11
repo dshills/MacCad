@@ -2174,6 +2174,8 @@ private struct ModelingInspectorView: View {
 
     private func profileContourFields(selected: Set<CADID>) -> some View {
         let contours = document.profileContourOptions
+        let sketch = command.profile.flatMap { document.authoringPart.sketches[$0]?.solution.sketch }
+        let unavailable = document.unavailableProfileCurves(among: contours)
         let rows = LazyVStack(alignment: .leading, spacing: 5) {
             ForEach(Array(contours.enumerated()), id: \.element.id) { index, contour in
                 let included = contour.entities.allSatisfy(selected.contains)
@@ -2190,11 +2192,12 @@ private struct ModelingInspectorView: View {
                     .help("Click a contour boundary in the viewport to include or exclude it")
                 Button("Clear Contours", action: document.clearProfileContours).disabled(selected.isEmpty)
             }
-            if document.hasUnavailableProfileContours {
-                Label("The sketch changed. Clear the selection and choose its current contours.", systemImage: "exclamationmark.link")
-                    .font(.caption).foregroundStyle(style.invalid)
+            if let sketch, !unavailable.isEmpty {
+                unavailableContourFields(unavailable, in: sketch)
             }
-            if contours.isEmpty {
+            if sketch == nil {
+                Text("Restore the profile sketch or choose a different one.").font(.caption).foregroundStyle(.secondary)
+            } else if contours.isEmpty {
                 Text("Edit the sketch to close a contour.").font(.caption).foregroundStyle(.secondary)
             } else {
                 if contours.count > 5 { ScrollView { rows }.frame(maxHeight: 125) } else { rows }
@@ -2203,6 +2206,29 @@ private struct ModelingInspectorView: View {
                 }
             }
         }.disabled((document.isWorking && !document.isPreviewing) || document.fileFinalizing)
+    }
+
+    private func unavailableContourFields(_ unavailable: Set<CADID>, in sketch: SketchDraft) -> some View {
+        let remaining = sketch.entities.enumerated().filter { unavailable.contains($0.element.id) }
+        let missing = unavailable.count - remaining.count
+        return VStack(alignment: .leading, spacing: 5) {
+            DisclosureGroup {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if missing > 0 { Text(missing == 1 ? "1 curve missing from the sketch" : "\(missing) curves missing from the sketch") }
+                        ForEach(remaining, id: \.element.id) { index, curve in
+                            LabeledContent("\(curve.curve.kind.rawValue.capitalized) \(index + 1)",
+                                           value: curve.construction ? "Construction" : "Incomplete contour")
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.secondary)
+                }.frame(maxHeight: 88)
+            } label: {
+                Label(unavailable.count == 1 ? "1 unavailable selected curve" : "\(unavailable.count) unavailable selected curves",
+                      systemImage: "exclamationmark.link").foregroundStyle(style.invalid)
+            }
+            Button("Remove Unavailable Curves", action: document.removeUnavailableProfileCurves)
+                .help("Keep the complete selected contours")
+        }.font(.caption)
     }
 
     private var revolveAxisFields: some View {

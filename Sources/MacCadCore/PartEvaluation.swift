@@ -1187,7 +1187,7 @@ public struct PartEvaluator: Sendable {
             !entity.construction && unavailable.remove(entity.id) != nil
         }
         if let first = curveIDs.first(where: unavailable.contains) {
-            throw GeometryFailure(.reference, "A selected contour curve is missing or marked as construction. Choose the contours again.",
+            throw GeometryFailure(.reference, "A selected contour curve is missing or marked as construction. Repair the Selected Contours list.",
                                   fields: .profile, sketchEntity: first,
                                   blockingReference: .init(featureID: producer, field: .profile, reason: .missingReference))
         }

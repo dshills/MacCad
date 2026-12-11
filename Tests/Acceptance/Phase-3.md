@@ -2233,6 +2233,14 @@ Editing that linked offset produced a valid 4 mm preview. A subsequent rejected 
 
 The part reopened in a fresh native process with the 3 mm link and the Valid 4,512 mm³ extrusion. The full hosted Xcode suite ran on an isolated snapshot of `6164d8c` with the outline changes, excluding concurrent onboarding edits. It finished in 158.50 seconds with 761 passes, three opt-in skips, and zero failures. All test instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Repair Selected Contours without clearing the valid loops
+
+In the native plate fixture, **Replace Reference** showed one selected curve missing from the sketch. **Remove Unavailable Curves** left the outer rectangle checked and a replacement circle unchecked. Selecting the circle and applying rebuilt the 60 × 40 × 8 mm plate at 18,571.681 mm³. Undo restored Blocked, and Redo restored the repaired extrusion with the same body identity.
+
+In a second fixture, turning one rectangle edge into construction made that edge and the other three rectangle edges unavailable as an incomplete contour. The details listed Line 1 as Construction and Lines 2–4 as Incomplete contour. Removing those references kept the separately selected circle and previewed a 628.319 mm³ cylinder. Cancel left the document blocked. Three focused hosted tests passed, covering missing and incomplete contours, preserving selections while a sketch is suppressed, persistent cap repair, and extrusion and revolve replay.
+
+The saved plate reopened in a fresh native process with both contours checked and the Valid 18,571.681 mm³ solid. The full hosted Xcode suite ran on an isolated snapshot of `e047239` with the repair changes, excluding concurrent onboarding edits. It finished in 159.34 seconds with 761 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

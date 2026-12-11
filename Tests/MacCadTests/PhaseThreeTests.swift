@@ -756,6 +756,7 @@ final class PhaseThreeTests: XCTestCase {
         draft.entities.append(open)
         let layout = try await add(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)], to: history)
         let document = try await openDocument(copyOf: history.current.package, geometry: service, assertNoError: false)
+        defer { document.cancelOperations() }
         document.selectFeature(layout.id)
         document.beginCommand(.extrude)
         await document.previewCommand { $0.amount = "6 mm" }
@@ -796,11 +797,11 @@ final class PhaseThreeTests: XCTestCase {
         try history.commit(blocked)
         await document.openCopy(history.current.package).value
         document.editFeature(extrusion.id)
-        XCTAssertTrue(document.hasUnavailableProfileContours)
-        document.clearProfileContours()
-        let replacement = try XCTUnwrap(document.profileContourOptions.first { Set($0.entities) == Set(outline) })
-        document.toggleProfileContour(replacement.id)
-        XCTAssertFalse(document.hasUnavailableProfileContours)
+        XCTAssertEqual(document.unavailableProfileCurves(among: document.profileContourOptions), [bore])
+        document.removeUnavailableProfileCurves()
+        XCTAssertEqual(Set(try XCTUnwrap(document.command?.profileCurveIDs)), Set(outline))
+        XCTAssertTrue(document.unavailableProfileCurves(among: document.profileContourOptions).isEmpty)
+        XCTAssertEqual(document.part.states[extrusion.id]?.title, "Blocked")
         await document.applyAndWait()
         let repaired = try document.firstBody()
         XCTAssertEqual(repaired.version, original.version)
@@ -811,6 +812,24 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.states[extrusion.id]?.title, "Blocked")
         document.redo()
         XCTAssertEqual(document.part.states[extrusion.id], .valid)
+
+        var brokenOutline = history.current.package
+        let edgeIndex = try XCTUnwrap(draft.entities.firstIndex { $0.id == edge })
+        draft.entities[edgeIndex].construction = true
+        brokenOutline.manifest.features[index].parameters = .sketch(.init(frame: frame, draft: draft))
+        await document.openCopy(brokenOutline).value
+        document.editFeature(extrusion.id)
+        XCTAssertEqual(document.unavailableProfileCurves(among: document.profileContourOptions), Set(outline + [bore]))
+        document.removeUnavailableProfileCurves()
+        XCTAssertEqual(document.command?.profileCurveIDs, [], "No other contour should be inferred from the unselected geometry.")
+        document.cancelEditing()
+
+        brokenOutline.manifest.features[index].enabled = false
+        await document.openCopy(brokenOutline).value
+        document.editFeature(extrusion.id)
+        XCTAssertTrue(document.unavailableProfileCurves(among: document.profileContourOptions).isEmpty)
+        document.removeUnavailableProfileCurves()
+        XCTAssertEqual(Set(try XCTUnwrap(document.command?.profileCurveIDs)), Set(outline + [bore]))
     }
 
     @MainActor func testRectangularJoinPatternKeepsARepeatedBossAndItsHoleEditable() async throws {
