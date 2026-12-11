@@ -4631,6 +4631,101 @@ final class PhaseThreeTests: XCTestCase {
         try await check(history.current, count: 1, centerX: 34)
     }
 
+    @MainActor func testOpeningAndReplacingAnInvalidHoleCenterKeepsItsSlotAndSurvivingRims() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 14, geometry: service)
+        let entry = try await stock.topFace(at: 14, geometry: service)
+        let first = SketchEntity(.circle(center: Point2(12, 12), radius: 2))
+        let broken = SketchEntity(.circle(center: Point2(28, 15), radius: 2))
+        let last = SketchEntity(.circle(center: Point2(47, 29), radius: 2))
+        let spare = SketchEntity(.arc(center: Point2(32, 30), radius: 2, startAngle: 0, sweep: .pi), construction: true)
+        let line = SketchEntity(.line(Point2(3, 5), Point2(4, 7)))
+        let layout = Feature.sketch(SketchDraft(entities: [first, broken, last, spare, line]), offset: 18)
+        try await append(layout, to: history)
+        let selected = [first.id, broken.id, last.id], repaired = [first.id, spare.id, last.id]
+        let parameters = try HoleParameters(frame: entry.frame, center: .zero, diameter: 6, depth: .blind(8),
+                                            entrance: .counterbore(diameter: 10, depth: 2), sketchCenters: selected)
+        let drilled = try await add(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, entry.key), .profile(layout.id)],
+                                    to: history)
+        let original = try bodyFor(drilled.id, in: history)
+        func rimKey(in body: EvaluatedBody, at center: SIMD3<Double>) throws -> String {
+            let mesh = body.scene.mesh
+            let edge = try XCTUnwrap(mesh.circularEdges.first {
+                abs($0.radius - 5) < 1e-7 && simd_distance(mesh.worldPoint($0.center), center) < 1e-7
+            })
+            return try XCTUnwrap(mesh.edgeReferences[edge.key])
+        }
+        let unaffected = [SIMD3<Double>(12, 12, 14), SIMD3<Double>(47, 29, 14)]
+        let oldRims = try unaffected.map { try rimKey(in: original, at: $0) }
+        let offFace = SketchEntity(.circle(center: Point2(80, 15), radius: 2), id: broken.id)
+
+        let working = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { working.cancelOperations() }
+        working.editFeature(drilled.id)
+        working.editCommandProfile()
+        working.editSketch { draft in
+            let index = try XCTUnwrap(draft.entities.firstIndex { $0.id == broken.id })
+            draft.entities[index] = offFace
+        }
+        await working.finishSketchAndWait()
+        XCTAssertEqual(working.confirmation?.downstreamProblems.map(\.id), [drilled.id])
+        working.keepChange()
+        XCTAssertEqual(working.command?.id, drilled.id)
+        XCTAssertEqual(working.inputIssue?.subshapeKey, broken.id.description)
+        XCTAssertNil(working.preview)
+
+        for missing in [false, true] {
+            var package = history.current.package
+            let index = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == layout.id })
+            var curves = [first, last, spare, line]
+            if !missing { curves.insert(offFace, at: 1) }
+            package.manifest.features[index].parameters =
+                .sketch(.init(frame: SketchFrame(.xy), draft: SketchDraft(entities: curves), planeOffset: 18))
+            let directory = try temporaryFolder(), saved = directory.appendingPathComponent("Layout Repair.maccad")
+            _ = try await NativePackage.save(package, to: saved)
+            let document = try await openDocument(at: saved, geometry: service, recoveryRoot: directory, assertNoError: false)
+            defer { document.cancelOperations() }
+            let baseline = document.part.package.manifest
+            XCTAssertEqual(document.part.states[drilled.id]?.title, missing ? "Blocked" : "Failed")
+            document.editFeature(drilled.id)
+            XCTAssertEqual(document.inputIssue?.fields, [.profile])
+            XCTAssertEqual(document.inputIssue?.subshapeKey, broken.id.description)
+            XCTAssertTrue(document.inputIssue?.message.contains(missing ? "center 2 is unavailable" : "center 2 falls outside") == true)
+            XCTAssertNil(document.preview)
+            document.replaceHoleSketchCenter(broken.id, with: last.id)
+            document.replaceHoleSketchCenter(broken.id, with: line.id)
+            XCTAssertEqual(document.command?.hole?.sketchCenters, selected)
+            document.replaceHoleSketchCenter(broken.id, with: spare.id)
+            XCTAssertEqual(document.command?.hole?.sketchCenters, repaired)
+            XCTAssertEqual(document.part.package.manifest, baseline)
+            await document.previewAndAssert()
+            let preview = try document.firstPreviewBody()
+            XCTAssertEqual(preview.version, original.version)
+            XCTAssertEqual(preview.scene.properties.volume, original.scene.properties.volume, accuracy: 1e-6)
+            XCTAssertEqual(try unaffected.map { try rimKey(in: preview, at: $0) }, oldRims)
+            _ = try rimKey(in: preview, at: SIMD3(32, 30, 14))
+            document.applyPreview()
+            XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+            document.undo()
+            document.editFeature(drilled.id)
+            XCTAssertEqual(document.inputIssue?.subshapeKey, broken.id.description)
+            document.cancelEditing()
+            document.redo()
+            let reopened = try await saveAndReopenDocument(document, in: directory, named: "Repaired Centers.maccad", geometry: service).document
+            defer { reopened.cancelOperations() }
+            let record = try XCTUnwrap(reopened.part.package.manifest.features.first { $0.id == drilled.id })
+            XCTAssertEqual(record.inputs, drilled.inputs)
+            guard case .hole(let restored) = record.parameters else { return XCTFail("Expected a Hole feature.") }
+            XCTAssertEqual(restored.sketchCenters, repaired)
+            XCTAssertEqual(restored.diameter, parameters.diameter)
+            XCTAssertEqual(restored.depth, parameters.depth)
+            XCTAssertEqual(restored.entrance, parameters.entrance)
+            let body = try bodyFor(drilled.id, in: reopened.part)
+            XCTAssertEqual(body.version, original.version)
+            XCTAssertEqual(try unaffected.map { try rimKey(in: body, at: $0) }, oldRims)
+        }
+    }
+
     @MainActor func testShellFloorKeepsItsSketchAndThroughHoleAcrossEditsAndReopen() async throws {
         let (history, source, extrusion) = try await makeStockHistory(size: Point2(30, 20), thickness: 10)
         let opening = try XCTUnwrap(history.current.shellOpenings(for: source.version).end)

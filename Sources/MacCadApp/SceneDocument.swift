@@ -4154,6 +4154,16 @@ final class SceneDocument: ObservableObject {
         changeCommand { $0.hole?.sketchCenters = ids }
     }
 
+    func replaceHoleSketchCenter(_ original: CADID, with replacement: CADID) {
+        guard let hole = command?.hole, hole.usesSketchCenters, !hole.sketchCenters.contains(replacement),
+              let index = hole.sketchCenters.firstIndex(of: original), let layout = hole.layoutSketch,
+              let entity = authoringPart.sketches[layout]?.solution.sketch.entities.first(where: { $0.id == replacement }),
+              HoleParameters.sketchCenter(in: entity.curve) != nil else { return }
+        var centers = hole.sketchCenters
+        centers[index] = replacement
+        setHoleSketchCenters(centers)
+    }
+
     func holeGuide(for command: ModelCommand) -> HolePlacementGuide? {
         var centers: [Point2]?
         if let hole = command.hole, hole.usesSketchCenters {
@@ -4341,6 +4351,8 @@ final class SceneDocument: ObservableObject {
                 let failure = diagnosed.failure
                 inputIssue = ModelInputError(failure.message, fields: failure.fields)
                 profileIssues = failure.affectedSketchEntities
+            } else if let issue = part.holeSketchCenterIssue(for: feature.id) {
+                inputIssue = issue
             } else if let issue = blockedInput, draft.kind == .thread {
                 inputIssue = issue
                 if issue.fields.contains(.target) { toggleBodyPicking(for: .target) }
@@ -4357,10 +4369,6 @@ final class SceneDocument: ObservableObject {
                 } else if draft.kind == .boolean, issue.fields.contains(.tool),
                           let index = part.blockedInputIndex(for: feature.id), draft.booleanTools.indices.contains(index) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: draft.booleanTools[index].bodyId.description)
-                } else if draft.usesHoleSketchCenters, issue.fields.contains(.profile), let hole = draft.hole,
-                          let sketch = hole.layoutSketch, part.sketches[sketch] != nil,
-                          let index = part.blockedInputIndex(for: feature.id), hole.sketchCenters.indices.contains(index) {
-                    inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: hole.sketchCenters[index].description)
                 } else { inputIssue = issue }
                 if draft.kind == .hole, issue.fields.contains(.endFace), canPickSweepEndFaceInViewport {
                     toggleModelPlaneFacePicking()
@@ -5565,6 +5573,13 @@ final class SceneDocument: ObservableObject {
         selectedFeature = repair.selectedFeature; selectedBody = repair.selectedBody; command = repair.command
         if repaired, var draft = command, draft.kind == .sweep, draft.sweep.routeIssue != nil {
             updateSweepRoute(&draft, startingAt: draft.sweep.pathEntities.first); command = draft
+        }
+        if repaired, let hole = repair.command.hole, hole.usesSketchCenters,
+           let issue = part.holeSketchCenterIssue(for: repair.command.id),
+           let saved = part.package.manifest.features.first(where: { $0.id == repair.command.id }),
+           case .hole(let parameters) = saved.parameters, parameters.sketchCenters == hole.sketchCenters,
+           saved.inputs.dropFirst().first == hole.support, saved.inputs.last == hole.layoutSketch.map(FeatureInput.profile) {
+            inputIssue = issue
         }
         if !repaired {
             picks = repair.picks; error = repair.error; inputIssue = repair.inputIssue

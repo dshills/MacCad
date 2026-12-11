@@ -2704,7 +2704,15 @@ private struct ModelingInspectorView: View {
         let layouts = document.holeLayoutOptions(for: command), names = Dictionary(grouping: layouts, by: \.name)
         let sketch = hole.layoutSketch.flatMap { document.authoringPart.sketches[$0] }
         let curves = sketch?.solution.sketch.entities.filter { HoleParameters.sketchCenter(in: $0.curve) != nil } ?? []
-        let ids = Set(curves.map(\.id)), missing = hole.sketchCenters.filter { !ids.contains($0) }, selected = Set(hole.sketchCenters)
+        let ids = Set(curves.map(\.id)), selected = Set(hole.sketchCenters)
+        let missing = hole.sketchCenters.enumerated().filter { !ids.contains($0.element) }
+        let choices = curves.enumerated().compactMap { index, entity -> (id: CADID, label: String)? in
+            guard let center = HoleParameters.sketchCenter(in: entity.curve) else { return nil }
+            let type = entity.curve.kind == .circle ? "Circle" : "Arc"
+            let coords = "X \(Dimensions.format(center.x, unit: document.unit)) · Y \(document.unit.formatEditableLength(center.y))"
+            return (entity.id, "\(type) \(index + 1) · \(coords)")
+        }
+        let replacements = choices.filter { !selected.contains($0.id) }
         let limit = HoleParameters.sketchCenterCount.upperBound, issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 8) {
             Picker("Layout Sketch", selection: Binding(get: { hole.layoutSketch }, set: document.setHoleLayoutSketch)) {
@@ -2732,15 +2740,11 @@ private struct ModelingInspectorView: View {
                 ScrollViewReader { scroll in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 5) {
-                            ForEach(Array(curves.enumerated()), id: \.element.id) { index, entity in
-                                if let center = HoleParameters.sketchCenter(in: entity.curve) {
-                                    let type = entity.curve.kind == .circle ? "Circle" : "Arc"
-                                    let coords = "X \(Dimensions.format(center.x, unit: document.unit)) · Y \(document.unit.formatEditableLength(center.y))"
-                                    holeLayoutCenterRow(entity.id, label: "\(type) \(index + 1) · \(coords)", hole: hole, missing: false)
-                                }
+                            ForEach(choices, id: \.id) { choice in
+                                holeLayoutCenterRow(choice.id, label: choice.label, hole: hole, missing: false, replacements: replacements)
                             }
-                            ForEach(Array(missing.enumerated()), id: \.element) { index, id in
-                                holeLayoutCenterRow(id, label: "Missing center \(index + 1)", hole: hole, missing: true)
+                            ForEach(missing, id: \.element) { index, id in
+                                holeLayoutCenterRow(id, label: "Missing center \(index + 1)", hole: hole, missing: true, replacements: replacements)
                             }
                         }
                     }
@@ -2757,16 +2761,26 @@ private struct ModelingInspectorView: View {
         }
     }
 
-    private func holeLayoutCenterRow(_ id: CADID, label: String, hole: HoleCommandDraft, missing: Bool) -> some View {
+    private func holeLayoutCenterRow(_ id: CADID, label: String, hole: HoleCommandDraft, missing: Bool,
+                                     replacements: [(id: CADID, label: String)]) -> some View {
         let selected = hole.sketchCenters.contains(id)
         let issue = document.inputIssue?.subshapeKey == id.description ? document.inputIssue?.message : nil
-        return Toggle(isOn: Binding(get: { selected }, set: { enabled in
-            document.setHoleSketchCenters(enabled ? hole.sketchCenters + [id] : hole.sketchCenters.filter { $0 != id })
-        })) {
-            if missing || issue != nil { Label(label, systemImage: "exclamationmark.circle").foregroundStyle(style.invalid) } else { Text(label) }
+        return HStack(spacing: 5) {
+            Toggle(isOn: Binding(get: { selected }, set: { enabled in
+                document.setHoleSketchCenters(enabled ? hole.sketchCenters + [id] : hole.sketchCenters.filter { $0 != id })
+            })) {
+                if missing || issue != nil { Label(label, systemImage: "exclamationmark.circle").foregroundStyle(style.invalid) } else { Text(label) }
+            }
+            .disabled(!selected && hole.sketchCenters.count >= HoleParameters.sketchCenterCount.upperBound)
+            .help(issue ?? (missing ? "Remove this center from the hole layout." : "Use this center in the hole layout."))
+            if selected, missing || issue != nil, !replacements.isEmpty {
+                Menu("Replace Center") {
+                    ForEach(replacements, id: \.id) { choice in
+                        Button(choice.label) { document.replaceHoleSketchCenter(id, with: choice.id) }
+                    }
+                }.menuStyle(.borderlessButton).fixedSize()
+            }
         }
-        .disabled(!selected && hole.sketchCenters.count >= HoleParameters.sketchCenterCount.upperBound)
-        .help(issue ?? (missing ? "Remove the missing center and select its replacement." : "Use this center in the hole layout."))
         .id(id)
     }
 

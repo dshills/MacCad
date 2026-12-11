@@ -2275,6 +2275,16 @@ Four focused hosted checks passed. They covered the proposed-only diagnostic, sw
 
 The full hosted Xcode suite ran on an isolated snapshot of `27019f1` with the review changes, excluding concurrent onboarding edits. It finished in 158.39 seconds with 763 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Replace one invalid Hole sketch center
+
+A disposable 80 × 55 × 10 mm mounting plate opened with Layout Counterbores failed because its second center was at X 105 mm, Y 21 mm. **Edit Feature** flagged only that row before Preview. **Replace Center** offered the unused circle at X 44 mm, Y 31 mm. After selection, the original first and third circles stayed checked. Preview showed three through counterbores and 1,152.839 mm³ of removed material.
+
+Undo restored the failed center and the 44,000 mm³ blank. Redo restored the holes. The saved manifest kept the replacement in slot two and retained the original body, Hole feature, layout sketch, `bore_diameter` expression, and counterbore dimensions. A fresh MacCad process reopened the plate with three counterbores and a volume of 42,847.161 mm³.
+
+Four focused hosted checks passed. They covered failed and blocked center selection after reopening, the warning after keeping an edit to the layout sketch, rejection of duplicate and noncircular replacements, preserved rim references on the untouched holes, and replay through Undo, Redo, and save/reopen.
+
+The full hosted Xcode suite ran on an isolated snapshot of `9112b1c` with the Hole repair changes, excluding concurrent onboarding edits. It finished in 159.22 seconds with 764 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

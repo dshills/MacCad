@@ -217,6 +217,15 @@ public struct PartEvaluation: Sendable {
         }
     }
 
+    public func holeSketchCenterIssue(for id: CADID) -> ModelInputError? {
+        guard let feature = feature(id: id), case .hole(let hole) = feature.parameters,
+              let centers = hole.sketchCenters, let failure = geometryFailures[id], failure.fields.contains(.profile),
+              let index = failure.inputIndex, centers.indices.contains(index) else { return nil }
+        let key = centers[index].description
+        guard failure.affectedSketchEntities.contains(key) else { return nil }
+        return ModelInputError(failure.message, fields: failure.fields, subshapeKey: key)
+    }
+
     /// Zero-based position of the input identified in the blocked input's role.
     public func blockedInputIndex(for feature: CADID) -> Int? {
         guard case .blocked = states[feature] else { return nil }
