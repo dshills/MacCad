@@ -5008,7 +5008,9 @@ final class SceneDocument: ObservableObject {
               id.map({ sweepSketchAvailable($0, as: .section, in: command) }) ?? true else { return }
         changeCommand { draft in
             draft.profile = id; draft.sweep.picking = .section
-            if draft.sweep.pathEntities.isEmpty || draft.sweep.route == .connected {
+            // Keep an authored route intact while Preview validates the new section against it.
+            let needsInitialTrace = draft.sweep.route == .connected && draft.sweep.pathEntities.count == 1
+            if draft.sweep.pathEntities.isEmpty || needsInitialTrace {
                 updateSweepRoute(&draft, startingAt: draft.sweep.pathEntities.first ?? suggestedSweepStart(for: draft))
             }
         }

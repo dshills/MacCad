@@ -11152,6 +11152,113 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(saved.part.active[original.id], original.version)
     }
 
+    @MainActor func testSweepSectionRepairKeepsTheAuthoredRouteUntilRetrace() async throws {
+        let history = makeHistory()
+        let first = SketchEntity(.line(.zero, Point2(10, 0)))
+        let second = SketchEntity(.line(Point2(10, 0), Point2(20, 0)))
+        let extensionSegment = SketchEntity(.line(Point2(20, 0), Point2(30, 0)))
+        let path = sweepPath([first, second])
+        var originalSection = sweepSection(), replacement = sweepSection()
+        originalSection.name = "Original Section"; replacement.name = "Compatible Section"
+        let position = SketchPathEndpoint.distanceFromEnd, distance = 4.0
+        let frame = try SketchFrame.perpendicularToPath(first.curve, at: position, in: SketchFrame(.xy), pathDistance: distance)
+        let oppositeStation = Feature(.sketch(.init(frame: frame, draft: SketchDraft.circleDraft(.zero, radius: 3),
+                                                   pathDistance: distance)),
+                                      inputs: [.pathNormal(path.id, first.id, position)], name: "Opposite Station")
+        let route = [first.id, second.id]
+        let sweep = Feature(.sweep(try .init(pathEntityIds: route)),
+                            inputs: [.profile(originalSection.id), .profile(path.id)], name: "Two-Segment Sweep")
+        try await append([path, originalSection, replacement, oppositeStation, sweep], to: history)
+        let bodyVersion = try firstBody(in: history).version
+        let area = 9 * Double.pi
+
+        try await editFeature(path.id, in: history, checkDownstream: true) {
+            $0.parameters = sweepPath([first, second, extensionSegment]).parameters
+        }
+        XCTAssertEqual(try firstBody(in: history).scene.properties.volume, 20 * area, accuracy: 1e-7)
+        try await edit(history, deletingOrSuppressing: originalSection.id) { package in
+            let index = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == originalSection.id })
+            package.manifest.features[index].enabled = false
+        }
+
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        func storedSweep(in part: PartEvaluation) throws -> Feature {
+            try XCTUnwrap(part.package.manifest.features.first { $0.id == sweep.id })
+        }
+        func checkRepaired(_ part: PartEvaluation, route: [CADID], length: Double) throws {
+            XCTAssertEqual(part.states[sweep.id], .valid)
+            let saved = try storedSweep(in: part)
+            XCTAssertEqual(saved.inputs, [.profile(replacement.id), .profile(path.id)])
+            XCTAssertEqual(saved.parameters, .sweep(try .init(pathEntityIds: route)))
+            let body = try firstBody(in: part)
+            XCTAssertEqual(body.version, bodyVersion)
+            XCTAssertEqual(body.scene.properties.volume, length * area, accuracy: 1e-7)
+        }
+        assertBlocked(document.part, feature: sweep.id, fields: [.profile])
+        document.editFeature(sweep.id)
+        XCTAssertEqual(document.command?.sweep.route, .connected)
+        XCTAssertEqual(document.command?.sweep.pathEntities, route)
+        XCTAssertEqual(document.inputIssue?.fields, [.profile])
+
+        document.setSweepSection(replacement.id)
+        XCTAssertEqual(document.command?.sweep.pathEntities, route)
+        await document.previewAndAssert()
+        let proposed = try XCTUnwrap(document.preview?.result)
+        try checkRepaired(proposed, route: route, length: 20)
+        let displayed = try firstBody(in: proposed).scene.solid
+
+        document.setSweepSection(oppositeStation.id)
+        await document.previewAndWait()
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.command?.sweep.pathEntities, route)
+        XCTAssertEqual(document.inputIssue?.fields, [.path])
+        XCTAssertEqual(document.inputIssue?.subshapeKey, second.id.description)
+        XCTAssertTrue(document.visibleGeometry.contains { $0.scene.solid === displayed })
+
+        document.setSweepSection(replacement.id)
+        await document.previewAndAssert()
+        document.applyPreview()
+        try checkRepaired(document.part, route: route, length: 20)
+        document.undo()
+        assertBlocked(document.part, feature: sweep.id, fields: [.profile])
+        XCTAssertEqual(try storedSweep(in: document.part).inputs, sweep.inputs)
+        XCTAssertFalse(document.canUndo)
+        document.redo()
+        try checkRepaired(document.part, route: route, length: 20)
+
+        let reopened = try await saveAndReopenDocument(document, named: "Repaired Sweep Section.maccad").document
+        defer { reopened.cancelOperations() }
+        try checkRepaired(reopened.part, route: route, length: 20)
+        reopened.editFeature(sweep.id)
+        reopened.setSweepStart(first.id) // Retrace uses the existing start segment.
+        let extended = route + [extensionSegment.id]
+        XCTAssertEqual(reopened.command?.sweep.pathEntities, extended)
+        await reopened.previewAndAssert()
+        reopened.applyPreview()
+        try checkRepaired(reopened.part, route: extended, length: 30)
+    }
+
+    @MainActor func testNewSweepTracesFromItsStartWhenTheSectionIsChosen() async throws {
+        let history = makeHistory(), section = sweepSection()
+        let first = SketchEntity(.line(.zero, Point2(10, 0)))
+        let second = SketchEntity(.line(Point2(10, 0), Point2(20, 0)))
+        let path = sweepPath([first, second])
+        try await append([path, section], to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.selectFeature(path.id)
+        document.beginCommand(.sweep)
+        XCTAssertEqual(document.command?.profile, section.id)
+        XCTAssertEqual(document.command?.sweep.pathEntities, [first.id])
+        document.setSweepSection(nil)
+        document.setSweepRoute(.connected)
+        XCTAssertEqual(document.command?.sweep.pathEntities, [first.id])
+        document.setSweepSection(section.id)
+        XCTAssertEqual(document.command?.sweep.pathEntities, [first.id, second.id])
+        await document.previewAndAssert()
+    }
+
     func testConnectedSweepDiscoversPathOrderAndRejectsBranches() throws {
         let segments = sweepElbow(), draft = SketchDraft(entities: Array(segments.reversed()))
         let route = try SweepParameters.connectedPath(in: draft, startingAt: segments[0].id, near: .zero)

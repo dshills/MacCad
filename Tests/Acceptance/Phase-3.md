@@ -2735,6 +2735,12 @@ In native Top Blueprint, the pinned six-hole callout stayed visible beside an ac
 
 Seven focused hosted checks passed, including a reproducible leader crossing near two close anchors. The active leader kept its preferred placement and the pin found a clear route. The tests also covered collinear overlap and branching from an exact shared anchor. The integrated Xcode suite took 269.30 seconds with 808 passes, three opt-in skips, and zero failures. All test instances exited. Disposable models, isolated builds, test window state, Xcode results, and retired Interface Builder pipes were removed. Project scratch was empty and MacCad added no recovery entries.
 
+## Preserve the saved Sweep route during section repair
+
+In the native baseline, replacing a suppressed section with an equivalent section silently expanded a 20 mm, two-segment Sweep to 30 mm. The fixed **Replace Reference** workflow kept the two saved segments and previewed 565.487 mm³ at 20 mm. Undo restored the blocked feature and Redo restored the valid body. Save and reopen kept the replacement section reference, original segment IDs, body UUID, and volume. Choosing **Retrace** explicitly previewed all three connected segments at 848.230 mm³ and 30 mm. Cancel left the repaired model saved with two segments. All native Sweep test instances exited.
+
+Five focused hosted checks passed, including rejection at an incompatible replacement station, the retained preview and ordered route, and automatic tracing for a new Sweep. The integrated Xcode suite took 221.44 seconds with 810 passes, three opt-in skips, and zero failures.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
