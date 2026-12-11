@@ -1150,6 +1150,10 @@ public struct SketchRotation: Equatable, Sendable {
         return pivot + Point2(cosine * delta.x - sine * delta.y, sine * delta.x + cosine * delta.y)
     }
 
+    func curve(_ curve: Curve) -> Curve {
+        curve.transformed(point: point, arcAngle: { Curve.positiveAngle($0 + angle) })
+    }
+
     func constraintKind(_ kind: SketchConstraint.Kind) throws -> SketchConstraint.Kind {
         guard let swapped = kind.swappedAxes else { return kind }
         if sine == 0 { return kind }
@@ -1215,8 +1219,7 @@ private enum SketchCurveEdit {
     func curve(_ curve: Curve) -> Curve {
         switch self {
         case .translation(let offset): curve.translated(by: offset)
-        case .rotation(let rotation):
-            curve.transformed(point: rotation.point, arcAngle: { Curve.positiveAngle($0 + rotation.angle) })
+        case .rotation(let rotation): rotation.curve(curve)
         case .scaling(let scale):
             curve.transformed(point: scale.point, radiusScale: scale.factor)
         }

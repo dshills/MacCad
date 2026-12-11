@@ -7795,7 +7795,7 @@ final class PhaseTwoTests: XCTestCase {
     }
 
     @MainActor func testEditProfilePreservesAValidExtrusionDraft() async throws {
-        var rectangle = try SketchDraft.rectangle(.zero, Point2(60, 40))
+        let rectangle = try SketchDraft.rectangle(.zero, Point2(60, 40))
         let profile = Feature.sketch(rectangle), history = makeHistory()
         try await append(profile, to: history)
         let document = try await openDocument(copyOf: history.current.package, assertNoError: false)
@@ -7803,18 +7803,36 @@ final class PhaseTwoTests: XCTestCase {
         let draft = try XCTUnwrap(document.command), revision = document.part.package.manifest.revision
         XCTAssertTrue(document.canEditCommandProfile)
         await document.previewAndAssert()
+        let original = try document.firstPreviewBody()
+        XCTAssertEqual(original.scene.properties.volume, 29_100, accuracy: 1e-6)
         document.editCommandProfile()
         XCTAssertEqual(document.sketch?.id, profile.id)
         XCTAssertNil(document.command)
         XCTAssertNil(document.preview)
         document.cancelSketchEditing()
-        await document.waitUntilIdle()
+        XCTAssertFalse(document.isWorking)
         XCTAssertNil(document.sketch)
         XCTAssertEqual(document.command, draft)
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === original.scene.solid)
         XCTAssertEqual(document.part.package.manifest.revision, revision)
-        let original = try XCTUnwrap(document.preview?.result.bodies.first)
-        XCTAssertEqual(original.scene.properties.volume, 29_100, accuracy: 1e-6)
+
+        await document.changeAndWait { $0.amount = "0 mm" }
+        let rejected = try XCTUnwrap(document.error)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === original.scene.solid)
+        document.editCommandProfile()
+        XCTAssertEqual(document.sketch?.id, profile.id)
+        document.cancelSketchEditing()
+        XCTAssertFalse(document.isWorking)
+        XCTAssertEqual(document.command?.amount, "0 mm")
+        XCTAssertEqual(document.error, rejected)
+        XCTAssertEqual(document.inputIssue?.fields, [.amount])
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === original.scene.solid)
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+
+        await document.changeAndAssertPreview { $0.amount = draft.amount }
         document.editCommandProfile()
         let circle = SketchEntity(.circle(center: Point2(30, 20), radius: 2))
         document.editSketch { $0.entities.append(circle) }

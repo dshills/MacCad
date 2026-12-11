@@ -344,10 +344,9 @@ extension SketchDraft {
         }
         for pattern in circularPatterns {
             for copy in pattern.copies {
-                let angle = pattern.angle(at: copy.instance)
-                try appendCopy(copy.id, of: copy.sourceID, named: "The pattern copy at instance \(copy.instance + 1)") {
-                    $0.rotated(by: angle, around: pattern.center)
-                }
+                let rotation = SketchRotation(angle: pattern.angle(at: copy.instance), pivot: pattern.center)
+                try appendCopy(copy.id, of: copy.sourceID, named: "The pattern copy at instance \(copy.instance + 1)",
+                               applying: rotation.curve)
             }
         }
         for link in mirrorLinks {
@@ -366,16 +365,6 @@ extension SketchDraft {
         let current = Dictionary(uniqueKeysWithValues: entities.map { ($0.id, $0) })
         let previousIDs = Set(previous.entities.map(\.id))
         entities = previous.entities.compactMap { current[$0.id] } + entities.filter { !previousIDs.contains($0.id) }
-    }
-}
-
-private extension Curve {
-    func rotated(by angle: Double, around pivot: Point2) -> Curve {
-        let c = cos(angle), s = sin(angle)
-        return transformed(point: { p in
-            let d = p - pivot
-            return pivot + Point2(c * d.x - s * d.y, s * d.x + c * d.y)
-        }, arcAngle: { Self.positiveAngle($0 + angle) })
     }
 }
 

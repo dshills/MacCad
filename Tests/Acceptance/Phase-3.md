@@ -1969,6 +1969,22 @@ The focused Xcode runs passed thirteen checks in separate temporary DerivedData 
 
 The full Xcode suite ran on an isolated snapshot based on `92a7f0e` during separate onboarding work. It finished in 169.14 seconds with 725 passes, three opt-in skips and zero failures. All native and hosted test instances exited. Managed scratch was empty, the system temporary and recovery inventories matched their starting state, and the temporary builds, fixtures, PDF, renders and results were removed.
 
+## Restore the extrusion preview after canceling Edit Profile
+
+In MacCad, edited a 60 × 40 mm plate and previewed an extrusion at 10 mm and 24,000 mm³. **Edit Profile → Cancel Sketch** returned the ready preview. A zero distance then showed the distance error, retained the 24,000 mm³ preview, and disabled Apply. Canceling **Edit Profile** again restored the error and the same previous result. Correcting the distance to 11 mm restored Apply at 26,400 mm³. The hosted baseline rebuilt a ready preview and dropped it after returning to the invalid draft. The focused tests verified identical solid identity on cancel and a fresh evaluation after committing a real profile edit, including the existing downstream review and Revolve repair workflows.
+
+## Reject an exact half-turn sketch duplicate
+
+Opened a centered 200 mm construction line in Sketch. With two instances and a 90° sweep, Circular Sketch Pattern previewed the perpendicular copy. At 180°, the inspector identified instance 2 as coincident, kept the perpendicular preview visible, and disabled Apply Pattern. A −90° sweep restored Apply, and one Sketch Undo removed the pattern. The hosted baseline showed displacement from the half-turn calculation and accepted the duplicate. The fixed checks covered both half-turn signs, exact preview retention, copy identity through Undo and Redo, and a named pattern that drives a through Cut.
+
+## Report an unresolved solid in a partial STEP product
+
+Opened a STEP product containing a 10 × 10 × 2 mm plate and a named stud with a missing shell. MacCad reported **1 valid · 1 skipped** and named **Plate / Broken Stud (unresolved geometry)**. Cancel left the window empty. Reopening and choosing **Import Valid Bodies** produced only the 200 mm³ plate, and one Undo removed it. The hosted baseline imported the plate without asking. The revised checks verified Cancel preserves an existing document, confirm adds one undoable import, and each of three repeated placements names the skipped solid under its own assembly path. The failed-only product still reports one empty shape and publishes no body.
+
+The focused Xcode runs passed fifteen checks in separate temporary DerivedData folders.
+
+The full Xcode suite ran on an isolated snapshot based on `f6be593` during separate onboarding work. It finished in 170.13 seconds with 727 passes, three opt-in skips and zero failures. All native and hosted test instances exited. Managed scratch was empty, the system temporary and recovery inventories matched their starting state, and the temporary builds, fixtures and results were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

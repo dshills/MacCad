@@ -1394,6 +1394,60 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(Set(reopened.mesh.edges.map(\.key)).count, 12)
     }
 
+    @MainActor func testSTEPReportsUntransferredSolidItemsInEachPlacedPart() async throws {
+        let directory = try temporaryFolder()
+        let original = try String(contentsOf: fixtures.appendingPathComponent("Exchange/solid-and-surface.step"),
+                                  encoding: .utf8)
+        let openSurface = try XCTUnwrap(original.range(of: "#351 = SHAPE_DEFINITION_REPRESENTATION"))
+        // Keep one product with both a valid solid and a named solid whose outer shell is missing.
+        let representation = original[..<openSurface.lowerBound].replacingOccurrences(of: "(#11,#15),#345",
+                                                                                       with: "(#11,#15,#351),#345")
+        let source = directory.appendingPathComponent("Plate and Broken Stud.step")
+        let text = representation + "#351 = MANIFOLD_SOLID_BREP('Broken Stud',$);\nENDSEC;\nEND-ISO-10303-21;\n"
+        try Data(text.utf8).write(to: source)
+        let document = try makeDocument(recoveryRoot: directory)
+        await document.openSTEP(fixtures.appendingPathComponent("Exchange/inch-plate.step")).value
+        let before = document.part.package.manifest
+        for accept in [false, true] {
+            await document.openSTEP(source).value
+            XCTAssertNil(document.error)
+            XCTAssertEqual(document.validImportCount, 1)
+            XCTAssertEqual(document.importIssues, ["Plate / Broken Stud (unresolved geometry)"])
+            XCTAssertEqual(document.part.package.manifest, before)
+            document.resolveImport(accept: accept)
+        }
+        await document.waitUntilIdle()
+        XCTAssertNil(document.error)
+        XCTAssertEqual(document.part.package.manifest.bodies.map(\.name), ["One inch plate", "Plate"])
+        let plate = try XCTUnwrap(document.part.bodies.last)
+        XCTAssertEqual(plate.scene.properties.volume, 200, accuracy: 1e-7)
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features, before.features)
+        XCTAssertEqual(document.part.package.manifest.bodies, before.bodies)
+
+        let assembly = try String(contentsOf: fixtures.appendingPathComponent("Exchange/colored-nested-occurrences.step"),
+                                  encoding: .utf8)
+        let inserted = assembly.replacingOccurrences(of: "(#11,#64),#394", with: "(#11,#64,#501),#394")
+            .replacingOccurrences(of: "ENDSEC;\nEND-ISO-10303-21;",
+                                  with: "#501 = MANIFOLD_SOLID_BREP('Broken Stud',$);\nENDSEC;\nEND-ISO-10303-21;")
+        let placed = directory.appendingPathComponent("Three Placed Parts with Broken Studs.step")
+        try Data(inserted.utf8).write(to: placed)
+        let imported = try await geometry.importSTEP(placed)
+        XCTAssertEqual(imported.solids.map(\.name), ["Stock Child", "Stock Child", "Stock Child"])
+        XCTAssertEqual(imported.skipped, ["Carrier A", "Carrier B", "Carrier C"].map {
+            "\($0) / Stock Child / Broken Stud (unresolved geometry)"
+        })
+
+        let unresolved = directory.appendingPathComponent("Only Broken Stud.step")
+        try Data(text.replacingOccurrences(of: "(#11,#15,#351),#345", with: "(#11,#351),#345").utf8).write(to: unresolved)
+        do {
+            _ = try await geometry.importSTEP(unresolved)
+            XCTFail("An untransferred STEP solid published a result.")
+        } catch let error as GeometryFailure {
+            XCTAssertEqual(error.message, "The STEP file contains no supported closed solids. Skipped Plate (empty shape).")
+        }
+    }
+
     func testSTEPReaderRejectsSameLengthInPlaceChanges() throws {
         let source = try temporaryFolder().appendingPathComponent("In-place edit.step")
         let original = Data("ISO-10303-21; ORIGINAL".utf8)

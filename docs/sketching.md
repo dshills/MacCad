@@ -115,6 +115,8 @@ Opening a precision tool with **Command-K** focuses its first coordinate. Press 
 2. For **Rectangular**, set the columns, rows, and signed X and Y spacing. For **Circular**, set the instance count, center, and signed sweep. Enter center coordinates or use **Pick Center** on the sketch. A full turn spaces the copies evenly, and a partial turn places the last copy at the entered angle. Counts include the original. All fields accept named expressions.
 3. Choose **Preview**, then **Apply Pattern**. **Finish Sketch** rebuilds features that use the profile. Edit the original curves to update the copies, or choose the pattern under **Sketch Patterns** to change its placement. **Make Independent** releases the copies for direct editing. **Remove Pattern** removes the copies and keeps the original curves.
 
+A circular pattern rejects a coincident copy, including a half-turn of a line centered on the pivot. The inspector identifies the instance and keeps the last valid preview visible while you correct the sweep or center.
+
 ## Rotate curves in a sketch
 
 1. In **Sketch → Select**, select the whole curves you want to turn. Choose **Rotate** in the sketch toolbar or find **Rotate Sketch Curves** with Command-K.

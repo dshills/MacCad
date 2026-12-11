@@ -2604,6 +2604,7 @@ struct STEPSourceData {
     ShapeUnits solidUnits, definitionUnits;
     NCollection_Map<TDF_Label> unresolvedPlacements;
     NCollection_DataMap<TDF_Label, std::string> mappedNames;
+    NCollection_DataMap<TDF_Label, std::vector<std::string>> missingSolids;
 };
 struct STEPExternalFile { occ::handle<StepBasic_ProductDefinition> product; std::string name; bool reported = false; };
 struct UntransferredComponent { std::string issue; std::optional<size_t> externalFile; };
@@ -2677,6 +2678,8 @@ STEPSourceData readSTEPSourceData(const STEPCAFControl_Reader &reader,
     const auto &labels = reader.GetShapeLabelMap();
     const STEPConstruct_Tool tool(session);
     ContextUnitCache unitCache;
+    NCollection_DataMap<TDF_Label, NCollection_Map<occ::handle<StepShape_SolidModel>>> seenMissingSolids;
+    size_t omittedSolidCount = 0;
     for (int index = 1; index <= model->NbEntities(); ++index) {
         const auto entity = model->Value(index);
         if (const auto placement = occ::down_cast<StepShape_ContextDependentShapeRepresentation>(entity)) {
@@ -2704,15 +2707,24 @@ STEPSourceData readSTEPSourceData(const STEPCAFControl_Reader &reader,
         const auto representation = occ::down_cast<StepShape_ShapeRepresentation>(entity);
         if (!representation) { continue; }
         const auto unit = cachedContextLengthUnit(representation->ContextOfItems(), unitCache);
+        const auto shapeOfDefinition = transferredShape(process, representation);
+        const auto definition = shapeOfDefinition.IsNull() ? nullptr : labels.Seek(shapeOfDefinition.Located(TopLoc_Location()));
+        const bool isPart = definition && !XCAFDoc_ShapeTool::IsAssembly(*definition);
         for (int item = 1; item <= representation->NbItems(); ++item) {
             const auto solid = occ::down_cast<StepShape_SolidModel>(representation->ItemsValue(item));
-            const auto shape = solid ? transferredShape(process, solid) : TopoDS_Shape();
-            if (!shape.IsNull() && shape.ShapeType() == TopAbs_SOLID) { recordSourceUnit(result.solidUnits, shape, unit); }
+            if (!solid) { continue; }
+            const auto shape = transferredShape(process, solid);
+            if (!shape.IsNull()) {
+                if (shape.ShapeType() == TopAbs_SOLID) { recordSourceUnit(result.solidUnits, shape, unit); }
+            } else if (isPart && upsertMap(seenMissingSolids, *definition).Add(solid)) {
+                // OCCT can omit a failed solid from an otherwise transferred part representation.
+                checkImportLimits(0, omittedSolidCount++, 1);
+                auto name = sourceName(solid->Name(), model);
+                if (name.empty()) { name = "STEP solid #" + std::to_string(model->IdentLabel(solid)); }
+                upsertMap(result.missingSolids, *definition).push_back(std::move(name));
+            }
         }
-        if (const auto definition = transferredShape(process, representation); !definition.IsNull()) {
-            const auto label = labels.Seek(definition.Located(TopLoc_Location()));
-            if (label && !XCAFDoc_ShapeTool::IsAssembly(*label)) { recordSourceUnit(result.definitionUnits, definition, unit); }
-        }
+        if (isPart) { recordSourceUnit(result.definitionUnits, shapeOfDefinition, unit); }
     }
     return result;
 }
@@ -2794,6 +2806,8 @@ void collectSolids(const TopoDS_Shape &shape, const std::string &name, const std
     }
 }
 
+bool hasEmbeddedSTEPGeometry(const TopoDS_Shape &shape, int depth = 0);
+
 void walkAssembly(const TDF_Label &instance, const STEPPlacement &parent, const std::string &parentPath,
                   const STEPAssemblyColors &inherited, NCollection_Sequence<TDF_Label> &occurrences,
                   const occ::handle<XCAFDoc_ColorTool> &colors,
@@ -2850,6 +2864,18 @@ void walkAssembly(const TDF_Label &instance, const STEPPlacement &parent, const 
     // An external-only definition can have an empty transferred label.
     if (externalDefinitions.Contains(definition)) { return; }
     auto shape = XCAFDoc_ShapeTool::GetShape(instance);
+    if (const auto missing = sourceData.missingSolids.Seek(definition)) {
+        checkImportLimits(0, result.items.size() + result.skipped.size(), missing->size());
+        std::string prefix;
+        if (occurrences.IsEmpty() && !name.empty()) { prefix = name + " / "; }
+        for (const auto &occurrence : occurrences) {
+            const auto component = result.instanceNames.find(labelEntry(occurrence));
+            if (component != result.instanceNames.end()) { prefix += component->second + " / "; }
+        }
+        for (const auto &solid : *missing) { skipSTEPItem(result, prefix + solid, "unresolved geometry"); }
+        // The lost solid already accounts for a failed-only part's empty XDE placeholder.
+        if (!hasEmbeddedSTEPGeometry(shape)) { return; }
+    }
     if (!shape.IsNull()) { shape.Move(parent.location); }
     size_t slot = 0;
     const auto definitionShape = XCAFDoc_ShapeTool::GetShape(definition);
@@ -2908,7 +2934,7 @@ struct STEPExternalDefinitions {
     NCollection_Map<TDF_Label> labels;
 };
 
-bool hasEmbeddedSTEPGeometry(const TopoDS_Shape &shape, int depth = 0) {
+bool hasEmbeddedSTEPGeometry(const TopoDS_Shape &shape, int depth) {
     if (shape.IsNull()) { return false; }
     if (shape.ShapeType() != TopAbs_COMPOUND && shape.ShapeType() != TopAbs_COMPSOLID) { return true; }
     checkImportLimits(depth);

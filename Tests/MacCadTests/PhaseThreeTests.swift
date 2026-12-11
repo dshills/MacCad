@@ -12320,6 +12320,49 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(independent.sketch.circularPatterns.isEmpty)
     }
 
+    @MainActor func testCircularSketchPatternRejectsCoincidentHalfTurnAndRetainsQuarterTurn() async throws {
+        let document = try makeDocument()
+        let line = SketchEntity(.line(Point2(-100, 0), Point2(100, 0)), construction: true)
+        let source = SketchDraft(entities: [line])
+        document.showSketch(.init(frame: SketchFrame(.xy), support: .datum(.xy), draft: source))
+        document.sketchTools.select(.init(line.id, .entity), additive: false)
+        document.beginSketchCircularPattern()
+        document.setSketchPatternField(.instances, text: "2")
+        document.setSketchPatternField(.sweep, text: "90 deg")
+        document.previewSketchPattern()
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplySketchPattern, document.error ?? "Expected the distinct quarter-turn copy.")
+        let accepted = try XCTUnwrap(document.sketchPattern?.preview?.session.draft)
+        let pattern = try XCTUnwrap(accepted.circularPatterns.first)
+        let copy = try XCTUnwrap(pattern.outputID(sourceID: line.id, instance: 1))
+        assertDistance(try XCTUnwrap(accepted.point(SketchRef(copy, .end))), Point2(0, 100), accuracy: 1e-12)
+
+        for sweep in ["180 deg", "-180 deg"] {
+            document.setSketchPatternField(.sweep, text: sweep)
+            document.previewSketchPattern()
+            await document.waitUntilIdle()
+            XCTAssertFalse(document.canApplySketchPattern)
+            XCTAssertTrue(document.error?.contains("instance 2 coincides") == true, document.error ?? "")
+            XCTAssertEqual(document.sketchPattern?.preview?.session.draft, accepted)
+            document.applySketchPattern()
+            XCTAssertEqual(document.sketch?.draft, source)
+        }
+
+        document.setSketchPatternField(.sweep, text: "-90 deg")
+        document.previewSketchPattern()
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplySketchPattern, document.error ?? "Expected the clockwise quarter-turn copy.")
+        document.applySketchPattern()
+        let applied = try XCTUnwrap(document.sketch?.draft)
+        XCTAssertEqual(applied.entities.map(\.id), [line.id, copy])
+        assertDistance(try XCTUnwrap(applied.point(SketchRef(copy, .end))), Point2(0, -100), accuracy: 1e-12)
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, source)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, applied)
+        document.cancelSketchEditing()
+    }
+
     @MainActor func testCircularSketchPatternCenterPickingAndLastValidPreview() async throws {
         let document = try makeDocument(), seedCenter = Point2(30, 20)
         var source = SketchDraft()

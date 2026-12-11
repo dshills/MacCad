@@ -289,7 +289,7 @@ final class SceneDocument: ObservableObject {
     private struct ProfileRepair {
         let command: ModelCommand; let selectedFeature: CADID?; let selectedBody: CADID?; let picks: [Pick]
         let error: String?; let inputIssue: ModelInputError?; let entities: Set<String>
-        let automaticPreview: Bool; let resumesPreview: Bool
+        let preview: PartHistory.Candidate?; let previewMatchesInputs: Bool; let automaticPreview: Bool
     }
     private struct EditingView { let camera: Camera; let picks: [Pick]; let selectedFeature: CADID?; let selectedBody: CADID? }
     private struct SavedRecovery: Equatable { let revision: UInt64; let generation: NativePackage.Generation }
@@ -5443,7 +5443,8 @@ final class SceneDocument: ObservableObject {
               case .sketch(let parameters) = feature.parameters, let support = feature.inputs.first else { return }
         let repair = ProfileRepair(command: command, selectedFeature: selectedFeature, selectedBody: selectedBody,
                                    picks: picks, error: error, inputIssue: inputIssue, entities: profileIssues,
-                                   automaticPreview: automaticPreview, resumesPreview: canApplyPreview)
+                                   preview: settledPreview, previewMatchesInputs: previewMatchesInputs,
+                                   automaticPreview: automaticPreview)
         closeEditor(); selectFeature(feature.id); openSketchEditor(feature, parameters, support: support)
         profileRepair = repair; profileIssues = repair.entities; error = repair.error
     }
@@ -5456,9 +5457,9 @@ final class SceneDocument: ObservableObject {
         if !repaired {
             picks = repair.picks; error = repair.error; inputIssue = repair.inputIssue
             profileIssues = repair.entities; automaticPreview = repair.automaticPreview
+            settledPreview = repair.preview; previewMatchesInputs = repair.previewMatchesInputs
         }
         viewportGeneration = UUID()
-        if !repaired && repair.resumesPreview { requestPreview(repair.command) }
     }
 
     func applyPreview() {
