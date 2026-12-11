@@ -2459,6 +2459,16 @@ Seven focused hosted checks passed. They covered both trim heights, exact volume
 
 The full hosted Xcode suite took 186.66 seconds with 775 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Project scratch was empty, the system temporary and recovery directories had no new entries, and the disposable document, PDF, renders, source snapshot, and result bundles were removed.
 
+## Select closed contours beside attached open sketch geometry
+
+The fixture had a 20 × 16 mm rectangle, a 10 × 10 mm rectangle, a two-segment spur, and an open line connecting corners of the rectangles. The committed baseline offered no closed profile choices. In the fixed native app, **Whole Sketch** reported the branched joint. **Selected Contours** listed both four-curve loops. Clicks on the connector left the selection empty. Clicking the larger outline selected just its four edges.
+
+Preview and Apply produced one 20 × 16 × 6 mm solid with a volume of 1,920 mm³. Save and reopen kept the four selected curve IDs and all eleven sketch curves. A separate disposable copy replaced the selected top sketch edge with a new identity while keeping its geometry. Opening the copy showed the extrusion as Blocked. **Replace Reference** and **Remove Unavailable Curves** let the user choose the repaired loop. Applying and saving restored the 1,920 mm³ solid using the replacement edge and the other three original profile edges. The New Body output received a new identity under the existing outer-loop provenance rule.
+
+Three focused hosted checks passed. They covered branch edits, reference repair and reopening, the existing nested contour repair, two loops that meet at a single corner, a line and arc with shared endpoints, and actual endpoint distances when nearby spur endpoints fall within join tolerance.
+
+The full hosted Xcode suite took 167.16 seconds with 777 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. The disposable models, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty and the system temporary and recovery directories had no new entries.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

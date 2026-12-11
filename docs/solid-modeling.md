@@ -73,7 +73,7 @@ For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for 
 
 ## Reuse contours from one sketch
 
-1. Open **Extrude**, **Cut**, or **Revolve**, choose your sketch, and set **Profile Geometry** to **Selected Contours**. Use the contour checkboxes or choose **Pick Contours** and click their outlines in the viewport. Choose **Done Picking** to return to the preview controls.
+1. Open **Extrude**, **Cut**, or **Revolve**, choose your sketch, and set **Profile Geometry** to **Selected Contours**. Use the contour checkboxes or choose **Pick Contours** and click their outlines in the viewport. You can pick a closed loop with an unused open branch or connector at one of its corners. Choose **Done Picking** to return to the preview controls.
 2. Select an outer contour and any enclosed contours that should become holes. Separate open geometry can stay in the sketch. Use Preview to check the result, then Apply.
 3. Start another feature from the same sketch to use a different set of contours. Each feature follows edits to its chosen curves. If a selected loop becomes unavailable, use **Replace Reference** and expand the unavailable curves list to see what changed. **Remove Unavailable Curves** keeps complete selected contours. Choose any replacement contour and preview the repair before applying.
 

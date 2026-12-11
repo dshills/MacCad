@@ -693,54 +693,137 @@ struct ProfileContour: Identifiable {
     var id: CADID { entities[0] }
 
     static func closed(in draft: SketchDraft) -> [Self] {
-        let tolerance = SketchSolver.linearTolerance
         let geometry = draft.entities.enumerated().filter { !$0.element.construction }
-        let curves = geometry.compactMap { index, entity -> (Int, CADID, Point2, Point2)? in
+        let curves = geometry.compactMap { index, entity -> (offset: Int, id: CADID, start: Point2, end: Point2)? in
             guard let start = entity.curve.point(.start), let end = entity.curve.point(.end) else { return nil }
             return (index, entity.id, start, end)
         }
-        let endpoints = curves.flatMap { [$0.2, $0.3] }
-        let cells = endpoints.map { SIMD2(Int64(floor($0.x / tolerance)), Int64(floor($0.y / tolerance))) }
-        var byCell: [SIMD2<Int64>: [Int]] = [:]
-        for (index, cell) in cells.enumerated() { byCell[cell, default: []].append(index) }
-
-        // Only a unique, mutual endpoint match can join two ends of a contour.
-        func mate(of index: Int) -> Int? {
-            let cell = cells[index]
-            var mate: Int?
-            for row in -1...1 as ClosedRange<Int64> {
-                for column in -1...1 as ClosedRange<Int64> {
-                    for candidate in byCell[cell &+ SIMD2(column, row)] ?? [] where candidate != index {
-                        guard simd_distance(endpoints[candidate], endpoints[index]) <= tolerance else { continue }
-                        if mate != nil { return nil }
-                        mate = candidate
-                    }
-                }
-            }
-            return mate
-        }
-
-        let mates = endpoints.indices.map(mate(of:))
+        let endpoints = curves.flatMap { [$0.start, $0.end] }
         var contours = geometry.compactMap { index, entity -> (Int, Self)? in
             guard case .circle = entity.curve else { return nil }
             return (index, Self(entities: [entity.id], kindLabel: "Circle"))
         }
-        var visited: Set<Int> = []
-        for seed in curves.indices where !visited.contains(seed) {
+        var blocks = curveBlocks(junction: endpointJunctions(endpoints))
+        nextBlock: while let component = blocks.popLast() {
+            let tolerance = SketchSolver.linearTolerance
+            guard let seed = component.indices.min(by: { component[$0] < component[$1] }) else { continue }
+            let componentEnds = component.flatMap { [endpoints[$0 * 2], endpoints[$0 * 2 + 1]] }
+            if component.count == 1, simd_distance(componentEnds[0], componentEnds[1]) > tolerance { continue }
+            // Recapture junctions from this block's own curves. An omitted spur
+            // can otherwise link two distinct corners through its endpoint.
+            let junction = endpointJunctions(componentEnds)
+            let separated = curveBlocks(junction: junction)
+            if separated.count > 1 {
+                blocks += separated.map { block in block.map { component[$0] } }
+                continue
+            }
+            var ends: [Int: [Int]] = [:]
+            for (end, vertex) in junction.enumerated() { ends[vertex, default: []].append(end) }
+            // A shared edge can leave several traversals in one block.
+            guard ends.values.allSatisfy({ $0.count == 2 }) else { continue }
             let first = seed * 2
             var entry = first, ids: [CADID] = []
-            while visited.insert(entry / 2).inserted {
-                ids.append(curves[entry / 2].1)
+            for _ in component {
+                ids.append(curves[component[entry / 2]].id)
                 let exit = entry ^ 1
-                guard let next = mates[exit], mates[next] == exit else { break }
+                guard let pair = ends[junction[exit]] else { continue nextBlock }
+                let next = pair[0] == exit ? pair[1] : pair[0]
+                // Junctions can include a chain of nearby endpoints. Check each
+                // actual join so the chain cannot close a gap outside tolerance.
+                guard simd_distance(componentEnds[exit], componentEnds[next]) <= tolerance else { continue nextBlock }
                 entry = next
-                if entry == first {
-                    contours.append((curves[seed].0, Self(entities: ids, kindLabel: ids.count == 1 ? "1 curve" : "\(ids.count) curves")))
-                    break
-                }
+            }
+            if entry == first {
+                contours.append((curves[component[seed]].offset, Self(entities: ids, kindLabel: ids.count == 1 ? "1 curve" : "\(ids.count) curves")))
             }
         }
         return contours.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+
+    private static func endpointJunctions(_ endpoints: [Point2]) -> [Int] {
+        let tolerance = SketchSolver.linearTolerance
+        let cells = endpoints.map { SIMD2(Int64(floor($0.x / tolerance)), Int64(floor($0.y / tolerance))) }
+        var remaining: [SIMD2<Int64>: [Int]] = [:]
+        for (index, cell) in cells.enumerated() { remaining[cell, default: []].append(index) }
+        var junction = Array(repeating: -1, count: endpoints.count)
+        var count = 0
+        for seed in endpoints.indices where junction[seed] == -1 {
+            junction[seed] = count
+            var pending = [seed]
+            while let end = pending.popLast() {
+                for row in -1...1 as ClosedRange<Int64> {
+                    for column in -1...1 as ClosedRange<Int64> {
+                        let cell = cells[end] &+ SIMD2(column, row)
+                        guard var candidates = remaining.removeValue(forKey: cell) else { continue }
+                        candidates.removeAll { candidate in
+                            guard junction[candidate] == -1 else { return true }
+                            guard simd_distance(endpoints[candidate], endpoints[end]) <= tolerance else { return false }
+                            junction[candidate] = count
+                            pending.append(candidate)
+                            return true
+                        }
+                        if !candidates.isEmpty { remaining[cell] = candidates }
+                    }
+                }
+            }
+            count += 1
+        }
+        return junction
+    }
+
+    // Biconnected blocks separate a loop from branches, bridges, and loops
+    // sharing only one junction. Open edges fall into blocks of their own.
+    private static func curveBlocks(junction: [Int]) -> [[Int]] {
+        guard let largestJunction = junction.max() else { return [] }
+        var incident = Array(repeating: [Int](), count: largestJunction + 1)
+        for (end, vertex) in junction.enumerated() { incident[vertex].append(end) }
+        var order = Array(repeating: -1, count: incident.count)
+        var low = order, parentEnd = order
+        var nextEnd = Array(repeating: 0, count: incident.count)
+        var blocks: [[Int]] = [], activeEdges: [Int] = []
+        var clock = 0
+        for root in incident.indices where order[root] == -1 {
+            order[root] = clock
+            low[root] = clock
+            clock += 1
+            var path = [root]
+            while let vertex = path.last {
+                if nextEnd[vertex] == incident[vertex].count {
+                    path.removeLast()
+                    let end = parentEnd[vertex]
+                    guard end >= 0 else { continue }
+                    let parent = junction[end ^ 1]
+                    low[parent] = min(low[parent], low[vertex])
+                    if low[vertex] >= order[parent] {
+                        var block: [Int] = []
+                        while let edge = activeEdges.popLast() {
+                            block.append(edge)
+                            if edge == end / 2 { break }
+                        }
+                        blocks.append(block)
+                    }
+                    continue
+                }
+                let end = incident[vertex][nextEnd[vertex]]
+                nextEnd[vertex] += 1
+                if end == parentEnd[vertex] { continue }
+                let next = junction[end ^ 1]
+                if next == vertex {
+                    if end.isMultiple(of: 2) { blocks.append([end / 2]) }
+                } else if order[next] == -1 {
+                    activeEdges.append(end / 2)
+                    parentEnd[next] = end ^ 1
+                    order[next] = clock
+                    low[next] = clock
+                    clock += 1
+                    path.append(next)
+                } else if order[next] < order[vertex] {
+                    activeEdges.append(end / 2)
+                    low[vertex] = min(low[vertex], order[next])
+                }
+            }
+        }
+        return blocks
     }
 }
 

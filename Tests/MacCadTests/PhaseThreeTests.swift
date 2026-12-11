@@ -842,6 +842,140 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(Set(try XCTUnwrap(document.command?.profileCurveIDs)), Set(outline + [bore]))
     }
 
+    @MainActor func testExtrusionContourPickerIgnoresAttachedOpenBranchesAndRepairsTheSelectedLoop() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        var draft = SketchDraft()
+        let outline = try draft.rectangle(Point2(2, 2), Point2(22, 18))
+        let spare = try draft.rectangle(Point2(32, 2), Point2(42, 12))
+        let spurBase = SketchEntity(.line(Point2(2, 18), Point2(2, 23)))
+        let spurTip = SketchEntity(.line(Point2(2, 23), Point2(-3, 25)))
+        let connector = SketchEntity(.line(Point2(22, 18), Point2(32, 12)))
+        draft.entities += [spurBase, spurTip, connector]
+        let layout = try await add(Feature.sketch(draft, name: "Branched Profile Layout"), to: history)
+        let branchIDs = Set([spurBase.id, spurTip.id, connector.id])
+        let document = try await openDocument(copyOf: history.current.package, geometry: service, assertNoError: false)
+        defer { document.cancelOperations() }
+        document.selectFeature(layout.id)
+        document.beginCommand(.extrude)
+        await document.previewCommand { $0.amount = "6 mm" }
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.profile])
+        XCTAssertTrue(document.part.bodies.isEmpty)
+
+        document.setUsesSelectedContours(true)
+        let choices = document.profileContourOptions
+        XCTAssertEqual(Set(choices.map { Set($0.entities) }), Set([Set(outline), Set(spare)]))
+        let spareContour = try XCTUnwrap(choices.first { Set($0.entities) == Set(spare) })
+        document.toggleProfileContour(spareContour.id)
+        XCTAssertEqual(Set(try XCTUnwrap(document.command?.profileCurveIDs)), Set(spare))
+        document.toggleProfileContour(spareContour.id)
+        document.toggleProfileContourPicking()
+        XCTAssertTrue(document.isPickingProfileContour)
+        XCTAssertEqual(Set(document.viewportPickableProfileContours.map(\.entity)), Set(outline + spare))
+        document.selectSketchPath(.init(profile: layout.id, entity: connector.id, isAxis: false), additive: false,
+                                  generation: document.viewportGeneration)
+        XCTAssertEqual(document.command?.profileCurveIDs, [])
+        document.selectSketchPath(.init(profile: layout.id, entity: outline[2], isAxis: false), additive: false,
+                                  generation: document.viewportGeneration)
+        XCTAssertEqual(Set(try XCTUnwrap(document.command?.profileCurveIDs)), Set(outline))
+        document.toggleProfileContourPicking()
+        await document.waitUntilIdle()
+        await document.applyAndWait()
+        let extrusion = try XCTUnwrap(document.selectedRecord), original = try document.firstBody()
+
+        func check(_ part: PartEvaluation, contour: Set<CADID>, tip: Point2, version: BodyVersion) throws {
+            assertValid(part, layout.id, extrusion.id)
+            XCTAssertEqual(part.active, [version.bodyId: version])
+            XCTAssertEqual(try XCTUnwrap(part.versions[version]).scene.properties.volume, 1_920, accuracy: 1e-7)
+            let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == extrusion.id })
+            guard case .extrude(let parameters) = saved.parameters else { return XCTFail("Expected an extrusion.") }
+            XCTAssertEqual(Set(try XCTUnwrap(parameters.profileCurveIDs)), contour)
+            let sketch = try XCTUnwrap(part.sketches[layout.id]?.solution.sketch)
+            XCTAssertEqual(Set(sketch.entities.filter { branchIDs.contains($0.id) && !$0.construction }.map(\.id)), branchIDs)
+            assertDistance(try XCTUnwrap(sketch.point(SketchRef(spurBase.id, .start))), Point2(2, 18))
+            assertDistance(try XCTUnwrap(sketch.point(SketchRef(spurBase.id, .end))), Point2(2, 23))
+            assertDistance(try XCTUnwrap(sketch.point(SketchRef(spurTip.id, .start))), Point2(2, 23))
+            assertDistance(try XCTUnwrap(sketch.point(SketchRef(spurTip.id, .end))), tip)
+            assertDistance(try XCTUnwrap(sketch.point(SketchRef(connector.id, .start))), Point2(22, 18))
+            assertDistance(try XCTUnwrap(sketch.point(SketchRef(connector.id, .end))), Point2(32, 12))
+        }
+        try check(document.part, contour: Set(outline), tip: Point2(-3, 25), version: original.version)
+
+        history.open(try await history.prepareOpen(document.part.package))
+        let tipIndex = try XCTUnwrap(draft.entities.firstIndex { $0.id == spurTip.id })
+        let revisedTip = Point2(-5, 26)
+        draft.entities[tipIndex].curve = .line(Point2(2, 23), revisedTip)
+        try await editFeature(layout.id, in: history, checkDownstream: true) { $0.parameters = .sketch(.init(frame: SketchFrame(.xy), draft: draft)) }
+        try check(history.current, contour: Set(outline), tip: revisedTip, version: original.version)
+
+        let oldEdge = outline[2]
+        let replacement = SketchEntity(try XCTUnwrap(draft.entities.first { $0.id == oldEdge }).curve)
+        draft.delete(oldEdge)
+        draft.entities.append(replacement)
+        draft.constraints += [
+            .init(.coincident, [SketchRef(outline[1], .end), SketchRef(replacement.id, .start)]),
+            .init(.coincident, [SketchRef(replacement.id, .end), SketchRef(outline[3], .start)]),
+            .init(.horizontal, [SketchRef(replacement.id, .entity)])
+        ]
+        let blocked = try await prepareFeatureEdit(layout.id, in: history) { $0.parameters = .sketch(.init(frame: SketchFrame(.xy), draft: draft)) }
+        XCTAssertEqual(blocked.downstreamProblems.map(\.id), [extrusion.id])
+        XCTAssertEqual(blocked.result.blockingReference(for: extrusion.id),
+                       BlockingReference(featureID: layout.id, field: .profile, reason: .missingReference))
+        try history.commit(blocked)
+        await document.openCopy(history.current.package).value
+        document.editFeature(extrusion.id)
+        let repairedContour = Set(outline).subtracting([oldEdge]).union([replacement.id])
+        XCTAssertEqual(Set(document.profileContourOptions.map { Set($0.entities) }), Set([repairedContour, Set(spare)]))
+        XCTAssertEqual(document.unavailableProfileCurves(among: document.profileContourOptions), Set(outline))
+        document.removeUnavailableProfileCurves()
+        let contour = try XCTUnwrap(document.profileContourOptions.first { Set($0.entities) == repairedContour })
+        document.toggleProfileContour(contour.id)
+        await document.applyAndWait()
+        let repaired = try document.firstBody()
+        // The replacement changes the New Body feature's outer-loop provenance.
+        XCTAssertNotEqual(repaired.id, original.id)
+        XCTAssertEqual(repaired.version.featureId, extrusion.id)
+        try check(document.part, contour: repairedContour, tip: revisedTip, version: repaired.version)
+        try await reopenSaved(document, named: "Repaired Branched Profile.maccad")
+        try check(document.part, contour: repairedContour, tip: revisedTip, version: repaired.version)
+    }
+
+    func testContourPickerKeepsSimpleLoopsAndChecksActualEndpointGaps() throws {
+        var draft = SketchDraft()
+        let first = try draft.rectangle(.zero, Point2(10, 10))
+        let second = try draft.rectangle(Point2(10, 10), Point2(20, 20))
+        let chord = SketchEntity(.line(Point2(30, 0), Point2(40, 0)))
+        let arc = SketchEntity(.arc(center: Point2(35, 0), radius: 5, startAngle: 0, sweep: .pi))
+        draft.entities += [chord, arc]
+        XCTAssertEqual(ProfileContour.closed(in: draft).map(\.entities), [first, second, [chord.id, arc.id]])
+
+        let diagonal = SketchEntity(.line(.zero, Point2(10, 10)))
+        draft.entities.append(diagonal)
+        XCTAssertEqual(ProfileContour.closed(in: draft).map(\.entities), [second, [chord.id, arc.id]])
+
+        let gap = 1.5 * SketchSolver.linearTolerance
+        let almostClosed = [
+            SketchEntity(.line(.zero, Point2(10, 0))),
+            SketchEntity(.line(Point2(10, 0), Point2(10, 10))),
+            SketchEntity(.line(Point2(10, 10), Point2(0, 10))),
+            SketchEntity(.line(Point2(0, 10), Point2(gap, 0)))
+        ]
+        let spur = SketchEntity(.line(Point2(gap / 2, 0), Point2(-5, 0)))
+        var chained = SketchDraft(entities: almostClosed + [spur])
+        XCTAssertTrue(ProfileContour.closed(in: chained).isEmpty)
+        chained.entities[3].curve = .line(Point2(0, 10), Point2(gap / 2, 0))
+        XCTAssertEqual(ProfileContour.closed(in: chained).map(\.entities), [almostClosed.map(\.id)])
+
+        var neighboring = SketchDraft()
+        let left = try neighboring.rectangle(Point2(-10, 0), Point2(0, 10))
+        let right = try neighboring.rectangle(Point2(gap, 0), Point2(10 + gap, 10))
+        neighboring.entities += [
+            SketchEntity(.line(Point2(gap / 2, 0), Point2(gap / 2, -5))),
+            SketchEntity(.line(Point2(gap / 2, 10), Point2(gap / 2, 15)))
+        ]
+        XCTAssertEqual(ProfileContour.closed(in: neighboring).map(\.entities), [left, right])
+    }
+
     @MainActor func testRectangularJoinPatternKeepsARepeatedBossAndItsHoleEditable() async throws {
         let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
         let (stock, _) = try await makeStock(in: history, thickness: 8)
