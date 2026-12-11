@@ -525,6 +525,7 @@ struct WorkspaceView: View {
             || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
             || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
+            || document.independentInstance != nil
             || document.explodedEditorID != nil || !document.importIssues.isEmpty
         return VStack(spacing: 0) {
             if dedicatedInspector {
@@ -673,6 +674,8 @@ struct WorkspaceView: View {
                     Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
                     Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
                     Button("Exploded View…", action: document.beginExplodedView).disabled(!document.canEditExplodedView)
+                    Button("Make Independent…", action: document.beginMakeInstanceIndependent)
+                        .disabled(!document.canMakeInstanceIndependent)
                     Divider()
                     ForEach(ModelCommand.Kind.allCases.filter { $0 != .extrude && $0 != .hole }, id: \.self) { kind in
                         Button(kind.rawValue) { document.beginCommand(kind) }.disabled(!document.canBegin(kind))
@@ -727,6 +730,7 @@ struct WorkspaceView: View {
             }
         } else if let candidate = document.confirmation { downstreamReview(candidate) }
         else if let move = document.featureMove { featureMoveInspector(move) }
+        else if let instance = document.independentInstance { independentInstanceInspector(instance) }
         else if let repair = document.faceRepair { FaceReferenceInspector(document: document, repair: repair) }
         else if document.isChoosingSketchPlane { sketchPlaneInspector }
         else if let plane = document.pathPlane { pathPlaneInspector(plane) }
@@ -1034,14 +1038,24 @@ struct WorkspaceView: View {
         let issues = candidate.downstreamProblems, section = document.blueprintSplit == nil ? document.viewportSection : nil
         let proposedLinks = FeatureReferences.links(in: candidate.result), currentLinks = FeatureReferences.links(in: document.part)
         let move = document.featureMove, insertion = document.featureInsertion
+        let instance = document.independentInstance
         let hasWarnings = move == nil ? !issues.isEmpty : issues.contains(where: \.isFailure)
         let position = move.flatMap { draft in draft.destination.map { featureMovePosition($0, in: featureMoveNeighbors(draft), links: currentLinks) } }
-        let title = insertion != nil ? "Review Feature Insertion" : move != nil ? "Review Feature Move" : "Downstream Features"
-        let applyTitle = insertion != nil ? (issues.isEmpty ? "Insert Feature" : "Keep Insertion")
-            : move != nil ? (hasWarnings ? "Keep Move" : "Apply Move") : "Keep Edit"
+        let title: String, applyTitle: String, icon: String
+        if insertion != nil {
+            title = "Review Feature Insertion"; applyTitle = issues.isEmpty ? "Insert Feature" : "Keep Insertion"
+            icon = "arrow.up.arrow.down"
+        } else if move != nil {
+            title = "Review Feature Move"; applyTitle = hasWarnings ? "Keep Move" : "Apply Move"
+            icon = "arrow.up.arrow.down"
+        } else if instance != nil {
+            title = "Review Independent Instance"; applyTitle = "Make Independent"; icon = "square.on.square"
+        } else {
+            title = "Downstream Features"; applyTitle = "Keep Edit"; icon = "arrow.up.arrow.down"
+        }
         let bodies = document.displayPart.visibleBodies, anyRetained = bodies.contains { section?.retainsAny(of: $0.scene.properties) ?? true }
         return VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: hasWarnings ? "exclamationmark.triangle" : "arrow.up.arrow.down").font(.headline)
+            Label(title, systemImage: hasWarnings ? "exclamationmark.triangle" : icon).font(.headline)
             if let insertion, let anchor = currentLinks[insertion.anchor] {
                 LabeledContent("Proposed position", value: "Before \(anchor.title)").font(.caption)
                 if let id = candidate.insertionContinuation, let nextFeature = proposedLinks[id] {
@@ -1054,6 +1068,11 @@ struct WorkspaceView: View {
             } else if let move, let position, let feature = currentLinks[move.featureID] {
                 Text(feature.title).font(.subheadline.weight(.medium))
                 LabeledContent("Proposed position", value: position).font(.caption)
+            } else if let instance {
+                independentInstanceDetails(instance)
+                let count = candidate.result.package.manifest.features.count - document.part.package.manifest.features.count
+                Text("Adds \(count) editable \(count == 1 ? "feature" : "features") for this instance.")
+                    .font(.caption).foregroundStyle(style.secondary)
             }
             ReviewGeometryPicker(title: "Review geometry", document: document)
             if bodies.isEmpty { Text("No visible bodies in this view.").font(.caption).foregroundStyle(style.secondary) }
@@ -1061,7 +1080,7 @@ struct WorkspaceView: View {
             if document.removedBodyCount > 0 {
                 LabeledContent("Bodies removed", value: document.removedBodyCount.formatted()).font(.caption).foregroundStyle(style.secondary)
             }
-            if !issues.isEmpty || (move == nil && insertion == nil) {
+            if !issues.isEmpty || (move == nil && insertion == nil && instance == nil) {
                 Text("\(issues.count) affected \(issues.count == 1 ? "feature" : "features")").font(.caption).foregroundStyle(style.secondary)
             }
             ScrollView {
@@ -1109,6 +1128,28 @@ struct WorkspaceView: View {
                             cancel: insertion != nil ? document.cancelEditing : document.cancelSketchEditing,
                             primaryTitle: applyTitle, primaryShortcut: false, primary: document.keepChange)
         }.padding(14)
+    }
+
+    private func independentInstanceDetails(_ instance: CADID) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let bodies = document.linkedInstanceBodies(for: instance) {
+                LabeledContent("Source Body", value: document.bodyDisplayNames.label(for: bodies.source))
+                LabeledContent("Instance Body", value: document.bodyDisplayNames.label(for: bodies.instance))
+            }
+        }
+        .font(.caption)
+    }
+
+    private func independentInstanceInspector(_ instance: CADID) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Make Independent", systemImage: "square.on.square").font(.headline)
+            independentInstanceDetails(instance)
+            if document.isWorking { ProgressView("Preparing editable history…").controlSize(.small) }
+            else if let message = document.error { commandErrorBanner(message) }
+            Spacer(minLength: 0)
+            Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
+        }
+        .padding(14)
     }
 
     private func featureMoveNeighbors(_ move: FeatureMoveDraft) -> [Feature] {
@@ -1176,6 +1217,7 @@ struct WorkspaceView: View {
                 if !document.sweepPathSegments(in: feature.id).isEmpty { Button("Sketch Normal to Path", action: document.choosePathPlane) }
             }
             if document.featureInsertion == nil {
+                if case .bodyInstance = feature.parameters { makeIndependentButton(for: feature.id) }
                 if case .bodyInstance = feature.parameters, case .target(let source)? = feature.inputs.first,
                    document.canEditSourceBeforeInstances(source.bodyId) {
                     Button("Edit Source Before Instances…", systemImage: "arrow.turn.down.right") {
@@ -1622,6 +1664,7 @@ struct WorkspaceView: View {
             }
             Button("Shop Drawing…", systemImage: "doc.richtext", action: openShopDrawing)
                 .disabled(!document.canShowShopDrawing)
+            if let instance = document.linkedInstanceFeatureID(for: body.id) { makeIndependentButton(for: instance) }
             Button("Create Linked Instance…", systemImage: "link") { document.beginCommand(.bodyInstance) }
                 .disabled(!document.canBegin(.bodyInstance))
             if document.canEditSourceBeforeInstances(body.id) {
@@ -1630,6 +1673,12 @@ struct WorkspaceView: View {
                 }
             }
         }
+    }
+
+    private func makeIndependentButton(for instance: CADID) -> some View {
+        Button("Make Independent…", systemImage: "square.on.square") { document.beginMakeInstanceIndependent(instance) }
+            .disabled(!document.canMakeInstanceIndependent(instance))
+            .help("Give this linked instance its own editable feature history")
     }
 
     private var bodyRenameTarget: BodyRenameDraft.Target? {

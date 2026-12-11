@@ -653,6 +653,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func showExplodedDrawing() { current?.showExplodedDrawing() }
     @objc private func editExplodedView() { current?.sceneDocument.beginExplodedView() }
     @objc private func toggleExplodedView() { current?.sceneDocument.toggleSavedExplodedView() }
+    @objc private func makeInstanceIndependent() { current?.sceneDocument.beginMakeInstanceIndependent() }
     private func chooseExport(_ format: SceneDocument.ExchangeFormat) {
         if let current, current.window?.attachedSheet == nil { current.sceneDocument.chooseExport(format) }
     }
@@ -775,6 +776,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(findInNavigator): return doc?.canFindInNavigator == true
         case #selector(newSketch): return doc?.canStartFeature == true && doc?.commandSearch == false
         case #selector(model): return doc?.canBegin(ModelCommand.Kind.allCases[menuItem.tag]) == true
+        case #selector(makeInstanceIndependent):
+            return doc?.canMakeInstanceIndependent == true && current?.window?.attachedSheet == nil
         case #selector(switchWorkspace):
             guard let doc, SceneDocument.Workspace.allCases.indices.contains(menuItem.tag) else { return false }
             let active = doc.workspace == SceneDocument.Workspace.allCases[menuItem.tag]
@@ -845,6 +848,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             add(kind.rawValue + "…", #selector(model(_:)), tag: index, to: modeling)
         }
         modeling.addItem(.separator())
+        add("Make Independent…", #selector(makeInstanceIndependent), to: modeling)
         add("Measure", #selector(measure), to: modeling)
 
         let view = menu("View")

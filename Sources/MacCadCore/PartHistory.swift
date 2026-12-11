@@ -42,6 +42,16 @@ public final class PartHistory {
         try await prepare(package, editing: nil, deletingOrSuppressing: nil, review: .edit, validatingParameterSketches: true)
     }
 
+    public func prepareIndependentInstance(_ instance: CADID) async throws -> Candidate {
+        let preparing = generation
+        let result = try await IndependentInstance(instance, in: current).replay(using: evaluator)
+        try Task.checkCancellation()
+        guard generation == preparing else {
+            throw SketchError.invalid("The document changed while preparing the independent body.")
+        }
+        return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
+    }
+
     public func prepareMove(_ featureID: CADID, to index: Int) async throws -> Candidate {
         var package = current.package
         guard package.manifest.featureMoveBounds(for: featureID)?.currentIndex != index else {

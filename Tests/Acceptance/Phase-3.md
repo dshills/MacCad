@@ -2851,6 +2851,16 @@ The hosted export test measured an 80 mm stock edge in the DXF, checked its clos
 
 The MCP harness verified all three exports and preserved their existing files when an overwrite attempt encountered a suppressed pocket. The full hosted Xcode suite took 228.25 seconds with 848 passes, three opt-in skips, and zero failures. The source hashes matched before and after the run. The test hosts and native walkthrough app exited, managed scratch was empty, and the temporary and recovery inventories matched their baselines after cleanup.
 
+## Native editable independent instance
+
+Opened a disposable 40 × 30 mm plate with a 6 mm through bore and two linked placements. Selected the first placed body and chose **Make Independent…**. The native review named the source and occurrence, offered **Current** and **Proposed**, and showed three editable features. Cancel restored the body selection with the linked history intact. Applying kept the placement and added the copied sketch, extrusion, and Hole. Undo restored the link, and Redo restored the editable copy.
+
+The three plates initially measured 8 mm thick. Setting `stock_height_copy` to 12 mm updated only the independent plate. Setting `stock_height` to 10 mm then updated the source and its still-linked copy. After saving and reopening, the inspector showed 40 × 30 × 10 mm, 40 × 30 × 12 mm, and 40 × 30 × 10 mm respectively. All eight features replayed successfully.
+
+The focused Xcode tests copied a fillet on a generated bore rim and replayed an existing face sketch and a second-generation instance with its own rim fillet. They verified a saved hole dimension against the copied Hole, reopened an independent inch STEP body after suppressing its original import, and confirmed that a shared cutter dependency leaves the document intact.
+
+The full hosted Xcode suite took 197.24 seconds with 852 passes, three opt-in skips, and zero failures. Source hashes matched before and after the run. The native walkthrough and test hosts exited. Managed scratch was empty, and temporary and recovery inventories matched their baselines after clearing the disposable files and an empty test recovery lease.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

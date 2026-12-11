@@ -2431,6 +2431,173 @@ final class PhaseThreeTests: XCTestCase {
         try await check(roundTrip(history, named: "Linked Instance.maccad"), depth: 9, offset: 50)
     }
 
+    @MainActor func testMakeInstanceIndependentCopiesMachiningAndKeepsDownstreamReferences() async throws {
+        let service = geometry
+        let history = makeHistory(geometry: service)
+        let parameters = try [
+            DocumentParameter(name: "sheet_thickness", kind: .length, formula: .init("6 mm", unit: .mm)),
+            DocumentParameter(name: "blank_depth", kind: .length, formula: .init("sheet_thickness + 2 mm", unit: .mm)),
+            DocumentParameter(name: "bore_diameter", kind: .length, formula: .init("6 mm", unit: .mm)),
+            DocumentParameter(name: "placement_x", kind: .length, formula: .init("65 mm", unit: .mm))
+        ]
+        try await setParameters(parameters, in: history)
+        let profile = try await add(Feature.rectSketch(.zero, Point2(40, 30), dimensioned: true), to: history)
+        var extrusion = Feature.extrude(profile.id, distance: 8)
+        extrusion.expressions = [.init(field: .amount, formula: try .init("blank_depth", unit: .mm))]
+        try await append(extrusion, to: history)
+        let stock = try firstBody(in: history)
+        let support = try await stock.topFace(at: 8, geometry: service)
+        let point = SIMD3<Double>(20, 15, 8) - support.frame.origin
+        let center = Point2(simd_dot(point, support.frame.xDirection), simd_dot(point, support.frame.yDirection))
+        let hole = try await add(.hole(.init(frame: support.frame, center: center, diameter: 6, depth: .throughAll)),
+                                 inputs: [.target(stock.version), .face(stock.version, support.key)],
+                                 expressions: [.init(field: .diameter, formula: .init("bore_diameter", unit: .mm))], to: history)
+        let drilled = try firstBody(in: history)
+        let rim = try drilled.holeRim(center: Point2(20, 15), height: 8, radius: 3)
+        let finish = try await add(.fillet(0.4), inputs: [.target(drilled.version), .edge(drilled.version, rim)], to: history)
+        let source = try bodyFor(finish.id, in: history)
+        let turn = RigidTransform(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(65, 0, 4), pivot: .bodyCentroid)
+        let instance = try await add(.bodyInstance(turn), inputs: [.target(source.version)], name: "Local plate",
+                                     expressions: [.init(field: .translation(0), formula: .init("placement_x", unit: .mm))], to: history)
+        let detached = try bodyFor(instance.id, in: history)
+        XCTAssertTrue(try history.setBodyAppearance(.steel, for: detached.id))
+        let attached = try await detached.topFace(at: 12, geometry: service)
+        let witness = try await add(.sketch(.init(frame: attached.frame, draft: .rectangle(.zero, Point2(3, 3)))),
+                                    inputs: [.face(detached.version, attached.key)], name: "Existing face sketch", to: history)
+        let follower = try await add(.bodyInstance(.init(translation: SIMD3(0, 60, 0))), inputs: [.target(detached.version)], to: history)
+        let followerBody = try bodyFor(follower.id, in: history)
+        let followerRim = try followerBody.holeRim(center: Point2(85, 75), height: 4, radius: 3)
+        let followerFinish = try await add(.fillet(0.25), inputs: [.target(followerBody.version), .edge(followerBody.version, followerRim)], to: history)
+        let before = history.current
+
+        let candidate = try await history.prepareIndependentInstance(instance.id)
+        XCTAssertEqual(history.current.package.manifest, before.package.manifest, "Preparation publishes no edits.")
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+        let proposed = candidate.result
+        let oldIDs = Set(before.package.manifest.features.map(\.id))
+        let cloned = proposed.package.manifest.features.filter { !oldIDs.contains($0.id) }
+        XCTAssertEqual(cloned.map { $0.parameters.title }, [profile, extrusion, hole, finish].map { $0.parameters.title })
+        let oldFeatures = [profile, extrusion, hole, finish, witness, follower, followerFinish]
+        for feature in oldFeatures {
+            XCTAssertEqual(proposed.states[feature.id], .valid, "\(feature.name) must survive the independent copy.")
+        }
+        for feature in cloned { XCTAssertEqual(proposed.states[feature.id], .valid, feature.name) }
+        let moved = try XCTUnwrap(proposed.package.manifest.features.first { $0.id == instance.id })
+        guard case .transform = moved.parameters else { return XCTFail("The original occurrence should retain an editable placement.") }
+        XCTAssertEqual(proposed.active, before.active)
+        XCTAssertEqual(proposed.package.manifest.bodies, before.package.manifest.bodies)
+        let placed = try XCTUnwrap(proposed.versions[detached.version])
+        let placedBounds = placed.scene.properties
+        XCTAssertEqual(placedBounds.volume, detached.scene.properties.volume, accuracy: 1e-6)
+        assertDistance(placedBounds.minimum, detached.scene.properties.minimum, accuracy: 1e-7)
+        assertDistance(placedBounds.maximum, detached.scene.properties.maximum, accuracy: 1e-7)
+        let retainedSketch = try XCTUnwrap(proposed.package.manifest.features.first { $0.id == witness.id })
+        guard case .face(let supportVersion, let supportKey)? = retainedSketch.inputs.first else {
+            return XCTFail("The existing sketch should keep its planar support.")
+        }
+        XCTAssertEqual(supportVersion, detached.version)
+        let unchangedReference = try await service.frame(of: supportKey, on: placed.scene.solid)
+        assertDistance(unchangedReference.origin, attached.frame.origin, accuracy: 1e-7)
+
+        try history.commit(candidate)
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.features, before.package.manifest.features)
+        XCTAssertEqual(history.current.package.manifest.parameters, before.package.manifest.parameters)
+        history.redo()
+        XCTAssertEqual(history.current.package.manifest.features, proposed.package.manifest.features)
+        let clonedDefinitions = (proposed.package.manifest.parameters ?? []).filter { definition in
+            !parameters.contains { $0.name == definition.name }
+        }
+        XCTAssertEqual(clonedDefinitions.count, parameters.count)
+        let copiedExtrusion = try XCTUnwrap(cloned.first { $0.parameters.title == "Extrude" })
+        let copiedDepthName = try XCTUnwrap(copiedExtrusion.expressions.first?.formula.references().first)
+        let copiedDepth = try XCTUnwrap(clonedDefinitions.first { $0.name == copiedDepthName })
+        let copiedThickness = try XCTUnwrap(copiedDepth.formula.references().first)
+        XCTAssertTrue(clonedDefinitions.contains { $0.name == copiedThickness })
+        func setLengths(_ edits: [String: String]) async throws {
+            let full = try XCTUnwrap(history.current.package.manifest.parameters)
+            let revised = try full.map { value in
+                guard let edit = edits[value.name] else { return value }
+                return try DocumentParameter(name: value.name, kind: value.kind, formula: .init(edit, unit: .mm))
+            }
+            try await setParameters(revised, in: history, checkDownstream: true)
+        }
+
+        try await setLengths(["sheet_thickness": "10 mm", "bore_diameter": "8 mm", "placement_x": "75 mm"])
+        let sourceEdited = try XCTUnwrap(history.current.versions[source.version]).scene.properties
+        XCTAssertEqual(sourceEdited.maximum.z, 12, accuracy: 1e-7)
+        let copyUnchanged = try XCTUnwrap(history.current.versions[detached.version]).scene.properties
+        assertDistance(copyUnchanged.maximum, placedBounds.maximum, accuracy: 1e-7)
+        XCTAssertEqual(copyUnchanged.volume, placedBounds.volume, accuracy: 1e-6)
+
+        try await setLengths([copiedThickness: "7 mm"])
+        let reopened = try await roundTrip(history, named: "Independent Plate.maccad")
+        let modified = try XCTUnwrap(reopened.versions[detached.version]).scene.properties
+        XCTAssertEqual(modified.maximum.z, 13, accuracy: 1e-7)
+        XCTAssertGreaterThan(modified.volume, placedBounds.volume)
+        XCTAssertEqual(try XCTUnwrap(reopened.versions[source.version]).scene.properties.volume, sourceEdited.volume, accuracy: 1e-6)
+        XCTAssertEqual(reopened.states[witness.id], .valid)
+        XCTAssertEqual(reopened.states[followerFinish.id], .valid)
+        XCTAssertEqual(try XCTUnwrap(reopened.versions[followerBody.version]).scene.properties.volume, modified.volume, accuracy: 1e-6)
+    }
+
+    @MainActor func testMakeStepInstanceIndependentKeepsImportedStockAfterTheSourceIsSuppressed() async throws {
+        let service = geometry
+        let document = try makeDocument(geometry: service)
+        defer { document.cancelOperations() }
+        await document.openSTEP(fixtures.appendingPathComponent("Exchange/inch-plate.step")).value
+        XCTAssertNil(document.error)
+        let imported = try firstBody(in: document.part)
+        let source = imported.version
+        let history = makeHistory(geometry: service)
+        history.open(document.part)
+        let originalImport = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == source.featureId })
+        guard case .importSTEP(_, let originalParts) = originalImport.parameters else { return XCTFail("Expected native STEP stock.") }
+        let transform = RigidTransform(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(50, 4, 6))
+        let link = try await add(.bodyInstance(transform), inputs: [.target(source)], to: history)
+        let initial = try bodyFor(link.id, in: history)
+        let candidate = try await history.prepareIndependentInstance(link.id)
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+        try history.commit(candidate)
+        try await edit(history, deletingOrSuppressing: originalImport.id, checkDownstream: true) { package in
+            let index = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == originalImport.id })
+            package.manifest.features[index].enabled = false
+        }
+        let reopened = try await roundTrip(history, named: "Independent STEP.maccad")
+        XCTAssertNil(reopened.active[source.bodyId])
+        XCTAssertEqual(reopened.active[initial.id], initial.version)
+        let independent = try XCTUnwrap(reopened.versions[initial.version])
+        XCTAssertEqual(independent.scene.properties.volume, initial.scene.properties.volume, accuracy: 1e-6)
+        assertDistance(independent.scene.properties.minimum, initial.scene.properties.minimum, accuracy: 1e-7)
+        assertDistance(independent.scene.properties.maximum, initial.scene.properties.maximum, accuracy: 1e-7)
+        XCTAssertEqual(independent.rgba, initial.rgba)
+        let copy = try XCTUnwrap(reopened.package.manifest.features.first { $0.enabled && $0.parameters.title == "Import STEP" })
+        guard case .importSTEP(_, let copiedParts) = copy.parameters else { return XCTFail("Expected an independent STEP import.") }
+        let originalPart = try XCTUnwrap(originalParts.first), copiedPart = try XCTUnwrap(copiedParts.first)
+        XCTAssertEqual(copiedPart.payloadPath, originalPart.payloadPath)
+        XCTAssertEqual(copiedPart.sourceUnit, originalPart.sourceUnit)
+        XCTAssertEqual(copiedPart.millimetersPerSourceUnit, 25.4, accuracy: 1e-8)
+    }
+
+    @MainActor func testMakeInstanceIndependentRejectsSharedCutterWithoutChangingTheDocument() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
+        let (_, toolFeature) = try await makeStock(in: history, size: Point2(5, 5), origin: Point2(10, 10), thickness: 10)
+        let tool = try bodyFor(toolFeature.id, in: history)
+        let cut = try await add(.boolean(.cut, keepTool: true), inputs: [.target(stock.version), .tool(tool.version)],
+                                name: "Shared cutter", to: history)
+        let version = BodyVersion(stock.id, cut.id)
+        let link = try await add(.bodyInstance(.init(translation: SIMD3(60, 0, 0))), inputs: [.target(version)], to: history)
+        let current = history.current
+        do {
+            _ = try await history.prepareIndependentInstance(link.id)
+            XCTFail("An independent copy cannot use the original shared cutter.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Shared cutter"), error.localizedDescription)
+        }
+        XCTAssertEqual(history.current.package.manifest, current.package.manifest)
+        XCTAssertEqual(history.current.active, current.active)
+    }
+
     @MainActor func testLinkedInstanceInsertionRedirectsLaterReadersAndTheOriginalConsumer() async throws {
         let (history, source, _) = try await makeStockHistory(size: Point2(8, 6), thickness: 4)
         let (_, otherStock) = try await makeStock(in: history, size: Point2(2, 2), origin: Point2(-20, 0), thickness: 2)

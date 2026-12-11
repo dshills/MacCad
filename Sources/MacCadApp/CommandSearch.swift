@@ -11,6 +11,7 @@ struct CommandSearch: View {
         case alignFaces, alignCircularEdges
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView
+        case makeInstanceIndependent
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
 
         private struct Spec {
@@ -115,6 +116,9 @@ struct CommandSearch: View {
                 guard $0.selectedRecord != nil else { return "Select a feature" }
                 return $0.canInsertBeforeSelectedFeature ? nil : "Choose where to insert a feature in history"
             }) { $0.beginFeatureInsertion() }
+            case .makeInstanceIndependent: Spec("Make Independent", "detach linked body occurrence instance editable local history", {
+                $0.canMakeInstanceIndependent ? nil : "Select a valid linked instance or its body"
+            }) { $0.beginMakeInstanceIndependent() }
             case .alignFaces: Spec("Align Faces", "position move rotate mating planar faces contact gap centroids", { $0.canBeginAlignment(.faces) ? nil : "Create two active bodies with planar faces" }) { $0.beginAlignment(.faces) }
             case .alignCircularEdges: Spec("Align Circular Edges", "position move rotate coaxial axis shaft bore hole rim concentric center offset twist", { $0.canBeginAlignment(.circularEdges) ? nil : "Create two active bodies with circular edges" }) { $0.beginAlignment(.circularEdges) }
             case .thinExtrude: Spec("Thin Extrude", "thin wall rib open path sketch profile thickness extrusion", { $0.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinExtrude() }
@@ -163,7 +167,7 @@ struct CommandSearch: View {
                 ]
             } else if document.canStartFeature {
                 let historyAndInspection: [Self] = document.featureInsertion == nil
-                    ? [.edit, .featureMove, .featureInsert, .measure, .measureAngle, .measureFaceDistance, .measureEdgeDistance,
+                    ? [.edit, .featureMove, .featureInsert, .makeInstanceIndependent, .measure, .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]

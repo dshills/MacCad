@@ -1512,6 +1512,15 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func overlapVolume(between first: Solid, and second: Solid) async throws -> Double {
+        try await run {
+            var result = MCGClearance(), handle: OpaquePointer?
+            defer { if let handle { mcg_release_shape(handle) } }
+            try Self.check(mcg_clearance(first.pointer, second.pointer, &result, &handle))
+            return result.overlapVolume
+        }
+    }
+
     public enum Measurement: Sendable { case length, area, vertex }
     public enum DiameterSource: String, CaseIterable, Sendable { case edge = "Edge", face = "Face" }
 

@@ -1999,10 +1999,22 @@ public struct ImportedPart: Codable, Equatable, Sendable {
 
     public init(bodyId: CADID, partKey: String, payload: CADID, instancePath: [String] = [], instanceNames: [String] = [],
                 bodySlot: Int = 0, sourceUnit: String = "mm", millimetersPerSourceUnit: Double = 1, rgba: [Double]? = nil) {
+        self.init(bodyId: bodyId, partKey: partKey, payloadPath: "geometry/\(payload).brep", instancePath: instancePath,
+                  instanceNames: instanceNames, bodySlot: bodySlot, sourceUnit: sourceUnit,
+                  millimetersPerSourceUnit: millimetersPerSourceUnit, rgba: rgba)
+    }
+
+    private init(bodyId: CADID, partKey: String, payloadPath: String, instancePath: [String], instanceNames: [String],
+                 bodySlot: Int, sourceUnit: String, millimetersPerSourceUnit: Double, rgba: [Double]?) {
         self.bodyId = bodyId; self.partKey = partKey; self.instancePath = instancePath
         self.instanceNames = instanceNames.contains { !$0.isEmpty } ? instanceNames : []
         self.bodySlot = bodySlot; self.sourceUnit = sourceUnit; self.millimetersPerSourceUnit = millimetersPerSourceUnit
-        self.rgba = rgba; payloadPath = "geometry/\(payload).brep"
+        self.rgba = rgba; self.payloadPath = payloadPath
+    }
+
+    func assigningBodyID(_ id: CADID) -> Self {
+        Self(bodyId: id, partKey: partKey, payloadPath: payloadPath, instancePath: instancePath, instanceNames: instanceNames,
+             bodySlot: bodySlot, sourceUnit: sourceUnit, millimetersPerSourceUnit: millimetersPerSourceUnit, rgba: rgba)
     }
 
     public init(from decoder: Decoder) throws {
@@ -2176,6 +2188,10 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case (.fillet, .fillet), (.chamfer, .chamfer): requiresExplicitTangentEdges = edgeKeys != previous.edgeKeys
         default: break
         }
+    }
+
+    mutating func copyTangentEdgeBehavior(from previous: Feature) {
+        requiresExplicitTangentEdges = previous.requiresExplicitTangentEdges
     }
 
     private var edgeKeys: Set<String> {

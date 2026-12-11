@@ -136,6 +136,7 @@ final class SceneDocument: ObservableObject {
         case none, sketch(SketchSession), sketchPlane([ViewportDatum]), pathPlane(PathPlaneDraft)
         case midplane(MidplaneDraft), angledPlane(AngledPlaneDraft), vertexPlane(VertexPlaneDraft)
         case faceRepair(FaceReferenceRepair), command(ModelCommand), parameters, featureMove(FeatureMoveDraft)
+        case independentInstance(CADID)
     }
 
     private enum SketchSubEditor {
@@ -422,6 +423,11 @@ final class SceneDocument: ObservableObject {
         set { if let newValue { editingMode = .featureMove(newValue) } else if case .featureMove = editingMode { editingMode = .none } }
     }
 
+    var independentInstance: CADID? {
+        if case .independentInstance(let id) = editingMode { return id }
+        return nil
+    }
+
     private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft? {
         get { if case .projection(let v) = sketchSubEditor { v } else { nil } }
         set { if let newValue { sketchSubEditor = .projection(newValue) } else if case .projection = sketchSubEditor { sketchSubEditor = nil } }
@@ -515,7 +521,8 @@ final class SceneDocument: ObservableObject {
             && (command?.kind != .thread || (command?.threadWall != nil && command?.threadRim != nil))
     }
     var canPickInViewport: Bool {
-        !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil && confirmation == nil
+        !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
+            && independentInstance == nil && confirmation == nil
             && (faceRepair != nil || (!isWorking && preview == nil && (sketch == nil || sketchEdgeProjection != nil)))
     }
     var unit: LengthUnit { part.package.manifest.displayLengthUnit }
@@ -6030,14 +6037,64 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    func linkedSource(of instance: CADID) -> BodyVersion? {
-        for feature in authoringPart.package.manifest.features {
-            guard case .bodyInstance = feature.parameters,
-                  feature.outputs.contains(where: { $0.disposition == .create && $0.bodyId == instance }),
-                  case .target(let source)? = feature.inputs.first else { continue }
-            return source
+    private func linkedInstanceFeature(of instance: CADID) -> Feature? {
+        authoringPart.package.manifest.features.first { feature in
+            guard case .bodyInstance = feature.parameters else { return false }
+            return feature.outputs.contains { $0.disposition == .create && $0.bodyId == instance }
         }
-        return nil
+    }
+
+    func linkedInstanceFeatureID(for body: CADID) -> CADID? {
+        linkedInstanceFeature(of: body)?.id
+    }
+
+    func linkedSource(of instance: CADID) -> BodyVersion? {
+        guard case .target(let source)? = linkedInstanceFeature(of: instance)?.inputs.first else { return nil }
+        return source
+    }
+
+    func linkedInstanceBodies(for featureID: CADID) -> (source: CADID, instance: CADID)? {
+        guard let feature = part.package.manifest.features.first(where: { $0.id == featureID }),
+              case .bodyInstance = feature.parameters, case .target(let source)? = feature.inputs.first,
+              let instance = feature.outputs.first(where: { $0.disposition == .create }) else { return nil }
+        return (source.bodyId, instance.bodyId)
+    }
+
+    private var selectedLinkedInstance: CADID? {
+        if let feature = selectedRecord, case .bodyInstance = feature.parameters { return feature.id }
+        return selectedBody.flatMap { linkedInstanceFeatureID(for: $0) }
+    }
+
+    var canMakeInstanceIndependent: Bool {
+        selectedLinkedInstance.map(canMakeInstanceIndependent(_:)) ?? false
+    }
+
+    func canMakeInstanceIndependent(_ featureID: CADID) -> Bool {
+        !editing && part.states[featureID] == .valid && linkedInstanceBodies(for: featureID) != nil
+    }
+
+    func beginMakeInstanceIndependent() {
+        guard let instance = selectedLinkedInstance else { return }
+        beginMakeInstanceIndependent(instance)
+    }
+
+    func beginMakeInstanceIndependent(_ featureID: CADID) {
+        guard canMakeInstanceIndependent(featureID) else { return }
+        finishMeasurement()
+        saveViewForEditing()
+        selectFeature(featureID)
+        editingMode = .independentInstance(featureID)
+        previewIndependentInstance()
+    }
+
+    func previewIndependentInstance() {
+        guard let instance = independentInstance, !isWorking, confirmation == nil else { return }
+        run(previewing: true) { document in
+            let candidate = try await document.history.prepareIndependentInstance(instance)
+            try Task.checkCancellation()
+            guard document.independentInstance == instance else { return }
+            document.review(candidate)
+        }
     }
 
     func canEditSourceBeforeInstances(_ source: CADID) -> Bool {
@@ -6263,7 +6320,10 @@ final class SceneDocument: ObservableObject {
         if !editing { picks = []; selectedBody = nil; selectedFeature = nil }
         resolveImport(accept: false); cancelLoad(); restoreReviewCamera()
         let restoreSelection: Bool = featureInsertion != nil || {
-            switch editingMode { case .sketch, .sketchPlane, .pathPlane, .midplane, .angledPlane, .vertexPlane: true; default: false }
+            switch editingMode {
+            case .sketch, .sketchPlane, .pathPlane, .midplane, .angledPlane, .vertexPlane, .independentInstance: true
+            default: false
+            }
         }()
         let framingOrigin = commandFraming?.reframed == true ? commandFraming?.original : nil
         closeEditor(restoringSketchSelection: restoreSelection)
@@ -7387,7 +7447,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func commit(_ candidate: PartHistory.Candidate) {
-        do { try accept(candidate, selection: sketch?.id ?? command?.id ?? featureMove?.featureID) }
+        do { try accept(candidate, selection: sketch?.id ?? command?.id ?? featureMove?.featureID ?? independentInstance) }
         catch { self.error = error.localizedDescription }
     }
 

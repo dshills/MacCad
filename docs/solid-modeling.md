@@ -116,6 +116,14 @@ Select a source solid and choose **Create Linked Instance…** in its inspector 
 
 Edit an upstream source feature to rebuild all instances that depend on it. To add machining shared by the instances, choose **Edit Source Before Instances…** from the source body or a Linked Instance feature. MacCad opens feature insertion with the source selected. Add the source operation, preview the downstream rebuild, and keep the change. With **Continue Body History** enabled, the linked copies take the revised source shape and keep their placement. Apply later features directly to a placed body for changes specific to that instance.
 
+### Make a placed instance independent
+
+1. Select the placed body or its **Linked Instance** feature and choose **Make Independent…**. You can also find it with Command-K.
+2. Compare **Current** and **Proposed**. Choose **Make Independent** to keep the copy or **Cancel** to keep the link.
+3. Edit the copied sketch, extrusion, machining, or placement in Features. In **Parameters**, MacCad adds `_copy` to the copied parameter names and updates the formulas that use them. The placed body keeps its name and appearance, and its dimensions follow the copied history after you save and reopen.
+
+Use this workflow for a standalone distance extrusion, its local Cuts, Holes, Fillets, Chamfers, and rigid moves, or a standalone STEP body. If the source uses another body's geometry, or a required reference cannot be verified on the copy, MacCad reports the issue and keeps the link.
+
 ## Mirror a solid
 
 1. Select a body and choose **Model → Mirror Body**. Choose **XY**, **XZ**, or **YZ**, or pick a planar face from the model.
