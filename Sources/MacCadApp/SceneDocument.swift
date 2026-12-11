@@ -649,12 +649,27 @@ final class SceneDocument: ObservableObject {
     }
     func toggleTangentEdges() { showsTangentEdges.toggle(); viewportGeneration = UUID() }
 
+    private var selectedInvalidProfile: (sketch: CADID, failure: GeometryFailure)? {
+        guard case .none = editingMode, confirmation == nil, featureInsertion == nil,
+              let selectedFeature else { return nil }
+        return part.invalidProfile(for: selectedFeature)
+    }
+
+    var viewportProfileDiagnostic: (sketch: CADID?, curves: Set<String>) {
+        if let diagnosed = selectedInvalidProfile {
+            return (diagnosed.sketch, diagnosed.failure.affectedSketchEntities)
+        }
+        let singleProfile = command.map { $0.acceptsSweepExtent || $0.kind == .revolve } == true
+        return (singleProfile ? command?.profile : nil, profileIssues)
+    }
+
     var viewportHighlightedProfile: CADID? {
         guard showsModelInputs, !isEditingParameters else { return nil }
         if let command {
             return command.acceptsSelectedContours && command.profileCurveIDs != nil ? nil : (command.kind.usesProfile ? command.editingProfile : nil)
         }
         if let pathPlane { return pathPlane.path }
+        if let diagnosed = selectedInvalidProfile { return diagnosed.sketch }
         return inspectingSolidDuringSketch ? sketch?.id : selectedFeature
     }
 
@@ -930,10 +945,11 @@ final class SceneDocument: ObservableObject {
     private var visibleSketches: [(id: CADID, sketch: EvaluatedSketch)] {
         if faceRepair != nil || showsBodyIsolation { return [] }
         let displayed = displayPart, inputCommand = showsModelInputs ? command : nil
+        let diagnosed = selectedInvalidProfile?.sketch
         return displayed.package.manifest.features.prefix { $0.id != inputCommand?.id }.compactMap { feature in
             let id = feature.id
             guard let sketch = displayed.sketches[id],
-                  displayed.sketchVisible(id) || inputCommand?.editingProfile == id ||
+                  displayed.sketchVisible(id) || diagnosed == id || inputCommand?.editingProfile == id ||
                   pathPlane?.path == id || inputCommand?.profile == id || inputCommand?.sweep.pathSketch == id ||
                   inputCommand?.loftProfiles.contains(Optional(id)) == true else { return nil }
             return (id, sketch)
@@ -1346,6 +1362,11 @@ final class SceneDocument: ObservableObject {
 
     private func sketchesForFitSelection(picks: [Pick]) -> [ViewportSketch] {
         guard picks.isEmpty else { return [] }
+        if let diagnosed = selectedInvalidProfile {
+            return viewportSketches.filter {
+                $0.reference.profile == diagnosed.sketch && diagnosed.failure.affectedSketchEntities.contains($0.reference.entity.description)
+            }
+        }
         let contours = viewportSelectedProfileContours
         if !contours.isEmpty { return viewportSketches.filter { contours.contains($0.reference) } }
         guard let profile = viewportHighlightedProfile else { return [] }
@@ -4309,7 +4330,11 @@ final class SceneDocument: ObservableObject {
         }
         if let draft = modelDraft(for: feature) {
             command = draft
-            if let issue = blockedInput, draft.kind == .thread {
+            if let diagnosed = part.invalidProfile(for: feature.id) {
+                let failure = diagnosed.failure
+                inputIssue = ModelInputError(failure.message, fields: failure.fields)
+                profileIssues = failure.affectedSketchEntities
+            } else if let issue = blockedInput, draft.kind == .thread {
                 inputIssue = issue
                 if issue.fields.contains(.target) { toggleBodyPicking(for: .target) }
                 else if issue.fields.contains(.edges), threadWallRequest != nil {
@@ -5526,7 +5551,7 @@ final class SceneDocument: ObservableObject {
                                    preview: settledPreview, previewMatchesInputs: previewMatchesInputs,
                                    automaticPreview: automaticPreview)
         closeEditor(); selectFeature(feature.id); openSketchEditor(feature, parameters, support: support)
-        profileRepair = repair; profileIssues = repair.entities; error = repair.error
+        profileRepair = repair; profileIssues = repair.entities; error = repair.error ?? repair.inputIssue?.message
     }
 
     private func resumeProfileCommand(_ repair: ProfileRepair, repaired: Bool) {

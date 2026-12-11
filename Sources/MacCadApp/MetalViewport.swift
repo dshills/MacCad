@@ -342,8 +342,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         var selectedPath = document.viewportSweepPath
         if let segment = document.viewportPathPlaneSegment { selectedPath.insert(segment) }
         selectedPath.formUnion(document.viewportSketchProjections.map(\.reference))
+        let diagnostic = document.viewportProfileDiagnostic
         try renderer.setSketchPaths(paths, profile: document.viewportHighlightedProfile,
-                                    axis: document.viewportRevolveAxis, invalid: document.profileIssues,
+                                    axis: document.viewportRevolveAxis, invalid: diagnostic.curves, invalidSketch: diagnostic.sketch,
                                     sweepPath: selectedPath,
                                     selectedContours: document.viewportSelectedProfileContours,
                                     pickableContours: document.viewportPickableProfileContours,
@@ -481,9 +482,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             selectableSketches = command.kind == .sweep && command.sweep.picking == .path
                 ? sweepSegments(in: profiles)
                 : sketchPaths.filter { profiles.contains($0.reference.profile) && $0.reference.entity != command.id }
-        } else {
-            selectableSketches = !document.editing && document.measurementMode == nil ? sketchPaths : []
-        }
+        } else if document.editing || document.measurementMode != nil {
+            selectableSketches = []
+        } else if let diagnosticSketch = document.viewportProfileDiagnostic.sketch,
+                  !document.authoringPart.sketchVisible(diagnosticSketch) {
+            selectableSketches = sketchPaths.filter { $0.reference.profile != diagnosticSketch }
+        } else { selectableSketches = sketchPaths }
 
         let hit = ViewportPick.findSelection(
             point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)), size: bounds.size, camera: document.camera,

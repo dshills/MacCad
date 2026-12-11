@@ -8410,6 +8410,83 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(document.part.sketches[profile.id]?.solution.sketch.entities.count, 4)
     }
 
+    @MainActor func testReopenedFailedExtrusionShowsItsProfileCurvesAndRepairsInPlace() async throws {
+        let history = makeHistory()
+        let corners = [Point2(120, 40), Point2(180, 40), Point2(180, 80), Point2(120, 80)]
+        let segments = corners.indices.map { SketchEntity(.line(corners[$0], corners[($0 + 1) % corners.count])) }
+        let frame = SketchFrame(.xy)
+        let profile = try await add(.sketch(.init(frame: frame, draft: SketchDraft(entities: segments))),
+                                    inputs: [.datum(.xy)], to: history)
+        let extrusion = try await add(Feature.extrude(profile.id, distance: 12), to: history)
+        let original = try firstBody(in: history)
+        let nearby = try await add(Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: Point2(10, 10), radius: 4))])),
+                                   to: history)
+        var damaged = history.current.package
+        damaged.manifest.sketchVisibility[profile.id.description] = false
+        damaged.manifest.features[0].parameters = .sketch(.init(frame: frame, draft: SketchDraft(entities: [segments[1], segments[0], segments[2]])))
+        let failed = try await history.prepare(damaged, editing: profile.id)
+        XCTAssertEqual(failed.downstreamProblems.map(\.id), [extrusion.id])
+        try history.commit(failed)
+        let document = try await saveAndOpenDocument(history, named: "Failed Profile.maccad", assertNoError: false)
+        defer { document.cancelOperations() }
+        let revision = document.part.package.manifest.revision
+        let affected: Set<String> = [segments[0].id.description, segments[2].id.description]
+        XCTAssertEqual(document.part.states[extrusion.id]?.title, "Failed")
+        XCTAssertFalse(document.part.sketchVisible(profile.id))
+        document.selectFeature(extrusion.id)
+        XCTAssertEqual(document.viewportProfileDiagnostic.sketch, profile.id)
+        XCTAssertEqual(document.viewportProfileDiagnostic.curves, affected)
+        XCTAssertEqual(document.viewportSketches.filter { $0.reference.profile == profile.id }.count, 3)
+        XCTAssertTrue(document.canFitSelection)
+        document.fitSelection()
+        XCTAssertEqual(document.camera.center, SIMD3(150, 60, 0))
+        document.selectFeature(nearby.id)
+        XCTAssertTrue(document.viewportProfileDiagnostic.curves.isEmpty)
+        XCTAssertFalse(document.viewportSketches.contains { $0.reference.profile == profile.id })
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+
+        document.editFeature(extrusion.id)
+        let issue = try XCTUnwrap(document.inputIssue)
+        XCTAssertEqual(issue.fields, [.profile])
+        XCTAssertEqual(document.profileIssues, affected)
+        XCTAssertNil(document.preview)
+        document.editCommandProfile()
+        XCTAssertEqual(document.sketch?.id, profile.id)
+        XCTAssertEqual(document.profileIssues, affected)
+        XCTAssertEqual(document.error, issue.message)
+        document.cancelSketchEditing()
+        XCTAssertEqual(document.inputIssue, issue)
+        XCTAssertEqual(document.profileIssues, affected)
+
+        document.editCommandProfile()
+        let closingLine = SketchEntity(.line(corners[3], corners[0]))
+        document.editSketch { $0.entities.append(closingLine) }
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.confirmation)
+        XCTAssertEqual(document.command?.id, extrusion.id)
+        XCTAssertTrue(document.viewportProfileDiagnostic.curves.isEmpty)
+        XCTAssertEqual(document.part.states[extrusion.id], .valid)
+        let repaired = try document.firstBody()
+        XCTAssertEqual(repaired.version.featureId, extrusion.id)
+        XCTAssertNotEqual(repaired.id, original.id)
+        XCTAssertNil(document.part.active[original.id])
+        XCTAssertEqual(repaired.scene.properties.volume, 28_800, accuracy: 1e-7)
+        document.cancelCommand()
+        XCTAssertEqual(document.part.package.manifest.revision, revision + 1)
+        XCTAssertFalse(document.part.sketchVisible(profile.id))
+        document.undo()
+        document.selectFeature(extrusion.id)
+        XCTAssertEqual(document.viewportProfileDiagnostic.curves, affected)
+        document.redo()
+        XCTAssertTrue(document.viewportProfileDiagnostic.curves.isEmpty)
+        XCTAssertEqual(try document.firstBody().id, repaired.id)
+        let reopened = try await saveAndReopenDocument(document, named: "Repaired Profile.maccad").document
+        defer { reopened.cancelOperations() }
+        XCTAssertEqual(reopened.part.states[extrusion.id], .valid)
+        XCTAssertEqual(try reopened.firstBody().id, repaired.id)
+        XCTAssertFalse(reopened.part.sketchVisible(profile.id))
+    }
+
     @MainActor func testEditProfilePreservesAValidExtrusionDraft() async throws {
         let rectangle = try SketchDraft.rectangle(.zero, Point2(60, 40))
         let profile = Feature.sketch(rectangle), history = makeHistory()

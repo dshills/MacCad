@@ -205,6 +205,18 @@ public struct PartEvaluation: Sendable {
         return ModelInputError(failure.message, fields: failure.fields)
     }
 
+    /// The source sketch and affected curves of a failed Extrude, Cut, or Revolve.
+    public func invalidProfile(for id: CADID) -> (sketch: CADID, failure: GeometryFailure)? {
+        guard case .failed = states[id], let feature = feature(id: id),
+              case .profile(let sketch)? = feature.inputs.first, sketches[sketch] != nil,
+              let failure = geometryFailures[id], failure.fields.contains(.profile),
+              !failure.affectedSketchEntities.isEmpty else { return nil }
+        switch feature.parameters {
+        case .extrude, .revolve: return (sketch, failure)
+        default: return nil
+        }
+    }
+
     /// Zero-based position of the input identified in the blocked input's role.
     public func blockedInputIndex(for feature: CADID) -> Int? {
         guard case .blocked = states[feature] else { return nil }

@@ -341,6 +341,21 @@ ProfileCurve profileCurve(const MCGCurve &input) {
 
 std::vector<Loop> connect(const std::vector<ProfileCurve> &curves, const gp_Pln &plane) {
     std::vector<bool> used(curves.size(), false);
+    const auto nextCurve = [&](size_t current, const gp_Pnt2d &joint) -> std::optional<std::pair<size_t, bool>> {
+        std::optional<std::pair<size_t, bool>> next;
+        for (size_t index = 0; index < curves.size(); ++index) {
+            if (used[index] || curves[index].isFullCircle()) { continue; }
+            const bool start = near(joint, curves[index].first);
+            const bool finish = near(joint, curves[index].last);
+            if (!start && !finish) { continue; }
+            if (next) {
+                throw ProfileError("The sketch profile branches at a joint.",
+                                   {curves[current].key, curves[next->first].key, curves[index].key});
+            }
+            next = std::pair(index, finish && !start);
+        }
+        return next;
+    };
     std::vector<Loop> loops;
     for (size_t seed = 0; seed < curves.size(); ++seed) {
         if (used[seed]) { continue; }
@@ -382,22 +397,21 @@ std::vector<Loop> connect(const std::vector<ProfileCurve> &curves, const gp_Pln 
             loop.curveIndices.push_back(current);
             used[current] = true;
             if (closed) { break; }
-            size_t next = curves.size();
-            for (size_t index = 0; index < curves.size(); ++index) {
-                if (used[index] || curves[index].isFullCircle()) { continue; }
-                const bool start = near(end, curves[index].first);
-                const bool finish = near(end, curves[index].last);
-                if (!start && !finish) { continue; }
-                if (next != curves.size()) {
-                    throw ProfileError("The sketch profile branches at a joint.", {item.key, curves[next].key, curves[index].key});
-                }
-                next = index;
-                reverse = finish && !start;
+            if (const auto next = nextCurve(current, end)) {
+                current = next->first;
+                reverse = next->second;
+                continue;
             }
-            if (next == curves.size()) {
-                throw ProfileError("Close the open endpoints of the sketch profile.", {curves[seed].key, item.key});
+            // The seed can be inside an open chain. Follow its other end to
+            // report the curve next to the gap, or a branch on that side.
+            size_t openStart = seed;
+            auto startJoint = loop.testPoint;
+            while (const auto previous = nextCurve(openStart, startJoint)) {
+                openStart = previous->first;
+                used[openStart] = true;
+                startJoint = previous->second ? curves[openStart].first : curves[openStart].last;
             }
-            current = next;
+            throw ProfileError("Close the open endpoints of the sketch profile.", {curves[openStart].key, item.key});
         } while (true);
         BRepBuilderAPI_MakeFace face(plane, builder.Wire(), true);
         if (!face.IsDone()) { throw ProfileError("The sketch does not enclose a face.", {curves[seed].key}); }

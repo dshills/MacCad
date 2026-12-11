@@ -2257,6 +2257,16 @@ Four focused hosted checks passed. They covered duplicate names and repeated ass
 
 The full hosted Xcode suite ran on an isolated snapshot of `f40ae97` with the drawing changes, excluding concurrent onboarding edits. It finished in 159.36 seconds with 761 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Repair a failed solid profile after reopening
+
+The native walkthrough opened a disposable plate package with a missing side, an out-of-order three-curve profile, and the source sketch saved as hidden. Selecting **Plate Extrusion** and invoking **Fit Selection** revealed the sketch and framed the two curves ending at the gap. Both appeared in red. The middle curve retained its normal color. **Edit Feature** marked the Profile field immediately. **Edit Profile** carried the same error and highlights into Sketch.
+
+Drawing the missing side snapped to the flagged ends and cleared the diagnostic. **Finish Sketch** returned to the original Extrude with its `plate_thickness` expression. Preview reported a 60 × 40 × 8 mm solid at 19,200 mm³. Undo restored the failed feature and its highlights. Redo restored the plate. A fresh app process reopened the saved solid at the same dimensions and volume, with the source sketch still hidden.
+
+Four focused hosted checks passed, covering the unordered profile, saved-failure diagnostics, sketch repair and cancellation, downstream review, and contour repair. Replacing the deleted line gave the rebuilt solid a new outer-loop provenance key. Undo restored the failed history, and Redo and reopening retained the repaired output identity.
+
+The full hosted Xcode suite ran on an isolated snapshot of `1f51105` with the repair changes, excluding concurrent onboarding edits. It finished in 158.85 seconds with 762 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

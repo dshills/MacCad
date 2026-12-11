@@ -293,7 +293,8 @@ final class ViewportRenderer {
     }
 
     func setSketchPaths(_ paths: [ViewportSketchPath], profile: CADID? = nil, axis: CADID? = nil,
-                        invalid: Set<String> = [], sweepPath: Set<ViewportSketchPath.Reference> = [],
+                        invalid: Set<String> = [], invalidSketch: CADID? = nil,
+                        sweepPath: Set<ViewportSketchPath.Reference> = [],
                         selectedContours: Set<ViewportSketchPath.Reference> = [],
                         pickableContours: Set<ViewportSketchPath.Reference> = [],
                         layout: [ViewportSketchPath] = [], light: Bool = false) throws {
@@ -316,7 +317,9 @@ final class ViewportRenderer {
         for path in layout { append(path, tint: path.reference.isAxis ? construction : activeAxis, into: &diagnostics) }
         for path in paths {
             let item = path.reference
-            if invalid.contains(item.entity.description) { append(path, tint: error, into: &diagnostics) }
+            if (invalidSketch == nil || invalidSketch == item.profile) && invalid.contains(item.entity.description) {
+                append(path, tint: error, into: &diagnostics)
+            }
             else if sweepPath.contains(item) || selectedContours.contains(item) { append(path, tint: activeAxis, into: &diagnostics) }
             else if pickableContours.contains(item) { append(path, tint: color, into: &diagnostics) }
             else {
