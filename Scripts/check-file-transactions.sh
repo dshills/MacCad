@@ -22,7 +22,7 @@ is_started_runner() {
 }
 
 cleanup() {
-    local status=$? runner marker pid
+    local status=$? runner marker pid log
     trap - EXIT INT TERM
     for runner in "$first_runner" "$second_runner"; do
         if is_started_runner "$runner"; then kill -TERM "$runner" 2>/dev/null || true; fi
@@ -37,6 +37,15 @@ cleanup() {
         if is_started_runner "$runner"; then kill -KILL "$runner" 2>/dev/null || true; fi
         wait "$runner" 2>/dev/null || true
     done
+    if [[ "$status" != 0 ]]; then
+        for log in "$scratch"/*/*.log; do
+            [[ -f "$log" ]] || continue
+            {
+                printf '\n%s/%s\n' "$(basename "$(dirname "$log")")" "$(basename "$log")"
+                tail -n 40 "$log"
+            } >&2 || true
+        done
+    fi
     rm -rf "$scratch"
     exit "$status"
 }
@@ -45,23 +54,21 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 run_driver() (
-    local phase="$1" directory="$2" verify="$3" role="${4:-}"
-    local result_args=()
-    if [[ -n "$role" ]]; then result_args=(-resultBundlePath "$directory/$role.xcresult"); fi
+    local phase="$1" directory="$2" verify="$3" role="$4"
     TEST_RUNNER_MACCAD_FILE_DRIVER_ROOT="$directory" \
     TEST_RUNNER_MACCAD_FILE_DRIVER_PHASE="$phase" \
     TEST_RUNNER_MACCAD_FILE_DRIVER_VERIFY="$verify" \
     TEST_RUNNER_MACCAD_FILE_DRIVER_ROLE="$role" \
         exec xcodebuild test-without-building -project MacCad.xcodeproj -scheme MacCad -configuration Debug \
         -destination 'platform=macOS,arch=arm64' -derivedDataPath "$derived" -parallel-testing-enabled NO \
-        -only-testing:"$driver_test" ${result_args[@]+"${result_args[@]}"}
+        -only-testing:"$driver_test" -resultBundlePath "$directory/$role.xcresult" > "$directory/$role.log" 2>&1
 )
 
 start_pair() {
     local phase="$1" directory="$2" first="$3" second="$4"
-    run_driver "$phase" "$directory" 0 "$first" > ".build/file-driver-$phase-$first.log" 2>&1 &
+    run_driver "$phase" "$directory" 0 "$first" &
     first_runner=$!
-    run_driver "$phase" "$directory" 0 "$second" > ".build/file-driver-$phase-$second.log" 2>&1 &
+    run_driver "$phase" "$directory" 0 "$second" &
     second_runner=$!
 }
 
@@ -82,11 +89,11 @@ finish_pair() {
         sleep 0.25
     done
     if kill -0 "$first_runner" 2>/dev/null || kill -0 "$second_runner" 2>/dev/null; then
-        echo "The $phase tests did not exit. See .build/file-driver-$phase-*.log." >&2
+        echo "The $phase tests did not exit." >&2
         return 1
     fi
     if ! wait "$first_runner" || ! wait "$second_runner"; then
-        echo "The $phase verification failed. See .build/file-driver-$phase-*.log." >&2
+        echo "The $phase verification failed." >&2
         return 1
     fi
     first_runner=""
@@ -101,7 +108,7 @@ check_save_conflict() {
     local directory="$1" first_pid second_pid first_result second_result
     start_pair conflict "$directory" first second
     if ! wait_for_pair_ready "$directory/first.ready" "$directory/second.ready"; then
-        echo "Both independent app hosts must open the package before Save. See .build/file-driver-conflict-*.log." >&2
+        echo "Both independent app hosts must open the package before Save." >&2
         return 1
     fi
     first_pid="$(cat "$directory/first.pid")"
@@ -128,7 +135,7 @@ check_save_during_preview() {
     local directory="$1" writer_pid reader_pid
     start_pair preview "$directory" writer reader
     if ! wait_for_pair_ready "$directory/writer.ready" "$directory/reader.pid"; then
-        echo "The writer or reader did not reach the preview checkpoint. See .build/file-driver-preview-*.log." >&2
+        echo "The writer or reader did not reach the preview checkpoint." >&2
         return 1
     fi
     writer_pid="$(cat "$directory/writer.pid")"
@@ -160,7 +167,7 @@ for phase in "$@"; do
         conflict) check_save_conflict "$directory"; continue ;;
         preview) check_save_during_preview "$directory"; continue ;;
     esac
-    run_driver "$phase" "$directory" 0 > ".build/file-driver-$phase-writer.log" 2>&1 &
+    run_driver "$phase" "$directory" 0 writer &
     first_runner=$!
     for (( attempt=0; attempt<120; attempt++ )); do
         [[ -s "$directory/ready" ]] && break
@@ -168,7 +175,7 @@ for phase in "$@"; do
         sleep 0.25
     done
     if [[ ! -s "$directory/ready" ]]; then
-        echo "The $phase checkpoint was not reached. See .build/file-driver-$phase-writer.log." >&2
+        echo "The $phase checkpoint was not reached." >&2
         exit 1
     fi
     pid="$(cat "$directory/ready")"
@@ -180,6 +187,6 @@ for phase in "$@"; do
     wait "$first_runner" || true
     first_runner=""
     rm "$directory/ready"
-    run_driver "$phase" "$directory" 1 > ".build/file-driver-$phase-reader.log" 2>&1
+    run_driver "$phase" "$directory" 1 reader
     echo "Verified interruption at $phase in a separately launched app process."
 done

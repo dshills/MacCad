@@ -2649,6 +2649,12 @@ Hosted checks covered the eye action and filtered visibility, surviving picks wi
 
 The full hosted Xcode suite took 177.99 seconds with 797 passes, three opt-in skips, and zero failures. Both native instances exited. The disposable part, screenshots, source snapshot, Xcode results, and empty test recovery markers were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Verify separate-process save and recovery without persistent test artifacts
+
+On local revision `1fc5357`, the file transaction driver passed all six phases in 47.79 seconds. Fresh app processes reopened the expected revisions after interruptions at staging, before replacement, after replacement, and while publishing the recovery catalog. Two independent processes exercised a concurrent Save conflict and Save a Copy. The preview check reopened the committed geometry in a reader while the writer kept its uncommitted result.
+
+The driver placed its logs and Xcode result bundles under the run’s scratch directory and removed them on exit. A simulated Xcode failure printed the driver log before cleanup. The app processes exited and there were no new files in project scratch, the default Xcode result directory, system temporary folders, or MacCad recovery.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
