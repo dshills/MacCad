@@ -2151,6 +2151,14 @@ Eight focused hosted checks passed. They exercised both draft limits, the uncomm
 
 The full hosted Xcode suite ran on an isolated snapshot of `27662ea` with this milestone during separate onboarding work. It finished in 190.01 seconds with 755 passes, three opt-in skips, and zero failures. All test app instances exited, project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
 
+## Review when a blocked feature's cause changes
+
+In native MacCad, Pocket Floor Fillet initially identified Pocket Cut as the producer of its missing edge. Retargeting Raise Workpiece from Transfer Block to Pocket Plate kept the fillet Blocked and opened **Downstream Features**. The review named Raise Workpiece as the operation consuming the target body version. **Current** and **Proposed** showed the two workpiece placements before committing. **Cancel Change** retained the missing-edge cause. **Keep Edit** published the new cause, which Undo and Redo switched along with the target. After saving and reopening, previewing the reverse target change opened the review with Pocket Cut and the missing edge as the proposed cause.
+
+Eight initial focused hosted checks passed. Four final focused checks confirmed that retargeting requires confirmation, that an unrelated adjustment leaves the existing issue out of review, and that changing a feature's name or switching between Join and Cut can keep the same blocking reference without requiring another confirmation. Save and reopen retained the new blocker. The initial focused suite also covered feature history moves and insertions, separate reference repair, and parameter previews.
+
+The final hosted Xcode suite ran on an isolated snapshot of `ff49474` with this milestone during separate onboarding work. It finished in 157.00 seconds with 756 passes, three opt-in skips, and zero failures. All test app instances exited, project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

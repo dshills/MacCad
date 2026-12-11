@@ -141,8 +141,11 @@ public final class PartHistory {
             if depends { affected.insert(feature.id) }
             guard let state = result.states[feature.id] else { return nil }
             let previous = base.states[feature.id]
-            let changedFailure = review == .edit ? state.title != previous?.title
-                : (state != previous || result.blockingReference(for: feature.id) != base.blockingReference(for: feature.id))
+            // An edit can reword an existing block without changing the reference that needs repair.
+            let changedState = review == .edit ? state.title != previous?.title : state != previous
+            let changedFailure = changedState
+                || result.blockingReference(for: feature.id) != base.blockingReference(for: feature.id)
+                || result.blockedInputIndex(for: feature.id) != base.blockedInputIndex(for: feature.id)
             if review == .move, state == .valid {
                 let newInputs = feature.inputs.compactMap { input -> String? in
                     let version: BodyVersion

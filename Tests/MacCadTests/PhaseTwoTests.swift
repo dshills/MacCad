@@ -2475,6 +2475,83 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(reopened.states[separateExtrusion.id], .valid)
     }
 
+    @MainActor func testRetargetingAnEarlierMoveReviewsAChangedBlocker() async throws {
+        let (history, stock, extrusion) = try await makeStockHistory(thickness: 8)
+        let profile = try await add(Feature.sketch(.circle(center: Point2(30, 20), radius: 6), name: "Pocket Outline"), to: history)
+        let cut = try await add(Feature.extrude(profile.id, distance: 6, mode: .cut, extraInputs: [.target(stock.version)],
+                                                name: "Pocket Cut"), to: history)
+        let pocketed = try bodyFor(cut.id, in: history)
+        let floor = try pocketed.edgeKey { points in points.count > 4 && points.allSatisfy { abs($0.z - 6) < 1e-4 } }
+        let (_, transferExtrusion) = try await makeStock(in: history, size: Point2(20, 20), origin: Point2(84, 0), thickness: 8)
+        let transfer = try bodyFor(transferExtrusion.id, in: history)
+        let move = try await add(.transform(.init(translation: SIMD3(0, 0, 12))), inputs: [.target(transfer.version)],
+                                 name: "Raise Workpiece", to: history)
+        let fillet = try await add(.fillet(0.4), inputs: [.target(pocketed.version), .edge(pocketed.version, floor)],
+                                   name: "Pocket Floor Fillet", to: history)
+        try await editFeature(extrusion.id, in: history) { $0.parameters = .extrude(.init(distance: 5)) }
+        let names = [stock.id: "Pocket Plate", transfer.id: "Transfer Block"]
+        try await edit(history) { package in
+            for index in package.manifest.bodies.indices {
+                if let name = names[package.manifest.bodies[index].id] { package.manifest.bodies[index].name = name }
+            }
+        }
+
+        let document = try await openDocument(copyOf: history.current.package, assertNoError: false)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+        let previousCause = BlockingReference(featureID: cut.id, field: .edges, reason: .missingReference)
+        let proposedCause = BlockingReference(featureID: move.id, field: .target, reason: .consumedBody)
+        XCTAssertEqual(document.part.states[fillet.id]?.title, "Blocked")
+        XCTAssertEqual(document.part.blockingReference(for: fillet.id), previousCause)
+
+        document.editFeature(move.id)
+        document.changeCommand { $0.translation[2] = "14 mm" }
+        await document.previewAndAssert()
+        XCTAssertTrue(try XCTUnwrap(document.preview).downstreamProblems.isEmpty,
+                      "An unchanged issue on another body should not require review.")
+        document.cancelEditing()
+
+        func reviewRetargeting() async throws {
+            document.editFeature(move.id)
+            document.setCommandBody(pocketed.version, for: .target)
+            await document.previewAndAssert()
+            let preview = try XCTUnwrap(document.preview)
+            XCTAssertEqual(preview.result.states[move.id], .valid)
+            XCTAssertEqual(preview.result.states[fillet.id]?.title, "Blocked")
+            XCTAssertEqual(preview.result.blockingReference(for: fillet.id), proposedCause)
+            XCTAssertEqual(preview.result.active[transfer.id], transfer.version)
+            document.applyPreview()
+
+            let review = try XCTUnwrap(document.confirmation)
+            XCTAssertEqual(review.downstreamProblems.map(\.id), [fillet.id])
+            XCTAssertEqual(review.downstreamProblems.first?.message, preview.result.states[fillet.id]?.message)
+            XCTAssertEqual(document.part.package.manifest, original)
+            document.setReviewView(.current)
+            XCTAssertEqual(document.displayPart.blockingReference(for: fillet.id), previousCause)
+            document.setReviewView(.proposed)
+            XCTAssertEqual(document.displayPart.blockingReference(for: fillet.id), proposedCause)
+        }
+
+        try await reviewRetargeting()
+        document.cancelEditing()
+        XCTAssertEqual(document.part.package.manifest, original)
+        XCTAssertFalse(document.canUndo)
+        try await reviewRetargeting()
+        document.keepChange()
+        XCTAssertEqual(document.part.package.manifest.revision, original.revision + 1)
+        XCTAssertEqual(document.part.blockingReference(for: fillet.id), proposedCause)
+        XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, move.id))
+        document.undo()
+        XCTAssertEqual(document.part.blockingReference(for: fillet.id), previousCause)
+        XCTAssertEqual(document.part.active[stock.id], pocketed.version)
+        document.redo()
+        XCTAssertEqual(document.part.blockingReference(for: fillet.id), proposedCause)
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Reassigned Workpiece.maccad")
+        defer { reopened.cancelOperations() }
+        XCTAssertEqual(reopened.part.blockingReference(for: fillet.id), proposedCause)
+        XCTAssertEqual(reopened.part.active, document.part.active)
+    }
+
     @MainActor func testCutFilletBlockedReferenceCancelKeepUndoAndReplace() async throws {
         let part = makeHistory()
         var rectangle = SketchDraft()
