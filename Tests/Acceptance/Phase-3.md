@@ -2225,6 +2225,14 @@ In the zero-radius circular fixture, the seed cut, instances 2 and 4 coincided w
 
 The restored rectangular grid reopened in a fresh MacCad process as Valid at 42,462.882 mm³. Preview again showed 4 of 8 cut positions and zero omissions. The full hosted Xcode suite ran on an isolated snapshot of `e6e3d57` with the Hole changes, excluding concurrent onboarding edits. The build and suite finished in 160.21 seconds with 761 passes, three opt-in skips, and zero failures. All test instances exited. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Keep the last valid Sketch Outline preview
+
+In the native 60 × 40 mm First Plate sketch, a 2 mm inward offset produced a valid linked preview. Entering 21 mm reported that the outline collapsed. The inner outline stayed visible as a muted **Previous preview**, and **Preview** replaced **Apply Offset**. Entering 3 mm produced an applicable preview. Sketch Undo and Redo removed and restored the linked outline in one step, and Finish Sketch rebuilt the 60 × 40 × 8 mm wall at 4,512 mm³.
+
+Editing that linked offset produced a valid 4 mm preview. A subsequent rejected 21 mm edit kept it visible, and Cancel returned to the accepted 3 mm link. Four focused hosted tests passed, covering retained preview geometry and IDs, Apply gating and boundary changes, linked replay, and exact outline validation.
+
+The part reopened in a fresh native process with the 3 mm link and the Valid 4,512 mm³ extrusion. The full hosted Xcode suite ran on an isolated snapshot of `6164d8c` with the outline changes, excluding concurrent onboarding edits. It finished in 158.50 seconds with 761 passes, three opt-in skips, and zero failures. All test instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

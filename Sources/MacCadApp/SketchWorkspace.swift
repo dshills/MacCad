@@ -179,6 +179,7 @@ struct SketchOutlineInspector: View {
     @FocusState private var distanceFocused: Bool
 
     var body: some View {
+        let available = Set(document.sketchOutlineOptions.map(\.id))
         VStack(alignment: .leading, spacing: 12) {
             Text(outline.editingLink == nil ? "Offset Outline" : "Edit Outline Offset").font(.headline)
             Group {
@@ -186,7 +187,7 @@ struct SketchOutlineInspector: View {
                     Picker("Boundary", selection: Binding(get: { outline.boundary }, set: { document.setSketchOutlineBoundary($0) })) {
                         Text("Choose a curve").tag(nil as CADID?)
                         ForEach(Array(session.draft.entities.enumerated()), id: \.element.id) { index, entity in
-                            if !entity.construction && entity.curve.kind != .spline {
+                            if available.contains(entity.id) {
                                 Text("\(entity.curve.kind.rawValue.capitalized) \(index + 1)").tag(Optional(entity.id))
                             }
                         }
@@ -209,10 +210,10 @@ struct SketchOutlineInspector: View {
             }.disabled(document.isWorking)
             SketchOperationStatus(working: document.isWorking, workingTitle: "Checking Offset…", error: document.error, style: style)
             InspectorFooter(cancelShortcut: false, cancel: document.cancelSketchOutline,
-                            primaryTitle: outline.preview != nil ? "Apply Offset" : "Preview",
+                            primaryTitle: outline.previewIsCurrent ? "Apply Offset" : "Preview",
                             primaryShortcut: !distanceFocused,
-                            primaryDisabled: outline.preview != nil ? !document.canApplySketchOutline : (outline.boundary == nil || document.isWorking),
-                            primary: outline.preview != nil ? document.applySketchOutline : document.previewSketchOutline)
+                            primaryDisabled: outline.previewIsCurrent ? !document.canApplySketchOutline : (outline.boundary == nil || document.isWorking),
+                            primary: outline.previewIsCurrent ? document.applySketchOutline : document.previewSketchOutline)
         }.padding(14)
     }
 }
@@ -1307,7 +1308,9 @@ struct SketchCanvas: View {
                 context.stroke(plane.path(for: extensionPreview.added), with: .color(style.linear), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 4]))
             }
             if let preview = geometryPreview {
-                let previewInk = (document.sketchPattern?.previewIsCurrent == false || mirror?.previewIsCurrent == false) ? style.secondary : style.linear
+                let previousPreview = document.sketchPattern?.previewIsCurrent == false
+                    || mirror?.previewIsCurrent == false || outline?.previewIsCurrent == false
+                let previewInk = previousPreview ? style.secondary : style.linear
                 for entity in preview.session.draft.entities where preview.created.contains(entity.id) {
                     context.stroke(plane.path(for: entity.curve), with: .color(previewInk), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
                 }

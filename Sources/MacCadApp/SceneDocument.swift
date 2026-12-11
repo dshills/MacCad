@@ -2896,13 +2896,16 @@ final class SceneDocument: ObservableObject {
     }
     private func changeSketchOutline(_ change: (inout SketchOutlineDraft) -> Void) {
         guard !isWorking, var outline = sketchOutline else { return }
-        change(&outline); outline.preview = nil; sketchOutline = outline; error = nil
+        let boundary = outline.boundary
+        change(&outline)
+        if outline.boundary != boundary { outline.preview = nil }
+        outline.previewIsCurrent = false; sketchOutline = outline; error = nil
     }
     func cancelSketchOutline() { if sketchOutline != nil { cancelSketchPreviewSubEditor() } }
 
     func previewSketchOutline() {
         guard !isWorking, let outline = sketchOutline, let boundary = outline.boundary, let source = sketch else { return }
-        sketchOutline?.preview = nil
+        sketchOutline?.previewIsCurrent = false
         run(previewing: true) { document in
             let original = source.draft.outlineOffsets.first { $0.id == outline.editingLink }, unit = document.unit
             let input: SketchDimensionInput = if let original, source.dimensionFormulas[.outlineOffset(original.id)] == nil,
@@ -2926,13 +2929,16 @@ final class SceneDocument: ObservableObject {
                     distance: input.value, distanceFormula: input.formula, outward: outward, parameters: document.parameterValues)
             }
             let (preview, _) = try await document.evaluateSketchGeometry(proposed, source: offset.sourceIDs, created: offset.copiedIDs, action: "offset")
-            guard document.sketchOutline?.id == outline.id else { return }
-            document.sketchOutline?.preview = preview
+            guard var current = document.sketchOutline, current.id == outline.id else { return }
+            current.preview = preview; current.previewIsCurrent = true
+            document.sketchOutline = current
         }
     }
 
-    var canApplySketchOutline: Bool { canApplySketchGeometry(sketchOutline?.preview) }
-    func applySketchOutline() { applySketchGeometry(sketchOutline?.preview) }
+    var canApplySketchOutline: Bool {
+        sketchOutline?.previewIsCurrent == true && canApplySketchGeometry(sketchOutline?.preview)
+    }
+    func applySketchOutline() { if canApplySketchOutline { applySketchGeometry(sketchOutline?.preview) } }
 
     func makeSketchOutlineIndependent(_ id: CADID) {
         editSketchWithFormulas { draft, formulas in draft.makeOutlineOffsetIndependent(id); formulas[.outlineOffset(id)] = nil }

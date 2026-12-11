@@ -326,7 +326,7 @@ struct SketchOutlineDraft {
     var direction = Direction.inward
     var linked = true
     var editingLink: CADID?
-    var preview: SketchGeometryPreview?
+    var preview: SketchGeometryPreview?, previewIsCurrent = false
 }
 
 struct SketchFilletDraft {
