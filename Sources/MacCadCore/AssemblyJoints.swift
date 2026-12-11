@@ -155,6 +155,13 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
 
     public static func validate(_ joints: [Self]) throws { _ = try parentFirst(joints) }
 
+    public static func validate(_ joints: [Self], fittedLinks: [FittedPartFollowLink]) throws {
+        try validate(joints)
+        let graph = PlacementGraph(joints: joints, fittedLinks: fittedLinks)
+        guard graph.conflicts.isEmpty else { throw SketchError.invalid(PlacementGraph.conflictMessage) }
+        guard graph.pending.isEmpty else { throw SketchError.invalid(PlacementGraph.cycleMessage) }
+    }
+
     private static func parentFirst(_ joints: [Self]) throws -> [Self] {
         guard joints.count <= maximumCount else {
             throw SketchError.invalid("An assembly can contain up to \(maximumCount) joints.")
@@ -179,49 +186,85 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     }
 
     public static func solve(_ joints: [Self], in part: PartEvaluation, using geometry: GeometryService) async throws -> AssemblyPose {
-        let ordered = try parentFirst(joints)
-        func body(_ id: CADID) -> EvaluatedBody? { part.active[id].flatMap { part.versions[$0] } }
-
+        try validate(joints)
+        let graph = PlacementGraph(joints: joints, fittedLinks: liveFittedLinks(in: part))
         var pose = AssemblyPose.empty
-        var unavailable = Set<CADID>()
-        for joint in ordered {
+        var unavailable = graph.conflicts
+        for relationship in graph.ordered {
             try Task.checkCancellation()
-            defer {
-                if pose.diagnostics[joint.id] != nil { unavailable.insert(joint.child.bodyID) }
-            }
-            guard !unavailable.contains(joint.parent.bodyID) else {
-                pose.diagnostics[joint.id] = "The parent body's joint needs repair before this body can follow it."
+            if graph.conflicts.contains(relationship.childID) {
+                relationship.diagnose(PlacementGraph.conflictMessage, in: &pose)
                 continue
             }
-            guard let fixed = body(joint.parent.bodyID), let moving = body(joint.child.bodyID) else {
-                let role = body(joint.parent.bodyID) == nil ? "parent" : "moving"
-                pose.diagnostics[joint.id] = "The \(role) body is unavailable. Restore its solid or choose a replacement anchor."
+            if unavailable.contains(relationship.parentID) {
+                relationship.diagnose("Repair the parent body's placement before this body can follow it.", in: &pose)
+                unavailable.insert(relationship.childID)
                 continue
             }
+
             do {
-                let parentFrame = try await joint.anchorFrame(joint.parent, on: fixed, role: "parent", using: geometry)
-                let childFrame = try await joint.anchorFrame(joint.child, on: moving, role: "moving", using: geometry)
-                let parentPose = pose.placements[fixed.id] ?? .identity
-                let origin = parentPose.point(parentFrame.origin)
-                let axis = simd_normalize(parentPose.rotation.act(parentFrame.normal))
-                let parentRotation = parentPose.rotation * orientation(of: parentFrame)
-                let opposed = simd_quatd(real: 0, imag: SIMD3(1, 0, 0))
-                let hinge = simd_quatd(angle: joint.kind == .hinge ? joint.position : 0, axis: axis)
-                let rotation = simd_normalize(hinge * parentRotation * opposed * orientation(of: childFrame).inverse)
-                let offset = joint.kind == .slider ? joint.position * axis : .zero
-                let placement = AssemblyRigidPose(rotation: rotation, translation: origin + offset - rotation.act(childFrame.origin))
-                let placed = try await placement.placed(moving, using: geometry)
-                pose.bodies[moving.id] = placed
-                pose.placements[moving.id] = placement
-                pose.axisByJoint[joint.id] = AssemblyAxis(origin: origin, direction: axis)
+                let parentPose = pose.placements[relationship.parentID] ?? .identity
+                switch relationship {
+                case .joint(let joint):
+                    let solved = try await joint.solve(in: part, parentPose: parentPose, using: geometry)
+                    pose.bodies[solved.body.id] = solved.body
+                    pose.placements[solved.body.id] = solved.placement
+                    pose.axisByJoint[joint.id] = solved.axis
+                case .fitted(let link):
+                    let solved = try await link.solve(in: part, parentPose: parentPose, using: geometry)
+                    pose.bodies[solved.body.id] = solved.body
+                    pose.placements[solved.body.id] = solved.placement
+                }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 try Task.checkCancellation()
-                pose.diagnostics[joint.id] = error.localizedDescription
+                relationship.diagnose(error.localizedDescription, in: &pose)
+                unavailable.insert(relationship.childID)
             }
         }
+        for relationship in graph.pending {
+            try Task.checkCancellation()
+            let message = graph.conflicts.contains(relationship.childID) ? PlacementGraph.conflictMessage : PlacementGraph.cycleMessage
+            relationship.diagnose(message, in: &pose)
+        }
         return pose
+    }
+
+    /// The selected root and every descendant whose placement follows it.
+    public static func movingBodies(from bodyID: CADID, with joints: [Self], in part: PartEvaluation) -> Set<CADID> {
+        let relationships = joints.map(PlacementRelationship.joint) + liveFittedLinks(in: part).map(PlacementRelationship.fitted)
+        let children = Dictionary(grouping: relationships, by: \.parentID)
+        var moving: Set<CADID> = [], pending = [bodyID]
+        while let parent = pending.popLast() {
+            guard moving.insert(parent).inserted else { continue }
+            pending.append(contentsOf: (children[parent] ?? []).map(\.childID))
+        }
+        return moving
+    }
+
+    private static func liveFittedLinks(in part: PartEvaluation) -> [FittedPartFollowLink] {
+        part.fitFollowLinks.filter { part.active[$0.child.bodyId] != nil }
+    }
+
+    private func solve(in part: PartEvaluation, parentPose: AssemblyRigidPose, using geometry: GeometryService) async throws
+        -> (body: EvaluatedBody, placement: AssemblyRigidPose, axis: AssemblyAxis) {
+        func body(_ id: CADID) -> EvaluatedBody? { part.active[id].flatMap { part.versions[$0] } }
+        guard let fixed = body(parent.bodyID), let moving = body(child.bodyID) else {
+            let role = body(parent.bodyID) == nil ? "parent" : "moving"
+            throw SketchError.invalid("The \(role) body is unavailable. Restore its solid or choose a replacement anchor.")
+        }
+        let parentFrame = try await anchorFrame(parent, on: fixed, role: "parent", using: geometry)
+        let childFrame = try await anchorFrame(child, on: moving, role: "moving", using: geometry)
+        let origin = parentPose.point(parentFrame.origin)
+        let axis = simd_normalize(parentPose.rotation.act(parentFrame.normal))
+        let parentRotation = parentPose.rotation * Self.orientation(of: parentFrame)
+        let opposed = simd_quatd(real: 0, imag: SIMD3(1, 0, 0))
+        let hinge = simd_quatd(angle: kind == .hinge ? position : 0, axis: axis)
+        let rotation = simd_normalize(hinge * parentRotation * opposed * Self.orientation(of: childFrame).inverse)
+        let offset = kind == .slider ? position * axis : .zero
+        let placement = AssemblyRigidPose(rotation: rotation, translation: origin + offset - rotation.act(childFrame.origin))
+        return (try await placement.placed(moving, using: geometry), placement, AssemblyAxis(origin: origin, direction: axis))
     }
 
     private func anchorFrame(_ anchor: Anchor, on body: EvaluatedBody, role: String, using geometry: GeometryService) async throws -> SketchFrame {
@@ -244,18 +287,40 @@ public struct AssemblyRigidPose: Sendable {
     public let rotation: simd_quatd
     public let translation: SIMD3<Double>
 
+    public init(rotation: simd_quatd, translation: SIMD3<Double>) {
+        self.rotation = rotation
+        self.translation = translation
+    }
+
     public static let identity = Self(rotation: simd_quatd(real: 1, imag: .zero), translation: .zero)
 
     public func point(_ location: SIMD3<Double>) -> SIMD3<Double> { rotation.act(location) + translation }
 
-    fileprivate func placed(_ body: EvaluatedBody, using geometry: GeometryService) async throws -> EvaluatedBody {
-        if rotation.imag == .zero, translation == .zero { return body }
+    /// Apply the local pose first and this pose second.
+    public func composed(with local: Self) -> Self {
+        if isIdentity { return local }
+        if local.isIdentity { return self }
+        return Self(rotation: simd_normalize(rotation * local.rotation), translation: point(local.translation))
+    }
+
+    public var inverse: Self {
+        let inverseRotation = rotation.inverse
+        return Self(rotation: inverseRotation, translation: inverseRotation.act(-translation))
+    }
+
+    private var isIdentity: Bool {
+        rotation.imag == .zero && abs(rotation.real) == 1 && translation == .zero
+    }
+
+    func placed(_ body: EvaluatedBody, using geometry: GeometryService,
+                volumeFailure: String = "The joint could not preserve the moving body's exact solid volume.") async throws -> EvaluatedBody {
+        if isIdentity { return body }
         let solid = try await geometry.transform(body.scene.solid, by: ResolvedFaceMove(rotation: rotation, translation: translation))
         let scene = try await geometry.scene(for: solid)
         let source = body.scene.properties, result = scene.properties
         guard result.solidCount == source.solidCount, result.volume.isFinite,
               abs(result.volume - source.volume) <= max(1e-6, source.volume * 1e-8) else {
-            throw SketchError.invalid("The joint could not preserve the moving body's exact solid volume.")
+            throw SketchError.invalid(volumeFailure)
         }
         return EvaluatedBody(version: body.version, scene: scene, rgba: body.rgba)
     }
@@ -265,7 +330,93 @@ public struct AssemblyPose: Sendable {
     public fileprivate(set) var bodies: [CADID: EvaluatedBody] = [:]
     public fileprivate(set) var placements: [CADID: AssemblyRigidPose] = [:]
     public fileprivate(set) var diagnostics: [CADID: String] = [:]
+    public fileprivate(set) var fittedDiagnostics: [CADID: String] = [:]
     public fileprivate(set) var axisByJoint: [CADID: AssemblyAxis] = [:]
 
     public static let empty = Self()
+}
+
+private enum PlacementRelationship {
+    case joint(AssemblyJoint)
+    case fitted(FittedPartFollowLink)
+
+    var parentID: CADID {
+        switch self { case .joint(let joint): joint.parent.bodyID; case .fitted(let link): link.source.bodyId }
+    }
+
+    var childID: CADID {
+        switch self { case .joint(let joint): joint.child.bodyID; case .fitted(let link): link.child.bodyId }
+    }
+
+    func diagnose(_ message: String, in pose: inout AssemblyPose) {
+        switch self {
+        case .joint(let joint): pose.diagnostics[joint.id] = message
+        case .fitted(let link): pose.fittedDiagnostics[link.featureID] = message
+        }
+    }
+}
+
+private struct PlacementGraph {
+    static let conflictMessage = "A body can have only one placement parent. Turn off Follow Source Position or remove the competing joint."
+    static let cycleMessage = "Assembly joints and fitted parts form or depend on a placement cycle. Remove a relationship to restore placement."
+
+    let ordered: [PlacementRelationship]
+    let pending: [PlacementRelationship]
+    let conflicts: Set<CADID>
+
+    init(joints: [AssemblyJoint], fittedLinks: [FittedPartFollowLink]) {
+        let relationships = joints.map(PlacementRelationship.joint) + fittedLinks.map(PlacementRelationship.fitted)
+        var incoming: [CADID: Int] = [:], children: [CADID: [Int]] = [:]
+        for (index, relationship) in relationships.enumerated() {
+            incoming[relationship.childID, default: 0] += 1
+            children[relationship.parentID, default: []].append(index)
+        }
+        conflicts = Set(incoming.compactMap { $0.value > 1 ? $0.key : nil })
+
+        var roots: Set<CADID> = []
+        var ready = relationships.compactMap { relationship -> CADID? in
+            let parent = relationship.parentID
+            return incoming[parent] == nil && roots.insert(parent).inserted ? parent : nil
+        }
+        var cursor = 0, visited: Set<Int> = [], ordered: [PlacementRelationship] = []
+        while cursor < ready.count {
+            let parent = ready[cursor]
+            cursor += 1
+            for index in children[parent] ?? [] {
+                let relationship = relationships[index]
+                visited.insert(index)
+                ordered.append(relationship)
+                incoming[relationship.childID, default: 0] -= 1
+                if incoming[relationship.childID] == 0 { ready.append(relationship.childID) }
+            }
+        }
+        self.ordered = ordered
+        pending = relationships.enumerated().compactMap { visited.contains($0.offset) ? nil : $0.element }
+    }
+}
+
+private extension FittedPartFollowLink {
+    func solve(in part: PartEvaluation, parentPose: AssemblyRigidPose, using geometry: GeometryService) async throws
+        -> (body: EvaluatedBody, placement: AssemblyRigidPose) {
+        guard part.versions[source] != nil, let activeSource = part.active[source.bodyId],
+              part.versions[activeSource] != nil else {
+            throw SketchError.invalid("The fitted part's source is unavailable. Restore the solid or choose a new source.")
+        }
+        guard part.versions[child] != nil, let activeChild = part.active[child.bodyId],
+              let body = part.versions[activeChild] else {
+            throw SketchError.invalid("The fitted part's body is unavailable. Restore it before following the source.")
+        }
+
+        let reference = part.authoredPlacement(for: source), current = part.authoredPlacement(for: activeSource)
+        // The fitted solid is already authored along the source frame at its
+        // feature row. Apply only the subsequent source motion.
+        let placement = if reference.rotation.vector == current.rotation.vector && reference.translation == current.translation {
+            parentPose
+        } else {
+            parentPose.composed(with: current).composed(with: reference.inverse)
+        }
+        let placed = try await placement.placed(body, using: geometry,
+                                                volumeFailure: "Following the source could not preserve the fitted body's exact solid volume.")
+        return (placed, placement)
+    }
 }

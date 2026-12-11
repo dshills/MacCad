@@ -2881,6 +2881,16 @@ The first full run exposed an intermittent split-duct rejection. Preserving the 
 
 The final full hosted Xcode suite took 197.34 seconds with 860 passes, three opt-in skips, and zero failures. Source hashes matched before and after the run. All test instances exited. The disposable files and retired test state were cleared, managed scratch was empty, and temporary and recovery inventories matched their original baselines.
 
+## Linked fitted parts
+
+Built an Open Enclosure, L Bracket, and Adapter Sleeve from a 20 × 10 × 5 mm source with 2 mm clearance and 2 mm stock. OCCT returned one solid per fit with volumes of 2,520, 1,400, and 1,512 mm³. Each had 2 mm minimum source clearance and zero shared volume. Increasing the named source depth to 8 mm rebuilt the three solids to 3,024, 1,568, and 2,016 mm³ with the same body IDs.
+
+The hosted app exercised command search, named clearance, Preview, Cancel, Apply, timeline Edit Feature, turning off Follow Source Position, Undo/Redo, and save/reopen. An oversized fit retained its prior preview and disabled Apply. A floor Hole retained its support through a continued source insertion and whole-model reusable insertion. Two successive noncommuting rigid moves preserved the sleeve's 2 mm gap. A Slider carried the fit by 12 mm, and an attempted second placement parent was rejected.
+
+MacCad's local MCP executable independently previewed and applied the enclosure, measured 2 mm clearance with zero shared volume, and verified the 2,520 to 3,024 mm³ rebuild, Undo/Redo, and an unchanged fitted identity after saving and reopening. The desktop walkthrough tool could not capture the disposable MacCad window. Native editor coverage used the hosted application.
+
+The 13 focused Xcode tests passed. The full hosted suite reported 865 passes, three opt-in skips, and zero failures in 197.69 seconds. Source hashes matched before and after the run. All test processes exited, managed scratch was empty, and temporary and recovery inventories matched their starting values after cleanup.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

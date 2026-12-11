@@ -6,7 +6,7 @@ import simd
 public enum ModelDiagnostics {
     public enum Command: String {
         case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
-        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, thread
+        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread
         case stepImport, open, save
     }
     public enum Phase: String { case solve, evaluate, read, write }
@@ -130,6 +130,8 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var active: [CADID: BodyVersion] = [:]
     public fileprivate(set) var versions: [BodyVersion: EvaluatedBody] = [:]
     public fileprivate(set) var assembly = AssemblyPose.empty
+    private var authoredPlacements: [BodyVersion: AssemblyRigidPose] = [:]
+    private var fittedPartFeatures: [CADID] = []
     fileprivate(set) var geometryFailures: [CADID: GeometryFailure] = [:]
     private var consumers: [BodyVersion: CADID] = [:]
     private var featureIndices: [CADID: Int]
@@ -167,9 +169,43 @@ public struct PartEvaluation: Sendable {
         package.manifest.bodies.filter(\.visible).compactMap { active[$0.id].flatMap { versions[$0] } }
     }
 
+    public var fitFollowLinks: [FittedPartFollowLink] {
+        fittedPartFeatures.compactMap { id in
+            guard let feature = feature(id: id), case .fittedPart(let fit) = feature.parameters, fit.followsSource,
+                  case .target(let source)? = feature.inputs.first, let body = feature.outputs.first?.bodyId else { return nil }
+            return FittedPartFollowLink(featureID: feature.id, source: source, child: BodyVersion(body, feature.id))
+        }
+    }
+
+    public func authoredPlacement(for version: BodyVersion) -> AssemblyRigidPose {
+        authoredPlacements[version] ?? .identity
+    }
+
+    public func resolvedPlacement(for version: BodyVersion) -> AssemblyRigidPose {
+        let overlay = active[version.bodyId] == version ? assembly.placements[version.bodyId] : nil
+        return (overlay ?? .identity).composed(with: authoredPlacement(for: version))
+    }
+
+    public func fittedPartPlacement(for featureID: CADID) -> AssemblyRigidPose? {
+        guard let feature = feature(id: featureID), case .fittedPart = feature.parameters,
+              let id = feature.outputs.first?.bodyId, active[id] != nil,
+              assembly.fittedDiagnostics[featureID] == nil else { return nil }
+        return (assembly.placements[id] ?? .identity).composed(with: authoredPlacement(for: BodyVersion(id, featureID)))
+    }
+
+    public func fittedPartFollowsSource(_ bodyID: CADID) -> Bool {
+        guard active[bodyID] != nil else { return false }
+        return fitFollowLinks.contains { $0.child.bodyId == bodyID }
+    }
+
     /// Final assembly placement stays separate from the cached authored history.
     public func assembledBody(_ version: BodyVersion) -> EvaluatedBody? {
-        if active[version.bodyId] == version, let posed = assembly.bodies[version.bodyId] { return posed }
+        if active[version.bodyId] == version {
+            if let posed = assembly.bodies[version.bodyId] { return posed }
+            if !assembly.fittedDiagnostics.isEmpty, fitFollowLinks.contains(where: {
+                $0.child.bodyId == version.bodyId && assembly.fittedDiagnostics[$0.featureID] != nil
+            }) { return nil }
+        }
         return versions[version]
     }
 
@@ -324,6 +360,8 @@ public struct PartEvaluation: Sendable {
         result.states = states.filter { featureIDs.contains($0.key) }
         result.sketches = sketches.filter { featureIDs.contains($0.key) }
         result.versions = versions.filter { featureIDs.contains($0.key.featureId) }
+        result.authoredPlacements = authoredPlacements.filter { featureIDs.contains($0.key.featureId) }
+        result.fittedPartFeatures = fittedPartFeatures.filter(featureIDs.contains)
         result.holeLayoutFrames = holeLayoutFrames.filter { featureIDs.contains($0.key) }
         result.holeOutwardNormals = holeOutwardNormals.filter { featureIDs.contains($0.key) }
         result.holeEndPlanes = holeEndPlanes.filter { featureIDs.contains($0.key) }
@@ -564,6 +602,8 @@ public struct PartEvaluation: Sendable {
             let produced = feature.outputs.compactMap { previous.versions[BodyVersion($0.bodyId, feature.id)] }
             guard !produced.isEmpty else { return false }
             publish(produced, replacing: feature.updatedTarget, consuming: feature.consumedTools, by: feature.id)
+            for body in produced { authoredPlacements[body.version] = previous.authoredPlacements[body.version] }
+            if case .fittedPart = feature.parameters { fittedPartFeatures.append(feature.id) }
         }
         holeLayoutFrames[feature.id] = previous.holeLayoutFrames[feature.id]
         holeOutwardNormals[feature.id] = previous.holeOutwardNormals[feature.id]
@@ -578,6 +618,61 @@ public struct PartEvaluation: Sendable {
         resolvedBodyScalePivots[feature.id] = previous.resolvedBodyScalePivots[feature.id]
         states[feature.id] = .valid
         return true
+    }
+
+    fileprivate mutating func recordAuthoredPlacements(for featureID: CADID) {
+        guard let feature = feature(id: featureID) else { return }
+        if case .fittedPart = feature.parameters { fittedPartFeatures.append(featureID) }
+        let input = feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
+        for output in feature.outputs {
+            let version = BodyVersion(output.bodyId, featureID)
+            guard versions[version] != nil else { continue }
+            if case .fittedPart(let fit) = feature.parameters, let input {
+                authoredPlacements[version] = fit.fixedPlacement?.pose ?? authoredPlacement(for: input)
+            } else if case .transform = feature.parameters, let input {
+                let placement: AssemblyRigidPose
+                if let moved = resolvedAxisMoves[featureID] {
+                    placement = AssemblyRigidPose(rotation: moved.rotation, translation: moved.translation)
+                } else if let moved = resolvedFaceMoves[featureID] {
+                    placement = AssemblyRigidPose(rotation: moved.rotation, translation: moved.translation)
+                } else { continue }
+                authoredPlacements[version] = placement.composed(with: authoredPlacement(for: input))
+            } else if let copy = independentBodyCopy(version, producedBy: feature),
+                      case .move(let rotation, let translation) = copy.placement {
+                authoredPlacements[version] = AssemblyRigidPose(rotation: rotation, translation: translation)
+                    .composed(with: authoredPlacement(for: copy.source))
+            } else if let input, output.disposition == .update || splitSide(version) != nil {
+                authoredPlacements[version] = authoredPlacements[input]
+            } else if case .extrude(let p) = feature.parameters, p.mode == .newBody,
+                      case .profile(let id)? = feature.inputs.first, let frame = sketches[id]?.frame {
+                let basis = simd_double3x3(columns: (frame.xDirection, frame.yDirection, frame.normal))
+                authoredPlacements[version] = AssemblyRigidPose(rotation: simd_quatd(basis), translation: frame.origin)
+            }
+        }
+    }
+
+    fileprivate func checkFittedPartDependencies(for feature: Feature) throws {
+        guard !fittedPartFeatures.isEmpty else { return }
+        if case .transform = feature.parameters, case .target(let target)? = feature.inputs.first,
+           fittedPartFollowsSource(target.bodyId) {
+            throw GeometryFailure(.invalidInput, "Turn off Follow Source Position before moving the fitted part.",
+                                  fields: .target)
+        }
+        for case .projectedEdge(let target, _, _) in feature.projectedEdgeInputs {
+            if fittedPartFollowsSource(target.bodyId) {
+                throw GeometryFailure(.invalidInput, "Turn off Follow Source Position before linking sketch projections.",
+                                      fields: .support)
+            }
+        }
+        let geometryUpdates = [feature.materialChangeTarget].compactMap { $0 } + feature.consumedTools
+        guard !geometryUpdates.isEmpty else { return }
+        let alteredIDs = Set(geometryUpdates.map(\.bodyId))
+        for id in fittedPartFeatures {
+            guard let reader = self.feature(id: id), case .target(let source)? = reader.inputs.first,
+                  alteredIDs.contains(source.bodyId), let child = reader.outputs.first?.bodyId, active[child] != nil else { continue }
+            throw GeometryFailure(.invalidInput, "Insert this source edit before \(reader.name) so its fitted part can rebuild.",
+                                  fields: .target)
+        }
     }
 }
 
@@ -715,19 +810,20 @@ public struct PartEvaluator: Sendable {
             try Task.checkCancellation()
             let feature = result.package.manifest.features[index]
             guard feature.enabled else { result.states[feature.id] = .suppressed; continue }
-            // Reuse only geometry whose inputs were also reused. Active targets and
-            // tools must still match at this point in the new history.
-            if let previous, let old = cached[feature.id], old.enabled,
-               previous.states[feature.id] == .valid, old.parameters == feature.parameters,
-               old.requiresExplicitTangentEdges == feature.requiresExplicitTangentEdges,
-               old.inputs == feature.inputs, old.outputs == feature.outputs,
-               feature.inputs.compactMap(\.producer).allSatisfy(reused.contains),
-               result.reuse(feature, from: previous) {
-                reused.insert(feature.id); continue
-            }
             do {
+                try result.checkFittedPartDependencies(for: feature)
+                // Reuse requires the same active inputs in the new history.
+                if let previous, let old = cached[feature.id], old.enabled,
+                   previous.states[feature.id] == .valid, old.parameters == feature.parameters,
+                   old.requiresExplicitTangentEdges == feature.requiresExplicitTangentEdges,
+                   old.inputs == feature.inputs, old.outputs == feature.outputs,
+                   feature.inputs.compactMap(\.producer).allSatisfy(reused.contains),
+                   result.reuse(feature, from: previous) {
+                    reused.insert(feature.id); continue
+                }
                 try await evaluate(feature, index: index, result: &result, decodedImports: decodedImports)
                 result.states[feature.id] = .valid
+                result.recordAuthoredPlacements(for: feature.id)
             } catch is CancellationError { throw CancellationError() }
             catch let failure as GeometryFailure {
                 result.geometryFailures[feature.id] = failure
@@ -743,8 +839,9 @@ public struct PartEvaluator: Sendable {
                 result.states[feature.id] = .failed(error.localizedDescription)
             }
         }
-        if includingAssembly, !package.manifest.assemblyJoints.isEmpty {
+        if includingAssembly, !package.manifest.assemblyJoints.isEmpty || !result.fitFollowLinks.isEmpty {
             result.assembly = try await AssemblyJoint.solve(package.manifest.assemblyJoints, in: result, using: geometry)
+            for (id, message) in result.assembly.fittedDiagnostics { result.states[id] = .blocked(message) }
         }
         return result
     }
@@ -1089,6 +1186,12 @@ public struct PartEvaluator: Sendable {
             try publishBodies([(Feature.bodyInstanceOutputKey(for: source.id), try await geometry.scene(for: placed.solid), nil)],
                               rgba: source.rgba, initialAppearance: appearance, for: feature, at: index, result: &result)
             result.resolvedAxisMoves[feature.id] = placed.placement
+        case .fittedPart(let parameters):
+            let source = try requireTarget(feature, in: result, role: .source, message: "Select a source body for the fitted part.")
+            let scene = try await FittedPartGeometry.build(source: source.scene.solid, parameters: parameters,
+                                                           sourcePlacement: result.authoredPlacement(for: source.version),
+                                                           featureID: feature.id, using: geometry)
+            try publishBodies([(Feature.fittedPartOutputKey(for: feature.id), scene, nil)], for: feature, at: index, result: &result)
         case .bodyScale(let parameters):
             let body = try requireTarget(feature, in: result, message: "Select the body to scale.")
             let scaled = try await geometry.scaleResolvingPivot(body.scene.solid, by: parameters)
@@ -1489,6 +1592,20 @@ private extension Feature {
         return nil
     }
 
+    var materialChangeTarget: BodyVersion? {
+        switch parameters {
+        case .extrude(let p) where p.mode != .newBody: break
+        case .revolve(let p) where p.mode != .newBody: break
+        case .sweep(let p) where p.mode != .newBody: break
+        case .bodyPattern(let p) where p.result == .joinSource: break
+        case .bodyMirror(let p) where p.result == .joinSource: break
+        case .loftOnBody, .bodySplit, .hole, .thread, .shell, .draft, .boolean, .bodyScale,
+             .fillet, .variableFillet, .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: break
+        default: return nil
+        }
+        return inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
+    }
+
     var command: ModelDiagnostics.Command {
         switch parameters {
         case .sketch: .sketch; case .extrude(let p): p.mode == .cut ? .cut : .extrude
@@ -1497,7 +1614,7 @@ private extension Feature {
         case .shell: .shell; case .draft: .draft; case .transform: .transform
         case .thread: .thread
         case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale
-        case .bodyInstance: .bodyInstance
+        case .bodyInstance: .bodyInstance; case .fittedPart: .fittedPart
         case .fillet, .variableFillet: .fillet; case .importSTEP: .stepImport
         }
     }

@@ -240,14 +240,15 @@ struct FeatureReferences {
     struct Dependent: Identifiable { let feature: Link, roles: [String]; var id: CADID { feature.id } }
 
     private enum Role: String {
-        case datum = "Sketch plane", profile = "Profile", target = "Target body", tool = "Tool body"
+        case datum = "Sketch plane", profile = "Profile", target = "Target body", source = "Source body", tool = "Tool body"
         case face = "Support face", edge = "Edge", pathNormal = "Path-normal plane", projectedEdge = "Projected edge"
         case vertex = "Sketch plane vertex", holeLayout = "Layout sketch"
         init(_ input: FeatureInput, for parameters: Feature.Parameters) {
             self = switch input {
             case .datum: .datum; case .pathNormal: .pathNormal
             case .profile: if case .hole = parameters { .holeLayout } else { .profile }
-            case .target: .target; case .tool: .tool; case .face: .face; case .edge: .edge
+            case .target: if case .fittedPart = parameters { .source } else { .target }
+            case .tool: .tool; case .face: .face; case .edge: .edge
             case .vertex: .vertex; case .projectedEdge: .projectedEdge
             }
         }
@@ -1533,6 +1534,11 @@ struct WorkspaceView: View {
             }
             return values + axes.enumerated().map { .init("Move \($1)", .length(t.translation[$0]), input: .translation($0)) }
                 + axes.enumerated().map { .init("Rotate \($1)", .angle(t.rotation[$0]), input: .rotation($0)) }
+        case .fittedPart(let parameters):
+            return [.init("Shape", .text(parameters.kind.title)),
+                    .init("Clearance", .length(parameters.clearance), input: .fitClearance),
+                    .init("Wall Thickness", .length(parameters.thickness), input: .amount),
+                    .init("Position", .text(parameters.followsSource ? "Follows Source" : "Fixed"))]
         case .bodyScale(let parameters):
             var values: [FeatureValue] = [.init("Scale Factor", .number(parameters.factor), input: .amount),
                                           .init("Scale Pivot", .text(ModelCommand.TransformPivot(parameters.pivot).rawValue))]
@@ -1677,6 +1683,8 @@ struct WorkspaceView: View {
             if let instance = document.linkedInstanceFeatureID(for: body.id) { makeIndependentButton(for: instance) }
             Button("Create Linked Instance…", systemImage: "link") { document.beginCommand(.bodyInstance) }
                 .disabled(!document.canBegin(.bodyInstance))
+            Button("Build Fitted Part…", systemImage: "shippingbox") { document.beginCommand(.fittedPart) }
+                .disabled(!document.canBegin(.fittedPart))
             if document.canEditSourceBeforeInstances(body.id) {
                 Button("Edit Source Before Instances…", systemImage: "arrow.turn.down.right") {
                     document.editSourceBeforeInstances(body.id)
@@ -2155,6 +2163,7 @@ private struct ModelingInspectorView: View {
                         if let hole = command.hole { holeFields(hole) }
                         else if command.kind == .boolean { booleanFields }
                         else if command.kind.usesRigidPlacement { transformFields }
+                        else if command.kind == .fittedPart { fittedPartFields }
                         else if command.kind == .bodyScale { bodyScaleFields }
                         else if command.kind == .bodyPattern { bodyPatternPlaneFields }
                         else if command.kind.usesSolidPlane { solidPlaneFields }
@@ -2238,6 +2247,7 @@ private struct ModelingInspectorView: View {
         case .bodyPattern: "Fit Pattern"
         case .bodyMirror: "Fit Mirror"
         case .bodyInstance: "Fit Source and Instance"
+        case .fittedPart: "Fit Source and Part"
         case .bodySplit: "Fit Split"
         default: nil
         }
@@ -3154,6 +3164,28 @@ private struct ModelingInspectorView: View {
             .help(active ? "Stop choosing the \(label)" : "Pick \(label) in viewport")
             .accessibilityLabel("Pick \(label) in viewport").accessibilityAddTraits(active ? .isSelected : [])
             .disabled(!active && !document.canPickBody(for: role))
+        }
+    }
+
+    private var fittedPartFields: some View {
+        let unit = document.unit.rawValue
+        let opening = switch command.fittedPartKind {
+        case .enclosure: "Opens along the source’s local +Z axis."
+        case .bracket: "The back sits on the source’s local −Y side."
+        case .sleeve: "Opens at both ends along the source’s local Z axis."
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Shape", selection: field(\.fittedPartKind)) {
+                ForEach(FittedPartKind.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            Text("Uses the source’s local bounding box. \(opening)")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            labeledDimension("Clearance (\(unit))", label: "Fit clearance", input: .fitClearance, maxWidth: 130)
+                .help("Gap between the source bounds and each adjacent inside wall")
+            labeledDimension("Wall Thickness (\(unit))", label: "Wall thickness", input: .amount, maxWidth: 130)
+            Toggle("Follow Source Position", isOn: Binding(get: { command.fittedPartFollowsSource },
+                                                           set: document.setFittedPartFollowsSource))
+                .help("Turn off to keep the fitted part in its current position while its size follows the source")
         }
     }
 

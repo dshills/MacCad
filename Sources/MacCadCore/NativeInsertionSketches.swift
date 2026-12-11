@@ -62,7 +62,7 @@ struct NativeInsertionSketches {
         // The importer remaps import occurrences and their immutable payload paths separately.
         case .loft, .hollowLoft, .loftOnBody, .thread, .boolean, .fillet, .chamfer, .shell, .draft, .variableFillet,
              .twoDistanceChamfer, .distanceAngleChamfer, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit,
-             .bodyInstance, .importSTEP:
+             .bodyInstance, .fittedPart, .importSTEP:
             return sourceFeature.parameters
         }
     }

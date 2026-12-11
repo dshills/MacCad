@@ -487,6 +487,7 @@ extension Feature.Parameters {
         case .distanceAngleChamfer: return [(.amount, .length), (.chamferAngle, .angle)]
         case .shell(let p):
             return p.floorThickness == nil ? [(.amount, .length)] : [(.amount, .length), (.floorThickness, .length)]
+        case .fittedPart: return [(.fitClearance, .length), (.amount, .length)]
         case .transform(let p), .bodyInstance(let p):
             if case .transform = self, p.faceAlignment != nil { return [(.alignmentGap, .length), (.alignmentTwist, .angle)] }
             var fields = (0..<3).map { (ModelInputError.Field.rotation($0), ParameterKind.angle) }
@@ -684,6 +685,10 @@ extension Feature.Parameters {
             return .twoDistanceChamfer(try .init(distance: value(.amount, p.distance), otherDistance: value(.otherChamferDistance, p.otherDistance)))
         case .distanceAngleChamfer(let p):
             return .distanceAngleChamfer(try .init(distance: value(.amount, p.distance), angle: value(.chamferAngle, p.angle)))
+        case .fittedPart(let p):
+            return .fittedPart(try FittedPartParameters(kind: p.kind, clearance: value(.fitClearance, p.clearance),
+                                                        thickness: value(.amount, p.thickness), followsSource: p.followsSource,
+                                                        fixedPlacement: p.fixedPlacement))
         case .transform(var p), .bodyInstance(var p):
             if let alignment = p.faceAlignment {
                 guard case .transform = self else { throw SketchError.invalid("A linked instance requires a rigid placement.") }

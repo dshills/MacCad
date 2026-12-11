@@ -124,6 +124,14 @@ Edit an upstream source feature to rebuild all instances that depend on it. To a
 
 Use this workflow for a standalone distance extrusion, its local Cuts, Holes, Fillets, Chamfers, and rigid moves, or a standalone STEP body. If the source uses another body's geometry, or a required reference cannot be verified on the copy, MacCad reports the issue and keeps the link.
 
+## Build a fitted part
+
+1. Select a source solid and choose **Model → Build Fitted Part…**, or search for **Build Fitted Part** with Command-K. Choose **Open Enclosure**, **L Bracket**, or **Adapter Sleeve**. The enclosure opens along the source's local +Z, the bracket has a base and a back on local −Y, and the sleeve is open at both local Z ends.
+2. Enter **Clearance** and **Wall thickness**. Both fields accept named length expressions. The fit uses the source's rectangular bounds in its local axes. Use **Preview** and **Fit Source and Part** to check the result, then **Apply** to add a separate body. **Cancel** keeps the current model.
+3. To change the shape, dimensions, or source, use **Edit Feature** on the **Fitted Part** row. To add or remove material on the source, choose **Insert Before…** on the fitted feature and keep **Continue Body History** enabled. The fit rebuilds from that source version.
+
+With **Follow Source Position** on, the part follows both rigid source moves and the source's applied assembly pose. Turn it off to hold the current pose while the fit still rebuilds from source dimensions. You can then move it independently, make it the moving body of a joint, or link its edges into a sketch. To reuse a saved fit together with its source, use **Insert Reusable Part → All Bodies**.
+
 ## Connect bodies and check motion
 
 1. Open **Model → Assembly Motion…** or search for **Assembly Motion** with Command-K. Choose **Add Joint**, then **Fixed**, **Hinge**, or **Slider**.

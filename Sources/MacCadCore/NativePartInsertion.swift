@@ -279,7 +279,7 @@ public struct NativePartInsertion: Sendable {
         let identity = String(segments[1])
         let replacement: CADID?
         switch segments[0] {
-        case "loft", "sweep": replacement = featureIDs.first { $0.key.description == identity }?.value
+        case "loft", "sweep", "fit": replacement = featureIDs.first { $0.key.description == identity }?.value
         case "target", "instance", "mirror", "split", "pattern": replacement = bodyIDs.first { $0.key.description == identity }?.value
         default: return key
         }
@@ -434,12 +434,21 @@ public struct NativePartInsertion: Sendable {
                 throw Self.invalid("Could not preserve the saved pose of assembly joint ‘\(original.name)’.")
             }
         }
+        for link in source.fitFollowLinks where originals.contains(link.child.bodyId) {
+            guard let state = source.active[link.child.bodyId] else { continue }
+            guard let featureID = featureIDs[link.featureID], current.assembly.fittedDiagnostics[featureID] == nil,
+                  let old = source.assembledBody(state), let new = current.assembledBody(mapped(state)),
+                  try await Self.sameSolid(old, new, using: geometry) else {
+                throw Self.invalid("Could not preserve the saved placement of a fitted part.")
+            }
+        }
         for (id, state) in destination.states where current.states[id] != state {
             throw Self.invalid("The insertion changed the state of an existing feature.")
         }
         guard destination.assembly.diagnostics.allSatisfy({ current.assembly.diagnostics[$0.key] == $0.value }),
-              current.assembly.diagnostics.count == destination.assembly.diagnostics.count else {
-            throw Self.invalid("The insertion changed existing assembly joint diagnostics.")
+              current.assembly.diagnostics.count == destination.assembly.diagnostics.count,
+              current.assembly.fittedDiagnostics == destination.assembly.fittedDiagnostics else {
+            throw Self.invalid("The insertion changed existing assembly placement diagnostics.")
         }
     }
 

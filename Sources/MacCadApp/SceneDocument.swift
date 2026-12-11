@@ -3916,7 +3916,7 @@ final class SceneDocument: ObservableObject {
         case .thread: return authoringPart.bodies.contains { !threadWallChoices(on: $0.version).isEmpty }
         case .shell: return authoringPart.bodies.contains { canShell($0.version) }
         case .boolean: return authoringPart.bodies.count >= 2
-        case .chamfer, .fillet, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit, .bodyInstance, .draft:
+        case .chamfer, .fillet, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit, .bodyInstance, .fittedPart, .draft:
             return !authoringPart.bodies.isEmpty
         }
     }
@@ -4188,6 +4188,7 @@ final class SceneDocument: ObservableObject {
         var draft = ModelCommand(kind: kind, profile: profile?.id, target: target, amount: amount, storedAmount: splitOffset,
                                  axis: axes(in: profile?.id).first?.id, booleanTools: tools).usingParameters(parameterValues)
         draft.loadPattern(nil, unit: unit)
+        if kind == .fittedPart { draft.loadFittedPart(nil, unit: unit) }
         if kind == .bodyScale { draft.transformPivot = .centroid }
         if kind == .thread {
             draft.loadThreadDimensions(nil, unit: unit)
@@ -4223,6 +4224,26 @@ final class SceneDocument: ObservableObject {
         }
         command = draft; error = nil; viewportGeneration = UUID()
         if kind == .draft, let face = planarSupport, face.version == target { setDraftNeutral(face.key) }
+    }
+
+    func setFittedPartFollowsSource(_ follows: Bool) {
+        guard let command, command.kind == .fittedPart, follows != command.fittedPartFollowsSource else { return }
+        let fixedPlacement: FittedPartPlacement?
+        if follows {
+            fixedPlacement = nil
+        } else {
+            guard let pose = authoringPart.fittedPartPlacement(for: command.id) ?? command.target.flatMap({ source in
+                authoringPart.versions[source] == nil ? nil : authoringPart.resolvedPlacement(for: source)
+            }) else {
+                reportInputIssue("Choose an available source body before fixing the fitted part position.", field: .target)
+                return
+            }
+            fixedPlacement = FittedPartPlacement(pose)
+        }
+        changeCommand {
+            $0.fittedPartFollowsSource = follows
+            $0.fittedPartFixedPlacement = fixedPlacement
+        }
     }
 
     private func linkedInstanceStartingOffset(for bounds: SolidProperties) -> [Double] {
@@ -4853,6 +4874,10 @@ final class SceneDocument: ObservableObject {
                 draft.alignmentGap = Dimensions.format(a.gap, unit: unit); draft.alignmentTwist = ModelCommand.angleText(a.twist)
                 draft.alignmentNormalRelation = a.normalRelation
             }
+            return ready(draft)
+        case .fittedPart(let parameters):
+            var draft = editor(.fittedPart)
+            draft.loadFittedPart(parameters, unit: unit)
             return ready(draft)
         case .bodyScale(let parameters):
             var draft = editor(.bodyScale, amount: ModelCommand.numberText(parameters.factor))
@@ -5994,7 +6019,7 @@ final class SceneDocument: ObservableObject {
                 if command.usesHoleSketchCenters { throw ModelInputError("Choose an available layout sketch.", fields: .profile) }
                 throw ModelInputError("Select an available sketch profile.", fields: .profile)
             case .target(let target) where !available.contains(where: { $0.version == target }):
-                throw ModelInputError("Select an available target body.", fields: .target)
+                throw ModelInputError("Select an available \(command.bodyRoleTitle(.target).lowercased()) body.", fields: .target)
             case .tool(let tool) where !available.contains(where: { $0.version == tool }):
                 throw ModelInputError("Replace Tool \(index), \(bodyDisplayNames.label(for: tool.bodyId)), or remove it from the Boolean.",
                                       fields: [.tool], subshapeKey: tool.bodyId.description)
@@ -6607,9 +6632,9 @@ final class SceneDocument: ObservableObject {
     private func interferenceReport(for evaluation: PartEvaluation) async throws -> AssemblyInterference.Report {
         let report = try await AssemblyInterference.check(bodies: evaluation.assembledBodies,
                                                          moving: Set(evaluation.active.keys), using: geometry)
-        return .init(overlaps: report.overlaps, issues: report.issues + evaluation.assembly.diagnostics.values.sorted().map {
-            .poseUnavailable($0)
-        })
+        let pose = evaluation.assembly
+        let placementIssues = Array(pose.diagnostics.values) + Array(pose.fittedDiagnostics.values)
+        return .init(overlaps: report.overlaps, issues: report.issues + placementIssues.sorted().map { .poseUnavailable($0) })
     }
 
     func previewAssemblyMotion(_ joints: [AssemblyJoint]) {
@@ -6655,17 +6680,14 @@ final class SceneDocument: ObservableObject {
             let joint = prepared[index], before = document.part
             let saved = document.assemblyMotionJoints.first(where: { $0.id == id })?.position ?? 0
             let start = min(joint.maximum, max(joint.minimum, saved))
-            var moving: Set<CADID> = [joint.child.bodyID], previousCount = 0
-            while previousCount != moving.count {
-                previousCount = moving.count
-                for link in prepared where moving.contains(link.parent.bodyID) { moving.insert(link.child.bodyID) }
-            }
+            let moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: prepared, in: before)
             let samples = try await AssemblyInterference.checkTravel(from: start, to: joint.position, moving: moving,
                                                                     using: document.geometry) { value in
                 var configuration = prepared
                 configuration[index] = try joint.withPosition(value)
                 let result = try await AssemblyJoint.solve(configuration, in: before, using: document.geometry)
-                if let failure = result.diagnostics.values.sorted().first { throw SketchError.invalid(failure) }
+                let placementIssues = Array(result.diagnostics.values) + Array(result.fittedDiagnostics.values)
+                if let failure = placementIssues.min() { throw SketchError.invalid(failure) }
                 return before.bodies.map { result.bodies[$0.id] ?? $0 }
             }
             try Task.checkCancellation()

@@ -2090,6 +2090,49 @@ public struct LoftOnBodyParameters: Equatable, Sendable {
     }
 }
 
+public enum FittedPartKind: String, Codable, CaseIterable, Sendable {
+    case enclosure, bracket, sleeve
+
+    public var title: String {
+        switch self {
+        case .enclosure: "Open Enclosure"
+        case .bracket: "L Bracket"
+        case .sleeve: "Adapter Sleeve"
+        }
+    }
+}
+
+public struct FittedPartParameters: Codable, Equatable, Sendable {
+    public static let clearanceRange = 0.0...100_000.0
+    public static let thicknessRange = ModelLimits.positiveLength
+    public let kind: FittedPartKind
+    public let clearance: Double
+    public let thickness: Double
+    public let followsSource: Bool
+    public let fixedPlacement: FittedPartPlacement?
+
+    public init(kind: FittedPartKind, clearance: Double, thickness: Double, followsSource: Bool = true,
+                fixedPlacement: FittedPartPlacement? = nil) throws {
+        self.kind = kind
+        self.clearance = try requireInRange(clearance, Self.clearanceRange,
+                                           "Enter a clearance from 0 to 100,000 mm.", fields: .fitClearance)
+        self.thickness = try requireInRange(thickness, Self.thicknessRange,
+                                           "Enter a thickness from 0.001 to 100,000 mm.", fields: .amount)
+        guard followsSource == (fixedPlacement == nil) else {
+            throw SketchError.invalid("An independently placed fitted part needs a saved placement.")
+        }
+        try fixedPlacement?.validate()
+        self.followsSource = followsSource
+        self.fixedPlacement = fixedPlacement
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.wireContainer(requiring: ["kind", "clearance", "thickness", "followsSource", "fixedPlacement"])
+        try self.init(kind: values.get("kind"), clearance: values.get("clearance"), thickness: values.get("thickness"),
+                      followsSource: values.get("followsSource"), fixedPlacement: values.getPresent("fixedPlacement"))
+    }
+}
+
 public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public static let loftSectionCount = 2...8
     public static let loftWallThicknessRange = ModelLimits.positiveLength
@@ -2104,6 +2147,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case twoDistanceChamfer(TwoDistanceChamferParameters), distanceAngleChamfer(DistanceAngleChamferParameters)
         case transform(RigidTransform), bodyScale(BodyScaleParameters)
         case bodyPattern(BodyPatternParameters), bodyMirror(BodyMirrorParameters), bodySplit(BodySplitParameters), bodyInstance(RigidTransform)
+        case fittedPart(FittedPartParameters)
         case importSTEP(String, [ImportedPart])
         public var title: String {
             switch self {
@@ -2116,6 +2160,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .shell: "Shell"; case .draft: "Draft Faces"; case .transform: "Move / Rotate"
             case .bodyPattern: "Body Pattern"; case .bodyMirror: "Mirror Body"; case .bodySplit: "Split Body"; case .bodyScale: "Scale Body"
             case .bodyInstance: "Linked Instance"
+            case .fittedPart: "Fitted Part"
             case .importSTEP: "Import STEP"
             }
         }
@@ -2146,6 +2191,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public private(set) var requiresExplicitTangentEdges = true
 
     public static func bodyInstanceOutputKey(for source: CADID) -> String { "instance/\(source)" }
+    public static func fittedPartOutputKey(for feature: CADID) -> String { "fit/\(feature)" }
 
     public var sketchPlaneInputs: [FeatureInput] { Array(inputs.prefix { !$0.isProjectedEdge }) }
     public var projectedEdgeInputs: [FeatureInput] { inputs.filter(\.isProjectedEdge) }
@@ -2416,6 +2462,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "bodyMirror": parameters = .bodyMirror(try object.get("parameters"))
         case "bodySplit": parameters = .bodySplit(try object.get("parameters"))
         case "bodyInstance": parameters = .bodyInstance(try object.get("parameters"))
+        case "fittedPart": parameters = .fittedPart(try object.get("parameters"))
         case "boolean":
             try body.requireKeys(["operation", "keepTool"])
             parameters = .boolean(try body.get("operation"), keepTool: try body.getPresent("keepTool") ?? false)
@@ -2491,6 +2538,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .bodyMirror(let p): try encodePayload("bodyMirror", p)
         case .bodySplit(let p): try encodePayload("bodySplit", p)
         case .bodyInstance(let p): try encodePayload("bodyInstance", p)
+        case .fittedPart(let p): try encodePayload("fittedPart", p)
         case .boolean(let operation, let keepTool):
             try encodeNested("boolean") {
                 try $0.encode(operation, forKey: "operation")

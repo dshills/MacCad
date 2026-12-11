@@ -1046,6 +1046,12 @@ public struct PartManifest: Codable, Equatable, Sendable {
                           output.disposition == .create && output.bodyId != source.bodyId
                               && Self.validDerivedOutput(output, prefix: "instance/")
                       }) else { throw invalidRoles() }
+            case .fittedPart:
+                guard feature.inputs.count == 1, case .target(let source) = feature.inputs[0],
+                      feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
+                          output.disposition == .create && output.bodyId != source.bodyId && output.sweepCaps == nil
+                              && output.provenanceKey == Feature.fittedPartOutputKey(for: feature.id)
+                      }) else { throw invalidRoles() }
             case .bodyScale:
                 guard feature.inputs.count == 1, case .target(let target) = feature.inputs[0],
                       validUpdate(feature.outputs, target) else { throw invalidRoles() }

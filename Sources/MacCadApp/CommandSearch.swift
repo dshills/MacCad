@@ -38,6 +38,7 @@ struct CommandSearch: View {
             case .bodyPattern: ("rectangular circular polar array duplicate repeat solid join connected tile", solid)
             case .bodyMirror: ("reflect opposite handed duplicate solid plane symmetric join half merge", solid)
             case .bodyInstance: ("linked component instance source copy associative repeat placement", solid)
+            case .fittedPart: ("enclosure bracket sleeve fit clearance wall thickness linked source", solid)
             case .bodySplit: ("slice partition divide separate solid plane halves", solid)
             case .shell: ("hollow enclosure housing wall thickness floor cavity cap", "Create or import a solid with a planar face")
             case .draft: ("taper mold mould casting neutral face pull", solid)

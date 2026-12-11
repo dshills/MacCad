@@ -2137,6 +2137,7 @@ extension Feature.Parameters {
         case .bodyPattern: "square.grid.2x2"
         case .bodyMirror: "rectangle.split.2x1"
         case .bodyInstance: "link"
+        case .fittedPart: "shippingbox"
         case .bodySplit: "square.split.2x1"
         case .shell: "cube.transparent"
         case .draft: "angle"

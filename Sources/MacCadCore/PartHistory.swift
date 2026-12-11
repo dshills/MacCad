@@ -124,6 +124,9 @@ public final class PartHistory {
                 throw SketchError.invalid(diagnostic)
             }
         }
+        for (id, diagnostic) in result.assembly.fittedDiagnostics where before.assembly.fittedDiagnostics[id] != diagnostic {
+            throw SketchError.invalid(diagnostic)
+        }
         return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
     }
 
@@ -147,11 +150,14 @@ public final class PartHistory {
         var continuation: CADID?
         if continuingBody, feature.enabled, let version = insertionTarget(of: feature) {
             let replacement = BodyVersion(version.bodyId, feature.id)
-            // Unlike a material operation, a linked instance reads the source
-            // without consuming it. Each reader follows the inserted version.
+            // Nonconsuming readers follow the inserted version.
             for index in package.manifest.features.indices.dropFirst(boundary) {
-                guard case .bodyInstance = package.manifest.features[index].parameters,
-                      package.manifest.features[index].inputs == [.target(version)] else { continue }
+                let reader = package.manifest.features[index]
+                switch reader.parameters {
+                case .bodyInstance, .fittedPart: break
+                default: continue
+                }
+                guard reader.inputs == [.target(version)] else { continue }
                 package.manifest.features[index].inputs = [.target(replacement)]
             }
             if let consumer = current.consumer(of: version),
@@ -217,6 +223,10 @@ public final class PartHistory {
             try await preserveReferences(in: &package, after: changed, basedOn: base)
         }
         let result = try await evaluator.evaluate(package, reusing: base, parametersResolved: true)
+        if let editing, case .fittedPart? = result.package.manifest.features.first(where: { $0.id == editing })?.parameters {
+            let links = result.fitFollowLinks.filter { result.active[$0.child.bodyId] != nil }
+            try AssemblyJoint.validate(result.package.manifest.assemblyJoints, fittedLinks: links)
+        }
         if let editing, let failure = result.geometryFailures[editing] { throw failure }
         if let editing, let message = result.states[editing]?.message { throw SketchError.invalid(message) }
         if validatingParameterSketches {
