@@ -1424,6 +1424,16 @@ public final class GeometryService: Sendable {
         }
     }
 
+    public func socketHeadFastener(_ parameters: SocketHeadFastenerParameters, id: CADID) async throws -> Solid {
+        let head = parameters.size.socketHead
+        return try await runWithCString(id.description) { seed in
+            try self.makeSolid {
+                mcg_make_socket_head_fastener(parameters.size.nominalDiameter, parameters.length, head.diameter,
+                                               head.height, head.socketAcrossFlats, head.socketDepth, seed, $0)
+            }
+        }
+    }
+
     func leadScrew(_ screw: LeadScrewParameters, id: CADID) async throws -> Solid {
         try await runLeadHardware(id: id) { seed, cancellation, output in
             mcg_make_lead_screw_cancellable(screw.nominalDiameter, screw.pitch, screw.length, Int32(screw.starts),
@@ -1716,6 +1726,35 @@ public final class GeometryService: Sendable {
                 }
                 return unchanged != 0
             }
+        }
+    }
+
+    /// Proves that each authored position removed a complete nominal shaft and it remains open in the live solid.
+    public func authoredHoleShaftsProven(stock: Solid, drilled: Solid, current: Solid, centers: [SIMD3<Double>],
+                                        outward: SIMD3<Double>, diameter: Double, seatDepth: Double, shaftLength: Double?,
+                                        currentCenters: [SIMD3<Double>]? = nil,
+                                        currentOutward: SIMD3<Double>? = nil) async throws -> [Bool] {
+        guard !centers.isEmpty else { return [] }
+        let placed = currentCenters ?? centers
+        let placedNormal = currentOutward ?? outward
+        guard centers.count == placed.count, shaftLength.map({ $0 > 0 }) ?? true else {
+            throw GeometryFailure(.invalidInput, "The authored Hole positions and shaft length are invalid.")
+        }
+        return try await run {
+            let nativeCenters = centers.map(MCGPoint.init), nativePlaced = placed.map(MCGPoint.init)
+            var proven = [UInt8](repeating: 0, count: centers.count)
+            try nativeCenters.withUnsafeBufferPointer { authored in
+                try nativePlaced.withUnsafeBufferPointer { currentFrame in
+                    try proven.withUnsafeMutableBufferPointer { flags in
+                        try Self.check(mcg_authored_hole_shafts_proven(stock.pointer, drilled.pointer, current.pointer,
+                                                                     authored.baseAddress, MCGPoint(outward),
+                                                                     currentFrame.baseAddress, MCGPoint(placedNormal),
+                                                                     authored.count, diameter, seatDepth,
+                                                                     shaftLength ?? 0, flags.baseAddress))
+                    }
+                }
+            }
+            return proven.map { $0 != 0 }
         }
     }
 

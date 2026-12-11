@@ -6,7 +6,7 @@ import simd
 public enum ModelDiagnostics {
     public enum Command: String {
         case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
-        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut
+        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut, socketHeadFastener
         case stepImport, open, save
     }
     public enum Phase: String { case solve, evaluate, read, write }
@@ -1170,6 +1170,10 @@ public struct PartEvaluator: Sendable {
             case .intersect: try await geometry.intersect(target, with: tools)
             }
             try await publishUpdate(solid, of: inputs.target, feature, index, &result)
+        case .socketHeadFastener(let parameters):
+            let solid = try await geometry.socketHeadFastener(parameters, id: feature.id)
+            try publishBodies([(Feature.socketHeadFastenerOutputKey(for: feature.id), try await geometry.scene(for: solid), nil)],
+                              initialName: "\(parameters.size.label) Socket Head Blank", for: feature, at: index, result: &result)
         case .leadScrew(let parameters):
             let solid = try await geometry.leadScrew(parameters, id: feature.id)
             try publishBodies([(Feature.leadScrewOutputKey(for: feature.id), try await geometry.scene(for: solid), nil)],
@@ -1642,6 +1646,7 @@ private extension Feature {
         case .boolean: .boolean; case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: .chamfer
         case .shell: .shell; case .draft: .draft; case .transform: .transform
         case .thread: .thread
+        case .socketHeadFastener: .socketHeadFastener
         case .leadScrew: .leadScrew; case .matchingNut: .matchingNut
         case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale
         case .bodyInstance: .bodyInstance; case .fittedPart: .fittedPart

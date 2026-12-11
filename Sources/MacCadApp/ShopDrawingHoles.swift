@@ -604,9 +604,17 @@ enum ShopDrawingHoles {
                     drawings += unavailablePositions
                     continue
                 }
+                var verifiedPreset: HolePreset?
+                if let preset = hole.preset {
+                    var proven: Set<Int> = []
+                    for equivalent in equivalentPaths {
+                        proven.formUnion(try await equivalent.verifiedPresetPositions(retained.subtracting(proven), using: geometry))
+                        if proven.isSuperset(of: retained) { verifiedPreset = preset; break }
+                    }
+                }
                 let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
                                                      lengthScale: scale, angularSense: path.angularSense,
-                                                     retainedCount: reportsClipping ? centers.count : nil)
+                                                     retainedCount: reportsClipping ? centers.count : nil, verifiedPreset: verifiedPreset)
                 let boltCircle: ShopDrawingHole.BoltCircle? = if case .circular(let pattern)? = hole.pattern {
                     .init(center: frame.world(pattern.center * scale),
                           radius: (hole.pitchCircle.map { $0.diameter / 2 } ?? simd_distance(pattern.center, hole.center)) * scale)

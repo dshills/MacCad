@@ -1491,6 +1491,7 @@ struct WorkspaceView: View {
                 + patternValues(r.pattern)
         case .hole(let h):
             var values: [FeatureValue] = [.init("Diameter", .length(h.diameter), input: .diameter)]
+            if let preset = h.preset { values.insert(.init("Hole Size Preset", .text(preset.label)), at: 0) }
             if let centers = h.sketchCenters {
                 let layoutName: String = if case .profile(let id)? = feature.inputs.last {
                     document.authoringPart.package.manifest.features.first { $0.id == id }?.name ?? "Missing sketch"
@@ -1594,6 +1595,14 @@ struct WorkspaceView: View {
                     .init("Threaded Length", .length(p.length), input: .threadLength)]
         case .leadScrew(let p):
             return leadScrewValues(p, editable: true) + [.init("Shaft Length", .length(p.length), input: .threadLength)]
+        case .socketHeadFastener(let p):
+            return [.init("Fastener Size", .text(p.size.label)),
+                    .init("Length Below Head", .length(p.length), input: .amount),
+                    .init("Shaft Diameter", .length(p.size.nominalDiameter)),
+                    .init("Head Diameter", .length(p.size.socketHead.diameter)),
+                    .init("Head Height", .length(p.size.socketHead.height)),
+                    .init("Hex Across Flats", .length(p.size.socketHead.socketAcrossFlats)),
+                    .init("Socket Depth", .length(p.size.socketHead.socketDepth))]
         case .matchingNut(let p):
             var values: [FeatureValue] = [.init("Nut Length", .length(p.length), input: .threadLength),
                                           .init("Radial Clearance", .length(p.radialClearance), input: .nutClearance)]
@@ -2225,6 +2234,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .shell { shellFields }
                         else if command.kind == .draft { draftFields }
                         else if command.kind == .thread { threadFields }
+                        else if command.kind == .fastenerBlank { fastenerBlankFields }
                         else if command.kind == .leadScrew { leadScrewFields }
                         else if command.kind == .matchingNut { matchingNutFields }
                         else if command.kind == .chamfer { chamferFields }
@@ -2873,7 +2883,9 @@ private struct ModelingInspectorView: View {
                 Text("Face Coordinates").tag(false); Text("Sketch Centers").tag(true)
             }
             if hole.usesSketchCenters { holeLayoutFields(hole) } else { holeCoordinateFields(hole) }
+            holePresetFields(hole)
             labeledDimension("Diameter (\(unit.rawValue))", label: "Hole diameter", input: .diameter)
+                .help("A custom diameter clears the preset")
             enumPicker("Depth", selection: holeField(hole, \.depthKind))
             if hole.depthKind == .blind {
                 Picker("Bottom", selection: holeField(hole, \.usesDrillPoint)) {
@@ -2898,6 +2910,37 @@ private struct ModelingInspectorView: View {
                     labeledDimension("Counterbore depth (\(unit.rawValue))", label: "Counterbore depth", input: .entranceDepth)
                 } else {
                     labeledDimension("Included angle (°)", label: "Countersink included angle", input: .entranceAngle)
+                }
+            }
+        }
+    }
+
+    private func holePresetFields(_ hole: HoleCommandDraft) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Hole Size", selection: Binding(get: { hole.preset?.size }, set: { size in
+                document.setHolePreset(size.map { HolePreset(size: $0, kind: hole.preset?.kind ?? .clearance) })
+            })) {
+                Text("Custom Diameter").tag(nil as HolePreset.Size?)
+                hardwareSizeOptions
+            }.pickerStyle(.menu)
+            if let preset = hole.preset {
+                Picker("Preset Type", selection: Binding(get: { preset.kind }, set: { kind in
+                    document.setHolePreset(HolePreset(size: preset.size, kind: kind))
+                })) {
+                    ForEach(HolePreset.Kind.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                if preset.kind == .tapDrill {
+                    Text("Smooth pilot bore for tapping.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var hardwareSizeOptions: some View {
+        ForEach(HolePreset.Size.Series.allCases, id: \.self) { series in
+            Section(series.label) {
+                ForEach(HolePreset.Size.allCases.filter { $0.series == series }, id: \.self) { size in
+                    Text(size.label).tag(Optional(size))
                 }
             }
         }
@@ -3658,6 +3701,23 @@ private struct ModelingInspectorView: View {
             }
             Text("Use 1–4 starts, \(pitchLower)–\(pitchUpper) \(unit.rawValue) pitch, and a shaft 5–\(shaftLimit) pitches long.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var fastenerBlankFields: some View {
+        let size = command.fastenerSize
+        let dims = size.socketHead
+        let unit = size.unit
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Fastener Size", selection: Binding(get: { Optional(command.fastenerSize) }, set: { size in
+                if let size { document.changeCommand { $0.fastenerSize = size } }
+            })) { hardwareSizeOptions }.pickerStyle(.menu)
+            labeledDimension("Length Below Head (\(document.unit.rawValue))", label: "Length below head", input: .amount, maxWidth: 130)
+            LabeledContent("Shaft Diameter", value: unit.formatEditableLength(size.nominalDiameter))
+            LabeledContent("Head", value: "Ø\(unit.formatEditableLength(dims.diameter)) × \(unit.formatEditableLength(dims.height))")
+            LabeledContent("Hex Across Flats", value: unit.formatEditableLength(dims.socketAcrossFlats))
+            LabeledContent("Socket Depth", value: unit.formatEditableLength(dims.socketDepth))
+            Text("Smooth shaft with a blind hex socket.").font(.caption).foregroundStyle(.secondary)
         }
     }
 

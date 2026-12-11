@@ -2945,6 +2945,18 @@ Verified STEP retained two coincident occurrences of a tilted through-bore plate
 
 The focused native Xcode run passed all 12 configuration and fabrication checks in 6.87 seconds. The December 11, 2026 full suite reported 887 passes, three opt-in skips, and zero failures in 269.85 seconds of testing. The tested source checksums matched before and after the run. All test instances exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test host's Untitled window state.
 
+## Fastener blanks and hole presets
+
+Built all 16 metric coarse, UNC, and UNF socket-head blanks as single native solids and checked their nominal bounds and volume. In the hosted MacCad command, previewed a 1/4-20 UNC blank on an empty document using a named half-inch length. Its underside stayed at Z = 0 through an edit to three-quarter inch. The head face reference, body identity, Undo/Redo, and editable size survived native reopening. Measured sections through and below the hex socket, checked that the socket opens at the top, and reimported the STEP at the expected volume. An invalid 0.05 mm length kept the previously valid preview visible while disabling Apply.
+
+Cut a 1/4-20 UNC tap pilot with an exact 5.1054 mm shaft and independent 9 mm counterbore in a metric document. Verified the named callout, save and reopen, native insertion, and Make Independent. Selecting Custom retained the exact bore, and typing or scrubbing the diameter cleared the preset. Undo restored the saved preset. A sketch-center Hole kept two M3 clearance bores and their blind countersinks in the drawing. A rectangular counterbore pattern with an inherited shaft retained its ordinary machining dimensions without attributing the inherited shaft to the preset.
+
+Native probes also checked blind drill points, rigid rotation and reflection, wrong dimensions and seat, side breakout, and later material intruding into the bore. Legacy Hole payloads without a preset decoded unchanged. Invalid preset names, metadata, and mismatched saved diameters were refused.
+
+The final focused Xcode run passed eight checks in 8.11 seconds. It included the existing modeled Thread engagement test and the meter-unit scrubber test, which verified that a diameter edit keeps its exact value when the field displays rounded text.
+
+The December 11, 2026 full Xcode rerun passed 893 tests with three opt-in skips and zero failures in 269.03 seconds of testing. Source checksums matched before and after the run. All test instances exited, managed scratch was empty, and the recovery inventory matched its baseline.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

@@ -4906,11 +4906,7 @@ struct ThreadWall {
     double length = 0;
 };
 
-MCGStatus resolveThreadWall(const MCGShape *target, const char *wallKey, ThreadWall &wall) {
-    if (!target) { return status(MCG_MISSING_INPUT, "Select a body to thread.", MCG_INPUT_TARGET); }
-    const auto *source = resolve(target, TopAbs_FACE, wallKey);
-    if (!source) { return status(MCG_REFERENCE_ERROR, "Select a persistent cylindrical wall.", MCG_INPUT_FACES); }
-    const auto face = TopoDS::Face(*source);
+MCGStatus inspectThreadWall(const TopoDS_Face &face, ThreadWall &wall) {
     const BRepAdaptor_Surface surface(face);
     const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY,
         "Thread requires an uninterrupted cylindrical wall bounded by two complete circles.", MCG_INPUT_FACES);
@@ -4940,6 +4936,75 @@ MCGStatus resolveThreadWall(const MCGShape *target, const char *wallKey, ThreadW
     if (count != wall.rims.size()) { return unsupported; }
     wall.length = std::abs(gp_Vec(wall.centers[0], wall.centers[1]).Dot(gp_Vec(axis.Direction())));
     return wall.length >= tolerance ? status() : unsupported;
+}
+
+MCGStatus resolveThreadWall(const MCGShape *target, const char *wallKey, ThreadWall &wall) {
+    if (!target) { return status(MCG_MISSING_INPUT, "Select a body to thread.", MCG_INPUT_TARGET); }
+    const auto *source = resolve(target, TopAbs_FACE, wallKey);
+    if (!source) { return status(MCG_REFERENCE_ERROR, "Select a persistent cylindrical wall.", MCG_INPUT_FACES); }
+    return inspectThreadWall(TopoDS::Face(*source), wall);
+}
+
+struct PresetShaft {
+    TopoDS_Face face;
+    TopoDS_Edge exitRim;
+    gp_Pnt exit;
+    double length;
+};
+
+bool shaftExitIsOpen(const PresetShaft &shaft, const EdgeFaces &adjacency) {
+    const auto *neighbors = adjacency.Seek(shaft.exitRim);
+    if (!neighbors || neighbors->Size() != 2) { return false; }
+    const auto &other = neighbors->First().IsSame(shaft.face) ? neighbors->Last() : neighbors->First();
+    gp_Pln plane;
+    const auto face = TopoDS::Face(other);
+    return supportPlane(face, plane) && BRepClass_FaceClassifier(face, shaft.exit, tolerance).State() == TopAbs_OUT;
+}
+
+std::optional<PresetShaft> presetShaft(const ShapeMap &faces, const EdgeFaces &adjacency, const gp_Pnt &mouth,
+                                      const gp_Dir &inward, double radius, double seatDepth,
+                                      double expectedLength, bool through) {
+    const gp_Vec direction(inward);
+    std::optional<PresetShaft> found;
+    for (const auto &shape : faces) {
+        const auto face = TopoDS::Face(shape);
+        if (!isOriented(face)) { continue; }
+        const BRepAdaptor_Surface surface(face);
+        if (surface.GetType() != GeomAbs_Cylinder) { continue; }
+        const auto cylinder = surface.Cylinder();
+        const auto axis = cylinder.Axis();
+        if (std::abs(cylinder.Radius() - radius) > tolerance || !inward.IsParallel(axis.Direction(), 1e-8)
+            || gp_Lin(axis).Distance(mouth) > tolerance) { continue; }
+        ThreadWall wall;
+        if (inspectThreadWall(face, wall).code != MCG_OK || !wall.internal) { continue; }
+        double start = gp_Vec(mouth, wall.centers[0]).Dot(direction), end = gp_Vec(mouth, wall.centers[1]).Dot(direction);
+        const size_t exit = start <= end ? 1 : 0;
+        if (!exit) { std::swap(start, end); }
+        const auto length = end - start;
+        if (std::abs(start - seatDepth) > tolerance
+            || (expectedLength > 0 && std::abs(length - expectedLength) > tolerance)) { continue; }
+        const double expectedArea = kTwoPi * radius * length;
+        if (std::abs(surfaceArea(face) - expectedArea) > std::max(1e-7, expectedArea * 1e-8)) { continue; }
+        const PresetShaft candidate{face, wall.rims[exit], wall.centers[exit], length};
+        if (through && !shaftExitIsOpen(candidate, adjacency)) { continue; }
+        if (found) { return std::nullopt; }
+        found = candidate;
+    }
+    return found;
+}
+
+std::optional<double> shaftMaterialVolume(const TopoDS_Shape &shape, const gp_Pnt &mouth,
+                                         const gp_Dir &inward, double radius, double seatDepth, double length) {
+    const auto local = translationLocation(-gp_Vec(mouth.XYZ()));
+    const gp_Ax2 placement(gp_Pnt().Translated(gp_Vec(inward) * seatDepth), inward);
+    const auto shaft = BRepPrimAPI_MakeCylinder(placement, radius, length).Shape();
+    BRepAlgoAPI_Common common;
+    if (!runBoolean(common, shape.Moved(local), shaft) || common.HasWarnings() || common.Shape().IsNull()) {
+        return std::nullopt;
+    }
+    GProp_GProps volume;
+    BRepGProp::VolumeProperties(common.Shape(), volume, 1e-10, true);
+    return std::isfinite(volume.Mass()) && volume.Mass() >= 0 ? std::optional(volume.Mass()) : std::nullopt;
 }
 
 MCGStatus resolveThreadSupport(const MCGShape *target, const char *wallKey, const char *startKey,
@@ -5308,6 +5373,51 @@ bool threadRegionUnchanged(const MCGShape &threaded, const MCGShape &current, co
     return threadRegionDifferenceIsNegligible(originalRegion.Shape(), finalRegion.Shape(), volumeLimit)
         && threadRegionDifferenceIsNegligible(finalRegion.Shape(), originalRegion.Shape(), volumeLimit);
 }
+}
+
+MCGStatus mcg_authored_hole_shafts_proven(const MCGShape *stock, const MCGShape *drilled, const MCGShape *current,
+                                         const MCGPoint *centers, MCGPoint outward, const MCGPoint *currentCenters,
+                                         MCGPoint currentOutward, size_t count, double diameter, double seatDepth,
+                                         double shaftLength, uint8_t *proven) {
+    if (!stock || !drilled || !current || !centers || !currentCenters || !proven || count == 0 || count > 100) {
+        return status(MCG_INVALID_INPUT, "The stock, drilled and current solids and matching Hole positions are required.");
+    }
+    std::fill_n(proven, count, uint8_t{});
+    gp_Pnt origin;
+    gp_Dir normal, currentNormal;
+    if (!dimension(diameter) || !std::isfinite(seatDepth) || seatDepth < 0 || !std::isfinite(shaftLength) || shaftLength < 0
+        || !parseOriginNormal({0, 0, 0}, outward, origin, normal)
+        || !parseOriginNormal({0, 0, 0}, currentOutward, origin, currentNormal)) {
+        return status(MCG_INVALID_INPUT, "The shaft dimensions or Hole axis are invalid.");
+    }
+    if (stock->solid.IsSame(drilled->solid)) { return status(); }
+    return guarded([&] {
+        const auto drilledFaces = mapShapes(drilled->solid, TopAbs_FACE), currentFaces = mapShapes(current->solid, TopAbs_FACE);
+        const auto drilledEdges = edgeFaceMap(drilled->solid), currentEdges = edgeFaceMap(current->solid);
+        const auto inward = normal.Reversed(), currentInward = currentNormal.Reversed();
+        const double radius = diameter / 2;
+        const bool through = shaftLength == 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (!isFinite(centers[i]) || !isFinite(currentCenters[i])) { continue; }
+            const auto mouth = toPnt(centers[i]), currentMouth = toPnt(currentCenters[i]);
+            const auto bore = presetShaft(drilledFaces, drilledEdges, mouth, inward, radius, seatDepth, shaftLength, through);
+            if (!bore) { continue; }
+            const auto remainder = presetShaft(currentFaces, currentEdges, currentMouth, currentInward, radius, seatDepth,
+                                                bore->length, through);
+            if (!remainder) { continue; }
+            const double expected = kPi * radius * radius * bore->length, volumeTolerance = std::max(1e-10, expected * 1e-9);
+            const auto before = shaftMaterialVolume(stock->solid, mouth, inward, radius, seatDepth, bore->length);
+            if (!before || std::abs(*before - expected) > volumeTolerance) { continue; }
+            const auto after = shaftMaterialVolume(drilled->solid, mouth, inward, radius, seatDepth, bore->length);
+            if (!after || *after > volumeTolerance) { continue; }
+            const bool samePose = drilled->solid.IsSame(current->solid) && mouth.IsEqual(currentMouth, Precision::Confusion())
+                && inward.IsEqual(currentInward, Precision::Angular());
+            const auto live = samePose ? after
+                : shaftMaterialVolume(current->solid, currentMouth, currentInward, radius, seatDepth, remainder->length);
+            if (live && *live <= volumeTolerance) { proven[i] = 1; }
+        }
+        return status();
+    });
 }
 
 MCGStatus mcg_thread_rims(const MCGShape *target, const char *wallKey,
@@ -5974,6 +6084,66 @@ MCGStatus mcg_make_matching_nut_cancellable(const MCGShape *screw, double diamet
     if (auto result = leadDimensions(diameter, pitch, screwLength, nutLength, radialClearance, starts, leftHand, acme, true,
                                      dimensions); result.code != MCG_OK) { return result; }
     return guarded([&] { return makeLeadPart(dimensions, screw, seed, shouldCancel, context, out); });
+}
+
+MCGStatus mcg_make_socket_head_fastener(double diameter, double length, double headDiameter, double headHeight,
+                                        double acrossFlats, double socketDepth, const char *seed, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A fastener shape output is required."); }
+    *out = nullptr;
+    const double radius = diameter / 2, head = headDiameter / 2, corner = acrossFlats / std::sqrt(3.0);
+    if (!seed || !*seed || !dimension(diameter) || !dimension(headDiameter) || !dimension(headHeight)
+        || !dimension(acrossFlats) || !dimension(socketDepth) || !(length >= 0.1 && length <= 1000)
+        || !(head > radius && head > corner && headHeight > socketDepth)) {
+        return status(MCG_INVALID_INPUT, "The socket-head fastener dimensions are invalid.", MCG_INPUT_AMOUNT);
+    }
+    return guarded([&] {
+        const auto segment = [](gp_Pnt2d a, gp_Pnt2d b, std::string key) {
+            return ProfileCurve{GC_MakeSegment2d(a, b).Value(), a, b, std::move(key), std::nullopt};
+        };
+        const gp_Pln profilePlane(gp_Ax3(gp_Pnt(), gp_Dir(0, -1, 0), gp_Dir(1, 0, 0)));
+        const gp_Ax1 axis(gp_Pnt(), gp_Dir(0, 0, 1));
+        const std::array outline{gp_Pnt2d(0, -length), gp_Pnt2d(radius, -length), gp_Pnt2d(radius, 0),
+                                 gp_Pnt2d(head, 0), gp_Pnt2d(head, headHeight), gp_Pnt2d(0, headHeight)};
+        constexpr std::array roles{"tip", "shaft", "under-head", "head-wall", "head-top", "axis"};
+        std::vector<ProfileCurve> profile;
+        for (size_t i = 0; i < outline.size(); ++i) {
+            profile.push_back(segment(outline[i], outline[(i + 1) % outline.size()], subshapeKey("fastener", roles[i], seed)));
+        }
+        const auto blank = sweepBody(connect(profile, profilePlane), 0, profilePlane, [&](const TopoDS_Face &face) {
+            return BRepPrimAPI_MakeRevol(face, axis, kTwoPi, true);
+        }, false, true);
+
+        const gp_Pln socketPlane(gp_Pnt(0, 0, headHeight - socketDepth), gp_Dir(0, 0, 1));
+        std::array<gp_Pnt2d, 6> vertices;
+        for (size_t i = 0; i < vertices.size(); ++i) {
+            const auto angle = static_cast<double>(i) * kTwoPi / vertices.size();
+            vertices[i].SetCoord(corner * std::cos(angle), corner * std::sin(angle));
+        }
+        std::vector<ProfileCurve> socket;
+        for (size_t i = 0; i < vertices.size(); ++i) {
+            socket.push_back(segment(vertices[i], vertices[(i + 1) % vertices.size()],
+                                     subshapeKey("fastener", "socket-side", {seed, std::to_string(i)})));
+        }
+        const auto tool = sweepBody(connect(socket, socketPlane), 0, socketPlane, [&](const TopoDS_Face &face) {
+            // The cutter starts at the exact recess floor and clears the top.
+            return BRepPrimAPI_MakePrism(face, gp_Vec(0, 0, socketDepth + 0.1), true);
+        }, true);
+        const auto *cutter = tool.get();
+        MCGShape *raw = nullptr;
+        MCGProperties measured{};
+        const auto cut = booleanResult<BRepAlgoAPI_Cut, BooleanPolicy::targetedSweep>(blank.get(), &cutter, 1, &raw,
+                                                                                    nullptr, nullptr, &measured);
+        std::unique_ptr<MCGShape> finished(raw);
+        if (cut.code != MCG_OK) { return cut; }
+        const auto socketArea = std::sqrt(3.0) * acrossFlats * acrossFlats / 2;
+        const auto expected = kPi * (radius * radius * length + head * head * headHeight) - socketArea * socketDepth;
+        if (std::abs(measured.volume - expected) > std::max(1e-7, expected * 1e-8)
+            || std::abs(measured.minimum.z + length) > tolerance || std::abs(measured.maximum.z - headHeight) > tolerance) {
+            return status(MCG_INVALID_SHAPE, "OCCT could not preserve the nominal fastener dimensions and socket volume.");
+        }
+        *out = finished.release();
+        return status();
+    });
 }
 
 MCGStatus mcg_apply_sweep(const MCGShape *target, const MCGShape *tool, MCGSweepMode mode, MCGShape **out) {

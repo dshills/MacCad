@@ -1104,6 +1104,7 @@ struct BlueprintHolePath: Sendable {
     let copies: [ShopDrawingHoleCenter.Copy]; let copyLabels: [String]
     let placementKey: [BodyFeatureHistory.PlacementStep]
     private let evidence: CavityEvidence?
+    private let requiresCavityEvidence: Bool
 
     static func resolve(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation,
                         history: BodyFeatureGraph? = nil) throws -> [Self] {
@@ -1225,7 +1226,8 @@ struct BlueprintHolePath: Sendable {
         transitions.removeLast(trailingUnchangedIntersections)
         self.frame = placedFrame; self.outward = placedOutward; lengthScale = scale; angularSense = sense
         self.copies = copies; self.copyLabels = copyLabels
-        if !requiresEvidence { evidence = nil; return }
+        requiresCavityEvidence = requiresEvidence
+        if !requiresEvidence && hole.preset == nil { evidence = nil; return }
         guard case .target(let target)? = feature.inputs.first, let stock = part.versions[target] else { return nil }
         let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: sketchCenters)
         let positions = HoleCutPositions(hole: hole, diagnostics: part.patternCutDiagnostics[source.featureId])
@@ -1239,7 +1241,7 @@ struct BlueprintHolePath: Sendable {
     }
 
     func retainsCavity(using geometry: GeometryService) async throws -> Bool {
-        guard let evidence else { return true }
+        guard requiresCavityEvidence, let evidence else { return true }
         return try await geometry.holeFacesRemainUnchanged(stock: evidence.stock, drilled: evidence.drilled,
                                                            centers: evidence.centers, outward: evidence.outward,
                                                            hole: evidence.parameters, endPlane: evidence.endPlane,
@@ -1264,7 +1266,7 @@ struct BlueprintHolePath: Sendable {
     }
 
     func cavityRetention(using geometry: GeometryService) async throws -> CavityRetention {
-        guard let evidence else { return .unchanged }
+        guard requiresCavityEvidence, let evidence else { return .unchanged }
         let split = evidence.transitions.contains {
             if case .split = $0.operation { true } else { false }
         }
@@ -1302,6 +1304,49 @@ struct BlueprintHolePath: Sendable {
         }
         if !canKeepAllCandidates, damaged.isEmpty { return .changed }
         return .clipped(.init(retained: retained, damaged: damaged))
+    }
+
+    func verifiesAllPresetPositions(_ retained: Set<Int>?, using geometry: GeometryService) async throws -> Bool {
+        guard let evidence, evidence.parameters.preset != nil else { return false }
+        let positions = retained ?? Set(evidence.positionOffsets)
+        guard !positions.isEmpty else { return false }
+        return try await verifiedPresetPositions(positions, using: geometry).isSuperset(of: positions)
+    }
+
+    func verifiedPresetPositions(_ positions: Set<Int>, using geometry: GeometryService) async throws -> Set<Int> {
+        guard lengthScale == 1, let evidence, let preset = evidence.parameters.preset else { return [] }
+        let indices = evidence.positionOffsets.indices.filter { positions.contains(evidence.positionOffsets[$0]) }
+        guard let first = indices.first else { return [] }
+        let guide = HolePlacementGuide(parameters: evidence.parameters, frame: frame, sketchCenters: sketchCenters)
+        let offsets = indices.map { evidence.positionOffsets[$0] }
+        guard offsets.allSatisfy({ guide.centers.indices.contains($0) }) else { return [] }
+        let seatDepth = switch evidence.parameters.entrance {
+        case .standard: 0.0
+        case .counterbore(_, let depth): depth
+        case .countersink(let diameter, let angle): (diameter - preset.diameter) / (2 * tan(angle / 2))
+        }
+        let shaftLength: Double?
+        switch evidence.parameters.depth {
+        case .blind(let depth): shaftLength = depth - seatDepth
+        case .throughAll: shaftLength = nil
+        case .toFace:
+            guard let end = evidence.endPlane,
+                  simd_length(simd_cross(evidence.outward, end.normal)) <= sin(SketchSolver.angularTolerance) else { return [] }
+            let direction = simd_dot(-evidence.outward, end.normal)
+            shaftLength = simd_dot(end.origin - evidence.centers[first], end.normal) / direction - seatDepth
+        }
+        if let shaftLength, !shaftLength.isFinite || shaftLength <= 0 { return [] }
+        do {
+            let proof = try await geometry.authoredHoleShaftsProven(stock: evidence.stock, drilled: evidence.drilled,
+                current: body.scene.solid, centers: indices.map { evidence.centers[$0] }, outward: evidence.outward,
+                diameter: preset.diameter, seatDepth: seatDepth, shaftLength: shaftLength,
+                currentCenters: offsets.map { frame.world(guide.centers[$0]) }, currentOutward: outward)
+            return Set(zip(offsets, proof).compactMap { $0.1 ? $0.0 : nil })
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return []
+        }
     }
 
     private static func canInspectCavityAfter(_ parameters: Feature.Parameters) -> Bool {
@@ -1666,9 +1711,17 @@ struct BlueprintHoleCallout: Sendable {
             var openings: [Opening] = []
             for body in bodies {
                 try Task.checkCancellation()
-                let history = BodyFeatureGraph(of: body, in: part)
+                var sourceBody = body
+                var placement: BlueprintRigidPlacement?
+                if let authored = part.versions[body.version], authored.scene.mesh.id != body.scene.mesh.id,
+                   part.assembledBody(body.version)?.scene.mesh.id == body.scene.mesh.id,
+                   let pose = part.assembly.placements[body.id] {
+                    sourceBody = authored
+                    placement = BlueprintRigidPlacement(rotation: pose.rotation, translation: pose.translation)
+                }
+                let history = BodyFeatureGraph(of: sourceBody, in: part)
                 guard history.contains(version),
-                      let paths = try? BlueprintHolePath.resolve(from: version, to: body, in: part, history: history) else { continue }
+                      let paths = try? BlueprintHolePath.resolve(from: version, to: sourceBody, in: part, history: history) else { continue }
                 for path in paths {
                     let retainedOffsets: Set<Int>?
                     do {
@@ -1685,13 +1738,16 @@ struct BlueprintHoleCallout: Sendable {
                     } catch {
                         continue
                     }
-                    let anchors = BlueprintHoleAnchors(parameters: hole, frame: path.frame, mesh: body.scene.mesh,
+                    let frame = placement?.frame(path.frame) ?? path.frame
+                    let outward = placement?.direction(path.outward) ?? path.outward
+                    let anchors = BlueprintHoleAnchors(parameters: hole, frame: frame, mesh: body.scene.mesh,
                                                        sketchCenters: path.sketchCenters, diagnostics: diagnostics,
                                                        lengthScale: path.lengthScale, retainedOffsets: retainedOffsets)
                     guard !anchors.isEmpty else { continue }
-                    openings.append(Opening(version: body.version, anchors: anchors, outward: path.outward,
+                    let verifiedPreset = try await path.verifiesAllPresetPositions(retainedOffsets, using: geometry) ? hole.preset : nil
+                    openings.append(Opening(version: body.version, anchors: anchors, outward: outward,
                                             lengthScale: path.lengthScale, angularSense: path.angularSense,
-                                            copyLabels: path.copyLabels, retainedCount: retainedOffsets?.count))
+                                            copyLabels: path.copyLabels, retainedCount: retainedOffsets?.count, verifiedPreset: verifiedPreset))
                 }
             }
             try Task.checkCancellation()
@@ -1708,6 +1764,7 @@ struct BlueprintHoleCallout: Sendable {
         let angularSense: Double
         let copyLabels: [String]
         let retainedCount: Int?
+        let verifiedPreset: HolePreset?
     }
 
     private let hole: HoleParameters
@@ -1720,7 +1777,7 @@ struct BlueprintHoleCallout: Sendable {
             guard let point = opening.anchors.visiblePoint(in: projection, on: opening.version, bodies: bodies) else { continue }
             let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
                                                      lengthScale: opening.lengthScale, angularSense: opening.angularSense,
-                                                     retainedCount: opening.retainedCount)
+                                                     retainedCount: opening.retainedCount, verifiedPreset: opening.verifiedPreset)
             let lines = opening.copyLabels.isEmpty ? annotation.lines
                 : [opening.copyLabels.joined(separator: " · ")] + annotation.lines
             return (point, lines)
@@ -2133,6 +2190,7 @@ extension Feature.Parameters {
         case .thread: "nut"
         case .leadScrew: "screw"
         case .matchingNut: "nut"
+        case .socketHeadFastener: "screw.fill"
         case .boolean: "square.on.square"
         case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "triangle"
         case .transform: "move.3d"

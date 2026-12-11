@@ -66,7 +66,7 @@ struct IndependentInstance {
                 feature.inputs.allSatisfy { input in if case .datum = input { true } else if case .face = input { true } else { false } }
         case .extrude(let extrusion):
             supported = extrusion.mode == .newBody ? extrusion.extent == .distance : extrusion.mode == .cut
-        case .hole, .fillet, .chamfer, .variableFillet, .twoDistanceChamfer, .distanceAngleChamfer:
+        case .hole, .socketHeadFastener, .fillet, .chamfer, .variableFillet, .twoDistanceChamfer, .distanceAngleChamfer:
             supported = true
         case .transform(let move): supported = move.faceAlignment == nil
         case .importSTEP(_, let parts): supported = parts.count == 1
@@ -201,7 +201,8 @@ struct IndependentInstance {
             parameters = .hole(try HoleParameters(frame: hole.frame, center: hole.center, diameter: hole.diameter,
                 depth: hole.depth, entrance: hole.entrance, pattern: hole.pattern, pitchCircle: hole.pitchCircle,
                 placementOrigin: hole.placementOrigin, omittedPositions: hole.omittedPositions, drillPointAngle: hole.drillPointAngle,
-                sketchCenters: centers.map { try sketchID($0, in: profile) }, endOffset: hole.endOffset).preservingLegacyPlacement(from: hole))
+                sketchCenters: centers.map { try sketchID($0, in: profile) }, endOffset: hole.endOffset,
+                preset: hole.preset).preservingLegacyPlacement(from: hole))
         case .importSTEP(let label, let parts):
             parameters = .importSTEP(label, parts.map { $0.assigningBodyID(occurrence.bodyId) })
         default: break
@@ -225,6 +226,9 @@ struct IndependentInstance {
         let outputs = original.outputs.compactMap { output -> FeatureOutput? in
             if output.disposition == .update { return FeatureOutput(occurrence.bodyId, .update, "target/\(occurrence.bodyId)") }
             if case .importSTEP = parameters { return FeatureOutput(occurrence.bodyId, .create, output.provenanceKey) }
+            if case .socketHeadFastener = parameters {
+                return FeatureOutput(occurrence.bodyId, .create, Feature.socketHeadFastenerOutputKey(for: id))
+            }
             return nil
         }
         func label(_ value: String, limit: Int) -> String {

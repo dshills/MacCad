@@ -78,6 +78,18 @@ After **Preview**, the **Cut positions** count shows how many copies remove mate
 
 ![MacCad showing a flange with six countersunk holes and its editable circular pattern parameters](screenshots/bolt-circle.jpg)
 
+### Use a fastener hole size
+
+In **Hole Size**, choose a metric coarse, UNC, or UNF size. Use **Preset Type → Clearance** for a normal clearance bore or **Tap Drill** for a smooth pilot bore before tapping. For example, M3 clearance is 3.4 mm, while the 1/4-20 UNC tap drill is 0.201 in (5.1054 mm). The preset uses its catalog diameter in either document unit system. Depth, entrance, and placement remain editable, including sketch centers and rectangular and circular patterns.
+
+Choose **Custom Diameter** to keep the current size as a free dimension, or type or scrub the diameter to switch to Custom as you edit. A drawing adds the preset name when MacCad verifies that the Hole cut the matching bore and that the bore is still present. The ordinary dimension and entrance callouts remain available for geometry with uncertain preset attribution.
+
+## Insert a socket-head fastener blank
+
+1. Choose **Model → Socket Head Fastener Blank** or search for it with Command-K. Choose a **Fastener Size** from the same metric and Unified inch catalog as Hole.
+2. Enter **Length Below Head**. It accepts values from 0.1 to 1000 mm and named lengths. The underside of the head sits on the XY plane. The shank extends along −Z and the head extends along +Z.
+3. Choose **Preview**, then **Apply**. The blank is a separate solid with a nominal smooth shank, cylindrical head, and blind hex socket. Use **Edit Feature** to change the size or length. Use the blank for fit and clearance work and the **Thread** tool when the model calls for a helical cut.
+
 ## Model a thread
 
 1. Finish a shaft or a pilot bore with a continuous cylindrical wall. For an M10 × 1.5 example, start with a 10 mm shaft or an 8.5 mm pilot bore and allow 6 mm for the engagement. Open **Model → Thread** or use Command Search.

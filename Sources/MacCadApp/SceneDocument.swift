@@ -4173,7 +4173,7 @@ final class SceneDocument: ObservableObject {
     func canBegin(_ kind: ModelCommand.Kind) -> Bool {
         guard canStartFeature else { return false }
         switch kind {
-        case .leadScrew: return true
+        case .leadScrew, .fastenerBlank: return true
         case .matchingNut: return !matchingNutSources().isEmpty
         case .extrude, .revolve: return !authoringPart.sketches.isEmpty
         case .loft: return authoringPart.sketches.count >= Feature.loftSectionCount.lowerBound
@@ -4432,6 +4432,11 @@ final class SceneDocument: ObservableObject {
         guard canBegin(kind) else { return }
         finishMeasurement()
         if kind == .hole { beginHole(); return }
+        if kind == .fastenerBlank {
+            var draft = ModelCommand(kind: kind, amount: "").usingParameters(parameterValues)
+            draft.loadFastenerBlank(nil, unit: unit)
+            command = draft; error = nil; viewportGeneration = UUID(); return
+        }
         if kind == .leadScrew || kind == .matchingNut {
             let screws = kind == .matchingNut ? matchingNutSources() : []
             let selected = focusedBodies.count == 1 ? focusedBodies.first?.version : nil
@@ -4735,6 +4740,11 @@ final class SceneDocument: ObservableObject {
             command.loadPattern(nil, unit: document.unit)
             document.command = command.usingParameters(document.parameterValues)
         }
+    }
+
+    func setHolePreset(_ preset: HolePreset?) {
+        guard command?.hole != nil else { return }
+        changeCommand { $0.setHolePreset(preset, unit: unit) }
     }
 
     private func largestTriangleCenter(on face: String, mesh: DisplayMesh) -> SIMD3<Double>? {
@@ -5143,6 +5153,10 @@ final class SceneDocument: ObservableObject {
         case .matchingNut(let parameters):
             var draft = editor(.matchingNut)
             draft.loadMatchingNut(parameters, unit: unit)
+            return ready(draft)
+        case .socketHeadFastener(let parameters):
+            var draft = editor(.fastenerBlank)
+            draft.loadFastenerBlank(parameters, unit: unit)
             return ready(draft)
         case .revolve(let p):
             var draft = editor(.revolve, amount: ModelCommand.angleText(p.angle), value: p.angle)

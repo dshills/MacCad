@@ -173,6 +173,9 @@ MCGStatus mcg_make_hole_tool(MCGFrame frame, MCGHoleTool hole, const char *seed,
 /* Point depth extends past the full-diameter cylinder length. */
 MCGStatus mcg_make_pointed_hole_tool(MCGFrame frame, MCGHoleTool hole, double pointDepth,
                                     const char *seed, MCGShape **out);
+/* Z=0 is the underside of the head. Length is measured to the shaft tip along -Z. */
+MCGStatus mcg_make_socket_head_fastener(double diameter, double length, double headDiameter, double headHeight,
+                                        double acrossFlats, double socketDepth, const char *seed, MCGShape **out);
 typedef struct {
     int32_t isInternal;
     double stockDiameter, availableLength;
@@ -259,6 +262,11 @@ MCGStatus mcg_hole_selected_faces_unchanged(const MCGShape *stock, const MCGShap
                                             const MCGPoint *centers, size_t centerCount, MCGPoint outward,
                                             MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane,
                                             const MCGHoleFaceStep *steps, size_t count, int32_t *unchanged);
+/* One flag per center. Zero shaftLength requires a complete through shaft. */
+MCGStatus mcg_authored_hole_shafts_proven(const MCGShape *stock, const MCGShape *drilled, const MCGShape *current,
+                                         const MCGPoint *centers, MCGPoint outward, const MCGPoint *currentCenters,
+                                         MCGPoint currentOutward, size_t count, double diameter, double seatDepth,
+                                         double shaftLength, uint8_t *proven);
 /* Writes centerCount flags for positions proved wholly outside a split or intersection result. */
 MCGStatus mcg_hole_positions_discarded_by_clipping(const MCGShape *stock, const MCGPoint *centers, size_t centerCount,
                                                   MCGPoint outward, MCGHoleTool tool, double pointDepth,

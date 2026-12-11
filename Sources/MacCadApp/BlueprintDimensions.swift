@@ -260,12 +260,13 @@ struct BlueprintHoleAnnotation {
     let hole: HoleParameters; let unit: LengthUnit; let diagnostics: CutPatternDiagnostics?
     let lengthScale: Double; let angularSense: Double
     let retainedCount: Int?
+    let verifiedPreset: HolePreset?
 
     init(hole: HoleParameters, unit: LengthUnit, diagnostics: CutPatternDiagnostics?, lengthScale: Double = 1, angularSense: Double = 1,
-         retainedCount: Int? = nil) {
+         retainedCount: Int? = nil, verifiedPreset: HolePreset? = nil) {
         self.hole = hole; self.unit = unit; self.diagnostics = diagnostics
         self.lengthScale = lengthScale; self.angularSense = angularSense
-        self.retainedCount = retainedCount
+        self.retainedCount = retainedCount; self.verifiedPreset = verifiedPreset
     }
 
     var lines: [String] {
@@ -279,6 +280,7 @@ struct BlueprintHoleAnnotation {
         let cutCount = retainedCount ?? positions.cutCount
         let isSubset = cutCount < positions.cutCount
         var result = ["\(isMultiple ? "\(cutCount)× " : "")Ø\(length(hole.diameter)) · \(depth)"]
+        if let verifiedPreset { result.append(verifiedPreset.label) }
         if let offset = hole.endOffset, offset != 0 { result.append("End offset \(signedLength(offset))") }
         switch hole.entrance {
         case .standard: break

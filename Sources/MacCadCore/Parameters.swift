@@ -486,6 +486,7 @@ extension Feature.Parameters {
         case .revolve(let p): return [(.amount, .angle)] + patternFields(p.pattern)
         case .draft: return [(.amount, .angle)]
         case .thread: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length)]
+        case .socketHeadFastener: return [(.amount, .length)]
         case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
         case .matchingNut: return [(.threadLength, .length), (.nutClearance, .length)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
@@ -507,7 +508,7 @@ extension Feature.Parameters {
             var fields: [(ModelInputError.Field, ParameterKind)] = if p.sketchCenters != nil { [] }
                 else if p.pitchCircle != nil { [(.pitchDiameter, .length), (.seedAngle, .angle)] }
                 else { [(.centerX, .length), (.centerY, .length)] }
-            fields.append((.diameter, .length))
+            if p.preset == nil { fields.append((.diameter, .length)) }
             if case .blind = p.depth { fields.append((.blindDepth, .length)) }
             if p.endOffset != nil { fields.append((.endOffset, .length)) }
             if p.drillPointAngle != nil { fields.append((.drillPointAngle, .angle)) }
@@ -670,6 +671,8 @@ extension Feature.Parameters {
         case .thread(let p):
             return .thread(try ThreadParameters(nominalDiameter: value(.threadDiameter, p.nominalDiameter),
                                                 pitch: value(.threadPitch, p.pitch), length: value(.threadLength, p.length)))
+        case .socketHeadFastener(let p):
+            return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):
             return .leadScrew(try LeadScrewParameters(family: p.family, nominalDiameter: value(.threadDiameter, p.nominalDiameter),
                                                       pitch: value(.threadPitch, p.pitch),
@@ -740,7 +743,8 @@ extension Feature.Parameters {
                 diameter: value(.diameter, p.diameter), depth: depth, entrance: entrance,
                 pattern: p.pattern.map(resolvedPattern), pitchCircle: pitchCircle, placementOrigin: p.placementOrigin,
                 omittedPositions: p.omittedPositions, drillPointAngle: p.drillPointAngle.map { value(.drillPointAngle, $0) },
-                sketchCenters: p.sketchCenters, endOffset: p.endOffset.map { value(.endOffset, $0) }).preservingLegacyPlacement(from: p))
+                sketchCenters: p.sketchCenters, endOffset: p.endOffset.map { value(.endOffset, $0) },
+                preset: p.preset).preservingLegacyPlacement(from: p))
         case .loft, .boolean, .importSTEP: return self
         }
     }

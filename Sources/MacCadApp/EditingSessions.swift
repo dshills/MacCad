@@ -843,6 +843,7 @@ struct ModelCommand: Equatable {
         case bodyInstance = "Linked Instance", fittedPart = "Build Fitted Part"
         case shell = "Shell", draft = "Draft Faces", loft = "Loft", sweep = "Sweep"
         case leadScrew = "Lead Screw", matchingNut = "Matching Nut"
+        case fastenerBlank = "Socket Head Fastener Blank"
 
         var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve || self == .loft || self == .sweep }
         var usesEdges: Bool { self == .fillet || self == .chamfer }
@@ -930,6 +931,7 @@ struct ModelCommand: Equatable {
     private var restoresPitchCircle = false
     var threadWall: String?, threadRim: String?
     var leadScrewFamily = LeadScrewFamily.trapezoidal, leadScrewHand = LeadScrewHand.right
+    var fastenerSize = HolePreset.Size.m3
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
     var solidPlane: FeatureInput = .datum(.yz), mirrorResult = BodyCopyResult.newBody
     var splitResult = BodySplitParameters.Result.both
@@ -978,6 +980,24 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.nominalDiameter ?? 8, for: .threadDiameter, unit: unit)
         fields.setLoaded(parameters?.pitch ?? 2, for: .threadPitch, unit: unit)
         fields.setLoaded(parameters?.length ?? 18, for: .threadLength, unit: unit)
+    }
+    mutating func loadFastenerBlank(_ parameters: SocketHeadFastenerParameters?, unit: LengthUnit) {
+        fastenerSize = parameters?.size ?? .m3
+        fields.setLoaded(parameters?.length ?? 12, for: .amount, unit: unit)
+    }
+
+    mutating func setHolePreset(_ preset: HolePreset?, unit: LengthUnit) {
+        guard let current = hole, current.preset != preset else { return }
+        if let preset {
+            fields.formulas[.diameter] = nil
+            hole?.applyPreset(preset, unit: unit)
+        } else { clearHolePreset() }
+    }
+
+    fileprivate mutating func clearHolePreset() {
+        guard hole?.preset != nil else { return }
+        fields.formulas[.diameter] = nil
+        hole?.clearPreset()
     }
     mutating func loadMatchingNut(_ parameters: MatchingNutParameters, unit: LengthUnit) {
         fields.setLoaded(parameters.length, for: .threadLength, unit: unit)
@@ -1104,7 +1124,9 @@ struct ModelCommand: Equatable {
     var usesHoleSketchCenters: Bool { kind == .hole && hole?.usesSketchCenters == true }
     var supportsPattern: Bool { supportsProfilePattern || (kind == .hole && !usesHoleSketchCenters) || kind == .bodyPattern }
     var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
-    var needsTarget: Bool { kind != .leadScrew && (!kind.usesProfile || kind == .cut || mode != .newBody) }
+    var needsTarget: Bool {
+        kind != .leadScrew && kind != .fastenerBlank && (!kind.usesProfile || kind == .cut || mode != .newBody)
+    }
 
     func accepts(_ role: BodyRole) -> Bool { role == .target ? needsTarget && kind != .hole : kind == .boolean }
     func body(in role: BodyRole) -> BodyVersion? { role == .target ? target : tool }
@@ -1143,6 +1165,7 @@ struct ModelCommand: Equatable {
         case .bodyMirror, .bodySplit: "Plane offset"
         case .bodyScale: "Scale factor"
         case .shell, .sweep, .fittedPart: "Wall thickness"
+        case .fastenerBlank: "Length below head"
         case .loft: "Section wall thickness"
         case .extrude, .cut: usesTwoSidedDepth ? "Forward depth" : "Distance"
         default: "Distance"
@@ -1340,6 +1363,8 @@ struct ModelCommand: Equatable {
         case .matchingNut:
             return .matchingNut(try .init(length: dimensionValue(.threadLength, unit: unit),
                                          radialClearance: dimensionValue(.nutClearance, unit: unit)))
+        case .fastenerBlank:
+            return .socketHeadFastener(try .init(size: fastenerSize, length: dimensionValue(.amount, unit: unit)))
         case .loft:
             let wall = loftHollow ? try length(unit) : nil
             if mode != .newBody { return .loftOnBody(try .init(mode: mode, wallThickness: wall)) }
@@ -1787,6 +1812,7 @@ struct ModelNumericInput {
             case .bodyMirror: BodyMirrorParameters.offsetRange; case .bodySplit: BodySplitParameters.offsetRange
             case .shell: ShellParameters.thicknessRange; case .loft: Feature.loftWallThicknessRange
             case .sweep: SweepParameters.wallThicknessRange; case .fittedPart: FittedPartParameters.thicknessRange
+            case .fastenerBlank: SocketHeadFastenerParameters.lengthRange
             default: length
             }
             self.init(field, angle ? .angle : .length, range, keepSign: angle)
@@ -1931,10 +1957,12 @@ struct ModelNumericInput {
 
     func setText(_ text: String, in command: inout ModelCommand) {
         guard text != self.text(in: command) else { return }
+        if field == .diameter { command.clearHolePreset() }
         command.editStore(for: field) { $0[field] = text; if kind != .count { $0.type(field) } }
     }
 
     func setExact(_ value: Double, unit: LengthUnit, in command: inout ModelCommand) {
+        if field == .diameter { command.clearHolePreset() }
         command.editStore(for: field) {
             switch kind {
             case .count: $0[field] = String(Int(value))
@@ -1953,6 +1981,7 @@ struct HoleCommandDraft: Equatable {
     private(set) var frame: SketchFrame, layoutFrame: SketchFrame
     private(set) var support: FeatureInput
     private(set) var placementOrigin = HoleParameters.PlacementOrigin.authoredFrame
+    private(set) var preset: HolePreset?
     private var stored: HoleParameters?
     private var preservesLegacyPlacement = false
     fileprivate var fields: NumericFieldStore
@@ -1965,7 +1994,14 @@ struct HoleCommandDraft: Equatable {
     var centerY: String { get { fields[.centerY] } set { fields[.centerY] = newValue } }
     var pitchDiameter: String { get { fields[.pitchDiameter] } set { fields[.pitchDiameter] = newValue } }
     var seedAngle: String { get { fields[.seedAngle] } set { fields[.seedAngle] = newValue } }
-    var diameter: String { get { fields[.diameter] } set { fields[.diameter] = newValue } }
+    var diameter: String {
+        get { fields[.diameter] }
+        set {
+            guard fields[.diameter] != newValue else { return }
+            clearPreset()
+            fields[.diameter] = newValue
+        }
+    }
     var depth: String { get { fields[.blindDepth] } set { fields[.blindDepth] = newValue } }
     var drillPointAngle: String { get { fields[.drillPointAngle] } set { fields[.drillPointAngle] = newValue } }
     var entranceDiameter: String { get { fields[.entranceDiameter] } set { fields[.entranceDiameter] = newValue } }
@@ -1986,6 +2022,7 @@ struct HoleCommandDraft: Equatable {
          support: FeatureInput, unit: LengthUnit, layoutSketch: CADID? = nil) {
         self.init(frame: frame ?? parameters.frame, layoutFrame: layoutFrame, support: support, unit: unit)
         stored = parameters; preservesLegacyPlacement = frame == nil
+        preset = parameters.preset
         placementOrigin = parameters.placementOrigin; omittedPositions = parameters.omittedPositions
         usesSketchCenters = parameters.sketchCenters != nil
         self.layoutSketch = layoutSketch; sketchCenters = parameters.sketchCenters ?? []
@@ -2016,6 +2053,17 @@ struct HoleCommandDraft: Equatable {
             fields.setLoaded(diameter, for: .entranceDiameter, unit: unit)
             fields.setLoaded(angle, for: .entranceAngle, ofAngle: true, unit: unit)
         }
+    }
+
+    fileprivate mutating func applyPreset(_ preset: HolePreset, unit: LengthUnit) {
+        self.preset = preset
+        fields.formulas[.diameter] = nil
+        fields.reset([.diameter]); fields.setLoaded(preset.diameter, for: .diameter, unit: unit)
+    }
+
+    fileprivate mutating func clearPreset() {
+        guard preset != nil else { return }
+        preset = nil; fields.formulas[.diameter] = nil
     }
 
     func placementCoordinates(at location: SIMD3<Double>) -> Point2 {
@@ -2083,21 +2131,21 @@ struct HoleCommandDraft: Equatable {
         case .countersink: .countersink(diameter: try dimensionValue(.entranceDiameter, unit: unit),
                                         angle: try dimensionValue(.entranceAngle, unit: unit))
         }
-        let diameter = try dimensionValue(.diameter, unit: unit)
+        let diameter = try preset?.diameter ?? dimensionValue(.diameter, unit: unit)
         let pointAngle = hasActiveDrillPoint ? try dimensionValue(.drillPointAngle, unit: unit) : nil
         if usesSketchCenters {
             return try HoleParameters(frame: frame, center: .zero, diameter: diameter, depth: depth, entrance: entrance,
-                                      drillPointAngle: pointAngle, sketchCenters: sketchCenters, endOffset: endOffset)
+                                      drillPointAngle: pointAngle, sketchCenters: sketchCenters, endOffset: endOffset, preset: preset)
         }
         if seedPlacement == .pitchCircle, case .circular(let circular)? = pattern {
             return try HoleParameters(frame: frame, pitchCircle: pitchCircle(unit: unit), diameter: diameter,
                                       depth: depth, entrance: entrance, circularPattern: circular,
                                       placementOrigin: placementOrigin, omittedPositions: omittedPositions,
-                                      drillPointAngle: pointAngle, endOffset: endOffset)
+                                      drillPointAngle: pointAngle, endOffset: endOffset, preset: preset)
         }
         return try HoleParameters(frame: frame, center: cartesianCenter(unit: unit), diameter: diameter,
                                   depth: depth, entrance: entrance, pattern: pattern, placementOrigin: placementOrigin,
-                                  omittedPositions: omittedPositions, drillPointAngle: pointAngle, endOffset: endOffset)
+                                  omittedPositions: omittedPositions, drillPointAngle: pointAngle, endOffset: endOffset, preset: preset)
             .preservingLegacyPlacement(from: preservesLegacyPlacement && stored?.placementOrigin == placementOrigin ? stored : nil)
     }
 }

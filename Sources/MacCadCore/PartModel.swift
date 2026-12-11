@@ -1278,6 +1278,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     public let frame: SketchFrame
     public let center: Point2
     public let diameter: Double
+    public let preset: HolePreset?
     public let depth: Depth
     /// Signed perpendicular distance from the To Face support. Positive values stop short of the face.
     public let endOffset: Double?
@@ -1298,11 +1299,11 @@ public struct HoleParameters: Codable, Equatable, Sendable {
                 entrance: Entrance = .standard, circularPattern: CircularCutPattern,
                 placementOrigin: PlacementOrigin = .authoredFrame,
                 omittedPositions: Set<HolePatternPosition> = [], drillPointAngle: Double? = nil,
-                endOffset: Double? = nil) throws {
+                endOffset: Double? = nil, preset: HolePreset? = nil) throws {
         try self.init(frame: frame, center: circularPattern.center, diameter: diameter, depth: depth,
                       entrance: entrance, pattern: .circular(circularPattern), pitchCircle: pitchCircle,
                       placementOrigin: placementOrigin, omittedPositions: omittedPositions, drillPointAngle: drillPointAngle,
-                      endOffset: endOffset)
+                      endOffset: endOffset, preset: preset)
     }
 
     /// With a pitch circle, the seed center is derived from the circular pattern's orbit center.
@@ -1310,7 +1311,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
                 entrance: Entrance = .standard, pattern: CutPattern? = nil, pitchCircle: PitchCircle? = nil,
                 placementOrigin: PlacementOrigin = .authoredFrame,
                 omittedPositions: Set<HolePatternPosition> = [], drillPointAngle: Double? = nil,
-                sketchCenters: [CADID]? = nil, endOffset: Double? = nil) throws {
+                sketchCenters: [CADID]? = nil, endOffset: Double? = nil, preset: HolePreset? = nil) throws {
         if let sketchCenters {
             guard Self.sketchCenterCount.contains(sketchCenters.count), Set(sketchCenters).count == sketchCenters.count else {
                 throw ModelInputError("Choose 1 to 100 distinct circle or arc centers.", fields: .profile)
@@ -1337,6 +1338,9 @@ public struct HoleParameters: Codable, Equatable, Sendable {
             seedCenter = center
         }
         try requireInRange(diameter, ModelLimits.positiveDiameter, "Enter a shaft diameter from 0.002 to 100,000 mm.", fields: .diameter)
+        if let preset, diameter != preset.diameter {
+            throw ModelInputError("Choose the preset diameter or switch to a custom diameter.", fields: .diameter)
+        }
         guard omittedPositions.allSatisfy({ $0.canOmit(in: pattern) }) else {
             throw SketchError.invalid("Omitted positions must identify copies in the hole's pattern type.")
         }
@@ -1344,7 +1348,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
             guard depth == .toFace else { throw ModelInputError("End Offset requires To Face.", fields: .endOffset) }
             try ModelLimits.validateEndOffset(endOffset)
         }
-        self.frame = frame; self.center = seedCenter; self.diameter = diameter; self.depth = depth
+        self.frame = frame; self.center = seedCenter; self.diameter = diameter; self.preset = preset; self.depth = depth
         self.endOffset = endOffset
         self.entrance = entrance; self.pattern = pattern; self.pitchCircle = pitchCircle
         self.placementOrigin = placementOrigin; self.omittedPositions = omittedPositions
@@ -1455,7 +1459,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.container(keyedBy: WireKey.self)
         let depthKind: DepthKind = try object.get("depthKind"), entranceKind: EntranceKind = try object.get("entrance")
-        var keys: Set<String> = ["frame", "center", "diameter", "depthKind", "entrance", "pattern",
+        var keys: Set<String> = ["frame", "center", "diameter", "preset", "depthKind", "entrance", "pattern",
                                  "centerOnFace", "pitchCircle", "placementOrigin", "omittedPositions", "sketchCenters"]
         let depth: Depth
         switch depthKind {
@@ -1484,7 +1488,8 @@ public struct HoleParameters: Codable, Equatable, Sendable {
                       depth: depth, entrance: entrance, pattern: object.getIfPresent("pattern"),
                       pitchCircle: object.getIfPresent("pitchCircle"), placementOrigin: placementOrigin,
                       omittedPositions: omittedPositions, drillPointAngle: object.getPresent("drillPointAngle"),
-                      sketchCenters: object.getPresent("sketchCenters"), endOffset: object.getPresent("endOffset"))
+                      sketchCenters: object.getPresent("sketchCenters"), endOffset: object.getPresent("endOffset"),
+                      preset: object.getPresent("preset"))
         let centerOnFace = try object.getIfPresent("centerOnFace") ?? false
         requiresCenterOnFace = sketchCenters != nil || placementOrigin == .faceCentroid || pitchCircle != nil || centerOnFace
     }
@@ -1495,6 +1500,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         if placementOrigin != .authoredFrame { try object.encode(placementOrigin, forKey: "placementOrigin") }
         if requiresCenterOnFace { try object.encode(true, forKey: "centerOnFace") }
         try object.encode(diameter, forKey: "diameter")
+        try object.encodeIfPresent(preset, forKey: "preset")
         switch depth {
         case .blind(let value):
             try object.encode(DepthKind.blind, forKey: "depthKind"); try object.encode(value, forKey: "depth")
@@ -2140,6 +2146,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 
     public enum Parameters: Equatable, Sendable {
         case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters), hole(HoleParameters), thread(ThreadParameters)
+        case socketHeadFastener(SocketHeadFastenerParameters)
         case leadScrew(LeadScrewParameters), matchingNut(MatchingNutParameters)
         case loft, hollowLoft(wallThickness: Double), loftOnBody(LoftOnBodyParameters), sweep(SweepParameters)
         case boolean(BooleanOperation, keepTool: Bool = false)
@@ -2155,6 +2162,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .sketch: "Sketch"; case .extrude(let p): p.mode == .cut ? "Cut" : "Extrude"
             case .revolve: "Revolve"; case .loft, .hollowLoft, .loftOnBody: "Loft"; case .sweep: "Sweep"; case .hole: "Hole"
             case .thread: "Thread"
+            case .socketHeadFastener: "Socket Head Fastener Blank"
             case .leadScrew: "Lead Screw"; case .matchingNut: "Matching Nut"
             case .boolean(let operation, _): "Boolean \(operation.title)"
             case .fillet, .variableFillet: "Fillet"
@@ -2194,6 +2202,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 
     public static func bodyInstanceOutputKey(for source: CADID) -> String { "instance/\(source)" }
     public static func fittedPartOutputKey(for feature: CADID) -> String { "fit/\(feature)" }
+    static func socketHeadFastenerOutputKey(for feature: CADID) -> String { "socket-head-fastener/\(feature)" }
     static func leadScrewOutputKey(for feature: CADID) -> String { "lead-screw/\(feature)" }
     static func matchingNutOutputKey(for feature: CADID) -> String { "matching-nut/\(feature)" }
 
@@ -2458,6 +2467,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "sweep": parameters = .sweep(try object.get("parameters"))
         case "hole": parameters = .hole(try object.get("parameters"))
         case "thread": parameters = .thread(try object.get("parameters"))
+        case "socketHeadFastener": parameters = .socketHeadFastener(try object.get("parameters"))
         case "leadScrew": parameters = .leadScrew(try object.get("parameters"))
         case "matchingNut": parameters = .matchingNut(try object.get("parameters"))
         case "shell": parameters = .shell(try object.get("parameters"))
@@ -2536,6 +2546,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .sweep(let p): try encodePayload("sweep", p)
         case .hole(let p): try encodePayload("hole", p)
         case .thread(let p): try encodePayload("thread", p)
+        case .socketHeadFastener(let p): try encodePayload("socketHeadFastener", p)
         case .leadScrew(let p): try encodePayload("leadScrew", p)
         case .matchingNut(let p): try encodePayload("matchingNut", p)
         case .shell(let p): try encodePayload("shell", p)

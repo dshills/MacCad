@@ -57,10 +57,11 @@ struct NativeInsertionSketches {
             return .hole(try HoleParameters(frame: hole.frame, center: hole.center, diameter: hole.diameter,
                 depth: hole.depth, entrance: hole.entrance, pattern: hole.pattern, pitchCircle: hole.pitchCircle,
                 placementOrigin: hole.placementOrigin, omittedPositions: hole.omittedPositions, drillPointAngle: hole.drillPointAngle,
-                sketchCenters: newCenters, endOffset: hole.endOffset).preservingLegacyPlacement(from: hole))
+                sketchCenters: newCenters, endOffset: hole.endOffset, preset: hole.preset).preservingLegacyPlacement(from: hole))
         // Loft's stations and projected/path-normal sketch links are represented by FeatureInput.
         // The importer remaps import occurrences and their immutable payload paths separately.
-        case .loft, .hollowLoft, .loftOnBody, .thread, .leadScrew, .matchingNut, .boolean, .fillet, .chamfer, .shell, .draft, .variableFillet,
+        case .loft, .hollowLoft, .loftOnBody, .thread, .socketHeadFastener, .leadScrew, .matchingNut,
+             .boolean, .fillet, .chamfer, .shell, .draft, .variableFillet,
              .twoDistanceChamfer, .distanceAngleChamfer, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit,
              .bodyInstance, .fittedPart, .importSTEP:
             return sourceFeature.parameters
