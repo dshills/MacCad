@@ -718,6 +718,7 @@ public struct ExplodedViewLayout: Codable, Equatable, Sendable {
 }
 
 public struct PartManifest: Codable, Equatable, Sendable {
+    public static let maximumManifestBytes = 32 * 1024 * 1024
     public private(set) var schemaVersion = 1
     public private(set) var documentId: CADID
     public var revision: UInt64

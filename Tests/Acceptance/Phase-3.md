@@ -2871,6 +2871,16 @@ The hosted tests rolled a parent 90° about its unchanged face normal and verifi
 
 The full hosted Xcode suite took 192.57 seconds with 855 passes, three opt-in skips, and zero failures. Source hashes matched before and after the run. All native walkthrough and hosted test processes exited. Managed scratch was empty, and the temporary and recovery inventories matched their original baselines after cleanup.
 
+## Native editable reusable part insertion
+
+Used MacCad's local MCP interface to insert a disposable metric Counterbored Mounting Plate into an inch document that already defined `bore_diameter`. Verified one-body and full-model insertion, an unchanged Preview, distinct body IDs, Undo and Redo, and the original destination identity and display units. The two copied definitions retained their metric expressions as `bore_diameter_2` and `bore_diameter_3`. Increasing only the first copied bore from 5.2 mm to 6 mm removed 197.040691 mm³ from that plate. The other copy and the original fixture retained their exact geometry. Saving and reopening retained all three results, and the source manifest's digest matched its starting value.
+
+The hosted native editor test covered file staging, body selection, Preview, Cancel, and one-step Apply. A desktop walkthrough was attempted and the session exposed no MacCad window to the walkthrough tool. The hosted replay tests also verified an independently edited through Hole and rim Fillet, a suppressed branch that becomes editable after restoration, body patterns, loft and split, tangent-spline Sweep, and a face-offset fixture. A complete copied slider assembly retained its joint clocking, hidden STEP stop, and 48 mm³ mid-travel overlap. A single joint endpoint was rejected, and repeated insertion reused the intact embedded B-rep.
+
+The first full run exposed an intermittent split-duct rejection. Preserving the source sort order of newly assigned curve and feature IDs retained the mixed loft's seam and left the geometry tolerance unchanged. All 50 repeated hosted insertion checks and 12 native split-duct previews passed after the fix. The existing local MCP regression harness also passed.
+
+The final full hosted Xcode suite took 197.34 seconds with 860 passes, three opt-in skips, and zero failures. Source hashes matched before and after the run. All test instances exited. The disposable files and retired test state were cleared, managed scratch was empty, and temporary and recovery inventories matched their original baselines.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

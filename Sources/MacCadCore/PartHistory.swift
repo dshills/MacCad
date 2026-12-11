@@ -53,6 +53,22 @@ public final class PartHistory {
         return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
     }
 
+    public func prepareNativeInsertion(_ source: PartEvaluation, selection: NativePartInsertion.Selection) async throws -> Candidate {
+        let preparing = generation, destination = current
+        let insertion = try NativePartInsertion(source: source, selection: selection, destination: destination)
+        let result = try await insertion.replay(using: evaluator)
+        try Task.checkCancellation()
+        var manifest = result.package.manifest
+        manifest.payloads.removeAll { $0.purpose == .derivedBRep }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        guard try encoder.encode(manifest).count <= PartManifest.maximumManifestBytes else {
+            throw SketchError.invalid("Inserting this model would exceed the 32 MiB native manifest limit.")
+        }
+        guard generation == preparing else { throw SketchError.invalid("The document changed while preparing the reusable part.") }
+        return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
+    }
+
     public func prepareAssemblyJoints(_ joints: [AssemblyJoint]) async throws -> Candidate {
         var package = current.package
         try package.manifest.setAssemblyJoints(joints)

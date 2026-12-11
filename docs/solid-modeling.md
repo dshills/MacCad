@@ -133,6 +133,14 @@ Use this workflow for a standalone distance extrusion, its local Cuts, Holes, Fi
 
 Reopen **Assembly Motion** to edit a joint. Use **Detach at Current Pose** to keep its verified placement as a Move / Rotate feature, or **Remove Joint** and **Apply** to return the moving branch to its authored placement. To repair a missing anchor, select a current planar face and preview the joint. STEP and STL use the applied assembly positions. Feature and sketch editing use the authored positions, and linked solid-edge sketch projections require independent curves before joints can be added.
 
+## Insert a reusable part
+
+1. In the destination document, choose **File → Insert Reusable Part…** or search for **Insert Reusable Part** with Command-K. Choose a saved `.maccad` file.
+2. Choose **All Bodies** to bring in the entire model and any saved assembly joints, or choose one active body. A body that uses other bodies or participates in a joint needs **All Bodies**.
+3. Choose **Preview** to rebuild the source history with fresh identities. Use **Fit Preview** to frame the inserted geometry. The copy starts at the source coordinates, so existing bodies can overlap it. Choose **Apply** to append the copy, or **Cancel** to discard the preview.
+
+The copy has its own editable sketches, features, and named parameters. MacCad adds a numeric suffix when an incoming parameter name is already in use. The open document keeps its own units and camera. Use **Move / Rotate** or **Assembly Motion** to position the copy, and **Undo** to remove the entire insertion in one step.
+
 ## Mirror a solid
 
 1. Select a body and choose **Model → Mirror Body**. Choose **XY**, **XZ**, or **YZ**, or pick a planar face from the model.

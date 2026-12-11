@@ -152,6 +152,7 @@ final class SceneDocument: ObservableObject {
         case midplane(MidplaneDraft), angledPlane(AngledPlaneDraft), vertexPlane(VertexPlaneDraft)
         case faceRepair(FaceReferenceRepair), command(ModelCommand), parameters, featureMove(FeatureMoveDraft)
         case independentInstance(CADID)
+        case nativeInsertion(NativeInsertionDraft)
     }
 
     private enum SketchSubEditor {
@@ -450,6 +451,15 @@ final class SceneDocument: ObservableObject {
         return nil
     }
 
+    private(set) var nativeInsertion: NativeInsertionDraft? {
+        get { if case .nativeInsertion(let draft) = editingMode { draft } else { nil } }
+        set {
+            if let newValue { editingMode = .nativeInsertion(newValue) }
+            else if case .nativeInsertion = editingMode { editingMode = .none }
+        }
+    }
+    private var pendingNativeInsertionPicker = false
+
     private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft? {
         get { if case .projection(let v) = sketchSubEditor { v } else { nil } }
         set { if let newValue { sketchSubEditor = .projection(newValue) } else if case .projection = sketchSubEditor { sketchSubEditor = nil } }
@@ -545,7 +555,7 @@ final class SceneDocument: ObservableObject {
     var canPickInViewport: Bool {
         if assemblyMotionEditorID != nil { return assemblyMotionFaceRequest != nil && !isWorking }
         return !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
-            && independentInstance == nil && confirmation == nil
+            && independentInstance == nil && nativeInsertion == nil && confirmation == nil
             && (faceRepair != nil || (!isWorking && preview == nil && (sketch == nil || sketchEdgeProjection != nil)))
     }
     var unit: LengthUnit { part.package.manifest.displayLengthUnit }
@@ -803,11 +813,12 @@ final class SceneDocument: ObservableObject {
     }
 
     var showsUncommittedGeometry: Bool {
-        if assemblyMotionCandidate != nil { return true }
+        if assemblyMotionCandidate != nil || nativeInsertion?.candidate != nil { return true }
         return confirmation != nil || isEditingParameters ? reviewView == .proposed && (confirmation != nil || preview != nil) : preview != nil
     }
     var displayPart: PartEvaluation {
         if let assemblyMotionCandidate { return assemblyMotionCandidate.result }
+        if let candidate = nativeInsertion?.candidate { return candidate.result }
         if let confirmation { return reviewView == .proposed ? confirmation.result : part }
         return showsUncommittedGeometry ? preview?.result ?? authoringPart : authoringPart
     }
@@ -936,6 +947,12 @@ final class SceneDocument: ObservableObject {
         default: break
         }
         let displayed = displayPart
+        if nativeInsertion?.candidate != nil {
+            return displayed.bodies.compactMap { body in
+                guard part.active[body.id] == nil || visible.contains(body.id) else { return nil }
+                return displayed.assembledBody(body.version)
+            }
+        }
         if confirmation == nil, let command, preview != nil {
             let outputs = Set(previewBodies.map(\.id))
             // Use the displayed feature so an invalid operand edit keeps the settled preview isolated.
@@ -955,6 +972,7 @@ final class SceneDocument: ObservableObject {
 
     func changedBodyIndices(in bodies: [EvaluatedBody]) -> IndexSet {
         guard showsUncommittedGeometry else { return IndexSet() }
+        if nativeInsertion?.candidate != nil { return IndexSet(bodies.indices.filter { part.active[bodies[$0].id] == nil }) }
         return IndexSet(bodies.indices.filter { index in
             let body = bodies[index]
             guard part.active[body.id] == body.version, let original = part.assembledBody(body.version) else { return true }
@@ -1151,6 +1169,106 @@ final class SceneDocument: ObservableObject {
     }
 
     var canChooseExport: Bool { entry != nil && !editing && !isExporting && exportRequest == nil && !commandSearch }
+
+    var canInsertReusablePart: Bool {
+        !editing && !saving && !waitingForInitialContents && !isExporting && exportRequest == nil
+    }
+
+    func requestNativeInsertionPicker() {
+        if canInsertReusablePart { pendingNativeInsertionPicker = true }
+    }
+
+    func takeNativeInsertionPickerRequest() -> Bool {
+        defer { pendingNativeInsertionPicker = false }
+        return pendingNativeInsertionPicker && canInsertReusablePart
+    }
+
+    @discardableResult
+    func beginNativeInsertion(from url: URL) -> Task<Void, Never>? {
+        guard canInsertReusablePart, !commandSearch else { return nil }
+        guard url.isFileURL, url.pathExtension.lowercased() == "maccad" else {
+            report(SketchError.invalid("Choose a local MacCad package."))
+            return nil
+        }
+        finishMeasurement()
+        saveViewForEditing()
+        let draft = NativeInsertionDraft(sourceName: url.lastPathComponent)
+        nativeInsertion = draft
+        picks = []
+        viewportGeneration = UUID()
+        return run { document in
+            let package = try await NativePackage.open(url)
+            try Task.checkCancellation()
+            let source = try await document.history.prepareOpen(package)
+            try Task.checkCancellation()
+            guard document.nativeInsertion?.id == draft.id else { return }
+            guard !source.bodies.isEmpty else {
+                throw SketchError.invalid("The source part has no active solid bodies.")
+            }
+            document.nativeInsertion?.source = source
+        }
+    }
+
+    func setNativeInsertionSelection(_ selection: NativePartInsertion.Selection) {
+        guard var draft = nativeInsertion, let source = draft.source, draft.selection != selection else { return }
+        if case .body(let id) = selection, source.active[id] == nil { return }
+        if isWorking { cancelLoad() }
+        draft.selection = selection
+        draft.candidate = nil
+        nativeInsertion = draft
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    var canPreviewNativeInsertion: Bool { nativeInsertion?.source != nil && !isWorking && !fileFinalizing }
+    var canApplyNativeInsertion: Bool { nativeInsertion?.candidate != nil && !isWorking && !saving && !fileFinalizing }
+
+    var nativeInsertionPreviewBodies: [EvaluatedBody] {
+        guard let result = nativeInsertion?.candidate?.result else { return [] }
+        return result.bodies.compactMap { part.active[$0.id] == nil ? result.assembledBody($0.version) : nil }
+    }
+
+    @discardableResult
+    func previewNativeInsertion() -> Task<Void, Never>? {
+        guard canPreviewNativeInsertion, let draft = nativeInsertion, let source = draft.source else { return nil }
+        nativeInsertion?.candidate = nil
+        viewportGeneration = UUID()
+        return run(previewing: true) { document in
+            let candidate = try await document.history.prepareNativeInsertion(source, selection: draft.selection)
+            try Task.checkCancellation()
+            guard let current = document.nativeInsertion, current.id == draft.id, current.selection == draft.selection else { return }
+            document.nativeInsertion?.candidate = candidate
+            document.viewportGeneration = UUID()
+        }
+    }
+
+    func fitNativeInsertionPreview() {
+        var bounds = ViewBounds()
+        for body in nativeInsertionPreviewBodies { bounds.include(body.scene.properties) }
+        guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
+        stopCameraAnimations()
+        camera.fit(minimum: minimum, maximum: maximum)
+        viewportGeneration = UUID()
+    }
+
+    func applyNativeInsertion() {
+        guard canApplyNativeInsertion, let candidate = nativeInsertion?.candidate else { return }
+        let savedCamera = previousView?.camera ?? camera
+        do {
+            try accept(candidate)
+            stopCameraAnimations()
+            camera = savedCamera
+            viewportGeneration = UUID()
+        } catch {
+            nativeInsertion?.candidate = nil
+            report(error)
+            viewportGeneration = UUID()
+        }
+    }
+
+    func cancelNativeInsertion() {
+        if nativeInsertion != nil { cancelEditing() }
+    }
 
     @discardableResult
     func openSTEP(_ url: URL, asNewDocument: Bool = false) -> Task<Void, Never> {
@@ -1722,7 +1840,9 @@ final class SceneDocument: ObservableObject {
                     let restorePreview = self.confirmation == nil && (self.isPreviewing || self.preview != nil)
                     if let copiedID {
                         if self.isPreviewing { self.cancelLoad() }
-                        self.confirmation = self.history.reidentify(copiedID, preserving: self.confirmation)
+                        let candidate = self.history.reidentify(copiedID, preserving: self.nativeInsertion?.candidate ?? self.confirmation)
+                        if self.nativeInsertion != nil { self.nativeInsertion?.candidate = candidate }
+                        else { self.confirmation = candidate }
                         self.parameterPreviewManifest?.reidentify(copiedID)
                         self.settledPreview = nil
                     }
@@ -6352,7 +6472,7 @@ final class SceneDocument: ObservableObject {
         resolveImport(accept: false); cancelLoad(); restoreReviewCamera()
         let restoreSelection: Bool = featureInsertion != nil || {
             switch editingMode {
-            case .sketch, .sketchPlane, .pathPlane, .midplane, .angledPlane, .vertexPlane, .independentInstance: true
+            case .sketch, .sketchPlane, .pathPlane, .midplane, .angledPlane, .vertexPlane, .independentInstance, .nativeInsertion: true
             default: false
             }
         }()

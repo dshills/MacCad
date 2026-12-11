@@ -63,6 +63,8 @@ struct MacCadMCP {
              requiring: ["revision", "action"]),
         tool("import_step", "Import a STEP file as native editable body references. A partial import leaves the document unchanged.",
              ["revision": integer, "path": string], requiring: ["revision", "path"]),
+        tool("insert_reusable_part", "Preview or insert an editable local MacCad model. Omit body to copy the full model and its assembly joints.",
+             ["revision": integer, "path": string, "body": string, "preview": boolean], requiring: ["revision", "path"]),
         tool("export_model", "Export visible or specified active bodies to STEP or STL. Set overwrite explicitly to replace a file.",
              ["format": choice(["step", "stl"]), "path": string, "bodies": strings, "overwrite": boolean], requiring: ["format", "path"]),
         tool("measure", "Measure exact B-rep mass properties, edge length, face area, vertex position, or body clearance. Results use millimeters.",
@@ -117,6 +119,7 @@ struct MacCadMCP {
             return try ["document": summary(window), "manifest": json(doc.part.package.manifest), "featureStates": features]
         case "maccad_get_topology": return try topology(args, of: activeBody(args, in: doc), in: doc.part)
         case "maccad_edit_feature": return try await editFeature(args, in: doc)
+        case "maccad_insert_reusable_part": return try await insertReusablePart(args, into: doc)
         case "maccad_create_sketch": return try await append(sketch(args), args: args, in: doc)
         case "maccad_extrude": return try await append(extrusion(args, in: doc), args: args, in: doc)
         case "maccad_set_parameters", "maccad_set_body", "maccad_set_sketch_visibility", "maccad_set_units":
@@ -359,6 +362,23 @@ struct MacCadMCP {
             else { try await geometry.writeSTL(bodies, to: staged) }
         }
         return ["path": url.path, "bodies": bodies.count]
+    }
+
+    private func insertReusablePart(_ args: Arguments, into doc: SceneDocument) async throws -> Object {
+        try requireRevision(args, in: doc)
+        let revision: UInt64 = try args.required("revision")
+        let body: CADID? = try args.optional("body")
+        let selection = body.map(NativePartInsertion.Selection.body) ?? .all
+        let preview: Bool = try args.optional("preview") ?? false
+        let package = try await NativePackage.open(args.path(extensions: ["maccad"]))
+        try Task.checkCancellation()
+        let existing = Set(doc.part.active.keys)
+        let result = try await doc.evaluateMCPModel(at: revision, preview: preview) { history in
+            let source = try await history.prepareOpen(package)
+            return try await history.prepareNativeInsertion(source, selection: selection)
+        }
+        return ["revision": result.package.manifest.revision, "preview": preview,
+                "insertedBodies": result.assembledBodies.filter { !existing.contains($0.id) }.map(bodySummary)]
     }
 
     private func measure(_ args: Arguments, in doc: SceneDocument) async throws -> Object {

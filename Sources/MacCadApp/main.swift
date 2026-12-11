@@ -87,6 +87,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
             WorkspaceView(document: document, openSTEP: openSTEP, exportToFile: exportToFile,
                           openShopDrawing: { [weak self] in self?.showShopDrawing() },
                           openExplodedDrawing: { [weak self] in self?.showExplodedDrawing() },
+                          openReusablePart: { [weak self] in self?.chooseReusablePart() },
                           startsTutorial: startsTutorial))
         window.setContentSize(startingSize)
         window.center()
@@ -102,6 +103,20 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func chooseReusablePart() {
+        guard let window, window.attachedSheet == nil, sceneDocument.canInsertReusablePart else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Insert Reusable Part"
+        panel.prompt = "Choose Part"
+        panel.allowedContentTypes = [.macCadPart]
+        panel.allowsMultipleSelection = false
+        panel.treatsFilePackagesAsDirectories = false
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            self?.sceneDocument.beginNativeInsertion(from: url)
+        }
+    }
 
     func windowWillClose(_ notification: Notification) {
         if let closing = notification.object as? NSWindow {
@@ -582,6 +597,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func openSTEP() { chooseSTEP(addingTo: nil) }
     @objc private func importSTEP() { if let document = current?.sceneDocument { chooseSTEP(addingTo: document) } }
+    @objc private func insertReusablePart() { current?.chooseReusablePart() }
 
     private func chooseSTEP(addingTo document: SceneDocument?) {
         guard !quitting, let url = chooseOpenURL(types: stepFileTypes) else { return }
@@ -731,6 +747,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(revert): return doc.map { $0.url != nil && !$0.editing && !$0.saving } ?? false
         case #selector(duplicate): return doc?.canDuplicate == true
         case #selector(importSTEP), #selector(measure): return doc?.editing == false
+        case #selector(insertReusablePart):
+            return current?.window?.attachedSheet == nil && doc?.canInsertReusablePart == true
         case #selector(importSketchDXF):
             return current?.window?.attachedSheet == nil && doc?.canImportSketchDXF == true
         case #selector(exportSketchDXF):
@@ -826,6 +844,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Save", #selector(saveCurrent), "s"), ("Save a Copy…", #selector(saveCopy), ""),
                   ("Duplicate", #selector(duplicate), ""), ("Revert to Saved…", #selector(revert), ""),
                   ("Recover Unsaved Documents…", #selector(recovery), ""), nil,
+                  ("Insert Reusable Part…", #selector(insertReusablePart), ""),
                   ("Open STEP…", #selector(openSTEP), ""), ("Import STEP…", #selector(importSTEP), ""),
                   ("Export STEP…", #selector(exportCurrent), "e"), ("Export STL…", #selector(exportSTL), ""),
                   ("Import Sketch DXF…", #selector(importSketchDXF), ""), ("Export Sketch DXF…", #selector(exportSketchDXF), ""),

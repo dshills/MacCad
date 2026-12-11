@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B47E677002ED48838DB21002 /* NativeInsertionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB21001 /* NativeInsertionTests.swift */; };
+		B47E677002ED48838DB20902 /* NativeInsertionEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20901 /* NativeInsertionEditor.swift */; };
+		B47E677002ED48838DB20802 /* NativePartInsertion.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20801 /* NativePartInsertion.swift */; };
+		B47E677002ED48838DB20702 /* NativeInsertionSketches.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20701 /* NativeInsertionSketches.swift */; };
+		B47E677002ED48838DB20602 /* NativeInsertionResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20601 /* NativeInsertionResources.swift */; };
 		B47E677002ED48838DB20402 /* AssemblyMotionEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */; };
 		B47E677002ED48838DB20302 /* AssemblyInterference.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20301 /* AssemblyInterference.swift */; };
 		B47E677002ED48838DB20202 /* AssemblyJoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20201 /* AssemblyJoints.swift */; };
@@ -141,6 +146,11 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		B47E677002ED48838DB21001 /* NativeInsertionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeInsertionTests.swift; sourceTree = "<group>"; };
+		B47E677002ED48838DB20901 /* NativeInsertionEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeInsertionEditor.swift; sourceTree = "<group>"; };
+		B47E677002ED48838DB20801 /* NativePartInsertion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePartInsertion.swift; sourceTree = "<group>"; };
+		B47E677002ED48838DB20701 /* NativeInsertionSketches.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeInsertionSketches.swift; sourceTree = "<group>"; };
+		B47E677002ED48838DB20601 /* NativeInsertionResources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeInsertionResources.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyMotionEditor.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20301 /* AssemblyInterference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyInterference.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20201 /* AssemblyJoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyJoints.swift; sourceTree = "<group>"; };
@@ -271,6 +281,7 @@
 				70BAB1783D4539E44CF7C154 /* PhaseOneTests.swift */,
 				36248757049640418BBED964 /* TutorialTests.swift */,
 				B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */,
+				B47E677002ED48838DB21001 /* NativeInsertionTests.swift */,
 				7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */,
 				E32523AC333078061FF09FBA /* PhaseTwoTests.swift */,
 				24CA7702F9EA46A19A4D1032 /* SketchDXFTests.swift */,
@@ -310,6 +321,9 @@
 				759D7682E13042903F26C1CF /* PartEvaluation.swift */,
 				9C3C7545B7EB656C2AC99FBB /* PartHistory.swift */,
 				77935D5998FA4514839BCF2B /* IndependentInstance.swift */,
+				B47E677002ED48838DB20801 /* NativePartInsertion.swift */,
+				B47E677002ED48838DB20701 /* NativeInsertionSketches.swift */,
+				B47E677002ED48838DB20601 /* NativeInsertionResources.swift */,
 				B47E677002ED48838DB20301 /* AssemblyInterference.swift */,
 				B47E677002ED48838DB20201 /* AssemblyJoints.swift */,
 				1B9694E7E58B3A8598A93090 /* PartManifest.swift */,
@@ -360,6 +374,7 @@
 				6D1DB3408512E6B3F4857BD9 /* DocumentParametersView.swift */,
 				35B87FFB591C4852962E2042 /* ExplodedViewEditor.swift */,
 				B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */,
+				B47E677002ED48838DB20901 /* NativeInsertionEditor.swift */,
 				35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */,
 				35B87FFB591C4852962E2046 /* ExplodedAssemblyPresentation.swift */,
 				2125EB0C36D3283DB9258012 /* EditingSessions.swift */,
@@ -696,6 +711,7 @@
 				80A573A68CDBFA3C113C2DB4 /* DocumentParametersView.swift in Sources */,
 				35B87FFB591C4852962E2041 /* ExplodedViewEditor.swift in Sources */,
 				B47E677002ED48838DB20402 /* AssemblyMotionEditor.swift in Sources */,
+				B47E677002ED48838DB20902 /* NativeInsertionEditor.swift in Sources */,
 				35B87FFB591C4852962E2043 /* ExplodedAssemblyDrawing.swift in Sources */,
 				35B87FFB591C4852962E2045 /* ExplodedAssemblyPresentation.swift in Sources */,
 				F557A64FA0F5383B8C582B17 /* EditingSessions.swift in Sources */,
@@ -746,6 +762,9 @@
 				305459D58F6D432E825A1C68 /* PartEvaluation.swift in Sources */,
 				FF61AB57EA39657FA8A183A1 /* PartHistory.swift in Sources */,
 				049117FAB4384529A754AD23 /* IndependentInstance.swift in Sources */,
+				B47E677002ED48838DB20802 /* NativePartInsertion.swift in Sources */,
+				B47E677002ED48838DB20702 /* NativeInsertionSketches.swift in Sources */,
+				B47E677002ED48838DB20602 /* NativeInsertionResources.swift in Sources */,
 				B47E677002ED48838DB20302 /* AssemblyInterference.swift in Sources */,
 				B47E677002ED48838DB20202 /* AssemblyJoints.swift in Sources */,
 				F5BEBC5C101CF2A7634FC379 /* PartManifest.swift in Sources */,
@@ -761,6 +780,7 @@
 				2BB513DD50F81EAB4CD7E2B4 /* PhaseOneTests.swift in Sources */,
 				6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */,
 				B47E677002ED48838DB20502 /* AssemblyMotionTests.swift in Sources */,
+				B47E677002ED48838DB21002 /* NativeInsertionTests.swift in Sources */,
 				5C702451172634A7983827F5 /* PhaseThreeTests.swift in Sources */,
 				0E032160288DB2FF3A2D0D3C /* PhaseTwoTests.swift in Sources */,
 				24CA7702F9EA46A19A4D1031 /* SketchDXFTests.swift in Sources */,

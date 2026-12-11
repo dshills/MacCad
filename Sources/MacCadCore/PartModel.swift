@@ -2012,8 +2012,8 @@ public struct ImportedPart: Codable, Equatable, Sendable {
         self.rgba = rgba; self.payloadPath = payloadPath
     }
 
-    func assigningBodyID(_ id: CADID) -> Self {
-        Self(bodyId: id, partKey: partKey, payloadPath: payloadPath, instancePath: instancePath, instanceNames: instanceNames,
+    func assigningBodyID(_ id: CADID, payloadPath: String? = nil) -> Self {
+        Self(bodyId: id, partKey: partKey, payloadPath: payloadPath ?? self.payloadPath, instancePath: instancePath, instanceNames: instanceNames,
              bodySlot: bodySlot, sourceUnit: sourceUnit, millimetersPerSourceUnit: millimetersPerSourceUnit, rgba: rgba)
     }
 

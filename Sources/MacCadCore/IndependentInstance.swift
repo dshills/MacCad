@@ -377,7 +377,7 @@ struct IndependentInstance {
     }
 }
 
-private extension FeatureInput {
+extension FeatureInput {
     var bodyVersion: BodyVersion? {
         switch self {
         case .target(let body), .tool(let body), .face(let body, _), .edge(let body, _),
@@ -401,7 +401,7 @@ private extension Array {
 }
 
 /// Uses the display tables only to enumerate keys. All matching evidence comes from the exact native trims.
-private enum IndependentReference {
+enum IndependentReference {
     enum Kind: String { case face, edge, vertex }
 
     private static let linearTolerance = 3e-6
@@ -434,6 +434,25 @@ private enum IndependentReference {
             }
         }
         guard let match = candidates.only else { throw unresolved(kind) }
+        return match
+    }
+
+    static func matchingThreadWall(_ wall: String, rim: String, from old: SolidScene, to new: SolidScene,
+                                   using geometry: GeometryService) async throws -> String {
+        let oldSupport = try await geometry.threadSupport(old.solid, wall: wall, start: rim)
+        let oldArea = try await geometry.measure(old.solid, key: wall, kind: .area)
+        let newRim = try await matching(.edge, key: rim, from: old, to: new, using: geometry)
+        let candidates = try await unique(Array(new.mesh.faceReferences.values)) { key in
+            let support = try await geometry.threadSupport(new.solid, wall: key, start: newRim)
+            guard oldSupport.isInternal == support.isInternal,
+                  abs(oldSupport.stockDiameter - support.stockDiameter) <= linearTolerance,
+                  abs(oldSupport.availableLength - support.availableLength) <= linearTolerance,
+                  near(oldSupport.startCenter, support.startCenter),
+                  simd_distance(oldSupport.inward, support.inward) <= angularTolerance else { return false }
+            let area = try await geometry.measure(new.solid, key: key, kind: .area)
+            return abs(oldArea.0 - area.0) <= max(1e-9, oldArea.0 * 1e-9) && near(oldArea.1, area.1)
+        }
+        guard let match = candidates.only else { throw unresolved(.face) }
         return match
     }
 

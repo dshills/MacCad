@@ -429,6 +429,7 @@ struct WorkspaceView: View {
     let exportToFile: (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void
     let openShopDrawing: () -> Void
     let openExplodedDrawing: () -> Void
+    let openReusablePart: () -> Void
     var startsTutorial = false
     @State private var tutorialDismissed = false
     @State private var featureName = ""
@@ -488,7 +489,7 @@ struct WorkspaceView: View {
                 AccessibilityNotification.Announcement("Preview ready. " + action).post()
             }
         }
-        .sheet(isPresented: $document.commandSearch) { CommandSearch(document: document) }
+        .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedReusablePart) { CommandSearch(document: document) }
         .sheet(item: $document.exportRequest, onDismiss: openExportSavePanel) { request in
             ExportOptionsView(request: request) { bodies in
                 pendingExport = (request.format, request.fileName, bodies); document.exportRequest = nil
@@ -520,12 +521,16 @@ struct WorkspaceView: View {
         pendingExport = nil; exportToFile(format, name, bodies)
     }
 
+    private func openRequestedReusablePart() {
+        if document.takeNativeInsertionPickerRequest() { openReusablePart() }
+    }
+
     private var ledger: some View {
         let dedicatedInspector = document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
             || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
             || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
-            || document.independentInstance != nil
+            || document.independentInstance != nil || document.nativeInsertion != nil
             || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
         return VStack(spacing: 0) {
             if dedicatedInspector {
@@ -709,7 +714,9 @@ struct WorkspaceView: View {
     }
 
     @ViewBuilder private var inspector: some View {
-        if let motionEditorID = document.assemblyMotionEditorID {
+        if let insertion = document.nativeInsertion {
+            NativeInsertionEditor(document: document, draft: insertion).id(insertion.id)
+        } else if let motionEditorID = document.assemblyMotionEditorID {
             AssemblyMotionEditor(document: document).id(motionEditorID)
         } else if let explodedEditorID = document.explodedEditorID {
             ExplodedViewEditor(document: document, openDrawing: openExplodedDrawing).id(explodedEditorID)
