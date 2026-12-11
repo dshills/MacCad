@@ -66,7 +66,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
 
     init(document: SceneDocument, openSTEP: @escaping () -> Void,
          exportToFile: @escaping (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void,
-         save: @escaping () -> Task<Bool, Never>?) {
+         save: @escaping () -> Task<Bool, Never>?, startsTutorial: Bool = false) {
         self.sceneDocument = document
         self.save = save
         let visible = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1090, height: 750)
@@ -81,12 +81,13 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         window.minSize = NSSize(width: 790, height: 460)
         window.contentViewController = NSHostingController(rootView:
             WorkspaceView(document: document, openSTEP: openSTEP, exportToFile: exportToFile,
-                          openShopDrawing: { [weak self] in self?.showShopDrawing() }))
+                          openShopDrawing: { [weak self] in self?.showShopDrawing() }, startsTutorial: startsTutorial))
         window.setContentSize(startingSize)
         window.center()
         document.$url.sink { [weak window] url in
             window?.representedURL = url
-            window?.title = url?.deletingPathExtension().lastPathComponent ?? "Untitled — MacCad"
+            window?.title = url?.deletingPathExtension().lastPathComponent
+                ?? (startsTutorial ? "Untitled — MacCad Tutorial" : "Untitled — MacCad")
         }.store(in: &observations)
         document.$part.combineLatest(document.$savedRevision).sink { [weak window, weak document] part, saved in
             if document?.url == nil, let title = document?.recoveryTitle { window?.title = title + " — MacCad" }
@@ -297,7 +298,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return current.sceneDocument
     }
 
-    private func createWindow(presentations: ViewportPresentations? = nil) -> DocumentWindow {
+    private func createWindow(presentations: ViewportPresentations? = nil, startsTutorial: Bool = false) -> DocumentWindow {
         let document = SceneDocument(geometry: geometry)
         document.qualificationPresentations = presentations
         let controller = DocumentWindow(document: document, openSTEP: { [weak self] in self?.openSTEP() },
@@ -305,7 +306,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if let document { self?.chooseExportDestination(document, format: format, fileName: name, bodies: bodies) }
         }, save: { [weak self, weak document] in
             document.flatMap { self?.save($0) }
-        })
+        }, startsTutorial: startsTutorial)
         controller.didClose = { [weak self, weak controller] in
             guard let self, let controller else { return }
             self.windows.removeAll { $0 === controller }
@@ -318,6 +319,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func newWindow() { if !quitting { _ = createWindow() } }
+    @objc private func startTutorial() { if !quitting { _ = createWindow(startsTutorial: true) } }
     @objc private func openFilePanel() {
         if !quitting, let url = chooseOpenURL(types: [.macCadPart] + stepFileTypes, treatsPackagesAsDirectories: false) { openFile(at: url) }
     }
@@ -768,6 +770,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             add(orientation.rawValue, #selector(orient(_:)), tag: index, to: view)
         }
         NSApp.windowsMenu = menu("Window")
+        let help = menu("Help")
+        add("Start MacCad Tutorial", #selector(startTutorial), to: help)
+        NSApp.helpMenu = help
         NSApp.mainMenu = main
     }
 }

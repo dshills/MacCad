@@ -428,6 +428,8 @@ struct WorkspaceView: View {
     let openSTEP: () -> Void
     let exportToFile: (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void
     let openShopDrawing: () -> Void
+    var startsTutorial = false
+    @State private var tutorialDismissed = false
     @State private var featureName = ""
     @State private var bodyRename = BodyRenameDraft()
     @FocusState private var renameFocus: RenameField?
@@ -451,6 +453,10 @@ struct WorkspaceView: View {
         VStack(spacing: 0) {
             actions.background(style.window)
             Divider()
+            if startsTutorial, !tutorialDismissed {
+                GettingStartedTutorial(document: document) { tutorialDismissed = true }
+                Divider()
+            }
             if let insertion = document.featureInsertion {
                 insertionBar(anchor: insertion.anchor, continuingBody: insertion.continuingBody)
                 Divider()
