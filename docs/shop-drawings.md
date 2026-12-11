@@ -52,6 +52,8 @@ Use **Paper** to choose A3, A4, Letter (11 × 8.5 in), or Tabloid (17 × 11 in) 
 
 Use the plus and minus controls beside **Preview zoom** to inspect callouts, then scroll to see more of the enlarged sheet. Choose **Fit Page** to see the whole sheet again. The same body's preview keeps its zoom as the sheet updates. **Scale** still sets the print ratio.
 
+Moving or reversing the cut updates the section while reusing the other views. The previous sheet stays visible with an **Updating drawing** indicator until the new sheet is ready. PDF export uses the refreshed sheet.
+
 Use **Title Block…** to add the part number, drawing revision, or material. Choose **Apply** to update the sheet and **Save Layout** to keep the entries with that body. The model revision shown in the header continues to track the geometry.
 
 Turn on **Hidden Edges** to show concealed edges as dashed lines in Top, Front, and Right. This can show the floor of a blind hole in a side view. **Save Layout** keeps the setting with the selected body.

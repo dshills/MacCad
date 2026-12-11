@@ -9,6 +9,20 @@ struct ShopDrawingSheet: Sendable {
     typealias SectionAxis = ShopDrawingSettings.SectionAxis
     typealias SectionPosition = ShopDrawingSettings.SectionPosition
 
+    struct Source: Equatable, Sendable {
+        let documentID: CADID
+        let evaluationID: UUID
+        let bodyID: CADID
+        let meshID: UUID
+
+        init(_ part: PartEvaluation, body: EvaluatedBody) {
+            documentID = part.package.manifest.documentId
+            evaluationID = part.evaluationID
+            bodyID = body.id
+            meshID = body.scene.mesh.id
+        }
+    }
+
     enum View: Hashable, Sendable {
         case top, front, right, isometric
         case section(axis: SectionAxis, reversed: Bool)
@@ -76,14 +90,16 @@ struct ShopDrawingSheet: Sendable {
         case invalidPosition(requested: Double?, message: String)
     }
 
+    let source: Source
     let bodyName: String
     let unit: LengthUnit
-    let revision: UInt64
+    private(set) var revision: UInt64
     let origin: SIMD3<Double>
     let size: SIMD3<Double>
-    let sectionAxis: SectionAxis
-    let sectionReversed: Bool
-    let section: Section
+    private var sectionPosition: SectionPosition
+    private(set) var sectionAxis: SectionAxis
+    private(set) var sectionReversed: Bool
+    private(set) var section: Section
     let outlines: [View: [[SIMD2<Double>]]]
     let usesFacetedVisibility: Bool
     private(set) var hiddenOutlines: [View: [[SIMD2<Double>]]]? = nil
@@ -152,9 +168,9 @@ struct ShopDrawingSheet: Sendable {
             guard !calloutIDs.contains(feature.id) else { return nil }
             return "\(feature.name) — \(part.states[feature.id]?.message ?? "The result is unavailable.")"
         }
-        let sheet = Self(bodyName: name, unit: unit,
+        let sheet = Self(source: Source(part, body: body), bodyName: name, unit: unit,
                          revision: part.package.manifest.revision, origin: origin, size: size,
-                         sectionAxis: sectionAxis, sectionReversed: sectionReversed, section: section,
+                         sectionPosition: sectionPosition, sectionAxis: sectionAxis, sectionReversed: sectionReversed, section: section,
                          outlines: projections.mapValues(\.lines),
                          usesFacetedVisibility: projections.values.contains(where: \.usesFacetedVisibility),
                          hiddenOutlines: includesHiddenEdges ? projections.mapValues(\.hiddenLines) : nil,
@@ -162,6 +178,25 @@ struct ShopDrawingSheet: Sendable {
                          holes: holes, threads: threads,
                          sourceIssues: sourceIssues)
         if includesIsometricView { return try await sheet.addingIsometricView(of: body.scene.solid, geometry: geometry) }
+        return sheet
+    }
+
+    @MainActor
+    func updatingSection(_ position: SectionPosition, axis: SectionAxis, reversed: Bool,
+                         for body: EvaluatedBody, in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
+        try Task.checkCancellation()
+        guard source == Source(part, body: body) else {
+            throw ShopDrawingError.message("The drawing body changed. Refresh the sheet.")
+        }
+        var sheet = self
+        sheet.revision = part.package.manifest.revision
+        if position != sectionPosition || axis != sectionAxis || reversed != sectionReversed {
+            sheet.section = try await Self.prepareSection(position, axis: axis, reversed: reversed,
+                                                          origin: origin, of: body, in: part, geometry: geometry)
+            sheet.sectionPosition = position
+            sheet.sectionAxis = axis
+            sheet.sectionReversed = reversed
+        }
         return sheet
     }
 

@@ -211,7 +211,7 @@ struct ShopDrawingPanel: View {
         let documentID: CADID
         let revision: UInt64
         let bodyID: CADID
-        let meshID: UUID?
+        let source: ShopDrawingSheet.Source?
         let section: Section
         let centerMarks: Bool
         let boltCircles: Bool
@@ -222,11 +222,6 @@ struct ShopDrawingPanel: View {
         let printScale: ShopDrawingSettings.PrintScale
         let dimensions: [ShopDrawingDimension]
         let titleBlock: ShopDrawingSettings.TitleBlock
-
-        func hasSameGeometry(as other: Self) -> Bool {
-            documentID == other.documentID && revision == other.revision && bodyID == other.bodyID
-                && meshID == other.meshID && section == other.section
-        }
     }
 
     private struct Preview {
@@ -279,8 +274,8 @@ struct ShopDrawingPanel: View {
     private func drawingRequest(for part: PartEvaluation) -> Request? {
         guard let selectedBody else { return nil }
         let manifest = part.package.manifest
-        let meshID = part.active[selectedBody].flatMap { part.versions[$0]?.scene.mesh.id }
-        return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, meshID: meshID,
+        let source = part.active[selectedBody].flatMap { part.versions[$0] }.map { ShopDrawingSheet.Source(part, body: $0) }
+        return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, source: source,
                        section: draft.section, centerMarks: draft.centerMarks, boltCircles: draft.boltCircles,
                        holeDimensionGuides: draft.holeDimensionGuides, hiddenEdges: draft.hiddenEdges,
                        isometricView: draft.isometricView, paperSize: draft.paperSize, printScale: draft.printScale,
@@ -295,8 +290,11 @@ struct ShopDrawingPanel: View {
         return preview
     }
     private var editorSheet: ShopDrawingSheet? {
-        guard let request, let preview, preview.request.hasSameGeometry(as: request) else { return nil }
+        guard let source = request?.source, let preview, preview.sheet.source == source else { return nil }
         return preview.sheet
+    }
+    private var showsPendingPreview: Bool {
+        current == nil && editorSheet != nil && currentFailure == nil
     }
 
     private var savedSelection: ShopDrawingLayoutDraft.SavedSelection { savedSelection(for: selectedBody) }
@@ -340,11 +338,19 @@ struct ShopDrawingPanel: View {
                 if let previewForSelectedBody {
                     ShopDrawingPreview(document: previewForSelectedBody.document)
                         .id(previewForSelectedBody.request.bodyID)
-                        .opacity(current == nil ? 0 : 1)
+                        .opacity(current != nil || showsPendingPreview ? 1 : 0)
                         .allowsHitTesting(current != nil)
                         .accessibilityHidden(current == nil)
                 }
-                if current == nil { previewPlaceholder }
+                if showsPendingPreview {
+                    ProgressView("Updating drawing…")
+                        .controlSize(.small)
+                        .padding(8)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                        .padding(12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .allowsHitTesting(false)
+                } else if current == nil { previewPlaceholder }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let current, !current.pdf.issues.isEmpty { issues(current.pdf.issues) }
@@ -719,7 +725,7 @@ struct ShopDrawingPanel: View {
     }
 
     private func generate(_ key: Request?) async {
-        guard let key else { return }
+        guard let key, key == request else { return }
         let part = document.part
         guard let version = part.active[key.bodyID], let body = part.versions[version] else {
             failure = (key, "The saved drawing’s body is unavailable. Restore it in the model or choose another body.")
@@ -727,8 +733,11 @@ struct ShopDrawingPanel: View {
         }
         do {
             var sheet: ShopDrawingSheet
-            if let preview, preview.request.hasSameGeometry(as: key) {
-                sheet = preview.sheet
+            if let preview, preview.sheet.source == key.source {
+                if preview.request.section != key.section { try await Task.sleep(for: .milliseconds(140)) }
+                sheet = try await preview.sheet.updatingSection(key.section.position, axis: key.section.axis,
+                                                               reversed: key.section.reversed, for: body, in: part,
+                                                               geometry: document.geometry)
                 if key.hiddenEdges {
                     sheet = try await sheet.addingHiddenEdges(of: body.scene.solid, geometry: document.geometry)
                 }

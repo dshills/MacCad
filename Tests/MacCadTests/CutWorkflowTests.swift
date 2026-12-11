@@ -6713,11 +6713,6 @@ final class CutWorkflowTests: XCTestCase {
         let (moved, _) = try await addBody(.transform(.init(translation: SIMD3(13, -19, 7))),
                                          inputs: [.target(drilled.version)], to: history)
 
-        func prepare(axis: ShopDrawingSettings.SectionAxis, fraction: Double, reversed: Bool = false) async throws -> ShopDrawingSheet {
-            try await ShopDrawingSheet.prepare(for: moved, named: "Side Section Test Plate", sectionFraction: fraction,
-                                               sectionAxis: axis, sectionReversed: reversed, in: history.current, geometry: service)
-        }
-
         func verifySection(_ drawing: ShopDrawingSheet, coordinate: Double, materialArea: Double) throws -> [SIMD3<Double>] {
             XCTAssertEqual(try XCTUnwrap(drawing.sectionCoordinate), coordinate, accuracy: 1e-7)
             let mesh = try XCTUnwrap(drawing.sectionMesh)
@@ -6736,7 +6731,9 @@ final class CutWorkflowTests: XCTestCase {
             return world
         }
 
-        let alongY = try await prepare(axis: .y, fraction: 1.0 / 3)
+        let alongY = try await ShopDrawingSheet.prepare(for: moved, named: "Side Section Test Plate", sectionFraction: 1.0 / 3,
+                                                       sectionAxis: .y, includesHiddenEdges: true, includesIsometricView: true,
+                                                       in: history.current, geometry: service)
         XCTAssertEqual(alongY.sectionView, .section(axis: .y, reversed: false))
         XCTAssertEqual(alongY.cutView, .right)
         let vertices = try verifySection(alongY, coordinate: -5, materialArea: (60 - 4) * 16)
@@ -6744,7 +6741,8 @@ final class CutWorkflowTests: XCTestCase {
             XCTAssertTrue(vertices.contains { abs($0.x - edge) < 1e-7 }, "The side section should cut through the offset bore.")
         }
 
-        let reversed = try await prepare(axis: .y, fraction: 1.0 / 3, reversed: true)
+        let reversed = try await alongY.updatingSection(.fraction(1.0 / 3), axis: .y, reversed: true,
+                                                        for: moved, in: history.current, geometry: service)
         XCTAssertTrue(reversed.sectionReversed)
         XCTAssertEqual(reversed.cutView, alongY.cutView)
         XCTAssertEqual(reversed.sectionView.towardViewer, -alongY.sectionView.towardViewer)
@@ -6755,9 +6753,17 @@ final class CutWorkflowTests: XCTestCase {
         let forwardPoint = alongY.sectionView.project(witness)
         XCTAssertEqual(reversed.sectionView.project(witness), SIMD2(-forwardPoint.x, forwardPoint.y))
 
-        let alongX = try await prepare(axis: .x, fraction: 0.5)
+        let alongX = try await reversed.updatingSection(.fraction(0.5), axis: .x, reversed: false,
+                                                        for: moved, in: history.current, geometry: service)
         XCTAssertEqual(alongX.cutView, .front)
         _ = try verifySection(alongX, coordinate: 43, materialArea: 42 * 16)
+        XCTAssertEqual(alongX.source, alongY.source)
+        XCTAssertEqual(alongX.outlines, alongY.outlines)
+        XCTAssertEqual(alongX.hiddenOutlines, alongY.hiddenOutlines)
+        XCTAssertEqual(alongX.isometricOutlines, alongY.isometricOutlines)
+        XCTAssertFalse(alongY.centers(for: .top).isEmpty)
+        XCTAssertEqual(alongX.visibleEntries, alongY.visibleEntries)
+        XCTAssertEqual(alongX.centers(for: .top).map(\.id), alongY.centers(for: .top).map(\.id))
 
         let pdf = try ShopDrawingPDF.render(reversed)
         XCTAssertTrue(pdf.issues.isEmpty)
@@ -6769,6 +6775,32 @@ final class CutWorkflowTests: XCTestCase {
             let label = reversed.length(extent)
             XCTAssertGreaterThanOrEqual(text.components(separatedBy: label).count - 1, 2,
                                         "\(label) should appear on an orthographic view and in the dimensions summary.")
+        }
+
+        let settings = try ShopDrawingSettings(bodyID: moved.id, sectionFraction: 0.5, sectionAxis: .x, centerMarks: true)
+        XCTAssertTrue(try history.saveShopDrawing(settings))
+        let latestBody = try firstBody(in: history)
+        let saved = try await alongX.updatingSection(.fraction(0.5), axis: .x, reversed: false,
+                                                     for: latestBody, in: history.current, geometry: service)
+        XCTAssertEqual(saved.source, alongX.source)
+        XCTAssertGreaterThan(saved.revision, alongX.revision)
+        XCTAssertEqual(saved.sectionMesh?.id, alongX.sectionMesh?.id)
+        let savedPDF = try ShopDrawingPDF.render(saved, centerMarks: true)
+        let savedText = try XCTUnwrap(PDFDocument(data: savedPDF.data)?.page(at: 0)?.string)
+        XCTAssertTrue(savedText.contains("MODEL REVISION \(saved.revision)"), savedText)
+
+        var changed = history.current.package
+        changed.manifest.displayLengthUnit = .inch
+        try history.commit(try await history.prepare(changed))
+        let changedBody = try firstBody(in: history)
+        XCTAssertEqual(changedBody.scene.mesh.id, latestBody.scene.mesh.id)
+        XCTAssertNotEqual(ShopDrawingSheet.Source(history.current, body: changedBody), saved.source)
+        do {
+            _ = try await saved.updatingSection(.fraction(0.5), axis: .x, reversed: false,
+                                                for: changedBody, in: history.current, geometry: service)
+            XCTFail("A sheet must rebuild when display units change.")
+        } catch let error as ShopDrawingError {
+            XCTAssertTrue(error.localizedDescription.contains("drawing body changed"))
         }
     }
 

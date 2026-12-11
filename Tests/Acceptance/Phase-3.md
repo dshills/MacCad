@@ -2347,6 +2347,14 @@ Three focused hosted tests passed. They covered partial repairs through Undo, Re
 
 The full hosted Xcode suite took 159.45 seconds on an isolated snapshot of the committed app and these drawing changes. It passed 766 tests with three opt-in skips and zero failures. The test app exited, project scratch was empty, and cleanup left no new entries in the temporary or recovery directories.
 
+## Refresh the drawing section without rebuilding the other views
+
+The native Bolt-Circle Flange drawing opened with an XZ section at Y = 0 mm. Switching to XY left the previous sheet visible with **Updating drawing…** and disabled PDF export until the new cut appeared at Z = 7 mm. A reversed YZ cut then showed the section at X = 0 mm, with the cut line in Front. Hidden Edges switched off and on without changing the section or six-hole callout. Saving the layout raised the sheet header from model revision 0 to 1. The saved package changed only the drawing settings and revision.
+
+Four focused hosted tests passed. They checked exact section area and direction on reused linework, unchanged orthographic and isometric outlines and verified rim centers, cut-mesh reuse across a layout-only save, the refreshed PDF header, and cache invalidation on a unit change even with the same solid mesh. The tests also covered canceled preview work and coordinated PDF replacement.
+
+The full hosted Xcode suite took 159.85 seconds with 766 passes, three opt-in skips, and zero failures. The test app exited, project scratch was empty, and the system temporary and recovery directories returned to their pre-test inventories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

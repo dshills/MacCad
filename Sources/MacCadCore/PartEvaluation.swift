@@ -105,6 +105,8 @@ public struct ResolvedFaceMove: Sendable {
 }
 
 public struct PartEvaluation: Sendable {
+    /// Shared by metadata-only commits that keep the resolved model and feature results.
+    public let evaluationID = UUID()
     public fileprivate(set) var package: PartPackage
     public fileprivate(set) var states: [CADID: FeatureState] = [:]
     public fileprivate(set) var sketches: [CADID: EvaluatedSketch] = [:]
