@@ -2311,6 +2311,14 @@ Two focused hosted checks passed. The wall thickness check framed the exact OCCT
 
 The full hosted Xcode suite took 158.94 seconds on an isolated snapshot with the Fit Reading changes and the previously committed app. It passed 765 tests with three opt-in skips and zero failures. The test app exited, project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Pick only visible sketch curves at the canvas edge
+
+In a disposable First Plate sketch, panning 56 points left moved its vertical side about 4 points beyond the canvas. Clicking just inside the canvas left the selection empty. Dragging from the same spot drew a window marquee. Clicking the visible top span near the border selected that line. **Trim** at the empty location prompted for a curve, and the saved package still contained the original sketch and extrusion.
+
+Four focused hosted tests passed. They checked clipped lines, circles, signed arcs, and cubic splines, the eight-point pick radius, existing marquee and point-drag behavior, and high-zoom curve rendering.
+
+The full hosted Xcode suite took 158.61 seconds on an isolated snapshot of the committed app and these sketch changes. It passed 766 tests with three opt-in skips and zero failures. The test app closed, project scratch was empty, and cleanup restored both system temporary directories and the recovery directory to their pre-test inventories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

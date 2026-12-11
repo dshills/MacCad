@@ -1837,6 +1837,26 @@ public struct SketchSelectionBox: Sendable {
         return entities.compactMap { contains($0.curve, mode: mode) ? SketchRef($0.id, .entity) : nil }
     }
 
+    public func closestVisiblePoint(on curve: Curve, to cursor: Point2, splineDeviation: Double) -> Point2? {
+        switch curve {
+        case .line(let start, let end):
+            return closestVisiblePoint(onLineFrom: start, to: end, near: cursor)
+        case .circle(let center, let radius):
+            return SelectionArc(center: center, radius: radius, start: 0, sweep: 2 * .pi).closestPoint(to: cursor, in: self)
+        case .arc(let center, let radius, let start, let sweep):
+            return SelectionArc(center: center, radius: radius, start: start, sweep: sweep).closestPoint(to: cursor, in: self)
+        case .spline:
+            guard let points = curve.splinePoints(maximumDeviation: splineDeviation) else { return nil }
+            var nearest: Point2?, bestDistance = Double.infinity
+            for (start, end) in zip(points, points.dropFirst()) {
+                guard let point = closestVisiblePoint(onLineFrom: start, to: end, near: cursor) else { continue }
+                let distance = simd_distance_squared(point, cursor)
+                if distance < bestDistance { nearest = point; bestDistance = distance }
+            }
+            return nearest
+        }
+    }
+
     private static func isFinite(_ point: Point2) -> Bool { point.x.isFinite && point.y.isFinite }
     fileprivate func contains(_ point: Point2) -> Bool { contains(point.x, on: 0) && contains(point.y, on: 1) }
     fileprivate func contains(_ value: Double, on axis: Int, roundoff: Double = 0) -> Bool {
@@ -1857,7 +1877,7 @@ public struct SketchSelectionBox: Sendable {
         switch curve {
         case .line(let start, let end):
             guard Self.isFinite(start), Self.isFinite(end) else { return false }
-            return matches(Self(minimum: start, maximum: end), mode: mode) { intersectsLine(from: start, to: end) }
+            return matches(Self(minimum: start, maximum: end), mode: mode) { lineInterval(from: start, to: end) != nil }
         case .circle(let center, let radius):
             guard Self.isFinite(center), radius.isFinite, radius >= 0 else { return false }
             return matches(Self(minimum: center - radius, maximum: center + radius), mode: mode) { intersectsCircle(center: center, radius: radius) }
@@ -1875,15 +1895,23 @@ public struct SketchSelectionBox: Sendable {
         }
     }
 
-    private func intersectsLine(from start: Point2, to end: Point2) -> Bool {
+    private func closestVisiblePoint(onLineFrom start: Point2, to end: Point2, near cursor: Point2) -> Point2? {
+        guard let range = lineInterval(from: start, to: end) else { return nil }
+        let direction = end - start, lengthSquared = simd_length_squared(direction)
+        guard lengthSquared > 0 else { return start }
+        let projected = simd_dot(cursor - start, direction) / lengthSquared
+        return start + min(range.upperBound, max(range.lowerBound, projected)) * direction
+    }
+
+    private func lineInterval(from start: Point2, to end: Point2) -> ClosedRange<Double>? {
         var entry = 0.0, exit = 1.0
         for axis in 0..<2 {
             let span = end[axis] - start[axis]
-            if span == 0 { guard contains(start[axis], on: axis) else { return false }; continue }
+            if span == 0 { guard contains(start[axis], on: axis) else { return nil }; continue }
             let first = (minimum[axis] - start[axis]) / span, last = (maximum[axis] - start[axis]) / span
             entry = max(entry, min(first, last)); exit = min(exit, max(first, last))
         }
-        return entry <= exit
+        return entry <= exit ? entry...exit : nil
     }
 
     private func intersectsCircle(center: Point2, radius: Double) -> Bool {
@@ -1927,7 +1955,23 @@ private struct SelectionArc {
     }
 
     func intersects(_ box: SketchSelectionBox) -> Bool {
-        if box.contains(point(at: start)) || box.contains(point(at: start + sweep)) { return true }
+        box.contains(point(at: start)) || box.contains(point(at: start + sweep)) || !crossings(in: box).isEmpty
+    }
+
+    func closestPoint(to cursor: Point2, in box: SketchSelectionBox) -> Point2? {
+        let delta = cursor - center, bearing = atan2(delta.y, delta.x)
+        if contains(bearing) {
+            let radial = point(at: bearing)
+            if box.contains(radial) { return radial }
+        }
+        let endpoints = [point(at: start), point(at: start + sweep)].filter(box.contains)
+        return (endpoints + crossings(in: box)).min {
+            simd_distance_squared($0, cursor) < simd_distance_squared($1, cursor)
+        }
+    }
+
+    private func crossings(in box: SketchSelectionBox) -> [Point2] {
+        var points: [Point2] = []
         for axis in 0..<2 {
             let transverse = 1 - axis
             for side in box.sides(on: axis) {
@@ -1935,11 +1979,14 @@ private struct SelectionArc {
                 guard gap >= -roundoff[axis] else { continue }
                 let step = sqrt(max(0, gap) * (radius + abs(offset)))
                 for other in [-step, step] where box.contains(center[transverse] + other, on: transverse, roundoff: roundoff[transverse]) {
-                    if contains(axis == 0 ? atan2(other, offset) : atan2(offset, other)) { return true }
+                    guard contains(axis == 0 ? atan2(other, offset) : atan2(offset, other)) else { continue }
+                    var point = center
+                    point[axis] = side; point[transverse] += other
+                    points.append(point)
                 }
             }
         }
-        return false
+        return points
     }
 }
 

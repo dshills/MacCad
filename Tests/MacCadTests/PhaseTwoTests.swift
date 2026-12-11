@@ -1911,6 +1911,43 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(choice.references, [circleRef, .origin])
     }
 
+    func testSketchPickingUsesOnlyTheVisiblePartOfACurve() throws {
+        let paper = Paper(size: CGSize(width: 90, height: 90), center: .zero, zoom: 1)
+        let hidden = [
+            SketchEntity(.line(Point2(-46, -12), Point2(-46, 15))),
+            SketchEntity(.circle(center: Point2(-49, 0), radius: 3)),
+            SketchEntity(.arc(center: Point2(-47, 0), radius: 4, startAngle: .pi / 2, sweep: .pi)),
+            SketchEntity(.spline(start: Point2(-50, -4), control1: Point2(-46, -1),
+                                 control2: Point2(-47, 3), end: Point2(-51, 12))),
+        ]
+        let cursor = paper.screen(Point2(-44, 0)), handles = hidden.flatMap(\.pointHandles)
+        XCTAssertNil(paper.selectionHit(at: cursor, handles: handles, entities: hidden))
+        XCTAssertNil(paper.closestCurve(at: cursor, entities: hidden))
+
+        let crossing = SketchEntity(.line(Point2(-52, -2), Point2(-40, 10)))
+        let pick = try XCTUnwrap(paper.closestCurve(at: cursor, entities: hidden + [crossing]))
+        XCTAssertEqual(pick.id, crossing.id)
+        assertXY(pick.point, -45, 5, accuracy: 1e-10)
+        XCTAssertEqual(pick.distance, sqrt(26), accuracy: 1e-10)
+        XCTAssertEqual(paper.selectionHit(at: cursor, handles: handles, entities: hidden + [crossing])?.reference,
+                       SketchRef(crossing.id, .entity))
+        XCTAssertNil(paper.closestCurve(at: paper.screen(Point2(-44, -4)), entities: [crossing]))
+
+        let arcCursor = paper.screen(Point2(-44, 6))
+        let roundCurves: [Curve] = [
+            .arc(center: Point2(-47, 0), radius: 4, startAngle: .pi / 2, sweep: -.pi / 2),
+            .circle(center: Point2(-47, 0), radius: 4),
+        ]
+        for curve in roundCurves {
+            let hit = try XCTUnwrap(paper.closestCurve(at: arcCursor, entities: [SketchEntity(curve)]))
+            assertXY(hit.point, -45, sqrt(12), accuracy: 1e-10)
+        }
+        let spline = SketchEntity(.spline(start: Point2(-52, -2), control1: Point2(-48, 2),
+                                         control2: Point2(-44, 6), end: Point2(-40, 10)))
+        let splineHit = try XCTUnwrap(paper.closestCurve(at: cursor, entities: [spline]))
+        assertXY(splineHit.point, -45, 5, accuracy: 1e-10)
+    }
+
     func testSketchMarqueeHitsActualCurveInDraftOrder() {
         let box = SketchSelectionBox(minimum: Point2(-1, -1), maximum: Point2(1, 1))
         let crossed = SketchEntity(.line(Point2(-2, 0), Point2(2, 0)))
