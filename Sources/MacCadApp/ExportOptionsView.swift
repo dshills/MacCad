@@ -143,22 +143,23 @@ struct ExportOptionsView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 8) {
                             ForEach(matches) { body in
+                                let breadcrumb = body.assemblyPath.joined(separator: " › ")
                                 Toggle(isOn: Binding(get: { checklist.selected.contains(body.id) },
                                                      set: { checklist.setSelection([body.id], included: $0) })) {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(body.label).lineLimit(1)
-                                            if !body.assemblyPath.isEmpty {
-                                                Text(body.assemblyPath.joined(separator: " › "))
+                                            Text(body.label).lineLimit(1).truncationMode(.middle)
+                                            if !breadcrumb.isEmpty {
+                                                Text(breadcrumb)
                                                     .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                                             }
                                         }
-                                        .help(body.assemblyPath.joined(separator: " › "))
                                         Spacer()
                                         if !body.visible { Text("Hidden").font(.caption).foregroundStyle(.secondary) }
                                     }
                                 }
                                 .toggleStyle(.checkbox)
+                                .help(breadcrumb.isEmpty ? body.label : "\(body.label)\n\(breadcrumb)")
                             }
                         }
                         .padding(8)

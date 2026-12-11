@@ -2741,6 +2741,12 @@ In the native baseline, replacing a suppressed section with an equivalent sectio
 
 Five focused hosted checks passed, including rejection at an incompatible replacement station, the retained preview and ordered route, and automatic tracing for a new Sweep. The integrated Xcode suite took 221.44 seconds with 810 passes, three opt-in skips, and zero failures.
 
+## Distinguish long duplicate names in STEP and STL export
+
+The old native checklist displayed two identical shortened body labels. The fixed checklist kept **(1 of 2)** and **(2 of 2)** visible, while each row still exposed the full original name. Selecting the second row for STEP exported one 9,024 mm³ solid, which reimported with the complete source name and the second body’s exact bounds. Selecting the first row for STL produced 44 outward-oriented facets and a signed volume of 21,144.299107 mm³, matching the first body’s bounds and 21,144.299292 mm³ B-rep volume within file precision. The source manifest matched its original bytes.
+
+Three focused hosted checks passed for isolated, visible, and manually chosen export scopes. The integrated Xcode suite took 221.44 seconds with 810 passes, three opt-in skips, and zero failures. All test instances exited. The disposable models, exported files, isolated builds, Xcode results, and retired test pipes were removed. Project scratch was empty and MacCad added no recovery entries.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
