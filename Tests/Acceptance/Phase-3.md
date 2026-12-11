@@ -2109,6 +2109,16 @@ The focused hosted checks covered Keep Both, Keep Positive, Keep Negative, Undo 
 
 The full hosted Xcode suite ran on an isolated snapshot of `a76b966` with this milestone during separate onboarding work. It finished in 173.92 seconds with 748 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. The temporary and recovery inventories matched their baselines after cleanup, project scratch was empty, and the disposable models, PDFs, rendered sheets, source snapshot, and test results were removed.
 
+## Shop-drawing patterned hole callouts after Split Body
+
+MacCad split an 80 × 30 × 8 mm plate with four Ø4 mm through holes and Ø8 mm counterbores. At X 40 mm, each half reported two verified holes from the source grid. The negative half kept its saved 20 mm center spacing. Moving the split to X 45 mm changed the positive half's saved edge-to-center dimension from 10 to 5 mm and kept its 20 mm center spacing. Both native one-page A3 exports rendered with the retained count, center marks, dimensions, and hatched section. PDFKit confirmed the printed quantities and dimensions.
+
+At X 51 mm, both sides named **Mounting Holes · Row 1, column 3** as changed and disabled **Export PDF**. The two intact holes on the left and one intact hole on the right kept their specifications. The right half's dimensions that used column 3 were unavailable. Undo restored its 5 mm and 20 mm dimensions and enabled export.
+
+The hosted regression checks that a split past column 3 removes the cavity warning from the right half while leaving its missing dimension endpoint available for repair. It also verifies original position identities through partial patterns, an authored omission, and save and reopen. Fourteen standalone OCCT checks covered intact neighboring holes, a bisected counterbore, an axial cut, a pointed blind bore, oblique To Face guards, and split verification after moving, reflecting, and scaling.
+
+The full hosted Xcode suite ran on an isolated snapshot of `1471b51` with this milestone during separate onboarding work. It finished in 175.20 seconds with 749 passes, three opt-in skips, and zero failures. Test app instances exited and project scratch was empty. The system temporary and recovery inventories matched their baselines after the disposable models, PDFs, rendered sheets, source snapshot, and test results were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

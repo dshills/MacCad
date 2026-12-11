@@ -26,6 +26,8 @@ Choose a **New Body** result from **Mirror Body** or **Body Pattern** to draw th
 
 With **Join Source**, the drawing has separate callouts for the original holes and each set of copied holes. Pick centers across the joined copies to dimension their spacing. A saved dimension follows its chosen copy when you change the pattern pitch. If the join fills a hole or later machining changes one of the copied cavities, the drawing identifies the affected holes and disables PDF export.
 
+After **Split Body**, the selected half counts the original hole positions it retains. A callout with a partial pattern shows the source layout and the count verified on that half. Saved dimensions keep their original center references. If the split moves a referenced hole to the other half, repair or remove that dimension before exporting. If the split cuts through a cavity, the drawing identifies that position and omits its machining specification while preserving the callouts for intact holes.
+
 Numbered hole and thread leaders attach to verified visible rims. Badge placement uses the available space around each view and favors shorter routes with fewer crossings while keeping clear of dimension labels and cut indicators.
 
 Authored Thread features add a **Thread callouts** section. For example, an M10 × 1.5 note identifies the internal or external form, handedness, threaded length, and world position of the start. The metric designation uses millimeters. Length and position use the document units. A leader attaches when the start rim is visible and identifiable.

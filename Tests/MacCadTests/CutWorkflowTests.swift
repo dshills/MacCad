@@ -5276,6 +5276,108 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(blocked.first?.lines, [])
     }
 
+    @MainActor func testShopDrawingKeepsPatternedHoleCentersAndDimensionsOnTheirRetainedSplitSide() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(80, 30), thickness: 8, geometry: service)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let grid = try RectangularCutPattern(columns: 4, rows: 1, columnSpacing: 20, rowSpacing: 0)
+        let parameters = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 8), center: Point2(10, 15),
+                                            diameter: 4, depth: .throughAll, entrance: .counterbore(diameter: 8, depth: 1),
+                                            pattern: .rectangular(grid))
+        let (drilled, hole) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)],
+                                               name: "Mounting Holes", to: history)
+        let references = (1...4).map { ShopDrawingHoleCenter(featureID: hole.id, position: .rectangular(row: 1, column: $0)) }
+        let leftSpacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: references[0], second: references[1])
+        let leftLayout = try ShopDrawingSettings(bodyID: stock.id, sectionAxis: .x, centerMarks: true, dimensions: [leftSpacing])
+        XCTAssertTrue(try history.saveShopDrawing(leftLayout))
+
+        func offset(_ value: Int) throws -> DocumentParameter {
+            try .init(name: "parting_line", kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        try await setParameters([offset(40)], in: history)
+        let split = try await add(.bodySplit(.init(offset: 40)), inputs: [.target(drilled.version), .datum(.yz)], name: "Split Plate",
+                                  expressions: [.init(field: .amount, formula: .init("parting_line", unit: .mm))], to: history)
+        let leftID = stock.id, rightID = try XCTUnwrap(history.current.bodies.first { $0.id != stock.id }).id
+        let rightLocation = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: references[2])
+        let rightSpacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: references[2], second: references[3])
+        let rightLayout = try ShopDrawingSettings(bodyID: rightID, sectionAxis: .x, centerMarks: true, dimensions: [rightLocation, rightSpacing])
+        XCTAssertTrue(try history.saveShopDrawing(rightLayout))
+        let names: [CADID: String] = [leftID: "Left Plate Half", rightID: "Right Plate Half"]
+        try await edit(history) { package in
+            for index in package.manifest.bodies.indices {
+                if let name = names[package.manifest.bodies[index].id] { package.manifest.bodies[index].name = name }
+            }
+        }
+
+        func sheet(for id: CADID, in part: PartEvaluation) async throws -> ShopDrawingSheet {
+            let body = try XCTUnwrap(part.bodies.first { $0.id == id })
+            return try await ShopDrawingSheet.prepare(for: body, named: names[id] ?? "Plate Half", sectionFraction: 0.5,
+                                                       sectionAxis: .x, in: part, geometry: service)
+        }
+        func check(_ part: PartEvaluation, rightOffset: Double) async throws {
+            for (id, selected, dims) in [(leftID, Array(references.prefix(2)), [leftSpacing]),
+                                         (rightID, Array(references.suffix(2)), [rightLocation, rightSpacing])] {
+                let drawing = try await sheet(for: id, in: part)
+                let note = try XCTUnwrap(drawing.holes.first)
+                XCTAssertEqual(drawing.holes.count, 1)
+                XCTAssertNil(note.issue)
+                XCTAssertEqual(note.lines.first, "2× Ø4 mm · Through All")
+                XCTAssertTrue(note.lines.contains("Counterbore Ø8 mm · 1 mm deep"))
+                XCTAssertTrue(note.lines.contains("2 of 4 cut positions verified on this body"))
+                XCTAssertEqual(drawing.centers(for: .top).map(\.id), selected)
+                XCTAssertEqual(try XCTUnwrap(drawing.resolve(dims.last ?? leftSpacing).value), 20, accuracy: 1e-7)
+                if id == rightID {
+                    XCTAssertEqual(try XCTUnwrap(drawing.resolve(rightLocation).value), rightOffset, accuracy: 1e-7)
+                }
+                let pdf = try ShopDrawingPDF.render(drawing, dimensions: dims, centerMarks: true)
+                XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+                let text = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+                XCTAssertTrue(text.contains("2 of 4 cut positions verified on this body"))
+            }
+        }
+        try await check(history.current, rightOffset: 10)
+        try await setParameters([offset(45)], in: history, checkDownstream: true)
+        try await check(history.current, rightOffset: 5)
+        let reopened = try await roundTrip(history, named: "Split Mounting Holes.maccad")
+        XCTAssertEqual(Set(reopened.package.manifest.shopDrawings.map(\.bodyID)), [leftID, rightID])
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == rightID }?.dimensions, rightLayout.dimensions)
+        try await check(reopened, rightOffset: 5)
+
+        try await setParameters([offset(51)], in: history, checkDownstream: true)
+        XCTAssertEqual(history.current.states[split.id], .valid)
+        for (id, retained) in [(leftID, Array(references.prefix(2))), (rightID, [references[3]])] {
+            let drawing = try await sheet(for: id, in: history.current)
+            XCTAssertEqual(drawing.centers(for: .top).map(\.id), retained)
+            XCTAssertEqual(drawing.holes.first?.lines.first, "\(retained.count)× Ø4 mm · Through All")
+            let damaged = try XCTUnwrap(drawing.holes.first { $0.issue != nil })
+            XCTAssertEqual(damaged.title, "Mounting Holes · Row 1, column 3")
+            XCTAssertTrue(damaged.lines.isEmpty)
+            XCTAssertTrue(try ShopDrawingPDF.render(drawing).issues.contains { $0.contains(damaged.title) })
+            if id == rightID { XCTAssertNil(drawing.resolve(rightSpacing).value) }
+        }
+
+        try await setParameters([offset(56)], in: history, checkDownstream: true)
+        let right = try await sheet(for: rightID, in: history.current)
+        XCTAssertEqual(right.centers(for: .top).map(\.id), [references[3]])
+        XCTAssertTrue(right.holes.allSatisfy { $0.issue == nil })
+        XCTAssertNil(right.resolve(rightLocation).value)
+        XCTAssertTrue(try ShopDrawingPDF.render(right, dimensions: rightLayout.dimensions).issues.contains { $0.contains("D1") })
+        history.undo()
+        history.undo()
+        try await check(history.current, rightOffset: 5)
+
+        try await editFeature(hole.id, in: history, checkDownstream: true) { feature in
+            feature.parameters = .hole(try .init(frame: parameters.frame, center: parameters.center,
+                                                 diameter: parameters.diameter, depth: parameters.depth, entrance: parameters.entrance,
+                                                 pattern: .rectangular(grid), omittedPositions: [.rectangular(row: 1, column: 2)]))
+        }
+        let omitted = try await sheet(for: rightID, in: history.current)
+        XCTAssertEqual(omitted.centers(for: .top).map(\.id), Array(references.suffix(2)))
+        XCTAssertEqual(try XCTUnwrap(omitted.resolve(rightSpacing).value), 20, accuracy: 1e-7)
+        XCTAssertTrue(omitted.holes.first?.lines.contains("2 of 3 cut positions verified on this body") == true)
+        XCTAssertTrue(omitted.holes.first?.lines.contains("4 planned · 1 omitted") == true)
+    }
+
     @MainActor func testDrawingTracksJoinedHoleCentersAndRejectsAMachinedCopy() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(size: Point2(20, 16), thickness: 8, geometry: service)

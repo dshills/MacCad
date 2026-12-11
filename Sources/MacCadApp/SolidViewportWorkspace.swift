@@ -935,8 +935,14 @@ struct BodyFeatureHistory: Sendable {
 }
 
 struct BlueprintHolePath: Sendable {
+    struct SplitPositions: Sendable {
+        let retained: Set<Int>
+        let damaged: Set<Int>
+    }
+
     private struct CavityEvidence: Sendable {
         let stock: Solid; let drilled: Solid; let centers: [SIMD3<Double>]
+        let positionOffsets: [Int]
         let outward: SIMD3<Double>; let parameters: HoleParameters
         let endPlane: (origin: SIMD3<Double>, normal: SIMD3<Double>)?
         let transitions: [GeometryService.HoleFaceTransition]
@@ -1026,6 +1032,9 @@ struct BlueprintHolePath: Sendable {
                 placedFrame = move.frame(placedFrame)
                 placedOutward = move.direction(placedOutward)
                 operation = .move(rotation: move.rotation, translation: move.translation)
+            } else if let split = step.splitSide {
+                requiresEvidence = true
+                operation = .split(origin: split.origin, inward: split.inward)
             } else {
                 guard Self.canInspectCavityAfter(step.feature.parameters) else { return nil }
                 requiresEvidence = true
@@ -1039,10 +1048,12 @@ struct BlueprintHolePath: Sendable {
         guard case .target(let target)? = feature.inputs.first, let stock = part.versions[target] else { return nil }
         let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: sketchCenters)
         let positions = BlueprintHolePositions(hole: hole, diagnostics: part.patternCutDiagnostics[source.featureId])
-        let centers = positions.centers(in: guide).map(frame.world)
+        let excluded = positions.excluded
+        let offsets = guide.centers.indices.filter { !excluded.contains($0 + 1) }
+        let centers = offsets.map { frame.world(guide.centers[$0]) }
         let endPlane = part.holeEndPlanes[source.featureId]
         guard !centers.isEmpty, hole.depth != .toFace || endPlane != nil else { return nil }
-        evidence = CavityEvidence(stock: stock.scene.solid, drilled: drilled.scene.solid, centers: centers, outward: outward,
+        evidence = CavityEvidence(stock: stock.scene.solid, drilled: drilled.scene.solid, centers: centers, positionOffsets: offsets, outward: outward,
                                   parameters: hole, endPlane: endPlane, transitions: transitions)
     }
 
@@ -1052,6 +1063,36 @@ struct BlueprintHolePath: Sendable {
                                                            centers: evidence.centers, outward: evidence.outward,
                                                            hole: evidence.parameters, endPlane: evidence.endPlane,
                                                            transitions: evidence.transitions)
+    }
+
+    /// Uses zero-based authored offsets so a surviving center keeps its saved identity.
+    func positionsAfterSplit(using geometry: GeometryService) async throws -> SplitPositions? {
+        guard let evidence, evidence.transitions.contains(where: {
+            if case .split = $0.operation { true } else { false }
+        }) else { return nil }
+        let discarded = try await geometry.holePositionsDiscardedBySplits(stock: evidence.stock, centers: evidence.centers,
+                                                                          outward: evidence.outward, hole: evidence.parameters,
+                                                                          endPlane: evidence.endPlane, transitions: evidence.transitions)
+        let candidates = evidence.centers.indices.filter { !discarded.contains($0) }
+        guard !candidates.isEmpty else { return SplitPositions(retained: [], damaged: []) }
+
+        func unchanged(_ indices: [Int]) async throws -> Bool {
+            try Task.checkCancellation()
+            return try await geometry.holeFacesRemainUnchanged(stock: evidence.stock, drilled: evidence.drilled,
+                                                               centers: indices.map { evidence.centers[$0] },
+                                                               outward: evidence.outward, hole: evidence.parameters,
+                                                               endPlane: evidence.endPlane, transitions: evidence.transitions,
+                                                               verifySelectedPositionsOnly: true)
+        }
+        if try await unchanged(candidates) {
+            return SplitPositions(retained: Set(candidates.map { evidence.positionOffsets[$0] }), damaged: [])
+        }
+        var retained: Set<Int> = [], damaged: Set<Int> = []
+        for index in candidates {
+            if candidates.count > 1, try await unchanged([index]) { retained.insert(evidence.positionOffsets[index]) }
+            else { damaged.insert(evidence.positionOffsets[index]) }
+        }
+        return SplitPositions(retained: retained, damaged: damaged)
     }
 
     private static func canInspectCavityAfter(_ parameters: Feature.Parameters) -> Bool {

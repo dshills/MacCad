@@ -1474,6 +1474,7 @@ public final class GeometryService: Sendable {
             case trim, move(rotation: simd_quatd, translation: SIMD3<Double>), join
             case scale(factor: Double, pivot: SIMD3<Double>)
             case reflect(origin: SIMD3<Double>, normal: SIMD3<Double>)
+            case split(origin: SIMD3<Double>, inward: SIMD3<Double>)
         }
 
         public let solid: Solid
@@ -1501,6 +1502,9 @@ public final class GeometryService: Sendable {
             case .reflect(let origin, let normal):
                 step.kind = MCG_HOLE_FACE_REFLECT
                 step.mirror = MCGPlane(origin: MCGPoint(origin), normal: MCGPoint(normal))
+            case .split(let origin, let inward):
+                step.kind = MCG_HOLE_FACE_SPLIT
+                step.split = MCGPlane(origin: MCGPoint(origin), normal: MCGPoint(inward))
             }
             return step
         }
@@ -1510,7 +1514,8 @@ public final class GeometryService: Sendable {
     public func holeFacesRemainUnchanged(stock: Solid, drilled: Solid,
                                          centers: [SIMD3<Double>], outward: SIMD3<Double>, hole: HoleParameters,
                                          endPlane: (origin: SIMD3<Double>, normal: SIMD3<Double>)? = nil,
-                                         transitions: [HoleFaceTransition]) async throws -> Bool {
+                                         transitions: [HoleFaceTransition],
+                                         verifySelectedPositionsOnly: Bool = false) async throws -> Bool {
         try await run {
             try withExtendedLifetime(transitions) {
                 let mouths = centers.map(MCGPoint.init)
@@ -1518,19 +1523,53 @@ public final class GeometryService: Sendable {
                 let depth = if case .blind(let value) = hole.depth { value } else { 0.0 }
                 let tool = Self.holeToolDefinition(hole, length: depth)
                 let plane = endPlane.map { MCGPlane(origin: MCGPoint($0.origin), normal: MCGPoint($0.normal)) }
+                let verify = verifySelectedPositionsOnly ? mcg_hole_selected_faces_unchanged : mcg_hole_faces_unchanged
                 var unchanged: Int32 = 0
                 try mouths.withUnsafeBufferPointer { positions in
                     try steps.withUnsafeBufferPointer { steps in
                         func check(_ end: UnsafePointer<MCGPlane>?) throws {
-                            try Self.check(mcg_hole_faces_unchanged(stock.pointer, drilled.pointer, positions.baseAddress,
-                                                                   positions.count, MCGPoint(outward), tool, hole.drillPointDepth ?? 0,
-                                                                   end, steps.baseAddress, steps.count, &unchanged))
+                            try Self.check(verify(stock.pointer, drilled.pointer, positions.baseAddress,
+                                                  positions.count, MCGPoint(outward), tool, hole.drillPointDepth ?? 0,
+                                                  end, steps.baseAddress, steps.count, &unchanged))
                         }
                         if let plane { try withUnsafePointer(to: plane) { try check($0) } }
                         else { try check(nil) }
                     }
                 }
                 return unchanged != 0
+            }
+        }
+    }
+
+    /// Returns zero-based positions whose guards lie entirely outside a retained split side.
+    public func holePositionsDiscardedBySplits(stock: Solid, centers: [SIMD3<Double>], outward: SIMD3<Double>,
+                                               hole: HoleParameters,
+                                               endPlane: (origin: SIMD3<Double>, normal: SIMD3<Double>)? = nil,
+                                               transitions: [HoleFaceTransition]) async throws -> Set<Int> {
+        guard !centers.isEmpty, transitions.contains(where: { if case .split = $0.operation { true } else { false } }) else { return [] }
+        return try await run {
+            try withExtendedLifetime(transitions) {
+                let mouths = centers.map(MCGPoint.init)
+                let steps = transitions.map(\.native)
+                let depth = if case .blind(let value) = hole.depth { value } else { 0.0 }
+                let tool = Self.holeToolDefinition(hole, length: depth)
+                let plane = endPlane.map { MCGPlane(origin: MCGPoint($0.origin), normal: MCGPoint($0.normal)) }
+                var discarded = [UInt8](repeating: 0, count: mouths.count)
+                try mouths.withUnsafeBufferPointer { positions in
+                    try steps.withUnsafeBufferPointer { steps in
+                        try discarded.withUnsafeMutableBufferPointer { flags in
+                            func classify(_ end: UnsafePointer<MCGPlane>?) throws {
+                                try Self.check(mcg_hole_positions_discarded_by_splits(stock.pointer, positions.baseAddress,
+                                                                                     positions.count, MCGPoint(outward), tool,
+                                                                                     hole.drillPointDepth ?? 0, end, steps.baseAddress,
+                                                                                     steps.count, flags.baseAddress))
+                            }
+                            if let plane { try withUnsafePointer(to: plane) { try classify($0) } }
+                            else { try classify(nil) }
+                        }
+                    }
+                }
+                return Set(discarded.indices.filter { discarded[$0] != 0 })
             }
         }
     }

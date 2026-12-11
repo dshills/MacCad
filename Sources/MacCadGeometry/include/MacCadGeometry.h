@@ -209,7 +209,7 @@ MCGStatus mcg_follow_face(const MCGShape *shape, const char *previousKey, const 
 MCGStatus mcg_follow_joined_copy_face(const MCGShape *joined, const MCGShape *copy, const char *previousKey,
                                       const char *featureKey, const char *patternPosition, const char **out);
 typedef enum { MCG_HOLE_FACE_TRIM, MCG_HOLE_FACE_MOVE, MCG_HOLE_FACE_JOIN,
-               MCG_HOLE_FACE_SCALE, MCG_HOLE_FACE_REFLECT } MCGHoleFaceStepKind;
+               MCG_HOLE_FACE_SCALE, MCG_HOLE_FACE_REFLECT, MCG_HOLE_FACE_SPLIT } MCGHoleFaceStepKind;
 typedef struct {
     const MCGShape *solid;
     MCGHoleFaceStepKind kind;
@@ -218,6 +218,7 @@ typedef struct {
     double scale;
     MCGPoint pivot;
     MCGPlane mirror;
+    MCGPlane split; /* Normal points into the retained side. */
 } MCGHoleFaceStep;
 /* Requires the same trimmed cavity faces, or exact face history after a move, uniform scale, or reflection.
  * For joins, the authored tool checks whether new material enters the cavity.
@@ -227,6 +228,16 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
                                    const MCGPoint *centers, size_t centerCount, MCGPoint outward,
                                    MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane, const MCGHoleFaceStep *steps,
                                    size_t count, int32_t *unchanged);
+/* Verifies cavity witnesses associated with the selected positions of an authored pattern. */
+MCGStatus mcg_hole_selected_faces_unchanged(const MCGShape *stock, const MCGShape *drilled,
+                                            const MCGPoint *centers, size_t centerCount, MCGPoint outward,
+                                            MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane,
+                                            const MCGHoleFaceStep *steps, size_t count, int32_t *unchanged);
+/* Writes centerCount flags for positions proved wholly outside a retained split side. */
+MCGStatus mcg_hole_positions_discarded_by_splits(const MCGShape *stock, const MCGPoint *centers, size_t centerCount,
+                                                 MCGPoint outward, MCGHoleTool tool, double pointDepth,
+                                                 const MCGPlane *endPlane, const MCGHoleFaceStep *steps,
+                                                 size_t count, uint8_t *discarded);
 const char *mcg_stable_subshape_key(const MCGShape *shape, MCGSubshape type, const char *key);
 /* Returns an earlier unambiguous name for the same edge, when it differs. */
 const char *mcg_legacy_edge_key(const MCGShape *shape, uint32_t ordinal, const char *current);

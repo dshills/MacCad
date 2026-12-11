@@ -3817,43 +3817,92 @@ bool addedMaterialStaysOutsideHoles(const TopoDS_Shape &before, const TopoDS_Sha
     }
     return true;
 }
+
+MCGStatus holeInspectionLayout(const MCGPoint *centers, size_t count, MCGPoint outward, MCGHoleTool tool,
+                               const MCGPlane *endPlane, std::vector<gp_Pnt> &mouths, gp_Vec &holeOutward,
+                               std::optional<gp_Pln> &termination) {
+    const double entranceRadius = (tool.entrance == MCG_HOLE_STANDARD ? tool.diameter : tool.entranceDiameter) / 2;
+    holeOutward = toVec(outward);
+    if (!std::isfinite(holeOutward.Magnitude()) || holeOutward.Magnitude() <= Precision::Confusion() || !dimension(entranceRadius)) {
+        return status(MCG_INVALID_INPUT, "The hole inspection frame is invalid.");
+    }
+    holeOutward.Normalize();
+    if (endPlane) {
+        gp_Pnt origin; gp_Dir normal;
+        if (!parseOriginNormal(endPlane->origin, endPlane->normal, origin, normal)) {
+            return status(MCG_INVALID_INPUT, "The hole inspection end plane is invalid.", MCG_INPUT_HOLE_END_FACE);
+        }
+        termination.emplace(origin, normal);
+    }
+    mouths.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        if (!isFinite(centers[i])) { return status(MCG_INVALID_INPUT, "The hole centers must be finite."); }
+        mouths.push_back(toPnt(centers[i]));
+    }
+    return status();
 }
 
-MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drilled,
-                                   const MCGPoint *centers, size_t centerCount, MCGPoint outward,
-                                   MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane, const MCGHoleFaceStep *steps,
-                                   size_t count, int32_t *unchanged) {
+MCGStatus holeInspectionPlacement(const MCGHoleFaceStep &step, gp_Trsf &placement) {
+    if (step.kind == MCG_HOLE_FACE_MOVE) {
+        const auto &q = step.rotation;
+        placement.SetRotation(gp_Quaternion(q.x, q.y, q.z, q.w));
+        placement.SetTranslationPart(toVec(step.translation));
+    } else if (step.kind == MCG_HOLE_FACE_SCALE) {
+        if (!std::isfinite(step.scale) || step.scale <= 0 || step.scale == 1 || !isFinite(step.pivot)) {
+            return status(MCG_INVALID_INPUT, "The hole inspection scale is invalid.");
+        }
+        placement.SetScale(toPnt(step.pivot), step.scale);
+    } else if (step.kind == MCG_HOLE_FACE_REFLECT) {
+        gp_Pnt origin;
+        gp_Dir normal;
+        if (!parseOriginNormal(step.mirror.origin, step.mirror.normal, origin, normal)) {
+            return status(MCG_INVALID_INPUT, "The hole inspection mirror plane is invalid.");
+        }
+        placement.SetMirror(gp_Ax2(origin, normal));
+    }
+    if (!isFinite(toPoint(placement.TranslationPart()))) {
+        return status(MCG_INVALID_INPUT, "The hole inspection placement is out of range.");
+    }
+    return status();
+}
+
+bool moveHoleInspectionTools(std::vector<TopoDS_Shape> &tools, const MCGHoleFaceStep &step, const gp_Trsf &placement) {
+    if (!tools.empty() && step.kind == MCG_HOLE_FACE_MOVE) {
+        const TopLoc_Location location(placement);
+        for (auto &tool : tools) { tool = tool.Moved(location); }
+    } else if (step.kind == MCG_HOLE_FACE_SCALE || step.kind == MCG_HOLE_FACE_REFLECT) {
+        for (auto &tool : tools) {
+            BRepBuilderAPI_Transform transformed(tool, placement, true);
+            if (!transformed.IsDone() || transformed.Shape().IsNull()) { return false; }
+            tool = transformed.Shape();
+        }
+    }
+    return true;
+}
+
+MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const MCGPoint *centers, size_t centerCount,
+                         MCGPoint outward, MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane,
+                         const MCGHoleFaceStep *steps, size_t count, int32_t *unchanged, bool selectedOnly) {
     if (!stock || !drilled || !centers || !centerCount || centerCount > 100 || !unchanged || (count && !steps)) {
         return status(MCG_INVALID_INPUT, "Stock, the drilled body, and its subsequent versions are required.");
     }
     *unchanged = 0;
     return guarded([&] {
         const double entranceRadius = (tool.entrance == MCG_HOLE_STANDARD ? tool.diameter : tool.entranceDiameter) / 2;
-        gp_Vec holeOutward = toVec(outward);
-        if (!std::isfinite(holeOutward.Magnitude()) || holeOutward.Magnitude() <= Precision::Confusion() || !dimension(entranceRadius)) {
-            return status(MCG_INVALID_INPUT, "The hole inspection frame is invalid.");
-        }
-        holeOutward.Normalize();
+        gp_Vec holeOutward;
         std::optional<gp_Pln> termination;
-        if (endPlane) {
-            gp_Pnt origin; gp_Dir normal;
-            if (!parseOriginNormal(endPlane->origin, endPlane->normal, origin, normal)) {
-                return status(MCG_INVALID_INPUT, "The hole inspection end plane is invalid.", MCG_INPUT_HOLE_END_FACE);
-            }
-            termination.emplace(origin, normal);
-        }
-        std::vector<gp_Pnt> mouths; mouths.reserve(centerCount);
-        for (size_t i = 0; i < centerCount; ++i) {
-            if (!isFinite(centers[i])) { return status(MCG_INVALID_INPUT, "The hole centers must be finite."); }
-            mouths.push_back(toPnt(centers[i]));
-        }
+        std::vector<gp_Pnt> mouths;
+        const auto layout = holeInspectionLayout(centers, centerCount, outward, tool, endPlane, mouths, holeOutward, termination);
+        if (layout.code != MCG_OK) { return layout; }
 
         // Trimmed stock faces keep their supporting surfaces. New cutter surfaces
         // include the shaft and any seat, shoulder, floor, or drill point.
         std::map<const Geom_Surface *, std::vector<TopLoc_Location>> stockSurfaces;
-        for (TopExp_Explorer explorer(stock->solid, TopAbs_FACE); explorer.More(); explorer.Next()) {
-            TopLoc_Location location;
-            stockSurfaces[BRep_Tool::Surface(TopoDS::Face(explorer.Current()), location).get()].push_back(location);
+        if (!selectedOnly) {
+            for (TopExp_Explorer explorer(stock->solid, TopAbs_FACE); explorer.More(); explorer.Next()) {
+                TopLoc_Location location;
+                stockSurfaces[BRep_Tool::Surface(TopoDS::Face(explorer.Current()), location).get()].push_back(location);
+            }
         }
 
         auto currentFaces = mapShapes(drilled->solid, TopAbs_FACE);
@@ -3865,8 +3914,9 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
             TopLoc_Location location;
             const auto &surface = BRep_Tool::Surface(face, location);
             if (surface.IsNull()) { return status(); }
-            if (const auto found = stockSurfaces.find(surface.get());
-                found == stockSurfaces.end() || std::find(found->second.begin(), found->second.end(), location) == found->second.end()) {
+            const auto found = stockSurfaces.find(surface.get());
+            if (!selectedOnly && (found == stockSurfaces.end()
+                || std::find(found->second.begin(), found->second.end(), location) == found->second.end())) {
                 protectedFaces.insert(ordinal);
             }
             // Include all inward round faces on the authored axes.
@@ -3933,23 +3983,8 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
             const bool moved = step.kind == MCG_HOLE_FACE_MOVE;
             const bool scaled = step.kind == MCG_HOLE_FACE_SCALE;
             const bool reflected = step.kind == MCG_HOLE_FACE_REFLECT;
-            gp_Trsf copiedPlacement;
-            if (scaled) {
-                if (!std::isfinite(step.scale) || step.scale <= 0 || step.scale == 1 || !isFinite(step.pivot)) {
-                    return status(MCG_INVALID_INPUT, "The hole inspection scale is invalid.");
-                }
-                copiedPlacement.SetScale(toPnt(step.pivot), step.scale);
-            } else if (reflected) {
-                gp_Pnt origin;
-                gp_Dir normal;
-                if (!parseOriginNormal(step.mirror.origin, step.mirror.normal, origin, normal)) {
-                    return status(MCG_INVALID_INPUT, "The hole inspection mirror plane is invalid.");
-                }
-                copiedPlacement.SetMirror(gp_Ax2(origin, normal));
-            }
-            if ((scaled || reflected) && !isFinite(toPoint(copiedPlacement.TranslationPart()))) {
-                return status(MCG_INVALID_INPUT, "The hole inspection placement is out of range.");
-            }
+            gp_Trsf placement;
+            if (const auto placed = holeInspectionPlacement(step, placement); placed.code != MCG_OK) { return placed; }
             auto nextFaces = mapShapes(next->solid, TopAbs_FACE);
             std::set<int> seen;
             for (auto &face : witnesses) {
@@ -3970,20 +4005,7 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
                 if (!ordinal || !seen.insert(ordinal).second) { return status(); }
                 face = nextFaces(ordinal);
             }
-            if (!tools.empty() && moved) {
-                const auto &q = step.rotation;
-                gp_Trsf move;
-                move.SetRotation(gp_Quaternion(q.x, q.y, q.z, q.w));
-                move.SetTranslationPart(toVec(step.translation));
-                const TopLoc_Location placement(move);
-                for (auto &tool : tools) { tool = tool.Moved(placement); }
-            } else if (scaled || reflected) {
-                for (auto &tool : tools) {
-                    BRepBuilderAPI_Transform transformed(tool, copiedPlacement, true);
-                    if (!transformed.IsDone() || transformed.Shape().IsNull()) { return status(); }
-                    tool = transformed.Shape();
-                }
-            }
+            if (!moveHoleInspectionTools(tools, step, placement)) { return status(); }
             // A pin can enter the bore without touching any original wall or floor.
             if (step.kind == MCG_HOLE_FACE_JOIN && !addedMaterialStaysOutsideHoles(current->solid, next->solid, tools)) {
                 return status();
@@ -3992,6 +4014,67 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
             currentFaces = std::move(nextFaces);
         }
         *unchanged = 1;
+        return status();
+    });
+}
+}
+
+MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drilled,
+                                   const MCGPoint *centers, size_t centerCount, MCGPoint outward,
+                                   MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane,
+                                   const MCGHoleFaceStep *steps, size_t count, int32_t *unchanged) {
+    return checkHoleFaces(stock, drilled, centers, centerCount, outward, tool, pointDepth, endPlane, steps, count, unchanged, false);
+}
+
+MCGStatus mcg_hole_selected_faces_unchanged(const MCGShape *stock, const MCGShape *drilled,
+                                            const MCGPoint *centers, size_t centerCount, MCGPoint outward,
+                                            MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane,
+                                            const MCGHoleFaceStep *steps, size_t count, int32_t *unchanged) {
+    return checkHoleFaces(stock, drilled, centers, centerCount, outward, tool, pointDepth, endPlane, steps, count, unchanged, true);
+}
+
+MCGStatus mcg_hole_positions_discarded_by_splits(const MCGShape *stock, const MCGPoint *centers, size_t centerCount,
+                                                 MCGPoint outward, MCGHoleTool tool, double pointDepth,
+                                                 const MCGPlane *endPlane, const MCGHoleFaceStep *steps,
+                                                 size_t count, uint8_t *discarded) {
+    if (!stock || !centers || !centerCount || centerCount > 100 || !discarded || (count && !steps)) {
+        return status(MCG_INVALID_INPUT, "Stock, the hole positions, and the retained split planes are required.");
+    }
+    std::fill_n(discarded, centerCount, 0);
+    while (count && steps[count - 1].kind != MCG_HOLE_FACE_SPLIT) { --count; }
+    if (!count) { return status(); }
+    return guarded([&] {
+        gp_Vec holeOutward;
+        std::optional<gp_Pln> termination;
+        std::vector<gp_Pnt> mouths;
+        const auto layout = holeInspectionLayout(centers, centerCount, outward, tool, endPlane, mouths, holeOutward, termination);
+        if (layout.code != MCG_OK) { return layout; }
+        auto tools = holeInspectionTools(stock->solid, mouths, holeOutward, tool, pointDepth, termination);
+        if (tools.size() != 2 * centerCount) { return status(); }
+        for (size_t i = 0; i < count; ++i) {
+            const auto &step = steps[i];
+            if (step.kind != MCG_HOLE_FACE_SPLIT) {
+                gp_Trsf placement;
+                if (const auto placed = holeInspectionPlacement(step, placement); placed.code != MCG_OK) { return placed; }
+                if (!moveHoleInspectionTools(tools, step, placement)) { return status(); }
+                continue;
+            }
+            gp_Pnt origin;
+            gp_Dir inward;
+            if (!parseOriginNormal(step.split.origin, step.split.normal, origin, inward)) {
+                return status(MCG_INVALID_INPUT, "The hole inspection split plane is invalid.");
+            }
+            gp_Trsf local;
+            local.SetDisplacement(gp_Ax3(origin, inward), gp_Ax3());
+            const TopLoc_Location localization(local);
+            for (size_t position = 0; position < centerCount; ++position) {
+                if (discarded[position]) { continue; }
+                Bnd_Box bounds;
+                BRepBndLib::AddOptimal(tools[position * 2].Moved(localization), bounds, false, true);
+                BRepBndLib::AddOptimal(tools[position * 2 + 1].Moved(localization), bounds, false, true);
+                if (!bounds.IsVoid() && !bounds.IsOpen() && bounds.CornerMax().Z() < -tolerance) { discarded[position] = 1; }
+            }
+        }
         return status();
     });
 }

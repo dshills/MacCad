@@ -247,10 +247,13 @@ struct BlueprintHolePositions {
 struct BlueprintHoleAnnotation {
     let hole: HoleParameters; let unit: LengthUnit; let diagnostics: CutPatternDiagnostics?
     let lengthScale: Double; let angularSense: Double
+    let retainedCount: Int?
 
-    init(hole: HoleParameters, unit: LengthUnit, diagnostics: CutPatternDiagnostics?, lengthScale: Double = 1, angularSense: Double = 1) {
+    init(hole: HoleParameters, unit: LengthUnit, diagnostics: CutPatternDiagnostics?, lengthScale: Double = 1, angularSense: Double = 1,
+         retainedCount: Int? = nil) {
         self.hole = hole; self.unit = unit; self.diagnostics = diagnostics
         self.lengthScale = lengthScale; self.angularSense = angularSense
+        self.retainedCount = retainedCount
     }
 
     var lines: [String] {
@@ -261,7 +264,9 @@ struct BlueprintHoleAnnotation {
         }
         let positions = BlueprintHolePositions(hole: hole, diagnostics: diagnostics)
         let isMultiple = hole.pattern != nil || hole.sketchCenters != nil
-        var result = ["\(isMultiple ? "\(positions.cutCount)× " : "")Ø\(length(hole.diameter)) · \(depth)"]
+        let cutCount = retainedCount ?? positions.cutCount
+        let isSubset = cutCount < positions.cutCount
+        var result = ["\(isMultiple ? "\(cutCount)× " : "")Ø\(length(hole.diameter)) · \(depth)"]
         if let offset = hole.endOffset, offset != 0 { result.append("End offset \(signedLength(offset))") }
         switch hole.entrance {
         case .standard: break
@@ -273,16 +278,19 @@ struct BlueprintHoleAnnotation {
         }
         switch hole.pattern {
         case .rectangular(let grid):
-            result.append("Grid \(grid.columns)×\(grid.rows)")
+            let label = isSubset ? "Source grid" : "Grid"
+            result.append("\(label) \(grid.columns)×\(grid.rows)")
             let steps = [(grid.columns > 1, "X", grid.columnSpacing), (grid.rows > 1, "Y", grid.rowSpacing)]
                 .compactMap { $0.0 ? "\($0.1) \(signedLength($0.2))" : nil }
             result.append(steps.joined(separator: " · "))
         case .circular(let pattern):
             let diameter = hole.pitchCircle?.diameter ?? 2 * simd_distance(pattern.center, hole.center)
-            result.append("PCD Ø\(length(diameter)) · \(signedAngle(pattern.angularStep * angularSense))° step")
+            let label = isSubset ? "Source PCD" : "PCD"
+            result.append("\(label) Ø\(length(diameter)) · \(signedAngle(pattern.angularStep * angularSense))° step")
             if abs(pattern.sweep) < 2 * .pi { result.append("\(signedAngle(pattern.sweep * angularSense))° sweep") }
         case nil: break
         }
+        if isSubset { result.append("\(cutCount) of \(positions.cutCount) cut positions verified on this body") }
         if isMultiple, positions.cutCount < positions.count {
             let reasons = [(positions.omitted.count, "omitted"), (positions.missed.count, "off stock"),
                            (positions.coincident.count, "coincident")].compactMap { $0 > 0 ? "\($0) \($1)" : nil }
