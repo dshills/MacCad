@@ -10,6 +10,8 @@
 4. Choose **Save Layout**, then save the MacCad part to keep the body-specific settings. Reopen **Shop Drawing…** to restore the layout. After you commit a model edit, the window refreshes the views, section, and dimensions and keeps the unsaved layout choices for the open body.
 5. Choose **Export PDF…**. If a body or required Hole result is unavailable, repair the feature or choose a different body. If a referenced center is missing or fully covered, open **Hole Dimensions…** to repair or remove its dimension. Uncovering a rim also restores its saved dimension.
 
+While the drawing window is open, switching bodies keeps each body’s unsaved layout choices. Unsubmitted section text comes back if the section axis and its authoring units still match. Use **Save Layout** and save the part to keep the layout for the next session.
+
 Choose **Horizontal Spacing** or **Vertical Spacing** for the distance along one axis of the selected view. **Center Spacing** measures the straight-line span in that view. All three dimensions can use the same pair of centers and will update when the part changes.
 
 You can switch to the model while the **Hole Dimensions** editor is open. When the drawing refreshes, the editor keeps your picks and reads them against the updated sheet. If a picked rim is no longer available, select a replacement before adding or updating the dimension.

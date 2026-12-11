@@ -2175,6 +2175,14 @@ The Upper Duct sheet stayed listed as unavailable after suppressing **Split Duct
 
 The full hosted Xcode suite ran on an isolated snapshot of `d655f05` with this milestone during separate onboarding work. It finished in 156.49 seconds with 757 passes, three opt-in skips, and zero failures. All test app instances exited, project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
 
+## Unsaved shop drawing layouts follow their bodies
+
+In the native split-duct example, switching bodies originally reset Lower Duct from Letter with Hidden Edges to its saved layout. With the fix, Lower Duct kept Letter and Hidden Edges after choosing Upper Duct in the companion and returning through the solid inspector. Its unfinished `23.5 mm + ` section expression returned to the field and disabled PDF export. Setting the position to 24 mm enabled export. Upper Duct retained its own Tabloid layout and Center Marks when selected again.
+
+Six focused hosted checks passed. They covered independent body drafts, merging untouched saved settings, retaining pending section text across display-unit changes, dropping it when the authoring units or section axis change, document identity, and existing drawing preview and export behavior.
+
+The full hosted Xcode suite ran on an isolated snapshot of `6ca137b` with this milestone during separate onboarding work. It finished in 156.87 seconds with 758 passes, three opt-in skips, and zero failures. All test app instances exited. Project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

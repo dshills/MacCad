@@ -6777,6 +6777,56 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(draft, ShopDrawingLayoutDraft(layout: other))
     }
 
+    func testShopDrawingBodyDraftsKeepEditsAndRestoreOnlyCompatibleCoordinateText() throws {
+        typealias Selection = ShopDrawingLayoutDraft.SavedSelection
+        let document = CADID(), plate = CADID(), block = CADID()
+        let originalFormula = try ParameterFormula("height / 2", unit: .inch)
+        let plateLayout = try ShopDrawingSettings(bodyID: plate, sectionPosition: .coordinateFormula(originalFormula))
+        let blockLayout = try ShopDrawingSettings(bodyID: block, sectionPosition: .coordinate(14), paperSize: .tabloid)
+        let plateSelection = Selection(documentID: document, bodyID: plate, layout: plateLayout)
+        let blockSelection = Selection(documentID: document, bodyID: block, layout: blockLayout)
+        var plateDraft = ShopDrawingLayoutDraft(layout: plateLayout)
+        plateDraft.paperSize = .letter
+        plateDraft.hiddenEdges = true
+        var blockDraft = ShopDrawingLayoutDraft(layout: blockLayout)
+        blockDraft.isometricView = true
+        let plateText = ShopDrawingDrafts.CoordinateInput(text: "height / ", unit: .inch)
+        let blockText = ShopDrawingDrafts.CoordinateInput(text: "15", unit: .mm)
+        var drafts = ShopDrawingDrafts()
+        drafts.store(plateDraft, coordinate: plateText, for: plateSelection)
+        drafts.store(blockDraft, coordinate: blockText, for: blockSelection)
+
+        let renamed = try ParameterFormula("stock_height / 2", unit: .inch)
+        let updatedPlate = try ShopDrawingSettings(bodyID: plate, sectionPosition: .coordinateFormula(renamed), centerMarks: true)
+        let returned = drafts.restore(Selection(documentID: document, bodyID: plate, layout: updatedPlate), displayUnit: .cm)
+        XCTAssertEqual(returned.layout.paperSize, .letter)
+        XCTAssertTrue(returned.layout.hiddenEdges)
+        XCTAssertTrue(returned.layout.centerMarks)
+        XCTAssertEqual(returned.layout.section.position, .coordinateFormula(renamed))
+        XCTAssertEqual(returned.coordinate, plateText)
+
+        let unchangedBlock = drafts.restore(blockSelection, displayUnit: .mm)
+        XCTAssertEqual(unchangedBlock.layout, blockDraft)
+        XCTAssertEqual(unchangedBlock.coordinate, blockText)
+        drafts.store(blockDraft, coordinate: blockText, for: blockSelection)
+        let changedUnits = drafts.restore(blockSelection, displayUnit: .inch)
+        XCTAssertEqual(changedUnits.layout, blockDraft)
+        XCTAssertNil(changedUnits.coordinate)
+
+        drafts.store(blockDraft, coordinate: blockText, for: blockSelection)
+        let changedAxis = try ShopDrawingSettings(bodyID: block, sectionPosition: .coordinate(14), sectionAxis: .x, paperSize: .tabloid)
+        let axisSelection = Selection(documentID: document, bodyID: block, layout: changedAxis)
+        let movedSection = drafts.restore(axisSelection, displayUnit: .mm)
+        XCTAssertEqual(movedSection.layout.section.axis, .x)
+        XCTAssertTrue(movedSection.layout.isometricView)
+        XCTAssertNil(movedSection.coordinate)
+
+        drafts.store(blockDraft, coordinate: blockText, for: blockSelection)
+        let otherDocument = drafts.restore(Selection(documentID: CADID(), bodyID: block, layout: blockLayout), displayUnit: .mm)
+        XCTAssertEqual(otherDocument.layout, ShopDrawingLayoutDraft(layout: blockLayout))
+        XCTAssertNil(otherDocument.coordinate)
+    }
+
     @MainActor func testShopDrawingWorldCoordinateFormulaRegeneratesPDFAndSurvivesRenameAndReopen() async throws {
         let service = geometry
         let (history, stock, extrusion) = try await makeStockHistory(thickness: 16, geometry: service)

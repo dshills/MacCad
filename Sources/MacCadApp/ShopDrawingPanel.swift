@@ -124,6 +124,39 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
     }
 }
 
+struct ShopDrawingDrafts {
+    struct CoordinateInput: Equatable {
+        let text: String
+        let unit: LengthUnit
+    }
+
+    private struct Entry {
+        var layout: ShopDrawingLayoutDraft
+        let baseline: ShopDrawingLayoutDraft.SavedSelection
+        let coordinate: CoordinateInput?
+    }
+
+    private var entries: [CADID: Entry] = [:]
+
+    mutating func store(_ layout: ShopDrawingLayoutDraft, coordinate: CoordinateInput?,
+                       for baseline: ShopDrawingLayoutDraft.SavedSelection) {
+        guard let bodyID = baseline.bodyID,
+              layout != ShopDrawingLayoutDraft(layout: baseline.layout) || coordinate != nil else { return }
+        entries[bodyID] = Entry(layout: layout, baseline: baseline, coordinate: coordinate)
+    }
+
+    mutating func restore(_ selection: ShopDrawingLayoutDraft.SavedSelection, displayUnit: LengthUnit)
+        -> (layout: ShopDrawingLayoutDraft, coordinate: CoordinateInput?) {
+        guard let bodyID = selection.bodyID, var entry = entries.removeValue(forKey: bodyID) else {
+            return (ShopDrawingLayoutDraft(layout: selection.layout), nil)
+        }
+        let compatibleSection = entry.layout.reconcile(from: entry.baseline, to: selection, displayUnit: displayUnit)
+        let authoringUnit = entry.layout.section.authoringUnit(displayUnit: displayUnit)
+        let coordinate = compatibleSection && entry.coordinate?.unit == authoringUnit ? entry.coordinate : nil
+        return (entry.layout, coordinate)
+    }
+}
+
 struct ShopDrawingPanel: View {
     private typealias PositionMode = ShopDrawingLayoutDraft.PositionMode
     private typealias Section = ShopDrawingLayoutDraft.Section
@@ -169,13 +202,15 @@ struct ShopDrawingPanel: View {
     private let bodyRequests: AnyPublisher<CADID, Never>
     @State private var selectedBody: CADID?
     @State private var draft: ShopDrawingLayoutDraft
+    @State private var layoutBaseline: ShopDrawingLayoutDraft.SavedSelection
+    @State private var bodyDrafts = ShopDrawingDrafts()
     @State private var showsDimensionEditor = false
     @State private var showsTitleBlockEditor = false
     @State private var preview: Preview?
     @State private var failure: (Request, String)?
     @State private var feedback: (request: Request, message: String)?
     @State private var export: Export?
-    @State private var coordinateInput: String?
+    @State private var coordinateInput: ShopDrawingDrafts.CoordinateInput?
     @State private var coordinateError: String?
     @FocusState private var editingCoordinate: Bool
 
@@ -189,6 +224,7 @@ struct ShopDrawingPanel: View {
         let layout = manifest.shopDrawings.first { $0.bodyID == body }
         _selectedBody = State(initialValue: body)
         _draft = State(initialValue: ShopDrawingLayoutDraft(layout: layout))
+        _layoutBaseline = State(initialValue: .init(documentID: manifest.documentId, bodyID: body, layout: layout))
     }
 
     private var bodyOptions: [CADID] {
@@ -224,10 +260,12 @@ struct ShopDrawingPanel: View {
         return preview.sheet
     }
 
-    private var savedSelection: ShopDrawingLayoutDraft.SavedSelection {
+    private var savedSelection: ShopDrawingLayoutDraft.SavedSelection { savedSelection(for: selectedBody) }
+
+    private func savedSelection(for bodyID: CADID?) -> ShopDrawingLayoutDraft.SavedSelection {
         let manifest = document.part.package.manifest
-        return .init(documentID: manifest.documentId, bodyID: selectedBody,
-                     layout: manifest.shopDrawings.first { $0.bodyID == selectedBody })
+        return .init(documentID: manifest.documentId, bodyID: bodyID,
+                     layout: manifest.shopDrawings.first { $0.bodyID == bodyID })
     }
     private var selectedBounds: SolidProperties? {
         selectedBody.flatMap { document.part.active[$0] }.flatMap { document.part.versions[$0]?.scene.properties }
@@ -244,7 +282,7 @@ struct ShopDrawingPanel: View {
     }
     private var coordinatePending: Bool {
         guard draft.section.mode == .coordinate, let coordinateInput else { return false }
-        return coordinateInput != coordinateText
+        return coordinateInput.text != coordinateText
     }
     private var hasLayoutChanges: Bool {
         guard let layout = savedSelection.layout else { return true }
@@ -280,16 +318,9 @@ struct ShopDrawingPanel: View {
             }
         }
         .frame(minWidth: 700, minHeight: 510)
-        .onChange(of: savedSelection) { previous, next in
-            // Switching bodies loads that body's layout immediately in selectBody.
-            if previous.documentID == next.documentID, previous.bodyID != next.bodyID { return }
-            let hadPendingCoordinate = coordinatePending
-            let canRetainCoordinate = draft.reconcile(from: previous, to: next, displayUnit: document.unit)
-            if hadPendingCoordinate, canRetainCoordinate { coordinateError = nil }
-            else { resetCoordinateInput() }
-        }
-        .onChange(of: document.unit) { previous, current in
-            if draft.section.authoringUnit(displayUnit: previous) != draft.section.authoringUnit(displayUnit: current) {
+        .onChange(of: savedSelection) { _, next in reconcileLayout(with: next) }
+        .onChange(of: document.unit) {
+            if let coordinateInput, coordinateInput.unit != coordinateInputUnit {
                 resetCoordinateInput()
             }
         }
@@ -488,8 +519,8 @@ struct ShopDrawingPanel: View {
                 case .coordinate, .coordinateFormula:
                     let label = "\(draft.section.axis.rawValue.uppercased()) (\(coordinateInputUnit.rawValue))"
                     Text(label).foregroundStyle(.secondary)
-                    TextField("World coordinate \(label)", text: Binding(get: { coordinateInput ?? coordinateText }, set: {
-                        coordinateInput = $0
+                    TextField("World coordinate \(label)", text: Binding(get: { coordinateInput?.text ?? coordinateText }, set: {
+                        coordinateInput = .init(text: $0, unit: coordinateInputUnit)
                         coordinateError = nil
                     }))
                     .labelsHidden()
@@ -555,17 +586,18 @@ struct ShopDrawingPanel: View {
 
     private func commitCoordinate() {
         guard export == nil, coordinatePending, let coordinateInput, let bounds = selectedBounds else { return }
+        guard coordinateInput.unit == coordinateInputUnit else { resetCoordinateInput(); return }
         do {
-            let unit = coordinateInputUnit
+            let unit = coordinateInput.unit
             let values = try document.part.package.manifest.parameterValues()
-            let evaluated = try Dimensions.evaluateFormula(coordinateInput, kind: .length, unit: unit) { name in
+            let evaluated = try Dimensions.evaluateFormula(coordinateInput.text, kind: .length, unit: unit) { name in
                 guard let value = values[name] else { throw ShopDrawingError.message("Unknown parameter “\(name)”.") }
                 return value
             }
             let position = ShopDrawingSettings.SectionPosition.coordinate(evaluated.value)
             _ = try ShopDrawingSheet.resolveSectionCoordinate(position, axis: draft.section.axis, bounds: bounds, unit: document.unit)
             draft.section.position = evaluated.usesParameters
-                ? .coordinateFormula(try ParameterFormula(coordinateInput, unit: unit)) : position
+                ? .coordinateFormula(try ParameterFormula(coordinateInput.text, unit: unit)) : position
             resetCoordinateInput()
         } catch {
             coordinateError = error.localizedDescription
@@ -578,12 +610,28 @@ struct ShopDrawingPanel: View {
         editingCoordinate = false
     }
 
+    private func reconcileLayout(with selection: ShopDrawingLayoutDraft.SavedSelection) {
+        guard layoutBaseline != selection else { return }
+        let hadPendingCoordinate = coordinatePending
+        if layoutBaseline.documentID != selection.documentID { bodyDrafts = ShopDrawingDrafts() }
+        let compatibleSection = draft.reconcile(from: layoutBaseline, to: selection, displayUnit: document.unit)
+        layoutBaseline = selection
+        if hadPendingCoordinate, compatibleSection, coordinateInput?.unit == coordinateInputUnit { coordinateError = nil }
+        else { resetCoordinateInput() }
+    }
+
     private func selectBody(_ id: CADID?) {
         guard id != selectedBody else { return }
-        let layout = document.part.package.manifest.shopDrawings.first { $0.bodyID == id }
+        reconcileLayout(with: savedSelection)
+        bodyDrafts.store(draft, coordinate: coordinatePending ? coordinateInput : nil, for: layoutBaseline)
+        let selection = savedSelection(for: id)
+        let restored = bodyDrafts.restore(selection, displayUnit: document.unit)
         selectedBody = id
-        draft = ShopDrawingLayoutDraft(layout: layout)
-        resetCoordinateInput()
+        layoutBaseline = selection
+        draft = restored.layout
+        coordinateInput = restored.coordinate
+        coordinateError = nil
+        editingCoordinate = false
     }
 
     private func issues(_ messages: [String]) -> some View {
