@@ -433,6 +433,7 @@ struct WorkspaceView: View {
     let openShopDrawing: () -> Void
     let openExplodedDrawing: () -> Void
     let openReusablePart: () -> Void
+    let chooseConfigurationSTLArchive: (UUID) -> Void
     var startsTutorial = false
     @State private var tutorialDismissed = false
     @State private var featureName = ""
@@ -627,7 +628,7 @@ struct WorkspaceView: View {
         return VStack(alignment: .trailing, spacing: 6) {
             if document.saving { progressRow("Saving document…") }
             if case .writing = document.exportProgress {
-                progressRow("Exporting geometry…", cancelLabel: "Cancel Export") { document.cancelExport() }
+                progressRow(document.exportActivity ?? "Exporting geometry…", cancelLabel: "Cancel Export") { document.cancelExport() }
             } else if case .canceling = document.exportProgress { progressRow("Canceling export…") }
             if document.importingSTEP { progressRow("Importing STEP…", cancelLabel: "Cancel Import", cancel: cancelPreparation) }
             else if document.isWorking && !document.isPreviewing { progressRow("Preparing geometry…", cancelLabel: "Cancel", cancel: cancelPreparation) }
@@ -643,8 +644,8 @@ struct WorkspaceView: View {
 
     private func progressRow(_ title: String, cancelLabel: String = "Cancel", cancel: (() -> Void)? = nil) -> some View {
         HStack(spacing: 8) {
-            ProgressView().controlSize(.small); Text(title)
-            if let cancel { Button(cancelLabel, action: cancel) }
+            ProgressView().controlSize(.small); Text(title).lineLimit(2)
+            if let cancel { Button(cancelLabel, action: cancel).fixedSize() }
         }.padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
     }
 
@@ -726,7 +727,7 @@ struct WorkspaceView: View {
         if let insertion = document.nativeInsertion {
             NativeInsertionEditor(document: document, draft: insertion).id(insertion.id)
         } else if let configurationEditorID = document.productConfigurationEditorID {
-            ProductConfigurationsEditor(document: document).id(configurationEditorID)
+            ProductConfigurationsEditor(document: document, chooseSTLArchive: chooseConfigurationSTLArchive).id(configurationEditorID)
         } else if let motionEditorID = document.assemblyMotionEditorID {
             AssemblyMotionEditor(document: document).id(motionEditorID)
         } else if let explodedEditorID = document.explodedEditorID {

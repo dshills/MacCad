@@ -559,7 +559,11 @@ void mcg_release_drawing(MCGDrawing *drawing);
 typedef struct { float x, y, z; } MCGSTLPoint;
 typedef struct { MCGSTLPoint normal, a, b, c; } MCGSTLFacet;
 typedef struct { const MCGSTLFacet *facets; size_t count; } MCGSTLView;
+typedef struct { MCGPoint minimum, maximum; double volume; } MCGSTLProof;
 MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLMesh **out);
+/* Verify the exact Float32 surface returned for configuration fabrication. */
+MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, double expectedVolume, MCGShouldCancel shouldCancel,
+                                     const void *context, MCGSTLMesh **out, MCGSTLProof *proof);
 MCGSTLView mcg_stl_view(const MCGSTLMesh *mesh);
 void mcg_release_stl_mesh(MCGSTLMesh *mesh);
 MCGStatus mcg_encode_brep(const MCGShape *shape, MCGBytes **out);

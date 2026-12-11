@@ -41,6 +41,10 @@ public struct ConfigurationComparison: Sendable {
     let request: UUID
     let generation: UUID
     public let rows: [Row]
+    public var id: UUID { request }
+    public var canExportSTLArchive: Bool {
+        (1...Self.maximumVariants).contains(rows.count) && rows.allSatisfy { $0.candidate != nil && !$0.bodies.isEmpty }
+    }
 }
 
 struct ConfigurationMeshBudget {

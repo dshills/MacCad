@@ -59,6 +59,7 @@ struct ProductConfigurationsEditor: View {
     }
 
     @ObservedObject var document: SceneDocument
+    let chooseSTLArchive: (UUID) -> Void
     @State private var selected: Set<CADID> = []
     @State private var draft: Draft?
     @State private var originalDraft: Draft?
@@ -83,6 +84,7 @@ struct ProductConfigurationsEditor: View {
             } else {
                 comparisonControls
                 comparisonList
+                if !configurations.isEmpty { archiveControls }
                 if let id = document.productConfigurationPreviewID, let configuration = configurations.first(where: { $0.id == id }) {
                     HStack {
                         Label(configuration.name, systemImage: "eye").lineLimit(1)
@@ -142,6 +144,22 @@ struct ProductConfigurationsEditor: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private var archiveControls: some View {
+        let comparison = document.productConfigurationComparison
+        let comparisonMatchesSelection = comparison.map { Set($0.rows.map(\.id)) == selected } ?? false
+        return VStack(alignment: .leading, spacing: 4) {
+            Button("Export STL Archive…", systemImage: "archivebox") {
+                if let comparison { chooseSTLArchive(comparison.id) }
+            }
+            .disabled(!document.canExportConfigurationSTLArchive || !comparisonMatchesSelection)
+            .help("Export a binary STL for each solid in the selected configurations, plus the configuration manifest")
+            if let path = document.exportedName, URL(fileURLWithPath: path).pathExtension.lowercased() == "zip" {
+                Label("Exported \(URL(fileURLWithPath: path).lastPathComponent)", systemImage: "checkmark.circle")
+                    .font(.caption).lineLimit(1).help(path)
+            }
+        }.controlSize(.small)
     }
 
     private func configurationRow(_ configuration: ModelConfiguration, result: ConfigurationComparison.Row?) -> some View {

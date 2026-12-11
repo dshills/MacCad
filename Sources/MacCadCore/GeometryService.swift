@@ -503,6 +503,15 @@ public struct SolidScene: Sendable {
     }
 }
 
+/// Binary STL and the measurements verified on its written float32 surface.
+public struct VerifiedSTL: Sendable {
+    public let bytes: Data
+    public let triangleCount: Int
+    public let volume: Double
+    public let minimum: SIMD3<Double>
+    public let maximum: SIMD3<Double>
+}
+
 public final class GeometryService: Sendable {
     private struct WorkerCancellation: Sendable {
         private let flag = OSAllocatedUnfairLock(initialState: false)
@@ -2261,6 +2270,27 @@ public final class GeometryService: Sendable {
         try file.close()
     }
 
+    public func verifiedSTL(for body: EvaluatedBody) async throws -> VerifiedSTL {
+        try await runCancellable { cancellation in
+            var mesh: OpaquePointer?, proof = MCGSTLProof()
+            let status = withUnsafePointer(to: cancellation) { context in
+                mcg_tessellate_stl_verified(body.scene.solid.pointer, body.scene.properties.volume,
+                                            WorkerCancellation.nativeCheck, context, &mesh, &proof)
+            }
+            if status.code == MCG_CANCELLED { throw CancellationError() }
+            try Self.check(status)
+            guard let mesh else { throw GeometryFailure(.kernel, "OCCT returned no verified STL mesh.") }
+            defer { mcg_release_stl_mesh(mesh) }
+            let view = mcg_stl_view(mesh)
+            var bytes = Data(repeating: 0, count: 80)
+            bytes.reserveCapacity(84 + view.count * 50)
+            bytes.appendLittleEndian(UInt32(view.count))
+            try Self.appendSTLFacets(view, to: &bytes, cancellation: cancellation)
+            return VerifiedSTL(bytes: bytes, triangleCount: view.count, volume: proof.volume,
+                               minimum: proof.minimum.vector, maximum: proof.maximum.vector)
+        }
+    }
+
     private func stlPayload(for solid: Solid) async throws -> (count: Int, data: Data) {
         try await run {
             var mesh: OpaquePointer?
@@ -2270,14 +2300,20 @@ public final class GeometryService: Sendable {
             let view = mcg_stl_view(mesh)
             var data = Data()
             data.reserveCapacity(view.count * 50)
-            func append(_ p: MCGSTLPoint) {
-                data.appendLittleEndian(p.x.bitPattern); data.appendLittleEndian(p.y.bitPattern); data.appendLittleEndian(p.z.bitPattern)
-            }
-            for facet in UnsafeBufferPointer(start: view.facets, count: view.count) {
-                append(facet.normal); append(facet.a); append(facet.b); append(facet.c)
-                data.appendLittleEndian(UInt16(0))
-            }
+            try Self.appendSTLFacets(view, to: &data)
             return (view.count, data)
+        }
+    }
+
+    private static func appendSTLFacets(_ view: MCGSTLView, to data: inout Data,
+                                        cancellation: WorkerCancellation? = nil) throws {
+        func append(_ p: MCGSTLPoint) {
+            data.appendLittleEndian(p.x.bitPattern); data.appendLittleEndian(p.y.bitPattern); data.appendLittleEndian(p.z.bitPattern)
+        }
+        for (index, facet) in UnsafeBufferPointer(start: view.facets, count: view.count).enumerated() {
+            if index.isMultiple(of: 1024) { try cancellation?() }
+            append(facet.normal); append(facet.a); append(facet.b); append(facet.c)
+            data.appendLittleEndian(UInt16(0))
         }
     }
 

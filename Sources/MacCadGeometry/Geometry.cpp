@@ -1,4 +1,5 @@
 #include "GeometryInternal.h"
+#include "STLVerification.h"
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -843,7 +844,8 @@ public:
     }
 };
 
-MCGStatus appendSTLFace(MCGSTLMesh &mesh, STLBoundaries &boundaries, const TopoDS_Face &face) {
+MCGStatus appendSTLFace(MCGSTLMesh &mesh, STLBoundaries &boundaries, const TopoDS_Face &face,
+                        stl::Coordinates *precision = nullptr, stl::Cancellation cancel = {}) {
     TopLoc_Location location;
     const auto &triangles = BRep_Tool::Triangulation(face, location);
     if (triangles.IsNull() || triangles->NbTriangles() == 0) {
@@ -854,13 +856,16 @@ MCGStatus appendSTLFace(MCGSTLMesh &mesh, STLBoundaries &boundaries, const TopoD
     std::vector<STLNode> worldNodes;
     worldNodes.reserve(static_cast<size_t>(triangles->NbNodes()));
     for (int index = 1; index <= triangles->NbNodes(); ++index) {
+        if (precision && index % 256 == 0 && cancel.cancelled()) { return stl::cancelledProof(); }
         const auto world = toPoint(triangles->Node(index).Transformed(transform));
         if (!inEnvelope(world)) { return status(MCG_INVALID_SHAPE, "An STL vertex exceeds the modeling envelope."); }
-        worldNodes.push_back({world, {static_cast<float>(world.x), static_cast<float>(world.y), static_cast<float>(world.z)}});
+        const MCGSTLPoint rounded{static_cast<float>(world.x), static_cast<float>(world.y), static_cast<float>(world.z)};
+        worldNodes.push_back({world, precision ? precision->weld(rounded) : rounded});
     }
 
-    mesh.facets.reserve(mesh.facets.size() + static_cast<size_t>(triangles->NbTriangles()));
+    if (!precision) { mesh.facets.reserve(mesh.facets.size() + static_cast<size_t>(triangles->NbTriangles())); }
     for (int index = 1; index <= triangles->NbTriangles(); ++index) {
+        if (precision && index % 256 == 0 && cancel.cancelled()) { return stl::cancelledProof(); }
         const auto [i, j, k] = facetNodes(triangles->Triangle(index), reverseWinding);
         const auto a = triangles->Node(i), b = triangles->Node(j), c = triangles->Node(k);
         const gp_Vec ab(a, b), ac(a, c);
@@ -884,9 +889,41 @@ MCGStatus appendSTLFace(MCGSTLMesh &mesh, STLBoundaries &boundaries, const TopoD
         if (boundaries.merges(na, nb) || boundaries.merges(nb, nc) || boundaries.merges(nc, na)) {
             return status(MCG_INVALID_SHAPE, "STL precision would merge solid boundaries. Export as STEP to preserve the geometry.");
         }
+        if (precision) {
+            for (const auto *node : {&na, &nb, &nc}) { precision->measure(node->world, node->rounded); }
+        }
         const auto norm = roundedNormal.Magnitude();
         mesh.facets.push_back({{static_cast<float>(roundedNormal.X() / norm), static_cast<float>(roundedNormal.Y() / norm),
                                 static_cast<float>(roundedNormal.Z() / norm)}, qa, qb, qc});
+    }
+    return status();
+}
+
+IMeshTools_Parameters stlMeshingParameters() {
+    IMeshTools_Parameters parameters;
+    parameters.Deflection = parameters.DeflectionInterior = 0.1;
+    parameters.Angle = parameters.AngleInterior = 0.25;
+    return parameters;
+}
+
+MCGStatus stlNativeShellVolumes(const ShapeMap &shells, double expectedVolume, stl::Cancellation cancel,
+                              std::vector<double> &volumes) {
+    if (shells.Extent() == 1) { volumes.push_back(expectedVolume); return status(); }
+    for (const auto &shell : shells) {
+        if (cancel.cancelled()) { return stl::cancelledProof(); }
+        const auto bounds = solidGeometryBounds(shell);
+        if (bounds.IsVoid() || bounds.IsOpen() || BRepCheck_Shell(TopoDS::Shell(shell)).Closed(false) != BRepCheck_NoError) {
+            return status(MCG_INVALID_SHAPE, "A configuration STL needs the native solid's closed shells.");
+        }
+        const auto low = bounds.CornerMin(), high = bounds.CornerMax();
+        const gp_Pln plane(low.Translated(gp_Vec(low, high) * 0.5), gp_Dir(0, 0, 1));
+        GProp_GProps measured;
+        const double error = BRepGProp::VolumePropertiesGK(shell, measured, plane, 1e-10, false, true);
+        if (!std::isfinite(error) || error < 0) { BRepGProp::VolumeProperties(shell, measured, 1e-10, false); }
+        if (!std::isfinite(measured.Mass()) || measured.Mass() == 0) {
+            return status(MCG_INVALID_SHAPE, "A configuration STL needs a measurable signed volume for each native shell.");
+        }
+        volumes.push_back(measured.Mass());
     }
     return status();
 }
@@ -1345,14 +1382,63 @@ MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLMesh **out) {
     return guarded([&] {
         auto mesh = std::make_unique<MCGSTLMesh>();
         STLBoundaries boundaries;
-        IMeshTools_Parameters parameters;
-        parameters.Deflection = parameters.DeflectionInterior = 0.1;
-        parameters.Angle = parameters.AngleInterior = 0.25;
-        if (const auto check = tessellateFaces(*shape, parameters, [&](const TopoDS_Shape &, const TopoDS_Face &face,
-                                                                      const BRepBuilderAPI_Copy &, uint32_t) {
+        if (const auto check = tessellateFaces(*shape, stlMeshingParameters(), [&](const TopoDS_Shape &, const TopoDS_Face &face,
+                                                                                const BRepBuilderAPI_Copy &, uint32_t) {
                 return appendSTLFace(*mesh, boundaries, face);
             }); check.code != MCG_OK) { return check; }
         if (mesh->facets.empty()) { return status(MCG_INVALID_SHAPE, "There are no valid triangles to export."); }
+        *out = mesh.release();
+        return status();
+    });
+}
+
+MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, double expectedVolume, MCGShouldCancel shouldCancel,
+                                     const void *context, MCGSTLMesh **out, MCGSTLProof *proof) {
+    if (out) { *out = nullptr; }
+    if (proof) { *proof = {}; }
+    if (!out || !proof || !(expectedVolume > 0) || !std::isfinite(expectedVolume)) {
+        return status(MCG_INVALID_INPUT, "Configuration STL verification requires mesh and proof outputs and a positive native volume.");
+    }
+    if (!shape) { return status(MCG_MISSING_INPUT, "A configuration STL export requires a solid."); }
+    const stl::Cancellation cancel{shouldCancel, context};
+    return guarded([&] {
+        if (cancel.cancelled()) { return stl::cancelledProof(); }
+        const auto shells = mapShapes(shape->solid, TopAbs_SHELL);
+        if (shells.IsEmpty()) { return status(MCG_INVALID_SHAPE, "A configuration STL requires at least one native shell."); }
+        NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> faceShells;
+        TopExp::MapShapesAndAncestors(shape->solid, TopAbs_FACE, TopAbs_SHELL, faceShells);
+        std::vector<double> nativeVolumes;
+        if (const auto check = stlNativeShellVolumes(shells, expectedVolume, cancel, nativeVolumes); check.code != MCG_OK) {
+            return check;
+        }
+
+        auto mesh = std::make_unique<MCGSTLMesh>();
+        STLBoundaries boundaries;
+        stl::Coordinates coordinates;
+        std::vector<uint32_t> facetShells;
+        DisplayMeshLimit limit{stl::maximumTriangles, {}};
+        if (shouldCancel) { limit.progress = new DisplayMeshProgress(shouldCancel, context); }
+        const auto meshed = tessellateFaces(*shape, stlMeshingParameters(), [&](const TopoDS_Shape &source, const TopoDS_Face &face,
+                                                                             const BRepBuilderAPI_Copy &, uint32_t) {
+            const auto &ancestors = faceShells.FindFromKey(source);
+            const auto shell = ancestors.Extent() == 1 ? shells.FindIndex(ancestors.First()) : 0;
+            if (!shell) { return status(MCG_INVALID_SHAPE, "A tessellated face has no unique native shell."); }
+            const auto check = appendSTLFace(*mesh, boundaries, face, &coordinates, cancel);
+            facetShells.resize(mesh->facets.size(), static_cast<uint32_t>(shell - 1));
+            return check;
+        }, limit);
+        if (meshed.code == MCG_CANCELLED) { return stl::cancelledProof(); }
+        if (meshed.code == MCG_MESH_BUDGET_EXCEEDED) {
+            return status(MCG_MESH_BUDGET_EXCEEDED, "The part exceeds the 100,000-triangle limit for configuration STL verification.");
+        }
+        if (meshed.code != MCG_OK) { return meshed; }
+        if (mesh->facets.empty()) { return status(MCG_INVALID_SHAPE, "There are no valid triangles to export."); }
+        if (const auto check = coordinates.verify(); check.code != MCG_OK) { return check; }
+        double volume = 0;
+        if (const auto check = stl::verifySurface(mesh->facets, facetShells, nativeVolumes, expectedVolume, cancel, volume);
+            check.code != MCG_OK) { return check; }
+        if (cancel.cancelled()) { return stl::cancelledProof(); }
+        *proof = {coordinates.minimum(), coordinates.maximum(), volume};
         *out = mesh.release();
         return status();
     });

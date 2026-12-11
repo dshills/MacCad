@@ -88,6 +88,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
                           openShopDrawing: { [weak self] in self?.showShopDrawing() },
                           openExplodedDrawing: { [weak self] in self?.showExplodedDrawing() },
                           openReusablePart: { [weak self] in self?.chooseReusablePart() },
+                          chooseConfigurationSTLArchive: { [weak self] in self?.chooseConfigurationSTLArchive($0) },
                           startsTutorial: startsTutorial))
         window.setContentSize(startingSize)
         window.center()
@@ -115,6 +116,25 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             self?.sceneDocument.beginNativeInsertion(from: url)
+        }
+    }
+
+    private func chooseConfigurationSTLArchive(_ comparisonID: UUID) {
+        let document = sceneDocument
+        guard let window, window.attachedSheet == nil, document.canExportConfigurationSTLArchive,
+              document.productConfigurationComparison?.id == comparisonID else { return }
+        let panel = NSSavePanel()
+        panel.title = "Export Configuration STL Archive"
+        panel.prompt = "Export"
+        panel.allowedContentTypes = [.zip]
+        panel.allowsOtherFileTypes = false
+        let name = document.url?.deletingPathExtension().lastPathComponent ?? document.entry?.name ?? "Model"
+        panel.nameFieldStringValue = name + " Configurations.zip"
+        panel.beginSheetModal(for: window) { [weak document] response in
+            guard response == .OK, let url = panel.url, let document else { return }
+            // AppKit confirms replacement of an existing file. The staging writer checks for changes before installing the archive.
+            let replacesExisting = FileManager.default.fileExists(atPath: url.path)
+            document.exportConfigurationSTLArchive(to: url, comparisonID: comparisonID, replacingExisting: replacesExisting)
         }
     }
 

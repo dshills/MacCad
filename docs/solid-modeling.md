@@ -34,6 +34,8 @@
 
 Parameter renames carry through to saved formulas. Newly added parameters keep their current values when a variant is recalled. After removing a captured parameter or locking it, recapture any affected configuration you want to reuse. A document can store up to 16 configurations.
 
+After each selected configuration compares successfully, choose **Export STL Archive…** to save a ZIP. Each variant includes a separate binary STL for every active solid, including hidden bodies, in its modeled position. The manifest records the variant formulas and native and STL measurements in millimeters. Export keeps the current design and comparison available. If a distant part loses too much coordinate precision in STL, move it closer to the origin and compare again, or use STEP for that geometry. Archives are limited to 64 MiB.
+
 ## Solid appearance
 
 Select a body and use **Appearance** in its inspector to choose **Plastic**, **Steel**, or **Aluminum**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.

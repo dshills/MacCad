@@ -2925,6 +2925,16 @@ The MacCad executable reopened a native document with a quarter-inch variant and
 
 All 12 focused tests passed. The full Xcode suite reported 880 passes, three opt-in skips, and zero failures in 267.91 seconds. The source hashes matched before and after testing. All test instances exited, managed scratch was empty, and temporary and recovery inventories matched their starting values.
 
+## Configuration STL archives
+
+Compared the counterbored mounting plate at 5.2 and 6.35 mm bore diameters with a hidden companion solid at (150, 75, 0) mm. The hosted Product Configurations export produced four positioned binary STLs and a JSON manifest. Independent `unzip` and binary parsing verified the ZIP and CRCs, distinct filenames, facet counts, body and configuration IDs, exact native measurements, and measured STL bounds. Archive export kept the current model, comparison, and history.
+
+A 1.0029296875 mm wide part at X = 99,900 mm produced a valid ordinary 12-facet STL whose span lost 0.0029296875 mm to Float32 rounding. Configuration export rejected that pose and kept the existing destination. The same part near the origin exported successfully. Canceling at the publication checkpoint also kept the destination and cleared staging. A stale comparison ID was refused after a new comparison.
+
+Native mesh probes covered cylinders, through bores, counterbores, an enclosed cavity, and cancellation. The cavity produced 24 facets and preserved its inward shell and 232 mm³ signed volume. Open edges, vertex-only shell contact, and intersecting triangles failed their respective checks. Exhausting the intersection candidate budget reported incomplete proof. ZIP probes checked the 64 MiB accounting rule with exact and one-byte-short test limits, nested UTF-8 names, and rejection of path traversal and normalized conflicts.
+
+On December 11, 2026, the focused hosted run passed all 11 checks in 3.72 seconds. The full Xcode suite reported 884 passed, three opt-in skips, and zero failures, with 281.53 seconds elapsed for testing. Source checksums matched before and after the full run. All test instances exited, managed scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

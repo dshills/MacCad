@@ -3,6 +3,7 @@ import Foundation
 import MacCadCore
 import MacCadPersistence
 import MacCadSketch
+import os
 import simd
 
 extension DisplayMesh {
@@ -191,6 +192,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var isPreviewing = false
     @Published private(set) var importingSTEP = false
     @Published private(set) var exportProgress: ExportProgress?
+    @Published private(set) var exportActivity: String?
     @Published var exportRequest: ExportRequest?
     @Published private(set) var error: String?
     @Published private(set) var inputIssue: ModelInputError?
@@ -339,6 +341,17 @@ final class SceneDocument: ObservableObject {
     }
     private struct EditingView { let camera: Camera; let picks: [Pick]; let selectedFeature: CADID?; let selectedBody: CADID? }
     private struct SavedRecovery: Equatable { let revision: UInt64; let generation: NativePackage.Generation }
+    private struct ConfigurationArchiveRequest: Sendable {
+        let id = UUID()
+        private let canceled = OSAllocatedUnfairLock(initialState: false)
+
+        nonisolated func cancel() { canceled.withLock { $0 = true } }
+
+        nonisolated func validate() throws {
+            try Task.checkCancellation()
+            if canceled.withLock({ $0 }) { throw CancellationError() }
+        }
+    }
 
     private var pendingImport: (GeometryService.STEPImport, String)?
     private var manifestCache = ManifestCache()
@@ -353,6 +366,7 @@ final class SceneDocument: ObservableObject {
     private var linkedModelScrub: ModelNumericInput.LinkedScrub?
     private var sketchSupportScrub: SketchSupportScrub?
     private var edgeInspectionTask: Task<Void, Never>?, export: Task<Void, Never>?
+    private var configurationArchiveRequest: ConfigurationArchiveRequest?
     private var previewMatchesInputs = false, automaticPreview = false, revision = 0
     private var pendingSketchEdits: [SketchEdit] = [], sketchHistory = SketchDraftHistory(), sketchRevision = 0
     private var solvingSketchGesture: UUID?, canceledSketchGestures: Set<UUID> = []
@@ -691,6 +705,7 @@ final class SceneDocument: ObservableObject {
             var manifest = part.package.manifest
             try change(&manifest)
             guard manifest != part.package.manifest else { error = nil; return }
+            if configurationArchiveRequest != nil { cancelExport() }
             run { document in
                 let candidate = try await document.prepareParameterCandidate(manifest)
                 guard document.productConfigurationEditorID == editor else { return }
@@ -704,6 +719,7 @@ final class SceneDocument: ObservableObject {
 
     func clearProductConfigurationComparison() {
         guard productConfigurationEditorID != nil else { return }
+        if configurationArchiveRequest != nil { cancelExport() }
         history.invalidateConfigurationComparison()
         savedConfigurationComparison = nil
         productConfigurationPreviewID = nil
@@ -740,8 +756,42 @@ final class SceneDocument: ObservableObject {
               let comparison = productConfigurationComparison else { return }
         do {
             let candidate = try history.prepareConfigurationApply(comparison, configurationID: id)
+            if configurationArchiveRequest != nil { cancelExport() }
             try accept(candidate)
         } catch { report(error) }
+    }
+
+    var canExportConfigurationSTLArchive: Bool {
+        productConfigurationEditorID != nil && !isWorking && !saving && !fileFinalizing && !isExporting
+            && exportRequest == nil && productConfigurationComparison?.canExportSTLArchive == true
+    }
+
+    @discardableResult
+    func exportConfigurationSTLArchive(to url: URL, comparisonID: UUID? = nil,
+                                       replacingExisting: Bool = false) -> Task<Void, Never>? {
+        let activeComparison = productConfigurationComparison
+        if let comparisonID, activeComparison?.id != comparisonID {
+            if productConfigurationEditorID != nil { report(SketchError.invalid("The comparison changed. Review the current results before exporting.")) }
+            return nil
+        }
+        guard canExportConfigurationSTLArchive, let comparison = activeComparison else { return nil }
+        guard url.isFileURL, url.pathExtension.lowercased() == "zip" else {
+            report(SketchError.invalid("Choose a local .zip destination for the STL archive.")); return nil
+        }
+        let request = ConfigurationArchiveRequest(), geometry = geometry
+        configurationArchiveRequest = request
+        return startFileExport(to: url, activity: "Preparing configuration STL archive…") { [weak self] in
+            try request.validate()
+            try await ConfigurationSTLArchive.write(comparison, to: url, using: geometry, replacingExisting: replacingExisting,
+                                                    beforeReplacement: { try request.validate() }) { [weak self] activity in
+                await self?.reportConfigurationArchiveProgress(activity, requestID: request.id)
+            }
+        }
+    }
+
+    private func reportConfigurationArchiveProgress(_ activity: String, requestID: UUID) {
+        guard exportProgress == .writing, configurationArchiveRequest?.id == requestID else { return }
+        exportActivity = activity
     }
 
     enum Workspace: String, CaseIterable { case sketch = "Sketch", solid = "Solid" }
@@ -1480,21 +1530,30 @@ final class SceneDocument: ObservableObject {
 
     private func writeExchange(to url: URL, afterReplacement: (@Sendable () async -> Void)? = nil,
                                using writer: @escaping @Sendable (URL) async throws -> Void) -> Task<Void, Never>? {
+        startFileExport(to: url) { try await STEPDestination.write(to: url, afterReplacement: afterReplacement, using: writer) }
+    }
+
+    private func startFileExport(to url: URL, activity: String? = nil,
+                                 using writer: @escaping @Sendable () async throws -> Void) -> Task<Void, Never>? {
         guard !isExporting else { return nil }
-        exportProgress = .writing; error = nil; exportedName = nil
+        exportProgress = .writing; exportActivity = activity; error = nil; exportedName = nil
         let operation = Task { [weak self] in
-            defer { self?.export = nil; self?.exportProgress = nil }
+            defer {
+                self?.export = nil; self?.configurationArchiveRequest = nil
+                self?.exportProgress = nil; self?.exportActivity = nil
+            }
             do {
-                try await STEPDestination.write(to: url, afterReplacement: afterReplacement, using: writer)
+                try await writer()
                 self?.exportedName = url.path
             } catch is CancellationError { self?.exportedName = nil }
-            catch { self?.error = error.localizedDescription }
+            catch { if !Task.isCancelled { self?.error = error.localizedDescription } }
         }
         export = operation; return operation
     }
 
     func cancelExport() {
         guard exportProgress == .writing else { return }
+        configurationArchiveRequest?.cancel()
         exportProgress = .canceling; export?.cancel()
     }
 
@@ -1852,7 +1911,7 @@ final class SceneDocument: ObservableObject {
 
     func cancelOperations() {
         cancelEditing(); finishMeasurement(); stopCameraTurn(); cancelProjectionTransition()
-        export?.cancel(); recoveryTask?.cancel()
+        cancelExport(); recoveryTask?.cancel()
     }
 
     private func replaceScene(name: String, loadScene: @escaping () async throws -> SolidScene) -> Task<Void, Never> {
@@ -1873,7 +1932,8 @@ final class SceneDocument: ObservableObject {
 
     @discardableResult
     func openPart(_ url: URL, replacing: Bool = false) -> Task<Void, Never> {
-        run(openingNativeFile: true) { document in
+        if configurationArchiveRequest != nil { cancelExport() }
+        return run(openingNativeFile: true) { document in
             do {
                 let loaded = try await NativePackage.load(url)
                 let evaluated = try await document.history.prepareOpen(loaded.package)
@@ -1904,7 +1964,8 @@ final class SceneDocument: ObservableObject {
 
     @discardableResult
     func openCopy(_ source: PartPackage, claim: RecoveryStore.Claim? = nil) -> Task<Void, Never> {
-        run(openingNativeFile: true) { document in
+        if configurationArchiveRequest != nil { cancelExport() }
+        return run(openingNativeFile: true) { document in
             var package = source; package.manifest.reidentify(CADID()); package.manifest.revision = 1
             let evaluated = try await document.history.prepareOpen(package)
             try Task.checkCancellation()
