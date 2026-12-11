@@ -1057,9 +1057,13 @@ struct BodyFeatureGraph: Sendable {
 }
 
 struct BlueprintHolePath: Sendable {
-    struct SplitPositions: Sendable {
+    struct ClippedPositions: Sendable {
         let retained: Set<Int>
         let damaged: Set<Int>
+    }
+
+    enum CavityRetention: Sendable {
+        case unchanged, changed, clipped(ClippedPositions)
     }
 
     private struct CavityEvidence: Sendable {
@@ -1196,16 +1200,22 @@ struct BlueprintHolePath: Sendable {
                                                            transitions: evidence.transitions)
     }
 
-    /// Uses zero-based authored offsets so a surviving center keeps its saved identity.
-    func positionsAfterSplit(using geometry: GeometryService) async throws -> SplitPositions? {
-        guard let evidence, evidence.transitions.contains(where: {
+    func cavityRetention(using geometry: GeometryService) async throws -> CavityRetention {
+        guard let evidence else { return .unchanged }
+        let split = evidence.transitions.contains {
             if case .split = $0.operation { true } else { false }
-        }) else { return nil }
-        let discarded = try await geometry.holePositionsDiscardedBySplits(stock: evidence.stock, centers: evidence.centers,
-                                                                          outward: evidence.outward, hole: evidence.parameters,
-                                                                          endPlane: evidence.endPlane, transitions: evidence.transitions)
+        }
+        if !split {
+            if try await retainsCavity(using: geometry) { return .unchanged }
+            guard evidence.transitions.contains(where: {
+                if case .intersection = $0.operation { true } else { false }
+            }) else { return .changed }
+        }
+        let discarded = try await geometry.holePositionsDiscardedByClipping(stock: evidence.stock, centers: evidence.centers,
+                                                                            outward: evidence.outward, hole: evidence.parameters,
+                                                                            endPlane: evidence.endPlane, transitions: evidence.transitions)
         let candidates = evidence.centers.indices.filter { !discarded.contains($0) }
-        guard !candidates.isEmpty else { return SplitPositions(retained: [], damaged: []) }
+        guard !candidates.isEmpty else { return .clipped(.init(retained: [], damaged: [])) }
 
         func unchanged(_ indices: [Int]) async throws -> Bool {
             try Task.checkCancellation()
@@ -1215,15 +1225,20 @@ struct BlueprintHolePath: Sendable {
                                                                endPlane: evidence.endPlane, transitions: evidence.transitions,
                                                                verifySelectedPositionsOnly: true)
         }
-        if try await unchanged(candidates) {
-            return SplitPositions(retained: Set(candidates.map { evidence.positionOffsets[$0] }), damaged: [])
+        // Without a discarded position, a failed full-pattern proof must still report
+        // any changed cavity face that the individual axis checks cannot associate.
+        let canKeepAllCandidates = split || !discarded.isEmpty
+        if canKeepAllCandidates, try await unchanged(candidates) {
+            return .clipped(.init(retained: Set(candidates.map { evidence.positionOffsets[$0] }), damaged: []))
         }
         var retained: Set<Int> = [], damaged: Set<Int> = []
         for index in candidates {
-            if candidates.count > 1, try await unchanged([index]) { retained.insert(evidence.positionOffsets[index]) }
+            // Use authored offsets so saved centers keep their original identities.
+            if (candidates.count > 1 || !canKeepAllCandidates), try await unchanged([index]) { retained.insert(evidence.positionOffsets[index]) }
             else { damaged.insert(evidence.positionOffsets[index]) }
         }
-        return SplitPositions(retained: retained, damaged: damaged)
+        if !canKeepAllCandidates, damaged.isEmpty { return .changed }
+        return .clipped(.init(retained: retained, damaged: damaged))
     }
 
     private static func canInspectCavityAfter(_ parameters: Feature.Parameters) -> Bool {
@@ -1595,12 +1610,12 @@ struct BlueprintHoleCallout: Sendable {
                     let retainedOffsets: Set<Int>?
                     do {
                         try Task.checkCancellation()
-                        if let split = try await path.positionsAfterSplit(using: geometry) {
-                            guard !split.retained.isEmpty else { continue }
-                            retainedOffsets = split.retained
-                        } else {
-                            guard try await path.retainsCavity(using: geometry) else { continue }
-                            retainedOffsets = nil
+                        switch try await path.cavityRetention(using: geometry) {
+                        case .unchanged: retainedOffsets = nil
+                        case .changed: continue
+                        case .clipped(let positions):
+                            guard !positions.retained.isEmpty else { continue }
+                            retainedOffsets = positions.retained
                         }
                     } catch is CancellationError {
                         throw CancellationError()

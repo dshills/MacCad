@@ -235,11 +235,11 @@ MCGStatus mcg_hole_selected_faces_unchanged(const MCGShape *stock, const MCGShap
                                             const MCGPoint *centers, size_t centerCount, MCGPoint outward,
                                             MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane,
                                             const MCGHoleFaceStep *steps, size_t count, int32_t *unchanged);
-/* Writes centerCount flags for positions proved wholly outside a retained split side. */
-MCGStatus mcg_hole_positions_discarded_by_splits(const MCGShape *stock, const MCGPoint *centers, size_t centerCount,
-                                                 MCGPoint outward, MCGHoleTool tool, double pointDepth,
-                                                 const MCGPlane *endPlane, const MCGHoleFaceStep *steps,
-                                                 size_t count, uint8_t *discarded);
+/* Writes centerCount flags for positions proved wholly outside a split or intersection result. */
+MCGStatus mcg_hole_positions_discarded_by_clipping(const MCGShape *stock, const MCGPoint *centers, size_t centerCount,
+                                                  MCGPoint outward, MCGHoleTool tool, double pointDepth,
+                                                  const MCGPlane *endPlane, const MCGHoleFaceStep *steps,
+                                                  size_t count, uint8_t *discarded);
 const char *mcg_stable_subshape_key(const MCGShape *shape, MCGSubshape type, const char *key);
 /* Returns an earlier unambiguous name for the same edge, when it differs. */
 const char *mcg_legacy_edge_key(const MCGShape *shape, uint32_t ordinal, const char *current);

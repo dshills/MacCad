@@ -5804,7 +5804,7 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(suppressed.isEmpty)
     }
 
-    @MainActor func testCounterboreCalloutsSurviveADisjointBooleanIntersectionButRejectABisectedBore() async throws {
+    @MainActor func testCounterboreCalloutsDistinguishRetainedDamagedAndDiscardedBooleanIntersectionPositions() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
         let fixture = examples.appendingPathComponent("02 Counterbored Mounting Plate.maccad")
@@ -5829,58 +5829,110 @@ final class CutWorkflowTests: XCTestCase {
         let intersection = try await add(.boolean(.intersect), inputs: [.target(drilled.version), .tool(placed)],
                                          name: "Trim Mounting Plate", to: history)
         let result = BodyVersion(drilled.id, intersection.id)
+        let leftBore = ShopDrawingHoleCenter(featureID: holeRecord.id, position: .rectangular(row: 1, column: 1))
         let rightBore = ShopDrawingHoleCenter(featureID: holeRecord.id, position: .rectangular(row: 1, column: 2))
-        let dimension = try ShopDrawingDimension(view: .top, kind: .fromRight, first: rightBore)
+        let dimension = try ShopDrawingDimension(view: .top, kind: .fromRight, first: leftBore)
+        let rightDimension = try ShopDrawingDimension(view: .top, kind: .fromRight, first: rightBore)
         let layout = try ShopDrawingSettings(bodyID: drilled.id, sectionAxis: .y, centerMarks: true, dimensions: [dimension])
         XCTAssertTrue(try history.saveShopDrawing(layout))
 
-        func check(_ part: PartEvaluation, expectsIntact: Bool) async throws {
+        func check(_ part: PartEvaluation, width: Double, verified: Int, damaged: Bool = false) async throws {
             XCTAssertEqual(part.active, [drilled.id: result])
             let trimmed = try XCTUnwrap(part.versions[result])
+            XCTAssertEqual(trimmed.scene.properties.maximum.x, width, accuracy: 1e-6)
             let drawing = try await ShopDrawingSheet.prepare(for: trimmed, named: "Trimmed Mounting Plate",
                                                               sectionFraction: 0.5, sectionAxis: .y, in: part, geometry: service)
-            let note = try XCTUnwrap(drawing.holes.first)
-            let pdf = try ShopDrawingPDF.render(drawing, dimensions: [dimension], centerMarks: true)
-            let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
             let source = try XCTUnwrap(BlueprintHoleCallout.Source(hole: hole, from: drilled.version, bodies: [trimmed], in: part))
             let callout = try await source.verify(using: service)
-            if expectsIntact {
-                XCTAssertEqual(trimmed.scene.properties.volume, drilled.scene.properties.volume - 2_200, accuracy: 1e-6)
-                XCTAssertNil(note.issue)
-                XCTAssertEqual(drawing.centers(for: .top).count, 4)
-                XCTAssertEqual(try XCTUnwrap(drawing.resolve(dimension).value), 8, accuracy: 1e-7)
-                XCTAssertTrue(pdf.issues.isEmpty)
-                XCTAssertTrue(page.contains("4× Ø5.2 mm · Through All"))
-                XCTAssertTrue(page.contains("Counterbore Ø10 mm · 3 mm deep"))
-                var camera = Camera()
-                camera.fit(minimum: trimmed.scene.properties.minimum, maximum: trimmed.scene.properties.maximum)
-                camera.angles = Camera.Orientation.top.angles
-                let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.05,
-                                                                    size: CGSize(width: 900, height: 600), displayScale: 2))
-                let label = try XCTUnwrap(callout?.label(in: projection, bodies: [trimmed], unit: .mm))
-                XCTAssertTrue(label.lines.contains("4× Ø5.2 mm · Through All"))
-                let edge = try XCTUnwrap(projection.pick(at: label.point, kind: .edge, in: [trimmed], radius: 0.05))
-                let rim = try XCTUnwrap(trimmed.scene.mesh.circularEdges.first { $0.key == edge.meshOrdinal })
-                XCTAssertEqual(rim.radius, 5, accuracy: 1e-7)
-            } else {
-                XCTAssertEqual(trimmed.scene.properties.maximum.x, 68, accuracy: 1e-7)
-                XCTAssertEqual(note.issue, "Later modeling changed the Hole cavity.")
-                XCTAssertTrue(note.lines.isEmpty)
+            XCTAssertEqual(drawing.centers(for: .top).count, verified)
+            if verified == 0 {
+                XCTAssertTrue(drawing.holes.isEmpty)
+                XCTAssertTrue(try ShopDrawingPDF.render(drawing).issues.isEmpty)
                 XCTAssertNil(drawing.resolve(dimension).value)
-                XCTAssertTrue(pdf.issues.contains { $0.contains("changed the Hole cavity") })
-                XCTAssertFalse(page.contains("Counterbore Ø10 mm"))
                 XCTAssertNil(callout)
+                return
             }
+            let pdf = try ShopDrawingPDF.render(drawing, dimensions: [dimension], centerMarks: true)
+            let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+            let note = try XCTUnwrap(drawing.holes.first)
+            XCTAssertNil(note.issue)
+            XCTAssertEqual(try XCTUnwrap(drawing.resolve(dimension).value), width - 12, accuracy: 1e-7)
+            XCTAssertTrue(page.contains("\(verified)× Ø5.2 mm · Through All"))
+            XCTAssertTrue(page.contains("Counterbore Ø10 mm · 3 mm deep"))
+            if verified == 4 {
+                XCTAssertEqual(trimmed.scene.properties.volume, drilled.scene.properties.volume - 2_200, accuracy: 1e-6)
+                XCTAssertEqual(try XCTUnwrap(drawing.resolve(rightDimension).value), 8, accuracy: 1e-7)
+            } else {
+                XCTAssertNil(drawing.resolve(rightDimension).value)
+                XCTAssertTrue(page.contains("2 of 4 cut positions verified on this body"))
+            }
+            if damaged {
+                let changed = drawing.holes.filter { $0.issue != nil }
+                XCTAssertEqual(changed.count, 2)
+                XCTAssertTrue(changed.allSatisfy { $0.title.hasSuffix("column 2") && $0.lines.isEmpty })
+                XCTAssertTrue(pdf.issues.contains { $0.contains("The Hole cavity changed on this body.") })
+            } else {
+                XCTAssertTrue(pdf.issues.isEmpty)
+                XCTAssertEqual(drawing.holes.count, 1)
+                if verified == 2 {
+                    XCTAssertFalse(try ShopDrawingPDF.render(drawing, dimensions: [rightDimension]).issues.isEmpty)
+                }
+            }
+            var camera = Camera()
+            camera.fit(minimum: trimmed.scene.properties.minimum, maximum: trimmed.scene.properties.maximum)
+            camera.angles = Camera.Orientation.top.angles
+            let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.05,
+                                                                size: CGSize(width: 900, height: 600), displayScale: 2))
+            let label = try XCTUnwrap(callout?.label(in: projection, bodies: [trimmed], unit: .mm))
+            XCTAssertTrue(label.lines.contains("\(verified)× Ø5.2 mm · Through All"))
+            let edge = try XCTUnwrap(projection.pick(at: label.point, kind: .edge, in: [trimmed], radius: 0.05))
+            let rim = try XCTUnwrap(trimmed.scene.mesh.circularEdges.first { $0.key == edge.meshOrdinal })
+            XCTAssertEqual(rim.radius, 5, accuracy: 1e-7)
+            if verified == 2 { XCTAssertEqual(trimmed.scene.mesh.worldPoint(rim.center).x, 12, accuracy: 1e-7) }
         }
 
-        try await check(history.current, expectsIntact: true)
+        try await check(history.current, width: 76, verified: 4)
         try await setParameters(parameters(trim: -12), in: history, checkDownstream: true)
-        try await check(history.current, expectsIntact: false)
+        try await check(history.current, width: 68, verified: 2, damaged: true)
+        try await setParameters(parameters(trim: -23), in: history, checkDownstream: true)
+        try await check(history.current, width: 57, verified: 2)
+        try await setParameters(parameters(trim: -75), in: history, checkDownstream: true)
+        try await check(history.current, width: 5, verified: 0)
         history.undo()
-        try await check(history.current, expectsIntact: true)
+        try await check(history.current, width: 57, verified: 2)
+        history.redo()
+        try await check(history.current, width: 5, verified: 0)
+        history.undo()
         let reopened = try await roundTrip(history, named: "Trimmed Counterbored Plate.maccad")
-        try await check(reopened, expectsIntact: true)
+        try await check(reopened, width: 57, verified: 2)
         XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == drilled.id }, layout)
+    }
+
+    @MainActor func testObliqueBooleanIntersectionDiscardsHoleGuardsOverlappingTheResultBounds() async throws {
+        let history = makeHistory()
+        let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
+        let original = try await NativePackage.open(examples.appendingPathComponent("02 Counterbored Mounting Plate.maccad"))
+        history.open(try await history.prepareOpen(original))
+        let plate = try firstBody(in: history)
+        let hole = try XCTUnwrap(original.manifest.features.last)
+        let points = [Point2.zero, Point2(66, 0), Point2(0, 66)]
+        let edges = zip(points, points.dropFirst() + [points[0]]).map { SketchEntity(.line($0, $1)) }
+        let outline = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: SketchDraft(entities: edges))),
+                                    inputs: [.datum(.xy)], to: history)
+        let extrusion = try await add(Feature.extrude(outline.id, distance: 10), to: history)
+        let tool = try bodyFor(extrusion.id, in: history)
+        let intersection = try await add(.boolean(.intersect), inputs: [.target(plate.version), .tool(tool.version)], to: history)
+        let trimmed = try bodyFor(intersection.id, in: history)
+        XCTAssertEqual(trimmed.scene.properties.maximum.x, 66, accuracy: 1e-6)
+        // The right rims extend to X 63 mm, so their guards overlap the result bounds.
+        let notes = try await ShopDrawingHoles.resolve(for: trimmed, in: history.current, using: geometry)
+        XCTAssertEqual(notes.count, 1)
+        let note = try XCTUnwrap(notes.first)
+        XCTAssertNil(note.issue)
+        XCTAssertEqual(note.centers.map(\.id), [
+            .init(featureID: hole.id, position: .rectangular(row: 1, column: 1)),
+            .init(featureID: hole.id, position: .rectangular(row: 2, column: 1))
+        ])
     }
 
     @MainActor func testUnionToolHoleCalloutsFollowTheTargetAndInvalidateWhenPadFillsASeat() async throws {

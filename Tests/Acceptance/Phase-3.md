@@ -2439,6 +2439,16 @@ The hosted regression also checked the actual fused volume, Redo, replay of the 
 
 The full hosted Xcode run took 186.23 seconds with 773 passes, three opt-in skips, and zero failures. The native walkthrough and hosted test processes exited. The repository scratch directory was empty and the system temporary and recovery directories had no new entries after cleanup.
 
+## Keep surviving patterned hole callouts after Boolean Intersect
+
+In the native app, Boolean Intersect kept 57 mm of an 80 mm mounting plate and removed both right-hand counterbores. The single-page A3 PDF showed two Ø5.2 mm through holes with Ø10 mm counterbores 3 mm deep. Its leader touched an intact rim, the note identified the source grid, and the saved dimension from the new right edge to the original left center measured 45 mm.
+
+Changing `trim_x` from −23 mm to −12 mm moved the cut through both right-hand bores. The drawing kept the specifications for the two intact holes and identified the changed cavities in rows 1 and 2 of column 2. PDF export became unavailable. Undo, Save, and reopening restored the 45 mm dimension and export eligibility.
+
+Hosted regression coverage includes exact Blueprint rim picking, removal of all pattern positions, Undo and Redo, reopening, and a missing saved center that blocks export. An oblique intersection also verifies that a position can be absent even when its cavity guard overlaps the retained body's bounding box.
+
+The full hosted Xcode suite took 187.06 seconds with 774 passes, three opt-in skips, and zero failures. The native and hosted test processes exited. The disposable model, exported PDF, source snapshot, and Xcode results were removed. Project scratch was empty and the temporary and recovery directories had no new entries.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

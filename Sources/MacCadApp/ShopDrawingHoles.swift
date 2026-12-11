@@ -428,12 +428,14 @@ enum ShopDrawingHoles {
             for path in paths {
                 try Task.checkCancellation()
                 let title = ([feature.name] + path.copyLabels).joined(separator: " · ")
-                let split: BlueprintHolePath.SplitPositions?
+                let clipped: BlueprintHolePath.ClippedPositions?
                 do {
-                    split = try await path.positionsAfterSplit(using: geometry)
-                    if split == nil, !(try await path.retainsCavity(using: geometry)) {
+                    switch try await path.cavityRetention(using: geometry) {
+                    case .unchanged: clipped = nil
+                    case .changed:
                         drawings.append(unavailable("Later modeling changed the Hole cavity.", title: title))
                         continue
+                    case .clipped(let positions): clipped = positions
                     }
                 } catch is CancellationError {
                     throw CancellationError()
@@ -456,14 +458,14 @@ enum ShopDrawingHoles {
                     }
                 }
                 let centers = guide.centers.indices.compactMap { index -> ShopDrawingCenter? in
-                    guard split?.retained.contains(index) ?? !excluded.contains(index + 1) else { return nil }
+                    guard clipped?.retained.contains(index) ?? !excluded.contains(index + 1) else { return nil }
                     return ShopDrawingCenter(id: ShopDrawingHoleCenter(featureID: feature.id, position: references[index], copies: path.copies),
                                              label: label(at: index), world: frame.world(guide.centers[index] * scale))
                 }
-                let damaged = split?.damaged.sorted().map { index in
+                let damaged = clipped?.damaged.sorted().map { index in
                     unavailable("The Hole cavity changed on this body.", title: label(at: index))
                 } ?? []
-                if split == nil, centers.isEmpty || centers.count != positions.cutCount {
+                if clipped == nil, centers.isEmpty || centers.count != positions.cutCount {
                     drawings.append(unavailable("The Hole has no verified cut positions.", title: title))
                     continue
                 }
@@ -473,7 +475,7 @@ enum ShopDrawingHoles {
                 }
                 let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
                                                      lengthScale: scale, angularSense: path.angularSense,
-                                                     retainedCount: split.map { $0.retained.count })
+                                                     retainedCount: clipped.map { $0.retained.count })
                 let boltCircle: ShopDrawingHole.BoltCircle? = if case .circular(let pattern)? = hole.pattern {
                     .init(center: frame.world(pattern.center * scale),
                           radius: (hole.pitchCircle.map { $0.diameter / 2 } ?? simd_distance(pattern.center, hole.center)) * scale)

@@ -3894,6 +3894,25 @@ bool moveHoleInspectionTools(std::vector<TopoDS_Shape> &tools, const MCGHoleFace
     return true;
 }
 
+bool holeGuardClearsIntersection(const TopoDS_Shape &guard, const TopoDS_Shape &retained,
+                                 const Bnd_Box &retainedBounds) {
+    Bnd_Box bounds;
+    BRepBndLib::AddOptimal(guard, bounds, false, true);
+    if (bounds.IsVoid() || bounds.IsOpen()) { return false; }
+    if (bounds.Distance(retainedBounds) > tolerance) { return true; }
+
+    const auto local = localCenterLocation(roundedCenter(toPoint(bounds.CornerMin()), toPoint(bounds.CornerMax())));
+    const auto cavity = guard.Moved(local), body = retained.Moved(local);
+    BRepExtrema_DistShapeShape gap(cavity, body);
+    if (!gap.IsDone() || gap.InnerSolution() || !std::isfinite(gap.Value()) || gap.Value() <= tolerance) { return false; }
+
+    // A wholly removed hole must clear the retained material and its boundary.
+    // A bore that still exists can have an empty solid common and a touching wall.
+    BRepAlgoAPI_Common common;
+    return runBoolean(common, cavity, body) && !common.HasWarnings() && !common.Shape().IsNull()
+        && !TopoDS_Iterator(common.Shape()).More();
+}
+
 bool coincidentCavityTrim(const TopoDS_Shape &before, const TopoDS_Shape &after) {
     if (before.IsEqual(after)) { return true; }
     if (!isOriented(before) || before.Orientation() != after.Orientation()) { return false; }
@@ -4082,15 +4101,15 @@ MCGStatus mcg_hole_selected_faces_unchanged(const MCGShape *stock, const MCGShap
     return checkHoleFaces(stock, drilled, centers, centerCount, outward, tool, pointDepth, endPlane, steps, count, unchanged, true);
 }
 
-MCGStatus mcg_hole_positions_discarded_by_splits(const MCGShape *stock, const MCGPoint *centers, size_t centerCount,
-                                                 MCGPoint outward, MCGHoleTool tool, double pointDepth,
-                                                 const MCGPlane *endPlane, const MCGHoleFaceStep *steps,
-                                                 size_t count, uint8_t *discarded) {
+MCGStatus mcg_hole_positions_discarded_by_clipping(const MCGShape *stock, const MCGPoint *centers, size_t centerCount,
+                                                  MCGPoint outward, MCGHoleTool tool, double pointDepth,
+                                                  const MCGPlane *endPlane, const MCGHoleFaceStep *steps,
+                                                  size_t count, uint8_t *discarded) {
     if (!stock || !centers || !centerCount || centerCount > 100 || !discarded || (count && !steps)) {
-        return status(MCG_INVALID_INPUT, "Stock, the hole positions, and the retained split planes are required.");
+        return status(MCG_INVALID_INPUT, "Stock, the hole positions, and the clipping history are required.");
     }
     std::fill_n(discarded, centerCount, 0);
-    while (count && steps[count - 1].kind != MCG_HOLE_FACE_SPLIT) { --count; }
+    while (count && steps[count - 1].kind != MCG_HOLE_FACE_SPLIT && steps[count - 1].kind != MCG_HOLE_FACE_INTERSECTION) { --count; }
     if (!count) { return status(); }
     return guarded([&] {
         gp_Vec holeOutward;
@@ -4102,6 +4121,18 @@ MCGStatus mcg_hole_positions_discarded_by_splits(const MCGShape *stock, const MC
         if (tools.size() != 2 * centerCount) { return status(); }
         for (size_t i = 0; i < count; ++i) {
             const auto &step = steps[i];
+            if (step.kind == MCG_HOLE_FACE_INTERSECTION) {
+                if (!step.solid) { return status(MCG_INVALID_INPUT, "The intersected body is missing."); }
+                const auto &retained = step.solid->solid;
+                Bnd_Box bounds;
+                BRepBndLib::AddOptimal(retained, bounds, false, true);
+                if (bounds.IsVoid() || bounds.IsOpen()) { continue; }
+                for (size_t position = 0; position < centerCount; ++position) {
+                    if (!discarded[position] && holeGuardClearsIntersection(tools[position * 2], retained, bounds)
+                        && holeGuardClearsIntersection(tools[position * 2 + 1], retained, bounds)) { discarded[position] = 1; }
+                }
+                continue;
+            }
             if (step.kind != MCG_HOLE_FACE_SPLIT) {
                 gp_Trsf placement;
                 if (const auto placed = holeInspectionPlacement(step, placement); placed.code != MCG_OK) { return placed; }

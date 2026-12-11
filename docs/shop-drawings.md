@@ -34,7 +34,7 @@ With **Join Source**, the drawing has separate callouts for the original holes a
 
 After **Split Body**, the selected half counts the original hole positions it retains. A callout with a partial pattern shows the source layout and the count verified on that half. Saved dimensions keep their original center references. If the split moves a referenced hole to the other half, repair or remove that dimension before exporting. If the split cuts through a cavity, the drawing identifies that position and omits its machining specification while preserving the callouts for intact holes.
 
-If **Boolean → Intersect** trims material away from the target's holes, the drawing keeps their verified callouts and updates dimensions from the new stock bounds. If the intersection changes a cavity, the drawing identifies the affected Hole and withholds PDF export.
+After **Boolean → Intersect**, the drawing counts the verified holes in the retained solid and updates dimensions from the new stock bounds. Fully removed positions leave the callout. If the cut crosses a cavity, the drawing identifies that pattern position and withholds PDF export while keeping specifications for intact holes. Saved dimensions still refer to their original centers, so a dimension on a removed hole needs repair or removal. Blueprint can anchor its callout to a surviving rim.
 
 After **Boolean → Union**, the target's drawing includes verified Hole features from the tool bodies, including consumed tools. Their center dimensions use the joined body's bounds. If added material changes a tool's cavity, the drawing identifies that Hole and withholds PDF export until the cavity is restored.
 

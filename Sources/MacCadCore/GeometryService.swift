@@ -1543,12 +1543,12 @@ public final class GeometryService: Sendable {
         }
     }
 
-    /// Returns zero-based positions whose guards lie entirely outside a retained split side.
-    public func holePositionsDiscardedBySplits(stock: Solid, centers: [SIMD3<Double>], outward: SIMD3<Double>,
-                                               hole: HoleParameters,
-                                               endPlane: (origin: SIMD3<Double>, normal: SIMD3<Double>)? = nil,
-                                               transitions: [HoleFaceTransition]) async throws -> Set<Int> {
-        guard !centers.isEmpty, transitions.contains(where: { if case .split = $0.operation { true } else { false } }) else { return [] }
+    /// Returns zero-based positions whose guards lie entirely outside a split or intersection result.
+    public func holePositionsDiscardedByClipping(stock: Solid, centers: [SIMD3<Double>], outward: SIMD3<Double>,
+                                                  hole: HoleParameters,
+                                                  endPlane: (origin: SIMD3<Double>, normal: SIMD3<Double>)? = nil,
+                                                  transitions: [HoleFaceTransition]) async throws -> Set<Int> {
+        guard !centers.isEmpty else { return [] }
         return try await run {
             try withExtendedLifetime(transitions) {
                 let mouths = centers.map(MCGPoint.init)
@@ -1561,10 +1561,10 @@ public final class GeometryService: Sendable {
                     try steps.withUnsafeBufferPointer { steps in
                         try discarded.withUnsafeMutableBufferPointer { flags in
                             func classify(_ end: UnsafePointer<MCGPlane>?) throws {
-                                try Self.check(mcg_hole_positions_discarded_by_splits(stock.pointer, positions.baseAddress,
-                                                                                     positions.count, MCGPoint(outward), tool,
-                                                                                     hole.drillPointDepth ?? 0, end, steps.baseAddress,
-                                                                                     steps.count, flags.baseAddress))
+                                try Self.check(mcg_hole_positions_discarded_by_clipping(stock.pointer, positions.baseAddress,
+                                                                                        positions.count, MCGPoint(outward), tool,
+                                                                                        hole.drillPointDepth ?? 0, end, steps.baseAddress,
+                                                                                        steps.count, flags.baseAddress))
                             }
                             if let plane { try withUnsafePointer(to: plane) { try classify($0) } }
                             else { try classify(nil) }
