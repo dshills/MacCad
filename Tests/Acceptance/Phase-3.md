@@ -2679,6 +2679,18 @@ The four focused hosted checks passed. They covered framing a retargeted preview
 
 The full hosted Xcode suite took 185.60 seconds with 799 passes, three opt-in skips, and zero failures. All test processes exited. The disposable models, screenshots, source snapshot, Xcode results, and retired Interface Builder test pipes were removed. Project scratch was empty, and no MacCad test entries remained in the temporary or recovery directories.
 
+## Track staged tangent spline handles after a source edit
+
+In the native app, both handles of a tangent continuation were staged when the source endpoint moved from (32, 0) to (32, 6) mm. The previous build left the first control marker at about (40, 0) mm. The fixed build moved it to about (36, 8) mm, the first control point of the displayed dashed cubic. A pixel check confirmed that the amber marker moved to the projected point. The second handle stayed where it was placed.
+
+Moving the endpoint to (46, 6) mm made the old first handle collapse onto the join. The next canvas click returned to first-handle placement with Tangent Join checked at the same endpoint. The replacement handles and endpoint completed the span. Sketch Undo removed it and Redo restored it. The saved package and a fresh native process showed both spans, with the saved coincident and tangent references joining at (46, 6) mm. The three focused hosted tests passed, including the recovered continuation, the connected extrusion, and tangent Sweep replay.
+
+The full hosted Xcode suite took 185.56 seconds with 799 passes, three opt-in skips, and zero failures. All test app instances exited. The disposable sketch, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty. No MacCad test entries remained in the temporary or recovery directories.
+
+## Replay the bundled example documents
+
+One native app process at `e635266` opened disposable copies of all 15 gallery models. The check exercised the documented parameter changes, a change from six holes to five on the bolt-circle flange, suppression of the final fillet, and visibility changes for the ten `Plate-r6` bodies in the STEP assembly. The bolt-circle flange, drafted housing, and counterbore grid exported their saved PDF layouts before and after the edits. Every example saved and reopened with the same edited body IDs, volumes, and bounds. The run took 12.12 seconds using MacCad’s local stdio tools. The process exited, and managed scratch removed the disposable packages and exports.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

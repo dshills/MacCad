@@ -783,6 +783,12 @@ final class SketchTools: ObservableObject {
         if tangent && join == nil {
             document.report(SketchError.invalid("The start endpoint no longer has a defined tangent.")); return
         }
+        if let join, guides.count > 1,
+           !Curve.line(join.anchor, Self.projectSplineHandle(guides[1], from: join)).isValid(in: draft.coordinateSpace) {
+            guides = [join.anchor]; guideSnaps = Array(guideSnaps.prefix(1)); toolActivation = UUID()
+            document.report(SketchError.invalid("The source tangent changed. Place the first handle forward along the tangent guide."))
+            return
+        }
         if guides.count == 1, let join {
             let handle = Self.projectSplineHandle(point, from: join)
             guard Curve.line(join.anchor, handle).isValid(in: draft.coordinateSpace) else {
@@ -1378,9 +1384,10 @@ struct SketchCanvas: View {
                 }
                 context.stroke(directionMark, with: .color(style.linear), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
             }
-            if !tools.guides.isEmpty {
-                context.stroke(guidePath(in: plane), with: .color(style.count), style: StrokeStyle(lineWidth: 1, dash: [4]))
-                for point in tools.guides {
+            let guidePoints = tools.tool == .spline ? tools.splinePreviewGuides(in: session.draft) : tools.guides
+            if !guidePoints.isEmpty {
+                context.stroke(guidePath(guidePoints, in: plane), with: .color(style.count), style: StrokeStyle(lineWidth: 1, dash: [4]))
+                for point in guidePoints {
                     let p = plane.screen(point)
                     context.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(style.count))
                 }
@@ -1497,8 +1504,8 @@ struct SketchCanvas: View {
         context.stroke(mark, with: .color(paste.preview == nil ? style.linear : style.valid), lineWidth: 1.5)
     }
 
-    private func guidePath(in plane: Paper) -> Path {
-        var points = tools.tool == .spline ? tools.splinePreviewGuides(in: session.draft) : tools.guides
+    private func guidePath(_ guidePoints: [Point2], in plane: Paper) -> Path {
+        var points = guidePoints
         if tools.tool == .spline, points.count == 4 {
             return plane.path(for: .spline(start: points[0], control1: points[1], control2: points[2], end: points[3]))
         }
