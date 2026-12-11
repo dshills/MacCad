@@ -34,6 +34,7 @@
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepTools.hxx>
+#include <BRepTools_WireExplorer.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <BndLib_Add2dCurve.hxx>
@@ -5046,6 +5047,46 @@ ThreadGroove metricGroove(bool internal, double nominalRadius, double pitch, dou
             halfAtNominal - (nominalRadius - inner) * flankSlope, 0};
 }
 
+constexpr double metricThreadRunout = 0.55;
+constexpr double metricThreadLeadInBeyondStart = 0.19;
+
+double metricThreadFirstCenter(MCGThreadOptions options) { return options.startOffset + metricThreadRunout * options.pitch; }
+double metricThreadEntryRadius(const ThreadGroove &groove, double pitch, bool internal) {
+    return internal ? groove.outerRadius + 0.02 * pitch : groove.innerRadius - 0.02 * pitch;
+}
+
+MCGStatus validateAdvancedThreadOptions(MCGThreadOptions options) {
+    if (!(options.advanced == 1 && (options.leftHand == 0 || options.leftHand == 1))) {
+        return status(MCG_INVALID_INPUT, "Choose a right-hand or left-hand thread.");
+    }
+    if (!(options.nominalDiameter >= 1 && options.nominalDiameter <= 200)
+        || !(options.catalogPilotDiameter >= 0 && options.catalogPilotDiameter < options.nominalDiameter)) {
+        return status(MCG_INVALID_INPUT, "Enter a thread diameter from 1 to 200 mm and a matching catalog pilot.",
+                      MCG_INPUT_THREAD_DIAMETER);
+    }
+    if (!(options.pitch >= 0.2 && options.pitch <= 10)
+        || options.nominalDiameter / 2 - 0.613434661 * options.pitch <= tolerance) {
+        return status(MCG_INVALID_INPUT, "Enter a pitch from 0.2 to 10 mm that leaves a positive root radius.", MCG_INPUT_THREAD_PITCH);
+    }
+    const double minimumLength = std::nextafter(options.pitch, 0.0);
+    const double maximumLength = std::nextafter(12 * options.pitch, std::numeric_limits<double>::infinity());
+    if (!(options.length >= minimumLength && options.length <= maximumLength)) {
+        return status(MCG_INVALID_INPUT, "Thread length must cover one to 12 pitches.", MCG_INPUT_THREAD_LENGTH);
+    }
+    if (!(options.startOffset >= 0 && options.startOffset <= kEnvelopeLimit)) {
+        return status(MCG_INVALID_INPUT, "Enter a thread start offset from 0 to 100,000 mm.", MCG_INPUT_THREAD_START_OFFSET);
+    }
+    return status();
+}
+
+bool advancedThreadFitsWall(MCGThreadOptions options, const ThreadWall &wall) {
+    return options.length + options.startOffset + 2 * metricThreadRunout * options.pitch <= wall.length + tolerance;
+}
+
+bool threadInspectionFitsWall(MCGThreadOptions options, const ThreadWall &wall) {
+    return options.advanced ? advancedThreadFitsWall(options, wall) : options.length <= wall.length + tolerance;
+}
+
 std::unique_ptr<MCGShape> makeThreadCutter(const ThreadGroove &groove, double pitch, double length,
                                          const TopLoc_Location &placement, const char *seed) {
     const double lead = pitch / kTwoPi;
@@ -5196,19 +5237,151 @@ bool orientedThreadFaceMatches(const TopoDS_Face &a, const TopoDS_Face &b) {
     return true;
 }
 
-bool threadPlanarFacesUnchanged(const std::vector<TopoDS_Face> &before, const std::vector<TopoDS_Face> &after,
-                                const Bnd_Box &region) {
-    struct PlaneFaces { gp_Pln plane; std::array<NCollection_List<TopoDS_Shape>, 2> sides; };
-    std::vector<PlaneFaces> groups;
+std::pair<double, double> threadOrientedRange(const TopoDS_Edge &edge, const BRepAdaptor_Curve &curve) {
+    const double first = curve.FirstParameter(), last = curve.LastParameter();
+    return edge.Orientation() == TopAbs_REVERSED ? std::pair{last, first} : std::pair{first, last};
+}
+
+bool threadBoundaryEdgesMatch(const TopoDS_Edge &a, const TopoDS_Edge &b) {
+    if (a.IsEqual(b)) { return true; }
+    const BRepAdaptor_Curve first(a), second(b);
+    if (first.GetType() != second.GetType()) { return false; }
+    const auto [a0, a1] = threadOrientedRange(a, first);
+    const auto [b0, b1] = threadOrientedRange(b, second);
+    if (first.GetType() == GeomAbs_Circle) {
+        const auto ca = first.Circle(), cb = second.Circle();
+        const auto axisA = ca.Axis().Direction(), axisB = cb.Axis().Direction();
+        if (ca.Location().Distance(cb.Location()) > Precision::Confusion()
+            || std::abs(ca.Radius() - cb.Radius()) > Precision::Confusion()
+            || !axisA.IsParallel(axisB, Precision::Angular())
+            || std::abs(std::abs(a1 - a0) - std::abs(b1 - b0)) > Precision::Angular()) { return false; }
+        const auto orientedA = a0 <= a1 ? axisA : axisA.Reversed(), orientedB = b0 <= b1 ? axisB : axisB.Reversed();
+        if (!orientedA.IsEqual(orientedB, Precision::Angular())) { return false; }
+        if (std::abs(std::abs(a1 - a0) - kTwoPi) <= Precision::Angular()) {
+            // The seam of an analytic complete circle can move with trimming.
+            return BRep_Tool::IsClosed(a) && BRep_Tool::IsClosed(b);
+        }
+    }
+    if (first.GetType() == GeomAbs_Line || first.GetType() == GeomAbs_Circle) {
+        return first.Value(a0).Distance(second.Value(b0)) <= Precision::Confusion()
+            && first.Value(a1).Distance(second.Value(b1)) <= Precision::Confusion();
+    }
+    // For complex edges, require the identical native geometric curve in the
+    // same placement and with the same full directed trim, never just samples.
+    double low, high;
+    TopLoc_Location locA, locB;
+    const auto &curveA = BRep_Tool::Curve(a, locA, low, high), &curveB = BRep_Tool::Curve(b, locB, low, high);
+    return !curveA.IsNull() && curveA == curveB && locA == locB
+        && std::abs(a0 - b0) <= Precision::PConfusion() && std::abs(a1 - b1) <= Precision::PConfusion();
+}
+
+struct ThreadCylinderLoop { bool outer; std::vector<TopoDS_Edge> edges; };
+
+std::optional<std::vector<ThreadCylinderLoop>> threadCylinderLoops(const TopoDS_Shape &shape) {
+    std::vector<ThreadCylinderLoop> loops;
+    for (const auto &member : mapShapes(shape, TopAbs_FACE)) {
+        const auto face = TopoDS::Face(member);
+        const auto outer = BRepTools::OuterWire(face);
+        if (outer.IsNull()) { return std::nullopt; }
+        for (TopoDS_Iterator wires(face); wires.More(); wires.Next()) {
+            if (wires.Value().ShapeType() != TopAbs_WIRE) { return std::nullopt; }
+            const auto wire = TopoDS::Wire(wires.Value());
+            if (!BRep_Tool::IsClosed(wire)) { return std::nullopt; }
+            const auto boundary = [&](const TopoDS_Edge &edge) {
+                if (BRep_Tool::Degenerated(edge)) { return false; }
+                if (!BRep_Tool::IsClosed(edge, face)) { return true; }
+                // Clipping can leave two cached pcurves on an edge used only
+                // once. Only paired, oppositely oriented uses are a seam.
+                int forward = 0, reversed = 0;
+                for (TopoDS_Iterator uses(wire); uses.More(); uses.Next()) {
+                    const auto &use = uses.Value();
+                    if (!use.IsSame(edge)) { continue; }
+                    if (use.Orientation() == TopAbs_FORWARD) { ++forward; }
+                    else if (use.Orientation() == TopAbs_REVERSED) { ++reversed; }
+                    else { return true; }
+                }
+                return forward != 1 || reversed != 1;
+            };
+            size_t count = 0;
+            for (TopoDS_Iterator edges(wire); edges.More(); edges.Next()) {
+                if (edges.Value().ShapeType() != TopAbs_EDGE) { return std::nullopt; }
+                if (boundary(TopoDS::Edge(edges.Value()))) { ++count; }
+            }
+            auto &loop = loops.emplace_back(ThreadCylinderLoop{wire.IsSame(outer), {}});
+            for (BRepTools_WireExplorer edges(wire, face); edges.More(); edges.Next()) {
+                const auto edge = edges.Current();
+                if (!boundary(edge)) { continue; }
+                if (!isOriented(edge)) { return std::nullopt; }
+                loop.edges.push_back(edge);
+            }
+            if (count == 0 || loop.edges.size() != count) { return std::nullopt; }
+        }
+    }
+    return loops;
+}
+
+bool threadCylinderRegionsMatch(const TopoDS_Shape &a, const TopoDS_Shape &b) {
+    const auto first = threadCylinderLoops(a), second = threadCylinderLoops(b);
+    if (!first || !second || first->size() != second->size()) { return false; }
+    std::vector<bool> used(second->size());
+    for (const auto &loop : *first) {
+        bool matched = false;
+        for (size_t i = 0; i < second->size() && !matched; ++i) {
+            const auto &candidate = (*second)[i];
+            if (used[i] || loop.outer != candidate.outer || loop.edges.size() != candidate.edges.size()) { continue; }
+            for (size_t start = 0; start < loop.edges.size() && !matched; ++start) {
+                matched = true;
+                for (size_t edge = 0; edge < loop.edges.size(); ++edge) {
+                    if (!threadBoundaryEdgesMatch(loop.edges[edge], candidate.edges[(start + edge) % loop.edges.size()])) {
+                        matched = false;
+                        break;
+                    }
+                }
+            }
+            if (matched) { used[i] = true; }
+        }
+        if (!matched) { return false; }
+    }
+    return true;
+}
+
+bool threadAnalyticFacesUnchanged(const std::vector<TopoDS_Face> &before, const std::vector<TopoDS_Face> &after,
+                                  const Bnd_Box &region, bool allowCylinder) {
+    struct CylinderSide { gp_Cylinder cylinder; bool internal; };
+    using Support = std::variant<gp_Pln, CylinderSide>;
+    struct SupportFaces { Support support; std::array<NCollection_List<TopoDS_Shape>, 2> sides; };
+    std::vector<SupportFaces> groups;
+    const auto faceSupport = [&](const TopoDS_Face &face) -> std::optional<Support> {
+        if (!isOriented(face)) { return std::nullopt; }
+        gp_Pln plane;
+        if (supportPlane(face, plane)) { return plane; }
+        if (!allowCylinder) { return std::nullopt; }
+        const BRepAdaptor_Surface surface(face);
+        if (surface.GetType() != GeomAbs_Cylinder) { return std::nullopt; }
+        const auto cylinder = surface.Cylinder();
+        return CylinderSide{cylinder, cylinder.Direct() != (face.Orientation() == TopAbs_FORWARD)};
+    };
+    const auto sameSupport = [](const Support &a, const Support &b) {
+        if (a.index() != b.index()) { return false; }
+        if (const auto *first = std::get_if<gp_Pln>(&a)) {
+            const auto &second = std::get<gp_Pln>(b);
+            return first->Axis().Direction().IsEqual(second.Axis().Direction(), Precision::Angular())
+                && first->Distance(second.Location()) <= Precision::Confusion();
+        }
+        const auto &first = std::get<CylinderSide>(a), &second = std::get<CylinderSide>(b);
+        const auto axis = first.cylinder.Axis(), other = second.cylinder.Axis();
+        return first.internal == second.internal && axis.IsParallel(other, Precision::Angular())
+            && gp_Lin(axis).Distance(other.Location()) <= Precision::Confusion()
+            && std::abs(first.cylinder.Radius() - second.cylinder.Radius()) <= Precision::Confusion();
+    };
     const auto groupFaces = [&](const std::vector<TopoDS_Face> &faces, size_t side) {
         for (const auto &face : faces) {
-            gp_Pln plane;
-            if (!isOriented(face) || !supportPlane(face, plane)) { return false; }
+            const auto support = faceSupport(face);
+            if (!support) { return false; }
             auto match = std::find_if(groups.begin(), groups.end(), [&](const auto &group) {
-                return group.plane.Axis().Direction().IsEqual(plane.Axis().Direction(), Precision::Angular())
-                    && group.plane.Distance(plane.Location()) <= Precision::Confusion();
+                return sameSupport(group.support, *support);
             });
-            if (match == groups.end()) { groups.push_back({plane, {}}); match = groups.end() - 1; }
+            if (match == groups.end()) { groups.push_back({*support, {}}); match = groups.end() - 1; }
             match->sides[side].Append(face);
         }
         return true;
@@ -5236,6 +5409,12 @@ bool threadPlanarFacesUnchanged(const std::vector<TopoDS_Face> &before, const st
         const bool emptyA = negligibleArea(clipped[0]), emptyB = negligibleArea(clipped[1]);
         if (emptyA != emptyB) { return false; }
         if (emptyA) { continue; }
+        if (std::holds_alternative<CylinderSide>(group.support)) {
+            // The box clips have verified actual bounded faces; check their
+            // full oriented boundary loops on the matched cylindrical side.
+            if (!threadCylinderRegionsMatch(clipped[0], clipped[1])) { return false; }
+            continue;
+        }
         for (size_t side = 0; side < clipped.size(); ++side) {
             BRepAlgoAPI_Cut difference;
             if (!runBoolean(difference, clipped[side], clipped[1 - side]) || difference.HasWarnings()
@@ -5246,7 +5425,7 @@ bool threadPlanarFacesUnchanged(const std::vector<TopoDS_Face> &before, const st
 }
 
 bool threadRegionBoundaryUnchanged(const TopoDS_Shape &original, const TopoDS_Shape &final,
-                                   const Bnd_Box &region, const Bnd_Box &inside) {
+                                   const Bnd_Box &region, const Bnd_Box &inside, bool allowCylinder) {
     const auto regionalFaces = [&](const TopoDS_Shape &solid) {
         std::vector<TopoDS_Face> faces;
         for (TopExp_Explorer explorer(solid, TopAbs_FACE); explorer.More(); explorer.Next()) {
@@ -5284,30 +5463,44 @@ bool threadRegionBoundaryUnchanged(const TopoDS_Shape &original, const TopoDS_Sh
         if (!matched[index]) { unmatchedAfter.push_back(after[index]); }
     }
     // A remote cut or a joined tile can change the topological identity of a
-    // surrounding cap without changing its local coverage around the thread.
-    // Verify those planar faces separately from complex helical surfaces.
+    // surrounding stock without changing its local coverage around the thread.
+    // Verify those analytic trims separately from complex helical surfaces.
     return (unmatchedBefore.empty() && unmatchedAfter.empty())
-        || threadPlanarFacesUnchanged(unmatchedBefore, unmatchedAfter, region);
+        || threadAnalyticFacesUnchanged(unmatchedBefore, unmatchedAfter, region, allowCylinder);
 }
 
 bool validThreadInspection(const MCGShape *stock, const char *wallKey, const char *startKey,
-                           double nominalDiameter, double pitch, double length) {
-    return stock && wallKey && startKey && nominalDiameter > 0 && pitch > 0 && length > 0
-        && std::isfinite(nominalDiameter) && std::isfinite(pitch) && std::isfinite(length);
+                           MCGThreadOptions options) {
+    return stock && wallKey && startKey && options.nominalDiameter > 0 && options.pitch > 0 && options.length > 0
+        && std::isfinite(options.nominalDiameter) && std::isfinite(options.pitch) && std::isfinite(options.length)
+        && (!options.advanced || validateAdvancedThreadOptions(options).code == MCG_OK);
 }
 
 struct ThreadInspectionEnvelope { double inner, outer, depth, endMargin; };
 
-std::optional<ThreadInspectionEnvelope> threadInspectionEnvelope(const ThreadWall &wall, double nominalDiameter,
-                                                                  double pitch, double length, double scale) {
-    const double stockRadius = wall.cylinder.Radius(), depth = std::min(length, wall.length) * scale;
-    const auto groove = metricGroove(wall.internal, nominalDiameter / 2, pitch, stockRadius);
+std::optional<ThreadInspectionEnvelope> threadInspectionEnvelope(const ThreadWall &wall, MCGThreadOptions options, double scale) {
+    const double stockRadius = wall.cylinder.Radius();
+    const auto groove = metricGroove(wall.internal, options.nominalDiameter / 2, options.pitch, stockRadius);
+    double innerRadius = std::min(groove.innerRadius, stockRadius);
+    double outerRadius = std::max(groove.outerRadius, stockRadius);
+    double depth = std::min(options.length, wall.length);
+    if (options.advanced) {
+        if (!advancedThreadFitsWall(options, wall)) { return std::nullopt; }
+        const double first = metricThreadFirstCenter(options);
+        depth = std::max(first + options.length + std::max(groove.innerHalfWidth, groove.outerHalfWidth),
+                         first + metricThreadLeadInBeyondStart * options.pitch);
+        const double entryRadius = metricThreadEntryRadius(groove, options.pitch, wall.internal);
+        // Include the interior of a relieved bore so an added pin cannot pass
+        // continuity verification merely by avoiding the helical surface.
+        if (wall.internal) { innerRadius = 0; outerRadius = std::max(outerRadius, entryRadius); }
+        else { innerRadius = std::min(innerRadius, entryRadius); }
+    }
     // Keep the sleeve clear of the end faces at the current scale, including
     // when the thread was shrunk below the original modeling tolerance.
     const double endMargin = 2 * tolerance * std::max(1.0, scale);
-    const double radialMargin = std::max(endMargin, 0.01 * pitch * scale);
-    const double inner = std::min(groove.innerRadius, stockRadius) * scale - radialMargin;
-    const double outer = std::max(groove.outerRadius, stockRadius) * scale + radialMargin;
+    const double radialMargin = std::max(endMargin, 0.01 * options.pitch * scale);
+    const double inner = innerRadius * scale - radialMargin, outer = outerRadius * scale + radialMargin;
+    depth *= scale;
     if (!std::isfinite(depth) || !std::isfinite(inner) || !std::isfinite(outer) || outer <= tolerance) { return std::nullopt; }
     return ThreadInspectionEnvelope{inner, outer, depth, endMargin};
 }
@@ -5329,9 +5522,9 @@ bool threadJoinOperandsClear(const MCGShape *const *bodies, size_t count, const 
 }
 
 bool threadRegionUnchanged(const MCGShape &threaded, const MCGShape &current, const ThreadWall &wall,
-                           double nominalDiameter, double pitch, double length, double scale, const gp_Trsf &toLocal,
+                           MCGThreadOptions options, double scale, const gp_Trsf &toLocal,
                            const MCGShape *const *addedBodies = nullptr, size_t addedBodyCount = 0) {
-    const auto envelope = threadInspectionEnvelope(wall, nominalDiameter, pitch, length, scale);
+    const auto envelope = threadInspectionEnvelope(wall, options, scale);
     if (!envelope) { return false; }
     const auto [inner, outer, depth, endMargin] = *envelope;
     const TopLoc_Location localization(toLocal);
@@ -5350,7 +5543,7 @@ bool threadRegionUnchanged(const MCGShape &threaded, const MCGShape &current, co
     // member contributes material to the inspection cylinder. Cap merging
     // can change the topology even when that local material stays the same.
     if (threadJoinOperandsClear(addedBodies, addedBodyCount, localization, region, probeFrame, outer, probeDepth)) { return true; }
-    if (threadRegionBoundaryUnchanged(original, final, region, inside)) { return true; }
+    if (threadRegionBoundaryUnchanged(original, final, region, inside, options.advanced != 0)) { return true; }
 
     auto probe = BRepPrimAPI_MakeCylinder(probeFrame, outer, probeDepth).Shape();
     if (inner > tolerance) {
@@ -5451,13 +5644,12 @@ MCGStatus mcg_thread_support(const MCGShape *target, const char *wallKey, const 
     });
 }
 
-MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
-                                      const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
-                                      double length, MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged) {
+MCGStatus mcg_thread_region_unchanged_with_options(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                      const char *wallKey, const char *startKey, MCGThreadOptions options, MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged) {
     if (!unchanged) { return status(MCG_INVALID_INPUT, "A thread inspection result is required."); }
     *unchanged = 0;
     const auto quaternionScale = std::max({std::abs(rotation.x), std::abs(rotation.y), std::abs(rotation.z), std::abs(rotation.w)});
-    if (!threaded || !current || !validThreadInspection(stock, wallKey, startKey, nominalDiameter, pitch, length)
+    if (!threaded || !current || !validThreadInspection(stock, wallKey, startKey, options)
         || !isFinite(translation) || quaternionScale == 0
         || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z) || !std::isfinite(rotation.w)) {
         return status(MCG_INVALID_INPUT, "A valid thread and finite placement are required.");
@@ -5466,7 +5658,7 @@ MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *thr
         ThreadWall wall;
         size_t start = 0;
         if (auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
-        if (length > wall.length + tolerance) { return status(); }
+        if (!threadInspectionFitsWall(options, wall)) { return status(); }
         gp_Trsf toLocal;
         toLocal.SetDisplacement(threadFrame(wall, start), gp_Ax3());
         gp_Quaternion unit(rotation.x / quaternionScale, rotation.y / quaternionScale,
@@ -5475,20 +5667,19 @@ MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *thr
         gp_Trsf move;
         move.SetRotation(unit);
         move.SetTranslationPart(toVec(translation));
-        *unchanged = threadRegionUnchanged(*threaded, *current, wall, nominalDiameter, pitch, length, 1, toLocal * move.Inverted());
+        *unchanged = threadRegionUnchanged(*threaded, *current, wall, options, 1, toLocal * move.Inverted());
         return status();
     });
 }
 
-MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
-                                             const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
-                                             double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
+MCGStatus mcg_thread_region_unchanged_at_pose_with_options(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                             const char *wallKey, const char *startKey, MCGThreadOptions options, MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                              const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged) {
     if (!unchanged) { return status(MCG_INVALID_INPUT, "A thread inspection result is required."); }
     *unchanged = 0;
     gp_Pnt origin;
     gp_Dir axis;
-    if (!threaded || !current || !validThreadInspection(stock, wallKey, startKey, nominalDiameter, pitch, length)
+    if (!threaded || !current || !validThreadInspection(stock, wallKey, startKey, options)
         || !parseOriginNormal(startCenter, inward, origin, axis) || !(lengthScale > 0) || !std::isfinite(lengthScale)
         || (addedBodyCount && !addedBodies)) {
         return status(MCG_INVALID_INPUT, "A valid thread and finite placement are required.");
@@ -5500,27 +5691,26 @@ MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGSh
         ThreadWall wall;
         size_t start = 0;
         if (const auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
-        if (length > wall.length + tolerance) { return status(); }
+        if (!threadInspectionFitsWall(options, wall)) { return status(); }
         // The sleeve is coaxial and independent of the roll angle. A proper
         // transform localizes both actual solids without reflecting them again.
         gp_Trsf toLocal;
         toLocal.SetDisplacement(gp_Ax3(origin, axis), gp_Ax3());
-        *unchanged = threadRegionUnchanged(*threaded, *current, wall, nominalDiameter, pitch, length, lengthScale, toLocal,
+        *unchanged = threadRegionUnchanged(*threaded, *current, wall, options, lengthScale, toLocal,
                                           addedBodies, addedBodyCount);
         return status();
     });
 }
 
-MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape *current,
-                                          const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
-                                          double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
+MCGStatus mcg_thread_intersection_relation_with_options(const MCGShape *stock, const MCGShape *current,
+                                          const char *wallKey, const char *startKey, MCGThreadOptions options, MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                           const MCGShape *const *otherOperands, size_t otherOperandCount,
                                           MCGThreadIntersectionRelation *relation) {
     if (!relation) { return status(MCG_INVALID_INPUT, "A thread intersection relation output is required."); }
     *relation = MCG_THREAD_INTERSECTION_INTERSECTS;
     gp_Pnt origin;
     gp_Dir axis;
-    if (!current || current->solid.IsNull() || !validThreadInspection(stock, wallKey, startKey, nominalDiameter, pitch, length)
+    if (!current || current->solid.IsNull() || !validThreadInspection(stock, wallKey, startKey, options)
         || !parseOriginNormal(startCenter, inward, origin, axis) || !(lengthScale > 0) || !std::isfinite(lengthScale)) {
         return status(MCG_INVALID_INPUT, "A valid thread and finite placement are required.");
     }
@@ -5534,8 +5724,8 @@ MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape
         ThreadWall wall;
         size_t start = 0;
         if (const auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
-        if (length > wall.length + tolerance) { return status(); }
-        const auto envelope = threadInspectionEnvelope(wall, nominalDiameter, pitch, length, lengthScale);
+        if (!threadInspectionFitsWall(options, wall)) { return status(); }
+        const auto envelope = threadInspectionEnvelope(wall, options, lengthScale);
         if (!envelope) { return status(); }
         const double probeDepth = envelope->depth + 2 * envelope->endMargin;
         if (!std::isfinite(probeDepth) || probeDepth <= tolerance) { return status(); }
@@ -5574,15 +5764,15 @@ MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape
     });
 }
 
-MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wallKey, const char *startKey,
-                                    double nominalDiameter, double pitch, double length,
+MCGStatus mcg_thread_split_relation_with_options(const MCGShape *stock, const char *wallKey, const char *startKey,
+                                    MCGThreadOptions options,
                                     MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                     MCGPoint planeOrigin, MCGPoint retainedNormal, MCGThreadSplitRelation *relation) {
     if (!relation) { return status(MCG_INVALID_INPUT, "A thread split relation output is required."); }
     *relation = MCG_THREAD_SPLIT_INTERSECTS;
     gp_Pnt origin, splitOrigin;
     gp_Dir axis, splitNormal;
-    if (!validThreadInspection(stock, wallKey, startKey, nominalDiameter, pitch, length)
+    if (!validThreadInspection(stock, wallKey, startKey, options)
         || !parseOriginNormal(startCenter, inward, origin, axis) || !(lengthScale > 0) || !std::isfinite(lengthScale)
         || !parseOriginNormal(planeOrigin, retainedNormal, splitOrigin, splitNormal)) {
         return status(MCG_INVALID_INPUT, "A valid thread placement and split plane are required.");
@@ -5591,8 +5781,8 @@ MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wallKey, 
         ThreadWall wall;
         size_t start = 0;
         if (const auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
-        if (length > wall.length + tolerance) { return status(); }
-        const auto envelope = threadInspectionEnvelope(wall, nominalDiameter, pitch, length, lengthScale);
+        if (!threadInspectionFitsWall(options, wall)) { return status(); }
+        const auto envelope = threadInspectionEnvelope(wall, options, lengthScale);
         if (!envelope) { return status(); }
 
         const gp_Vec normal(splitNormal), threadAxis(axis);
@@ -5609,6 +5799,38 @@ MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wallKey, 
         else if (farthest < -tolerance) { *relation = MCG_THREAD_SPLIT_DISCARDED; }
         return status();
     });
+}
+
+MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                      const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
+                                      double length, MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged) {
+    return mcg_thread_region_unchanged_with_options(stock, threaded, current, wallKey, startKey,
+                                                    {nominalDiameter, pitch, length, 0, 0, 0, 0}, rotation, translation, unchanged);
+}
+
+MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                              const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
+                                              double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                              const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged) {
+    return mcg_thread_region_unchanged_at_pose_with_options(stock, threaded, current, wallKey, startKey,
+        {nominalDiameter, pitch, length, 0, 0, 0, 0}, startCenter, inward, lengthScale, addedBodies, addedBodyCount, unchanged);
+}
+
+MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape *current,
+                                           const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
+                                           double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                           const MCGShape *const *otherOperands, size_t otherOperandCount,
+                                           MCGThreadIntersectionRelation *relation) {
+    return mcg_thread_intersection_relation_with_options(stock, current, wallKey, startKey,
+        {nominalDiameter, pitch, length, 0, 0, 0, 0}, startCenter, inward, lengthScale, otherOperands, otherOperandCount, relation);
+}
+
+MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wallKey, const char *startKey,
+                                     double nominalDiameter, double pitch, double length,
+                                     MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                     MCGPoint planeOrigin, MCGPoint retainedNormal, MCGThreadSplitRelation *relation) {
+    return mcg_thread_split_relation_with_options(stock, wallKey, startKey,
+        {nominalDiameter, pitch, length, 0, 0, 0, 0}, startCenter, inward, lengthScale, planeOrigin, retainedNormal, relation);
 }
 
 MCGStatus mcg_thread(const MCGShape *target, const char *wallKey, const char *startKey, double nominalDiameter,
@@ -5782,14 +6004,13 @@ void publishLeadStockRims(MCGShape &part, const char *group, const char *seed, d
     }
 }
 
-std::unique_ptr<MCGShape> makeLeadCutter(const ThreadGroove &groove, const LeadShapeDimensions &dimensions,
-                                       double length, int32_t start, const char *seed,
-                                       const occ::handle<LeadProgress> &progress) {
-    const double z = dimensions.firstCenter();
+std::unique_ptr<MCGShape> makeFiniteHelicalCutter(const ThreadGroove &groove, double z, double lead,
+                                                double length, int32_t hand, const char *kind, const Strings &sources,
+                                                const occ::handle<LeadProgress> &progress) {
     const gp_Dir axis(0, 0, 1), radial(std::cos(groove.phase), std::sin(groove.phase), 0);
-    const double rise = dimensions.lead() / kTwoPi;
+    const double rise = lead / kTwoPi;
     const auto cylinder = new Geom_CylindricalSurface(gp_Ax3(gp_Pnt(0, 0, z), axis, radial), groove.guideRadius);
-    const auto helix = new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(dimensions.hand, rise));
+    const auto helix = new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(hand, rise));
     auto path = BRepBuilderAPI_MakeEdge(helix, cylinder, 0, std::hypot(1.0, rise) * length / rise);
     if (!path.IsDone() || !BRepLib::BuildCurve3d(path.Edge(), 1e-8, GeomAbs_C1, 14, 0)) { return nullptr; }
     const auto point = [&](double radius, double offset) {
@@ -5817,7 +6038,6 @@ std::unique_ptr<MCGShape> makeLeadCutter(const ThreadGroove &groove, const LeadS
     auto result = makeResultShape(soleSolid(pipe.Shape()), {});
     const auto faces = mapShapes(result->solid, TopAbs_FACE);
     const auto edges = mapShapes(profile.Wire(), TopAbs_EDGE);
-    const std::string startID = std::to_string(start);
     constexpr std::array roles{"first-flank", "outer-root", "second-flank", "inner-root"};
     for (int edge = 1; edge <= edges.Extent() && edge <= static_cast<int>(roles.size()); ++edge) {
         int ordinal = 0;
@@ -5828,11 +6048,18 @@ std::unique_ptr<MCGShape> makeLeadCutter(const ThreadGroove &groove, const LeadS
             ordinal = current;
         }
         if (ordinal) {
-            result->tags.push_back({faces(ordinal), subshapeKey("lead-groove", roles[edge - 1], {seed, startID}),
+            result->tags.push_back({faces(ordinal), subshapeKey(kind, roles[edge - 1], sources),
                                     static_cast<uint32_t>(ordinal)});
         }
     }
     return result;
+}
+
+std::unique_ptr<MCGShape> makeLeadCutter(const ThreadGroove &groove, const LeadShapeDimensions &dimensions,
+                                       double length, int32_t start, const char *seed,
+                                       const occ::handle<LeadProgress> &progress) {
+    return makeFiniteHelicalCutter(groove, dimensions.firstCenter(), dimensions.lead(), length, dimensions.hand,
+                                  "lead-groove", {seed, std::to_string(start)}, progress);
 }
 
 void retainLeadFaceKeys(MCGShape &result, BRepAlgoAPI_Cut &cut, const MCGShape &stock, const MCGShape &tool) {
@@ -6046,6 +6273,300 @@ MCGStatus makeLeadPart(const LeadShapeDimensions &dimensions, const MCGShape *sc
     const auto retry = attempt(kPi / 8);
     return retry.code == MCG_OK || retry.code == MCG_CANCELLED ? retry : initial;
 }
+
+MCGStatus cancelledModeledThread() { return status(MCG_CANCELLED, "Modeled Thread generation was canceled."); }
+
+struct MetricThreadBand {
+    ThreadGroove groove;
+    double first, last, endOfEntry, entryRadius, radialReach, halfWidth;
+};
+
+MetricThreadBand metricThreadBand(bool internal, double stockRadius, MCGThreadOptions options) {
+    const auto groove = metricGroove(internal, options.nominalDiameter / 2, options.pitch, stockRadius);
+    const double first = metricThreadFirstCenter(options), entry = metricThreadEntryRadius(groove, options.pitch, internal);
+    return {groove, first, first + options.length, first + metricThreadLeadInBeyondStart * options.pitch, entry,
+            internal ? entry : groove.outerRadius + 0.08 * options.pitch, std::max(groove.innerHalfWidth, groove.outerHalfWidth)};
+}
+
+MCGStatus checkAdvancedMetricThreadFit(const ThreadWall &wall, MCGThreadOptions options) {
+    if (!advancedThreadFitsWall(options, wall)) {
+        const bool offsetNeedsRoom = options.length + 2 * metricThreadRunout * options.pitch <= wall.length + tolerance;
+        return status(MCG_INVALID_INPUT, "Thread length and start offset must leave 0.55 pitch of runout at each end.",
+                      offsetNeedsRoom ? MCG_INPUT_THREAD_START_OFFSET : MCG_INPUT_THREAD_LENGTH);
+    }
+    const double diameter = 2 * wall.cylinder.Radius();
+    if (options.catalogPilotDiameter > 0) {
+        const double expected = wall.internal ? options.catalogPilotDiameter : options.nominalDiameter;
+        if (std::abs(diameter - expected) > tolerance) {
+            return status(MCG_INVALID_INPUT, wall.internal
+                ? "Choose a complete pilot bore with the catalog tap-drill diameter."
+                : "Choose a complete shaft with the nominal catalog diameter.", MCG_INPUT_THREAD_DIAMETER);
+        }
+        return status();
+    }
+    const double inset = (options.nominalDiameter - diameter) / 2;
+    if (wall.internal && !(inset >= 0.2 * options.pitch - tolerance && inset <= 0.575 * options.pitch + tolerance)) {
+        return status(MCG_INVALID_INPUT, "Use a matching pilot bore. A diameter equal to the thread diameter minus the pitch is suitable.",
+                      MCG_INPUT_THREAD_DIAMETER);
+    }
+    if (!wall.internal && !(inset >= -tolerance && inset <= 0.125 * options.pitch + tolerance)) {
+        return status(MCG_INVALID_INPUT, "Use a shaft at or just below the nominal thread diameter.", MCG_INPUT_THREAD_DIAMETER);
+    }
+    return status();
+}
+
+TopoDS_Shape metricThreadCylinder(double radius, double first, double last) {
+    return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, first), gp_Dir(0, 0, 1)), radius, last - first).Shape();
+}
+
+template <typename Operation>
+bool metricThreadBoolean(Operation &operation, const TopoDS_Shape &source, std::initializer_list<TopoDS_Shape> cutters,
+                         const occ::handle<LeadProgress> &progress, bool fillHistory = false) {
+    if (leadCancelled(progress)) { return false; }
+    NCollection_List<TopoDS_Shape> arguments, tools;
+    arguments.Append(source);
+    for (const auto &tool : cutters) { tools.Append(tool); }
+    operation.SetArguments(arguments);
+    operation.SetTools(tools);
+    operation.SetNonDestructive(true);
+    operation.SetRunParallel(false);
+    operation.SetToFillHistory(fillHistory);
+    operation.Build(Message_ProgressIndicator::Start(progress));
+    return !leadCancelled(progress) && operation.IsDone() && !operation.HasErrors()
+        && !operation.HasWarnings() && !operation.Shape().IsNull();
+}
+
+TopoDS_Shape metricThreadAnnulus(double inner, double outer, double first, double last,
+                                 const occ::handle<LeadProgress> &progress) {
+    BRepAlgoAPI_Cut ring;
+    if (!metricThreadBoolean(ring, metricThreadCylinder(outer, first, last), {metricThreadCylinder(inner, first, last)},
+                             progress)) { return {}; }
+    MCGProperties measured{};
+    return oneValidSolid(ring.Shape(), measured).code == MCG_OK ? soleSolid(ring.Shape()) : TopoDS_Shape{};
+}
+
+std::optional<double> metricThreadOverlapVolume(const TopoDS_Shape &part, const TopoDS_Shape &tool,
+                                                 const occ::handle<LeadProgress> &progress) {
+    BRepAlgoAPI_Common operation;
+    if (!metricThreadBoolean(operation, part, {tool}, progress)) { return std::nullopt; }
+    const auto solids = mapShapes(operation.Shape(), TopAbs_SOLID);
+    if (solids.IsEmpty()) { return 0.0; }
+    const auto region = solids.Extent() == 1 ? solids(1) : TopoDS_Shape(makeCompound(solids));
+    MCGProperties measured{};
+    return properties(region, measured, 2 * kEnvelopeLimit).code == MCG_OK ? std::optional(measured.volume) : std::nullopt;
+}
+
+std::unique_ptr<MCGShape> metricThreadEntryTool(bool internal, const MetricThreadBand &band, double pitch,
+                                               const char *seed, const occ::handle<LeadProgress> &progress) {
+    const double start = -0.1 * pitch;
+    auto shape = internal ? metricThreadCylinder(band.entryRadius, start, band.endOfEntry)
+                          : metricThreadAnnulus(band.entryRadius, band.radialReach, start, band.endOfEntry, progress);
+    if (shape.IsNull()) { return {}; }
+    auto result = makeResultShape(std::move(shape), {});
+    const auto faces = mapShapes(result->solid, TopAbs_FACE);
+    for (int ordinal = 1; ordinal <= faces.Extent(); ++ordinal) {
+        const BRepAdaptor_Surface surface(TopoDS::Face(faces(ordinal)));
+        const char *role = nullptr;
+        if (surface.GetType() == GeomAbs_Cylinder && std::abs(surface.Cylinder().Radius() - band.entryRadius) <= tolerance) {
+            role = "entry-wall";
+        } else if (surface.GetType() == GeomAbs_Plane && std::abs(surface.Plane().Location().Z() - band.endOfEntry) <= tolerance) {
+            role = "entry-shoulder";
+        }
+        if (role) {
+            result->tags.push_back({faces(ordinal), subshapeKey("thread", role, seed), static_cast<uint32_t>(ordinal)});
+        }
+    }
+    return result;
+}
+
+double metricThreadTotalRemoval(bool internal, double stockRadius, MCGThreadOptions options, const MetricThreadBand &band) {
+    const auto &groove = band.groove;
+    const double pitch = options.pitch, delta = band.endOfEntry - band.first;
+    const double lo = internal ? stockRadius : groove.innerRadius, hi = internal ? groove.outerRadius : stockRadius;
+    const double slope = (groove.outerHalfWidth - groove.innerHalfWidth) / (groove.outerRadius - groove.innerRadius);
+    const double transition = std::clamp(groove.innerRadius + (delta - groove.innerHalfWidth) / slope, lo, hi);
+    const auto integrand = [&](double radius) {
+        const double width = groove.innerHalfWidth + (radius - groove.innerRadius) * slope;
+        // Integrate the profile's axial width below the relief end over
+        // the unwrapped helical path. The relief ends within the first turn.
+        const double section = width <= delta ? 2 * width * delta : (delta + width) * (delta + width) / 2;
+        return radius * section;
+    };
+    const auto integrate = [&](double a, double b) {
+        const double middle = (a + b) / 2, half = (b - a) / 2, sampleOffset = half / std::sqrt(3.0);
+        // Two-point Gauss integration is exact for each cubic segment.
+        return half * (integrand(middle - sampleOffset) + integrand(middle + sampleOffset));
+    };
+    const double alreadyGrooved = kTwoPi / pitch * (integrate(lo, transition) + integrate(transition, hi));
+    return threadRemovalVolume(groove, internal, stockRadius, pitch, options.length)
+        + kPi * std::abs(band.entryRadius * band.entryRadius - stockRadius * stockRadius) * band.endOfEntry - alreadyGrooved;
+}
+
+int metricThreadMouthOrdinal(const ShapeMap &edges, const gp_Circ &nominal) {
+    int match = 0;
+    for (int ordinal = 1; ordinal <= edges.Extent(); ++ordinal) {
+        const auto circle = completeCircle(TopoDS::Edge(edges(ordinal)));
+        if (!circle || !sameCircle(*circle, nominal)) { continue; }
+        if (match) { return 0; }
+        match = ordinal;
+    }
+    return match;
+}
+
+bool tagMetricThreadMouth(MCGShape &shape, double radius, const char *seed) {
+    const auto edges = mapShapes(shape.solid, TopAbs_EDGE);
+    const auto ordinal = metricThreadMouthOrdinal(edges, gp_Circ(gp_Ax2(gp_Pnt(), gp_Dir(0, 0, 1)), radius));
+    if (!ordinal) { return false; }
+    const auto key = subshapeKey("thread", "entry-rim", seed);
+    const auto publish = [&](std::vector<ShapeTag> &tags) {
+        auto *previous = findTag(tags, [&](const ShapeTag &tag) { return tag.shape.IsSame(edges(ordinal)); });
+        if (!previous) { tags.push_back({edges(ordinal), key, static_cast<uint32_t>(ordinal)}); }
+        else if (previous->key != key) { shape.referenceAliases.push_back(*previous); previous->key = key; }
+    };
+    publish(shape.tags);
+    if (!shape.stableTags.empty()) { publish(shape.stableTags); }
+    shape.invalidateLookupCache();
+    return true;
+}
+
+bool verifyMetricThreadPhase(const TopoDS_Shape &source, const TopoDS_Shape &finished, bool internal, double stockRadius,
+                             const MetricThreadBand &band, MCGThreadOptions options) {
+    BRepClass3d_SolidClassifier stock(source), result(finished);
+    const double radius = internal ? (stockRadius + band.groove.outerRadius) / 2 : (band.groove.innerRadius + stockRadius) / 2;
+    for (const double turn : {0.25, options.length / options.pitch - 0.25}) {
+        const double z = band.first + turn * options.pitch;
+        const double angle = band.groove.phase + (options.leftHand ? -1 : 1) * kTwoPi * turn;
+        if (!leadSample(stock, radius, z, angle, TopAbs_IN) || !leadSample(result, radius, z, angle, TopAbs_OUT)
+            || !leadSample(result, radius, z, angle + kPi, TopAbs_IN)) { return false; }
+    }
+    const double after = band.last + band.halfWidth + 0.02 * options.pitch;
+    for (int sample = 0; sample < 8; ++sample) {
+        if (!leadSample(result, radius, after, sample * kTwoPi / 8, TopAbs_IN)) { return false; }
+    }
+    return true;
+}
+
+MCGStatus buildAdvancedMetricThread(const MCGShape &target, const ThreadWall &wall, size_t start,
+                                    MCGThreadOptions options, const char *seed,
+                                    const occ::handle<LeadProgress> &progress, MCGShape **out) {
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    const auto stockRadius = wall.cylinder.Radius();
+    const auto band = metricThreadBand(wall.internal, stockRadius, options);
+    const auto pitch = options.pitch;
+    const auto inner = band.entryRadius + (wall.internal ? 0.002 : -0.015) * pitch;
+    const auto outer = band.entryRadius + (wall.internal ? 0.01 : -0.01) * pitch;
+    if (inner <= tolerance || outer <= inner || (wall.internal ? band.entryRadius <= stockRadius : band.entryRadius >= stockRadius)) {
+        return status(MCG_INVALID_INPUT, "The pitch leaves insufficient material for a lead-in.", MCG_INPUT_THREAD_PITCH);
+    }
+    gp_Trsf fromLocal;
+    fromLocal.SetDisplacement(gp_Ax3(), threadFrame(wall, start));
+    const TopLoc_Location placement(fromLocal);
+    const auto stock = copyRelocated(target, placement.Inverted());
+    const auto approach = metricThreadOverlapVolume(stock.solid, metricThreadCylinder(band.radialReach, -0.1 * pitch, 0), progress);
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    if (!approach || *approach > 1e-9) {
+        return status(MCG_INVALID_INPUT, "The selected rim is obstructed. Choose an exposed shaft tip or bore mouth.",
+                      MCG_INPUT_EDGES);
+    }
+    const auto axialStart = translationLocation(gp_Vec(0, 0, band.first - band.halfWidth));
+    if (!threadStockContains(stock, wall.internal, stockRadius, band.groove, options.length + 2 * band.halfWidth, axialStart)) {
+        return status(MCG_INVALID_SHAPE, "The stock cannot retain a continuous wall around this thread.", MCG_INPUT_THREAD_PITCH);
+    }
+    const auto groove = makeFiniteHelicalCutter(band.groove, band.first, pitch, options.length, options.leftHand ? -1 : 1,
+                                                "thread-groove", {seed}, progress);
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    const auto entry = metricThreadEntryTool(wall.internal, band, pitch, seed, progress);
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    if (!groove || !entry) {
+        return status(MCG_INVALID_SHAPE, "OCCT could not construct the finite groove or lead-in.", MCG_INPUT_THREAD_LENGTH);
+    }
+    MCGProperties before{}, after{};
+    if (const auto check = oneValidSolid(stock.solid, before, 2 * kEnvelopeLimit); check.code != MCG_OK) { return check; }
+    BRepAlgoAPI_Cut cut;
+    const bool cutOK = metricThreadBoolean(cut, stock.solid, {groove->solid, entry->solid}, progress, true);
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    if (!cutOK || oneValidSolid(cut.Shape(), after, 2 * kEnvelopeLimit).code != MCG_OK) {
+        return status(MCG_INVALID_SHAPE, "OCCT could not cut the finite groove and lead-in without topology warnings.",
+                      MCG_INPUT_THREAD_LENGTH);
+    }
+    const double expected = metricThreadTotalRemoval(wall.internal, stockRadius, options, band);
+    if (!(expected > 0) || std::abs(before.volume - after.volume - expected) > std::max(1e-5, expected * 2e-4)) {
+        return status(MCG_INVALID_SHAPE, "The modeled thread did not remove the expected groove and lead-in volume.",
+                      MCG_INPUT_THREAD_LENGTH);
+    }
+    auto result = makeResultShape(soleSolid(cut.Shape()), target.bodyKey);
+    if (hasNonManifoldBoundaryEdge(result->solid) || boundaryShellsShareVertex(result->solid)) {
+        return status(MCG_INVALID_SHAPE, "The thread leaves a zero-thickness wall or edge.", MCG_INPUT_THREAD_PITCH);
+    }
+    const double guardMargin = 0.002 * pitch;
+    const auto guard = metricThreadAnnulus(inner, outer, guardMargin, band.endOfEntry - guardMargin, progress);
+    const auto retained = guard.IsNull() ? std::nullopt : metricThreadOverlapVolume(result->solid, guard, progress);
+    const double guardVolume = kPi * (outer * outer - inner * inner) * (band.endOfEntry - 2 * guardMargin);
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    if (!retained || std::abs(*retained - guardVolume) > std::max(1e-8, guardVolume * 0.001)) {
+        return status(MCG_INVALID_SHAPE, "The lead-in needs retained material around the entire opening.", MCG_INPUT_THREAD_PITCH);
+    }
+    const auto remaining = metricThreadOverlapVolume(result->solid, entry->solid, progress);
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    if (!remaining || *remaining > 1e-9 || !verifyMetricThreadPhase(stock.solid, result->solid, wall.internal, stockRadius, band, options)) {
+        return status(MCG_INVALID_SHAPE, "The native solid did not retain a clear lead-in and the requested pitch and hand.",
+                      MCG_INPUT_THREAD_LENGTH);
+    }
+    mapHistory(*result, cut, {&stock, groove.get(), entry.get()});
+    aliasBooleanSource(*result, cut, stock);
+    if (!tagMetricThreadMouth(*result, band.entryRadius, seed)) {
+        return status(MCG_INVALID_SHAPE, "The lead-in could not establish a unique circular entry rim.", MCG_INPUT_EDGES);
+    }
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    relocateBooleanGeometry(*result, placement);
+    *out = result.release();
+    return status();
+}
+}
+
+MCGStatus mcg_thread_with_options(const MCGShape *target, const char *wallKey, const char *startKey, MCGThreadOptions options,
+                                  const char *seed, MCGShouldCancel shouldCancel, const void *context, MCGShape **out) {
+    if (!out || !seed || !*seed) { return status(MCG_INVALID_INPUT, "A shape output and feature seed are required."); }
+    *out = nullptr;
+    if (!options.advanced) {
+        return mcg_thread(target, wallKey, startKey, options.nominalDiameter, options.pitch, options.length, seed, out);
+    }
+    if (const auto check = validateAdvancedThreadOptions(options); check.code != MCG_OK) { return check; }
+    return guarded([&] {
+        occ::handle<LeadProgress> progress;
+        if (shouldCancel) { progress = new LeadProgress(shouldCancel, context); }
+        if (leadCancelled(progress)) { return cancelledModeledThread(); }
+        ThreadWall wall;
+        size_t start = 0;
+        if (const auto check = resolveThreadSupport(target, wallKey, startKey, wall, start); check.code != MCG_OK) { return check; }
+        if (const auto check = checkAdvancedMetricThreadFit(wall, options); check.code != MCG_OK) { return check; }
+        const auto result = guarded([&] { return buildAdvancedMetricThread(*target, wall, start, options, seed, progress, out); });
+        return result.code != MCG_OK && leadCancelled(progress) ? cancelledModeledThread() : result;
+    });
+}
+
+MCGStatus mcg_thread_entry_radius(const MCGShape *threaded, MCGPoint startCenter, MCGPoint inward, int32_t isInternal,
+                                  double stockDiameter, MCGThreadOptions options, double *radius) {
+    if (!radius) { return status(MCG_INVALID_INPUT, "A thread entry radius output is required."); }
+    *radius = 0;
+    gp_Pnt origin;
+    gp_Dir axis;
+    if (!threaded || !parseOriginNormal(startCenter, inward, origin, axis) || !dimension(stockDiameter)
+        || (isInternal != 0 && isInternal != 1)) {
+        return status(MCG_INVALID_INPUT, "A valid thread and entry placement are required.");
+    }
+    if (!options.advanced) { *radius = stockDiameter / 2; return status(); }
+    if (const auto check = validateAdvancedThreadOptions(options); check.code != MCG_OK) { return check; }
+    return guarded([&] {
+        const auto band = metricThreadBand(isInternal != 0, stockDiameter / 2, options);
+        if (!(band.entryRadius > tolerance)) { return status(); }
+        const gp_Circ nominal(gp_Ax2(origin, axis), band.entryRadius);
+        const auto edges = mapShapes(threaded->solid, TopAbs_EDGE);
+        if (const auto ordinal = metricThreadMouthOrdinal(edges, nominal)) {
+            *radius = BRepAdaptor_Curve(TopoDS::Edge(edges(ordinal))).Circle().Radius();
+        }
+        return status();
+    });
 }
 
 MCGStatus mcg_make_lead_screw(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,

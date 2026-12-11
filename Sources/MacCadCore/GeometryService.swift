@@ -36,7 +36,7 @@ public struct GeometryFailure: LocalizedError, Sendable {
         case MCG_INPUT_FLOOR_THICKNESS: [.floorThickness]; case MCG_INPUT_CHAMFER_ANGLE: [.chamferAngle]
         case MCG_INPUT_FILLET_END_RADIUS: [.filletEndRadius]; case MCG_INPUT_DRILL_POINT_ANGLE: [.drillPointAngle]
         case MCG_INPUT_THREAD_DIAMETER: [.threadDiameter]; case MCG_INPUT_THREAD_PITCH: [.threadPitch]
-        case MCG_INPUT_THREAD_LENGTH: [.threadLength]
+        case MCG_INPUT_THREAD_LENGTH: [.threadLength]; case MCG_INPUT_THREAD_START_OFFSET: [.threadStartOffset]
         case MCG_INPUT_EXTRUDE_DRAFT_ANGLE: [.extrudeDraftAngle]
         case MCG_INPUT_HOLE_END_FACE: [.endFace]; default: []
         }
@@ -1424,6 +1424,38 @@ public final class GeometryService: Sendable {
         }
     }
 
+    private static func threadOptions(_ parameters: ThreadParameters) -> MCGThreadOptions {
+        MCGThreadOptions(nominalDiameter: parameters.nominalDiameter, pitch: parameters.pitch, length: parameters.length,
+                         startOffset: parameters.startOffset ?? 0, catalogPilotDiameter: parameters.catalogPilotDiameter ?? 0,
+                         leftHand: parameters.hand == .left ? 1 : 0, advanced: parameters.usesAdvancedGeometry ? 1 : 0)
+    }
+
+    public func thread(_ solid: Solid, wall: String, start: String, parameters: ThreadParameters, id: CADID) async throws -> Solid {
+        guard parameters.usesAdvancedGeometry else {
+            return try await thread(solid, wall: wall, start: start, nominalDiameter: parameters.nominalDiameter,
+                                    pitch: parameters.pitch, length: parameters.length, id: id)
+        }
+        return try await runLeadHardware(id: id) { seed, cancellation, output in
+            wall.withCString { wallKey in
+                start.withCString { rimKey in
+                    mcg_thread_with_options(solid.pointer, wallKey, rimKey, Self.threadOptions(parameters), seed,
+                                             WorkerCancellation.nativeCheck, cancellation, output)
+                }
+            }
+        }
+    }
+
+    /// Verifies the actual complete lead-in rim before projecting a drawing leader.
+    public func threadEntryRadius(of threaded: Solid, stockDiameter: Double, startCenter: SIMD3<Double>,
+                                  inward: SIMD3<Double>, isInternal: Bool, parameters: ThreadParameters) async throws -> Double? {
+        try await run {
+            var radius: Double = 0
+            try Self.check(mcg_thread_entry_radius(threaded.pointer, MCGPoint(startCenter), MCGPoint(inward), isInternal ? 1 : 0,
+                                                   stockDiameter, Self.threadOptions(parameters), &radius))
+            return radius > 0 ? radius : nil
+        }
+    }
+
     public func socketHeadFastener(_ parameters: SocketHeadFastenerParameters, id: CADID) async throws -> Solid {
         let head = parameters.size.socketHead
         return try await runWithCString(id.description) { seed in
@@ -1471,9 +1503,9 @@ public final class GeometryService: Sendable {
         return try await runWithCString(wall) { wallKey in
             try start.withCString { rimKey in
                 var unchanged: Int32 = 0
-                try Self.check(mcg_thread_region_unchanged(stock.pointer, previous.pointer, current.pointer, wallKey, rimKey,
-                                                           parameters.nominalDiameter, parameters.pitch, parameters.length,
-                                                           placement, MCGPoint(translation), &unchanged))
+                try Self.check(mcg_thread_region_unchanged_with_options(stock.pointer, previous.pointer, current.pointer,
+                                                                        wallKey, rimKey, Self.threadOptions(parameters),
+                                                                        placement, MCGPoint(translation), &unchanged))
                 return unchanged != 0
             }
         }
@@ -1490,10 +1522,10 @@ public final class GeometryService: Sendable {
                 return try withExtendedLifetime(addedBodies) {
                     try operands.withUnsafeBufferPointer { buffer in
                         var unchanged: Int32 = 0
-                        try Self.check(mcg_thread_region_unchanged_at_pose(stock.pointer, previous.pointer, current.pointer, wallKey, rimKey,
-                                                                           parameters.nominalDiameter, parameters.pitch, parameters.length,
-                                                                           MCGPoint(startCenter), MCGPoint(inward), lengthScale,
-                                                                           buffer.baseAddress, buffer.count, &unchanged))
+                        try Self.check(mcg_thread_region_unchanged_at_pose_with_options(stock.pointer, previous.pointer, current.pointer,
+                                                                                        wallKey, rimKey, Self.threadOptions(parameters),
+                                                                                        MCGPoint(startCenter), MCGPoint(inward), lengthScale,
+                                                                                        buffer.baseAddress, buffer.count, &unchanged))
                         return unchanged != 0
                     }
                 }
@@ -1513,10 +1545,10 @@ public final class GeometryService: Sendable {
                 return try withExtendedLifetime(otherOperands) {
                     try operands.withUnsafeBufferPointer { buffer in
                         var relation = MCG_THREAD_INTERSECTION_INTERSECTS
-                        try Self.check(mcg_thread_intersection_relation(stock.pointer, current.pointer, wallKey, rimKey,
-                                                                        parameters.nominalDiameter, parameters.pitch, parameters.length,
-                                                                        MCGPoint(startCenter), MCGPoint(inward), lengthScale,
-                                                                        buffer.baseAddress, buffer.count, &relation))
+                        try Self.check(mcg_thread_intersection_relation_with_options(stock.pointer, current.pointer, wallKey,
+                                                                                    rimKey, Self.threadOptions(parameters),
+                                                                                    MCGPoint(startCenter), MCGPoint(inward), lengthScale,
+                                                                                    buffer.baseAddress, buffer.count, &relation))
                         switch relation {
                         case MCG_THREAD_INTERSECTION_RETAINED: return .retained
                         case MCG_THREAD_INTERSECTION_DISCARDED: return .discarded
@@ -1537,10 +1569,9 @@ public final class GeometryService: Sendable {
         try await runWithCString(wall) { wallKey in
             try start.withCString { rimKey in
                 var relation = MCG_THREAD_SPLIT_INTERSECTS
-                try Self.check(mcg_thread_split_relation(stock.pointer, wallKey, rimKey, parameters.nominalDiameter,
-                                                         parameters.pitch, parameters.length, MCGPoint(startCenter),
-                                                         MCGPoint(inward), lengthScale, MCGPoint(planeOrigin),
-                                                         MCGPoint(retainedNormal), &relation))
+                try Self.check(mcg_thread_split_relation_with_options(stock.pointer, wallKey, rimKey, Self.threadOptions(parameters),
+                                                                      MCGPoint(startCenter), MCGPoint(inward), lengthScale,
+                                                                      MCGPoint(planeOrigin), MCGPoint(retainedNormal), &relation))
                 switch relation {
                 case MCG_THREAD_SPLIT_RETAINED: return .retained
                 case MCG_THREAD_SPLIT_DISCARDED: return .discarded

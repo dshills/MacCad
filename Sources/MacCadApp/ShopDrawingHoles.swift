@@ -66,15 +66,36 @@ struct ShopDrawingThread: Sendable {
         let radius: Double
     }
 
+    private struct StartNote: Sendable {
+        let point: SIMD3<Double>
+        let unit: LengthUnit
+
+        var text: String {
+            func length(_ value: Double) -> String { "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
+            return "Start X \(length(point.x)) · Y \(length(point.y)) · Z \(length(point.z))"
+        }
+    }
+
     let id: CADID
     let title: String
-    let lines: [String]
+    private let notes: [String]
+    private let start: StartNote?
     let entry: Entry?
     let issue: String?
 
+    var lines: [String] {
+        guard let start else { return notes }
+        return notes + [start.text]
+    }
+
+    private init(id: CADID, title: String, notes: [String], start: StartNote? = nil, entry: Entry?, issue: String?) {
+        self.id = id; self.title = title; self.notes = notes; self.start = start; self.entry = entry; self.issue = issue
+    }
+
     func placed(by pose: AssemblyRigidPose) -> Self {
         let entry = entry.map { Entry(center: pose.point($0.center), outward: pose.rotation.act($0.outward), radius: $0.radius) }
-        return Self(id: id, title: title, lines: lines, entry: entry, issue: issue)
+        let start = start.map { StartNote(point: pose.point($0.point), unit: $0.unit) }
+        return Self(id: id, title: title, notes: notes, start: start, entry: entry, issue: issue)
     }
 
     private struct Placement {
@@ -118,7 +139,7 @@ struct ShopDrawingThread: Sendable {
             guard target.bodyId == body.id || history.contains(source) else { continue }
             try Task.checkCancellation()
             func unavailable(_ issue: String, title: String? = nil) -> Self {
-                Self(id: feature.id, title: title ?? feature.name, lines: [], entry: nil, issue: issue)
+                Self(id: feature.id, title: title ?? feature.name, notes: [], entry: nil, issue: issue)
             }
             guard part.states[feature.id] == .valid, let threaded = part.versions[source] else {
                 threads.append(unavailable(part.states[feature.id]?.message ?? "The Thread result is unavailable."))
@@ -136,7 +157,15 @@ struct ShopDrawingThread: Sendable {
                 }
                 let input = try feature.validatedThreadInputs()
                 let support = try await geometry.threadSupport(stock.scene.solid, wall: input.wall, start: input.rim)
-                let original = Placement(center: support.startCenter, inward: support.inward)
+                let original = Placement(center: support.startCenter, inward: support.inward, isRightHanded: parameters.hand == .right)
+                let entryRadius: Double?
+                if parameters.usesAdvancedGeometry {
+                    do {
+                        entryRadius = try await geometry.threadEntryRadius(of: threaded.scene.solid, stockDiameter: support.stockDiameter,
+                            startCenter: support.startCenter, inward: support.inward, isInternal: support.isInternal, parameters: parameters)
+                    } catch is CancellationError { throw CancellationError() }
+                    catch { entryRadius = nil }
+                } else { entryRadius = support.stockDiameter / 2 }
                 var notesByPlacement: [[BodyFeatureHistory.PlacementStep]: Int] = [:]
                 func record(_ note: Self, for placement: [BodyFeatureHistory.PlacementStep]) {
                     if let index = notesByPlacement[placement] {
@@ -167,17 +196,24 @@ struct ShopDrawingThread: Sendable {
                             continue
                         case .retained(let retained): placement = retained
                         }
-                        let center = placement.center
-                        let entry = Entry(center: center, outward: -placement.inward, radius: support.stockDiameter * placement.scale / 2)
+                        let entry = entryRadius.map {
+                            Entry(center: placement.center, outward: -placement.inward, radius: $0 * placement.scale)
+                        }
+                        let start = placement.center + placement.inward * (parameters.firstHelicalCenterOffset * placement.scale)
                         let diameter = Dimensions.format(parameters.nominalDiameter * placement.scale, unit: .mm)
                         let pitch = Dimensions.format(parameters.pitch * placement.scale, unit: .mm)
+                        let designation: String = if let size = parameters.size {
+                            placement.scale == 1 ? size.label : "Ø\(diameter) mm × \(pitch) mm"
+                        } else { "M\(diameter) × \(pitch)" }
                         let form = support.isInternal ? "Internal" : "External"
                         let hand = placement.isRightHanded ? "Right-hand" : "Left-hand"
                         let depth = min(parameters.length, support.availableLength) * placement.scale
-                        let lines = ["M\(diameter) × \(pitch) · \(form) · \(hand)",
-                                     "Threaded length \(length(depth))",
-                                     "Start X \(length(center.x)) · Y \(length(center.y)) · Z \(length(center.z))"]
-                        record(Self(id: feature.id, title: title, lines: lines, entry: entry, issue: nil), for: placementKey)
+                        var notes = ["\(designation) · \(form) · \(hand)", "Threaded length \(length(depth))"]
+                        if parameters.usesAdvancedGeometry {
+                            notes.append("Start offset \(length((parameters.startOffset ?? 0) * placement.scale))")
+                        }
+                        record(Self(id: feature.id, title: title, notes: notes, start: StartNote(point: start, unit: unit),
+                                    entry: entry, issue: nil), for: placementKey)
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {

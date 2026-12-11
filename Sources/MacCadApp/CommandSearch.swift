@@ -29,7 +29,7 @@ struct CommandSearch: View {
             let solid = "Create or import a solid"
             let (keywords, missing): (String, String) = switch kind {
             case .hole: ("drill blind through countersink counterbore bolt circle layout sketch centers", "Select one planar face")
-            case .thread: ("tap tapped metric screw bolt shaft bore helix threaded pitch internal external", "Create or import a cylindrical bore or shaft")
+            case .thread: ("tap tapped metric unc unf unified screw bolt shaft bore helix pitch internal external left hand relief", "Create or import a cylindrical bore or shaft")
             case .leadScrew: ("leadscrew acme trapezoidal threaded shaft power screw motion left hand starts", "Finish the current edit")
             case .matchingNut: ("nut acme trapezoidal lead screw threaded radial clearance", "Create a Lead Screw")
             case .fastenerBlank: ("insert bolt screw smooth socket head hex allen metric unc unf hardware", "Finish the current edit")

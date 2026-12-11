@@ -4260,6 +4260,21 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    func setThreadSize(_ size: HolePreset.Size?) {
+        guard command?.kind == .thread else { return }
+        changeCommand { $0.setThreadSize(size, unit: unit) }
+    }
+
+    func setThreadHand(_ hand: ThreadParameters.Hand) {
+        guard command?.kind == .thread else { return }
+        changeCommand { $0.threadHand = hand }
+    }
+
+    func setThreadEntryRelief(_ enabled: Bool) {
+        guard command?.kind == .thread else { return }
+        changeCommand { $0.setThreadEntryRelief(enabled, unit: unit) }
+    }
+
     func setThreadReference(_ reference: ModelCommand.ThreadReference, key: String) {
         guard canPickThreadReference(reference), let command, let target = command.target else { return }
         if reference == .wall {

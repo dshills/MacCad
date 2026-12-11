@@ -38,7 +38,7 @@ typedef enum {
     MCG_INPUT_TOOL, MCG_INPUT_EDGES, MCG_INPUT_SUPPORT, MCG_INPUT_AMOUNT, MCG_INPUT_PATH, MCG_INPUT_FACES,
     MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE, MCG_INPUT_FILLET_END_RADIUS, MCG_INPUT_DRILL_POINT_ANGLE,
     MCG_INPUT_HOLE_END_FACE, MCG_INPUT_THREAD_DIAMETER, MCG_INPUT_THREAD_PITCH, MCG_INPUT_THREAD_LENGTH,
-    MCG_INPUT_EXTRUDE_DRAFT_ANGLE
+    MCG_INPUT_EXTRUDE_DRAFT_ANGLE, MCG_INPUT_THREAD_START_OFFSET
 } MCGInputRole;
 
 typedef struct {
@@ -181,10 +181,20 @@ typedef struct {
     double stockDiameter, availableLength;
     MCGPoint startCenter, inward;
 } MCGThreadSupport;
+/* Advanced threads use the finite groove and lead-in. A zero pilot diameter selects custom stock fitting. */
+typedef struct {
+    double nominalDiameter, pitch, length, startOffset, catalogPilotDiameter;
+    int32_t leftHand, advanced;
+} MCGThreadOptions;
 MCGStatus mcg_thread_rims(const MCGShape *target, const char *wall, uint32_t *ordinals, size_t capacity, size_t *count);
 MCGStatus mcg_thread_support(const MCGShape *target, const char *wall, const char *start, MCGThreadSupport *out);
 MCGStatus mcg_thread(const MCGShape *target, const char *wall, const char *start, double nominalDiameter, double pitch,
                      double length, const char *seed, MCGShape **out);
+MCGStatus mcg_thread_with_options(const MCGShape *target, const char *wall, const char *start, MCGThreadOptions options,
+                                  const char *seed, MCGShouldCancel shouldCancel, const void *context, MCGShape **out);
+/* Returns zero if no unique complete native rim matches the expected advanced entry. */
+MCGStatus mcg_thread_entry_radius(const MCGShape *threaded, MCGPoint startCenter, MCGPoint inward, int32_t isInternal,
+                                  double stockDiameter, MCGThreadOptions options, double *radius);
 /* Construct hardware on +Z with its near end at Z=0. Matching nuts expect the canonical screw shape. */
 MCGStatus mcg_make_lead_screw(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,
                              int32_t acme, const char *seed, MCGShape **out);
@@ -202,11 +212,18 @@ MCGStatus mcg_make_matching_nut_cancellable(const MCGShape *screw, double diamet
 MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
                                       const char *wall, const char *start, double nominalDiameter, double pitch, double length,
                                       MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged);
+MCGStatus mcg_thread_region_unchanged_with_options(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                                   const char *wall, const char *start, MCGThreadOptions options,
+                                                   MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged);
 /* Compare actual solids in the same pose around the transformed start and axis of the authored thread. */
 MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
                                              const char *wall, const char *start, double nominalDiameter, double pitch,
                                              double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                              const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged);
+MCGStatus mcg_thread_region_unchanged_at_pose_with_options(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                                           const char *wall, const char *start, MCGThreadOptions options,
+                                                           MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                                           const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged);
 typedef enum {
     MCG_THREAD_INTERSECTION_INTERSECTS, MCG_THREAD_INTERSECTION_RETAINED, MCG_THREAD_INTERSECTION_DISCARDED
 } MCGThreadIntersectionRelation;
@@ -216,12 +233,21 @@ MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape
                                           double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                           const MCGShape *const *otherOperands, size_t otherOperandCount,
                                           MCGThreadIntersectionRelation *relation);
+MCGStatus mcg_thread_intersection_relation_with_options(const MCGShape *stock, const MCGShape *current,
+                                                        const char *wall, const char *start, MCGThreadOptions options,
+                                                        MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                                        const MCGShape *const *otherOperands, size_t otherOperandCount,
+                                                        MCGThreadIntersectionRelation *relation);
 typedef enum { MCG_THREAD_SPLIT_INTERSECTS, MCG_THREAD_SPLIT_RETAINED, MCG_THREAD_SPLIT_DISCARDED } MCGThreadSplitRelation;
 /* Classify the full verification envelope against the half-space pointed to by retainedNormal. */
 MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wall, const char *start,
                                     double nominalDiameter, double pitch, double length,
                                     MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                     MCGPoint planeOrigin, MCGPoint retainedNormal, MCGThreadSplitRelation *relation);
+MCGStatus mcg_thread_split_relation_with_options(const MCGShape *stock, const char *wall, const char *start,
+                                                 MCGThreadOptions options, MCGPoint startCenter, MCGPoint inward,
+                                                 double lengthScale, MCGPoint planeOrigin, MCGPoint retainedNormal,
+                                                 MCGThreadSplitRelation *relation);
 typedef struct { const char *start, *end; } MCGSweepCapKeys;
 size_t mcg_solid_count(const MCGSolids *solids);
 const char *mcg_profile_key(const MCGSolids *solids, size_t index);

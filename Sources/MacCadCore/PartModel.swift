@@ -1531,23 +1531,79 @@ public struct HoleParameters: Codable, Equatable, Sendable {
 public struct ThreadParameters: Codable, Equatable, Sendable {
     public static let diameterRange = 1.0...200.0
     public static let pitchRange = 0.2...10.0
+    /// Saved custom Threads use the original rim-to-depth geometry.
     public static let maximumTurns = 32.0
+    public static let advancedMaximumTurns = 12.0
+    public static let startOffsetRange = 0.0...100_000.0
+
+    public enum Hand: String, CaseIterable, Codable, Hashable, Sendable { case right, left }
 
     public let nominalDiameter: Double
     public let pitch: Double
     public let length: Double
+    public let size: HolePreset.Size?
+    public let hand: Hand
+    /// Nonnegative distance added after the built-in runout at the selected rim.
+    /// An explicit zero uses the finite thread and lead-in; nil retains the original cut.
+    public let startOffset: Double?
 
-    public init(nominalDiameter: Double, pitch: Double, length: Double) throws {
+    public var usesAdvancedGeometry: Bool { startOffset != nil }
+    public var catalogPilotDiameter: Double? { size.map { HolePreset(size: $0, kind: .tapDrill).diameter } }
+    /// Axial location of the first helical center from the selected rim, including the native runout.
+    public var firstHelicalCenterOffset: Double { startOffset.map { $0 + 0.55 * pitch } ?? 0 }
+
+    public init(nominalDiameter: Double, pitch: Double, length: Double, size: HolePreset.Size? = nil,
+                hand: Hand = .right, startOffset: Double? = nil) throws {
+        guard startOffset != nil || (size == nil && hand == .right) else {
+            throw ModelInputError("Enter a start offset for a catalog or left-hand thread.", fields: .threadStartOffset)
+        }
         self.nominalDiameter = try requireInRange(nominalDiameter, Self.diameterRange,
                                                  "Enter a nominal diameter from 1 to 200 mm.", fields: .threadDiameter)
         self.pitch = try requireInRange(pitch, Self.pitchRange, "Enter a pitch from 0.2 to 10 mm.", fields: .threadPitch)
-        self.length = try requireInRange(length, pitch...(Self.maximumTurns * pitch),
-                                         "Enter a threaded length from one to 32 pitches.", fields: .threadLength)
+        if let size {
+            guard nominalDiameter == size.nominalDiameter else {
+                throw ModelInputError("The nominal diameter must match the selected thread size.", fields: .threadDiameter)
+            }
+            guard pitch == size.pitch else {
+                throw ModelInputError("The pitch must match the selected thread size.", fields: .threadPitch)
+            }
+        }
+        if let startOffset {
+            try requireInRange(startOffset, Self.startOffsetRange, "Enter a start offset from 0 to 100,000 mm.", fields: .threadStartOffset)
+            // An explicit unit conversion can round an exact whole number of pitches by one ULP.
+            let maximum = Self.advancedMaximumTurns * pitch
+            try requireInRange(length, pitch.nextDown...maximum.nextUp,
+                               "Enter a threaded length from one to 12 pitches.", fields: .threadLength)
+        } else {
+            try requireInRange(length, pitch...(Self.maximumTurns * pitch),
+                               "Enter a threaded length from one to 32 pitches.", fields: .threadLength)
+        }
+        self.length = length
+        self.size = size
+        self.hand = hand
+        self.startOffset = startOffset
+    }
+
+    public init(size: HolePreset.Size, length: Double, hand: Hand = .right, startOffset: Double = 0) throws {
+        try self.init(nominalDiameter: size.nominalDiameter, pitch: size.pitch, length: length, size: size,
+                      hand: hand, startOffset: startOffset)
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["nominalDiameter", "pitch", "length"])
-        try self.init(nominalDiameter: object.get("nominalDiameter"), pitch: object.get("pitch"), length: object.get("length"))
+        let object = try decoder.wireContainer(requiring: ["nominalDiameter", "pitch", "length", "size", "hand", "startOffset"])
+        try self.init(nominalDiameter: object.get("nominalDiameter"), pitch: object.get("pitch"), length: object.get("length"),
+                      size: object.getPresent("size"), hand: object.getPresent("hand") ?? .right,
+                      startOffset: object.getPresent("startOffset"))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        try object.encode(nominalDiameter, forKey: "nominalDiameter")
+        try object.encode(pitch, forKey: "pitch")
+        try object.encode(length, forKey: "length")
+        try object.encodeIfPresent(size, forKey: "size")
+        if usesAdvancedGeometry { try object.encode(hand, forKey: "hand") }
+        try object.encodeIfPresent(startOffset, forKey: "startOffset")
     }
 }
 

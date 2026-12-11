@@ -75,6 +75,7 @@
 		F110A7101C23400000000006 /* FittedPartTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000005 /* FittedPartTests.swift */; };
 		1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAD5C4E0010000000000003 /* LeadScrewTests.swift */; };
 		F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000003 /* HardwareCatalogTests.swift */; };
+		F457E5010000000000000006 /* AdvancedThreadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000005 /* AdvancedThreadTests.swift */; };
 		5C4E0D410000000000000004 /* ScrewDriveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E0D410000000000000003 /* ScrewDriveTests.swift */; };
 		C0F160010000000000000008 /* ModelConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000007 /* ModelConfigurationTests.swift */; };
 		57A100010000000000000006 /* ConfigurationSTLArchiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000005 /* ConfigurationSTLArchiveTests.swift */; };
@@ -256,6 +257,7 @@
 		F110A7101C23400000000005 /* FittedPartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartTests.swift; sourceTree = "<group>"; };
 		1EAD5C4E0010000000000003 /* LeadScrewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadScrewTests.swift; sourceTree = "<group>"; };
 		F457E5010000000000000003 /* HardwareCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareCatalogTests.swift; sourceTree = "<group>"; };
+		F457E5010000000000000005 /* AdvancedThreadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedThreadTests.swift; sourceTree = "<group>"; };
 		5C4E0D410000000000000003 /* ScrewDriveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrewDriveTests.swift; sourceTree = "<group>"; };
 		C0F160010000000000000007 /* ModelConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelConfigurationTests.swift; sourceTree = "<group>"; };
 		57A100010000000000000005 /* ConfigurationSTLArchiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationSTLArchiveTests.swift; sourceTree = "<group>"; };
@@ -324,6 +326,7 @@
 				F110A7101C23400000000005 /* FittedPartTests.swift */,
 				1EAD5C4E0010000000000003 /* LeadScrewTests.swift */,
 				F457E5010000000000000003 /* HardwareCatalogTests.swift */,
+				F457E5010000000000000005 /* AdvancedThreadTests.swift */,
 				5C4E0D410000000000000003 /* ScrewDriveTests.swift */,
 				C0F160010000000000000007 /* ModelConfigurationTests.swift */,
 				57A100010000000000000005 /* ConfigurationSTLArchiveTests.swift */,
@@ -847,6 +850,7 @@
 				F110A7101C23400000000006 /* FittedPartTests.swift in Sources */,
 				1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */,
 				F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */,
+				F457E5010000000000000006 /* AdvancedThreadTests.swift in Sources */,
 				5C4E0D410000000000000004 /* ScrewDriveTests.swift in Sources */,
 				C0F160010000000000000008 /* ModelConfigurationTests.swift in Sources */,
 				57A100010000000000000006 /* ConfigurationSTLArchiveTests.swift in Sources */,

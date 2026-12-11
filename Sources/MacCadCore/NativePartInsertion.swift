@@ -14,7 +14,7 @@ public struct NativePartInsertion: Sendable {
     private let features: [Feature]
     private let joints: [AssemblyJoint]
     private let drives: [ScrewDrive]
-    private let leadHardwareBodies: Set<CADID>
+    private let threadedBodies: Set<CADID>
     private let featureIDs: [CADID: CADID]
     private let bodyIDs: [CADID: CADID]
     private let relationshipIDs: [CADID: CADID]
@@ -26,7 +26,7 @@ public struct NativePartInsertion: Sendable {
         guard !features.isEmpty else { throw Self.invalid("The source document has no editable features to insert.") }
         joints = selection == .all ? source.package.manifest.assemblyJoints : []
         drives = selection == .all ? source.package.manifest.screwDrives : []
-        leadHardwareBodies = Set(features.filter(\.isLeadHardware).flatMap { $0.outputs.map(\.bodyId) })
+        threadedBodies = Set(features.filter(\.buildsThreadedGeometry).flatMap { $0.outputs.map(\.bodyId) })
         let existing = destination.package.manifest.assemblyConfiguration
         guard existing.joints.count + existing.drives.count + joints.count + drives.count <= AssemblyJoint.maximumCount else {
             throw Self.invalid("Inserting this model would exceed the assembly relationship limit.")
@@ -433,7 +433,7 @@ public struct NativePartInsertion: Sendable {
         for output in original.outputs {
             let version = BodyVersion(output.bodyId, original.id)
             if let old = source.versions[version], let new = current.versions[mapped(version)],
-               try await !Self.sameSolid(old, new, compareBRep: leadHardwareBodies.contains(output.bodyId), using: geometry) {
+               try await !Self.sameSolid(old, new, compareBRep: threadedBodies.contains(output.bodyId), using: geometry) {
                 throw cannotReplay(original, "A copied solid changed its shape or placement.")
             }
         }
@@ -460,7 +460,7 @@ public struct NativePartInsertion: Sendable {
                   1 - abs(simd_dot(before.rotation.vector, after.rotation.vector)) < 1e-10,
                   let state = source.active[original.child.bodyID],
                   let old = source.assembledBody(state), let new = current.assembledBody(mapped(state)),
-                  try await Self.sameSolid(old, new, compareBRep: leadHardwareBodies.contains(original.child.bodyID), using: geometry) else {
+                  try await Self.sameSolid(old, new, compareBRep: threadedBodies.contains(original.child.bodyID), using: geometry) else {
                 throw Self.invalid("Could not preserve the saved pose of assembly joint ‘\(original.name)’.")
             }
         }
@@ -541,8 +541,8 @@ public struct NativePartInsertion: Sendable {
 }
 
 private extension Feature {
-    var isLeadHardware: Bool {
-        switch parameters { case .leadScrew, .matchingNut: true; default: false }
+    var buildsThreadedGeometry: Bool {
+        switch parameters { case .thread, .leadScrew, .matchingNut: true; default: false }
     }
 
     var isNativeImport: Bool {

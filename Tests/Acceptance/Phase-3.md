@@ -2957,6 +2957,18 @@ The final focused Xcode run passed eight checks in 8.11 seconds. It included the
 
 The December 11, 2026 full Xcode rerun passed 893 tests with three opt-in skips and zero failures in 269.03 seconds of testing. Source checksums matched before and after the run. All test instances exited, managed scratch was empty, and the recovery inventory matched its baseline.
 
+## Catalog threads with entry relief
+
+Built right- and left-hand M3 threads on native shafts and pilot bores. The section tests measured the entry diameters and confirmed that the groove rotates by the expected signed quarter turn across one-quarter pitch. The modeled volumes agreed with the groove and entry-relief calculations. Both matching pairs engaged by 0.5 mm with zero measured interference. The native cutter rejected the wrong tap-drill diameter, a thin bore wall, a shaft without the required runout, and a rim blocked by a shoulder. Exported a left-hand 1/4-28 UNF bore through STEP and reimported one solid with matching bounds and volume.
+
+In the hosted MacCad editor, previewed a left-hand M3 shaft with a named 0.75 mm offset. An excessive offset kept the last valid preview visible and disabled Apply. Applied the valid Thread and verified the drawing leader used the physical relieved rim at Z = 5 mm while the note placed the first groove center at Z = 3.975 mm. Checked both positions after an assembly translation. Editing the named offset rebuilt the same body through Undo, Redo, and native save and reopen. Reusable insertion verified the exact rebuilt B-rep and retained the size, hand, and named offset on a new body identity.
+
+The mirrored shaft's callout reported a right-hand thread. A side notch beyond the thread preserved the note. Moving the notch into the groove or splitting through the offset groove rejected the stale note. Saved three-field custom Thread records retained their original geometry mode and 32-pitch limit. The existing custom shaft workflow and modeled fit checks remained in the focused run.
+
+Rendered and visually inspected the final native A3 PDF. The orthographic views showed the groove and the relieved tip, and the Top leader ended at the physical opening rim. The note recorded the M3 × 0.5 designation, left hand, 2 mm engagement, 0.75 mm offset, and Z = 3.975 mm groove start. All seven focused Xcode checks passed in 23.16 seconds.
+
+The December 11, 2026 full Xcode run reported 898 passes, three opt-in skips, and zero failures in 281.26 seconds of testing. The source checksums matched the focused snapshot. All test instances exited, managed scratch was empty, and recovery matched its baseline.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

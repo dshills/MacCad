@@ -1590,9 +1590,14 @@ struct WorkspaceView: View {
             return [.init("Neutral face", .text(feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face")),
                     .init("Walls", .count(max(0, feature.inputs.count - 2))), .init("Draft angle", .angle(p.angle), input: .amount)]
         case .thread(let p):
-            return [.init("Nominal Diameter", .length(p.nominalDiameter), input: .threadDiameter),
-                    .init("Pitch", .length(p.pitch), input: .threadPitch),
-                    .init("Threaded Length", .length(p.length), input: .threadLength)]
+            var values: [FeatureValue] = [.init("Thread Size", .text(p.size?.label ?? "Custom")),
+                                          .init("Nominal Diameter", .length(p.nominalDiameter), input: p.size == nil ? .threadDiameter : nil),
+                                          .init("Pitch", .length(p.pitch), input: p.size == nil ? .threadPitch : nil),
+                                          .init("Hand", .text(p.hand == .right ? "Right Hand" : "Left Hand")),
+                                          .init("Entry Profile", .text(p.usesAdvancedGeometry ? "Relieved" : "Legacy")),
+                                          .init("Threaded Length", .length(p.length), input: .threadLength)]
+            if p.usesAdvancedGeometry { values.append(.init("Start Offset", .length(p.startOffset ?? 0), input: .threadStartOffset)) }
+            return values
         case .leadScrew(let p):
             return leadScrewValues(p, editable: true) + [.init("Shaft Length", .length(p.length), input: .threadLength)]
         case .socketHeadFastener(let p):
@@ -3620,6 +3625,7 @@ private struct ModelingInspectorView: View {
         let wall = walls.first { $0.key == document.threadWallRequest?.wall }
         let mesh = command.target.flatMap { document.authoringPart.versions[$0]?.scene.mesh }
         let rim = command.threadRim.flatMap { key in rims.first { $0.key == mesh?.preferredEdgeReference(key) } }
+        let stock = rim ?? rims.first
         let unit = document.unit
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
@@ -3649,20 +3655,57 @@ private struct ModelingInspectorView: View {
                 }
                 if let issue = document.threadRimIssue { Text(issue).font(.caption).foregroundStyle(style.invalid) }
             }.modelInput(.edges, issue: document.inputIssue, tint: style.invalid)
-            if let stock = rim ?? rims.first {
-                LabeledContent("Thread", value: stock.isInternal ? "Internal · Right-hand" : "External · Right-hand")
+            if let stock {
+                LabeledContent("Form", value: stock.isInternal ? "Internal" : "External")
                 LabeledContent(stock.isInternal ? "Pilot Bore" : "Shaft Diameter",
                                value: "\(Dimensions.format(stock.stockDiameter, unit: unit)) \(unit.rawValue)")
                 LabeledContent("Available Length", value: "\(Dimensions.format(stock.availableLength, unit: unit)) \(unit.rawValue)")
             }
-            labeledDimension("Nominal Diameter (\(unit.rawValue))", label: "Nominal thread diameter", input: .threadDiameter)
-            labeledDimension("Pitch (\(unit.rawValue))", label: "Thread pitch", input: .threadPitch)
-            labeledDimension("Threaded Length (\(unit.rawValue))", label: "Threaded length", input: .threadLength)
-            Text("The thread starts at the chosen rim and runs into the cylindrical wall.")
-                .font(.caption).foregroundStyle(.secondary)
+            threadProfileFields(unit: unit, isInternal: stock?.isInternal == true)
         }
         .task(id: document.threadWallRequest) {
             if let request = document.threadWallRequest { await document.loadThreadRims(request) }
+        }
+    }
+
+    private func threadProfileFields(unit: LengthUnit, isInternal: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Thread Size", selection: Binding(get: { command.threadSize }, set: document.setThreadSize)) {
+                Text("Custom Diameter & Pitch").tag(nil as HolePreset.Size?)
+                hardwareSizeOptions
+            }.pickerStyle(.menu)
+            if let size = command.threadSize {
+                LabeledContent("Nominal Diameter", value: size.unit.formatEditableLength(size.nominalDiameter))
+                    .modelInput(.threadDiameter, issue: document.inputIssue, tint: style.invalid)
+                LabeledContent("Pitch", value: size.unit.formatEditableLength(size.pitch))
+                    .modelInput(.threadPitch, issue: document.inputIssue, tint: style.invalid)
+                if isInternal {
+                    let pilot = HolePreset(size: size, kind: .tapDrill)
+                    LabeledContent("Catalog Pilot Diameter", value: size.unit.formatEditableLength(pilot.diameter))
+                        .font(.caption)
+                }
+            } else {
+                labeledDimension("Nominal Diameter (\(unit.rawValue))", label: "Nominal thread diameter", input: .threadDiameter)
+                labeledDimension("Pitch (\(unit.rawValue))", label: "Thread pitch", input: .threadPitch)
+            }
+            Picker("Hand", selection: Binding(get: { command.threadHand }, set: document.setThreadHand)) {
+                Text("Right Hand").tag(ThreadParameters.Hand.right)
+                Text("Left Hand").tag(ThreadParameters.Hand.left)
+            }
+            Toggle("Entry Relief", isOn: Binding(get: { command.usesThreadEntryRelief }, set: document.setThreadEntryRelief))
+                .disabled(command.threadReliefRequired)
+                .help(command.threadReliefRequired ? "Catalog sizes and left-hand threads use an entry relief"
+                      : "Enable a relieved entry and start offset for this custom thread")
+            labeledDimension("Threaded Length (\(unit.rawValue))", label: "Threaded length", input: .threadLength)
+            if command.usesThreadEntryRelief {
+                labeledDimension("Start Offset (\(unit.rawValue))", label: "Thread start offset", input: .threadStartOffset)
+                    .help("Additional setback from the chosen rim along the cylindrical wall")
+                Text("Use 1–12 pitches of thread and leave room for entry and runout.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("The thread starts at the chosen rim. Use 1–32 pitches.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

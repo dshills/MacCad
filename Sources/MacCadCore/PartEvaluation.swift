@@ -1147,8 +1147,7 @@ public struct PartEvaluator: Sendable {
             let input = try feature.validatedThreadInputs(), target = try result.target(input.target)
             let solid: Solid
             do {
-                solid = try await geometry.thread(target, wall: input.wall, start: input.rim, nominalDiameter: parameters.nominalDiameter,
-                                                  pitch: parameters.pitch, length: parameters.length, id: feature.id)
+                solid = try await geometry.thread(target, wall: input.wall, start: input.rim, parameters: parameters, id: feature.id)
             } catch let failure as GeometryFailure where failure.kind == .reference
                 || (failure.kind == .unsupportedTopology && failure.fields == [.faces])
                 || (failure.kind == .invalidInput && failure.fields == [.edges]) {

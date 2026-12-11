@@ -32,7 +32,7 @@ private extension ModelInputError.Field {
         case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
-             .threadDiameter, .threadPitch, .threadLength, .fitClearance, .nutClearance: true
+             .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance: true
         default: false
         }
     }
@@ -930,6 +930,11 @@ struct ModelCommand: Equatable {
     private var retainsInactiveHoleOrbit = false
     private var restoresPitchCircle = false
     var threadWall: String?, threadRim: String?
+    private(set) var threadSize: HolePreset.Size?
+    var threadHand = ThreadParameters.Hand.right
+    fileprivate var hasThreadStartOffset = false
+    var threadReliefRequired: Bool { threadSize != nil || threadHand == .left }
+    var usesThreadEntryRelief: Bool { threadReliefRequired || hasThreadStartOffset }
     var leadScrewFamily = LeadScrewFamily.trapezoidal, leadScrewHand = LeadScrewHand.right
     var fastenerSize = HolePreset.Size.m3
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
@@ -953,7 +958,7 @@ struct ModelCommand: Equatable {
             .rotation(0): "0", .rotation(1): "0", .rotation(2): "0",
             .translation(0): "0", .translation(1): "0", .translation(2): "0",
             .pivot(0): "0", .pivot(1): "0", .pivot(2): "0",
-            .alignmentGap: "0", .alignmentTwist: "0",
+            .alignmentGap: "0", .alignmentTwist: "0", .threadStartOffset: "0",
         ], originals: originals)
     }
 
@@ -966,11 +971,34 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.thickness ?? 2, for: .amount, unit: unit)
     }
     mutating func loadThreadDimensions(_ values: ThreadParameters?, unit: LengthUnit) {
+        threadSize = values?.size; threadHand = values?.hand ?? .right
+        hasThreadStartOffset = values?.startOffset != nil
         let dimensions: [(ModelInputError.Field, Double)] = [(.threadDiameter, values?.nominalDiameter ?? 10),
                                                             (.threadPitch, values?.pitch ?? 1.5),
-                                                            (.threadLength, values?.length ?? 6)]
+                                                            (.threadLength, values?.length ?? 6),
+                                                            (.threadStartOffset, values?.startOffset ?? 0)]
         for (field, value) in dimensions {
             fields.setLoaded(value, for: field, unit: unit)
+        }
+    }
+
+    mutating func setThreadSize(_ size: HolePreset.Size?, unit: LengthUnit) {
+        guard threadSize != size else { return }
+        threadSize = size
+        guard let size else { return }
+        hasThreadStartOffset = true
+        for (field, value) in [(ModelInputError.Field.threadDiameter, size.nominalDiameter), (.threadPitch, size.pitch)] {
+            fields.formulas[field] = nil
+            fields.reset([field]); fields.setLoaded(value, for: field, unit: unit)
+        }
+    }
+
+    mutating func setThreadEntryRelief(_ enabled: Bool, unit: LengthUnit) {
+        guard enabled || !threadReliefRequired else { return }
+        hasThreadStartOffset = enabled
+        if !enabled {
+            fields.formulas[.threadStartOffset] = nil
+            fields.reset([.threadStartOffset]); fields.setLoaded(0, for: .threadStartOffset, unit: unit)
         }
     }
     mutating func loadLeadScrew(_ parameters: LeadScrewParameters?, unit: LengthUnit) {
@@ -1352,9 +1380,11 @@ struct ModelCommand: Equatable {
             guard let target, let threadWall else { throw ModelInputError("Choose a cylindrical wall.", fields: .faces) }
             guard let threadRim else { throw ModelInputError("Choose a circular start rim on the wall.", fields: .edges) }
             inputs += [.face(target, threadWall), .edge(target, threadRim)]
-            return .thread(try .init(nominalDiameter: dimensionValue(.threadDiameter, unit: unit),
-                                     pitch: dimensionValue(.threadPitch, unit: unit),
-                                     length: dimensionValue(.threadLength, unit: unit)))
+            let offset = usesThreadEntryRelief ? try dimensionValue(.threadStartOffset, unit: unit) : nil
+            return .thread(try .init(nominalDiameter: threadSize?.nominalDiameter ?? dimensionValue(.threadDiameter, unit: unit),
+                                     pitch: threadSize?.pitch ?? dimensionValue(.threadPitch, unit: unit),
+                                     length: dimensionValue(.threadLength, unit: unit), size: threadSize, hand: threadHand,
+                                     startOffset: offset))
         case .leadScrew:
             let starts = try leadScrewStarts(unit: unit)
             return .leadScrew(try .init(family: leadScrewFamily, nominalDiameter: dimensionValue(.threadDiameter, unit: unit),
@@ -1837,10 +1867,12 @@ struct ModelNumericInput {
         case .threadDiameter, .threadPitch, .threadLength:
             let limits: ClosedRange<Double>
             switch (command.kind, field) {
-            case (.thread, .threadDiameter): limits = ThreadParameters.diameterRange
-            case (.thread, .threadPitch): limits = ThreadParameters.pitchRange
+            case (.thread, .threadDiameter) where command.threadSize == nil: limits = ThreadParameters.diameterRange
+            case (.thread, .threadPitch) where command.threadSize == nil: limits = ThreadParameters.pitchRange
             case (.thread, .threadLength):
-                limits = ThreadParameters.pitchRange.lowerBound...(ThreadParameters.maximumTurns * ThreadParameters.pitchRange.upperBound)
+                let turns = command.usesThreadEntryRelief ? ThreadParameters.advancedMaximumTurns : ThreadParameters.maximumTurns
+                let pitch = command.threadSize?.pitch
+                limits = (pitch ?? ThreadParameters.pitchRange.lowerBound)...(turns * (pitch ?? ThreadParameters.pitchRange.upperBound))
             case (.leadScrew, .threadDiameter): limits = LeadScrewParameters.diameterRange
             case (.leadScrew, .threadPitch): limits = LeadScrewParameters.pitchRange
             case (.leadScrew, .threadLength): limits = LeadScrewParameters.lengthRange
@@ -1848,6 +1880,9 @@ struct ModelNumericInput {
             default: return nil
             }
             self.init(field, .length, limits)
+        case .threadStartOffset:
+            guard command.kind == .thread, command.usesThreadEntryRelief else { return nil }
+            self.init(field, .length, ThreadParameters.startOffsetRange)
         case .leadStarts:
             guard command.kind == .leadScrew else { return nil }
             let starts = LeadScrewParameters.startsRange
@@ -1958,11 +1993,13 @@ struct ModelNumericInput {
     func setText(_ text: String, in command: inout ModelCommand) {
         guard text != self.text(in: command) else { return }
         if field == .diameter { command.clearHolePreset() }
+        if field == .threadStartOffset { command.hasThreadStartOffset = true }
         command.editStore(for: field) { $0[field] = text; if kind != .count { $0.type(field) } }
     }
 
     func setExact(_ value: Double, unit: LengthUnit, in command: inout ModelCommand) {
         if field == .diameter { command.clearHolePreset() }
+        if field == .threadStartOffset { command.hasThreadStartOffset = true }
         command.editStore(for: field) {
             switch kind {
             case .count: $0[field] = String(Int(value))

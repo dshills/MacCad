@@ -485,7 +485,11 @@ extension Feature.Parameters {
             return fields
         case .revolve(let p): return [(.amount, .angle)] + patternFields(p.pattern)
         case .draft: return [(.amount, .angle)]
-        case .thread: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length)]
+        case .thread(let p):
+            var fields: [(ModelInputError.Field, ParameterKind)] = p.size == nil ? [(.threadDiameter, .length), (.threadPitch, .length)] : []
+            fields.append((.threadLength, .length))
+            if p.usesAdvancedGeometry { fields.append((.threadStartOffset, .length)) }
+            return fields
         case .socketHeadFastener: return [(.amount, .length)]
         case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
         case .matchingNut: return [(.threadLength, .length), (.nutClearance, .length)]
@@ -670,7 +674,9 @@ extension Feature.Parameters {
         case .draft(let p): return .draft(try DraftParameters(angle: value(.amount, p.angle)))
         case .thread(let p):
             return .thread(try ThreadParameters(nominalDiameter: value(.threadDiameter, p.nominalDiameter),
-                                                pitch: value(.threadPitch, p.pitch), length: value(.threadLength, p.length)))
+                                                pitch: value(.threadPitch, p.pitch), length: value(.threadLength, p.length),
+                                                size: p.size, hand: p.hand,
+                                                startOffset: p.startOffset.map { value(.threadStartOffset, $0) }))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):
