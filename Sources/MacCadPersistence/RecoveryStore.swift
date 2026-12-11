@@ -56,7 +56,9 @@ public enum RecoveryStore {
             return package
         }
 
-        public func discard() throws { try RecoveryStore.removeEntry(entry, in: directory) }
+        public func discard() throws {
+            try RecoveryStore.writeDiscardMarker([quitDiscard], in: directory.deletingLastPathComponent())
+        }
 
         public var quitDiscard: QuitDiscard { QuitDiscard(entry: entry, directory: directory, lease: lease) }
     }
@@ -170,9 +172,7 @@ public enum RecoveryStore {
         var cleaned = true
         for discard in discards {
             do {
-                if try readEntry(discard.directory).discardKey == discard.entry.discardKey {
-                    try removeEntry(discard.entry, in: discard.directory)
-                }
+                try completeDiscard(discard.entry.discardKey, in: discard.directory)
             } catch {
                 cleaned = false
             }
@@ -181,6 +181,7 @@ public enum RecoveryStore {
     }
 
     public static func offers(in root: URL = defaultRoot) async -> [Offer] {
+        finishPublishedDiscards(in: root)
         let children = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
         var discarded: Set<DiscardKey>?
         var offers: [Offer] = []
@@ -215,14 +216,18 @@ public enum RecoveryStore {
 
     private static func discardedKeys(in root: URL) throws -> Set<DiscardKey> {
         // Check after acquiring the session lock so a cleanup interrupted by app termination is visible.
+        try discardMarkers(in: root).values.reduce(into: []) { $0.formUnion($1) }
+    }
+
+    private static func discardMarkers(in root: URL) throws -> [URL: Set<DiscardKey>] {
         let children = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-        var discarded: Set<DiscardKey> = []
+        var markers: [URL: Set<DiscardKey>] = [:]
         for url in children where url.pathExtension == "json" {
             let name = url.deletingPathExtension().lastPathComponent
             guard name.hasPrefix(discardMarkerPrefix),
                   UUID(uuidString: String(name.dropFirst(discardMarkerPrefix.count))) != nil else { continue }
             do {
-                discarded.formUnion(try readRecord(Set<DiscardKey>.self, at: url, limit: discardMarkerLimit))
+                markers[url] = try readRecord(Set<DiscardKey>.self, at: url, limit: discardMarkerLimit)
             } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileReadCorruptFile {
                 // Cleanup may remove another session's marker, and a damaged record cannot identify discarded snapshots.
                 continue
@@ -230,7 +235,25 @@ public enum RecoveryStore {
                 continue
             }
         }
-        return discarded
+        return markers
+    }
+
+    private static func finishPublishedDiscards(in root: URL) {
+        guard let markers = try? discardMarkers(in: root), !markers.isEmpty else { return }
+        let keys = markers.values.reduce(into: Set<DiscardKey>()) { $0.formUnion($1) }
+        let finished = keys.filter { key in
+            let directory = root.appendingPathComponent(key.session.description, isDirectory: true)
+            var info = stat()
+            guard lstat(directory.path, &info) == 0 else { return errno == ENOENT }
+            guard info.st_mode & S_IFMT == S_IFDIR, let lease = try? Lease(directory, create: false) else { return false }
+            return withExtendedLifetime(lease) {
+                do { try completeDiscard(key, in: directory); return true }
+                catch { return false }
+            }
+        }
+        for (marker, keys) in markers where keys.isSubset(of: finished) {
+            try? FileManager.default.removeItem(at: marker)
+        }
     }
 
     private static func readEntry(_ directory: URL) throws -> Entry {
@@ -254,11 +277,18 @@ public enum RecoveryStore {
         return try JSONDecoder().decode(type, from: data)
     }
 
-    private static func removeEntry(_ entry: Entry, in directory: URL) throws {
-        let index = catalog(in: directory)
-        do { try FileManager.default.removeItem(at: index) }
+    private static func completeDiscard(_ key: DiscardKey, in directory: URL) throws {
+        do {
+            let entry = try readEntry(directory)
+            guard entry.id == key.session else { throw CocoaError(.fileReadCorruptFile) }
+            if entry.item == key.item { try removeIfPresent(catalog(in: directory)) }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {}
+        try removeIfPresent(payload(key.item, in: directory))
+    }
+
+    private static func removeIfPresent(_ url: URL) throws {
+        do { try FileManager.default.removeItem(at: url) }
         catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {}
-        try? FileManager.default.removeItem(at: payload(entry.item, in: directory))
     }
 
     private static func catalog(in directory: URL) -> URL { directory.appendingPathComponent("entry.json") }

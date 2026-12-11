@@ -2866,6 +2866,65 @@ final class PhaseThreeTests: XCTestCase {
         try await check(reopened.firstBody(), floorZ: 3)
     }
 
+    @MainActor func testCutToFaceRetainsSettledPreviewWhenReplacingItsEndFace() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let (stock, _) = try await makeStock(in: history, size: Point2(30, 20), thickness: 10)
+        let bottom = try await stock.planarFace(normal: SIMD3(0, 0, -1), geometry: service)
+        let side = try await stock.planarFace(normal: SIMD3(1, 0, 0), geometry: service)
+        var layout = SketchDraft()
+        let contour = try layout.rectangle(Point2(5, 5), Point2(8, 8))
+        layout.entities.append(SketchEntity(.line(Point2(0, 0), Point2(10, 0))))
+        let sketch = try await add(Feature.sketch(layout, offset: 10, name: "Pocket Outline"), to: history)
+        let end = FeatureInput.face(stock.version, bottom)
+        let cut = try await add(.extrude(.init(distance: 8, direction: .reverse, mode: .cut, extent: .toFace,
+                                                 profileCurveIDs: contour.sorted(), endOffset: 2)),
+                                inputs: [.profile(sketch.id), .target(stock.version), end], name: "Pocket To Face", to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        let baseline = document.part.package.manifest
+        document.editFeature(cut.id)
+        await document.previewAndAssert()
+        let original = try document.firstPreviewBody()
+        XCTAssertEqual(original.scene.properties.volume, 5928, accuracy: 1e-8)
+
+        document.toggleModelPlaneFacePicking()
+        XCTAssertTrue(document.isPickingModelPlaneFace)
+        XCTAssertNil(document.preview)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.visibleGeometry.first?.version, stock.version)
+        document.cancelCommand()
+        XCTAssertFalse(document.isPickingModelPlaneFace)
+        XCTAssertFalse(document.isWorking, "Canceling the picker should restore the already evaluated preview.")
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === original.scene.solid)
+
+        document.toggleModelPlaneFacePicking()
+        document.selectCurrent(.init(kind: .face, version: stock.version, key: side))
+        XCTAssertFalse(document.isPickingModelPlaneFace)
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.inputIssue?.fields.contains(.support) == true)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === original.scene.solid)
+        XCTAssertEqual(document.visibleGeometry.first?.version, original.version)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.toggleModelPlaneFacePicking()
+        document.selectCurrent(.init(kind: .face, version: stock.version, key: bottom))
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let recovered = try document.firstPreviewBody()
+        document.toggleModelPlaneFacePicking()
+        document.selectCurrent(.init(kind: .face, version: stock.version, key: bottom))
+        XCTAssertFalse(document.isWorking, "Choosing the same face should leave the current preview ready to apply.")
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === recovered.scene.solid)
+
+        await document.changeAndApply { $0.endOffset = "3 mm" }
+        let applied = try document.firstBody()
+        XCTAssertEqual(applied.version, original.version)
+        XCTAssertEqual(applied.scene.properties.volume, 5937, accuracy: 1e-8)
+        XCTAssertEqual(document.selectedRecord?.inputs, [.profile(sketch.id), .target(stock.version), end])
+    }
+
     func testExtrudeEndOffsetWireIsOptionalAndLimitedToFaceExtent() throws {
         let legacy = Data(#"{"direction":"normal","distance":8,"extent":"toFace","mode":"newBody"}"#.utf8)
         let decoder = JSONDecoder()

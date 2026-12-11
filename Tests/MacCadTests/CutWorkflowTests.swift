@@ -4959,6 +4959,51 @@ final class CutWorkflowTests: XCTestCase {
         try verify(recovered, scaleLabel: "Scale 1:2", ratio: 0.5)
     }
 
+    @MainActor func testShopDrawingHatchesSmallSeparateSectionRegionsAtFixedScale() async throws {
+        let history = makeHistory()
+        let points: [Point2] = [.zero, Point2(156, 0), Point2(156, 24), Point2(148, 24),
+                                Point2(148, 8), Point2(8, 8), Point2(8, 24), Point2(0, 24)]
+        let edges = zip(points, points.dropFirst() + [points[0]]).map { start, end in
+            SketchEntity(.line(start, end))
+        }
+        let sketch = Feature.sketch(SketchDraft(entities: edges))
+        try await append([sketch, .extrude(sketch.id, distance: 8)], to: history)
+        let body = try firstBody(in: history)
+        let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Channel", sectionPosition: .coordinate(16),
+                                                        sectionAxis: .y, in: history.current, geometry: geometry)
+        let mesh = try XCTUnwrap(sheet.sectionMesh)
+        XCTAssertEqual(Set(mesh.faceKeys).count, 2)
+        let rendered = try ShopDrawingPDF.render(sheet, printScale: .oneTenth)
+        XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))
+        let document = try XCTUnwrap(PDFDocument(data: rendered.data))
+        let page = try XCTUnwrap(document.page(at: 0))
+        XCTAssertTrue(try XCTUnwrap(page.string).contains("Scale 1:10 at full size"))
+
+        let spans = try drawingVectorSpans(on: page)
+        let bounds = page.bounds(for: .mediaBox), leg = 8 * 0.1 * 72 / 25.4
+        let borders = spans.filter { start, end in
+            start.y > bounds.midY && start.x > bounds.midX && start.x < bounds.width * 0.72
+                && abs(start.y - end.y) < 0.001 && abs(abs(end.x - start.x) - leg) < 0.001
+        }
+        let top = try XCTUnwrap(borders.map { $0.0.y }.max())
+        var upperCenters: [CGFloat] = []
+        for (start, end) in borders where abs(start.y - top) < 0.001 {
+            let center = (start.x + end.x) / 2
+            if !upperCenters.contains(where: { abs($0 - center) < 0.001 }) { upperCenters.append(center) }
+        }
+        XCTAssertEqual(upperCenters.count, 2, "The section should outline both faces at the chosen scale.")
+        let diagonals = spans.filter { start, end in
+            let dx = end.x - start.x, dy = end.y - start.y
+            return dx > 20 && abs(dx - dy) < 0.001
+        }
+        for center in upperCenters {
+            let centerOffset = center - (top - leg / 2)
+            XCTAssertTrue(diagonals.contains { start, end in
+                abs(start.x - start.y - centerOffset) < leg / 2 && start.y < top && end.y > top - leg
+            }, "A clipped hatch stroke should cross the interior of each small section face.")
+        }
+    }
+
     private func assertDrawingHasHorizontalVectorSpan(_ expected: CGFloat, on page: PDFPage,
                                                       file: StaticString = #filePath, line: UInt = #line) throws {
         let spans = try drawingVectorSpans(on: page, file: file, line: line)

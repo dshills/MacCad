@@ -643,34 +643,64 @@ struct ShopDrawingPDF: Sendable {
             line([translated(tail, by: -across), tip, translated(tail, by: across)], color: color, width: 0.7)
         }
 
+        private struct HatchRegion {
+            let path = CGMutablePath()
+            var lower = Double.infinity
+            var upper = -Double.infinity
+
+            mutating func add(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint) {
+                path.move(to: a)
+                if (b.x - a.x) * (c.y - a.y) >= (b.y - a.y) * (c.x - a.x) {
+                    path.addLines(between: [a, b, c])
+                } else {
+                    path.addLines(between: [a, c, b])
+                }
+                path.closeSubpath()
+                lower = min(lower, a.x - a.y, b.x - b.y, c.x - c.y)
+                upper = max(upper, a.x - a.y, b.x - b.y, c.x - c.y)
+            }
+        }
+
         private func drawSection(_ sheet: ShopDrawingSheet, in panel: Panel, scale: Double) throws {
             guard let mesh = sheet.sectionMesh else { return }
             func point(_ p: SIMD3<Double>) -> CGPoint {
                 panel.point(sheet.sectionView.project(mesh.worldPoint(p) - sheet.origin), scale: scale)
             }
             let vertices = mesh.vertices.map { point($0.position) }
-            let material = CGMutablePath()
+            var faceRegions: [UInt32: HatchRegion] = [:]
             for index in stride(from: 0, to: mesh.indices.count - mesh.indices.count % 3, by: 3) {
                 try Task.checkCancellation()
                 let a = vertices[Int(mesh.indices[index])]
                 let b = vertices[Int(mesh.indices[index + 1])]
                 let c = vertices[Int(mesh.indices[index + 2])]
-                material.move(to: a)
-                if (b.x - a.x) * (c.y - a.y) >= (b.y - a.y) * (c.x - a.x) {
-                    material.addLines(between: [a, b, c])
-                } else {
-                    material.addLines(between: [a, c, b])
-                }
-                material.closeSubpath()
+                faceRegions[mesh.faceKeys[index / 3], default: HatchRegion()].add(a, b, c)
             }
+            let regions = faceRegions.sorted { $0.key < $1.key }.map(\.value)
+            let firstOffset = panel.frame.minX - panel.frame.maxY
+            let lastOffset = panel.frame.maxX - panel.frame.minY
+            let spacing = 7.0
+            func hatchLine(at offset: Double) {
+                line([CGPoint(x: offset + panel.frame.minY, y: panel.frame.minY),
+                      CGPoint(x: offset + panel.frame.maxY, y: panel.frame.maxY)], color: hatch, width: 0.45)
+            }
+
             context.saveGState()
-            context.addPath(material)
+            for region in regions { context.addPath(region.path) }
             context.clip()
-            for x in stride(from: panel.frame.minX - panel.frame.height, through: panel.frame.maxX, by: 7.0) {
-                line([CGPoint(x: x, y: panel.frame.minY),
-                      CGPoint(x: x + panel.frame.height, y: panel.frame.maxY)], color: hatch, width: 0.45)
-            }
+            for offset in stride(from: firstOffset, through: lastOffset, by: spacing) { hatchLine(at: offset) }
             context.restoreGState()
+
+            for region in regions {
+                try Task.checkCancellation()
+                let nextOffset = firstOffset + (floor((region.lower - firstOffset) / spacing) + 1) * spacing
+                // At a small print scale a whole section face can land between hatch lines.
+                guard region.lower < region.upper, nextOffset >= region.upper else { continue }
+                context.saveGState()
+                context.addPath(region.path)
+                context.clip()
+                hatchLine(at: (region.lower + region.upper) / 2)
+                context.restoreGState()
+            }
             for edge in mesh.edges {
                 try Task.checkCancellation()
                 mesh.forEachDisplaySegment(of: edge) { a, b in line([point(a), point(b)], color: ink, width: 0.9) }

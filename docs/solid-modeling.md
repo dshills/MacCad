@@ -147,6 +147,8 @@ Blueprint scales its verified fillet and chamfer lengths with the solid. Shop dr
 3. Set **End Offset** to stop short of the face with a positive value or extend past it with a negative value. The offset is measured perpendicular to the face and can use a named length parameter. For a pocket, choose the far face of the stock and enter the floor thickness as a positive offset.
 4. Preview and apply the feature. Moving the end face through an upstream edit moves the offset plane with it. Rectangular and circular copies share that plane. If a copy cannot reach the plane across its whole profile, MacCad identifies its column and row or circular instance and keeps the last valid preview.
 
+When replacing an end face from the viewport, the picker shows the input bodies. Escape returns to the ready preview. If the replacement plane cannot terminate the sweep, the previous result stays visible with Apply disabled until the current inputs are valid.
+
 ## Start an extrusion or cut on an offset plane
 
 1. In **Extrude** or **Cut**, set **Start** to **Offset Plane**. Enter a signed **Start Offset** or a named parameter. Positive values follow the sketch normal. The amber outline shows the shifted start.

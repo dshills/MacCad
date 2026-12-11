@@ -1953,6 +1953,22 @@ The focused Xcode runs passed eleven checks in separate temporary DerivedData fo
 
 The first integrated run exposed an older orbit test that sent a drag without a mouse-down. The test now sends a complete gesture and still checks angle, path reuse, and exact picks. Both focused orbit checks passed. The final full Xcode suite ran on an isolated snapshot based on `7509533` during separate onboarding work. It finished in 135.87 seconds with 722 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Managed scratch was empty, system temporary and recovery inventories matched their starting state, and the temporary builds, fixtures, results, and pointer driver were removed.
 
+## Finish an interrupted recovery discard
+
+Started MacCad with a marked bolt-circle snapshot and an independent plate snapshot. Startup removed the discarded catalog, package and marker. Recover opened the independent plate with one valid 60 × 40 × 8 mm solid at 19,200 mm³. The hosted baseline left the obsolete packages on disk. Focused Xcode checks verified retry after a held lease, cleanup after the catalog had already been removed, retention of a newer same-session snapshot and an independent snapshot, and existing save conflict and malformed-marker cases.
+
+## Keep an Extrude or Cut preview while replacing its end face
+
+Edited a selected-contour Cut on a 30 × 20 × 10 mm plate. Preview showed 5,928 mm³ with a 2 mm floor. **Pick End Face** showed the input stock, and Escape restored the applicable preview. Picking a vertical face produced an end-plane error, kept the 5,928 mm³ result visible, and disabled Apply. Re-selecting the bottom face and increasing the offset to 3 mm produced 5,937 mm³, which applied successfully. Hosted checks verified that Escape and reselecting the same face reuse the settled geometry, and covered Extrude and Hole reference repair.
+
+## Hatch small section regions at a fixed print scale
+
+Reopened the channel’s saved A3 1:10 shop drawing with its XZ section at world Y = 16 mm. Inspected the one-page native PDF at full page and at 1,800 dpi in the section detail. Each 8 × 8 mm material region contained one diagonal hatch stroke, and the gap remained clear. The sheet retained the 1:10 scale and A3 media box. The hosted regression measured the 2.27-point outlines and verified a hatch through each region. Existing print-scale, section orientation, and dashed hidden-edge checks passed.
+
+The focused Xcode runs passed thirteen checks in separate temporary DerivedData folders.
+
+The full Xcode suite ran on an isolated snapshot based on `92a7f0e` during separate onboarding work. It finished in 169.14 seconds with 725 passes, three opt-in skips and zero failures. All native and hosted test instances exited. Managed scratch was empty, the system temporary and recovery inventories matched their starting state, and the temporary builds, fixtures, PDF, renders and results were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

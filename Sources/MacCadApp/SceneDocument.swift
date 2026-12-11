@@ -319,10 +319,10 @@ final class SceneDocument: ObservableObject {
     var validImportCount: Int { pendingImport?.0.solids.count ?? 0 }
     var selectedBodyName: String? { part.package.manifest.bodies.first { $0.id == selectedBody }?.name }
     var preview: PartHistory.Candidate? {
-        let pickingHoleEnd = isPickingModelPlaneFace && command?.kind == .hole
+        let pickingSweepEnd = isPickingModelPlaneFace && command?.isToFace == true
         let pickingThreadInput = command?.kind == .thread && (threadReferencePick != nil || bodyPickRole != nil)
         let pickingPattern = isPickingPatternCenter || holePatternPick != nil || isPickingHoleOmissions
-        return isPickingProfileContour || pickingPattern || pickingHoleEnd || isPickingBooleanTools || pickingThreadInput
+        return isPickingProfileContour || pickingPattern || pickingSweepEnd || isPickingBooleanTools || pickingThreadInput
             ? nil : (transientPreview ?? settledPreview)
     }
     var isPlacingHolePoint: Bool { holePointPlacement != nil }
@@ -5005,10 +5005,11 @@ final class SceneDocument: ObservableObject {
         }
         if isPickingModelPlaneFace {
             if command?.kind == .draft, isWorking, !isPreviewing { cancelLoad(keepingPreview: true) }
-            if stopModelPlacement() { previewCommand() }
+            if stopModelPlacement(), !canApplyPreview { previewCommand() }
         } else if canPickModelPlaneFace, command?.isToFace != true || canPickSweepEndFaceInViewport {
-            let isHole = command?.hole != nil
-            beginModelPlacement(.modelPlaneFace(), preservingResume: false, keepingPreview: isHole, includingAutomatic: isHole)
+            let pickingSweepEnd = command?.isToFace == true
+            beginModelPlacement(.modelPlaneFace(), preservingResume: false, keepingPreview: pickingSweepEnd,
+                                includingAutomatic: pickingSweepEnd)
         }
     }
 
@@ -5210,7 +5211,12 @@ final class SceneDocument: ObservableObject {
               let body = authoringPart.bodies(before: command.id).first(where: { $0.version == version }),
               let reference = modelPlaneFaceKey(key, on: body) else { return }
         // Validate the offset plane during Preview. A negative offset can put an entry face's plane ahead of the opening.
-        commitPlacementChange { $0.endFace = .face(version, reference) }
+        let endFace = FeatureInput.face(version, reference)
+        if command.endFace == endFace {
+            if stopModelPlacement(), !canApplyPreview { previewCommand() }
+            return
+        }
+        commitPlacementChange { $0.endFace = endFace }
     }
 
     private func centeredSplitOffset(_ target: BodyVersion?, on plane: DatumPlane) -> Double? {
@@ -5615,7 +5621,7 @@ final class SceneDocument: ObservableObject {
                 if isPickingModelPlaneFace, command?.kind == .bodyPattern || command?.kind == .draft, isWorking, !isPreviewing {
                     cancelLoad(keepingPreview: true)
                 }
-                if stopModelPlacement() { previewCommand() }; return
+                if stopModelPlacement(), !canApplyPreview { previewCommand() }; return
             case .body(let role): toggleBodyPicking(for: role); return
             case nil: break
             }

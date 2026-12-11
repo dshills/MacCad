@@ -1912,6 +1912,65 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(history.current.blockingReference(for: third.id)?.featureID, second.id)
     }
 
+    @MainActor func testInterruptedRecoveryDiscardCleansOnlyTheMarkedSnapshotAfterTheLeaseEnds() async throws {
+        let root = try temporaryFolder(), discardedID = CADID(), supersededID = CADID(), independentID = CADID()
+        let files = FileManager.default
+        var first = PartPackage(manifest: PartManifest(occt: geometry.version))
+        first.manifest.revision = 1
+        var discarded: RecoveryStore.Session? = .init(root: root, id: discardedID)
+        var superseded: RecoveryStore.Session? = .init(root: root, id: supersededID)
+        try await discarded?.snapshot(first, source: nil, generation: nil, epoch: 0)
+        try await superseded?.snapshot(first, source: nil, generation: nil, epoch: 0)
+
+        func interruptedDiscard(for id: CADID) throws -> (key: [String: String], catalog: URL, payload: URL) {
+            let directory = root.appendingPathComponent(id.description, isDirectory: true)
+            let catalog = directory.appendingPathComponent("entry.json")
+            let record = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: catalog)) as? [String: Any])
+            let item = try XCTUnwrap(record["item"] as? String)
+            return (["session": id.description, "item": item], catalog,
+                    directory.appendingPathComponent(item + ".maccad", isDirectory: true))
+        }
+
+        let ended = try interruptedDiscard(for: discardedID), old = try interruptedDiscard(for: supersededID)
+        let marker = root.appendingPathComponent("discarded-\(UUID()).json")
+        try JSONSerialization.data(withJSONObject: [ended.key, old.key]).write(to: marker)
+
+        let held = await RecoveryStore.offers(in: root)
+        XCTAssertTrue(held.isEmpty)
+        XCTAssertTrue(files.fileExists(atPath: marker.path))
+        XCTAssertTrue(files.fileExists(atPath: ended.catalog.path))
+        XCTAssertTrue(files.fileExists(atPath: ended.payload.path))
+
+        // Simulate termination after removing the first catalog. Leave the marked payload for replay.
+        try files.removeItem(at: ended.catalog)
+        discarded = nil
+        let partiallyCleaned = await RecoveryStore.offers(in: root)
+        XCTAssertTrue(partiallyCleaned.isEmpty)
+        XCTAssertFalse(files.fileExists(atPath: ended.payload.path))
+        XCTAssertTrue(files.fileExists(atPath: marker.path), "The other session still owns its lease.")
+        XCTAssertTrue(files.fileExists(atPath: old.payload.path))
+
+        // Simulate a later published catalog with the original payload still present.
+        let oldCopy = root.appendingPathComponent("old-payload.maccad")
+        try files.copyItem(at: old.payload, to: oldCopy)
+        var newer = first
+        newer.manifest.revision = 2
+        try await superseded?.snapshot(newer, source: nil, generation: nil, epoch: 0)
+        superseded = nil
+        try files.moveItem(at: oldCopy, to: old.payload)
+        try await RecoveryStore.Session(root: root, id: independentID).snapshot(first, source: nil, generation: nil, epoch: 0)
+
+        let remaining = await RecoveryStore.offers(in: root)
+        XCTAssertEqual(Set(remaining.map(\.id)), [supersededID, independentID])
+        XCTAssertFalse(files.fileExists(atPath: marker.path))
+        XCTAssertFalse(files.fileExists(atPath: old.payload.path))
+        let successor = try XCTUnwrap(remaining.first { $0.id == supersededID })
+        XCTAssertEqual(successor.entry.revision, 2)
+        let claim = try RecoveryStore.claim(successor, in: root)
+        let reopened = try await claim.load()
+        XCTAssertEqual(reopened.manifest, newer.manifest)
+    }
+
     @MainActor func testFeatureHistoryMoveReviewsRecoveryWithoutAConsumerChange() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 75, rowSpacing: 0)
