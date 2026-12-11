@@ -4257,6 +4257,111 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(result.scene.properties.volume, 24_000 - 160 * .pi, accuracy: 1e-6)
     }
 
+    @MainActor func testHoleSeedPlacementRoundTripsKeepOnlyEquivalentNamedInputs() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)
+        let top = try await stock.topFace(at: 10, geometry: service)
+        let orbit = Point2(20, 15), initialSeed = Point2(20 + 6 * sqrt(3.0), 21)
+        func parameters(pitch: Int, clock: Int) throws -> [DocumentParameter] {
+            try [
+                .init(name: "bolt_pitch", kind: .length, formula: .init("\(pitch) mm", unit: .mm)),
+                .init(name: "clock_angle", kind: .angle, formula: .init("\(clock) deg", unit: .mm)),
+                .init(name: "seed_x", kind: .length, formula: .init("\(initialSeed.x) mm", unit: .mm, locale: Locale(identifier: "en_US_POSIX"))),
+                .init(name: "seed_y", kind: .length, formula: .init("21 mm", unit: .mm))
+            ]
+        }
+        try await setParameters(parameters(pitch: 24, clock: 30), in: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        document.selectCurrent(.init(kind: .face, version: stock.version, key: top.key, location: SIMD3(initialSeed.x, initialSeed.y, 10)))
+        await document.beginCommandAndWait(.hole)
+        document.changeCommand {
+            $0.setPatternKind(.circular, unit: .mm)
+            $0.circularCount = "4"; $0.circularCenterX = "20 mm"; $0.circularCenterY = "15 mm"
+            $0.hole?.diameter = "4 mm"; $0.hole?.depthKind = .throughAll
+            $0.setHoleSeedPlacement(.pitchCircle, unit: .mm)
+            $0.hole?.pitchDiameter = "bolt_pitch"; $0.hole?.seedAngle = "clock_angle"
+        }
+        func assertSeed(_ command: ModelCommand?, at expected: Point2, file: StaticString = #filePath, line: UInt = #line) throws {
+            let center = try XCTUnwrap(command?.holePlacementGuide(unit: .mm)?.centers.first, file: file, line: line)
+            assertDistance(center, expected, accuracy: 1e-8, file: file, line: line)
+        }
+        func switchPlacement(_ placement: HoleCommandDraft.SeedPlacement, in document: SceneDocument) {
+            document.changeCommand { $0.setHoleSeedPlacement(placement, unit: .mm) }
+        }
+        try assertSeed(document.command, at: initialSeed)
+        switchPlacement(.cartesian, in: document)
+        try assertSeed(document.command, at: initialSeed)
+        document.changeCommand { $0.hole?.centerX = "seed_x"; $0.hole?.centerY = "seed_y" }
+        switchPlacement(.pitchCircle, in: document)
+        XCTAssertEqual(document.command?.hole?.pitchDiameter, "bolt_pitch")
+        XCTAssertEqual(document.command?.hole?.seedAngle, "clock_angle")
+        try assertSeed(document.command, at: initialSeed)
+        switchPlacement(.cartesian, in: document)
+        XCTAssertEqual(document.command?.hole?.centerX, "seed_x")
+        XCTAssertEqual(document.command?.hole?.centerY, "seed_y")
+        try assertSeed(document.command, at: initialSeed)
+        switchPlacement(.pitchCircle, in: document)
+
+        var invalidDestination = try XCTUnwrap(document.command)
+        invalidDestination.hole?.centerX = "missing_seed_x"
+        invalidDestination.setHoleSeedPlacement(.cartesian, unit: .mm)
+        XCTAssertNotEqual(invalidDestination.hole?.centerX, "missing_seed_x")
+        try assertSeed(invalidDestination, at: initialSeed)
+
+        var smallMove = try XCTUnwrap(document.command)
+        smallMove.setHoleSeedPlacement(.cartesian, unit: .mm)
+        let adjustedSeed = initialSeed + Point2(0.000001, 0)
+        smallMove.hole?.centerX = "\(adjustedSeed.x) mm"
+        smallMove.setHoleSeedPlacement(.pitchCircle, unit: .mm)
+        XCTAssertNotEqual(smallMove.hole?.pitchDiameter, "bolt_pitch")
+        try assertSeed(smallMove, at: adjustedSeed)
+
+        await document.applyAndWait()
+        let hole = try XCTUnwrap(document.selectedRecord)
+        let original = try document.firstBody()
+        XCTAssertEqual(original.id, stock.id)
+        func assertPitchExpressions(in part: PartEvaluation) throws {
+            let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == hole.id })
+            XCTAssertEqual(saved.expressions.first { $0.field == .pitchDiameter }?.formula.text, "bolt_pitch")
+            XCTAssertEqual(saved.expressions.first { $0.field == .seedAngle }?.formula.text, "clock_angle")
+        }
+        try assertPitchExpressions(in: document.part)
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Named Hole Placement.maccad")
+        defer { reopened.cancelOperations() }
+        try assertPitchExpressions(in: reopened.part)
+
+        var manifest = reopened.part.package.manifest
+        manifest.setParameters(try parameters(pitch: 28, clock: -30))
+        reopened.beginParameterEditing()
+        await reopened.previewParametersAndWait(manifest)
+        XCTAssertTrue(reopened.canApplyParameterPreview(manifest), reopened.error ?? "")
+        reopened.applyParameterPreview(manifest)
+        let rebuilt = try reopened.firstBody()
+        XCTAssertEqual(rebuilt.version, original.version)
+        let mesh = rebuilt.scene.mesh
+        let rims = mesh.circularEdges.filter { abs($0.radius - 2) < 1e-7 && abs(mesh.worldPoint($0.center).z - 10) < 1e-7 }
+        XCTAssertEqual(rims.count, 4)
+        for position in 0..<4 {
+            let angle = -.pi / 6 + Double(position) * .pi / 2
+            let expected = orbit + 14 * Point2(cos(angle), sin(angle))
+            XCTAssertTrue(rims.contains { simd_distance(mesh.worldPoint($0.center), SIMD3(expected.x, expected.y, 10)) < 1e-7 })
+        }
+
+        reopened.editFeature(hole.id)
+        switchPlacement(.cartesian, in: reopened)
+        let movedSeed = Point2(32, 12)
+        reopened.changeCommand { $0.hole?.centerX = "32 mm"; $0.hole?.centerY = "12 mm" }
+        switchPlacement(.pitchCircle, in: reopened)
+        try assertSeed(reopened.command, at: movedSeed)
+        XCTAssertNotEqual(reopened.command?.hole?.pitchDiameter, "bolt_pitch")
+        XCTAssertNotEqual(reopened.command?.hole?.seedAngle, "clock_angle")
+        await reopened.applyAndWait()
+        let moved = try XCTUnwrap(reopened.selectedRecord)
+        XCTAssertEqual(moved.id, hole.id)
+        XCTAssertFalse(moved.expressions.contains { $0.field == .pitchDiameter || $0.field == .seedAngle })
+    }
+
     @MainActor func testPickingHolePatternLocationsRetainsLastValidPreview() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 10)
         let top = try await stock.topFace(at: 10, geometry: geometry)

@@ -1437,12 +1437,24 @@ struct ModelCommand: Equatable {
     mutating func setHoleSeedPlacement(_ placement: HoleCommandDraft.SeedPlacement, unit: LengthUnit) {
         guard var hole, !hole.usesSketchCenters, hole.seedPlacement != placement else { return }
         if let orbit = try? patternCenter(unit: unit) {
-            switch placement {
-            case .pitchCircle: if let seed = try? hole.cartesianCenter(unit: unit) { hole.setPitchLocation(seed - orbit, unit: unit) }
-            case .cartesian: if let pitch = try? hole.pitchCircle(unit: unit) { hole.setCartesianCenter(pitch.center(around: orbit), unit: unit) }
+            let cartesian = try? hole.cartesianCenter(unit: unit)
+            let polar = (try? hole.pitchCircle(unit: unit))?.center(around: orbit)
+            if !Self.sameHoleSeed(cartesian, polar, around: orbit) {
+                switch placement {
+                case .pitchCircle: if let cartesian { hole.setPitchLocation(cartesian - orbit, unit: unit) }
+                case .cartesian: if let polar { hole.setCartesianCenter(polar, unit: unit) }
+                }
             }
         }
         hole.seedPlacement = placement; self.hole = hole
+    }
+
+    private static func sameHoleSeed(_ cartesian: Point2?, _ polar: Point2?, around orbit: Point2) -> Bool {
+        guard let cartesian, let polar, SketchCoordinateSpace.planarFace.contains(cartesian),
+              SketchCoordinateSpace.planarFace.contains(polar), SketchCoordinateSpace.planarFace.contains(orbit) else { return false }
+        // Keep authored inputs only when the two placements differ by conversion roundoff.
+        let scale = max(1, simd_reduce_max(simd_max(simd_abs(orbit), simd_max(simd_abs(cartesian), simd_abs(polar)))))
+        return simd_reduce_max(simd_abs(cartesian - polar)) <= 8 * scale.ulp
     }
 
     mutating func setPatternKind(_ pattern: PatternKind, unit: LengthUnit) {

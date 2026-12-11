@@ -2515,6 +2515,16 @@ Hosted regression coverage includes an undefined source tangent, a change in dir
 
 The full hosted Xcode suite took 173.33 seconds with 783 passes, three opt-in skips, and zero failures. All test app instances exited. The disposable package, screenshots, source snapshot, Xcode results, and test-created temporary entries were removed. Project scratch was empty and the recovery inventory matched its baseline.
 
+## Keep equivalent named Hole placement inputs
+
+In the native app, editing a six-hole countersunk flange showed `pitch_dia` and `clock_angle` at 44 mm and 0°. Switching **Seed Placement** from **Pitch Circle** to **Coordinates** showed X = 22 mm and Y = 0 mm. Switching back restored both formulas and kept the six holes in place. The prior build replaced the same formulas with numeric values.
+
+After Apply, changing the named parameters to 40 mm and 15° moved all six holes on the original body. The native package retained the body identity and both formulas. Reopening displayed six countersinks and the linked values of 40 mm and 15°.
+
+The hosted regression covers named fields in both placement modes, invalid inactive expressions, a deliberate 0.000001 mm movement, named replay after native reopening, and converting a moved seed to a new pitch diameter and angle. The existing numeric conversion and invalid placement checks cover preview retention.
+
+The full hosted Xcode suite took 210.41 seconds with 784 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
