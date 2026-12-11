@@ -2469,6 +2469,16 @@ Three focused hosted checks passed. They covered branch edits, reference repair 
 
 The full hosted Xcode suite took 167.16 seconds with 777 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. The disposable models, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty and the system temporary and recovery directories had no new entries.
 
+## Refresh linked sketch geometry before opening a changed support
+
+The committed baseline opened the tilted sketch with the old 20 mm linked line and midpoint-constrained circle at local Y = 10 mm. The hosted regression checked the editor before Finish and reproduced both stale values.
+
+In the native app, a valid 45° change to the third support vertex opened the sketch with the linked line and centered circle already visible, a fully constrained status, and the `projection_lift` formula still evaluated at 2 mm. Finish, save, and reopen preserved the projected 14.142135624 mm line and circle center at local Y = 7.071067812 mm. Choosing the vertical support instead reported **Projected Edge 1** and the 0.001 mm limit, leaving the support controls visible.
+
+Hosted coverage checks the two exact projections before Finish, stable entity and constraint IDs, the named offset, and save and reopen. It also exercises replacing a missing support face when the source edge is unavailable. The editor identifies the failed link, **Make Independent** uses the saved curve, and Finish rebuilds the downstream pin on the replacement face.
+
+The full hosted Xcode suite took 187.17 seconds with 779 passes, three opt-in skips, and zero failures. All test app instances exited. The disposable model, screenshots, test probe artifacts, source snapshot, and Xcode results were removed. Project scratch was empty and the temporary and recovery directories had no new entries.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

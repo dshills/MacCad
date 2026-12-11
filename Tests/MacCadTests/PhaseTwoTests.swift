@@ -8775,6 +8775,105 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertThrowsError(try duplicateLink.validate())
     }
 
+    @MainActor func testEditingThreeVertexPlaneRefreshesItsLinkedProjectionBeforeFinish() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(60, 20), thickness: 20, geometry: service)
+        let mesh = stock.scene.mesh
+        func vertexKey(at point: SIMD3<Double>) throws -> String {
+            let ordinal = try XCTUnwrap(mesh.vertexReferences.keys.first {
+                simd_distance(mesh.worldPoint(mesh.corners[Int($0) - 1]), point) < 1e-7
+            })
+            return try XCTUnwrap(mesh.vertexReferences[ordinal])
+        }
+        let origin = SIMD3<Double>(0, 0, 20)
+        let initialVertices = [origin, SIMD3(60, 0, 20), SIMD3(0, 20, 20)]
+        let supports: [FeatureInput] = try initialVertices.map { .vertex(stock.version, try vertexKey(at: $0)) }
+        let tiltedCorner = try vertexKey(at: SIMD3(0, 20, 0))
+        let collapsedCorner = try vertexKey(at: .zero)
+        let tiltedSupports = Array(supports.prefix(2)) + [.vertex(stock.version, tiltedCorner)]
+        let edge = try stock.edgeKey { points in
+            points.count == 2 && points.allSatisfy { abs($0.x - 60) < 1e-7 && abs($0.z - 20) < 1e-7 }
+        }
+        let projected = try await projectedMidpointCircle(from: stock, edge: edge, offset: 20)
+        guard case .sketch(let initial) = projected.feature.parameters else { return XCTFail("Expected a projected sketch.") }
+        let link = FeatureInput.projectedEdge(stock.version, edge, projected.guide)
+        let frame = SketchFrame(origin: origin, xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+        let lift = try ParameterFormula("projection_lift", unit: .mm)
+        let liftExpression = FeatureExpression(field: .planeOffset, formula: lift)
+        try await setParameters([.init(name: "projection_lift", kind: .length, formula: .init("2 mm", unit: .mm))], in: history)
+        let layout = Feature(.sketch(.init(frame: frame, draft: initial.draft, planeOffset: 2)),
+                             inputs: supports + [link], name: "Tilted Projection Layout", expressions: [liftExpression])
+        try await append(layout, to: history)
+
+        let projectedConstraintIDs = Set(initial.draft.constraints.map(\.id))
+        let midpoint = try XCTUnwrap(initial.draft.constraints.first { $0.kind == .midpoint })
+        func check(_ draft: SketchDraft, status: SketchSolution.Status?, degrees: Int?, projectedLength: Double) throws {
+            XCTAssertEqual(status, .fullyConstrained)
+            XCTAssertEqual(degrees, 0)
+            XCTAssertEqual(Set(draft.constraints.map(\.id)), projectedConstraintIDs)
+            XCTAssertEqual(draft.constraints.first { $0.id == midpoint.id }, midpoint)
+            XCTAssertEqual(Set(SketchProjection.fixedConstraints(for: projected.guide, in: draft)), projected.fixConstraints)
+            let line = try XCTUnwrap(draft.entities.first { $0.id == projected.guide })
+            XCTAssertTrue(line.construction)
+            let start = try XCTUnwrap(line.curve.point(.start)), end = try XCTUnwrap(line.curve.point(.end))
+            XCTAssertEqual(start.x, 60, accuracy: 1e-7)
+            XCTAssertEqual(end.x, 60, accuracy: 1e-7)
+            XCTAssertEqual(min(start.y, end.y), 0, accuracy: 1e-7)
+            XCTAssertEqual(max(start.y, end.y), projectedLength, accuracy: 1e-7)
+            let circle = try XCTUnwrap(draft.entities.first { $0.id == projected.circle })
+            assertXY(try XCTUnwrap(circle.curve.point(.center)), 60, projectedLength / 2, accuracy: SketchSolver.linearTolerance)
+            XCTAssertEqual(try XCTUnwrap(circle.curve.radius), 2, accuracy: 1e-7)
+        }
+        let original = try XCTUnwrap(history.current.sketches[layout.id]?.solution)
+        try check(original.sketch, status: original.status, degrees: original.degreesOfFreedom, projectedLength: 20)
+
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        document.selectFeature(layout.id)
+        document.editVertexPlane()
+        await document.waitUntilIdle()
+        let committed = document.part.package.manifest
+        document.setVertexPlaneKey(collapsedCorner, for: .planeSide)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.vertexPlane?.ready == true)
+        document.openVertexPlaneSketch()
+        await document.waitUntilIdle()
+        XCTAssertNil(document.sketch)
+        XCTAssertTrue(document.vertexPlane?.ready == true)
+        XCTAssertTrue(document.error?.contains("Projected Edge 1: The edge projects to less than 0.001 mm") == true)
+        XCTAssertEqual(document.profileIssues, [projected.guide.description])
+        XCTAssertEqual(document.part.package.manifest, committed)
+
+        document.setVertexPlaneKey(tiltedCorner, for: .planeSide)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.vertexPlane?.ready == true, document.error ?? "No valid tilted plane preview.")
+        document.openVertexPlaneSketch()
+        await document.waitUntilIdle()
+        let opened = try XCTUnwrap(document.sketch)
+        XCTAssertTrue(document.profileIssues.isEmpty)
+        let expectedLength = 20 / sqrt(2.0)
+        assertDistance(opened.frame.yDirection, SIMD3(0, 1 / sqrt(2.0), -1 / sqrt(2.0)), accuracy: 1e-7)
+        XCTAssertEqual(opened.supports, tiltedSupports)
+        XCTAssertEqual(opened.projectedEdges, [link])
+        XCTAssertEqual(opened.planeOffset.value, 2)
+        XCTAssertEqual(opened.planeOffset.formula, lift)
+        try check(opened.draft, status: opened.status, degrees: opened.degreesOfFreedom, projectedLength: expectedLength)
+
+        func checkCommitted(_ part: PartEvaluation) throws {
+            XCTAssertEqual(part.states[layout.id], .valid)
+            let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == layout.id })
+            XCTAssertEqual(saved.inputs, tiltedSupports + [link])
+            XCTAssertEqual(saved.expressions, [liftExpression])
+            let solved = try XCTUnwrap(part.sketches[layout.id]?.solution)
+            try check(solved.sketch, status: solved.status, degrees: solved.degreesOfFreedom, projectedLength: expectedLength)
+        }
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.sketch, document.error ?? "The tilted sketch did not finish.")
+        try checkCommitted(document.part)
+        try await reopenSaved(document, named: "Tilted Projection Layout.maccad")
+        try checkCommitted(document.part)
+    }
+
     @MainActor func testCollapsedOrMissingProjectionBlocksDependentsAndCanBeReplaced() async throws {
         let history = makeHistory()
         var rectangle = try SketchDraft.rectangle(.zero, Point2(60, 40))
@@ -8825,6 +8924,83 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(history.current.states[pin.id], .valid)
         let independentCenter = try XCTUnwrap(history.current.sketches[layout.id]?.solution.sketch.entities.last?.curve.point(.center))
         assertXY(independentCenter, center.x, center.y, accuracy: 1e-5)
+    }
+
+    @MainActor func testReplacingUnavailableSketchSupportKeepsMissingProjectionRepairable() async throws {
+        let service = geometry
+        let (history, source, sourceExtrusion) = try await makeStockHistory(thickness: 8, geometry: service)
+        let sourceFace = try await source.topFace(at: 8, geometry: service)
+        let sourceEdge = try source.edgeKey { points in
+            points.count == 2 && points.allSatisfy { abs($0.y - 40) < 1e-7 && abs($0.z - 8) < 1e-7 }
+        }
+        let outline = try await add(Feature.rectSketch(.zero, Point2(70, 50)), to: history)
+        let spareExtrusion = try await add(Feature.extrude(outline.id, distance: 8, name: "Replacement Support Pad"), to: history)
+        let spare = try bodyFor(spareExtrusion.id, in: history)
+        let move = try await add(.transform(.init(translation: SIMD3(0, 0, 6))), inputs: [.target(spare.version)],
+                                 name: "Raise Replacement Pad", to: history)
+        let movedSpare = try bodyFor(move.id, in: history)
+        let spareFace = try await movedSpare.topFace(at: 14, geometry: service)
+
+        let projected = try await projectedMidpointCircle(from: source, edge: sourceEdge, offset: 8)
+        guard case .sketch(let initial) = projected.feature.parameters else { return XCTFail("Expected a projected sketch.") }
+        let link = FeatureInput.projectedEdge(source.version, sourceEdge, projected.guide)
+        let frame = SketchFrame(.xy).offsetAlongNormal(by: 8)
+        let layout = Feature(.sketch(.init(frame: frame, draft: initial.draft)),
+                             inputs: [.face(source.version, sourceFace.key), link], name: "Sketch with Missing Support and Link")
+        let pin = Feature.extrude(layout.id, distance: 3, name: "Projection Pin")
+        try await append([layout, pin], to: history)
+        let original = try XCTUnwrap(history.current.sketches[layout.id]?.solution.sketch)
+        let originalBody = try bodyFor(pin.id, in: history)
+        let blocked = try await prepareFeatureEdit(sourceExtrusion.id, in: history, deletingOrSuppressing: sourceExtrusion.id) {
+            $0.enabled = false
+        }
+        XCTAssertEqual(blocked.downstreamProblems.map(\.id), [layout.id, pin.id])
+        assertBlocked(blocked.result, feature: layout.id, fields: [.support], downstream: [pin.id])
+        try history.commit(blocked)
+
+        let document = try await openDocument(copyOf: history.current.package, geometry: service, assertNoError: false)
+        defer { document.cancelOperations() }
+        document.editFeature(layout.id)
+        XCTAssertNotNil(document.faceRepair)
+        document.selectReplacementSupport(.body(movedSpare.version))
+        document.selectReplacementFace(spareFace.key)
+        await document.waitUntilIdle()
+        XCTAssertEqual(try XCTUnwrap(document.faceRepair?.frame).origin.z, 14, accuracy: 1e-7)
+        document.continueFaceRepair()
+        await document.waitUntilIdle()
+
+        let repair = try XCTUnwrap(document.sketch, document.error ?? "Expected the sketch reference repair editor.")
+        let newSupport = FeatureInput.face(movedSpare.version, spareFace.key)
+        XCTAssertEqual(repair.supports, [newSupport])
+        XCTAssertEqual(repair.projectedEdges, [link])
+        XCTAssertEqual(repair.draft.entities, original.entities)
+        XCTAssertEqual(repair.draft.constraints, original.constraints)
+        XCTAssertNil(repair.status)
+        XCTAssertNil(repair.degreesOfFreedom)
+        XCTAssertEqual(document.error, "Projected Edge 1: The source body is unavailable. Choose a replacement edge.")
+
+        document.makeSketchProjectionIndependent(projected.guide)
+        try await waitUntil { !document.isSolvingSketchDraft }
+        XCTAssertFalse(document.isSolvingSketchDraft)
+        let detached = try XCTUnwrap(document.sketch)
+        XCTAssertTrue(detached.projectedEdges.isEmpty)
+        XCTAssertEqual(detached.status, .underconstrained)
+        XCTAssertEqual(detached.draft.entities, original.entities)
+        XCTAssertEqual(detached.draft.constraints, original.constraints.filter { !projected.fixConstraints.contains($0.id) })
+        XCTAssertNil(document.error)
+        await document.finishSketchAndWait()
+
+        XCTAssertNil(document.sketch, document.error ?? "The repaired sketch did not finish.")
+        assertValid(document.part, layout.id, pin.id)
+        let saved = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == layout.id })
+        XCTAssertEqual(saved.inputs, [newSupport])
+        let solved = try XCTUnwrap(document.part.sketches[layout.id])
+        XCTAssertEqual(solved.frame.origin.z, 14, accuracy: 1e-7)
+        XCTAssertEqual(solved.solution.sketch.entities, original.entities)
+        let rebuilt = try bodyFor(pin.id, in: document.part)
+        XCTAssertEqual(rebuilt.version, originalBody.version)
+        XCTAssertEqual(rebuilt.scene.properties.minimum.z, 14, accuracy: 1e-7)
+        XCTAssertEqual(rebuilt.scene.properties.volume, 12 * .pi, accuracy: 1e-6)
     }
 
     @MainActor func testProjectedBoreDrivesConcentricEqualRadiusGeometryThroughResizeAndReopen() async throws {

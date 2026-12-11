@@ -1821,7 +1821,7 @@ final class SceneDocument: ObservableObject {
                   case .sketch(let parameters) = feature.parameters else { return }
             openSketchEditor(feature, parameters, frame: frame, support: support, secondSupport: secondSupport,
                              thirdSupport: thirdSupport, planeAngle: planeAngle, pathAngle: pathAngle,
-                             pathDistance: pathDistance)
+                             pathDistance: pathDistance, refreshProjections: true)
         } else {
             showSketch(SketchSession(name: availableFeatureName("Sketch"), frame: frame, support: support,
                                      secondSupport: secondSupport, thirdSupport: thirdSupport,
@@ -4304,7 +4304,7 @@ final class SceneDocument: ObservableObject {
         case .feature(let feature):
             switch feature.parameters {
             case .sketch(let parameters):
-                openSketchEditor(feature, parameters, frame: frame, support: support)
+                openSketchEditor(feature, parameters, frame: frame, support: support, refreshProjections: true)
                 if sketch?.status == nil { editSketch { _ in } }
             case .hole(let parameters):
                 guard case .face(let version, _) = support else { return }
@@ -4564,7 +4564,8 @@ final class SceneDocument: ObservableObject {
     private func openSketchEditor(_ feature: Feature, _ parameters: SketchParameters,
                                   frame: SketchFrame? = nil, support: FeatureInput, secondSupport: FeatureInput? = nil,
                                   thirdSupport: FeatureInput? = nil, planeAngle: SketchDimensionInput? = nil,
-                                  pathAngle: SketchDimensionInput? = nil, pathDistance: SketchDimensionInput? = nil) {
+                                  pathAngle: SketchDimensionInput? = nil, pathDistance: SketchDimensionInput? = nil,
+                                  refreshProjections: Bool = false) {
         let solved = part.sketches[feature.id]
         let formulas = Dictionary(uniqueKeysWithValues: feature.expressions.compactMap {
             if case .sketchDimension(let field) = $0.field { (field, $0.formula) } else { nil }
@@ -4581,13 +4582,52 @@ final class SceneDocument: ObservableObject {
                 SketchDimensionInput(value: value, formula: feature.expressions.first { $0.field == .pathDistance }?.formula)
             }
         } else { nil }
-        showSketch(SketchSession(id: feature.id, name: feature.name, frame: frame ?? solved?.supportFrame ?? parameters.frame,
-                                 support: support, secondSupport: secondSupport ?? (hasSecond ? feature.inputs[1] : nil),
-                                 thirdSupport: thirdSupport ?? (feature.isThreeVertexSketch ? feature.inputs[2] : nil),
-                                 projectedEdges: feature.projectedEdgeInputs, draft: solved?.solution.sketch ?? parameters.draft,
-                                 status: solved?.solution.status, degreesOfFreedom: solved?.solution.degreesOfFreedom,
-                                 enabled: feature.enabled, dimensionFormulas: formulas, planeOffset: offset, planeAngle: angle,
-                                 pathAngle: stationAngle, pathDistance: stationDistance))
+        let session = SketchSession(id: feature.id, name: feature.name, frame: frame ?? solved?.supportFrame ?? parameters.frame,
+                                    support: support, secondSupport: secondSupport ?? (hasSecond ? feature.inputs[1] : nil),
+                                    thirdSupport: thirdSupport ?? (feature.isThreeVertexSketch ? feature.inputs[2] : nil),
+                                    projectedEdges: feature.projectedEdgeInputs, draft: solved?.solution.sketch ?? parameters.draft,
+                                    status: solved?.solution.status, degreesOfFreedom: solved?.solution.degreesOfFreedom,
+                                    enabled: feature.enabled, dimensionFormulas: formulas, planeOffset: offset, planeAngle: angle,
+                                    pathAngle: stationAngle, pathDistance: stationDistance)
+        guard refreshProjections, !session.projectedEdges.isEmpty else { showSketch(session); return }
+        let needsRepairSession = solved == nil
+        run { document in
+            let request = document.viewportGeneration
+            var refreshed = session
+            refreshed.draft.coordinateSpace = if case .datum = support { .datum } else { .planarFace }
+            let placed = try session.frame.placed(atSketchOffset: session.planeOffset.value)
+            let evaluator = PartEvaluator(geometry: document.geometry)
+            var linkFailure: GeometryFailure?
+            do {
+                let draft = try await evaluator.projectedSketchDraft(refreshed.draft, links: session.projectedEdges,
+                                                                     onto: placed, in: document.authoringPart)
+                let solution = try await document.runSketchSolver(draft)
+                guard solution.status.accepted else {
+                    throw SketchError.invalid("The projected edges could not solve on the new plane. \(solution.status.rawValue)")
+                }
+                refreshed.draft = solution.sketch
+                refreshed.status = solution.status
+                refreshed.degreesOfFreedom = solution.degreesOfFreedom
+            } catch {
+                try Task.checkCancellation()
+                guard request == document.viewportGeneration else { return }
+                // A blocked sketch may need both a new support and a new edge.
+                // Expose the link editor with the stored draft still unsolved.
+                guard needsRepairSession, let failure = error as? GeometryFailure,
+                      failure.kind == .reference, !failure.affectedSketchEntities.isEmpty else { throw error }
+                linkFailure = failure
+            }
+            try Task.checkCancellation()
+            guard request == document.viewportGeneration else { return }
+            document.showSketch(refreshed)
+            document.profileIssues = linkFailure?.affectedSketchEntities ?? []
+            if let linkFailure {
+                let failedLinks = refreshed.draft.entities.filter { linkFailure.affectedSketchEntities.contains($0.id.description) }
+                document.sketchTools.replaceSelection(failedLinks.map { SketchRef($0.id, .entity) })
+                document.report(linkFailure)
+            }
+            document.viewportGeneration = UUID()
+        }
     }
 
     private func openHoleEditor(_ feature: Feature, _ parameters: HoleParameters, frame: SketchFrame? = nil,

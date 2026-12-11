@@ -749,8 +749,8 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure(.invalidInput, issue.message, fields: .planeOffset)
             }
             let projections = feature.projectedEdgeInputs
-            try await applySketchProjections(projections, to: &draft, in: frame, result: result)
-            let solution = try SketchSolver().solve(draft)
+            let projected = try await projectedSketchDraft(draft, links: projections, onto: frame, in: result)
+            let solution = try SketchSolver().solve(projected)
             guard solution.status.accepted else {
                 ModelDiagnostics.failure(.sketch, .solve, .solver)
                 throw SketchError.invalid(solution.status.rawValue)
@@ -1152,9 +1152,12 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private func applySketchProjections(_ inputs: [FeatureInput], to draft: inout SketchDraft, in frame: SketchFrame,
-                                        result: PartEvaluation) async throws {
-        for (index, input) in inputs.enumerated() {
+    /// Refreshes source-controlled curves and anchors before the caller solves the sketch.
+    public func projectedSketchDraft(_ sourceDraft: SketchDraft, links: [FeatureInput], onto frame: SketchFrame,
+                                     in result: PartEvaluation) async throws -> SketchDraft {
+        var draft = sourceDraft
+        for (index, input) in links.enumerated() {
+            try Task.checkCancellation()
             guard case .projectedEdge(let source, let key, let entity) = input else { continue }
             func unavailable(_ detail: String, reason: BlockingReference.Reason) -> GeometryFailure {
                 GeometryFailure(.reference, "Projected Edge \(index + 1): \(detail)", fields: .edges, sketchEntity: entity,
@@ -1175,6 +1178,7 @@ public struct PartEvaluator: Sendable {
                 }
             }
         }
+        return draft
     }
 
     private func modelPlane(for feature: Feature, in result: PartEvaluation, missing: String) async throws
