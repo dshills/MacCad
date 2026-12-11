@@ -890,12 +890,13 @@ struct BodyFeatureHistory: Sendable {
         let feature: Feature
         let body: EvaluatedBody
         let copy: BodyCopyPlacement?
+        let splitSide: (origin: SIMD3<Double>, inward: SIMD3<Double>)?
     }
 
     /// Newest first so a copied body can continue along its source's history at the time it was copied.
     let steps: [Step]
 
-    init(of body: EvaluatedBody, in part: PartEvaluation) {
+    init(of body: EvaluatedBody, in part: PartEvaluation, followingSplitOutputs: Bool = false) {
         var current = body, steps: [Step] = []
         for feature in part.package.manifest.features.reversed() where feature.id == current.version.featureId {
             guard part.states[feature.id] == .valid,
@@ -906,11 +907,13 @@ struct BodyFeatureHistory: Sendable {
             default: false
             }
             let copy = isIndependentCopy ? part.independentBodyCopy(current.version, producedBy: feature) : nil
-            steps.append(Step(feature: feature, body: current, copy: copy?.placement))
+            let split = followingSplitOutputs ? part.splitSide(current.version) : nil
+            steps.append(Step(feature: feature, body: current, copy: copy?.placement,
+                              splitSide: split.map { ($0.origin, $0.inward) }))
             let target = feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
             guard let target,
-                  (output.disposition == .update && target.bodyId == current.id) || copy != nil,
-                  let previous = part.versions[copy?.source ?? target] else { break }
+                  (output.disposition == .update && target.bodyId == current.id) || copy != nil || split != nil,
+                  let previous = part.versions[copy?.source ?? split?.source ?? target] else { break }
             current = previous
         }
         self.steps = steps

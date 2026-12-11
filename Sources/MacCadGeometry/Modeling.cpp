@@ -5037,10 +5037,26 @@ bool threadRegionBoundaryUnchanged(const TopoDS_Shape &original, const TopoDS_Sh
         || threadPlanarFacesUnchanged(unmatchedBefore, unmatchedAfter, region);
 }
 
-bool validThreadInspection(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
-                           const char *wallKey, const char *startKey, double nominalDiameter, double pitch, double length) {
-    return stock && threaded && current && wallKey && startKey && nominalDiameter > 0 && pitch > 0 && length > 0
+bool validThreadInspection(const MCGShape *stock, const char *wallKey, const char *startKey,
+                           double nominalDiameter, double pitch, double length) {
+    return stock && wallKey && startKey && nominalDiameter > 0 && pitch > 0 && length > 0
         && std::isfinite(nominalDiameter) && std::isfinite(pitch) && std::isfinite(length);
+}
+
+struct ThreadInspectionEnvelope { double inner, outer, depth, endMargin; };
+
+std::optional<ThreadInspectionEnvelope> threadInspectionEnvelope(const ThreadWall &wall, double nominalDiameter,
+                                                                  double pitch, double length, double scale) {
+    const double stockRadius = wall.cylinder.Radius(), depth = std::min(length, wall.length) * scale;
+    const auto groove = metricGroove(wall.internal, nominalDiameter / 2, pitch, stockRadius);
+    // Keep the sleeve clear of the end faces at the current scale, including
+    // when the thread was shrunk below the original modeling tolerance.
+    const double endMargin = 2 * tolerance * std::max(1.0, scale);
+    const double radialMargin = std::max(endMargin, 0.01 * pitch * scale);
+    const double inner = std::min(groove.innerRadius, stockRadius) * scale - radialMargin;
+    const double outer = std::max(groove.outerRadius, stockRadius) * scale + radialMargin;
+    if (!std::isfinite(depth) || !std::isfinite(inner) || !std::isfinite(outer) || outer <= tolerance) { return std::nullopt; }
+    return ThreadInspectionEnvelope{inner, outer, depth, endMargin};
 }
 
 bool threadJoinOperandsClear(const MCGShape *const *bodies, size_t count, const TopLoc_Location &localization,
@@ -5062,15 +5078,9 @@ bool threadJoinOperandsClear(const MCGShape *const *bodies, size_t count, const 
 bool threadRegionUnchanged(const MCGShape &threaded, const MCGShape &current, const ThreadWall &wall,
                            double nominalDiameter, double pitch, double length, double scale, const gp_Trsf &toLocal,
                            const MCGShape *const *addedBodies = nullptr, size_t addedBodyCount = 0) {
-    const double stockRadius = wall.cylinder.Radius(), depth = std::min(length, wall.length) * scale;
-    const auto groove = metricGroove(wall.internal, nominalDiameter / 2, pitch, stockRadius);
-    // Keep the sleeve clear of the end faces at the current scale, including
-    // when the thread was shrunk below the original modeling tolerance.
-    const double endMargin = 2 * tolerance * std::max(1.0, scale);
-    const double radialMargin = std::max(endMargin, 0.01 * pitch * scale);
-    const double inner = std::min(groove.innerRadius, stockRadius) * scale - radialMargin;
-    const double outer = std::max(groove.outerRadius, stockRadius) * scale + radialMargin;
-    if (!std::isfinite(depth) || !std::isfinite(inner) || !std::isfinite(outer) || outer <= tolerance) { return false; }
+    const auto envelope = threadInspectionEnvelope(wall, nominalDiameter, pitch, length, scale);
+    if (!envelope) { return false; }
+    const auto [inner, outer, depth, endMargin] = *envelope;
     const TopLoc_Location localization(toLocal);
     const auto original = threaded.solid.Moved(localization);
     const auto final = current.solid.Moved(localization);
@@ -5149,7 +5159,7 @@ MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *thr
     if (!unchanged) { return status(MCG_INVALID_INPUT, "A thread inspection result is required."); }
     *unchanged = 0;
     const auto quaternionScale = std::max({std::abs(rotation.x), std::abs(rotation.y), std::abs(rotation.z), std::abs(rotation.w)});
-    if (!validThreadInspection(stock, threaded, current, wallKey, startKey, nominalDiameter, pitch, length)
+    if (!threaded || !current || !validThreadInspection(stock, wallKey, startKey, nominalDiameter, pitch, length)
         || !isFinite(translation) || quaternionScale == 0
         || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z) || !std::isfinite(rotation.w)) {
         return status(MCG_INVALID_INPUT, "A valid thread and finite placement are required.");
@@ -5180,7 +5190,7 @@ MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGSh
     *unchanged = 0;
     gp_Pnt origin;
     gp_Dir axis;
-    if (!validThreadInspection(stock, threaded, current, wallKey, startKey, nominalDiameter, pitch, length)
+    if (!threaded || !current || !validThreadInspection(stock, wallKey, startKey, nominalDiameter, pitch, length)
         || !parseOriginNormal(startCenter, inward, origin, axis) || !(lengthScale > 0) || !std::isfinite(lengthScale)
         || (addedBodyCount && !addedBodies)) {
         return status(MCG_INVALID_INPUT, "A valid thread and finite placement are required.");
@@ -5199,6 +5209,43 @@ MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGSh
         toLocal.SetDisplacement(gp_Ax3(origin, axis), gp_Ax3());
         *unchanged = threadRegionUnchanged(*threaded, *current, wall, nominalDiameter, pitch, length, lengthScale, toLocal,
                                           addedBodies, addedBodyCount);
+        return status();
+    });
+}
+
+MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wallKey, const char *startKey,
+                                    double nominalDiameter, double pitch, double length,
+                                    MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                    MCGPoint planeOrigin, MCGPoint retainedNormal, MCGThreadSplitRelation *relation) {
+    if (!relation) { return status(MCG_INVALID_INPUT, "A thread split relation output is required."); }
+    *relation = MCG_THREAD_SPLIT_INTERSECTS;
+    gp_Pnt origin, splitOrigin;
+    gp_Dir axis, splitNormal;
+    if (!validThreadInspection(stock, wallKey, startKey, nominalDiameter, pitch, length)
+        || !parseOriginNormal(startCenter, inward, origin, axis) || !(lengthScale > 0) || !std::isfinite(lengthScale)
+        || !parseOriginNormal(planeOrigin, retainedNormal, splitOrigin, splitNormal)) {
+        return status(MCG_INVALID_INPUT, "A valid thread placement and split plane are required.");
+    }
+    return guarded([&] {
+        ThreadWall wall;
+        size_t start = 0;
+        if (const auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
+        if (length > wall.length + tolerance) { return status(); }
+        const auto envelope = threadInspectionEnvelope(wall, nominalDiameter, pitch, length, lengthScale);
+        if (!envelope) { return status(); }
+
+        const gp_Vec normal(splitNormal), threadAxis(axis);
+        const double atStart = gp_Vec(splitOrigin, origin).Dot(normal);
+        const double axialProjection = threadAxis.Dot(normal);
+        const double radialReach = envelope->outer * threadAxis.Crossed(normal).Magnitude();
+        const double atFirstEnd = atStart - envelope->endMargin * axialProjection;
+        const double atLastEnd = atStart + (envelope->depth + envelope->endMargin) * axialProjection;
+        const double nearest = std::min(atFirstEnd, atLastEnd) - radialReach;
+        const double farthest = std::max(atFirstEnd, atLastEnd) + radialReach;
+        if (!std::isfinite(nearest) || !std::isfinite(farthest)) { return status(); }
+        // Keep contact and near-contact in material verification, using the split's linear tolerance.
+        if (nearest > tolerance) { *relation = MCG_THREAD_SPLIT_RETAINED; }
+        else if (farthest < -tolerance) { *relation = MCG_THREAD_SPLIT_DISCARDED; }
         return status();
     });
 }

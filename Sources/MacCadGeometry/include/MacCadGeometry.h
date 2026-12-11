@@ -189,6 +189,12 @@ MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGSh
                                              const char *wall, const char *start, double nominalDiameter, double pitch,
                                              double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                              const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged);
+typedef enum { MCG_THREAD_SPLIT_INTERSECTS, MCG_THREAD_SPLIT_RETAINED, MCG_THREAD_SPLIT_DISCARDED } MCGThreadSplitRelation;
+/* Classify the full verification envelope against the half-space pointed to by retainedNormal. */
+MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wall, const char *start,
+                                    double nominalDiameter, double pitch, double length,
+                                    MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                    MCGPoint planeOrigin, MCGPoint retainedNormal, MCGThreadSplitRelation *relation);
 typedef struct { const char *start, *end; } MCGSweepCapKeys;
 size_t mcg_solid_count(const MCGSolids *solids);
 const char *mcg_profile_key(const MCGSolids *solids, size_t index);

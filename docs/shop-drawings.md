@@ -32,6 +32,8 @@ Authored Thread features add a **Thread callouts** section. For example, an M10 
 
 Draw a mirrored or patterned **New Body** to see the threads it inherited. **Join Source** shows a separate note for each retained occurrence. A mirror reverses handedness, and **Scale Body** updates the nominal diameter, pitch, threaded length, and start position. If machining changes a copied thread, the sheet identifies that occurrence and disables PDF export while still showing the verified threads.
 
+After **Split Body**, choose a retained half in the **Body** menu. Its sheet shows the verified threads on that half. A split through a threaded region removes the stale specification and disables PDF export for the affected half until the model is repaired.
+
 MacCad uses sampled vector linework for views of bodies with complex spline surfaces, including modeled threads in patterned copies and STEP imports. The PDF footer identifies this linework. Overall dimensions and the section still come from the exact solid. Thread callouts require a verified MacCad Thread feature in the drawing body's history.
 
 The coordinate field keeps a saved expression’s original units and shows its evaluated position in the current document units. Committing a parameter edit moves the cut to the new position. A literal world coordinate stays fixed. If a result falls outside the body or a parameter is unavailable, correct the expression or position to restore the drawing and PDF export.

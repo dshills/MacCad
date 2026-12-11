@@ -114,6 +114,7 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
     public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
     fileprivate var bodyMirrorPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
+    fileprivate var bodySplitPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     /// The copy operands of each valid Join Source feature, in fuse order.
     public fileprivate(set) var joinedBodyCopies: [CADID: [JoinedBodyCopy]] = [:]
     public fileprivate(set) var resolvedFaceMoves: [CADID: ResolvedFaceMove] = [:]
@@ -176,6 +177,26 @@ public struct PartEvaluation: Sendable {
             guard output.provenanceKey == "mirror/\(source.bodyId)", let plane = bodyMirrorPlanes[producer.id] else { return nil }
             return (source, .reflection(origin: plane.origin, normal: plane.normal))
         default: return nil
+        }
+    }
+
+    /// Source and retained half-space of a published split result, including historical versions.
+    public func splitSide(_ version: BodyVersion)
+        -> (source: BodyVersion, origin: SIMD3<Double>, inward: SIMD3<Double>)? {
+        guard states[version.featureId] == .valid, versions[version] != nil,
+              let feature = feature(id: version.featureId), case .bodySplit(let parameters) = feature.parameters,
+              case .target(let source)? = feature.inputs.first, versions[source] != nil,
+              let plane = bodySplitPlanes[feature.id], consumers[source] == feature.id,
+              let output = feature.outputs.first(where: { $0.bodyId == version.bodyId }) else { return nil }
+        switch output.disposition {
+        case .update:
+            guard parameters.result != .keepPositive, version.bodyId == source.bodyId,
+                  output.provenanceKey == "target/\(source.bodyId)" else { return nil }
+            return (source, plane.origin, -plane.normal)
+        case .create:
+            guard parameters.result != .keepNegative, version.bodyId != source.bodyId,
+                  output.provenanceKey == BodySplitParameters.positiveOutputKey(for: source.bodyId) else { return nil }
+            return (source, plane.origin, plane.normal)
         }
     }
 
@@ -259,6 +280,7 @@ public struct PartEvaluation: Sendable {
         result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
         result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
         result.bodyMirrorPlanes = bodyMirrorPlanes.filter { featureIDs.contains($0.key) }
+        result.bodySplitPlanes = bodySplitPlanes.filter { featureIDs.contains($0.key) }
         result.joinedBodyCopies = joinedBodyCopies.filter { featureIDs.contains($0.key) }
         result.resolvedFaceMoves = resolvedFaceMoves.filter { featureIDs.contains($0.key) }
         result.resolvedAxisMoves = resolvedAxisMoves.filter { featureIDs.contains($0.key) }
@@ -499,6 +521,7 @@ public struct PartEvaluation: Sendable {
         patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
         bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
         bodyMirrorPlanes[feature.id] = previous.bodyMirrorPlanes[feature.id]
+        bodySplitPlanes[feature.id] = previous.bodySplitPlanes[feature.id]
         joinedBodyCopies[feature.id] = previous.joinedBodyCopies[feature.id]
         resolvedFaceMoves[feature.id] = previous.resolvedFaceMoves[feature.id]
         resolvedAxisMoves[feature.id] = previous.resolvedAxisMoves[feature.id]
@@ -1043,14 +1066,15 @@ public struct PartEvaluator: Sendable {
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a body to split.")
             let plane = try await modelPlane(for: feature, in: result,
                                              missing: "Select a datum or a persistent planar face to split along.")
-            let halves = try await geometry.split(source.scene.solid, origin: plane.origin + parameters.offset * plane.normal,
-                                                  normal: plane.normal, id: feature.id)
+            let origin = plane.origin + parameters.offset * plane.normal
+            let halves = try await geometry.split(source.scene.solid, origin: origin, normal: plane.normal, id: feature.id)
             let positiveKey = BodySplitParameters.positiveOutputKey(for: source.id)
             let negative = parameters.result == .keepPositive ? nil : try await geometry.scene(for: halves.negative)
             let positive = parameters.result == .keepNegative ? nil : try await geometry.scene(for: halves.positive)
             try publishBodies(positive.map { [(positiveKey, $0, nil)] } ?? [], rgba: source.rgba,
                               replacing: (source, negative), reserving: parameters.result == .keepNegative ? positiveKey : nil,
                               for: feature, at: index, result: &result)
+            result.bodySplitPlanes[feature.id] = (origin, plane.normal)
         case .fillet(let radius), .chamfer(let radius):
             let (version, keys) = try feature.validatedEdgeInputs(), solid = try result.target(version)
             let chamfer = if case .chamfer = feature.parameters { true } else { false }

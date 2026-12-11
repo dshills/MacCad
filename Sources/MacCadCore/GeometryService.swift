@@ -1350,6 +1350,28 @@ public final class GeometryService: Sendable {
         }
     }
 
+    public enum ThreadSplitRelation: Sendable { case retained, discarded, intersects }
+
+    /// Classifies the thread verification envelope relative to the retained side of a resolved split plane.
+    public func threadSplitRelation(stock: Solid, wall: String, start: String, parameters: ThreadParameters,
+                                    startCenter: SIMD3<Double>, inward: SIMD3<Double>, lengthScale: Double,
+                                    planeOrigin: SIMD3<Double>, retainedNormal: SIMD3<Double>) async throws -> ThreadSplitRelation {
+        try await runWithCString(wall) { wallKey in
+            try start.withCString { rimKey in
+                var relation = MCG_THREAD_SPLIT_INTERSECTS
+                try Self.check(mcg_thread_split_relation(stock.pointer, wallKey, rimKey, parameters.nominalDiameter,
+                                                         parameters.pitch, parameters.length, MCGPoint(startCenter),
+                                                         MCGPoint(inward), lengthScale, MCGPoint(planeOrigin),
+                                                         MCGPoint(retainedNormal), &relation))
+                switch relation {
+                case MCG_THREAD_SPLIT_RETAINED: return .retained
+                case MCG_THREAD_SPLIT_DISCARDED: return .discarded
+                default: return .intersects
+                }
+            }
+        }
+    }
+
     /// A positive angle in radians tapers material inward away from the neutral face.
     func draft(_ solid: Solid, neutral: String, walls: [String], angle: Double, id: CADID) async throws -> Solid {
         try await runWithCString(neutral) { key in

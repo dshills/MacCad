@@ -5757,6 +5757,126 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(withheld.issues.contains { $0.contains("Insert Thread · Row 1, column 2") })
     }
 
+    @MainActor func testShopDrawingAssignsThreadsToRetainedSplitSidesAndRejectsAnIntersectingSplit() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        var outline = try SketchDraft.rectangle(.zero, Point2(20, 16))
+        try outline.positionedCircle(center: Point2(10, 8), radius: 4.25)
+        let profile = try await add(Feature.sketch(outline), to: history)
+        let (tile, _) = try await addBody(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)], to: history)
+        let mesh = tile.scene.mesh
+        let wall = try XCTUnwrap(mesh.cylindricalFaceKeys.sorted().first.flatMap { mesh.faceReferences[$0] })
+        let rims = Set(try await service.threadRims(tile.scene.solid, wall: wall))
+        let top = try XCTUnwrap(mesh.circularEdges.first { rims.contains($0.key) && abs(mesh.worldPoint($0.center).z - 8) < 1e-7 })
+        let rim = try XCTUnwrap(mesh.edgeReferences[top.key])
+        let (threaded, thread) = try await addBody(.thread(.init(nominalDiameter: 10, pitch: 1.5, length: 4.5)),
+                                                    inputs: [.target(tile.version), .face(tile.version, wall), .edge(tile.version, rim)],
+                                                    name: "Insert Thread", to: history)
+        let (joined, _) = try await addBody(.bodyMirror(.init(offset: 0, result: .joinSource)),
+                                            inputs: [.target(threaded.version), .datum(.yz)], name: "Mirror Thread Tiles", to: history)
+        func offset(_ value: Int) throws -> DocumentParameter {
+            try .init(name: "parting_line", kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        try await setParameters([offset(0)], in: history)
+        let split = try await add(.bodySplit(.init(offset: 0)), inputs: [.target(joined.version), .datum(.yz)],
+                                  name: "Split Thread Tiles", expressions: [.init(field: .amount, formula: .init("parting_line", unit: .mm))],
+                                  to: history)
+        let negative = joined.id
+        let positive = try XCTUnwrap(history.current.bodies.first { $0.id != negative }).id
+        let names: [CADID: String] = [negative: "Negative Half", positive: "Positive Half"]
+        try await edit(history) { package in
+            for index in package.manifest.bodies.indices {
+                if let name = names[package.manifest.bodies[index].id] { package.manifest.bodies[index].name = name }
+            }
+        }
+        for id in [negative, positive] {
+            XCTAssertTrue(try history.saveShopDrawing(ShopDrawingSettings(bodyID: id, sectionFraction: 0.2)))
+        }
+
+        func drawing(for id: CADID, in part: PartEvaluation) async throws -> ShopDrawingSheet {
+            let body = try XCTUnwrap(part.bodies.first { $0.id == id })
+            return try await ShopDrawingSheet.prepare(for: body, named: names[id] ?? "Half", sectionFraction: 0.2,
+                                                       in: part, geometry: service)
+        }
+        func verify(_ id: CADID, in part: PartEvaluation, x: Double) async throws {
+            let paper = try await drawing(for: id, in: part)
+            XCTAssertEqual(paper.threads.map(\.id), [thread.id])
+            let note = try XCTUnwrap(paper.threads.first)
+            XCTAssertNil(note.issue)
+            let hand = x < 0 ? "Left-hand" : "Right-hand"
+            let otherHand = x < 0 ? "Right-hand" : "Left-hand"
+            XCTAssertEqual(note.lines.first, "M10 × 1.5 · Internal · \(hand)")
+            let entry = try XCTUnwrap(note.entry)
+            assertDistance(entry.center, SIMD3(x, 8, 8), accuracy: 1e-7)
+            let start = try XCTUnwrap(paper.visibleThreadEntries[.top]?[0])
+            XCTAssertEqual(simd_distance(start, entry.center), entry.radius, accuracy: 1e-6)
+            let pdf = try ShopDrawingPDF.render(paper)
+            XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+            let text = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+            XCTAssertTrue(text.contains(hand))
+            XCTAssertFalse(text.contains(otherHand))
+        }
+        try await verify(negative, in: history.current, x: -10)
+        try await verify(positive, in: history.current, x: 10)
+
+        try await setParameters([offset(12)], in: history, checkDownstream: true)
+        XCTAssertEqual(history.current.states[split.id], .valid)
+        for id in [negative, positive] {
+            let paper = try await drawing(for: id, in: history.current)
+            XCTAssertEqual(paper.threads.count, id == negative ? 2 : 1)
+            let partial = try XCTUnwrap(paper.threads.first { $0.issue != nil })
+            XCTAssertEqual(partial.title, "Insert Thread")
+            XCTAssertEqual(partial.issue, "Split Thread Tiles crosses the threaded region.")
+            XCTAssertTrue(partial.lines.isEmpty)
+            XCTAssertNil(partial.entry)
+            let verified = paper.threads.filter { $0.issue == nil }
+            XCTAssertEqual(verified.count, id == negative ? 1 : 0)
+            XCTAssertTrue(try ShopDrawingPDF.render(paper).issues.contains { $0.contains("Split Thread Tiles crosses the threaded region.") })
+        }
+        history.undo()
+        try await verify(positive, in: history.current, x: 10)
+        history.redo()
+        let redone = try await drawing(for: positive, in: history.current)
+        XCTAssertNotNil(redone.threads.first?.issue)
+        history.undo()
+        let reopened = try await roundTrip(history, named: "Split Thread Drawing.maccad")
+        XCTAssertEqual(Set(reopened.package.manifest.shopDrawings.map(\.bodyID)), [negative, positive])
+        try await verify(negative, in: reopened, x: -10)
+        try await verify(positive, in: reopened, x: 10)
+
+        for (result, kept, x) in [(BodySplitParameters.Result.keepPositive, positive, 10.0), (.keepNegative, negative, -10)] {
+            try await editFeature(split.id, in: history, checkDownstream: true) {
+                $0.parameters = .bodySplit(try .init(offset: 0, result: result))
+            }
+            XCTAssertEqual(history.current.bodies.map(\.id), [kept])
+            try await verify(kept, in: history.current, x: x)
+        }
+
+        try await edit(history, editing: split.id, checkDownstream: true) { package in
+            let index = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == split.id })
+            package.manifest.features[index].parameters = .bodySplit(try .init(offset: 2))
+            package.manifest.features[index].inputs = [.target(joined.version), .datum(.xy)]
+            package.manifest.setParameters(try [offset(2)])
+        }
+        let lower = try await drawing(for: negative, in: history.current)
+        let upper = try await drawing(for: positive, in: history.current)
+        XCTAssertTrue(lower.threads.isEmpty)
+        XCTAssertTrue(try ShopDrawingPDF.render(lower).issues.isEmpty)
+        XCTAssertEqual(upper.threads.compactMap { $0.entry?.center.x }, [10, -10])
+        XCTAssertTrue(upper.threads.allSatisfy { $0.issue == nil })
+
+        let positiveVersion = BodyVersion(positive, split.id)
+        let move = try await add(.transform(.init(translation: SIMD3(25, 0, 0))),
+                                 inputs: [.target(positiveVersion)], to: history)
+        let beforeMove = try XCTUnwrap(history.current.historyPrefix(before: move.id))
+        let placement = try XCTUnwrap(beforeMove.splitSide(positiveVersion))
+        XCTAssertEqual(placement.source, joined.version)
+        assertDistance(placement.origin, SIMD3(0, 0, 2), accuracy: 1e-7)
+        assertDistance(placement.inward, SIMD3(0, 0, 1), accuracy: 1e-7)
+        XCTAssertNil(history.current.historyPrefix(before: split.id)?.splitSide(positiveVersion))
+        let moved = try await drawing(for: positive, in: history.current)
+        XCTAssertEqual(moved.threads.compactMap { $0.entry?.center.x }, [35, 15])
+    }
+
     @MainActor func testShopDrawingInternalThreadKeepsItsMetricDesignationInAnInchDrawing() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         var nutSketch = try SketchDraft.circle(center: .zero, radius: 9, positioned: true)
