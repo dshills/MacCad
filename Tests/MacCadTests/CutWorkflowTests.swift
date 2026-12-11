@@ -4152,6 +4152,122 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertFalse(unchangedAfterGroove)
     }
 
+    @MainActor func testShopDrawingIgnoresARemovedIndependentCoaxialBlindHole() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 10, geometry: service)
+        let axis = SIMD3<Double>(20, 15, 0)
+        func hole(at z: Double, in frame: SketchFrame, diameter: Double) throws -> HoleParameters {
+            let offset = SIMD3(axis.x, axis.y, z) - frame.origin
+            let center = Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
+            return try .init(frame: frame, center: center, diameter: diameter, depth: .blind(2))
+        }
+        let bottom = try await stock.planarFaceFrame(geometry: service) { $0.normal.z < -0.9 && abs($0.origin.z) < 1e-7 }
+        let lower = try hole(at: 0, in: bottom.frame, diameter: 3)
+        let (recessed, lowerFeature) = try await addBody(.hole(lower), inputs: [.target(stock.version), .face(stock.version, bottom.key)],
+                                                         name: "Lower Blind Recess", to: history)
+        let top = try await recessed.topFace(at: 10, geometry: service)
+        let upper = try hole(at: 10, in: top.frame, diameter: 5)
+        let (drilled, upperFeature) = try await addBody(.hole(upper), inputs: [.target(recessed.version), .face(recessed.version, top.key)],
+                                                         name: "Upper Blind Hole", to: history)
+
+        func rim(in body: EvaluatedBody, z: Double, radius: Double) -> DisplayMesh.CircularEdge? {
+            let mesh = body.scene.mesh
+            return mesh.circularEdges.first {
+                abs($0.radius - radius) < 1e-7 && simd_distance(mesh.worldPoint($0.center), SIMD3(axis.x, axis.y, z)) < 1e-7
+            }
+        }
+        XCTAssertEqual(stock.scene.properties.volume - recessed.scene.properties.volume, 4.5 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(recessed.scene.properties.volume - drilled.scene.properties.volume, 12.5 * .pi, accuracy: 1e-6)
+        XCTAssertNotNil(rim(in: drilled, z: 0, radius: 1.5))
+        XCTAssertNotNil(rim(in: drilled, z: 10, radius: 2.5))
+        let originalNotes = try await ShopDrawingHoles.resolve(for: drilled, in: history.current, using: service)
+        XCTAssertEqual(originalNotes.map(\.id), [lowerFeature.id, upperFeature.id])
+        XCTAssertTrue(originalNotes.allSatisfy { $0.issue == nil })
+
+        func trimHeight(_ millimeters: Int) throws -> DocumentParameter {
+            try .init(name: "coaxial_trim_z", kind: .length, formula: .init("\(millimeters) mm", unit: .mm))
+        }
+        try await setParameters([trimHeight(5)], in: history)
+        let profile = try await add(Feature.rectSketch(Point2(-1, -1), Point2(41, 31)), to: history)
+        let clipFeature = try await add(Feature.extrude(profile.id, distance: 10, name: "Coaxial Clipping Solid"), to: history)
+        let clip = try bodyFor(clipFeature.id, in: history)
+        let move = try await add(.transform(.init(translation: SIMD3(0, 0, 5))), inputs: [.target(clip.version)],
+                                 name: "Set Lower Trim Height",
+                                 expressions: [.init(field: .translation(2), formula: .init("coaxial_trim_z", unit: .mm))], to: history)
+        let intersect = try await add(.boolean(.intersect), inputs: [.target(drilled.version), .tool(BodyVersion(clip.id, move.id))],
+                                       name: "Trim Coaxial Plate", to: history)
+        let result = BodyVersion(stock.id, intersect.id)
+        let layout = try ShopDrawingSettings(bodyID: stock.id, sectionAxis: .x)
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        let designation = "Ø5 mm · 2 mm deep"
+        func check(_ part: PartEvaluation, intact: Bool) async throws {
+            XCTAssertEqual(part.active, [stock.id: result])
+            XCTAssertEqual(part.states[intersect.id], .valid)
+            XCTAssertEqual(part.package.manifest.shopDrawings, [layout])
+            let trimmed = try XCTUnwrap(part.versions[result])
+            XCTAssertEqual(trimmed.scene.properties.minimum.z, intact ? 5 : 9, accuracy: 1e-7)
+            XCTAssertEqual(trimmed.scene.properties.maximum.z, 10, accuracy: 1e-7)
+            let expectedVolume = intact ? 6_000 - 12.5 * Double.pi : 1_200 - 6.25 * Double.pi
+            XCTAssertEqual(trimmed.scene.properties.volume, expectedVolume, accuracy: 1e-6)
+            XCTAssertFalse(trimmed.scene.mesh.circularEdges.contains { abs($0.radius - 1.5) < 1e-7 })
+            XCTAssertNotNil(rim(in: trimmed, z: 10, radius: 2.5))
+            XCTAssertNotNil(rim(in: trimmed, z: intact ? 8 : 9, radius: 2.5))
+
+            let sheet = try await ShopDrawingSheet.prepare(for: trimmed, named: "Coaxial Blind Holes",
+                                                           sectionFraction: 0.5, sectionAxis: layout.sectionAxis,
+                                                           in: part, geometry: service)
+            XCTAssertEqual(sheet.holes.map(\.id), [upperFeature.id])
+            let note = try XCTUnwrap(sheet.holes.first)
+            let pdf = try ShopDrawingPDF.render(sheet)
+            let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+            XCTAssertFalse(page.contains("Ø3 mm"))
+            let lowerSource = try XCTUnwrap(BlueprintHoleCallout.Source(hole: lower, from: recessed.version, bodies: [trimmed], in: part))
+            let lowerCallout = try await lowerSource.verify(using: service)
+            XCTAssertNil(lowerCallout)
+            let upperSource = try XCTUnwrap(BlueprintHoleCallout.Source(hole: upper, from: drilled.version, bodies: [trimmed], in: part))
+            let upperCallout = try await upperSource.verify(using: service)
+            if intact {
+                XCTAssertNil(note.issue)
+                XCTAssertEqual(note.lines, [designation])
+                let center = try XCTUnwrap(sheet.centers(for: .top).first)
+                XCTAssertEqual(center.id, ShopDrawingHoleCenter(featureID: upperFeature.id, position: .seed))
+                assertDistance(center.world, SIMD3(axis.x, axis.y, 10), accuracy: 1e-7)
+                XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+                XCTAssertTrue(page.contains(designation))
+
+                var camera = Camera()
+                camera.fit(minimum: trimmed.scene.properties.minimum, maximum: trimmed.scene.properties.maximum)
+                camera.angles = Camera.Orientation.top.angles
+                let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.05,
+                                                                    size: CGSize(width: 900, height: 600), displayScale: 2))
+                let label = try XCTUnwrap(upperCallout?.label(in: projection, bodies: [trimmed], unit: .mm))
+                XCTAssertEqual(label.lines, [designation])
+                let edge = try XCTUnwrap(projection.pick(at: label.point, kind: .edge, in: [trimmed], radius: 0.05))
+                XCTAssertEqual(edge.version, result)
+                XCTAssertEqual(edge.meshOrdinal, try XCTUnwrap(rim(in: trimmed, z: 10, radius: 2.5)).key)
+            } else {
+                XCTAssertNotNil(note.issue)
+                XCTAssertTrue(note.lines.isEmpty)
+                XCTAssertTrue(sheet.centers(for: .top).isEmpty)
+                XCTAssertFalse(page.contains(designation))
+                XCTAssertFalse(pdf.issues.isEmpty)
+                XCTAssertNil(upperCallout)
+            }
+        }
+
+        try await check(history.current, intact: true)
+        try await setParameters([trimHeight(9)], in: history, checkDownstream: true)
+        try await check(history.current, intact: false)
+        history.undo()
+        try await check(history.current, intact: true)
+        history.redo()
+        try await check(history.current, intact: false)
+        history.undo()
+        let reopened = try await roundTrip(history, named: "Coaxial Blind Holes.maccad")
+        try await check(reopened, intact: true)
+    }
+
     @MainActor func testBlueprintHoleCalloutRequiresIntactCavitiesAfterMachining() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)

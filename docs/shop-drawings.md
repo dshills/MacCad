@@ -36,6 +36,8 @@ After **Split Body**, the selected half counts the original hole positions it re
 
 After **Boolean → Intersect**, the drawing counts the verified holes in the retained solid and updates dimensions from the new stock bounds. Fully removed positions leave the callout. If the cut crosses a cavity, the drawing identifies that pattern position and withholds PDF export while keeping specifications for intact holes. Saved dimensions still refer to their original centers, so a dimension on a removed hole needs repair or removal. Blueprint can anchor its callout to a surviving rim.
 
+Blind holes drilled from opposite faces have separate callouts when solid material separates them, even if they share an axis. Removing one bore leaves the other callout eligible when its opening, wall, and floor survive.
+
 After **Boolean → Union**, the target's drawing includes verified Hole features from the tool bodies, including consumed tools. Their center dimensions use the joined body's bounds. If added material changes a tool's cavity, the drawing identifies that Hole and withholds PDF export until the cavity is restored.
 
 Numbered hole and thread leaders attach to verified visible rims. Badge placement uses the available space around each view and favors shorter routes with fewer crossings while keeping clear of dimension labels and cut indicators.

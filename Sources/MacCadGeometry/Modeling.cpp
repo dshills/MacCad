@@ -3955,16 +3955,23 @@ MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const M
         const auto layout = holeInspectionLayout(centers, centerCount, outward, tool, endPlane, mouths, holeOutward, termination);
         if (layout.code != MCG_OK) { return layout; }
 
-        // Trimmed stock faces keep their supporting surfaces. New cutter surfaces
-        // include the shaft and any seat, shoulder, floor, or drill point.
+        // Trimmed stock faces keep their supporting surfaces. An inherited wall can
+        // be part of the authored cavity, as when a counterbore reuses an old seat.
         std::map<const Geom_Surface *, std::vector<TopLoc_Location>> stockSurfaces;
-        if (!selectedOnly) {
-            for (TopExp_Explorer explorer(stock->solid, TopAbs_FACE); explorer.More(); explorer.Next()) {
-                TopLoc_Location location;
-                stockSurfaces[BRep_Tool::Surface(TopoDS::Face(explorer.Current()), location).get()].push_back(location);
-            }
+        for (TopExp_Explorer explorer(stock->solid, TopAbs_FACE); explorer.More(); explorer.Next()) {
+            TopLoc_Location location;
+            stockSurfaces[BRep_Tool::Surface(TopoDS::Face(explorer.Current()), location).get()].push_back(location);
         }
 
+        std::vector<TopoDS_Shape> tools;
+        const auto prepareTools = [&] {
+            if (tools.empty()) { tools = holeInspectionTools(stock->solid, mouths, holeOutward, tool, pointDepth, termination); }
+            return tools.size() == 2 * centerCount;
+        };
+        gp_Trsf local;
+        local.SetDisplacement(gp_Ax3(mouths.front(), gp_Dir(holeOutward)), gp_Ax3());
+        const TopLoc_Location axialFrame(local);
+        std::vector<Bnd_Box> cavityBounds(centerCount);
         auto currentFaces = mapShapes(drilled->solid, TopAbs_FACE);
         std::set<int> protectedFaces;
         std::map<int, gp_Ax1> roundWalls;
@@ -3975,11 +3982,9 @@ MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const M
             const auto &surface = BRep_Tool::Surface(face, location);
             if (surface.IsNull()) { return status(); }
             const auto found = stockSurfaces.find(surface.get());
-            if (!selectedOnly && (found == stockSurfaces.end()
-                || std::find(found->second.begin(), found->second.end(), location) == found->second.end())) {
-                protectedFaces.insert(ordinal);
-            }
-            // Include all inward round faces on the authored axes.
+            const bool inherited = found != stockSurfaces.end()
+                && std::find(found->second.begin(), found->second.end(), location) != found->second.end();
+            if (!selectedOnly && !inherited) { protectedFaces.insert(ordinal); }
             const BRepAdaptor_Surface adaptor(face);
             const auto type = adaptor.GetType();
             if (type != GeomAbs_Cylinder && type != GeomAbs_Cone) { continue; }
@@ -4002,9 +4007,26 @@ MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const M
             const auto side = normal.Normalized().Dot(radial.Normalized());
             if (std::abs(side) <= Precision::Angular()) { return status(); }
             if (side > 0) { continue; }
+            const size_t position = matching.front();
+            if (inherited) {
+                // Coaxial recesses from opposite sides can be separated by solid
+                // stock. Include an inherited wall only if its axial trim reaches
+                // this position's cutter or opening, including the end guard.
+                if (!prepareTools()) { return status(); }
+                auto &cavity = cavityBounds[position];
+                if (cavity.IsVoid()) {
+                    BRepBndLib::AddOptimal(tools[position * 2].Moved(axialFrame), cavity, false, true);
+                    BRepBndLib::AddOptimal(tools[position * 2 + 1].Moved(axialFrame), cavity, false, true);
+                }
+                Bnd_Box wall;
+                BRepBndLib::AddOptimal(face.Moved(axialFrame), wall, false, true);
+                if (wall.IsVoid() || wall.IsOpen() || cavity.IsVoid() || cavity.IsOpen()) { return status(); }
+                if (wall.CornerMax().Z() < cavity.CornerMin().Z() - tolerance
+                    || wall.CornerMin().Z() > cavity.CornerMax().Z() + tolerance) { continue; }
+            }
             roundWalls.emplace(ordinal, axis);
             protectedFaces.insert(ordinal);
-            if (radial.Magnitude() <= entranceRadius + tolerance) { witnessed[matching.front()] = true; }
+            if (radial.Magnitude() <= entranceRadius + tolerance) { witnessed[position] = true; }
         }
         if (std::find(witnessed.begin(), witnessed.end(), false) != witnessed.end()) { return status(); }
 
@@ -4030,14 +4052,11 @@ MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const M
 
         std::vector<TopoDS_Shape> witnesses; witnesses.reserve(protectedFaces.size());
         for (const auto ordinal : protectedFaces) { witnesses.push_back(currentFaces(ordinal)); }
-        std::vector<TopoDS_Shape> tools;
         const auto addsMaterial = [](const auto &step) {
             return step.kind == MCG_HOLE_FACE_JOIN || step.kind == MCG_HOLE_FACE_UNION;
         };
-        if (count && std::any_of(steps, steps + count, addsMaterial)) {
-            tools = holeInspectionTools(stock->solid, mouths, holeOutward, tool, pointDepth, termination);
-            if (tools.empty()) { return status(); }
-        }
+        const bool needsOccupancy = count && std::any_of(steps, steps + count, addsMaterial);
+        if (needsOccupancy && !prepareTools()) { return status(); }
         const auto *current = drilled;
         for (size_t i = 0; i < count; ++i) {
             const auto &step = steps[i];
@@ -4073,7 +4092,7 @@ MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const M
                 if (!ordinal || !seen.insert(ordinal).second) { return status(); }
                 face = nextFaces(ordinal);
             }
-            if (!moveHoleInspectionTools(tools, step, placement)) { return status(); }
+            if (needsOccupancy && !moveHoleInspectionTools(tools, step, placement)) { return status(); }
             // A pin can enter the bore without touching any original wall or floor.
             if (addsMaterial(step) && !addedMaterialStaysOutsideHoles(current->solid, next->solid, tools)) {
                 return status();
