@@ -2021,6 +2021,16 @@ The three focused Xcode runs passed eleven checks in separate temporary DerivedD
 
 The full hosted Xcode suite ran on a snapshot of `1b22549` with these changes during separate onboarding work. It finished in 172.07 seconds with 736 passes, three opt-in skips and zero failures. All native and hosted test instances exited. The project scratch folders were empty, and the system temporary and recovery folders had no new entries after cleanup. The disposable documents, isolated build and test results were removed.
 
+## Keep Draft Faces and Boolean previews while revising selections
+
+In MacCad, a 5° taper on the wall of a Ø12 × 18 mm cylinder previewed 1,548.183 mm³. **Pick Walls** showed the input cylinder. Toggling off the wall and pressing Escape restored the wall, preview and enabled Apply. Toggling it off and choosing **Done Picking Walls** kept the 1,548.183 mm³ taper, disabled Apply and displayed **Choose at least one wall to taper**. Selecting the wall again recovered the preview. Changing to 6° produced 1,461.32 mm³, and Apply and Undo both kept the Draft Faces feature valid.
+
+A 10 × 10 × 10 mm stock body and two cutters previewed a 924 mm³ Boolean Cut. With **Pick Tools** open, removing one tool and pressing Escape restored both tool rows and the ready 924 mm³ preview. Apply left one target body.
+
+The two hosted regressions failed on the baseline because canceling or completing the restored selections started another preview or dropped the previous solid. The four focused checks passed with the fix. They verified exact solid reuse for unchanged selections and a fresh preview when the angle changes during wall picking. They also checked existing Draft wall repair and multi-tool Boolean replay.
+
+The full hosted suite ran on a snapshot of `6a5260f` with these changes during separate onboarding work. It finished in 137.19 seconds with 736 passes, three opt-in skips and zero failures. All native and hosted test instances exited. The test scratch folders were empty, the system temporary and recovery inventories matched the baseline, and the disposable fixtures and results were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

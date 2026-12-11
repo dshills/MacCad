@@ -112,7 +112,7 @@ When you replace a reference edge after Preview, the picker shows the input geom
 
 ## Combine or intersect solids
 
-1. Select the body you want to update and choose **Model → Boolean**. Add one or more tool bodies by name with **Add Tool**, including hidden bodies. With **Pick Tools**, click visible bodies to include or remove them, then choose **Done Picking**. Escape restores the previous picks.
+1. Select the body you want to update and choose **Model → Boolean**. Add one or more tool bodies by name with **Add Tool**, including hidden bodies. With **Pick Tools**, click visible bodies to include or remove them, then choose **Done Picking**. Escape restores the previous picks and their ready preview if the other inputs are unchanged.
 2. Choose **Union** to combine the bodies, **Cut** to remove all the tool volumes from the target, or **Intersect** to keep the material shared by the target and every tool. Turn on **Keep Tools** to reuse the tools in later features.
 3. Choose **Preview** to see the result with the tools hidden. **Show Inputs** brings back the operands. **Apply** keeps the target's identity and consumes the tools unless you chose to keep them. To edit a saved operation, select its Boolean feature. You can replace a tool in its named menu or remove its row.
 
@@ -204,6 +204,8 @@ In **Blueprint**, the callout shows the chamfer dimensions on a visible bevel fa
 1. Select a body and choose **Model → Draft Faces**. Use **Pick Neutral Face** to click the planar face that stays fixed, or select it from **Choose Face**.
 2. Choose **Pick Walls**, click the walls you want to taper, then choose **Done Picking Walls**. Open **Choose Walls** to select individual faces by name. Use **Select All Walls** beside the selection count to taper the whole perimeter, including the tangent sides and corners of a rounded enclosure. A wall must meet the neutral face and be planar or cylindrical along the pull direction.
 3. Enter a signed **Draft angle** in degrees or use a named angle parameter. A positive angle narrows the body away from the neutral face, and a negative angle widens it. **Preview** the taper, then **Apply**. Edit **Draft Faces** in the feature history to revisit the angle and face selections.
+
+After Preview, **Pick Walls** shows the input solid. Escape restores the previous wall selection. If those walls and the other inputs match the preview, it is ready to apply immediately. If you finish picking with an invalid selection, MacCad shows the last valid solid and disables **Apply** until you correct the inputs.
 
 If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep the neutral face assigned, remove the unavailable wall, and choose an eligible replacement before previewing again.
 
