@@ -1,6 +1,10 @@
 # MacCad
 
-MacCad is open-source parametric mechanical CAD for Apple Silicon Macs running macOS 15 or later. Use it to design brackets, fixtures, enclosures, and turned parts. If a prototype needs a thicker wall or a wider bolt circle, change the dimension and rebuild the part from its editable feature history.
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)**
+
+The Apple-notarized app requires an Apple Silicon Mac running macOS 15 or later. Unzip the download and move `MacCad.app` to Applications. [Release notes](https://github.com/dshills/MacCad/releases/latest) · [SHA-256 checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
+
+MacCad is open-source parametric mechanical CAD. Use it to design brackets, fixtures, enclosures, and turned parts. If a prototype needs a thicker wall or a wider bolt circle, change the dimension and rebuild the part from its editable feature history.
 
 ![Cyclone’s native MacCad Presentation sheet with shaded amber and cyan discs, six labeled assembly groups, and an assembled inset on a navy background](docs/screenshots/cyclone-presentation.png)
 
