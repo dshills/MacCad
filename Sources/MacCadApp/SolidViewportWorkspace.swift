@@ -1307,6 +1307,15 @@ struct BlueprintProjection {
         return panePoint(for: polygon.reduce(.zero, +) / Double(polygon.count))
     }
 
+    fileprivate func faceBoundsPlanes(relativeTo origin: SIMD3<Double>) -> [SIMD4<Double>] {
+        let offset = SIMD4(origin - camera.center, 0), transpose = transform.transpose
+        return faceClipPlanes.map { plane in
+            var local = transpose * plane
+            local.w += simd_dot(local, offset)
+            return local
+        }
+    }
+
     func clippedMidpoint(from start: SIMD3<Double>, to end: SIMD3<Double>, relativeTo origin: SIMD3<Double>) -> CGPoint? {
         let offset = origin - camera.center
         guard let (first, last) = ViewportClip.segment(transform * SIMD4(start + offset, 1),
@@ -1585,13 +1594,36 @@ fileprivate struct BlueprintEdgeAnchors: Sendable {
 }
 
 struct BlueprintFaceAnchors: Sendable {
-    private struct Candidate: Sendable { let face: UInt32; let triangle: [SIMD3<Double>]; let normal: SIMD3<Float> }
+    private struct Candidate: Sendable {
+        let face: UInt32
+        let triangle: [SIMD3<Double>]
+        let normal: SIMD3<Float>
+
+        init?(index: Int, in mesh: DisplayMesh) {
+            let t = index * 3
+            let a = mesh.vertices[Int(mesh.indices[t])], b = mesh.vertices[Int(mesh.indices[t + 1])], c = mesh.vertices[Int(mesh.indices[t + 2])]
+            let sum = a.normal + b.normal + c.normal
+            guard simd_length_squared(sum) > 1e-6 else { return nil }
+            face = mesh.faceKeys[index]
+            triangle = [a.position, b.position, c.position]
+            normal = simd_normalize(sum)
+        }
+    }
+
+    private struct Projected {
+        let face: UInt32
+        let point: CGPoint
+        let facing: Float
+    }
+
     private let candidates: [Candidate]
+    private let faces: Set<UInt32>
     private let origin: SIMD3<Double>
 
     var isEmpty: Bool { candidates.isEmpty }
 
     init(mesh: DisplayMesh, faces: Set<UInt32>, includeEveryFace: Bool = false) {
+        self.faces = faces
         origin = mesh.origin
         let orderedFaces = faces.sorted()
         // A close view can isolate any single copy of a patterned taper.
@@ -1604,28 +1636,46 @@ struct BlueprintFaceAnchors: Sendable {
         }
         let samplesPerFace = max(2, 32 / sampledFaces.count)
         candidates = sampledFaces.flatMap { face -> [Candidate] in
-            (triangles[face] ?? []).evenlySampled(upTo: samplesPerFace).compactMap { index in
-                let t = index * 3
-                let a = mesh.vertices[Int(mesh.indices[t])], b = mesh.vertices[Int(mesh.indices[t + 1])], c = mesh.vertices[Int(mesh.indices[t + 2])]
-                let normal = a.normal + b.normal + c.normal
-                guard simd_length_squared(normal) > 1e-6 else { return nil }
-                return Candidate(face: face, triangle: [a.position, b.position, c.position], normal: simd_normalize(normal))
-            }
+            (triangles[face] ?? []).evenlySampled(upTo: samplesPerFace).compactMap { Candidate(index: $0, in: mesh) }
         }
     }
 
     func visiblePoint(in projection: BlueprintProjection, on version: BodyVersion, bodies: [EvaluatedBody]) -> CGPoint? {
+        guard !candidates.isEmpty,
+              let displayed = bodies.first(where: { $0.version == version })?.scene.mesh else { return nil }
         let eye = projection.camera.eyeDirection
-        let projected = candidates.compactMap { c -> (face: UInt32, point: CGPoint, facing: Float)? in
-            let facing = simd_dot(c.normal, eye)
-            guard facing > 0.05, let point = projection.clippedCenter(of: c.triangle, relativeTo: origin) else { return nil }
-            return (c.face, point, facing)
-        }.sorted { $0.facing > $1.facing }
-        for c in projected.prefix(8) {
-            if let hit = projection.pick(at: c.point, kind: .face, in: bodies),
-               hit.version == version, hit.meshOrdinal == c.face { return c.point }
+        func project(_ candidate: Candidate, origin: SIMD3<Double>, minimumFacing: Float) -> Projected? {
+            let facing = simd_dot(candidate.normal, eye)
+            guard facing > minimumFacing,
+                  let point = projection.clippedCenter(of: candidate.triangle, relativeTo: origin) else { return nil }
+            return Projected(face: candidate.face, point: point, facing: facing)
         }
-        return nil
+        func visible<S: Sequence>(_ candidates: S) -> CGPoint? where S.Element == Projected {
+            for candidate in candidates {
+                if let hit = projection.pick(at: candidate.point, kind: .face, in: bodies),
+                   hit.version == version, hit.meshOrdinal == candidate.face { return candidate.point }
+            }
+            return nil
+        }
+        let projected = candidates.compactMap { project($0, origin: origin, minimumFacing: 0.05) }
+                                  .sorted { $0.facing > $1.facing }
+        if let point = visible(projected.prefix(8)) { return point }
+
+        // A close-up or refined silhouette can expose triangles outside the cached sample.
+        // Use the rendered mesh's bounds hierarchy and cap the exact visibility picks across the pane.
+        let pane = projection.pane, side = 4
+        var regions = [Projected?](repeating: nil, count: side * side)
+        let boundsPlanes = projection.faceBoundsPlanes(relativeTo: displayed.origin)
+        displayed.pickIndex.triangles.forEach(overlapping: boundsPlanes) { index in
+            guard faces.contains(displayed.faceKeys[index]),
+                  let triangle = Candidate(index: index, in: displayed),
+                  let candidate = project(triangle, origin: displayed.origin, minimumFacing: 1e-6) else { return }
+            let column = min(side - 1, Int((candidate.point.x - pane.minX) / pane.width * CGFloat(side)))
+            let row = min(side - 1, Int((candidate.point.y - pane.minY) / pane.height * CGFloat(side)))
+            let region = row * side + column
+            if candidate.facing > (regions[region]?.facing ?? 0) { regions[region] = candidate }
+        }
+        return visible(regions.compactMap { $0 }.sorted { $0.facing > $1.facing })
     }
 }
 

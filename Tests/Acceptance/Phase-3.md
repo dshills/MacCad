@@ -2135,6 +2135,14 @@ Seven focused hosted checks passed. They verified the picked fillet and chamfer 
 
 The full hosted Xcode suite ran on an isolated snapshot of `2575428` with this milestone during separate onboarding work. It finished in 167.96 seconds with 752 passes, three opt-in skips, and zero failures. All test app instances exited, project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
 
+## Blueprint face leaders at close zoom
+
+In native MacCad, selecting the cylindrical wall of a 64 mm disk showed its exact diameter in Blueprint. The pinned **Ø64 mm** leader stayed on the wall at close zoom and through a pointer orbit after selection was cleared. The label disappeared in Top view, where the wall is edge-on, and returned in Isometric.
+
+Seven focused hosted checks passed. The new regression isolates a piece of cylindrical wall beyond the coarse mesh silhouette and verifies that the diameter leader picks the same face on the refined mesh at 1× and 2×. A thin covering solid blocks the leader at both scales. The focused checks also covered orbit mesh reuse, countersink visibility, and the end-on Split Body cap.
+
+The full hosted Xcode suite ran on an isolated snapshot of `ac0c571` with this milestone during separate onboarding work. It finished in 165.72 seconds with 753 passes, three opt-in skips, and zero failures. All test app instances exited, project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

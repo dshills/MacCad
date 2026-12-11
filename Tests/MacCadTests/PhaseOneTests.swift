@@ -1272,6 +1272,74 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(hit.location).z, thickness, accuracy: 1e-7)
     }
 
+    @MainActor func testBlueprintDiameterLeaderUsesTheRefinedCylindricalSilhouette() async throws {
+        let radius = 32.0, thickness = 8.0
+        let history = makeHistory()
+        let sketch = try await add(Feature.sketch(.circle(center: .zero, radius: radius)), to: history)
+        let (body, _) = try await addBody(.extrude(.init(distance: thickness)), inputs: [.profile(sketch.id)], to: history)
+        let coarse = body.scene.mesh
+        let refined = try await geometry.refinedDisplayMesh(for: body.scene.solid, linear: 0.00625, angular: 0.075,
+                                                            maximumTriangleCount: 50_000)
+        let detail = try XCTUnwrap(refined)
+        let displayed = body.usingDisplayMesh(in: [coarse.id: detail])
+        let face = try XCTUnwrap(coarse.cylindricalFaceKeys.first)
+        let faceKey = try XCTUnwrap(coarse.faceReferences[face])
+        XCTAssertEqual(detail.faceReferences[face], faceKey)
+        let selection = SceneDocument.Pick(kind: .face, version: body.version, key: faceKey)
+        let source = try XCTUnwrap(BlueprintDiameterSelection(pick: selection, body: body))
+        let measured = await source.callout(using: geometry)
+        let callout = try XCTUnwrap(measured)
+        XCTAssertEqual(callout.diameter, 2 * radius, accuracy: 1e-8)
+
+        let rim = try XCTUnwrap(coarse.circularEdges.first { abs(coarse.worldPoint($0.center).z - thickness) < 1e-8 })
+        let edge = try XCTUnwrap(coarse.edges.first { $0.key == rim.key })
+        var furthestInset: (distance: Double, midpoint: SIMD3<Double>)?
+        coarse.forEachDisplaySegment(of: edge) { a, b in
+            let midpoint = (a + b) / 2 - rim.center
+            let inset = radius - simd_length(midpoint)
+            if inset > (furthestInset?.distance ?? 0) { furthestInset = (inset, midpoint) }
+        }
+        let radial = simd_normalize(try XCTUnwrap(furthestInset).midpoint)
+        let tangent = SIMD3(-radial.y, radial.x, 0)
+        let coarseLimit = try XCTUnwrap(coarse.vertices.map { simd_dot(coarse.worldPoint($0.position), radial) }.max())
+        var focus: SIMD3<Double>?
+        var protrusion = 0.0
+        for (triangle, ordinal) in detail.faceKeys.enumerated() where ordinal == face {
+            let offset = triangle * 3
+            let points = detail.indices[offset..<(offset + 3)].map { detail.vertices[Int($0)].position }
+            let world = detail.worldPoint((points[0] + points[1] + points[2]) / 3)
+            let distance = simd_dot(world, radial) - coarseLimit
+            if simd_dot(world, tangent) > 0, distance > protrusion {
+                protrusion = distance
+                focus = world
+            }
+        }
+        XCTAssertGreaterThan(protrusion, 0.005, "The camera must isolate a visible patch beyond the coarse silhouette.")
+        let target = try XCTUnwrap(focus), extent = SIMD3<Double>(repeating: protrusion / 8)
+        let size = CGSize(width: 801, height: 601), center = CGPoint(x: size.width / 2, y: size.height / 2)
+        var camera = Camera()
+        camera.angles = Camera.angles(facing: tangent)
+        camera.fit(minimum: target - extent, maximum: target + extent)
+        let occluder = try await geometry.box(width: 1, depth: protrusion / 8, height: 1)
+        let coverOrigin = target + tangent * (protrusion / 8) - radial / 2 - SIMD3(0, 0, 0.5)
+        let moved = try await geometry.transform(occluder, by: .init(rotation: SIMD3(0, 0, atan2(radial.y, radial.x)),
+                                                                   translation: coverOrigin))
+        let cover = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: try await geometry.scene(for: moved))
+
+        for scale: CGFloat in [1, 2] {
+            let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.42, size: size, displayScale: scale))
+            XCTAssertNil(projection.pick(at: center, kind: .face, in: [body]))
+            XCTAssertNil(callout.visiblePoint(in: projection, on: body.version, bodies: [body]))
+            XCTAssertEqual(projection.pick(at: center, kind: .face, in: [displayed])?.key, faceKey)
+            let anchor = try XCTUnwrap(callout.visiblePoint(in: projection, on: body.version, bodies: [displayed]))
+            let hit = try XCTUnwrap(projection.pick(at: anchor, kind: .face, in: [displayed]))
+            XCTAssertEqual(hit.version, body.version)
+            XCTAssertEqual(hit.key, faceKey)
+            XCTAssertEqual(projection.pick(at: anchor, kind: .face, in: [displayed, cover])?.version, cover.version)
+            XCTAssertNil(callout.visiblePoint(in: projection, on: body.version, bodies: [displayed, cover]))
+        }
+    }
+
     func testCloseUpDisplayMeshHonorsTriangleBudgetAndPreservesDefaultMesh() async throws {
         let service = geometry
         let profile = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 8))])
