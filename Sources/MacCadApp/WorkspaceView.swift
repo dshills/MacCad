@@ -2077,15 +2077,7 @@ private struct ModelingInspectorView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         if command.supportsPattern { patternFields }
-                        if document.preview != nil {
-                            previewGeometry
-                            let fitTitle: String? = {
-                                switch command.kind {
-                                case .bodyMirror: return "Fit Mirror"; case .bodyPattern: return "Fit Pattern"; case .bodySplit: return "Fit Split"; default: return nil
-                                }
-                            }()
-                            if let fitTitle { Button(fitTitle, systemImage: "viewfinder", action: document.fitSelection).disabled(!document.canFitSelection) }
-                        }
+                        if document.preview != nil { previewGeometry }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onChange(of: document.inputIssue, initial: true) { previous, issue in
@@ -2123,6 +2115,10 @@ private struct ModelingInspectorView: View {
             } else if let added = document.previewAddedVolume {
                 LabeledContent("Material added", value: document.unit.formatVolume(added)).font(.caption).monospacedDigit()
             }
+            if document.preview != nil, let fitPreviewTitle {
+                Button(fitPreviewTitle, systemImage: "viewfinder", action: document.fitSelection)
+                    .disabled(!document.canFitSelection)
+            }
             HStack {
                 Button("Cancel", action: document.cancelEditing)
                 Spacer()
@@ -2136,6 +2132,15 @@ private struct ModelingInspectorView: View {
                 }
             }
         }.padding(14)
+    }
+
+    private var fitPreviewTitle: String? {
+        switch command.kind {
+        case .bodyPattern: "Fit Pattern"
+        case .bodyMirror: "Fit Mirror"
+        case .bodySplit: "Fit Split"
+        default: nil
+        }
     }
 
     @ViewBuilder private var profileFields: some View {

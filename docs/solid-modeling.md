@@ -106,7 +106,7 @@ When you replace a reference edge after Preview, the picker shows the input geom
 1. Select a body and choose **Model → Body Pattern**. Choose **XY**, **XZ**, or **YZ**, or use **Pick Planar Face**. A face can belong to the source or a separate body. **Choose Face** also lists earlier faces on hidden bodies.
 2. For **Rectangular**, set the counts and signed steps along the displayed axes. For **Circular**, enter the instance count, center, and signed sweep. The center uses world datum coordinates or face coordinates measured from the face centroid. **Look at Pattern Plane** faces the plane and frames the selected support face. If Blueprint comparison is active, pick and snap to the centroid in the shaded pane. A full turn spaces the bodies evenly, and a partial sweep places the last body at the entered angle.
 3. Choose **New Bodies** for independent copies or **Join Source** to make one connected solid. Joined copies can meet along faces or overlap, including in a chain where each copy meets its neighbor. The count includes the source.
-4. Choose **Preview** and **Fit Pattern**. **Join Source** reports the material added and keeps the source body’s name. If the layout leaves a gap or adds no material, the last valid preview stays visible while you adjust the pattern. The result follows edits to the source or selected face.
+4. Choose **Preview**, then **Fit Pattern** above the Apply row to frame the result. **Join Source** reports the material added and keeps the source body’s name. If the layout leaves a gap or adds no material, the last valid preview stays visible while you adjust the pattern. The result follows edits to the source or selected face.
 
 With **New Bodies**, changing the **Source** or switching between **Rectangular** and **Circular** creates separate copies. Restore the earlier source and layout to recover each matching copy’s saved name and visibility.
 
@@ -115,7 +115,7 @@ With **New Bodies**, changing the **Source** or switching between **Rectangular*
 1. Select a body and choose **Model → Mirror Body**. Choose **XY**, **XZ**, or **YZ**, or pick a planar face from the model.
 2. Use **Plane Offset** to shift the mirror plane along its normal. A face uses its outward normal. The offset accepts arithmetic and named parameters.
 3. Choose **New Body** for a separate mirrored copy or **Join Source** to make one symmetric solid. A joined mirror can meet the source along a shared face or overlap it. For a half model, choose the face at the symmetry boundary or the datum it lies on.
-4. Choose **Preview** and **Fit Mirror**. **Join Source** reports the material added. The result follows edits to the source, support plane, and offset. If an offset separates the halves or adds no material, the last valid preview stays visible while you correct it.
+4. Choose **Preview**, then **Fit Mirror** above the Apply row to frame the result. **Join Source** reports the material added. The result follows edits to the source, support plane, and offset. If an offset separates the halves or adds no material, the last valid preview stays visible while you correct it.
 
 Changing the **Source** of a **New Body** mirror creates a separate copy. Returning to an earlier source restores that copy’s name and visibility. Features that reference the earlier copy can rebuild once it returns.
 
@@ -123,7 +123,7 @@ Changing the **Source** of a **New Body** mirror creates a separate copy. Return
 
 1. Select a body and choose **Model → Split Body**. The YZ datum starts centered on the target bounds. Choose another datum or **Pick Planar Face**. Use **Center on Target** to center the chosen datum on the current target.
 2. Use **Plane offset** to place the split along the displayed normal. A picked face uses its outward normal, so a negative offset moves inward from that face.
-3. Choose **Keep Both**, **Keep Positive**, or **Keep Negative** under **Sides to keep**. The positive side follows the plane normal. Use **Preview** to check the retained volumes and **Fit Split** to frame the result, then choose **Apply**. The negative side keeps the target's name and history. The positive side keeps its own body identity. If a later edit discards a side, restore it or replace the affected downstream references.
+3. Choose **Keep Both**, **Keep Positive**, or **Keep Negative** under **Sides to keep**. The positive side follows the plane normal. Use **Preview** to check the retained volumes and **Fit Split** above the Apply row to frame the result. Choose **Apply** to keep the split. The negative side keeps the target's name and history. The positive side keeps its own body identity. If a later edit discards a side, restore it or replace the affected downstream references.
 
 **Pick Planar Face** shows the input solid. Press Escape to return to the ready preview. If the new plane misses the solid or lies on its boundary, the last valid split stays visible with Apply disabled.
 

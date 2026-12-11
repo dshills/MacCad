@@ -2671,6 +2671,14 @@ The hosted check isolated the source and layout changes and compared each copy�
 
 The full hosted Xcode suite took 178.72 seconds with 799 passes, three opt-in skips, and zero failures. The disposable model, screenshots, source snapshot, Xcode results, and retired Interface Builder test pipes were removed. Project scratch was empty and the test added no MacCad recovery entries. Shared system temporary directories that continued to change after Xcode exited were left in place.
 
+## Fit a solid preview without scrolling
+
+In a 610-point-high native window, **Fit Pattern**, **Fit Mirror**, and **Fit Split** stayed visible directly above Cancel, Show Inputs, and Apply. Fit Pattern brought a previously offscreen circular copy into view while the long form remained in place. Fit Mirror framed the selected 90 mm³ stock and its reflection. Fit Split framed both 96 mm³ halves together. Apply remained enabled, and canceling all three previews left the original package manifests byte-for-byte unchanged. All three test instances exited.
+
+The four focused hosted checks passed. They covered framing a retargeted preview, fitting the Body Pattern support plane, and replaying the verified Pattern and Mirror copy identities.
+
+The full hosted Xcode suite took 185.60 seconds with 799 passes, three opt-in skips, and zero failures. All test processes exited. The disposable models, screenshots, source snapshot, Xcode results, and retired Interface Builder test pipes were removed. Project scratch was empty, and no MacCad test entries remained in the temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
