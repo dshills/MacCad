@@ -126,6 +126,12 @@ public struct PitchCircleMeasurement: Equatable, Sendable {
         func deviation(at point: SIMD3<Double>) -> Double { abs(simd_distance(point, center) - radius) }
     }
 
+    private struct Chord {
+        let first: Int
+        let second: Int
+        let lengthSquared: Double
+    }
+
     public init(samples: [Sample]) throws {
         guard samples.count >= 3 else {
             throw GeometryFailure(.missingInput, "Select at least three circular rims.", fields: .edges)
@@ -160,30 +166,35 @@ public struct PitchCircleMeasurement: Equatable, Sendable {
             offsets.append(offset)
         }
 
-        let widest = Self.fit(offsets[...], normal: planeNormal, tolerance: tolerance, angularTolerance: angularTolerance)
-        let fit: Fit?
-        if let widest, offsets.allSatisfy({ widest.deviation(at: $0) <= tolerance }) {
-            fit = widest
-        } else if offsets.count > 3,
-                  let previous = Self.fit(offsets.dropLast(), normal: planeNormal, tolerance: tolerance, angularTolerance: angularTolerance),
-                  offsets.dropLast().allSatisfy({ previous.deviation(at: $0) <= tolerance }) {
-            // A new outlier can dominate the widest triangle. Check it against the preceding valid picks.
-            fit = previous
-        } else {
-            fit = widest
+        let chords = Self.widestChords(in: offsets), last = offsets.count - 1
+        func fit(through end: Int) -> Fit? {
+            Self.fit(offsets[...end], chord: chords[end], normal: planeNormal,
+                     tolerance: tolerance, angularTolerance: angularTolerance)
         }
-        guard let fit else {
+        let widest = fit(through: last)
+        let measured: Fit?
+        if let widest, offsets.allSatisfy({ widest.deviation(at: $0) <= tolerance }) {
+            measured = widest
+        } else {
+            // Use the longest earlier group of picks that supports a circle to identify the first outlier.
+            measured = (2..<last).reversed().lazy.compactMap { end -> Fit? in
+                guard let previous = fit(through: end),
+                      offsets[...end].allSatisfy({ previous.deviation(at: $0) <= tolerance }) else { return nil }
+                return previous
+            }.first ?? widest
+        }
+        guard let measured else {
             throw GeometryFailure(.invalidInput, "The rim centers are nearly collinear. Pick rims spread farther around the circle.",
                                   fields: .edges)
         }
-        let fittedCenter = origin + fit.center
-        guard fit.radius.isFinite, fit.radius > tolerance,
+        let fittedCenter = origin + measured.center
+        guard measured.radius.isFinite, measured.radius > tolerance,
               [fittedCenter.x, fittedCenter.y, fittedCenter.z].allSatisfy(\.isFinite) else {
             throw GeometryFailure(.invalidInput, "The pitch circle could not be measured.", fields: .edges)
         }
         var deviation = 0.0
         for (index, offset) in offsets.enumerated() {
-            let residual = fit.deviation(at: offset)
+            let residual = measured.deviation(at: offset)
             guard residual.isFinite, residual <= tolerance else {
                 throw GeometryFailure(.invalidInput, "Rim \(index + 1) does not lie on the pitch circle.",
                                       fields: .edges, inputIndex: index)
@@ -192,26 +203,32 @@ public struct PitchCircleMeasurement: Equatable, Sendable {
         }
         center = fittedCenter
         normal = planeNormal
-        radius = fit.radius
+        radius = measured.radius
         centers = samples.map(\.center)
         maximumDeviation = deviation
     }
 
-    private static func fit(_ points: ArraySlice<SIMD3<Double>>, normal: SIMD3<Double>,
-                            tolerance: Double, angularTolerance: Double) -> Fit? {
-        var start = points[points.startIndex], chord = SIMD3<Double>.zero, lengthSquared = 0.0
-        for first in points.indices {
-            for second in (first + 1)..<points.endIndex {
-                let candidate = points[second] - points[first]
-                let squared = simd_length_squared(candidate)
-                if squared > lengthSquared {
-                    start = points[first]
-                    chord = candidate
-                    lengthSquared = squared
+    private static func widestChords(in points: [SIMD3<Double>]) -> [Chord] {
+        // Scan each pair once and retain the widest chord for each prefix.
+        var chords: [Chord] = []
+        chords.reserveCapacity(points.count)
+        var widest = Chord(first: 0, second: 0, lengthSquared: 0)
+        for second in points.indices {
+            for first in 0..<second {
+                let lengthSquared = simd_length_squared(points[second] - points[first])
+                if lengthSquared > widest.lengthSquared || (lengthSquared == widest.lengthSquared && first < widest.first) {
+                    widest = Chord(first: first, second: second, lengthSquared: lengthSquared)
                 }
             }
+            chords.append(widest)
         }
-        let length = sqrt(lengthSquared)
+        return chords
+    }
+
+    private static func fit(_ points: ArraySlice<SIMD3<Double>>, chord widest: Chord, normal: SIMD3<Double>,
+                            tolerance: Double, angularTolerance: Double) -> Fit? {
+        let start = points[widest.first], chord = points[widest.second] - start
+        let length = sqrt(widest.lengthSquared)
         let normalToChord = simd_cross(normal, chord / length)
         var third = SIMD3<Double>.zero, height = 0.0
         for point in points {

@@ -2747,6 +2747,12 @@ The old native checklist displayed two identical shortened body labels. The fixe
 
 Three focused hosted checks passed for isolated, visible, and manually chosen export scopes. The integrated Xcode suite took 221.44 seconds with 810 passes, three opt-in skips, and zero failures. All test instances exited. The disposable models, exported files, isolated builds, Xcode results, and retired test pipes were removed. Project scratch was empty and MacCad added no recovery entries.
 
+## Keep the incompatible Pitch Circle rim identified
+
+In the native baseline, the first three rims on a five-hole plate measured Ø20 mm at world (0, 0, 6) mm. Adding the off-circle fourth rim correctly reported Rim 4. Adding a fifth rim on the original circle changed the old warning to Rim 3. Removing Rim 4 restored the Ø20 mm measurement.
+
+The fixed hosted app check ran the same ordered viewport-pick sequence. Both the fourth and fifth picks reported Rim 4. Removing that rim restored Ø20 mm with the four compatible rims retained and Undo disabled. Five focused tests passed, including clustered valid selections, the placed STEP flange, and the neighboring Circle Centers check. The integrated Xcode suite took 236.19 seconds with 813 passes, three opt-in skips, and zero failures. The console locked after the baseline walkthrough, so post-fix pointer playback was unavailable during this run.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

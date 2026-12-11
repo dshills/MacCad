@@ -16013,6 +16013,48 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.canUndo, undoAfterImport)
     }
 
+    @MainActor func testPitchCircleKeepsTheFirstOutlierIdentifiedWhenAddingValidRims() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(56, 36), origin: Point2(-18, -18), thickness: 6)
+        let centers = [Point2(-10, 0), Point2(0, 10), Point2(10, 0), Point2(30, 0), Point2(0, -10)]
+        let holes = centers.map { SketchEntity(.circle(center: $0, radius: 1.5)) }
+        let profile = try await add(Feature.sketch(SketchDraft(entities: holes)), to: history)
+        try await append(.extrude(profile.id, distance: 6, mode: .cut, extraInputs: [.target(stock.version)]), to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let plate = try firstBody(in: document.part), baseline = document.part.package.manifest
+        let picks = try centers.map { center in
+            SceneDocument.Pick(kind: .edge, version: plate.version, key: try plate.holeRim(center: center, height: 6, radius: 1.5))
+        }
+
+        func settled() async throws -> MeasurementState {
+            try await waitUntil { document.measurement != .ready && document.measurement != .working }
+            return document.measurement
+        }
+        document.measurePitchCircle()
+        for pick in picks.prefix(3) { document.selectCurrent(pick, additive: true) }
+        guard case .pitchCircle(let original) = try await settled() else { return XCTFail("The first three rims should fit.") }
+        XCTAssertEqual(original.diameter, 20, accuracy: 1e-8)
+
+        for pick in picks.dropFirst(3) {
+            document.selectCurrent(pick, additive: true)
+            guard case .failed(let message) = try await settled() else { return XCTFail("Rim 4 is outside the pitch circle.") }
+            XCTAssertTrue(message.contains("Rim 4"), message)
+            XCTAssertNil(document.viewportPitchCircle)
+        }
+        XCTAssertEqual(document.picks, picks)
+        document.selectCurrent(picks[3], additive: true)
+        guard case .pitchCircle(let repaired) = try await settled() else { return XCTFail("Removing Rim 4 should restore the reading.") }
+        XCTAssertEqual(document.picks, [picks[0], picks[1], picks[2], picks[4]])
+        XCTAssertEqual(repaired.diameter, original.diameter, accuracy: 1e-8)
+        assertDistance(repaired.center, SIMD3(0, 0, 6), accuracy: 1e-8)
+        let expectedCenters = [SIMD3<Double>(-10, 0, 6), SIMD3(0, 10, 6), SIMD3(10, 0, 6), SIMD3(0, -10, 6)]
+        XCTAssertEqual(repaired.centers.count, expectedCenters.count)
+        for (actual, expected) in zip(repaired.centers, expectedCenters) { assertDistance(actual, expected, accuracy: 1e-8) }
+        XCTAssertEqual(document.viewportPitchCircle, repaired)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
+    }
+
     @MainActor func testViewportMeasureFiltersAnalyticGeometryBeforeRankingPicks() async throws {
         var rounded = SketchDraft()
         _ = try rounded.positionedRoundedRectangle(lowerLeft: .zero, width: 40, height: 24, radius: 5)
