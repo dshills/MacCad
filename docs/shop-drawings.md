@@ -94,8 +94,9 @@ Use **Save Layout** to keep the crop with the selected body, then save the part.
 
 1. Open **View → Exploded View…**, group the bodies, set each group's direction and distance, and choose **Save Layout**. Save the part to reopen the same layout later.
 2. Choose **File → Exploded Assembly Drawing…** or **Drawing…** in the exploded view editor. The A3 landscape sheet uses the saved groups and visible model bodies. Dashed arrows show projected motion and numbered leaders attach to visible group outlines. Unassigned bodies appear in their assembled positions.
-3. Use **Fit Page** or the zoom controls to inspect the isometric preview. Choose **Export PDF…** to save the single-page vector drawing. Use **Cancel Export** to stop a pending export.
+3. Choose **Engineering** for the white vector sheet or **Presentation** for a dark sheet with shaded bodies, colored group highlights, and an **Assembled** inset. Both use one A3 landscape page and the current saved explosion. The inset shows the visible bodies at their assembled positions.
+4. Use **Fit Page** or the zoom controls to inspect the sheet. Choose **Export PDF…** to save the current style. Use **Cancel Export** to stop a pending export.
 
-The sheet uses sampled visible outlines at a fitted reference scale. Hidden bodies are omitted. If a saved group member is unavailable or a visible body's history needs repair, the sheet shows the available geometry and names the issue. Restore the source geometry or update the group before exporting.
+Engineering uses sampled visible outlines at a fitted reference scale. Presentation embeds shaded views and keeps labels and leaders as PDF text and linework. Hidden bodies are omitted from both views. If a saved group member is unavailable or a visible body's history needs repair, the sheet shows the available geometry and names the issue. Restore the source geometry or update the group before exporting.
 
 One sheet supports up to 128 visible bodies and 24 group labels.

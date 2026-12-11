@@ -2819,6 +2819,14 @@ After reopening, **View → Show Exploded View** restored the spread. **Return t
 
 The full hosted Xcode suite took 235.87 seconds with 835 passes, three opt-in skips, and zero failures. Source hashes matched before and after the run. The walkthrough app and hosted tests exited. Managed scratch was empty, and the test run added no MacCad recovery entries. The disposable assembly, app copy, rendered page, hosted results, and retired test pipes were removed. The native PDF was retained separately.
 
+## Native Cyclone presentation drawing
+
+Recreated and saved Cyclone's six groups on a disposable part. The base package's 32 feature and 46 body records remained identical. Opened **File → Exploded Assembly Drawing…**, exported the default **Engineering** sheet, switched to **Presentation**, and exported again from the refreshed preview.
+
+Both native PDFs were single-page A3 sheets. The presentation matched the demo's navy page, shaded cyan lower disc and amber upper disc, pale leaders, and assembled inset. The Poppler render showed all six labels with leaders on their corresponding parts and the assembly centerline visible through the openings. The separate Engineering export retained the white vector drawing and current group data.
+
+The new Engineering export rendered pixel for pixel like the previous native Engineering PDF at the same resolution. The full Xcode suite took 260.16 seconds with 842 passes, three opt-in skips, and zero failures. The native walkthrough and hosted test instances exited. Managed scratch was empty and MacCad added no recovery entries. The disposable model, app, test bundles, and renders were cleared. The native Presentation PDF was retained separately.
+
 ## Native shop drawing detail view
 
 On a disposable Bolt-Circle Flange, **Detail View** marked the right-hand countersink as B in Top and enlarged it 4× at 84% horizontal and 50% vertical. The native drawing still printed the base views at 1:1 and showed the hole notes, section, and isometric reference.

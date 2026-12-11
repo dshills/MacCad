@@ -375,6 +375,8 @@ A `spline` stores `start`, `control1`, `control2`, and `end` as two-component lo
 
 **DRAW-19.** Detail View shall crop the current Top, Front, or Right view and mark the crop **B** on the source. Accept a horizontal and vertical center from 0% to 100% of the projected body bounds and enlarge the vector geometry by 2×, 3×, or 4× relative to the printed source view. Preserve existing dimension and leader placement on the source and use the current line and center settings in the inset. Save one optional crop per body. Regenerate it after committed model and drawing changes. If the crop contains no visible outline or the inset cannot fit the sheet, leave the base preview available and block PDF export while the layout is corrected.
 
+**DRAW-20.** The exploded assembly drawing shall default to a white Engineering sheet. Offer a Presentation style with a navy background, shaded solid geometry colored by exploded group, and light vector labels and guides. A shaded inset shall show the assembled positions. Render both views from the current visible bodies and saved layout. Use the same preview generation for the PDF export and invalidate it when the style or source changes.
+
 ## 9. Implementation constraints
 
 The product behavior contract is in Sections 1–8 and 10. The implementation constraints here are project engineering decisions, inspected separately in the build dependency manifest, app target settings, and geometry worker tests. The release gates require both reviews.

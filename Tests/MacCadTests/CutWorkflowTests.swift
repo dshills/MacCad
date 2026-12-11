@@ -4944,8 +4944,7 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertFalse(movedToLimit.lines.isEmpty, "A transient exploded origin can be beyond the model envelope.")
     }
 
-    @MainActor func testCycloneExplodedAssemblyDrawingExportsReadableVectorSheet() async throws {
-        let service = geometry
+    @MainActor private func cycloneExplodedHistory(geometry service: GeometryService) async throws -> PartHistory {
         let history = makeHistory(geometry: service)
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let source = root.appendingPathComponent("Examples/17 Cyclone Reducer.maccad")
@@ -4973,7 +4972,14 @@ final class CutWorkflowTests: XCTestCase {
         let reloaded = try await roundTrip(history, in: copy.deletingLastPathComponent(), named: "Cyclone with Explosion.maccad")
         XCTAssertEqual(reloaded.package.manifest.explodedView, layout)
         history.open(reloaded)
+        return history
+    }
+
+    @MainActor func testCycloneExplodedAssemblyDrawingExportsReadableVectorSheet() async throws {
+        let service = geometry
+        let history = try await cycloneExplodedHistory(geometry: service)
         let part = history.current
+        let layout = try XCTUnwrap(part.package.manifest.explodedView)
         let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: service, title: "Cyclone Reducer")
         XCTAssertEqual(drawing.bodies.count, 46)
         XCTAssertEqual(drawing.groups.map(\.id), layout.groups.map(\.id))
@@ -4998,6 +5004,123 @@ final class CutWorkflowTests: XCTestCase {
         if ProcessInfo.processInfo.environment["MACCAD_RENDER_CYCLONE_PDF"] == "1" {
             let attachment = XCTAttachment(data: rendered.data, uniformTypeIdentifier: "com.adobe.pdf")
             attachment.name = "Cyclone Exploded Assembly.pdf"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
+    @MainActor func testCycloneExplodedAssemblyPresentationExportsColoredShadingAndAssembledInset() async throws {
+        let service = geometry
+        let history = try await cycloneExplodedHistory(geometry: service)
+        let part = history.current, before = part.package.manifest
+        let title = "Cyclone Reducer"
+        let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: service, title: title)
+        let presentation = try await drawing.makePresentation(in: part)
+        let layout = try XCTUnwrap(before.explodedView)
+        let listedBodies = Set(drawing.bodies.map(\.id))
+        XCTAssertEqual(listedBodies.count, 46)
+        XCTAssertTrue(Set(presentation.exploded.anchors.keys).isSubset(of: listedBodies))
+        XCTAssertFalse(presentation.exploded.anchors.isEmpty)
+
+        func physicalExtent(offsets: [CADID: SIMD3<Double>]) -> SIMD2<Double> {
+            let orientation = ShopDrawingSheet.View.isometric
+            var lower = SIMD2<Double>(repeating: .infinity), upper = -lower
+            for body in part.visibleBodies {
+                let mesh = body.scene.mesh, offset = offsets[body.id] ?? .zero
+                for vertex in mesh.vertices {
+                    let point = orientation.project(mesh.worldPoint(vertex.position) + offset)
+                    lower = simd_min(lower, point)
+                    upper = simd_max(upper, point)
+                }
+            }
+            return upper - lower
+        }
+        func assertFitted(_ bounds: CGRect, actual: SIMD2<Double>) {
+            for (size, extent) in [(bounds.width, actual.x), (bounds.height, actual.y)] {
+                XCTAssertGreaterThan(size, extent * 0.99)
+                XCTAssertLessThan(size, extent * 1.18)
+            }
+        }
+        assertFitted(presentation.exploded.bounds, actual: physicalExtent(offsets: layout.offsets))
+        assertFitted(presentation.assembled.bounds, actual: physicalExtent(offsets: [:]))
+        XCTAssertGreaterThan(presentation.exploded.bounds.height, presentation.assembled.bounds.height * 1.55,
+                             "The assembled inset must come from zero offsets.")
+        let originalShading = try DrawingRaster(image: presentation.exploded.image)
+        XCTAssertGreaterThan(originalShading.number(where: \.amber), 1_000)
+        XCTAssertGreaterThan(originalShading.number(where: \.cyan), 1_000)
+        let assembledShading = try DrawingRaster(image: presentation.assembled.image)
+        XCTAssertGreaterThan(assembledShading.number { $0.alpha > 220 }, 1_000)
+        XCTAssertGreaterThan(assembledShading.number { $0.alpha < 20 }, 1_000)
+
+        let rendered = try drawing.render(presentation: presentation)
+        XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))
+        let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+        XCTAssertEqual(pdf.pageCount, 1)
+        let page = try XCTUnwrap(pdf.page(at: 0)), pageBox = page.bounds(for: .mediaBox)
+        XCTAssertEqual(pageBox.width * 25.4 / 72, 420, accuracy: 0.01)
+        XCTAssertEqual(pageBox.height * 25.4 / 72, 297, accuracy: 0.01)
+        let pageRef = try XCTUnwrap(page.pageRef)
+        XCTAssertGreaterThanOrEqual(try drawingRasterImageCount(on: page), 2)
+        let raster = try DrawingRaster(page: pageRef, region: pageBox, maxDimension: 1_000)
+        XCTAssertGreaterThan(raster.number(where: \.navy), raster.pixelCount / 2)
+        let modelRegion = CGRect(x: pageBox.width * 0.33, y: pageBox.height * 0.11,
+                                 width: pageBox.width * 0.39, height: pageBox.height * 0.77)
+        let explodedPDF = try DrawingRaster(page: pageRef, region: modelRegion, maxDimension: 850)
+        XCTAssertGreaterThan(explodedPDF.number(where: \.amber), 500)
+        XCTAssertGreaterThan(explodedPDF.number(where: \.cyan), 500)
+        let corner = try DrawingRaster(page: pageRef, region: CGRect(x: 16, y: 1, width: 8, height: 8), maxDimension: 20)
+        let navy = try XCTUnwrap(corner.sample.first)
+        XCTAssertTrue(navy.navy)
+        var labels: [CGRect] = []
+        for name in ["Assembled"] + drawing.groups.map(\.name) {
+            let selection = try XCTUnwrap(pdf.findString(name, withOptions: [.caseInsensitive]).first, name)
+            let label = selection.bounds(for: page)
+            XCTAssertTrue(pageBox.contains(label), name)
+            XCTAssertFalse(labels.contains { $0.intersects(label) }, name)
+            labels.append(label)
+            let text = try DrawingRaster(page: pageRef, region: label, maxDimension: 175)
+            XCTAssertGreaterThan(text.number { $0.contrast(against: navy) > 4.5 }, 8, name)
+            if name == "Assembled" {
+                let imageRegion = CGRect(x: label.minX, y: label.minY - 200, width: 270, height: 178)
+                let inset = try DrawingRaster(page: pageRef, region: imageRegion, maxDimension: 475)
+                XCTAssertGreaterThan(inset.number { min($0.red, $0.green, $0.blue) > 95 }, 1_000)
+            }
+        }
+        XCTAssertEqual(history.current.package.manifest, before)
+
+        let highlighted = Set(layout.groups.filter { $0.name == "Lower cycloidal disc" || $0.name == "Upper cycloidal disc" }.flatMap(\.bodyIDs))
+        XCTAssertEqual(highlighted.count, 4)
+        XCTAssertTrue(try history.setBodyVisibility(false, for: highlighted))
+        let hiddenPart = history.current, hiddenManifest = hiddenPart.package.manifest
+        let hiddenDrawing = try await ExplodedAssemblyDrawing.prepare(for: hiddenPart, geometry: service, title: title)
+        XCTAssertEqual(hiddenDrawing.bodies.count, 42)
+        XCTAssertEqual(hiddenDrawing.hiddenBodyCount, 4)
+        let hiddenPresentation = try await hiddenDrawing.makePresentation(in: hiddenPart)
+        let hiddenShading = try DrawingRaster(image: hiddenPresentation.exploded.image)
+        for anchors in [hiddenPresentation.exploded.anchors, hiddenPresentation.assembled.anchors] {
+            XCTAssertTrue(Set(anchors.keys).isDisjoint(with: highlighted))
+        }
+        XCTAssertLessThan(hiddenShading.number(where: \.amber), originalShading.number(where: \.amber) / 8)
+        XCTAssertLessThan(hiddenShading.number(where: \.cyan), originalShading.number(where: \.cyan) / 8)
+        let hiddenPDF = try PDFDocument(data: hiddenDrawing.render(presentation: hiddenPresentation).data)
+        let hiddenText = try XCTUnwrap(hiddenPDF?.page(at: 0)?.string)
+        XCTAssertFalse(hiddenText.localizedCaseInsensitiveContains("Lower cycloidal disc"))
+        XCTAssertFalse(hiddenText.localizedCaseInsensitiveContains("Upper cycloidal disc"))
+        XCTAssertEqual(history.current.package.manifest, hiddenManifest)
+
+        let engineering = try drawing.render()
+        let basePDF = try XCTUnwrap(PDFDocument(data: engineering.data))
+        let basePage = try XCTUnwrap(basePDF.page(at: 0)), baseRef = try XCTUnwrap(basePage.pageRef)
+        XCTAssertTrue(engineering.issues.isEmpty)
+        XCTAssertEqual(try drawingRasterImageCount(on: basePage), 0)
+        XCTAssertGreaterThan(try drawingVectorSpans(on: basePage).count, 200)
+        XCTAssertTrue(try XCTUnwrap(basePage.string).contains("Sampled vector linework"))
+        let baseCorner = try DrawingRaster(page: baseRef, region: CGRect(x: 1, y: 1, width: 8, height: 8), maxDimension: 20)
+        XCTAssertTrue(try XCTUnwrap(baseCorner.sample.first).white)
+
+        if ProcessInfo.processInfo.environment["MACCAD_RENDER_CYCLONE_PDF"] == "1" {
+            let attachment = XCTAttachment(data: rendered.data, uniformTypeIdentifier: "com.adobe.pdf")
+            attachment.name = "Cyclone Assembly Presentation.pdf"
             attachment.lifetime = .keepAlways
             add(attachment)
         }
@@ -5759,6 +5882,86 @@ final class CutWorkflowTests: XCTestCase {
                 abs(start.x - start.y - centerOffset) < leg / 2 && start.y < top && end.y > top - leg
             }, "A clipped hatch stroke should cross the interior of each small section face.")
         }
+    }
+
+    private struct DrawingRaster {
+        struct Pixel {
+            let red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8
+
+            var navy: Bool {
+                alpha > 240 && red < 55 && blue < 100 && Int(green) > Int(red) + 4 && Int(blue) > Int(green) + 5
+            }
+            var white: Bool { alpha > 240 && red > 245 && green > 245 && blue > 245 }
+            var amber: Bool {
+                alpha > 220 && red > 100 && green > 45 && Int(red) > Int(green) + 24 && Int(green) > Int(blue) + 12
+            }
+            var cyan: Bool {
+                alpha > 220 && green > 78 && blue > 95 && Int(red) * 100 < Int(min(green, blue)) * 68
+            }
+            private var luminance: Double {
+                func linear(_ value: UInt8) -> Double {
+                    let component = Double(value) / 255
+                    return component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
+                }
+                return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+            }
+            func contrast(against background: Pixel) -> Double {
+                let foreground = luminance, paper = background.luminance
+                return (max(foreground, paper) + 0.05) / (min(foreground, paper) + 0.05)
+            }
+        }
+
+        let sample: [Pixel]
+        var pixelCount: Int { sample.count }
+
+        init(image: CGImage) throws {
+            let bounds = CGRect(x: 0, y: 0, width: Double(image.width), height: Double(image.height))
+            try self.init(region: bounds, maxDimension: 700) { $0.draw(image, in: bounds) }
+        }
+
+        init(page: CGPDFPage, region: CGRect, maxDimension: Int) throws {
+            try self.init(region: region, maxDimension: maxDimension) { $0.drawPDFPage(page) }
+        }
+
+        private init(region: CGRect, maxDimension: Int, draw: (CGContext) -> Void) throws {
+            let scale = Double(maxDimension) / max(region.width, region.height)
+            let width = max(1, Int((region.width * scale).rounded())), height = max(1, Int((region.height * scale).rounded()))
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+            var bytes = [UInt8](repeating: 0, count: width * height * 4)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let bitmap = try XCTUnwrap(CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                                     bytesPerRow: width * 4, space: space, bitmapInfo: format))
+                bitmap.scaleBy(x: Double(width) / region.width, y: Double(height) / region.height)
+                bitmap.translateBy(x: -region.minX, y: -region.minY)
+                draw(bitmap)
+            }
+            sample = stride(from: 0, to: bytes.count, by: 4).map {
+                Pixel(red: bytes[$0], green: bytes[$0 + 1], blue: bytes[$0 + 2], alpha: bytes[$0 + 3])
+            }
+        }
+
+        func number(where predicate: (Pixel) -> Bool) -> Int {
+            sample.reduce(into: 0) { count, pixel in if predicate(pixel) { count += 1 } }
+        }
+    }
+
+    private func drawingRasterImageCount(on page: PDFPage) throws -> Int {
+        final class Counter { var images = 0 }
+        let pageRef = try XCTUnwrap(page.pageRef)
+        let dictionary = try XCTUnwrap(pageRef.dictionary)
+        var resources: CGPDFDictionaryRef?, objects: CGPDFDictionaryRef?
+        guard CGPDFDictionaryGetDictionary(dictionary, "Resources", &resources), let resources,
+              CGPDFDictionaryGetDictionary(resources, "XObject", &objects), let objects else { return 0 }
+        let count = Counter()
+        CGPDFDictionaryApplyFunction(objects, { _, object, info in
+            var stream: CGPDFStreamRef?, subtype: UnsafePointer<CChar>?
+            guard let info, CGPDFObjectGetValue(object, .stream, &stream), let stream,
+                  let properties = CGPDFStreamGetDictionary(stream), CGPDFDictionaryGetName(properties, "Subtype", &subtype),
+                  let subtype, String(cString: subtype) == "Image" else { return }
+            Unmanaged<Counter>.fromOpaque(info).takeUnretainedValue().images += 1
+        }, Unmanaged.passUnretained(count).toOpaque())
+        return count.images
     }
 
     private func assertDrawingHasHorizontalVectorSpan(_ expected: CGFloat, on page: PDFPage,

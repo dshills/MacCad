@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Metal
 import simd
@@ -1934,6 +1935,63 @@ final class PhaseOneTests: XCTestCase {
         try renderer.setMeshes(referenceMeshes, colors: colors)
         let reference = try await target.render(renderer, camera: camera)
         XCTAssertTrue(exploded == reference, "Translated cached surfaces and edges must match the Metal image at their actual coordinates.")
+    }
+
+    @MainActor func testPresentationCaptureProjectsColoredVisibleAnchorsWithDepthAndAlpha() async throws {
+        let service = geometry
+        let stock = try await service.box(width: 8, depth: 5, height: 4)
+        let placed = try await service.transform(stock, by: .init(translation: SIMD3(90_000, -90_000, 400)))
+        let scene = try await service.scene(for: placed)
+        let origin = (scene.properties.minimum + scene.properties.maximum) / 2
+        let orientation = ShopDrawingSheet.View.isometric
+        let frontOffset = 14 * orientation.towardViewer
+        let exploded = SIMD2<Double>(-11, 10)
+        let explodedOffset = frontOffset + exploded.x * orientation.right + exploded.y * orientation.up
+        let view = ViewportRenderer.PresentationView(origin: origin, right: orientation.right, towardViewer: orientation.towardViewer,
+                                                     bounds: CGRect(x: -24, y: -20, width: 48, height: 40),
+                                                     depth: -6...20, width: 385, height: 320)
+        let renderer = try ViewportRenderer()
+        func capture(placing front: SIMD3<Double>, anchors: Bool = true) async throws -> ViewportRenderer.PresentationImage {
+            try await renderer.capturePresentation([
+                .init(mesh: scene.mesh, offset: front, color: SIMD3(0.88, 0.27, 0.15)),
+                .init(mesh: scene.mesh, offset: .zero, color: SIMD3(0.14, 0.62, 0.85)),
+            ], view: view, includesAnchors: anchors)
+        }
+        // Submit the distant occurrence last. It must lose the depth test where the two projections coincide.
+        let overlapping = try await capture(placing: frontOffset)
+        XCTAssertNotNil(overlapping.visibleAnchors[0])
+        XCTAssertNil(overlapping.visibleAnchors[1])
+        let separated = try await capture(placing: explodedOffset)
+        XCTAssertEqual(separated.image.width, 385)
+        XCTAssertEqual(separated.image.height, 320)
+        XCTAssertEqual(separated.bounds.width / 385, separated.bounds.height / 320, accuracy: 1e-12)
+
+        func pixel(in capture: ViewportRenderer.PresentationImage, at point: SIMD2<Double>) throws -> SIMD4<UInt8> {
+            let image = capture.image, bounds = capture.bounds
+            let x = Int((point.x - Double(bounds.minX)) / Double(bounds.width) * Double(image.width))
+            let y = Int((Double(bounds.maxY) - point.y) / Double(bounds.height) * Double(image.height))
+            XCTAssertTrue((0..<image.width).contains(x) && (0..<image.height).contains(y))
+            let data = try XCTUnwrap(image.dataProvider?.data) as Data
+            let base = y * image.bytesPerRow + x * 4
+            return SIMD4(data[base + 2], data[base + 1], data[base], data[base + 3])
+        }
+        let front = try pixel(in: separated, at: exploded), back = try pixel(in: separated, at: .zero)
+        XCTAssertGreaterThan(front.x, front.z)
+        XCTAssertGreaterThan(back.z, back.x)
+        XCTAssertEqual(front.w, 255)
+        XCTAssertEqual(back.w, 255)
+        XCTAssertEqual(try pixel(in: separated, at: SIMD2(23, -19)), .zero)
+        let frontAnchor = try XCTUnwrap(separated.visibleAnchors[0]), backAnchor = try XCTUnwrap(separated.visibleAnchors[1])
+        XCTAssertGreaterThan(frontAnchor.x, exploded.x)
+        XCTAssertGreaterThan(frontAnchor.y, backAnchor.y + 5)
+        let frontEdge = try pixel(in: separated, at: frontAnchor), backEdge = try pixel(in: separated, at: backAnchor)
+        XCTAssertGreaterThan(frontEdge.x, frontEdge.z)
+        XCTAssertGreaterThan(backEdge.z, backEdge.x)
+
+        let repeated = try await capture(placing: explodedOffset, anchors: false)
+        XCTAssertEqual(repeated.visibleAnchors, [nil, nil])
+        XCTAssertEqual(try XCTUnwrap(repeated.image.dataProvider?.data) as Data,
+                       try XCTUnwrap(separated.image.dataProvider?.data) as Data)
     }
 
     @MainActor func testExplodedViewportRetainsItsBuffersAndDisablesSectionAtZeroOffset() async throws {

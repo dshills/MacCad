@@ -10,6 +10,17 @@ import UniformTypeIdentifiers
 import simd
 
 struct ExplodedAssemblyDrawing: Sendable {
+    enum Style: String, CaseIterable, Sendable {
+        case engineering = "Engineering"
+        case presentation = "Presentation"
+    }
+
+    struct Presentation: Sendable {
+        let exploded: ExplodedAssemblyPresentation.ShadedView
+        let assembled: ExplodedAssemblyPresentation.ShadedView
+        let featureCount: Int
+    }
+
     struct Body: Identifiable, Sendable {
         let id: CADID
         let offset: SIMD3<Double>
@@ -34,9 +45,11 @@ struct ExplodedAssemblyDrawing: Sendable {
     let hiddenBodyCount: Int
     let outlines: [[SIMD2<Double>]]
     let issues: [String]
+    private let evaluationID: UUID
+    private let origin: SIMD3<Double>
 
     private static let orientation = ShopDrawingSheet.View.isometric
-    private static let maximumLabelCount = 24
+    static let maximumLabelCount = 24
 
     static func prepare(for part: PartEvaluation, geometry: GeometryService, title: String) async throws -> Self {
         let manifest = part.package.manifest
@@ -97,17 +110,127 @@ struct ExplodedAssemblyDrawing: Sendable {
             issues.append("This single-page sheet fits \(maximumLabelCount) group labels. Hide groups to fit the page.")
         }
         return Self(title: title, revision: manifest.revision, unit: manifest.displayLengthUnit, bodies: bodies,
-                    groups: groups, hiddenBodyCount: hidden.count, outlines: outlines, issues: issues)
+                    groups: groups, hiddenBodyCount: hidden.count, outlines: outlines, issues: issues,
+                    evaluationID: part.evaluationID, origin: origin)
     }
 
-    func render() throws -> ShopDrawingPDF {
+    @MainActor
+    func makePresentation(in part: PartEvaluation) async throws -> Presentation {
+        guard part.evaluationID == evaluationID else { throw CancellationError() }
+        guard !bodies.isEmpty else {
+            throw ShopDrawingError.message("Show at least one available solid to create the presentation.")
+        }
+        let worker = Task.detached(priority: .userInitiated) { try self.presentationInputs(in: part) }
+        let inputs = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+        try Task.checkCancellation()
+        let renderer = try ViewportRenderer()
+        let exploded = try await renderer.capturePresentation(inputs.exploded.bodies, view: inputs.exploded.view)
+        let assembled = try await renderer.capturePresentation(inputs.assembled.bodies, view: inputs.assembled.view,
+                                                               includesAnchors: false)
+        try Task.checkCancellation()
+        var anchors: [CADID: SIMD2<Double>] = [:]
+        for (body, anchor) in zip(bodies, exploded.visibleAnchors) { anchors[body.id] = anchor }
+        return Presentation(exploded: .init(image: exploded.image, bounds: exploded.bounds, anchors: anchors),
+                            assembled: .init(image: assembled.image, bounds: assembled.bounds, anchors: [:]),
+                            featureCount: part.package.manifest.features.count)
+    }
+
+    private struct PresentationInput: Sendable {
+        let bodies: [ViewportRenderer.PresentationBody]
+        let view: ViewportRenderer.PresentationView
+    }
+
+    private struct ProjectedExtent {
+        var minimum = SIMD3<Double>(repeating: .infinity)
+        var maximum = SIMD3<Double>(repeating: -.infinity)
+
+        mutating func include(_ point: SIMD3<Double>) {
+            minimum = simd_min(minimum, point)
+            maximum = simd_max(maximum, point)
+        }
+
+        mutating func include(_ extent: Self, at offset: SIMD3<Double>) {
+            include(extent.minimum + offset)
+            include(extent.maximum + offset)
+        }
+
+        func drawingView(origin: SIMD3<Double>, maximumPixels: Double) throws -> ViewportRenderer.PresentationView {
+            let size = maximum - minimum
+            guard size.x.isFinite, size.y.isFinite, size.z.isFinite, size.x > 0, size.y > 0, size.z >= 0 else {
+                throw ShopDrawingError.message("The visible solids have no drawable presentation area.")
+            }
+            let padding = min(size.x, size.y) * 0.025
+            let bounds = CGRect(x: minimum.x - padding, y: minimum.y - padding,
+                                width: size.x + 2 * padding, height: size.y + 2 * padding)
+            let pixelsPerMillimeter = maximumPixels / max(bounds.width, bounds.height)
+            let width = max(64, Int((bounds.width * pixelsPerMillimeter).rounded()))
+            let height = max(64, Int((bounds.height * pixelsPerMillimeter).rounded()))
+            let orientation = ExplodedAssemblyDrawing.orientation
+            return .init(origin: origin, right: orientation.right, towardViewer: orientation.towardViewer,
+                         bounds: bounds, depth: minimum.z...maximum.z, width: width, height: height)
+        }
+    }
+
+    private func presentationInputs(in part: PartEvaluation) throws -> (exploded: PresentationInput, assembled: PresentationInput) {
+        let orientation = Self.orientation
+        func project(_ point: SIMD3<Double>) -> SIMD3<Double> {
+            let plane = orientation.project(point)
+            return SIMD3(plane.x, plane.y, simd_dot(point, orientation.towardViewer))
+        }
+
+        let visibleBodies = part.visibleBodies
+        let visible = Dictionary(uniqueKeysWithValues: visibleBodies.map { ($0.id, $0.scene.mesh) })
+        let assembledOrigin = visibleBodies.reduce(into: SIMD3<Double>.zero) { sum, body in
+            let bounds = body.scene.properties
+            sum += bounds.minimum + (bounds.maximum - bounds.minimum) / 2
+        } / Double(visibleBodies.count)
+        let groupNumbers = Dictionary(uniqueKeysWithValues: groups.flatMap { group in group.bodyIDs.map { ($0, group.number) } })
+        var meshExtents: [UUID: ProjectedExtent] = [:]
+        var assembledExtent = ProjectedExtent(), explodedExtent = ProjectedExtent()
+        var assembledBodies: [ViewportRenderer.PresentationBody] = []
+        var explodedBodies: [ViewportRenderer.PresentationBody] = []
+        for body in bodies {
+            try Task.checkCancellation()
+            guard let mesh = visible[body.id], !mesh.vertices.isEmpty else {
+                throw ShopDrawingError.message("One or more visible solids have no display geometry. Rebuild the assembly to create its presentation.")
+            }
+            let extent: ProjectedExtent
+            if let cached = meshExtents[mesh.id] { extent = cached }
+            else {
+                var local = ProjectedExtent()
+                for (index, vertex) in mesh.vertices.enumerated() {
+                    if index.isMultiple(of: 4096) { try Task.checkCancellation() }
+                    local.include(project(vertex.position))
+                }
+                meshExtents[mesh.id] = local
+                extent = local
+            }
+            let color = ExplodedAssemblyPresentation.color(for: groupNumbers[body.id])
+            assembledExtent.include(extent, at: project(mesh.origin - assembledOrigin))
+            explodedExtent.include(extent, at: project(mesh.origin - origin + body.offset))
+            assembledBodies.append(.init(mesh: mesh, offset: .zero, color: color))
+            explodedBodies.append(.init(mesh: mesh, offset: body.offset, color: color))
+        }
+        let guideDepth = explodedExtent.minimum.z
+        for group in groups {
+            explodedExtent.include(SIMD3(group.from.x, group.from.y, guideDepth))
+            explodedExtent.include(SIMD3(group.to.x, group.to.y, guideDepth))
+        }
+        return (
+            PresentationInput(bodies: explodedBodies, view: try explodedExtent.drawingView(origin: origin, maximumPixels: 2200)),
+            PresentationInput(bodies: assembledBodies, view: try assembledExtent.drawingView(origin: assembledOrigin, maximumPixels: 1100))
+        )
+    }
+
+    func render(presentation: Presentation? = nil) throws -> ShopDrawingPDF {
         try Task.checkCancellation()
         let pointsPerMillimeter = 72.0 / 25.4
         var page = CGRect(x: 0, y: 0, width: 420 * pointsPerMillimeter, height: 297 * pointsPerMillimeter)
         let bytes = NSMutableData()
+        let subtitle = presentation == nil ? "Exploded Assembly" : "Assembly Presentation"
         guard let consumer = CGDataConsumer(data: bytes as CFMutableData),
               let context = CGContext(consumer: consumer, mediaBox: &page,
-                                      [kCGPDFContextTitle: title + " - Exploded Assembly"] as CFDictionary) else {
+                                      [kCGPDFContextTitle: "\(title) - \(subtitle)"] as CFDictionary) else {
             throw ShopDrawingError.message("MacCad couldn’t create the assembly drawing PDF.")
         }
         context.beginPDFPage(nil)
@@ -116,7 +239,12 @@ struct ExplodedAssemblyDrawing: Sendable {
                 context.endPDFPage()
                 context.closePDF()
             }
-            try Designer(context: context, page: page).draw(self, labeledGroups: Array(groups.prefix(Self.maximumLabelCount)))
+            if let presentation {
+                try ExplodedAssemblyPresentation.draw(self, exploded: presentation.exploded, assembled: presentation.assembled,
+                                                      in: context, page: page, featureCount: presentation.featureCount)
+            } else {
+                try Designer(context: context, page: page).draw(self, labeledGroups: Array(groups.prefix(Self.maximumLabelCount)))
+            }
         }
         return ShopDrawingPDF(data: bytes as Data, issues: issues)
     }
@@ -269,13 +397,18 @@ struct ExplodedAssemblyDrawing: Sendable {
 struct ExplodedAssemblyDrawingPanel: View {
     @ObservedObject var document: SceneDocument
 
-    private struct Request: Equatable {
+    private struct Source: Equatable {
         let documentID: CADID
         let evaluationID: UUID
         let revision: UInt64
         let layout: ExplodedViewLayout
         let visibleBodyIDs: [CADID]
         let title: String
+    }
+
+    private struct Request: Equatable {
+        let source: Source
+        let style: ExplodedAssemblyDrawing.Style
     }
 
     private struct Preview {
@@ -293,9 +426,11 @@ struct ExplodedAssemblyDrawingPanel: View {
     }
 
     @State private var preview: Preview?
+    @State private var prepared: (source: Source, drawing: ExplodedAssemblyDrawing)?
     @State private var failure: (request: Request, message: String)?
     @State private var feedback: String?
     @State private var export: Export?
+    @State private var style = ExplodedAssemblyDrawing.Style.engineering
 
     private var request: Request? { request(for: document.part) }
     private var current: Preview? { preview?.request == request ? preview : nil }
@@ -304,8 +439,9 @@ struct ExplodedAssemblyDrawingPanel: View {
         let manifest = part.package.manifest
         guard let layout = manifest.explodedView, !layout.groups.isEmpty else { return nil }
         let title = document.url?.deletingPathExtension().lastPathComponent ?? "Untitled Assembly"
-        return Request(documentID: manifest.documentId, evaluationID: part.evaluationID, revision: manifest.revision,
-                       layout: layout, visibleBodyIDs: part.visibleBodies.map(\.id), title: title)
+        let source = Source(documentID: manifest.documentId, evaluationID: part.evaluationID, revision: manifest.revision,
+                            layout: layout, visibleBodyIDs: part.visibleBodies.map(\.id), title: title)
+        return Request(source: source, style: style)
     }
 
     var body: some View {
@@ -313,6 +449,14 @@ struct ExplodedAssemblyDrawingPanel: View {
             HStack(spacing: 12) {
                 Text("Exploded Assembly Drawing").font(.headline)
                 Spacer()
+                Picker("Style", selection: Binding(get: { style }, set: selectStyle)) {
+                    ForEach(ExplodedAssemblyDrawing.Style.allCases, id: \.self) { value in
+                        Text(value.rawValue).tag(value)
+                    }
+                }
+                .fixedSize()
+                .help("Choose white vector linework or a dark sheet with shaded parts")
+                .disabled(request == nil)
                 if let export {
                     ProgressView().controlSize(.small)
                     Button(export.isStopping ? "Canceling…" : "Cancel Export") { stopExport(.canceled) }
@@ -333,7 +477,7 @@ struct ExplodedAssemblyDrawingPanel: View {
                     ContentUnavailableView("Save an Exploded View", systemImage: "square.3.layers.3d",
                                            description: Text("Save the assembly’s groups in View → Exploded View to draw them."))
                 } else {
-                    ProgressView("Preparing assembly drawing…")
+                    ProgressView(style == .presentation ? "Preparing presentation…" : "Preparing assembly drawing…")
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -379,8 +523,16 @@ struct ExplodedAssemblyDrawingPanel: View {
         let part = document.part
         guard let key, key == request(for: part), preview?.request != key else { return }
         do {
-            let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: document.geometry, title: key.title)
-            let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render() }
+            let drawing: ExplodedAssemblyDrawing
+            if let prepared, prepared.source == key.source { drawing = prepared.drawing }
+            else {
+                drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: document.geometry, title: key.source.title)
+                try Task.checkCancellation()
+                guard key == request else { return }
+                prepared = (key.source, drawing)
+            }
+            let presentation = key.style == .presentation ? try await drawing.makePresentation(in: part) : nil
+            let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(presentation: presentation) }
             try Task.checkCancellation()
             guard key == request else { return }
             guard let page = PDFDocument(data: pdf.data), page.pageCount == 1 else {
@@ -395,12 +547,19 @@ struct ExplodedAssemblyDrawingPanel: View {
         }
     }
 
+    private func selectStyle(_ next: ExplodedAssemblyDrawing.Style) {
+        guard style != next else { return }
+        if export != nil { stopExport(.drawingChanged) }
+        style = next
+    }
+
     private func exportPDF() {
         guard export == nil, document.canShowExplodedDrawing, let current, current.pdf.issues.isEmpty else { return }
         let window = NSApp.keyWindow
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
-        panel.nameFieldStringValue = current.request.title.replacingOccurrences(of: "/", with: "-") + " Exploded Assembly.pdf"
+        let suffix = current.request.style == .presentation ? " Presentation.pdf" : " Exploded Assembly.pdf"
+        panel.nameFieldStringValue = current.request.source.title.replacingOccurrences(of: "/", with: "-") + suffix
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard window?.isVisible != false, document.canShowExplodedDrawing, request == current.request else {
             feedback = "The assembly changed. Export the refreshed drawing."
@@ -418,11 +577,11 @@ struct ExplodedAssemblyDrawingPanel: View {
                     try data.write(to: stagedFile)
                 }
                 feedback = if request == key { "Exported \(url.path)" }
-                    else { "Exported revision \(key.revision) to \(url.path)" }
+                    else { "Exported \(key.style.rawValue) revision \(key.source.revision) to \(url.path)" }
             } catch {
                 if error is CancellationError || error is ShopDrawingExportTicket.Interruption {
                     switch ticket.reason {
-                    case .drawingChanged: feedback = "The assembly changed. Export the refreshed drawing."
+                    case .drawingChanged: feedback = "The assembly or drawing style changed. Export the refreshed drawing."
                     case .canceled: feedback = "PDF export canceled."
                     case .closed, nil: break
                     }
