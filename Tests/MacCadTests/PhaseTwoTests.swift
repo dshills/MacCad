@@ -2763,6 +2763,127 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(document.part.active[stock.id], finished.version)
     }
 
+    @MainActor func testBlueprintFinishCalloutsFollowEitherSplitHalf() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(80, 36), thickness: 12)
+        func topEdge(of body: EvaluatedBody, at y: Double) throws -> String {
+            try body.edgeKey { points in
+                points.count == 2 && points.allSatisfy { abs($0.y - y) < 1e-8 && abs($0.z - 12) < 1e-8 }
+            }
+        }
+        let front = try topEdge(of: stock, at: 0)
+        let (rounded, fillet) = try await addBody(.fillet(2), inputs: [.target(stock.version), .edge(stock.version, front)],
+                                                name: "Front Fillet", to: history)
+        let back = try topEdge(of: rounded, at: 36)
+        let (finished, chamfer) = try await addBody(.chamfer(1.5), inputs: [.target(rounded.version), .edge(rounded.version, back)],
+                                                  name: "Back Chamfer", to: history)
+        let split = try await add(.bodySplit(.init(offset: 40)), inputs: [.target(finished.version), .datum(.yz)],
+                                  name: "Split Plate", to: history)
+        let positiveID = try XCTUnwrap(history.current.bodies.first { $0.id != stock.id }).id
+        let size = CGSize(width: 800, height: 500)
+        var camera = Camera()
+        camera.fit(minimum: finished.scene.properties.minimum, maximum: finished.scene.properties.maximum)
+        camera.angles = Camera.Orientation.top.angles
+        let wide = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.05, size: size, displayScale: 2))
+        let rightPane = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.5, size: size, displayScale: 2))
+
+        func checkLeaders(in part: PartEvaluation) async throws {
+            let positive = try XCTUnwrap(part.bodies.first { $0.id == positiveID })
+            for finish in [fillet, chamfer] {
+                let isRound = finish.id == fillet.id
+                let record = try XCTUnwrap(part.package.manifest.features.first { $0.id == finish.id })
+                func check(_ bodies: [EvaluatedBody], in view: BlueprintProjection, on expected: EvaluatedBody) async throws {
+                    let source = try XCTUnwrap(BlueprintFaceCallout.Source(feature: record, bodies: bodies, in: part))
+                    let result = try await source.verify(using: geometry)
+                    let callout = try XCTUnwrap(result)
+                    let label = try XCTUnwrap(callout.label(in: view, bodies: bodies, unit: .mm))
+                    XCTAssertEqual(label.lines, [isRound ? "R 2 mm" : "Chamfer 1.5 mm"])
+                    XCTAssertGreaterThanOrEqual(label.point.x, view.pane.minX + size.width / (2 * view.drawableSize.width))
+                    let hit = try XCTUnwrap(view.pick(at: label.point, kind: .face, in: bodies))
+                    XCTAssertEqual(hit.version, expected.version)
+                    let pickedBody = try XCTUnwrap(bodies.first { $0.version == hit.version })
+                    let face = try XCTUnwrap(hit.meshOrdinal)
+                    XCTAssertEqual(pickedBody.scene.mesh.planarFaceKeys.contains(face), !isRound)
+                    let (area, centroid) = try await geometry.measure(pickedBody.scene.solid, key: hit.key, kind: .area, meshOrdinal: face)
+                    XCTAssertEqual(area, isRound ? 40 * .pi : 60 * sqrt(2), accuracy: 1e-7)
+                    XCTAssertEqual(centroid.x, expected.id == positiveID ? 60 : 20, accuracy: 1e-7)
+                    if !isRound {
+                        let (_, normal) = try await geometry.plane(ofFace: hit.key, on: pickedBody.scene.solid, meshOrdinal: face)
+                        assertDistance(normal, simd_normalize(SIMD3(0, 1, 1)), accuracy: 1e-8)
+                    }
+                    if expected.id == positiveID {
+                        var capCamera = camera
+                        capCamera.fit(minimum: positive.scene.properties.minimum, maximum: positive.scene.properties.maximum)
+                        capCamera.angles = Camera.Orientation.left.angles
+                        let capView = try XCTUnwrap(BlueprintProjection(camera: capCamera, split: 0.05, size: size, displayScale: 2))
+                        let center = try XCTUnwrap(capView.projectedPoint(SIMD3(40, 18, 6)))
+                        let cap = try XCTUnwrap(capView.pick(at: center, kind: .face, in: [positive]))
+                        let (_, normal) = try await geometry.plane(ofFace: cap.key, on: positive.scene.solid, meshOrdinal: cap.meshOrdinal)
+                        assertDistance(normal, SIMD3(-1, 0, 0), accuracy: 1e-8)
+                        XCTAssertNil(callout.label(in: capView, bodies: [positive], unit: .mm))
+                    }
+                }
+                try await check(part.bodies, in: rightPane, on: positive)
+                if let negative = part.bodies.first(where: { $0.id == stock.id }) {
+                    try await check([negative], in: wide, on: negative)
+                }
+            }
+        }
+
+        try await checkLeaders(in: history.current)
+        try await edit(history, editing: split.id, checkDownstream: true) { package in
+            let index = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == split.id })
+            package.manifest.features[index].parameters = .bodySplit(try .init(offset: 40, result: .keepPositive))
+        }
+        XCTAssertEqual(history.current.bodies.map(\.id), [positiveID])
+        try await checkLeaders(in: history.current)
+        history.undo()
+        XCTAssertEqual(Set(history.current.bodies.map(\.id)), [stock.id, positiveID])
+        try await checkLeaders(in: history.current)
+        let reopened = try await roundTrip(history, named: "Split Finish Plate.maccad")
+        try await checkLeaders(in: reopened)
+    }
+
+    @MainActor func testBlueprintDraftCalloutsFollowTheTaperedWallAcrossSplitBody() async throws {
+        let angle = Double.pi / 18
+        for taperedExtrude in [false, true] {
+            let history = makeHistory()
+            let sketch = try await add(Feature.rectSketch(.zero, Point2(80, 36)), to: history)
+            let extrusion = ExtrudeParameters(distance: 12, draftAngle: taperedExtrude ? angle : nil)
+            let (stock, extrude) = try await addBody(.extrude(extrusion), inputs: [.profile(sketch.id)], to: history)
+            let tapered: EvaluatedBody
+            let feature: Feature
+            if taperedExtrude {
+                (tapered, feature) = (stock, extrude)
+            } else {
+                let top = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+                let front = try await stock.planarFace(normal: SIMD3(0, -1, 0), geometry: geometry)
+                (tapered, feature) = try await addBody(.draft(.init(angle: angle)),
+                    inputs: [.target(stock.version), .face(stock.version, top), .face(stock.version, front)], to: history)
+            }
+            try await add(.bodySplit(.init(offset: 40)), inputs: [.target(tapered.version), .datum(.yz)], to: history)
+            let part = history.current
+            let record = try XCTUnwrap(part.package.manifest.features.first { $0.id == feature.id })
+            let size = CGSize(width: 800, height: 500)
+            var camera = Camera()
+            camera.fit(minimum: tapered.scene.properties.minimum, maximum: tapered.scene.properties.maximum)
+            camera.angles = Camera.Orientation.front.angles
+            let wide = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.05, size: size, displayScale: 2))
+            for side in part.bodies {
+                let bodies = [side]
+                let source = try XCTUnwrap(BlueprintFaceCallout.Source(feature: record, bodies: bodies, in: part))
+                let result = try await source.verify(using: geometry)
+                let callout = try XCTUnwrap(result)
+                let label = try XCTUnwrap(callout.label(in: wide, bodies: bodies, unit: .mm))
+                XCTAssertEqual(label.lines, ["Draft 10°"])
+                let hit = try XCTUnwrap(wide.pick(at: label.point, kind: .face, in: bodies))
+                let (_, normal) = try await geometry.plane(ofFace: hit.key, on: side.scene.solid, meshOrdinal: hit.meshOrdinal)
+                XCTAssertEqual(normal.x, 0, accuracy: 1e-8)
+                XCTAssertEqual(normal.y, -cos(angle), accuracy: 1e-8)
+                XCTAssertEqual(abs(normal.z), sin(angle), accuracy: 1e-8)
+            }
+        }
+    }
+
     @MainActor func testBlueprintDraftLeaderTracksTheVisibleTaperedWall() async throws {
         let history = makeHistory()
         var profile = try SketchDraft.rectangle(.zero, Point2(60, 40))

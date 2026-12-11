@@ -2127,6 +2127,14 @@ Five focused hosted tests passed. The close-up regression found the visible arc 
 
 The full hosted Xcode suite ran on an isolated snapshot of `77b0daf` with this milestone during separate onboarding work. It finished in 174.32 seconds with 750 passes, three opt-in skips, and zero failures. The native and hosted test instances exited, test scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
 
+## Blueprint finish and draft callouts after Split Body
+
+In native MacCad, the pinned **Chamfer 1.5 mm** callout moved from the right half to the left as the divider exposed the left half. Selecting Front Fillet showed **R 2 mm** alongside it. Editing Split Plate to **Keep Positive** moved both leaders onto the remaining body. In Left view only the cut cap faced the camera and both labels disappeared. Undo restored both halves and their callouts in Top view.
+
+Seven focused hosted checks passed. They verified the picked fillet and chamfer faces and their exact areas, the distinct cut cap, Keep Positive, Undo, and save and reopen. They also checked that Draft Faces and tapered Extrude leaders pick the original sloped wall on either half. With the divider at the split, the face leader stayed inside the drawable Blueprint pane.
+
+The full hosted Xcode suite ran on an isolated snapshot of `2575428` with this milestone during separate onboarding work. It finished in 167.96 seconds with 752 passes, three opt-in skips, and zero failures. All test app instances exited, project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

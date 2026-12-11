@@ -1123,7 +1123,7 @@ struct BlueprintFacePath: Sendable {
     private let onlyRigidMoves: Bool
 
     init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation, history: BodyFeatureHistory? = nil) {
-        let history = history ?? BodyFeatureHistory(of: body, in: part)
+        let history = history ?? BodyFeatureHistory(of: body, in: part, followingSplitOutputs: true)
         guard let index = history.steps.firstIndex(where: { $0.body.version == source }) else { return nil }
         let steps = history.steps[..<index].reversed()
         let lengthScale = steps.reduce(1.0) { scale, step in
@@ -1205,7 +1205,7 @@ struct BlueprintFaceCallout: Sendable {
             var faces: [VisibleFaces] = []
             for body in bodies {
                 try Task.checkCancellation()
-                let history = BodyFeatureHistory(of: body, in: part)
+                let history = BodyFeatureHistory(of: body, in: part, followingSplitOutputs: true)
                 guard let origin = history.steps.first(where: { versions.contains($0.body.version) }),
                       let path = BlueprintFacePath(from: origin.body.version, to: body, in: part, history: history) else { continue }
                 let anchors: BlueprintFaceAnchors
@@ -1272,6 +1272,7 @@ struct BlueprintProjection {
     let camera: Camera; let split: Double; let size: CGSize; let drawableSize: CGSize; let pane: CGRect
     private let transform: simd_double4x4
     private let clipPlanes: [SIMD4<Double>]
+    private let faceClipPlanes: [SIMD4<Double>]
     private let anchorObstructions: [CGRect]
 
     init?(camera: Camera, split: Double, size: CGSize, displayScale: CGFloat, avoiding obstructions: [CGRect] = []) {
@@ -1282,7 +1283,10 @@ struct BlueprintProjection {
         pane = divider.pane(in: CGRect(origin: .zero, size: size), blueprint: true)
         transform = ViewportClip.preciseTransform(camera.matrix(aspect: Float(pixelWidth) / Float(pixelHeight),
                                                                 projection: .orthographic, relativeTo: camera.center))
-        clipPlanes = ViewportClip.frustum + [SIMD4(1, 0, 0, 1 - 2 * divider.fraction)]
+        let dividerPlane = 1 - 2 * divider.fraction
+        clipPlanes = ViewportClip.frustum + [SIMD4(1, 0, 0, dividerPlane)]
+        // A face that ends at the divider can touch its boundary without covering any Blueprint pixel.
+        faceClipPlanes = ViewportClip.frustum + [SIMD4(1, 0, 0, dividerPlane - 1 / Double(pixelWidth))]
         anchorObstructions = BlueprintCalloutPlacement.obstructionClearances(obstructions)
     }
 
@@ -1298,7 +1302,7 @@ struct BlueprintProjection {
 
     func clippedCenter(of triangle: [SIMD3<Double>], relativeTo origin: SIMD3<Double>) -> CGPoint? {
         let offset = origin - camera.center
-        let polygon = ViewportClip.polygon(triangle.map { transform * SIMD4($0 + offset, 1) }, against: clipPlanes)
+        let polygon = ViewportClip.polygon(triangle.map { transform * SIMD4($0 + offset, 1) }, against: faceClipPlanes)
         guard polygon.count >= 3 else { return nil }
         return panePoint(for: polygon.reduce(.zero, +) / Double(polygon.count))
     }
