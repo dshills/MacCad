@@ -145,13 +145,13 @@ Blueprint scales verified fillet, chamfer, and Hole dimensions with the solid. S
 2. Choose **Opposed** to face the surfaces toward each other, or **Same Direction** to align their outward normals. The face centroids line up. A positive **Gap** moves the body along the fixed face’s outward normal. **Twist** rotates the body about that normal through the aligned face centers. Both inputs accept named parameters.
 3. Choose **Preview**, then **Apply**. The bodies remain separate. The alignment follows both face references when their upstream geometry changes.
 
-While replacing either face, the viewport shows the bodies in their input positions. Escape or selecting the same reference restores the ready preview.
+While replacing either face, the viewport shows the bodies in their input positions, including hidden bodies already assigned to the alignment. Choose **Fit Reference Bodies** to frame the candidates for the active pick. Escape or selecting the same reference restores the ready preview.
 
 ## Align a shaft with a bore
 
 1. Search for **Align Circular Edges** with Command-K, or open that mode in **Move / Rotate**. Choose the moving body, then pick one of its circular rims and a fixed rim on another body. The rim menus show diameters and include eligible rims on hidden bodies.
 2. Check the arrows for both axes. Use **Same Direction** or **Opposed** to orient the moving body. **Axial Offset** moves its rim center along the fixed arrow. **Twist** rotates it around that axis. Both fields accept named parameters.
-3. **Preview** and **Apply**. The feature keeps both rim references and rebuilds the moving body when either input changes.
+3. **Preview** and **Apply**. The feature keeps both rim references and rebuilds the moving body when either input changes. If a rim is lost, choose **Replace Reference**, then **Fit Reference Bodies** to frame the choices. The assigned bodies are available at their earlier positions even when hidden. The other rim stays assigned.
 
 ## Shell an enclosure
 

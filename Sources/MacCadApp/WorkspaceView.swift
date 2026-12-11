@@ -3120,6 +3120,10 @@ private struct ModelingInspectorView: View {
                     namedPlanarFaceMenu(bodies, title: "Choose \(title)") { document.setAlignmentReference($1, on: $0, role: role) }
                 }
             }
+            if active {
+                Button("Fit Reference Bodies", systemImage: "viewfinder", action: document.fitAlignmentChoices)
+                    .disabled(!document.canFitAlignmentChoices)
+            }
         }.modelInput(role.inputField(for: command.transformMode), issue: document.inputIssue, tint: style.invalid)
     }
 

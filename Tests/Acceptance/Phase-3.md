@@ -2385,6 +2385,16 @@ Five focused hosted tests passed. They covered historical operand visibility, ex
 
 The full hosted Xcode suite took 194.00 seconds with 768 passes, three opt-in skips, and zero failures. All test instances closed and the project scratch, system temporary, and recovery directories returned to their pre-test state.
 
+## Repair a fixed rim on a hidden alignment fixture
+
+The disposable part opened with **Align Shaft and Bore** blocked and both bodies hidden. **Replace Reference** started picking the fixed rim on the fixture at its earlier position. In Top view, **Fit Reference Bodies** framed the fixture, and a click on the bore selected Edge 14 at Ø 10 mm. The moving Edge 3 at Ø 8 mm stayed assigned. The preview placed the shaft at the selected bore and reported its original 901.7 mm³ volume.
+
+Apply rebuilt the alignment. Undo restored the blocked reference, and Redo and reopening restored the valid alignment. The saved feature kept the named axial offset and twist, the shaft identity, the fixture's later 500 mm move, and both hidden flags.
+
+Four focused hosted tests passed. They covered body-qualified rim choices, exact viewport selection on the historical fixture, downstream support replay, named planar and circular alignment, and restoring the ready preview when the reference is unchanged.
+
+The full hosted Xcode suite took 195.02 seconds with 768 passes, three opt-in skips, and zero failures. All test instances closed and the project scratch, system temporary, and recovery directories returned to their pre-test state.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -869,8 +869,7 @@ final class SceneDocument: ObservableObject {
                 return available.filter { visible.contains($0.id) || operands.contains($0.version) }
             }
             if command.kind == .transform && command.alignsReferences && bodyPickRole == nil {
-                let picked = viewportSubshapePicks.map(\.version)
-                return available.filter { visible.contains($0.id) || picked.contains($0.version) }
+                return visibleAlignmentInputs(in: available, for: command)
             }
             let selectedSupport: BodyVersion? = if command.kind == .shell || command.kind == .draft || command.kind == .thread {
                 command.target
@@ -5293,10 +5292,24 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    var circularAlignmentPickKeys: Set<String>? {
+    private func visibleAlignmentInputs(in bodies: [EvaluatedBody], for command: ModelCommand) -> [EvaluatedBody] {
+        let visible = authoringVisibleBodyIDs
+        let fixed = command.alignmentSelection(command.alignmentFixedReference)?.body
+        // Keep explicitly assigned bodies available even when their saved subshape needs replacement.
+        return bodies.filter { visible.contains($0.id) || $0.version == command.target || $0.version == fixed }
+    }
+
+    private func viewportAlignmentChoices(for role: ModelCommand.AlignmentRole, command: ModelCommand) -> [EvaluatedBody] {
+        visibleAlignmentInputs(in: alignmentBodies(for: role, command: command), for: command)
+    }
+
+    var circularAlignmentPickEdges: Set<ModelCommand.EdgeSlot>? {
         guard isPickingModelPlaneFace, let role = alignmentReferencePick, let command, command.transformMode == .circularEdges else { return nil }
-        return Set(alignmentBodies(for: role, command: command).flatMap { body in
-            body.scene.mesh.circularEdges.compactMap { body.scene.mesh.edgeReferences[$0.key] }
+        return Set(viewportAlignmentChoices(for: role, command: command).flatMap { body in
+            let mesh = body.scene.mesh
+            return mesh.circularEdges.compactMap { edge in
+                mesh.edgeReferences[edge.key].map { ModelCommand.EdgeSlot(body: body.version, key: $0) }
+            }
         })
     }
 
@@ -5313,8 +5326,24 @@ final class SceneDocument: ObservableObject {
 
     func canPickAlignmentReferenceInViewport(_ role: ModelCommand.AlignmentRole) -> Bool {
         guard canPickModelPlaneFace, let command, command.kind == .transform, command.alignsReferences else { return false }
-        let visible = authoringVisibleBodyIDs
-        return alignmentBodies(for: role, command: command).contains { visible.contains($0.id) }
+        return !viewportAlignmentChoices(for: role, command: command).isEmpty
+    }
+
+    private var alignmentChoicePicks: [Pick] {
+        guard let role = alignmentReferencePick, let command else { return [] }
+        return viewportAlignmentChoices(for: role, command: command).map { Pick(kind: .body, version: $0.version, key: "") }
+    }
+
+    var canFitAlignmentChoices: Bool {
+        let picks = alignmentChoicePicks
+        guard !picks.isEmpty else { return false }
+        guard let section = solidViewport?.fittingSection else { return true }
+        return hasSelectionBounds(in: section, picks: picks)
+    }
+
+    func fitAlignmentChoices() {
+        let picks = alignmentChoicePicks
+        if !picks.isEmpty { fitSelection(picks) }
     }
 
     func isPickingAlignmentReference(_ role: ModelCommand.AlignmentRole) -> Bool { alignmentReferencePick == role }

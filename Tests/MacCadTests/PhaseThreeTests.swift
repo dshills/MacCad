@@ -18238,7 +18238,7 @@ final class PhaseThreeTests: XCTestCase {
              try .init(name: "rim_twist", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))]
         }
         let alignment = Feature(.transform(.init(faceAlignment: try .init(normalRelation: .same, referenceKind: .circularEdge))),
-                                inputs: references, expressions: expressions)
+                                inputs: references, name: "Align Shaft and Bore", expressions: expressions)
         try await edit(history, editing: alignment.id) {
             $0.manifest.setParameters(try parameters(offset: 3, degrees: 30))
             $0.manifest.features.append(alignment)
@@ -18300,12 +18300,61 @@ final class PhaseThreeTests: XCTestCase {
         history.redo()
         let reopened = try await roundTrip(history, named: "Circular Edge Alignment.maccad")
         try await check(reopened, fixedShift: newShift, offset: -2, twist: -.pi / 4, same: false)
+        let laterMove = try await add(.transform(.init(translation: SIMD3(500, 0, 0))),
+                                      inputs: [.target(fixed.version)], name: "Move Fixture After Alignment", to: history)
         var missing = history.current.package
         missing.manifest.features[alignmentIndex].inputs[2] = .edge(fixed.version, "unavailable-rim")
+        for index in missing.manifest.bodies.indices { missing.manifest.bodies[index].visible = false }
         let blocked = try await history.prepare(missing)
         XCTAssertEqual(blocked.result.blockedInput(for: alignment.id)?.fields, [.support])
         XCTAssertEqual(blocked.result.blockingReference(for: alignment.id)?.featureID, fixedPose.id)
         XCTAssertEqual(blocked.result.states[support.id]?.title, "Blocked")
+
+        let directory = try temporaryFolder()
+        let file = directory.appendingPathComponent("Hidden Fixture Rim.maccad")
+        _ = try await NativePackage.save(blocked.result.package, to: file)
+        let document = try await openDocument(at: file)
+        let laterFixed = BodyVersion(fixed.id, laterMove.id)
+        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        XCTAssertEqual(document.part.active[fixed.id], laterFixed)
+        document.editFeature(alignment.id)
+        XCTAssertEqual(document.inputIssue?.fields, [.support])
+        XCTAssertTrue(document.isPickingAlignmentReference(.fixed))
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.version)), [moving.version, fixed.version])
+        XCTAssertTrue(document.canPickAlignmentReferenceInViewport(.moving))
+        let choices = try XCTUnwrap(document.circularAlignmentPickEdges)
+        XCTAssertEqual(Set(choices.map(\.body)), [fixed.version])
+        XCTAssertTrue(choices.contains(.init(body: fixed.version, key: fixedRim)))
+        XCTAssertTrue(document.canFitAlignmentChoices)
+        document.orient(.top, animated: false)
+        document.fitAlignmentChoices()
+        assertDistance(document.camera.center, SIMD3(11, -1, 11), accuracy: 1e-9)
+        let camera = document.camera, size = CGSize(width: 512, height: 512)
+        let world = fixedCenter + newShift + SIMD3<Double>(5, 0, 0)
+        let clip = camera.matrix(aspect: 1, relativeTo: camera.center) * SIMD4(SIMD3<Float>(world - camera.center), 1)
+        let cursor = (SIMD2(clip.x, clip.y) / clip.w + 1) * 256
+        guard case .solid(let fixedPick)? = ViewportPick.findSelection(point: cursor, size: size, camera: camera,
+                                                                       bodies: document.visibleGeometry, kind: .edge,
+                                                                       persistentEdgesOnly: true, circularEdgesOnly: true,
+                                                                       allowedEdges: choices)
+        else { return XCTFail("The viewport did not pick the historical fixture rim.") }
+        XCTAssertEqual(fixedPick.key, fixedRim)
+        document.selectCurrent(fixedPick)
+        await document.applyAndWait()
+        XCTAssertEqual(document.selectedRecord?.inputs, references)
+        XCTAssertEqual(document.selectedRecord?.expressions, expressions)
+        XCTAssertEqual(document.part.active[shaftBody.id], placedVersion)
+        XCTAssertEqual(document.part.active[fixed.id], laterFixed)
+        assertValid(document.part, alignment.id, support.id, laterMove.id)
+        document.undo()
+        assertBlocked(document.part, feature: alignment.id, fields: [.support])
+        document.redo()
+        try await reopenSaved(document, in: directory, named: "Repaired Hidden Fixture Rim.maccad")
+        assertValid(document.part, alignment.id, support.id, laterMove.id)
+        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        let alignedRim = try XCTUnwrap(document.part.versions[placedVersion])
+        let nose = try await service.circularEdgePlane(alignedRim.scene.solid, key: movingRim)
+        assertDistance(nose.center, fixedCenter + newShift - 2 * fixedNormal, accuracy: 1e-8)
     }
 
     @MainActor func testMoveScrubKeepsExactOffsetsThroughPreviewApplyAndReopen() async throws {
