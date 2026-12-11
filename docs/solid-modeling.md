@@ -165,11 +165,11 @@ When you replace a reference edge after Preview, the picker shows the input geom
 
 With **New Bodies**, changing the **Source** or switching between **Rectangular** and **Circular** creates separate copies. Restore the earlier source and layout to recover each matching copy’s saved name and visibility.
 
-## Drag a body along a world axis
+## Move and rotate a body in the viewport
 
-Select one visible solid and start **Move / Rotate**. In the shaded viewport, drag an **X**, **Y**, or **Z** handle to move the body along that world axis. Release to run native Preview, then choose **Apply** to commit the move in one Undo step. Existing rotation, pivot, and linked translation expressions remain editable.
+Select one visible solid and start **Move / Rotate → By Axes**. Drag an **X**, **Y**, or **Z** arrow to move along a world axis. Drag a colored ring to adjust its matching Rotation field around the selected **Rotation Pivot**. Release to rebuild the native Preview, then choose **Apply** to commit the change in one Undo step. Dragging a linked field adds an adjustment to its expression.
 
-Press Escape during the drag to restore the previous draft. Use the inspector fields for an axis that points into the camera, or while Blueprint or Section is open. If you change the numeric move before dragging, choose **Preview** first to place the handles on the current native result.
+Press Escape during a drag to restore the previous draft. Orbit to expose an end-on arrow or an edge-on ring. Use the inspector fields while Blueprint or Section is open. After typing a move, choose **Preview** to place the handles on the current native result. For a **Body Centroid** pivot, Preview calculates the exact center of mass before the rings appear.
 
 ## Place a linked instance
 

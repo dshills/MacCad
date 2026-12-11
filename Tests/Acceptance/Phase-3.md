@@ -3025,6 +3025,14 @@ Separate checks verified signed X/Y/Z displacement, perspective math at a large 
 
 The 15 focused tests passed in 2.45 seconds of testing. The final hosted pointer and exported-photo checks passed in 2.15 seconds. The integrated December 11, 2026 full Xcode run covered both milestones with 949 passes, three opt-in skips, and zero failures in 280.97 seconds of testing. Source checksums matched before and after the suite. All test instances exited, managed scratch was empty, and recovery matched its baseline. Removed the temporary macOS test window state.
 
+## Rotation rings
+
+Dragged the X rotation ring of a 20 × 12 × 4 mm solid in the hosted AppKit viewport. The solid had a 90° Z rotation and a translated custom pivot at (10, −1, 3) mm. The pointer raised X to 90° without rebuilding the model during the drag. Escape restored the draft. Releasing a second drag ran native Preview and moved the bounds to (9, −4, −1)–(13, 16, 11) mm. Apply kept the body ID and the 960 mm³ volume. A saved copy reopened at the same pose, and Undo restored the original body version.
+
+The Metal test compared the drag frames with a separately rebuilt OCCT solid at large world coordinates. It also checked the untouched instance of the shared mesh and the exact pre-drag frame after canceling. Math and document checks covered perspective, angle wrapping, edge-on rings, the exact center of mass, named angle formulas, and Undo/Redo.
+
+The 18 focused tests passed in 0.70 seconds of testing. The integrated December 11, 2026 Xcode run covered rotation rings and Studio ground shadows with 959 passes, three opt-in skips, and zero failures in 279.37 seconds of testing. Source checksums matched before and after the suite. The test host exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test-generated macOS window state.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

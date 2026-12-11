@@ -3345,6 +3345,8 @@ private struct ModelingInspectorView: View {
                         }
                     }
                 }
+                Text("Drag viewport arrows to move or rings to rotate.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }

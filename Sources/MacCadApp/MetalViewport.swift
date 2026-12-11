@@ -148,6 +148,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let bodyID: CADID
         let meshID: UUID
         let offset: SIMD3<Double>
+        let rotation: ViewportRenderer.BodyRotation?
+    }
+    private enum PlacementDrag {
+        case translation(BodyPlacementHandles.Drag)
+        case rotation(BodyRotationHandles.Drag)
     }
 
     var changeSplit: ((Double?) -> Void)?
@@ -178,7 +183,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         return sectionGeometry?.surfaces ?? []
     }
     private var mouseDownPoint: NSPoint?, previousDragLocation: NSPoint?
-    private var placementDrag: BodyPlacementHandles.Drag?
+    private var placementDrag: PlacementDrag?
     private var pendingPlacement: PendingPlacement?
     private var auxiliaryDrag: (button: Int, location: NSPoint)?
     private var didDrag = false, orbitOnly = false
@@ -204,6 +209,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     func pngSnapshot(selected body: EvaluatedBody? = nil) throws -> ViewportPNG.Snapshot {
         guard let document, !renderingFailed, orbit == nil, displayedGeneration == document.viewportGeneration,
+              !document.isDirectBodyPlacementActive, pendingPlacement == nil,
               drawableSize.width > 0, drawableSize.height > 0 else {
             throw SketchError.invalid("Wait for the current viewport to finish updating before exporting.")
         }
@@ -245,6 +251,23 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let aspect = drawableSize.width > 0 && drawableSize.height > 0
             ? Float(drawableSize.width / drawableSize.height) : nil
         return BodyPlacementHandles(camera: camera, center: guide.origin + document.directBodyPlacementDelta, size: size, aspect: aspect)
+    }
+
+    func rotationHandles(camera: Camera, size: CGSize) -> BodyRotationHandles? {
+        guard let document, let guide = document.directBodyPlacementGuide, let pivot = guide.rotationPivot else { return nil }
+        let aspect = drawableSize.width > 0 && drawableSize.height > 0
+            ? Float(drawableSize.width / drawableSize.height) : nil
+        return BodyRotationHandles(camera: camera, viewportSize: size, pivot: pivot + document.directBodyPlacementDelta,
+                                   axes: guide.rotationAxes, aspect: aspect)
+    }
+
+    private var showsDirectPlacement: Bool {
+        blueprintSplit == nil && section == nil && document?.effectiveStudioSettings == nil
+            && document?.isShowingExplodedView == false
+    }
+
+    private var activePlacementRotation: ViewportRenderer.BodyRotation? {
+        document?.directBodyPlacementWorldRotation.map { .init(pivot: $0.pivot, axis: $0.axis, angle: $0.angle) }
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { libraryDrop(sender) == nil ? [] : .copy }
@@ -373,12 +396,17 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             displayedRefinements = refinementIDs
         }
         var bodyOffsets = exploded ? document.explodedPreviewOffsets : [:]
-        if document.directBodyPlacementActiveAxis != nil, let guide = document.directBodyPlacementGuide {
+        var rotation: ViewportRenderer.BodyRotation?, rotatedBody: CADID?
+        if showsDirectPlacement, document.isDirectBodyPlacementActive, let guide = document.directBodyPlacementGuide {
             bodyOffsets[guide.bodyID] = document.directBodyPlacementDelta
+            rotation = activePlacementRotation
+            rotatedBody = guide.bodyID
         } else if let pendingPlacement {
-            if document.command == pendingPlacement.command, !document.canApplyPreview, document.error == nil,
+            if showsDirectPlacement, document.command == pendingPlacement.command, !document.canApplyPreview, document.error == nil,
                displayedBodies.contains(where: { $0.id == pendingPlacement.bodyID && $0.scene.mesh.id == pendingPlacement.meshID }) {
                 bodyOffsets[pendingPlacement.bodyID] = pendingPlacement.offset
+                rotation = pendingPlacement.rotation
+                rotatedBody = pendingPlacement.bodyID
             } else {
                 self.pendingPlacement = nil
             }
@@ -387,6 +415,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             renderer.setBodyOffsets(bodyOffsets.isEmpty ? [] : displayedBodies.map { bodyOffsets[$0.id] ?? .zero })
             displayedBodyOffsets = bodyOffsets
         }
+        renderer.setBodyRotation(rotation, for: rotatedBody.flatMap { id in displayedBodies.firstIndex(where: { $0.id == id }) })
         renderer.bodyAppearance.showsTangentEdges = document.viewportShowsTangentEdges
         let holeCommand = !exploded && document.showsModelInputs && document.command?.hole != nil ? document.command : nil
         let picks = exploded || renderingFailed ? [] : document.viewportSubshapePicks
@@ -515,13 +544,18 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let cursor = viewportPoint(point)
         if let document, !ViewportNavigation.spaceHeld, !renderingFailed,
            event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
-           blueprintSplit == nil, section == nil, document.effectiveStudioSettings == nil,
-           displayedGeneration == document.viewportGeneration,
-           let handles = placementHandles(camera: document.camera, size: bounds.size), let axis = handles.axis(at: cursor),
-           let drag = handles.beginDrag(on: axis, at: cursor), document.beginDirectBodyPlacement(axis: axis.rawValue) {
-            placementDrag = drag
-            mouseDownPoint = nil; previousDragLocation = nil
-            return
+           showsDirectPlacement, displayedGeneration == document.viewportGeneration {
+            if let handles = placementHandles(camera: document.camera, size: bounds.size), let axis = handles.axis(at: cursor),
+               let drag = handles.beginDrag(on: axis, at: cursor), document.beginDirectBodyPlacement(axis: axis.rawValue) {
+                placementDrag = .translation(drag)
+            } else if let handles = rotationHandles(camera: document.camera, size: bounds.size), let axis = handles.hitTest(cursor),
+                      let drag = handles.beginDrag(on: axis, at: cursor), document.beginDirectBodyRotation(axis: axis.rawValue) {
+                placementDrag = .rotation(drag)
+            }
+            if placementDrag != nil {
+                mouseDownPoint = nil; previousDragLocation = nil
+                return
+            }
         }
         mouseDownPoint = point
         previousDragLocation = event.locationInWindow
@@ -529,10 +563,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        if let placementDrag {
-            if let distance = placementDrag.distance(to: viewportPoint(convert(event.locationInWindow, from: nil))) {
-                document?.updateDirectBodyPlacement(offset: distance)
-            }
+        if placementDrag != nil {
+            updatePlacementDrag(at: viewportPoint(convert(event.locationInWindow, from: nil)))
             return
         }
         guard let previousDragLocation else { return }
@@ -546,16 +578,20 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     override func mouseUp(with event: NSEvent) {
         defer { mouseDownPoint = nil; previousDragLocation = nil; orbitOnly = false; placementDrag = nil }
         if let placementDrag {
-            if let document, let distance = placementDrag.distance(to: viewportPoint(convert(event.locationInWindow, from: nil))) {
-                document.updateDirectBodyPlacement(offset: distance)
+            if let document, updatePlacementDrag(at: viewportPoint(convert(event.locationInWindow, from: nil))) {
                 let guide = document.directBodyPlacementGuide
                 let delta = document.directBodyPlacementDelta
+                let rotation = activePlacementRotation
                 let before = document.command
-                document.finishDirectBodyPlacement()
-                if delta != .zero, let guide, let command = document.command, command != before,
+                switch placementDrag {
+                case .translation: document.finishDirectBodyPlacement()
+                case .rotation: document.finishDirectBodyRotation()
+                }
+                if delta != .zero || rotation != nil, let guide, let command = document.command, command != before,
                    let body = displayedBodies.first(where: { $0.id == guide.bodyID }) {
                     // Keep the final drag position visible only until its exact native preview replaces this mesh.
-                    pendingPlacement = PendingPlacement(command: command, bodyID: body.id, meshID: body.scene.mesh.id, offset: delta)
+                    pendingPlacement = PendingPlacement(command: command, bodyID: body.id, meshID: body.scene.mesh.id,
+                                                        offset: delta, rotation: rotation)
                 }
             } else {
                 document?.cancelDirectBodyPlacement()
@@ -583,6 +619,20 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard sectionAllowsPicking(atX: point.x) else { return }
         do { try updateSketchPaths(for: document) } catch { needsDisplay = true; return }
         performPick(at: cursor, event: event, document: document, generation: generation)
+    }
+
+    @discardableResult
+    private func updatePlacementDrag(at cursor: CGPoint) -> Bool {
+        guard let document, document.isDirectBodyPlacementActive, showsDirectPlacement, let placementDrag else { return false }
+        switch placementDrag {
+        case .translation(let drag):
+            guard let distance = drag.distance(to: cursor) else { return false }
+            document.updateDirectBodyPlacement(offset: distance)
+        case .rotation(var drag):
+            if let angle = drag.angle(to: cursor) { document.updateDirectBodyRotation(angle: angle) }
+            self.placementDrag = .rotation(drag)
+        }
+        return true
     }
 
     private func viewportPoint(_ point: CGPoint) -> CGPoint {

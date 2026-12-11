@@ -68,17 +68,25 @@ static float3 shadedStudioColor(float3 color, float3 normal, float3 eye, float2 
     return srgbFromLinear(saturate(shaded));
 }
 
+static float3 rotatePreview(float3 vector, float4 rotation) {
+    if (all(rotation.xyz == 0.0)) { return vector; }
+    float3 tangent = 2.0 * cross(rotation.xyz, vector);
+    return vector + rotation.w * tangent + cross(rotation.xyz, tangent);
+}
+
 vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
                               constant float4x4 &camera [[buffer(1)]],
                               const device float4 *origins [[buffer(2)]],
                               constant uint &originStart [[buffer(3)]],
                               constant float &lineDepthOffset [[buffer(4)]],
+                              constant float4 &rotation [[buffer(6)]],
                               uint index [[vertex_id]]) {
     Vertex v = vertices[index];
-    float3 relative = as_type<float3>(v.positionAndOrigin.xyz) + origins[originStart + v.positionAndOrigin.w].xyz;
+    float3 relative = rotatePreview(as_type<float3>(v.positionAndOrigin.xyz), rotation)
+        + origins[originStart + v.positionAndOrigin.w].xyz;
     float4 position = camera * float4(relative, 1.0);
     position.z -= lineDepthOffset * position.w;
-    return {position, 7.0, v.normal.xyz, v.color, relative};
+    return {position, 7.0, rotatePreview(v.normal.xyz, rotation), v.color, relative};
 }
 
 fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],

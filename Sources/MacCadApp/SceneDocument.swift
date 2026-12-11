@@ -344,14 +344,19 @@ final class SceneDocument: ObservableObject {
         let field: ModelInputError.Field, gesture: UUID
         let initial: SketchDimensionInput, accepted: SketchDimensionInput
     }
+    private enum DirectBodyPlacementKind: Equatable { case translation, rotation }
     private struct DirectBodyPlacementGesture {
         let guide: DirectBodyPlacementGuide
         let draft: ModelCommand
+        let kind: DirectBodyPlacementKind
         let axis: Int
-        let limit: ClosedRange<Double>
+        let limit: ClosedRange<Double>?
         let viewportGeneration: UUID
         let documentRevision: UInt64
         var offset = 0.0
+
+        var field: ModelInputError.Field { kind == .translation ? .translation(axis) : .rotation(axis) }
+        var initialValue: Double { kind == .translation ? guide.translation[axis] : guide.rotation[axis] }
     }
     private struct ProfileRepair {
         let command: ModelCommand; let selectedFeature: CADID?; let selectedBody: CADID?; let picks: [Pick]
@@ -608,17 +613,17 @@ final class SceneDocument: ObservableObject {
     var canUndo: Bool { sketch == nil ? !editing && history.canUndo : canTraverseSketchHistory && sketchHistory.canUndo }
     var canRedo: Bool { sketch == nil ? !editing && history.canRedo : canTraverseSketchHistory && sketchHistory.canRedo }
     var canApplyPreview: Bool {
-        directBodyPlacementActiveAxis == nil && preview != nil && previewMatchesInputs && !isWorking && confirmation == nil && inputIssue == nil
+        !isDirectBodyPlacementActive && preview != nil && previewMatchesInputs && !isWorking && confirmation == nil && inputIssue == nil
     }
     var canPreviewCommand: Bool {
-        directBodyPlacementActiveAxis == nil && command != nil && !isWorking && !isPlacingHolePoint && modelPlacement == nil && confirmation == nil
+        !isDirectBodyPlacementActive && command != nil && !isWorking && !isPlacingHolePoint && modelPlacement == nil && confirmation == nil
             && !isCheckingVariableFilletEndpoints && (command?.kind != .shell || !isCheckingShellOpenings)
             && (command?.kind != .draft || (command?.draftNeutral != nil && command?.draftWalls.isEmpty == false))
             && (command?.kind != .thread || (command?.threadWall != nil && command?.threadRim != nil))
     }
     var canPickInViewport: Bool {
         if assemblyMotionEditorID != nil { return assemblyMotionFaceRequest != nil && !isWorking }
-        return !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
+        return !isDirectBodyPlacementActive && !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
             && independentInstance == nil && nativeInsertion == nil && productConfigurationEditorID == nil && confirmation == nil
             && manufacturingChecksEditorID == nil
             && (faceRepair != nil || (!isWorking && preview == nil && (sketch == nil || sketchEdgeProjection != nil)))
@@ -6442,6 +6447,17 @@ final class SceneDocument: ObservableObject {
         /// World point on the presented body's bounds before the incremental drag offset.
         let origin: SIMD3<Double>
         let translation: SIMD3<Double>
+        /// Authored rotation in radians about the Move/Rotate inspector's Euler axes.
+        let rotation: SIMD3<Double>
+        /// The authored pivot after the configured world translation.
+        let rotationPivot: SIMD3<Double>?
+        let rotationAxes: [SIMD3<Double>]
+    }
+
+    struct DirectBodyPlacementWorldRotation: Equatable {
+        let pivot: SIMD3<Double>
+        let axis: SIMD3<Double>
+        let angle: Double
     }
 
     private var currentDirectBodyPlacement: DirectBodyPlacementGesture? {
@@ -6450,13 +6466,32 @@ final class SceneDocument: ObservableObject {
         return drag
     }
 
-    var directBodyPlacementActiveAxis: Int? { currentDirectBodyPlacement?.axis }
+    var isDirectBodyPlacementActive: Bool { currentDirectBodyPlacement != nil }
+    var directBodyPlacementActiveAxis: Int? {
+        guard let drag = currentDirectBodyPlacement, drag.kind == .translation else { return nil }
+        return drag.axis
+    }
+    var directBodyRotationActiveAxis: Int? {
+        guard let drag = currentDirectBodyPlacement, drag.kind == .rotation else { return nil }
+        return drag.axis
+    }
+
+    var directBodyRotationAngle: Double? {
+        guard let drag = currentDirectBodyPlacement, drag.kind == .rotation else { return nil }
+        return drag.initialValue + drag.offset
+    }
 
     var directBodyPlacementDelta: SIMD3<Double> {
-        guard let drag = currentDirectBodyPlacement else { return .zero }
+        guard let drag = currentDirectBodyPlacement, drag.kind == .translation else { return .zero }
         var delta = SIMD3<Double>.zero
         delta[drag.axis] = drag.offset
         return delta
+    }
+
+    var directBodyPlacementWorldRotation: DirectBodyPlacementWorldRotation? {
+        guard let drag = currentDirectBodyPlacement, drag.kind == .rotation, drag.offset != 0,
+              let pivot = drag.guide.rotationPivot else { return nil }
+        return DirectBodyPlacementWorldRotation(pivot: pivot, axis: drag.guide.rotationAxes[drag.axis], angle: drag.offset)
     }
 
     var directBodyPlacementGuide: DirectBodyPlacementGuide? {
@@ -6471,57 +6506,109 @@ final class SceneDocument: ObservableObject {
               let feature = try? command.feature(unit: unit), case .transform(let move) = feature.parameters else { return nil }
 
         let displayedVersion: BodyVersion
-        if preview != nil {
+        let resolvedMove: ResolvedAxisMove?
+        if let preview {
             guard previewMatchesInputs, let published = previewFeature,
                   published.inputs == feature.inputs, case .transform(let settled) = published.parameters,
                   settled == move else { return nil }
             displayedVersion = BodyVersion(target.bodyId, command.id)
+            resolvedMove = preview.result.resolvedAxisMoves[command.id]
         } else {
             // The source body already depicts an identity draft. Other values need a settled native preview.
             guard move.rotation == .zero, move.translation == .zero else { return nil }
             displayedVersion = target
+            resolvedMove = nil
         }
         guard let body = visibleGeometry.first(where: { $0.version == displayedVersion }),
               body.scene.properties.solidCount == 1 else { return nil }
         let bounds = body.scene.properties
         let origin = bounds.minimum + (bounds.maximum - bounds.minimum) / 2
-        let guide = DirectBodyPlacementGuide(bodyID: body.id, origin: origin, translation: move.translation)
+        let authoredPivot: SIMD3<Double>? = switch move.pivot {
+        case nil: .zero
+        case .custom(let point): point
+        case .bodyCentroid: resolvedMove?.pivot
+        }
+        // Native Move/Rotate applies Rz * Ry * Rx. A change to one authored angle rotates the
+        // already-placed solid about that axis carried by the rotations to its left.
+        let cosY = cos(move.rotation.y), sinY = sin(move.rotation.y)
+        let cosZ = cos(move.rotation.z), sinZ = sin(move.rotation.z)
+        let axes = [SIMD3(cosZ * cosY, sinZ * cosY, -sinY), SIMD3(-sinZ, cosZ, 0), SIMD3(0, 0, 1)]
+        let guide = DirectBodyPlacementGuide(bodyID: body.id, origin: origin, translation: move.translation,
+                                             rotation: move.rotation, rotationPivot: authoredPivot.map { $0 + move.translation },
+                                             rotationAxes: axes)
         return (guide, command, bounds)
     }
 
     @discardableResult
     func beginDirectBodyPlacement(axis: Int) -> Bool {
+        beginDirectBodyPlacement(axis: axis, kind: .translation)
+    }
+
+    @discardableResult
+    func beginDirectBodyRotation(axis: Int) -> Bool {
+        beginDirectBodyPlacement(axis: axis, kind: .rotation)
+    }
+
+    private func beginDirectBodyPlacement(axis: Int, kind: DirectBodyPlacementKind) -> Bool {
         guard (0..<3).contains(axis), currentDirectBodyPlacement == nil, let starting = directBodyPlacementSource() else { return false }
-        let envelope = SketchCoordinateSpace.worldLimit
-        let lower = -envelope - starting.bounds.minimum[axis]
-        let upper = envelope - starting.bounds.maximum[axis]
-        guard lower <= 0, upper >= 0 else { return false }
+        let limit: ClosedRange<Double>?
+        switch kind {
+        case .translation:
+            let envelope = SketchCoordinateSpace.worldLimit
+            let lower = -envelope - starting.bounds.minimum[axis]
+            let upper = envelope - starting.bounds.maximum[axis]
+            guard lower <= 0, upper >= 0 else { return false }
+            limit = lower...upper
+        case .rotation:
+            guard starting.guide.rotationPivot != nil else { return false }
+            limit = nil
+        }
         directBodyPlacement = DirectBodyPlacementGesture(guide: starting.guide, draft: starting.draft,
-                                                         axis: axis, limit: lower...upper,
+                                                         kind: kind, axis: axis, limit: limit,
                                                          viewportGeneration: viewportGeneration,
                                                          documentRevision: part.package.manifest.revision)
         return true
     }
 
     func updateDirectBodyPlacement(offset: Double) {
-        guard var drag = currentDirectBodyPlacement, !isWorking, !fileFinalizing, !commandSearch else {
+        updateDirectBodyPlacement(offset, kind: .translation)
+    }
+
+    /// Signed, accumulated radians from the start of the drag.
+    func updateDirectBodyRotation(angle: Double) {
+        updateDirectBodyPlacement(angle, kind: .rotation)
+    }
+
+    private func updateDirectBodyPlacement(_ offset: Double, kind: DirectBodyPlacementKind) {
+        guard var drag = currentDirectBodyPlacement, drag.kind == kind else { return }
+        guard !isWorking, !fileFinalizing, !commandSearch else {
             cancelDirectBodyPlacement(); return
         }
         guard offset.isFinite else { return }
-        let bounded = min(drag.limit.upperBound, max(drag.limit.lowerBound, offset))
-        guard bounded != drag.offset else { return }
-        drag.offset = bounded
+        let bounded = drag.limit.map { min($0.upperBound, max($0.lowerBound, offset)) } ?? offset
+        let value = drag.initialValue + bounded
+        let shown = value - drag.initialValue
+        guard value.isFinite, shown.isFinite, shown != drag.offset else { return }
+        drag.offset = shown
         directBodyPlacement = drag
     }
 
     func finishDirectBodyPlacement() {
-        let drag = currentDirectBodyPlacement
+        finishDirectBodyPlacement(.translation)
+    }
+
+    func finishDirectBodyRotation() {
+        finishDirectBodyPlacement(.rotation)
+    }
+
+    private func finishDirectBodyPlacement(_ kind: DirectBodyPlacementKind) {
+        guard let drag = currentDirectBodyPlacement, drag.kind == kind else { return }
         cancelDirectBodyPlacement()
-        guard let drag, drag.offset != 0, command == drag.draft, !isWorking, !fileFinalizing, !commandSearch,
-              let input = ModelNumericInput(.translation(drag.axis), for: drag.draft, sketchSpace: .datum) else { return }
+        guard drag.offset != 0, command == drag.draft, !isWorking, !fileFinalizing, !commandSearch,
+              let input = ModelNumericInput(drag.field, for: drag.draft, sketchSpace: .datum) else { return }
         var edited = drag.draft
         do {
-            let value = drag.guide.translation[drag.axis] + drag.offset
+            let value = drag.initialValue + drag.offset
             _ = try input.scrub(to: value, unit: unit, gesture: nil, previous: nil, in: &edited)
             changeCommand(livePreview: true) { $0 = edited }
         } catch {

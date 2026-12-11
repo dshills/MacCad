@@ -74,8 +74,16 @@ final class ViewportRenderer {
         var originOffset = 0
     }
 
+    struct BodyRotation: Hashable {
+        let pivot: SIMD3<Double>
+        let axis: SIMD3<Double>
+        let angle: Double
+
+        var quaternion: simd_quatd { simd_quatd(angle: angle, axis: axis) }
+    }
+
     private struct BodyOriginKey: Hashable {
-        let meshID: UUID, translation: SIMD3<Double>
+        let meshID: UUID, translation: SIMD3<Double>, rotation: BodyRotation?
     }
 
     private struct GeometryPipelines {
@@ -233,6 +241,7 @@ final class ViewportRenderer {
     private var meshCache: [UUID: CachedMesh] = [:]
     private var activeBodies: [ActiveBody] = []
     private var bodyOffsets: [SIMD3<Double>] = []
+    private var bodyRotations: [Int: BodyRotation] = [:]
     private var usesVertexColor = false
     private var origins: [[SIMD3<Double>]] = OriginBatch.allCases.map { $0 == .world ? [.zero] : [] }
     private var originOffsetsScratch: [SIMD4<Float>] = []
@@ -329,7 +338,7 @@ final class ViewportRenderer {
         let surfaces = try bodies.map { body in
             try Task.checkCancellation()
             let mesh = try cachedMesh(for: body.mesh)
-            let key = BodyOriginKey(meshID: body.mesh.id, translation: body.offset)
+            let key = BodyOriginKey(meshID: body.mesh.id, translation: body.offset, rotation: nil)
             let start = originStarts[key] ?? {
                 let start = UInt32(originValues.count)
                 originValues += mesh.origins.map { SIMD4(SIMD3<Float>($0 + body.offset - view.origin), 0) }
@@ -463,6 +472,7 @@ final class ViewportRenderer {
         encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
         encoder.setVertexBuffer(origins, offset: 0, index: 2)
         encoder.setVertexBytes(&depthBias, length: MemoryLayout<Float>.stride, index: 4)
+        Self.setVertexRotation(.zero, on: encoder)
         encoder.setFragmentBytes(&section, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         encoder.setFragmentBytes(&eye, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
         encoder.setFragmentBytes(&lighting, length: MemoryLayout<StudioSettings.Lighting>.stride, index: 3)
@@ -533,6 +543,7 @@ final class ViewportRenderer {
 
     func setMeshes(_ meshes: [DisplayMesh], colors: [SIMD3<Float>?] = [], light: Bool = false) throws {
         usesVertexColor = false; selectedFaces = [:]
+        bodyRotations = [:]
         guard !meshes.isEmpty else {
             activeBodies = []; meshCache = [:]; writeBodyOrigins(using: [])
             return
@@ -554,6 +565,13 @@ final class ViewportRenderer {
         writeBodyOrigins(using: offsets)
     }
 
+    func setBodyRotation(_ rotation: BodyRotation?, for index: Int?) {
+        let rotations: [Int: BodyRotation] = if let index, let rotation, rotation.angle != 0 { [index: rotation] } else { [:] }
+        guard rotations != bodyRotations else { return }
+        bodyRotations = rotations
+        writeBodyOrigins(using: bodyOffsets)
+    }
+
     private func writeBodyOrigins(using offsets: [SIMD3<Double>]) {
         bodyOffsets = offsets
         var bodyOrigins: [SIMD3<Double>] = []; bodyOrigins.reserveCapacity(activeBodies.count)
@@ -561,12 +579,18 @@ final class ViewportRenderer {
         for index in activeBodies.indices {
             let body = activeBodies[index]
             let translation = offsets.indices.contains(index) ? offsets[index] : .zero
-            let key = BodyOriginKey(meshID: body.id, translation: translation)
+            let rotation = bodyRotations[index]
+            let key = BodyOriginKey(meshID: body.id, translation: translation, rotation: rotation)
             let offset = originOffsets[key] ?? {
                 let start = bodyOrigins.count
                 originOffsets[key] = start
                 // Mesh vertices and edge endpoints keep their local grid cells.
-                if translation == .zero { bodyOrigins.append(contentsOf: body.mesh.origins) }
+                if let rotation {
+                    let q = rotation.quaternion
+                    bodyOrigins.append(contentsOf: body.mesh.origins.lazy.map {
+                        rotation.pivot + q.act($0 - rotation.pivot) + translation
+                    })
+                } else if translation == .zero { bodyOrigins.append(contentsOf: body.mesh.origins) }
                 else { bodyOrigins.append(contentsOf: body.mesh.origins.lazy.map { $0 + translation }) }
                 return start
             }()
@@ -622,6 +646,7 @@ final class ViewportRenderer {
                                 edges: nil, tangentEdges: nil, origins: [.zero], faces: [:])
         activeBodies = [ActiveBody(id: UUID(), mesh: cached, color: nil)]
         meshCache = [:]; usesVertexColor = true; selectedFaces = [:]
+        bodyRotations = [:]
         writeBodyOrigins(using: [])
     }
 
@@ -1002,6 +1027,11 @@ final class ViewportRenderer {
         encoder.endEncoding()
     }
 
+    private static func setVertexRotation(_ value: SIMD4<Float>, on encoder: MTLRenderCommandEncoder) {
+        var value = value
+        encoder.setVertexBytes(&value, length: MemoryLayout<SIMD4<Float>>.stride, index: 6)
+    }
+
     private func draw(with encoder: MTLRenderCommandEncoder, originStarts: [UInt32], pipelines: GeometryPipelines,
                       faceColor: SIMD4<Float> = .zero, edgeColor: SIMD4<Float> = .zero,
                       section: SIMD4<Float>? = nil, stroke: BlueprintStroke? = nil, studio: StudioSettings? = nil) {
@@ -1011,6 +1041,15 @@ final class ViewportRenderer {
         let reviewColor: SIMD4<Float> = faceColor.w == 0 ? SIMD4(0.89, 0.67, 0.36, -1)
             : (style.light ? SIMD4(0.98, 0.86, 0.65, 1) : SIMD4(0.37, 0.26, 0.14, 1))
         let bodiesOriginBase = originStarts[OriginBatch.bodies.rawValue]
+        let vertexRotations = bodyRotations.mapValues { SIMD4<Float>($0.quaternion.vector) }
+        var currentRotation = SIMD4<Float>.zero
+        Self.setVertexRotation(currentRotation, on: encoder)
+        func setRotation(for index: Int? = nil) {
+            let rotation = index.flatMap { vertexRotations[$0] } ?? .zero
+            guard rotation != currentRotation else { return }
+            Self.setVertexRotation(rotation, on: encoder)
+            currentRotation = rotation
+        }
         func color(_ tint: SIMD4<Float>, finish: SurfaceFinish? = nil) {
             var surface = SurfaceStyle(tint: tint, response: finish?.response ?? .zero)
             encoder.setFragmentBytes(&surface, length: MemoryLayout<SurfaceStyle>.stride, index: 0)
@@ -1019,6 +1058,7 @@ final class ViewportRenderer {
         func setOriginStart(_ s: UInt32) { var s = s; encoder.setVertexBytes(&s, length: MemoryLayout<UInt32>.stride, index: 3) }
         func lineDepthOffset(_ a: Float) { var a = a; encoder.setVertexBytes(&a, length: MemoryLayout<Float>.stride, index: 4) }
         func drawOverlay(_ overlay: Overlay, batch: OriginBatch, depth: MTLDepthStencilState, bias: Float = 0) {
+            setRotation()
             setOriginStart(originStarts[batch.rawValue])
             encoder.setDepthStencilState(depth); encoder.setDepthBias(bias, slopeScale: 0, clamp: 0)
             encoder.setVertexBuffer(overlay.buffer, offset: 0, index: 0)
@@ -1043,6 +1083,7 @@ final class ViewportRenderer {
             var lastColor: SIMD4<Float>?
             for (index, body) in activeBodies.enumerated() {
                 guard let overlay = body.mesh[keyPath: keyPath], let c = tint(index) else { continue }
+                setRotation(for: index)
                 setOriginStart(bodiesOriginBase + UInt32(body.originOffset))
                 if c != lastColor { color(c); lastColor = c }
                 encoder.setVertexBuffer(overlay.buffer, offset: 0, index: 0)
@@ -1058,6 +1099,7 @@ final class ViewportRenderer {
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0); encoder.setDepthStencilState(faceDepth)
         if !activeBodies.isEmpty {
             for (index, body) in activeBodies.enumerated() {
+                setRotation(for: index)
                 let mesh = body.mesh, isChanged = studio == nil && style.changedBodies.contains(index)
                 let checkingInterference = studio == nil && style.checkingInterference
                 let finish: SurfaceFinish? = if usesVertexColor || isChanged || faceColor.w > 0 || checkingInterference {
@@ -1106,6 +1148,7 @@ final class ViewportRenderer {
             encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: Self.datumAxes.count)
         }
         if section != nil, let sectionFill {
+            setRotation()
             setOriginStart(originStarts[OriginBatch.section.rawValue]); sectionPlane(.zero)
             let focus = studio == nil ? focusedSectionBody.flatMap { sectionRanges[$0] } : nil
             func drawCap(_ overlay: Overlay, range: Range<Int>?, base: SIMD4<Float>, highlight: SIMD4<Float>,
