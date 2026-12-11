@@ -2765,6 +2765,12 @@ On the native 60 × 40 mm First Plate, a 90° rotation preview stayed over the s
 
 Both focused Rotate and Scale checks passed. They covered canceling a pick, replacing a pivot with an original sketch endpoint, recalculating the preview, preserving the last valid preview on bad input, Undo and Redo, and replaying the same solid after reopen. The combined Xcode suite ran 819 tests in 209.28 seconds, with 816 passes, three opt-in skips, and zero failures. The native walkthrough and hosted test apps exited. The disposable copies, isolated builds, and test scratch were cleared.
 
+## Attach shop drawing leaders to visible oblique rims
+
+The native drawing of a tilted mounting plate displayed a leader on the visible Top-view counterbore. Export produced one landscape A3 PDF with all four Ø5.2 mm through holes and the Ø10 mm × 3 mm counterbore note. The native walkthrough covered exact linework. The hosted tests covered exact and sampled linework.
+
+Nine focused drawing tests passed. The oblique blind-hole fixture verified the exact PDF leader anchor and a depth-matched sampled anchor. Joining a roof above the cavity left the note eligible for export and removed the hidden rim's leader. A tilted M10 × 1.5 thread showed its numbered note and matching leader from a verified sampled rim. Center marks and hole dimensions still require an end-on view. Sampled verification prioritizes directly facing rims and retains the 192-ray budget. The combined Xcode suite ran 819 tests in 209.28 seconds, with 816 passes, three opt-in skips, and zero failures. The disposable builds, documents, Xcode results, and PDF were removed. No test app or managed scratch remained.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -2017,11 +2017,29 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
     drawing->usesFacetedVisibility = true;
     const auto sourceEdges = mapShapes(input, TopAbs_EDGE);
     const auto incidence = edgeFaceMap(input);
-    std::vector<unsigned char> attempts(sourceEdges.Extent() + 1, 0);
+    struct RimSamples { unsigned char tried = 0, deferred = 0; };
+    struct ObliqueCandidate { int index; TopoDS_Edge edge; gp_Pnt midpoint; };
+    std::vector<RimSamples> attempts(sourceEdges.Extent() + 1);
     constexpr unsigned char maxSamplesPerRim = 6;
+    constexpr size_t maxRimRays = 192;
+    std::vector<ObliqueCandidate> obliqueCandidates;
     IntCurvesFace_ShapeIntersector intersector;
     bool hasIntersector = false;
-    size_t remainingRays = 192;
+    size_t remainingRays = maxRimRays;
+    const auto verifyRim = [&](int index, const TopoDS_Edge &edge, const BRepAdaptor_Curve &curve,
+                               const gp_Circ &circle, const gp_Pnt &point) {
+        if (!hasIntersector) {
+            intersector.Load(input, Precision::Confusion());
+            hasIntersector = true;
+        }
+        ++attempts[index].tried;
+        --remainingRays;
+        if (const auto rim = proveFacetedRim(edge, curve, circle, point, frame.Direction(), incidence, intersector,
+                                            diagonal + 1, 1.5 * deflection)) {
+            drawing->visibleCircularArcs.push_back(*rim);
+            attempts[index].tried = maxSamplesPerRim;
+        }
+    };
     HLRAlgo_EdgeIterator iterator;
     HLRAlgo_EdgeStatus edgeStatus;
     for (algorithm.InitHide(); algorithm.MoreHide(); algorithm.NextHide()) {
@@ -2043,25 +2061,21 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
             if (!remainingRays || smooth || internalOutline || source.IsNull() || source.ShapeType() != TopAbs_EDGE
                 || std::abs(last - first) * delta.Modulus() <= Precision::Confusion()) { continue; }
             const auto index = sourceEdges.FindIndex(source);
-            if (index == 0 || attempts[index] >= maxSamplesPerRim) { continue; }
+            if (index == 0 || attempts[index].tried >= maxSamplesPerRim) { continue; }
             const auto edge = TopoDS::Edge(source);
             if (BRep_Tool::Degenerated(edge)) { continue; }
             const BRepAdaptor_Curve curve(edge);
             if (curve.GetType() != GeomAbs_Circle) { continue; }
             const auto circle = curve.Circle();
-            if (std::abs(circle.Axis().Direction().Dot(frame.Direction())) < 0.65) { continue; }
-            if (!hasIntersector) {
-                intersector.Load(input, Precision::Confusion());
-                hasIntersector = true;
-            }
-            ++attempts[index];
-            --remainingRays;
+            const auto facing = std::abs(circle.Axis().Direction().Dot(frame.Direction()));
             const double middle = (first + last) * 0.5;
             const gp_Pnt point(vertices.Pnt1 + middle * (vertices.Pnt2 - vertices.Pnt1));
-            if (const auto rim = proveFacetedRim(edge, curve, circle, point, frame.Direction(), incidence, intersector,
-                                                diagonal + 1, 1.5 * deflection)) {
-                drawing->visibleCircularArcs.push_back(*rim);
-                attempts[index] = maxSamplesPerRim;
+            if (facing >= 0.65) {
+                verifyRim(index, edge, curve, circle, point);
+            } else if (facing > 1e-6 && obliqueCandidates.size() < maxRimRays
+                       && attempts[index].deferred < maxSamplesPerRim) {
+                ++attempts[index].deferred;
+                obliqueCandidates.push_back({index, edge, point});
             }
         }
         if (!includesHiddenEdges) { continue; }
@@ -2073,6 +2087,13 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
                                                   drawing->hiddenPoints, drawing->hiddenSpans);
             if (result.code != MCG_OK) { return result; }
         }
+    }
+    // Give the more directly facing rims their original ray budget before considering oblique candidates.
+    for (const auto &candidate : obliqueCandidates) {
+        if (!remainingRays) { break; }
+        if (attempts[candidate.index].tried >= maxSamplesPerRim) { continue; }
+        const BRepAdaptor_Curve curve(candidate.edge);
+        verifyRim(candidate.index, candidate.edge, curve, curve.Circle(), candidate.midpoint);
     }
     if (drawing->spans.empty()) { return status(MCG_EMPTY_RESULT, "The drawing view has no visible outlines."); }
     *out = drawing.release();

@@ -7775,6 +7775,144 @@ final class CutWorkflowTests: XCTestCase {
         try await check(history.current, planeHeight: 8.3 - 0.25 / normal.z, offsetNote: "End offset -0.25 mm")
     }
 
+    @MainActor func testShopDrawingLeadsAnObliqueHoleOnlyFromItsVisibleEntryRim() async throws {
+        let service = geometry, width = 40.0, depth = 30.0, thickness = 8.0
+        let (history, stock, _) = try await makeStockHistory(size: Point2(width, depth), thickness: thickness, geometry: service)
+        let support = try await Self.topFace(of: stock, at: thickness, geometry: service)
+        let xy = SketchFrame(.xy), center = Point2(width / 2, depth / 2), radius = 3.0
+        let hole = try HoleParameters(frame: xy.offsetAlongNormal(by: thickness), center: center,
+                                      diameter: 2 * radius, depth: .blind(5))
+        let drilled = try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, support.key)],
+                                    name: "Oblique Bore", to: history)
+        let opening = ShopDrawingHoleCenter(featureID: drilled.id, position: .seed)
+        let x = 34.7 * Double.pi / 180, y = 43 * Double.pi / 180
+        let translation = SIMD3<Double>(12, -9, 4)
+        let rotation = simd_quatd(angle: y, axis: SIMD3(0, 1, 0)) * simd_quatd(angle: x, axis: SIMD3(1, 0, 0))
+        let move = RigidTransform(rotation: SIMD3(x, y, 0), translation: translation)
+        func world(_ point: SIMD3<Double>) -> SIMD3<Double> { rotation.act(point) + translation }
+        let entry = world(SIMD3(center.x, center.y, thickness)), outward = rotation.act(SIMD3(0, 0, 1))
+
+        func tiltedSheet() async throws -> (EvaluatedBody, ShopDrawingSheet) {
+            let target = try firstBody(in: history)
+            let (placed, _) = try await addBody(.transform(move), inputs: [.target(target.version)], to: history)
+            return (placed, try await ShopDrawingSheet.prepare(for: placed, sectionPosition: .fraction(0.5),
+                                                               in: history.current, geometry: service))
+        }
+        func projectedEntry(of body: EvaluatedBody, on sheet: ShopDrawingSheet,
+                            in view: ShopDrawingSheet.View, sampled: Bool = false) async throws -> GeometryService.DrawingCircularArc? {
+            let projection = try await service.drawingProjection(of: body.scene.solid, origin: sheet.origin,
+                                                                  right: view.right, towardViewer: view.towardViewer,
+                                                                  usesFacetedVisibility: sampled)
+            XCTAssertEqual(projection.usesFacetedVisibility, sampled)
+            return projection.visibleCircularArcs.first {
+                simd_distance($0.center, entry) < 1e-8 && abs($0.radius - radius) < 1e-8
+            }
+        }
+
+        let (exposed, sheet) = try await tiltedSheet()
+        let view = ShopDrawingSheet.View.top
+        XCTAssertFalse(sheet.usesFacetedVisibility)
+        for direction in ShopDrawingSheet.View.orthographic {
+            let incidence = simd_dot(outward, direction.towardViewer)
+            XCTAssertGreaterThan(incidence, 0.5)
+            XCTAssertLessThan(incidence, 0.65)
+            XCTAssertTrue(sheet.standaloneCenterMarks(in: direction).isEmpty)
+        }
+        XCTAssertTrue(sheet.centers(for: .top).isEmpty)
+        let arc = try await projectedEntry(of: exposed, on: sheet, in: view)
+        let visible = try XCTUnwrap(arc, "OCCT should verify the entry ellipse at its actual depth.")
+        let anchor = try XCTUnwrap(sheet.visibleEntries[view]?[opening])
+        assertDistance(anchor, visible.point, accuracy: 1e-8)
+        XCTAssertEqual(simd_dot(anchor - entry, outward), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(anchor, entry), radius, accuracy: 1e-8)
+
+        let pdf = try ShopDrawingPDF.render(sheet, centerMarks: true, printScale: .actualSize)
+        XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+        let document = try XCTUnwrap(PDFDocument(data: pdf.data))
+        let page = try XCTUnwrap(document.page(at: 0)), scale = 72 / 25.4
+        XCTAssertTrue(page.string?.contains("Oblique Bore") == true)
+        let spans = try drawingVectorSpans(on: page)
+        // Recover the Top-view placement from the highest projected stock edge.
+        let left = view.project(world(SIMD3(0, depth, 0)) - sheet.origin)
+        let right = view.project(world(SIMD3(width, depth, 0)) - sheet.origin)
+        let topEdge = try XCTUnwrap(spans.filter { start, end in
+            max(start.x, end.x) < page.bounds(for: .mediaBox).midX && abs(start.y - end.y) < 0.001 &&
+                abs(abs(start.x - end.x) - (right.x - left.x) * scale) < 0.01
+        }.max { $0.0.y < $1.0.y })
+        let point = (view.project(anchor - sheet.origin) - left) * scale
+        let expected = CGPoint(x: min(topEdge.0.x, topEdge.1.x) + point.x, y: topEdge.0.y + point.y)
+        XCTAssertTrue(spans.contains { start, end in
+            hypot(start.x - expected.x, start.y - expected.y) < 0.01 && hypot(end.x - start.x, end.y - start.y) > 12
+        }, "The PDF needs a leader anchored on the verified ellipse.")
+        let sampled = try await projectedEntry(of: exposed, on: sheet, in: view, sampled: true)
+        XCTAssertNotNil(sampled, "Sampled linework should verify the visible oblique rim with an exact ray.")
+        if let sampled {
+            XCTAssertEqual(simd_dot(sampled.point - entry, outward), 0, accuracy: 1e-8)
+            XCTAssertEqual(simd_distance(sampled.point, entry), radius, accuracy: 1e-8)
+        }
+
+        history.undo()
+        func join(_ draft: SketchDraft, from z: Double, height: Double) async throws {
+            let target = try firstBody(in: history)
+            let profile = try await add(.sketch(.init(frame: xy, draft: draft, planeOffset: z)), inputs: [.datum(.xy)], to: history)
+            try await append(Feature(.extrude(.init(distance: height, mode: .join)),
+                                     inputs: [.profile(profile.id), .target(target.version)]), to: history)
+        }
+        try await join(.rectangle(.zero, Point2(7, depth)), from: 7.8, height: 5.2)
+        try await join(.rectangle(.zero, Point2(width, depth)), from: 12.8, height: 1.2)
+        let (covered, occluded) = try await tiltedSheet()
+        let coveredEntry = try await projectedEntry(of: covered, on: occluded, in: view)
+        XCTAssertNil(coveredEntry)
+        let sampledCoveredEntry = try await projectedEntry(of: covered, on: occluded, in: view, sampled: true)
+        XCTAssertNil(sampledCoveredEntry)
+        let retained = try XCTUnwrap(occluded.holes.first)
+        XCTAssertNil(retained.issue, "The roof obscures the entry without filling the cavity.")
+        XCTAssertEqual(retained.centers.map(\.id), [opening])
+        XCTAssertTrue(occluded.visibleEntries.values.allSatisfy { $0[opening] == nil })
+        XCTAssertTrue(try ShopDrawingPDF.render(occluded).issues.isEmpty)
+    }
+
+    @MainActor func testShopDrawingLeadsAnObliqueModeledThreadFromItsSampledStartRim() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let profile = try Feature.sketch(.circle(center: .zero, radius: 5, positioned: true))
+        try await append([profile, Feature.extrude(profile.id, distance: 8)], to: history)
+        let shaft = try firstBody(in: history), mesh = shaft.scene.mesh
+        let wall = try XCTUnwrap(mesh.cylindricalFaceKeys.sorted().first.flatMap { mesh.faceReferences[$0] })
+        let rims = Set(try await service.threadRims(shaft.scene.solid, wall: wall))
+        let start = try XCTUnwrap(mesh.circularEdges.first {
+            rims.contains($0.key) && abs(mesh.worldPoint($0.center).z - 8) < 1e-7
+        })
+        let rim = try XCTUnwrap(mesh.edgeReferences[start.key])
+        let thread = try await add(.thread(.init(nominalDiameter: 10, pitch: 1.5, length: 6)),
+                                   inputs: [.target(shaft.version), .face(shaft.version, wall), .edge(shaft.version, rim)],
+                                   name: "Oblique Shaft Thread", to: history)
+        let threaded = try firstBody(in: history)
+        let angles = SIMD3(34.7 * Double.pi / 180, 43 * Double.pi / 180, 0)
+        let (body, _) = try await addBody(.transform(.init(rotation: angles, translation: SIMD3(12, -9, 4))),
+                                          inputs: [.target(threaded.version)], to: history)
+        let sheet = try await ShopDrawingSheet.prepare(for: body, sectionPosition: .fraction(0.5),
+                                                       in: history.current, geometry: service)
+        XCTAssertTrue(sheet.usesFacetedVisibility)
+        XCTAssertEqual(sheet.threads.map(\.id), [thread.id])
+        let entry = try XCTUnwrap(sheet.threads.first?.entry)
+        XCTAssertGreaterThan(entry.outward.z, 0.5)
+        XCTAssertLessThan(entry.outward.z, 0.65)
+        let top = ShopDrawingSheet.View.top
+        let sampled = try await service.drawingProjection(of: body.scene.solid, origin: sheet.origin, right: top.right,
+                                                           towardViewer: top.towardViewer, usesFacetedVisibility: true)
+        let visible = try XCTUnwrap(sampled.visibleCircularArcs.first {
+            simd_distance($0.center, entry.center) < 1e-8 && abs($0.radius - entry.radius) < 1e-8
+        }, "Sampled HLR should provide a verified arc at the authored start depth.")
+        let anchor = try XCTUnwrap(sheet.visibleThreadEntries[top]?[0])
+        assertDistance(anchor, visible.point, accuracy: 1e-8)
+        XCTAssertEqual(simd_dot(anchor - entry.center, entry.outward), 0, accuracy: 1e-8)
+        XCTAssertEqual(simd_distance(anchor, entry.center), entry.radius, accuracy: 1e-8)
+        let rendered = try ShopDrawingPDF.render(sheet)
+        XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))
+        let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+        XCTAssertEqual(pdf.findString("T1", withOptions: []).count, 2, "Expected the note and a matching badge in the views.")
+    }
+
     @MainActor func testShopDrawingKeepsOnlyVisibleHoleRimsAfterAJoin() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)

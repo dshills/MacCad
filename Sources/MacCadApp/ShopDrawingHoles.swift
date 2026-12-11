@@ -303,7 +303,7 @@ struct ShopDrawingThread: Sendable {
         let angularTolerance = sin(SketchSolver.angularTolerance)
         var entries: [Int: SIMD3<Double>] = [:]
         for (index, thread) in threads.enumerated() {
-            guard let entry = thread.entry, simd_dot(entry.outward, view.towardViewer) >= 0.65 else { continue }
+            guard let entry = thread.entry, simd_dot(entry.outward, view.towardViewer) > angularTolerance else { continue }
             let arc = arcs.first {
                 abs($0.radius - entry.radius) <= tolerance && simd_distance($0.center, entry.center) <= tolerance &&
                     simd_length(simd_cross(entry.outward, $0.normal)) <= angularTolerance
@@ -611,7 +611,8 @@ enum ShopDrawingHoles {
         let linearTolerance = SketchSolver.linearTolerance
         let angularTolerance = sin(SketchSolver.angularTolerance)
         var entries: [ShopDrawingHoleCenter: SIMD3<Double>] = [:]
-        for hole in holes where hole.issue == nil && simd_dot(hole.outward, view.towardViewer) >= 0.65 {
+        // An oblique entry can take a leader. Center dimensions and marks still require an end-on view.
+        for hole in holes where hole.issue == nil && simd_dot(hole.outward, view.towardViewer) > angularTolerance {
             let candidates = arcs.filter { arc in
                 abs(arc.radius - hole.entranceRadius) <= linearTolerance &&
                     simd_length(simd_cross(hole.outward, arc.normal)) <= angularTolerance
