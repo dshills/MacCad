@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreText
 import Foundation
 import MacCadCore
+import MacCadPersistence
 import MacCadSketch
 import simd
 
@@ -139,14 +140,51 @@ struct ShopDrawingSheet: Sendable {
                         sectionAxis: SectionAxis = .z, sectionReversed: Bool = false, includesHiddenEdges: Bool = false,
                         includesIsometricView: Bool = false,
                         in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
+        try await prepare(for: body, annotationBody: body, annotationPose: nil, named: name, sectionPosition: sectionPosition,
+                          sectionAxis: sectionAxis, sectionReversed: sectionReversed, includesHiddenEdges: includesHiddenEdges,
+                          includesIsometricView: includesIsometricView, includesPocketCandidates: true,
+                          in: part, geometry: geometry)
+    }
+
+    static func fabricationDrawing(for body: EvaluatedBody, in part: PartEvaluation,
+                                   geometry: GeometryService) async throws -> ConfigurationFabricationPackage.Drawing {
+        guard part.active[body.id] == body.version, let authored = part.versions[body.version],
+              part.assembledBody(body.version)?.scene.mesh.id == body.scene.mesh.id else {
+            throw ShopDrawingError.message("The drawing body is unavailable in the verified fabrication replay.")
+        }
+        let sheet = try await prepare(for: body, annotationBody: authored, annotationPose: part.assembly.placements[body.id],
+                                      named: nil, sectionPosition: .fraction(0.5), sectionAxis: .z, sectionReversed: false,
+                                      includesHiddenEdges: false, includesIsometricView: false, includesPocketCandidates: false,
+                                      in: part, geometry: geometry)
+        guard let height = sheet.sectionCoordinate else {
+            throw ShopDrawingError.message(sheet.sectionPositionIssue ?? "The middle-Z section is unavailable.")
+        }
+        let drawing = try await ShopDrawingPDF.renderPreview { try .render(sheet, captureVectors: true) }
+        let svg = try ShopDrawingExportFormat.svg.encode(drawing)
+        let warnings = sheet.usesFacetedVisibility ? ["Orthographic visibility uses faceted geometry for modeled threads."] : []
+        return ConfigurationFabricationPackage.Drawing(svg: svg, sectionHeightMm: height, warnings: warnings)
+    }
+
+    @MainActor
+    private static func prepare(for body: EvaluatedBody, annotationBody: EvaluatedBody, annotationPose: AssemblyRigidPose?,
+                                named name: String?, sectionPosition: SectionPosition, sectionAxis: SectionAxis, sectionReversed: Bool,
+                                includesHiddenEdges: Bool, includesIsometricView: Bool, includesPocketCandidates: Bool,
+                                in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
         let properties = body.scene.properties
         let size = properties.maximum - properties.minimum
         let origin = properties.minimum + size / 2
         let unit = part.package.manifest.displayLengthUnit
-        let history = BodyFeatureGraph(of: body, in: part)
-        let threads = try await ShopDrawingThread.resolve(for: body, in: part, history: history, using: geometry)
+        let history = BodyFeatureGraph(of: annotationBody, in: part)
+        let authoredThreads = try await ShopDrawingThread.resolve(for: annotationBody, in: part, history: history, using: geometry)
+        let threads = annotationPose.map { pose in authoredThreads.map { $0.placed(by: pose) } } ?? authoredThreads
         // OCCT's exact hidden-line pass can stall on modelled helical sidewalls.
-        let hasModeledThread = threads.contains { part.states[$0.id] == .valid }
+        let hasModeledThread = threads.contains { part.states[$0.id] == .valid } || part.package.manifest.features.contains { feature in
+            switch feature.parameters {
+            case .leadScrew, .matchingNut:
+                return feature.outputs.contains { history.contains(BodyVersion($0.bodyId, feature.id)) }
+            default: return false
+            }
+        }
         var projections: [View: GeometryService.DrawingProjection] = [:]
         for view in View.orthographic {
             try Task.checkCancellation()
@@ -162,8 +200,10 @@ struct ShopDrawingSheet: Sendable {
         try Task.checkCancellation()
         let section = try await prepareSection(sectionPosition, axis: sectionAxis, reversed: sectionReversed,
                                                origin: origin, of: body, in: part, geometry: geometry)
-        let holes = try await ShopDrawingHoles.resolve(for: body, in: part, history: history, using: geometry)
-        let pocketCandidates = try await ShopDrawingPocket.resolve(for: body, in: part, origin: origin, geometry: geometry)
+        let authoredHoles = try await ShopDrawingHoles.resolve(for: annotationBody, in: part, history: history, using: geometry)
+        let holes = annotationPose.map { pose in authoredHoles.map { $0.placed(by: pose) } } ?? authoredHoles
+        let pocketCandidates = includesPocketCandidates
+            ? try await ShopDrawingPocket.resolve(for: annotationBody, in: part, origin: origin, geometry: geometry) : []
         let visibleEntries = Dictionary(uniqueKeysWithValues: projections.map { view, projection in
             (view, ShopDrawingHoles.visibleEntries(of: holes, in: view, arcs: projection.visibleCircularArcs))
         })

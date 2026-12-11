@@ -434,6 +434,7 @@ struct WorkspaceView: View {
     let openExplodedDrawing: () -> Void
     let openReusablePart: () -> Void
     let chooseConfigurationSTLArchive: (UUID) -> Void
+    let chooseConfigurationFabricationPackage: (SceneDocument.ConfigurationFabricationSelection) -> Void
     var startsTutorial = false
     @State private var tutorialDismissed = false
     @State private var featureName = ""
@@ -727,7 +728,8 @@ struct WorkspaceView: View {
         if let insertion = document.nativeInsertion {
             NativeInsertionEditor(document: document, draft: insertion).id(insertion.id)
         } else if let configurationEditorID = document.productConfigurationEditorID {
-            ProductConfigurationsEditor(document: document, chooseSTLArchive: chooseConfigurationSTLArchive).id(configurationEditorID)
+            ProductConfigurationsEditor(document: document, chooseSTLArchive: chooseConfigurationSTLArchive,
+                                        chooseFabricationPackage: chooseConfigurationFabricationPackage).id(configurationEditorID)
         } else if let motionEditorID = document.assemblyMotionEditorID {
             AssemblyMotionEditor(document: document).id(motionEditorID)
         } else if let explodedEditorID = document.explodedEditorID {

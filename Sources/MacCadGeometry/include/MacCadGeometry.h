@@ -585,6 +585,11 @@ typedef struct {
     double r, g, b, a;
     int hasColor;
 } MCGExportItem;
+typedef struct {
+    MCGPoint minimum, maximum;
+    size_t solidCount;
+    double sourceVolume, importedVolume, sourceArea, importedArea;
+} MCGSTEPProof;
 MCGStatus mcg_import_step(const uint8_t *data, size_t count, MCGImport **out);
 size_t mcg_import_count(const MCGImport *result);
 size_t mcg_import_skip_count(const MCGImport *result);
@@ -595,6 +600,10 @@ MCGImportInfo mcg_import_info(const MCGImport *result, size_t index);
 MCGShape *mcg_import_take(MCGImport *result, size_t index);
 void mcg_release_import(MCGImport *result);
 MCGStatus mcg_export_step(const MCGExportItem *items, size_t count, const char *path);
+/* Items require distinct ASCII occurrence names. proofs has count entries in input order. */
+MCGStatus mcg_export_step_verified(const MCGExportItem *items, size_t count, size_t maximumBytes,
+                                   MCGShouldCancel shouldCancel, const void *context,
+                                   MCGBytes **out, MCGSTEPProof *proofs);
 void mcg_release_shape(MCGShape *shape);
 
 #ifdef __cplusplus

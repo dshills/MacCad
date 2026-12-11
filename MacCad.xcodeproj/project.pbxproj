@@ -32,6 +32,7 @@
 		2DEE3FC16A720AC1FDA0BB1D /* RecoveryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5AAD80A9FA80B425FA6508 /* RecoveryStore.swift */; };
 		30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */; };
 		57A100010000000000000002 /* ConfigurationSTLArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000001 /* ConfigurationSTLArchive.swift */; };
+		57A100010000000000000008 /* ConfigurationFabricationPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A10001000000000000000B /* ConfigurationFabricationPackage.swift */; };
 		57A100010000000000000004 /* StoredZIPWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000003 /* StoredZIPWriter.swift */; };
 		305459D58F6D432E825A1C68 /* PartEvaluation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759D7682E13042903F26C1CF /* PartEvaluation.swift */; };
 		343A4415188A30D51EE336CE /* GeometryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D2D81B24076A742F5335410 /* GeometryService.swift */; };
@@ -75,6 +76,7 @@
 		5C4E0D410000000000000004 /* ScrewDriveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E0D410000000000000003 /* ScrewDriveTests.swift */; };
 		C0F160010000000000000008 /* ModelConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000007 /* ModelConfigurationTests.swift */; };
 		57A100010000000000000006 /* ConfigurationSTLArchiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000005 /* ConfigurationSTLArchiveTests.swift */; };
+		57A10001000000000000000A /* ConfigurationFabricationPackageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000009 /* ConfigurationFabricationPackageTests.swift */; };
 		82F45F4C24C1F7755DD52E4D /* ModelDimensionField.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */; };
 		85D13E6477413A22303B041A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 216D19A265F795E00E801C03 /* Assets.xcassets */; };
 		86DA3A0E62828990E8939959 /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15EBFE741B6BC72B225F4610 /* Camera.swift */; };
@@ -219,6 +221,7 @@
 		89C3D43FE97B52B4C60CC7B4 /* SketchConstraintMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchConstraintMenu.swift; sourceTree = "<group>"; };
 		8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = STEPDestination.swift; sourceTree = "<group>"; };
 		57A100010000000000000001 /* ConfigurationSTLArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationSTLArchive.swift; sourceTree = "<group>"; };
+		57A10001000000000000000B /* ConfigurationFabricationPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationFabricationPackage.swift; sourceTree = "<group>"; };
 		57A100010000000000000003 /* StoredZIPWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoredZIPWriter.swift; sourceTree = "<group>"; };
 		8D824E4493C43D64EF1A8ADD /* SolidViewportWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidViewportWorkspace.swift; sourceTree = "<group>"; };
 		8F43CA890FC4D1DE157B93EC /* WorkspaceStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceStyle.swift; sourceTree = "<group>"; };
@@ -252,6 +255,7 @@
 		5C4E0D410000000000000003 /* ScrewDriveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrewDriveTests.swift; sourceTree = "<group>"; };
 		C0F160010000000000000007 /* ModelConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelConfigurationTests.swift; sourceTree = "<group>"; };
 		57A100010000000000000005 /* ConfigurationSTLArchiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationSTLArchiveTests.swift; sourceTree = "<group>"; };
+		57A100010000000000000009 /* ConfigurationFabricationPackageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationFabricationPackageTests.swift; sourceTree = "<group>"; };
 		CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDimensionField.swift; sourceTree = "<group>"; };
 		D16727EEAFD5E220A0C2CDF5 /* ShopDrawingHoles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingHoles.swift; sourceTree = "<group>"; };
 		D24DE108EE4F1E2D5F68410B /* Sketch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sketch.swift; sourceTree = "<group>"; };
@@ -300,6 +304,7 @@
 				ED5AAD80A9FA80B425FA6508 /* RecoveryStore.swift */,
 				8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */,
 				57A100010000000000000001 /* ConfigurationSTLArchive.swift */,
+				57A10001000000000000000B /* ConfigurationFabricationPackage.swift */,
 				57A100010000000000000003 /* StoredZIPWriter.swift */,
 			);
 			path = MacCadPersistence;
@@ -317,6 +322,7 @@
 				5C4E0D410000000000000003 /* ScrewDriveTests.swift */,
 				C0F160010000000000000007 /* ModelConfigurationTests.swift */,
 				57A100010000000000000005 /* ConfigurationSTLArchiveTests.swift */,
+				57A100010000000000000009 /* ConfigurationFabricationPackageTests.swift */,
 				B47E677002ED48838DB21001 /* NativeInsertionTests.swift */,
 				7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */,
 				E32523AC333078061FF09FBA /* PhaseTwoTests.swift */,
@@ -836,6 +842,7 @@
 				5C4E0D410000000000000004 /* ScrewDriveTests.swift in Sources */,
 				C0F160010000000000000008 /* ModelConfigurationTests.swift in Sources */,
 				57A100010000000000000006 /* ConfigurationSTLArchiveTests.swift in Sources */,
+				57A10001000000000000000A /* ConfigurationFabricationPackageTests.swift in Sources */,
 				B47E677002ED48838DB21002 /* NativeInsertionTests.swift in Sources */,
 				5C702451172634A7983827F5 /* PhaseThreeTests.swift in Sources */,
 				0E032160288DB2FF3A2D0D3C /* PhaseTwoTests.swift in Sources */,
@@ -865,6 +872,7 @@
 				2DEE3FC16A720AC1FDA0BB1D /* RecoveryStore.swift in Sources */,
 				30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */,
 				57A100010000000000000002 /* ConfigurationSTLArchive.swift in Sources */,
+				57A100010000000000000008 /* ConfigurationFabricationPackage.swift in Sources */,
 				57A100010000000000000004 /* StoredZIPWriter.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

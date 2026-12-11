@@ -2168,6 +2168,29 @@ public final class GeometryService: Sendable {
         public init(solid: Solid, name: String, rgba: [Double]? = nil) { self.solid = solid; self.name = name; self.rgba = rgba }
     }
 
+    public struct VerifiedSTEPOccurrence: Sendable {
+        public let minimum, maximum: SIMD3<Double>
+        public let solidCount: Int
+        public let sourceVolume, importedVolume, sourceArea, importedArea: Double
+        public let proofMode: String
+
+        fileprivate init(_ proof: MCGSTEPProof) {
+            minimum = proof.minimum.vector
+            maximum = proof.maximum.vector
+            solidCount = proof.solidCount
+            sourceVolume = proof.sourceVolume
+            importedVolume = proof.importedVolume
+            sourceArea = proof.sourceArea
+            importedArea = proof.importedArea
+            proofMode = "native-common"
+        }
+    }
+
+    public struct VerifiedSTEP: Sendable {
+        public let bytes: Data
+        public let occurrences: [VerifiedSTEPOccurrence]
+    }
+
     public func importSTEP(_ url: URL, budget: ImportedGeometryBudget = .init()) async throws -> STEPImport {
         let coordinator = NSFileCoordinator()
         return try await runCancellable(onCancel: { coordinator.cancel() }) { cancellation in
@@ -2225,23 +2248,55 @@ public final class GeometryService: Sendable {
 
     public func writeSTEP(_ bodies: [ExchangeBody], to url: URL) async throws {
         try await run {
-            guard bodies.allSatisfy({ !$0.name.utf8.contains(0) }) else {
-                throw GeometryFailure(.invalidInput, "A STEP body name contains an unsupported null character.")
+            try Self.withSTEPItems(bodies) { items in
+                try withPath(url) { path in try Self.check(mcg_export_step(items.baseAddress, items.count, path)) }
             }
-            try Self.withCStrings(bodies.map(\.name)) { names in
-                let items = try zip(bodies, names).map { body, name in
-                    let color = body.rgba ?? [0, 0, 0, 1]
-                    guard color.count == 4, color.allSatisfy({ (0...1).contains($0) }) else {
-                        throw GeometryFailure(.invalidInput, "A STEP body has invalid color components.")
+        }
+    }
+
+    /// Returns only the exact STEP bytes read back and verified against every named occurrence.
+    public func verifiedSTEP(_ bodies: [ExchangeBody], maximumByteCount: Int) async throws -> VerifiedSTEP {
+        guard (1...64).contains(bodies.count), maximumByteCount > 0 else {
+            throw GeometryFailure(.invalidInput, "Verified STEP requires 1–64 named bodies and a positive byte limit.")
+        }
+        return try await runCancellable { cancellation in
+            try Self.withSTEPItems(bodies) { items in
+                var proofs = Array(repeating: MCGSTEPProof(), count: bodies.count)
+                var encoded: OpaquePointer?
+                try withUnsafePointer(to: cancellation) { context in
+                    try proofs.withUnsafeMutableBufferPointer { output in
+                        let status = mcg_export_step_verified(items.baseAddress, items.count, maximumByteCount,
+                                                              WorkerCancellation.nativeCheck, context, &encoded, output.baseAddress)
+                        if status.code == MCG_CANCELLED { throw CancellationError() }
+                        try Self.check(status)
                     }
-                    return MCGExportItem(shape: body.solid.pointer, name: name,
-                                         r: color[0], g: color[1], b: color[2], a: color[3], hasColor: body.rgba == nil ? 0 : 1)
                 }
-                try withExtendedLifetime(bodies) {
-                    try items.withUnsafeBufferPointer { buffer in
-                        try withPath(url) { path in try Self.check(mcg_export_step(buffer.baseAddress, buffer.count, path)) }
-                    }
+                guard let encoded else { throw GeometryFailure(.kernel, "OCCT returned no verified STEP.") }
+                defer { mcg_release_bytes(encoded) }
+                let view = mcg_byte_view(encoded)
+                guard let bytes = view.data, view.count > 0, view.count <= maximumByteCount else {
+                    throw GeometryFailure(.file, "The verified STEP stream is missing or exceeds the byte limit.")
                 }
+                return VerifiedSTEP(bytes: Data(bytes: bytes, count: view.count), occurrences: proofs.map(VerifiedSTEPOccurrence.init))
+            }
+        }
+    }
+
+    private static func withSTEPItems<T>(_ bodies: [ExchangeBody], _ body: (UnsafeBufferPointer<MCGExportItem>) throws -> T) throws -> T {
+        guard bodies.allSatisfy({ !$0.name.utf8.contains(0) }) else {
+            throw GeometryFailure(.invalidInput, "A STEP body name contains an unsupported null character.")
+        }
+        return try withCStrings(bodies.map(\.name)) { names in
+            let items = try zip(bodies, names).map { body, name in
+                let color = body.rgba ?? [0, 0, 0, 1]
+                guard color.count == 4, color.allSatisfy({ (0...1).contains($0) }) else {
+                    throw GeometryFailure(.invalidInput, "A STEP body has invalid color components.")
+                }
+                return MCGExportItem(shape: body.solid.pointer, name: name,
+                                     r: color[0], g: color[1], b: color[2], a: color[3], hasColor: body.rgba == nil ? 0 : 1)
+            }
+            return try withExtendedLifetime(bodies) {
+                try items.withUnsafeBufferPointer(body)
             }
         }
     }

@@ -1,4 +1,5 @@
 import MacCadCore
+import MacCadPersistence
 import MacCadSketch
 import SwiftUI
 import simd
@@ -60,6 +61,7 @@ struct ProductConfigurationsEditor: View {
 
     @ObservedObject var document: SceneDocument
     let chooseSTLArchive: (UUID) -> Void
+    let chooseFabricationPackage: (SceneDocument.ConfigurationFabricationSelection) -> Void
     @State private var selected: Set<CADID> = []
     @State private var draft: Draft?
     @State private var originalDraft: Draft?
@@ -91,6 +93,7 @@ struct ProductConfigurationsEditor: View {
                         Spacer(minLength: 4)
                         Button("Show Current", action: document.showCurrentProductGeometry)
                     }.font(.caption).controlSize(.small)
+                    fabricationControls
                 }
                 if let error = document.error { ErrorBanner(message: error) }
                 footer
@@ -158,6 +161,33 @@ struct ProductConfigurationsEditor: View {
             if let path = document.exportedName, URL(fileURLWithPath: path).pathExtension.lowercased() == "zip" {
                 Label("Exported \(URL(fileURLWithPath: path).lastPathComponent)", systemImage: "checkmark.circle")
                     .font(.caption).lineLimit(1).help(path)
+            }
+        }.controlSize(.small)
+    }
+
+    private var fabricationControls: some View {
+        let bodies = document.configurationFabricationBodies
+        let nameCounts = Dictionary(grouping: bodies, by: \.name).mapValues(\.count)
+        return VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            Text("Fabrication Package").font(.caption.weight(.semibold))
+            if bodies.isEmpty {
+                Text("The package needs a successful rebuild with 1–\(ConfigurationFabricationPackage.maximumBodies) solid bodies.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Picker("Drawing Body", selection: Binding(get: { document.configurationFabricationDrawingBodyID },
+                                                          set: document.selectConfigurationFabricationDrawingBody)) {
+                    Text("Choose a body").tag(nil as CADID?)
+                    ForEach(Array(bodies.enumerated()), id: \.element.id) { index, body in
+                        let name = (nameCounts[body.name] ?? 0) > 1 ? "\(body.name) · Body \(index + 1)" : body.name
+                        Text(name).tag(Optional(body.id))
+                    }
+                }.disabled(isBusy)
+                Button("Export Fabrication Package…", systemImage: "archivebox") {
+                    if let selection = document.configurationFabricationSelection { chooseFabricationPackage(selection) }
+                }
+                .disabled(!document.canExportConfigurationFabricationPackage)
+                .help("Export this variant’s editable model, verified STEP and separate STLs, parts list, and a middle-Z SVG drawing of the selected body")
             }
         }.controlSize(.small)
     }

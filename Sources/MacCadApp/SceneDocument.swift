@@ -216,6 +216,7 @@ final class SceneDocument: ObservableObject {
     private var assemblyMotionRequest: AssemblyConfiguration?
     @Published private var savedConfigurationComparison: ConfigurationComparison?
     @Published private(set) var productConfigurationPreviewID: CADID?
+    @Published private(set) var configurationFabricationDrawingBodyID: CADID?
     enum AssemblyMotionStart {
         case standard, createDrive(preferredNut: CADID?), selectDrive(CADID)
     }
@@ -343,7 +344,12 @@ final class SceneDocument: ObservableObject {
     private struct SavedRecovery: Equatable { let revision: UInt64; let generation: NativePackage.Generation }
     private struct ConfigurationArchiveRequest: Sendable {
         let id = UUID()
+        let fabricationSelection: ConfigurationFabricationSelection?
         private let canceled = OSAllocatedUnfairLock(initialState: false)
+
+        init(fabricationSelection: ConfigurationFabricationSelection? = nil) {
+            self.fabricationSelection = fabricationSelection
+        }
 
         nonisolated func cancel() { canceled.withLock { $0 = true } }
 
@@ -723,6 +729,7 @@ final class SceneDocument: ObservableObject {
         history.invalidateConfigurationComparison()
         savedConfigurationComparison = nil
         productConfigurationPreviewID = nil
+        configurationFabricationDrawingBodyID = nil
         viewportGeneration = UUID()
     }
 
@@ -743,11 +750,17 @@ final class SceneDocument: ObservableObject {
         guard productConfigurationEditorID != nil, !isWorking, !fileFinalizing,
               let row = productConfigurationComparison?.rows.first(where: { $0.id == id }),
               row.error == nil, row.result != nil else { return }
+        if id != productConfigurationPreviewID {
+            retireConfigurationFabricationExport()
+            configurationFabricationDrawingBodyID = row.bodies.count == 1 && row.bodies[0].solidCount == 1 ? row.bodies[0].id : nil
+        }
         error = nil; productConfigurationPreviewID = id; viewportGeneration = UUID()
     }
 
     func showCurrentProductGeometry() {
         guard productConfigurationEditorID != nil, productConfigurationPreviewID != nil else { return }
+        retireConfigurationFabricationExport()
+        configurationFabricationDrawingBodyID = nil
         productConfigurationPreviewID = nil; viewportGeneration = UUID()
     }
 
@@ -761,9 +774,13 @@ final class SceneDocument: ObservableObject {
         } catch { report(error) }
     }
 
-    var canExportConfigurationSTLArchive: Bool {
+    private var canStartConfigurationArchiveExport: Bool {
         productConfigurationEditorID != nil && !isWorking && !saving && !fileFinalizing && !isExporting
-            && exportRequest == nil && productConfigurationComparison?.canExportSTLArchive == true
+            && exportRequest == nil
+    }
+
+    var canExportConfigurationSTLArchive: Bool {
+        canStartConfigurationArchiveExport && productConfigurationComparison?.canExportSTLArchive == true
     }
 
     @discardableResult
@@ -775,9 +792,7 @@ final class SceneDocument: ObservableObject {
             return nil
         }
         guard canExportConfigurationSTLArchive, let comparison = activeComparison else { return nil }
-        guard url.isFileURL, url.pathExtension.lowercased() == "zip" else {
-            report(SketchError.invalid("Choose a local .zip destination for the STL archive.")); return nil
-        }
+        guard validateConfigurationArchiveDestination(url) else { return nil }
         let request = ConfigurationArchiveRequest(), geometry = geometry
         configurationArchiveRequest = request
         return startFileExport(to: url, activity: "Preparing configuration STL archive…") { [weak self] in
@@ -792,6 +807,81 @@ final class SceneDocument: ObservableObject {
     private func reportConfigurationArchiveProgress(_ activity: String, requestID: UUID) {
         guard exportProgress == .writing, configurationArchiveRequest?.id == requestID else { return }
         exportActivity = activity
+    }
+
+    struct ConfigurationFabricationSelection: Equatable, Sendable {
+        let editorID: UUID
+        let comparisonID: UUID
+        let configurationID: CADID
+        let drawingBodyID: CADID
+    }
+
+    var configurationFabricationBodies: [ConfigurationBody] {
+        guard let id = productConfigurationPreviewID,
+              let row = productConfigurationComparison?.rows.first(where: { $0.id == id }),
+              row.error == nil, row.result != nil,
+              (1...ConfigurationFabricationPackage.maximumBodies).contains(row.bodies.count),
+              row.bodies.allSatisfy({ $0.solidCount == 1 }) else { return [] }
+        return row.bodies
+    }
+
+    var configurationFabricationSelection: ConfigurationFabricationSelection? {
+        guard let editorID = productConfigurationEditorID, let comparison = productConfigurationComparison,
+              let configurationID = productConfigurationPreviewID, let drawingBodyID = configurationFabricationDrawingBodyID,
+              configurationFabricationBodies.contains(where: { $0.id == drawingBodyID }) else { return nil }
+        return ConfigurationFabricationSelection(editorID: editorID, comparisonID: comparison.id,
+                                                 configurationID: configurationID, drawingBodyID: drawingBodyID)
+    }
+
+    var canExportConfigurationFabricationPackage: Bool {
+        canStartConfigurationArchiveExport && configurationFabricationSelection != nil
+    }
+
+    func selectConfigurationFabricationDrawingBody(_ bodyID: CADID?) {
+        guard productConfigurationEditorID != nil, !isWorking, !fileFinalizing,
+              bodyID != configurationFabricationDrawingBodyID,
+              bodyID == nil || configurationFabricationBodies.contains(where: { $0.id == bodyID }) else { return }
+        retireConfigurationFabricationExport()
+        configurationFabricationDrawingBodyID = bodyID
+        error = nil
+    }
+
+    private func retireConfigurationFabricationExport() {
+        if configurationArchiveRequest?.fabricationSelection != nil { cancelExport() }
+    }
+
+    private func validateConfigurationArchiveDestination(_ url: URL) -> Bool {
+        guard url.isFileURL, url.pathExtension.lowercased() == "zip" else {
+            report(SketchError.invalid("Choose a local .zip destination.")); return false
+        }
+        return true
+    }
+
+    @discardableResult
+    func exportConfigurationFabricationPackage(to url: URL, selection: ConfigurationFabricationSelection? = nil,
+                                               replacingExisting: Bool = false) -> Task<Void, Never>? {
+        let current = configurationFabricationSelection
+        if let selection, current != selection {
+            if productConfigurationEditorID != nil {
+                report(SketchError.invalid("The configuration or drawing body changed. Review the selection before exporting."))
+            }
+            return nil
+        }
+        guard canStartConfigurationArchiveExport, let current, let comparison = productConfigurationComparison,
+              validateConfigurationArchiveDestination(url) else { return nil }
+        let request = ConfigurationArchiveRequest(fabricationSelection: current), geometry = geometry
+        configurationArchiveRequest = request
+        return startFileExport(to: url, activity: "Preparing fabrication package…") { [weak self] in
+            try request.validate()
+            try await ConfigurationFabricationPackage.write(comparison, configurationID: current.configurationID,
+                drawingBodyID: current.drawingBodyID, to: url, using: geometry, replacingExisting: replacingExisting,
+                beforeReplacement: { try request.validate() }, progress: { [weak self] activity in
+                    await self?.reportConfigurationArchiveProgress(activity, requestID: request.id)
+                }, drawing: { body, replay in
+                    try request.validate()
+                    return try await ShopDrawingSheet.fabricationDrawing(for: body, in: replay, geometry: geometry)
+                })
+        }
     }
 
     enum Workspace: String, CaseIterable { case sketch = "Sketch", solid = "Solid" }

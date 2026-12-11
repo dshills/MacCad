@@ -36,6 +36,16 @@ Parameter renames carry through to saved formulas. Newly added parameters keep t
 
 After each selected configuration compares successfully, choose **Export STL Archive…** to save a ZIP. Each variant includes a separate binary STL for every active solid, including hidden bodies, in its modeled position. The manifest records the variant formulas and native and STL measurements in millimeters. Export keeps the current design and comparison available. If a distant part loses too much coordinate precision in STL, move it closer to the origin and compare again, or use STEP for that geometry. Archives are limited to 64 MiB.
 
+### Export one configuration for fabrication
+
+1. Compare the configurations and choose **Preview** on the variant you want to send.
+2. Under **Fabrication Package**, choose the **Drawing Body**. MacCad selects it automatically when the variant contains one solid. The drawing uses that body's assembly position and a horizontal section halfway through its world Z extent.
+3. Choose **Export Fabrication Package…** and save the ZIP. MacCad rebuilds the variant and verifies the geometry during export. Use **Cancel** in the export progress to stop before publication.
+
+Unzip the archive and open `project.maccad` to continue editing the variant. Keep that package intact because it can contain embedded imported geometry. Use `model.step` for CAD exchange, `stl/` for one mesh per active solid, `drawing.svg` for the selected body's orthographic views, section and verified hole callouts, and `parts-list.csv` for all active solids. The proof in `manifest.json` ties the files to the exported variant and each stable body identity. STEP and STL include hidden solids and use the saved assembly positions.
+
+The fabrication package supports up to 64 solids and a 64 MiB ZIP. If the export reports an invalid body, insufficient mesh precision, or an unavailable drawing annotation, fix the indicated issue and compare again. Some modeled helical parts can exceed the STEP round-trip tolerance. For those parts, use the regular STEP export when you need a STEP file. Export keeps the live model and its history available, and a failed or canceled export preserves any existing ZIP.
+
 ## Solid appearance
 
 Select a body and use **Appearance** in its inspector to choose **Plastic**, **Steel**, or **Aluminum**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.

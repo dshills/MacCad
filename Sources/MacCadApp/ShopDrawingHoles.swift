@@ -47,6 +47,16 @@ struct ShopDrawingHole: Sendable {
         issue == nil && simd_dot(outward, view.towardViewer) > 0 &&
             simd_length(simd_cross(outward, view.towardViewer)) <= sin(SketchSolver.angularTolerance)
     }
+
+    func placed(by pose: AssemblyRigidPose) -> Self {
+        let centers = centers.map {
+            ShopDrawingCenter(id: $0.id, label: $0.label, world: pose.point($0.world), aliasIDs: $0.aliasIDs,
+                              sketchCenterOrdinal: $0.sketchCenterOrdinal)
+        }
+        let circle = boltCircle.map { BoltCircle(center: pose.point($0.center), radius: $0.radius) }
+        return Self(id: id, title: title, lines: lines, centers: centers, outward: pose.rotation.act(outward),
+                    entranceRadius: entranceRadius, boltCircle: circle, issue: issue)
+    }
 }
 
 struct ShopDrawingThread: Sendable {
@@ -61,6 +71,11 @@ struct ShopDrawingThread: Sendable {
     let lines: [String]
     let entry: Entry?
     let issue: String?
+
+    func placed(by pose: AssemblyRigidPose) -> Self {
+        let entry = entry.map { Entry(center: pose.point($0.center), outward: pose.rotation.act($0.outward), radius: $0.radius) }
+        return Self(id: id, title: title, lines: lines, entry: entry, issue: issue)
+    }
 
     private struct Placement {
         var center: SIMD3<Double>

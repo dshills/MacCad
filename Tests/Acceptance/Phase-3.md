@@ -2935,6 +2935,16 @@ Native mesh probes covered cylinders, through bores, counterbores, an enclosed c
 
 On December 11, 2026, the focused hosted run passed all 11 checks in 3.72 seconds. The full Xcode suite reported 884 passed, three opt-in skips, and zero failures, with 281.53 seconds elapsed for testing. Source checksums matched before and after the full run. All test instances exited, managed scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Configuration fabrication package
+
+Compared the 5.2 mm mounting plate and a Quarter Inch variant while the plate was rotated and raised by an assembly joint to Z = 20–30 mm. Exported the Quarter Inch fabrication package through the hosted native document workflow. An independent ZIP check verified the editable model and its required B-rep, STEP, two binary STLs, A3 SVG, CSV, and proof manifest. The second solid was an imported hidden body. Reopened the packaged MacCad model with the same body identities, assembly joint, and required payload, then edited the named bore and confirmed the solid rebuilt. Independently imported the STEP and checked both named occurrences against their native volume and world bounds. The live model stayed at 5.2 mm.
+
+Rendered and inspected the native SVG. It showed the rotated Top view, Front and Right views, the cut line, hatched Section A-A at world Z = 25 mm, and four Ø6.35 mm bores with Ø10 mm × 3 mm counterbores. The CSV included both solids and escaped the hidden body's formula-like display name. A changed drawing body or comparison invalidated the previous export selection. A malformed drawing and cancellation at publication preserved the prior destination and cleared staging.
+
+Verified STEP retained two coincident occurrences of a tilted through-bore plate and enforced its stream byte limit. Native probes accepted an enclosed cavity and rejected a shifted cavity with equal bounds, area, and volume after checking shared material. The tested modeled lead screw and nut exceeded the native volume tolerance after STEP exchange and were refused by this verified package workflow.
+
+The focused native Xcode run passed all 12 configuration and fabrication checks in 6.87 seconds. The December 11, 2026 full suite reported 887 passes, three opt-in skips, and zero failures in 269.85 seconds of testing. The tested source checksums matched before and after the run. All test instances exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test host's Untitled window state.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

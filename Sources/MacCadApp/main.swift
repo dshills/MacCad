@@ -89,6 +89,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
                           openExplodedDrawing: { [weak self] in self?.showExplodedDrawing() },
                           openReusablePart: { [weak self] in self?.chooseReusablePart() },
                           chooseConfigurationSTLArchive: { [weak self] in self?.chooseConfigurationSTLArchive($0) },
+                          chooseConfigurationFabricationPackage: { [weak self] in self?.chooseConfigurationFabricationPackage($0) },
                           startsTutorial: startsTutorial))
         window.setContentSize(startingSize)
         window.center()
@@ -121,20 +122,39 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
 
     private func chooseConfigurationSTLArchive(_ comparisonID: UUID) {
         let document = sceneDocument
-        guard let window, window.attachedSheet == nil, document.canExportConfigurationSTLArchive,
+        guard document.canExportConfigurationSTLArchive,
               document.productConfigurationComparison?.id == comparisonID else { return }
+        let name = document.url?.deletingPathExtension().lastPathComponent ?? document.entry?.name ?? "Model"
+        chooseConfigurationZIP(title: "Export Configuration STL Archive", name: name + " Configurations.zip") { [weak document] url, replace in
+            document?.exportConfigurationSTLArchive(to: url, comparisonID: comparisonID, replacingExisting: replace)
+        }
+    }
+
+    private func chooseConfigurationFabricationPackage(_ selection: SceneDocument.ConfigurationFabricationSelection) {
+        let document = sceneDocument
+        guard document.canExportConfigurationFabricationPackage, document.configurationFabricationSelection == selection,
+              let row = document.productConfigurationComparison?.rows.first(where: { $0.id == selection.configurationID }) else { return }
+        let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/:"))
+        let name = row.name.components(separatedBy: forbidden).joined(separator: "-")
+        let stem = String(name.unicodeScalars.prefix(52))
+        chooseConfigurationZIP(title: "Export Fabrication Package", name: stem + " Fabrication.zip") { [weak document] url, replace in
+            document?.exportConfigurationFabricationPackage(to: url, selection: selection, replacingExisting: replace)
+        }
+    }
+
+    private func chooseConfigurationZIP(title: String, name: String, write: @escaping (URL, Bool) -> Void) {
+        guard let window, window.attachedSheet == nil else { return }
         let panel = NSSavePanel()
-        panel.title = "Export Configuration STL Archive"
+        panel.title = title
         panel.prompt = "Export"
         panel.allowedContentTypes = [.zip]
         panel.allowsOtherFileTypes = false
-        let name = document.url?.deletingPathExtension().lastPathComponent ?? document.entry?.name ?? "Model"
-        panel.nameFieldStringValue = name + " Configurations.zip"
-        panel.beginSheetModal(for: window) { [weak document] response in
-            guard response == .OK, let url = panel.url, let document else { return }
+        panel.nameFieldStringValue = name
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let url = panel.url else { return }
             // AppKit confirms replacement of an existing file. The staging writer checks for changes before installing the archive.
             let replacesExisting = FileManager.default.fileExists(atPath: url.path)
-            document.exportConfigurationSTLArchive(to: url, comparisonID: comparisonID, replacingExisting: replacesExisting)
+            write(url, replacesExisting)
         }
     }
 
