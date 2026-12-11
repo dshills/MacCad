@@ -2,9 +2,9 @@
 
 MacCad is open-source parametric mechanical CAD for Apple Silicon Macs running macOS 15 or later. Use it to design brackets, fixtures, enclosures, and turned parts. If a prototype needs a thicker wall or a wider bolt circle, change the dimension and rebuild the part from its editable feature history.
 
-![Cyclone dual-disc reducer in an exploded view with the assembled unit inset and callouts for the closure ring, output carrier, cycloidal discs, rollers, and housing](docs/screenshots/cyclone-exploded.png)
+![Cyclone’s native MacCad Presentation sheet with shaded amber and cyan discs, six labeled assembly groups, and an assembled inset on a navy background](docs/screenshots/cyclone-presentation.png)
 
-**Cyclone** is a dual-disc cycloidal reducer with 46 solids, 32 editable features, and 120 spline segments. [Open the editable model](Examples/17%20Cyclone%20Reducer.maccad) · [View the four-sheet drawing set](Examples/drawings/cyclone-drawing-set.pdf)
+**Cyclone** is a dual-disc cycloidal reducer with 46 solids, 32 editable features, and 120 spline segments. [Open the editable model](Examples/17%20Cyclone%20Reducer.maccad) · [View the native Presentation PDF](Examples/drawings/cyclone-presentation.pdf) · [View the four-sheet drawing set](Examples/drawings/cyclone-drawing-set.pdf)
 
 ![Cyclone axial section and top view showing both eccentric races, the output posts, and the 0.36 mm minimum disc-to-roller clearance](docs/screenshots/cyclone-section.png)
 
