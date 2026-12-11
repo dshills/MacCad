@@ -130,19 +130,57 @@ public struct ShopDrawingHoleCenter: Codable, Hashable, Sendable {
         }
     }
 
+    public struct Copy: Codable, Hashable, Sendable {
+        public let featureID: CADID
+        public let key: String
+
+        private enum CodingKeys: String, CodingKey { case featureID = "featureId", key }
+
+        public init(featureID: CADID, key: String) {
+            self.featureID = featureID
+            self.key = key
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["featureId", "key"])
+            self.init(featureID: try object.get("featureId"), key: try object.get("key"))
+            guard key.isProvenanceKey else { throw SketchError.invalid("Invalid drawing hole copy key.") }
+        }
+    }
+
     public let featureID: CADID
     public let position: Position
+    /// Copy features in source-to-result order.
+    public let copies: [Copy]
 
-    private enum CodingKeys: String, CodingKey { case featureID = "featureId", position }
+    private enum CodingKeys: String, CodingKey { case featureID = "featureId", position, copies }
 
-    public init(featureID: CADID, position: Position) {
+    public init(featureID: CADID, position: Position, copies: [Copy] = []) {
         self.featureID = featureID
         self.position = position
+        self.copies = copies
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["featureId", "position"])
-        self.init(featureID: try object.get("featureId"), position: try object.get("position"))
+        let object = try decoder.wireContainer(requiring: ["featureId", "position", "copies"])
+        self.init(featureID: try object.get("featureId"), position: try object.get("position"),
+                  copies: try object.getPresent("copies") ?? [])
+        try validate()
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try validate()
+        var object = encoder.container(keyedBy: CodingKeys.self)
+        try object.encode(featureID, forKey: .featureID)
+        try object.encode(position, forKey: .position)
+        if !copies.isEmpty { try object.encode(copies, forKey: .copies) }
+    }
+
+    fileprivate func validate() throws {
+        guard position.isValid else { throw SketchError.invalid("Invalid drawing hole center position.") }
+        guard copies.allSatisfy({ $0.key.isProvenanceKey }), Set(copies.map(\.featureID)).count == copies.count else {
+            throw SketchError.invalid("Invalid drawing hole copy path.")
+        }
     }
 }
 
@@ -167,9 +205,8 @@ public struct ShopDrawingDimension: Codable, Equatable, Identifiable, Sendable {
 
     public init(id: CADID = CADID(), view: View, kind: Kind, first: ShopDrawingHoleCenter,
                 second: ShopDrawingHoleCenter? = nil) throws {
-        guard first.position.isValid, second?.position.isValid ?? true else {
-            throw SketchError.invalid("Invalid drawing hole center position.")
-        }
+        try first.validate()
+        try second?.validate()
         if kind.requiresSecondCenter {
             guard let second, second != first else {
                 throw SketchError.invalid("Choose two different hole centers for the spacing dimension.")

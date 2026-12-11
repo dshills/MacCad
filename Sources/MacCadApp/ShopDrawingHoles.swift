@@ -263,8 +263,8 @@ enum ShopDrawingHoles {
             guard target.bodyId == body.id || inheritedVersions.contains(drilled) else { continue }
             try Task.checkCancellation()
 
-            func unavailable(_ message: String) -> ShopDrawingHole {
-                ShopDrawingHole(id: feature.id, title: feature.name, lines: [], centers: [],
+            func unavailable(_ message: String, copyLabels: [String] = []) -> ShopDrawingHole {
+                ShopDrawingHole(id: feature.id, title: ([feature.name] + copyLabels).joined(separator: " · "), lines: [], centers: [],
                                 outward: .zero, entranceRadius: 0, boltCircle: nil, issue: message)
             }
 
@@ -273,27 +273,18 @@ enum ShopDrawingHoles {
                 drawings.append(unavailable(state?.message ?? "The Hole result is unavailable."))
                 continue
             }
-            guard let path = BlueprintHolePath(from: drilled, to: body, in: part, history: history) else {
-                drawings.append(unavailable("The Hole cannot be verified on the current body."))
-                continue
-            }
+            let paths: [BlueprintHolePath]
             do {
-                guard try await path.retainsCavity(using: geometry) else {
-                    drawings.append(unavailable("Later modeling changed the Hole cavity."))
-                    continue
-                }
+                paths = try drawingPaths(from: drilled, to: body, in: part, history: history)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                drawings.append(unavailable("The Hole cavity could not be verified. \(error.localizedDescription)"))
+                drawings.append(unavailable(error.localizedDescription))
                 continue
             }
 
             let diagnostics = part.patternCutDiagnostics[feature.id]
             let positions = BlueprintHolePositions(hole: hole, diagnostics: diagnostics)
-            let frame = path.frame
-            let scale = path.lengthScale
-            let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: path.sketchCenters)
             let references: [ShopDrawingHoleCenter.Position]
             if let pattern = hole.pattern {
                 references = pattern.holePositions.map { position in
@@ -307,39 +298,80 @@ enum ShopDrawingHoles {
             } else {
                 references = [.seed]
             }
-            guard guide.centers.count == references.count, let entranceRadius = guide.radii.last else {
-                drawings.append(unavailable("The Hole’s authored positions could not be resolved."))
-                continue
-            }
             let excluded = positions.excluded
-            let centers = zip(references, guide.centers).enumerated().compactMap { index, entry -> ShopDrawingCenter? in
-                guard !excluded.contains(index + 1) else { return nil }
-                let (position, center) = entry
-                let label = switch position {
-                case .seed: feature.name
-                case .rectangular(let row, let column): "\(feature.name) · Row \(row), column \(column)"
-                case .circular(let instance): "\(feature.name) · Instance \(instance)"
-                case .sketchCenter: "\(feature.name) · Sketch center \(index + 1)"
+            for path in paths {
+                try Task.checkCancellation()
+                do {
+                    guard try await path.retainsCavity(using: geometry) else {
+                        drawings.append(unavailable("Later modeling changed the Hole cavity.", copyLabels: path.copyLabels))
+                        continue
+                    }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    drawings.append(unavailable("The Hole cavity could not be verified. \(error.localizedDescription)", copyLabels: path.copyLabels))
+                    continue
                 }
-                return ShopDrawingCenter(id: ShopDrawingHoleCenter(featureID: feature.id, position: position),
-                                         label: label, world: frame.world(center * scale))
+                let title = ([feature.name] + path.copyLabels).joined(separator: " · ")
+                let frame = path.frame, scale = path.lengthScale
+                let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: path.sketchCenters)
+                guard guide.centers.count == references.count, let entranceRadius = guide.radii.last else {
+                    drawings.append(unavailable("The Hole’s authored positions could not be resolved.", copyLabels: path.copyLabels))
+                    continue
+                }
+                let centers = zip(references, guide.centers).enumerated().compactMap { index, entry -> ShopDrawingCenter? in
+                    guard !excluded.contains(index + 1) else { return nil }
+                    let (position, center) = entry
+                    let label = switch position {
+                    case .seed: title
+                    case .rectangular(let row, let column): "\(title) · Row \(row), column \(column)"
+                    case .circular(let instance): "\(title) · Instance \(instance)"
+                    case .sketchCenter: "\(title) · Sketch center \(index + 1)"
+                    }
+                    return ShopDrawingCenter(id: ShopDrawingHoleCenter(featureID: feature.id, position: position, copies: path.copies),
+                                             label: label, world: frame.world(center * scale))
+                }
+                guard !centers.isEmpty, centers.count == positions.cutCount else {
+                    drawings.append(unavailable("The Hole has no verified cut positions.", copyLabels: path.copyLabels))
+                    continue
+                }
+                let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
+                                                     lengthScale: scale, angularSense: path.angularSense)
+                let boltCircle: ShopDrawingHole.BoltCircle? = if case .circular(let pattern)? = hole.pattern {
+                    .init(center: frame.world(pattern.center * scale),
+                          radius: (hole.pitchCircle.map { $0.diameter / 2 } ?? simd_distance(pattern.center, hole.center)) * scale)
+                } else { nil }
+                drawings.append(ShopDrawingHole(id: feature.id, title: title, lines: labels.lines,
+                                                centers: centers, outward: path.outward,
+                                                entranceRadius: entranceRadius * scale, boltCircle: boltCircle, issue: nil))
             }
-            guard !centers.isEmpty, centers.count == positions.cutCount else {
-                drawings.append(unavailable("The Hole has no verified cut positions."))
-                continue
-            }
-            let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
-                                                 lengthScale: scale, angularSense: path.angularSense)
-            let boltCircle: ShopDrawingHole.BoltCircle? = if case .circular(let pattern)? = hole.pattern {
-                .init(center: frame.world(pattern.center * scale),
-                      radius: (hole.pitchCircle.map { $0.diameter / 2 } ?? simd_distance(pattern.center, hole.center)) * scale)
-            } else { nil }
-            drawings.append(ShopDrawingHole(id: feature.id, title: feature.name, lines: labels.lines,
-                                            centers: centers, outward: path.outward,
-                                            entranceRadius: entranceRadius * scale, boltCircle: boltCircle, issue: nil))
         }
         try Task.checkCancellation()
         return drawings
+    }
+
+    private static func drawingPaths(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation,
+                                     history: HoleBodyHistory) throws -> [BlueprintHolePath] {
+        let unavailable = ModelInputError("The Hole cannot be verified on the current body.", fields: .target)
+        guard let sourceIndex = history.steps.firstIndex(where: { $0.body.version == source }) else { throw unavailable }
+        var selections: [[CADID: JoinedBodyCopy]] = [[:]]
+        for step in history.steps[..<sourceIndex].reversed() {
+            guard let copies = part.joinedBodyCopies[step.feature.id] else { continue }
+            // Nested joins can multiply the callouts beyond the capacity of a one-page sheet.
+            guard selections.count <= CutPattern.maximumInstances / (copies.count + 1) else {
+                throw ModelInputError("The joined Hole copies exceed the space on one drawing sheet.", fields: .target)
+            }
+            let sourceSelections = selections
+            for copy in copies {
+                selections += sourceSelections.map { $0.merging([step.feature.id: copy]) { _, selected in selected } }
+            }
+        }
+        return try selections.map { selection in
+            try Task.checkCancellation()
+            guard let path = BlueprintHolePath(from: source, to: body, in: part, history: history, joinedSelections: selection)
+            else { throw unavailable }
+            return path
+        }
     }
 
     /// Match the visible arc to the authored entry in world space so a rim at another depth cannot stand in for it.

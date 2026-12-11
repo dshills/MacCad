@@ -1209,6 +1209,20 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func reflectJoiningWithCopy(_ solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>, id: CADID) async throws
+        -> (joined: Solid, copy: Solid) {
+        try await runWithCString(id.description) { seed in
+            var joinedHandle: OpaquePointer?, copyHandle: OpaquePointer?
+            let status = mcg_reflect_join_with_copy(solid.pointer, MCGPoint(origin), MCGPoint(normal), seed,
+                                                    &joinedHandle, &copyHandle)
+            let joined = joinedHandle.map { Solid($0, didRelease: self.didRelease) }
+            let copy = copyHandle.map { Solid($0, didRelease: self.didRelease) }
+            try Self.check(status)
+            guard let joined, let copy else { throw GeometryFailure(.kernel, "OCCT returned an incomplete mirror join.") }
+            return (joined, copy)
+        }
+    }
+
     func joinBodyCopies(_ source: Solid, copies: [(key: String, solid: Solid)], id: CADID) async throws -> Solid {
         try await run {
             try Self.withCStrings(copies.map { "\(id)/\($0.key)" }) { keys in

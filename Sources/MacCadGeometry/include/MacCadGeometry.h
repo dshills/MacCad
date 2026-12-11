@@ -370,6 +370,10 @@ MCGStatus mcg_reflect(const MCGShape *target, MCGPoint origin, MCGPoint normal, 
 // Fuse the reflection to the source at a shared face or through solid overlap.
 // The feature seed distinguishes mirrored subshape ancestry from the source.
 MCGStatus mcg_reflect_join(const MCGShape *target, MCGPoint origin, MCGPoint normal, const char *seed, MCGShape **out);
+// Optionally return the reflection used in the fuse, with its original motion history.
+// Both outputs are caller-owned on success and null on failure.
+MCGStatus mcg_reflect_join_with_copy(const MCGShape *target, MCGPoint origin, MCGPoint normal, const char *seed,
+                                    MCGShape **out, MCGShape **reflectedCopy);
 // Split one solid by a plane, with the outputs ordered along the supplied normal.
 // The feature seed distinguishes new face references in successive splits.
 // Both output handles are owned by the caller on success and null on failure.

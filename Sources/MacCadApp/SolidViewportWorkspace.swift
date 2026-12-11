@@ -991,10 +991,12 @@ struct BlueprintHolePath: Sendable {
 
     let body: EvaluatedBody; let frame: SketchFrame; let outward: SIMD3<Double>
     let lengthScale: Double; let angularSense: Double; let sketchCenters: [Point2]?
+    let copies: [ShopDrawingHoleCenter.Copy]; let copyLabels: [String]
     private let evidence: CavityEvidence?
 
     @MainActor
-    init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation, history: HoleBodyHistory? = nil) {
+    init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation, history: HoleBodyHistory? = nil,
+          joinedSelections: [CADID: JoinedBodyCopy]? = nil) {
         let history = history ?? HoleBodyHistory(of: body, in: part)
         guard let index = history.steps.firstIndex(where: { $0.body.version == source }) else { return nil }
         let drilled = history.steps[index].body, feature = history.steps[index].feature
@@ -1013,16 +1015,36 @@ struct BlueprintHolePath: Sendable {
         var placedFrame = frame, placedOutward = outward, scale = 1.0, sense = 1.0
         var requiresEvidence = false
         var transitions: [GeometryService.HoleFaceTransition] = []
-        for step in steps {
-            let operation: GeometryService.HoleFaceTransition.Operation
-            if case .reflection(let origin, let normal)? = step.copy {
+        var copies: [ShopDrawingHoleCenter.Copy] = [], copyLabels: [String] = []
+        func place(_ copy: BodyCopyPlacement, on solid: Solid) {
+            requiresEvidence = true
+            switch copy {
+            case .reflection(let origin, let normal):
                 func reflected(_ vector: SIMD3<Double>) -> SIMD3<Double> { vector - 2 * simd_dot(vector, normal) * normal }
                 placedFrame = SketchFrame(origin: origin + reflected(placedFrame.origin - origin),
                                           xDirection: reflected(placedFrame.xDirection), yDirection: reflected(placedFrame.yDirection))
                 placedOutward = reflected(placedOutward)
                 sense.negate()
+                transitions.append(.init(solid: solid, operation: .reflect(origin: origin, normal: normal)))
+            case .move(let rotation, let translation):
+                let move = BlueprintRigidPlacement(rotation: rotation, translation: translation)
+                placedFrame = move.frame(placedFrame)
+                placedOutward = move.direction(placedOutward)
+                transitions.append(.init(solid: solid, operation: .move(rotation: rotation, translation: translation)))
+            }
+        }
+        for step in steps {
+            let solid = step.body.scene.solid
+            if let copy = step.copy { place(copy, on: solid); continue }
+            let operation: GeometryService.HoleFaceTransition.Operation
+            if let joinedSelections, part.joinedBodyCopies[step.feature.id] != nil {
+                if let copy = joinedSelections[step.feature.id] {
+                    place(copy.placement, on: copy.solid)
+                    copies.append(.init(featureID: step.feature.id, key: copy.key))
+                    copyLabels.append(copy.label)
+                }
                 requiresEvidence = true
-                operation = .reflect(origin: origin, normal: normal)
+                operation = .join
             } else if case .bodyScale(let parameters) = step.feature.parameters {
                 guard let pivot = part.resolvedBodyScalePivots[step.feature.id] else { return nil }
                 let factor = parameters.factor
@@ -1032,19 +1054,19 @@ struct BlueprintHolePath: Sendable {
                 placedFrame = SketchFrame(origin: origin, xDirection: placedFrame.xDirection, yDirection: placedFrame.yDirection)
                 requiresEvidence = true
                 operation = .scale(factor: factor, pivot: pivot)
-            } else if let move = Self.rigidMove(for: step, in: part) {
+            } else if step.feature.isRigidTransform, let move = BlueprintRigidPlacement(movesAlong: [(step.feature, step.body)], in: part) {
                 placedFrame = move.frame(placedFrame)
                 placedOutward = move.direction(placedOutward)
-                if step.copy != nil { requiresEvidence = true }
                 operation = .move(rotation: move.rotation, translation: move.translation)
             } else {
                 guard Self.canInspectCavityAfter(step.feature.parameters) else { return nil }
                 requiresEvidence = true
                 operation = Self.addsMaterial(step.feature.parameters) ? .join : .trim
             }
-            transitions.append(.init(solid: step.body.scene.solid, operation: operation))
+            transitions.append(.init(solid: solid, operation: operation))
         }
         self.frame = placedFrame; self.outward = placedOutward; lengthScale = scale; angularSense = sense
+        self.copies = copies; self.copyLabels = copyLabels
         if !requiresEvidence { evidence = nil; return }
         guard case .target(let target)? = feature.inputs.first, let stock = part.versions[target] else { return nil }
         let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: sketchCenters)
@@ -1062,14 +1084,6 @@ struct BlueprintHolePath: Sendable {
                                                            centers: evidence.centers, outward: evidence.outward,
                                                            hole: evidence.parameters, endPlane: evidence.endPlane,
                                                            transitions: evidence.transitions)
-    }
-
-    private static func rigidMove(for step: HoleBodyHistory.Step, in part: PartEvaluation) -> BlueprintRigidPlacement? {
-        if case .move(let rotation, let translation)? = step.copy {
-            return BlueprintRigidPlacement(rotation: rotation, translation: translation)
-        }
-        guard step.feature.isRigidTransform else { return nil }
-        return BlueprintRigidPlacement(movesAlong: [(step.feature, step.body)], in: part)
     }
 
     private static func canInspectCavityAfter(_ parameters: Feature.Parameters) -> Bool {

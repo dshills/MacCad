@@ -7919,19 +7919,28 @@ MCGStatus mcg_reflect(const MCGShape *target, MCGPoint origin, MCGPoint normal, 
 }
 
 MCGStatus mcg_reflect_join(const MCGShape *target, MCGPoint origin, MCGPoint normal, const char *seed, MCGShape **out) {
+    return mcg_reflect_join_with_copy(target, origin, normal, seed, out, nullptr);
+}
+
+MCGStatus mcg_reflect_join_with_copy(const MCGShape *target, MCGPoint origin, MCGPoint normal, const char *seed,
+                                    MCGShape **out, MCGShape **reflectedCopy) {
+    if (reflectedCopy) { *reflectedCopy = nullptr; }
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
+    if (out == reflectedCopy) { return status(MCG_INVALID_INPUT, "The mirror outputs must be distinct."); }
     if (!seed || !*seed) { return status(MCG_INVALID_INPUT, "A valid mirror feature identifier is required."); }
     return guarded([&] {
         MCGShape *reflected = nullptr;
         const auto check = mcg_reflect(target, origin, normal, &reflected);
-        const std::unique_ptr<MCGShape> copy(reflected);
+        std::unique_ptr<MCGShape> copy(reflected);
         if (check.code != MCG_OK) { return check; }
         // Qualify the copy before both halves contribute to Boolean history.
         // The original and reflected topology must have independent ancestry.
         const auto mirrored = placePatternProfile(*copy, {}, "mirror/" + std::string(seed));
         const auto *tool = &mirrored;
-        return booleanResult<BRepAlgoAPI_Fuse, BooleanPolicy::mirrorJoin>(target, &tool, 1, out);
+        const auto joined = booleanResult<BRepAlgoAPI_Fuse, BooleanPolicy::mirrorJoin>(target, &tool, 1, out);
+        if (joined.code == MCG_OK && reflectedCopy) { *reflectedCopy = copy.release(); }
+        return joined;
     });
 }
 

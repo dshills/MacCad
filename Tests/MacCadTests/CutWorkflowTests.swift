@@ -5276,6 +5276,81 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(blocked.first?.lines, [])
     }
 
+    @MainActor func testDrawingTracksJoinedHoleCentersAndRejectsAMachinedCopy() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(20, 16), thickness: 8, geometry: service)
+        func pitch(_ value: Int) throws -> DocumentParameter {
+            try .init(name: "tile_pitch", kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        try await setParameters([pitch(40)], in: history)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let hole = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 8), center: Point2(10, 8),
+                                      diameter: 4, depth: .throughAll, entrance: .counterbore(diameter: 6, depth: 1))
+        let (drilled, holeFeature) = try await addBody(.hole(hole), inputs: [.target(stock.version), .face(stock.version, top.key)],
+                                                      name: "Mounting Hole", to: history)
+        let (mirrored, mirror) = try await addBody(.bodyMirror(.init(offset: 0, result: .joinSource)),
+                                                  inputs: [.target(drilled.version), .datum(.yz)], name: "Mirror Tile", to: history)
+        let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 40, rowSpacing: 0)
+        let layout = try BodyPatternParameters(plane: .xy, pattern: .rectangular(grid), result: .joinSource)
+        let (joined, pattern) = try await addBody(.bodyPattern(layout), inputs: [.target(mirrored.version)],
+                                                 name: "Pattern Tiles", expressions: [.init(field: .columnSpacing, formula: .init("tile_pitch", unit: .mm))],
+                                                 to: history)
+        let reflected = ShopDrawingHoleCenter.Copy(featureID: mirror.id, key: "mirror/\(stock.id)")
+        let translated = ShopDrawingHoleCenter.Copy(featureID: pattern.id, key: "pattern/\(stock.id)/rectangular/0/1")
+        let centers = [[], [reflected], [translated], [reflected, translated]].map {
+            ShopDrawingHoleCenter(featureID: holeFeature.id, position: .seed, copies: $0)
+        }
+        let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: centers[0], second: centers[2])
+        let sheet = try ShopDrawingSettings(bodyID: stock.id, sectionAxis: .x, centerMarks: true, dimensions: [spacing])
+        XCTAssertTrue(try history.saveShopDrawing(sheet))
+
+        func drawing(in part: PartEvaluation) async throws -> ShopDrawingSheet {
+            let body = try XCTUnwrap(part.active[stock.id].flatMap { part.versions[$0] })
+            return try await ShopDrawingSheet.prepare(for: body, named: "Joined Tile Drawing", sectionFraction: 0.5,
+                                                      sectionAxis: .x, in: part, geometry: service)
+        }
+        func verify(_ part: PartEvaluation, pitch: Double) async throws {
+            XCTAssertEqual(part.active[stock.id], joined.version)
+            let prepared = try await drawing(in: part)
+            XCTAssertEqual(prepared.holes.count, 4)
+            XCTAssertTrue(prepared.holes.allSatisfy { $0.issue == nil && $0.lines.contains("Counterbore Ø6 mm · 1 mm deep") },
+                          prepared.holes.map { "\($0.title) \($0.lines) \($0.issue ?? "")" }.joined(separator: "\n"))
+            let picks = prepared.centers(for: .top)
+            XCTAssertEqual(picks.map(\.id), centers)
+            for (pick, x) in zip(picks, [10, -10, pitch + 10, pitch - 10]) {
+                assertDistance(pick.world, SIMD3(x, 8, 8), accuracy: 1e-7)
+            }
+            XCTAssertEqual(try XCTUnwrap(prepared.resolve(spacing).value), pitch, accuracy: 1e-7)
+            let pdf = try ShopDrawingPDF.render(prepared, dimensions: [spacing], centerMarks: true)
+            XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+            XCTAssertEqual(PDFDocument(data: pdf.data)?.pageCount, 1)
+        }
+        try await verify(history.current, pitch: 40)
+        try await setParameters([pitch(25)], in: history, checkDownstream: true)
+        let overlap = try await drawing(in: history.current)
+        XCTAssertEqual(overlap.centers(for: .top).map(\.id), [centers[1], centers[2]])
+        XCTAssertEqual(overlap.holes.map { $0.issue != nil }, [true, false, false, true])
+        XCTAssertFalse(try ShopDrawingPDF.render(overlap).issues.isEmpty)
+        try await setParameters([pitch(38)], in: history, checkDownstream: true)
+        try await verify(history.current, pitch: 38)
+        let reopened = try await roundTrip(history, named: "Joined Tile Drawing.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [sheet])
+        try await verify(reopened, pitch: 38)
+
+        let profile = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: try .rectangle(Point2(48, 7), Point2(53, 9)), planeOffset: 8)),
+                                    inputs: [.datum(.xy)], to: history)
+        try await add(.extrude(.init(distance: 2, direction: .reverse, mode: .cut)),
+                      inputs: [.profile(profile.id), .target(joined.version)], name: "Machine Through a Rim", to: history)
+        let damaged = try await drawing(in: history.current)
+        XCTAssertEqual(damaged.centers(for: .top).map(\.id), [centers[0], centers[1], centers[3]])
+        let rejected = try XCTUnwrap(damaged.holes.first { $0.issue != nil })
+        XCTAssertEqual(rejected.title, "Mounting Hole · Row 1, column 2")
+        XCTAssertEqual(rejected.issue, "Later modeling changed the Hole cavity.")
+        XCTAssertTrue(rejected.lines.isEmpty)
+        XCTAssertNil(damaged.resolve(spacing).value)
+        XCTAssertTrue(try ShopDrawingPDF.render(damaged).issues.contains { $0.contains(rejected.title) })
+    }
+
     @MainActor func testScaledBoltCircleRemainsVerifiedInDrawingAndPDF() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(size: Point2(80, 60), thickness: 10, geometry: service)

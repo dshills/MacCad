@@ -57,6 +57,27 @@ public enum BodyCopyPlacement: Sendable {
     case reflection(origin: SIMD3<Double>, normal: SIMD3<Double>)
 }
 
+/// An operand placed by a Join Source body feature before it is fused into the result.
+public struct JoinedBodyCopy: Sendable {
+    public let key: String, label: String, placement: BodyCopyPlacement, solid: Solid
+}
+
+private extension BodyPatternParameters.Placement {
+    var bodyPlacement: BodyCopyPlacement {
+        switch motion {
+        case .rigid(let move):
+            let angles = move.rotation
+            let rotation = simd_quatd(angle: angles.z, axis: SIMD3(0, 0, 1))
+                * simd_quatd(angle: angles.y, axis: SIMD3(0, 1, 0))
+                * simd_quatd(angle: angles.x, axis: SIMD3(1, 0, 0))
+            return .move(rotation: rotation, translation: move.translation)
+        case .rotate(let origin, let normal, let angle):
+            let rotation = simd_quatd(angle: angle.remainder(dividingBy: 2 * .pi), axis: simd_normalize(normal))
+            return .move(rotation: rotation, translation: origin - rotation.act(origin))
+        }
+    }
+}
+
 public struct ResolvedFaceMove: Sendable {
     public let rotation: simd_quatd, translation: SIMD3<Double>
 
@@ -93,6 +114,8 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
     public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
     fileprivate var bodyMirrorPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
+    /// The copy operands of each valid Join Source feature, in fuse order.
+    public fileprivate(set) var joinedBodyCopies: [CADID: [JoinedBodyCopy]] = [:]
     public fileprivate(set) var resolvedFaceMoves: [CADID: ResolvedFaceMove] = [:]
     public fileprivate(set) var resolvedAxisMoves: [CADID: ResolvedAxisMove] = [:]
     public fileprivate(set) var resolvedBodyScalePivots: [CADID: SIMD3<Double>] = [:]
@@ -148,17 +171,7 @@ public struct PartEvaluation: Sendable {
             guard let frame = bodyPatternFrames[producer.id],
                   let copy = parameters.copies(of: source.bodyId, in: frame).first(where: { $0.provenanceKey == output.provenanceKey })
             else { return nil }
-            switch copy.motion {
-            case .rigid(let move):
-                let angles = move.rotation
-                let rotation = simd_quatd(angle: angles.z, axis: SIMD3(0, 0, 1))
-                    * simd_quatd(angle: angles.y, axis: SIMD3(0, 1, 0))
-                    * simd_quatd(angle: angles.x, axis: SIMD3(1, 0, 0))
-                return (source, .move(rotation: rotation, translation: move.translation))
-            case .rotate(let origin, let normal, let angle):
-                let rotation = simd_quatd(angle: angle.remainder(dividingBy: 2 * .pi), axis: simd_normalize(normal))
-                return (source, .move(rotation: rotation, translation: origin - rotation.act(origin)))
-            }
+            return (source, copy.bodyPlacement)
         case .bodyMirror(let parameters) where parameters.result == .newBody:
             guard output.provenanceKey == "mirror/\(source.bodyId)", let plane = bodyMirrorPlanes[producer.id] else { return nil }
             return (source, .reflection(origin: plane.origin, normal: plane.normal))
@@ -246,6 +259,7 @@ public struct PartEvaluation: Sendable {
         result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
         result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
         result.bodyMirrorPlanes = bodyMirrorPlanes.filter { featureIDs.contains($0.key) }
+        result.joinedBodyCopies = joinedBodyCopies.filter { featureIDs.contains($0.key) }
         result.resolvedFaceMoves = resolvedFaceMoves.filter { featureIDs.contains($0.key) }
         result.resolvedAxisMoves = resolvedAxisMoves.filter { featureIDs.contains($0.key) }
         result.resolvedBodyScalePivots = resolvedBodyScalePivots.filter { featureIDs.contains($0.key) }
@@ -485,6 +499,7 @@ public struct PartEvaluation: Sendable {
         patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
         bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
         bodyMirrorPlanes[feature.id] = previous.bodyMirrorPlanes[feature.id]
+        joinedBodyCopies[feature.id] = previous.joinedBodyCopies[feature.id]
         resolvedFaceMoves[feature.id] = previous.resolvedFaceMoves[feature.id]
         resolvedAxisMoves[feature.id] = previous.resolvedAxisMoves[feature.id]
         resolvedBodyScalePivots[feature.id] = previous.resolvedBodyScalePivots[feature.id]
@@ -1016,8 +1031,13 @@ public struct PartEvaluator: Sendable {
                                   rgba: source.rgba, for: feature, at: index, result: &result)
                 result.bodyMirrorPlanes[feature.id] = (origin, plane.normal)
             case .joinSource:
-                let solid = try await geometry.reflectJoining(source.scene.solid, origin: origin, normal: plane.normal, id: feature.id)
-                try await publishUpdate(solid, of: source.version, feature, index, &result)
+                let mirrored = try await geometry.reflectJoiningWithCopy(source.scene.solid, origin: origin,
+                                                                         normal: plane.normal, id: feature.id)
+                try await publishUpdate(mirrored.joined, of: source.version, feature, index, &result)
+                result.joinedBodyCopies[feature.id] = [
+                    JoinedBodyCopy(key: "mirror/\(source.id)", label: "Reflected copy",
+                                   placement: .reflection(origin: origin, normal: plane.normal), solid: mirrored.copy)
+                ]
             }
         case .bodySplit(let parameters):
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a body to split.")
@@ -1310,6 +1330,9 @@ public struct PartEvaluator: Sendable {
             }
         }
         try await publishUpdate(joined, of: source.version, feature, index, &result)
+        result.joinedBodyCopies[feature.id] = zip(placements, copies).map { placement, copy in
+            JoinedBodyCopy(key: copy.key, label: placement.label, placement: placement.bodyPlacement, solid: copy.solid)
+        }
     }
 
     private func publishBodies(_ added: [(key: String, scene: SolidScene, sweepCaps: SweepCapKeys?)],

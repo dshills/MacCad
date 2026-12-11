@@ -179,6 +179,38 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertThrowsError(try decode(overriding: ["sectionFormula": ["text": formula.text, "lengthUnit": "degrees"]]))
     }
 
+    func testShopDrawingHoleDimensionWirePreservesJoinedBodyCopyPaths() throws {
+        let source = CADID(), hole = CADID(), pattern = CADID(), mirror = CADID()
+        let original = ShopDrawingHoleCenter(featureID: hole, position: .seed)
+        let patternCopy = ShopDrawingHoleCenter.Copy(featureID: pattern, key: "pattern/\(source)/rectangular/0/1")
+        let mirrorCopy = ShopDrawingHoleCenter.Copy(featureID: mirror, key: "mirror/\(source)")
+        let patterned = ShopDrawingHoleCenter(featureID: hole, position: .seed, copies: [patternCopy])
+        let mirrored = ShopDrawingHoleCenter(featureID: hole, position: .seed, copies: [patternCopy, mirrorCopy])
+        let dimension = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: patterned, second: mirrored)
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+
+        let originalData = try encoder.encode(original)
+        let originalWire = try XCTUnwrap(JSONSerialization.jsonObject(with: originalData) as? [String: Any])
+        XCTAssertEqual(Set(originalWire.keys), ["featureId", "position"])
+        XCTAssertEqual(try decoder.decode(ShopDrawingHoleCenter.self, from: originalData).copies, [])
+
+        let encoded = try encoder.encode(dimension)
+        XCTAssertEqual(try decoder.decode(ShopDrawingDimension.self, from: encoded), dimension)
+        let joinedWire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(mirrored)) as? [String: Any])
+        let steps = try XCTUnwrap(joinedWire["copies"] as? [[String: String]])
+        XCTAssertEqual(steps, [["featureId": pattern.description, "key": patternCopy.key],
+                               ["featureId": mirror.description, "key": mirrorCopy.key]])
+
+        func decode(copies: Any) throws -> ShopDrawingHoleCenter {
+            var wire = originalWire
+            wire["copies"] = copies
+            return try decoder.decode(ShopDrawingHoleCenter.self, from: JSONSerialization.data(withJSONObject: wire))
+        }
+        XCTAssertThrowsError(try decode(copies: NSNull()))
+        XCTAssertThrowsError(try decode(copies: [steps[0], steps[0]]))
+        XCTAssertThrowsError(try decode(copies: [["featureId": pattern.description, "key": String(repeating: "a", count: 257)]]))
+    }
+
     @MainActor func testShopDrawingSettingsUndoAndReopenByBodyIdentity() async throws {
         let (history, stock, extrusion) = try await makeStockHistory(thickness: 14)
         let directory = try temporaryFolder()

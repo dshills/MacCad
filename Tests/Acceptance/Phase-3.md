@@ -2061,6 +2061,14 @@ The hosted tests verified circular and rectangular copy placement, mirror parity
 
 The full Xcode suite ran on a snapshot of `77dda06` with these changes during separate onboarding work. It finished in 156.23 seconds with 741 passes, three opt-in skips and zero failures. The native and hosted test instances exited. Test scratch was empty and the system temporary and recovery folders had no new entries after cleanup. The disposable models, PDF, render, source snapshots, isolated build and result bundles were removed.
 
+## Hole callouts on joined body copies
+
+In MacCad, a joined Mirror Body followed by a joined rectangular Body Pattern produced a single plate with four Ø4 mm through holes and Ø6 mm counterbores 1 mm deep. The saved drawing placed a separate numbered leader at each opening. Changing `tile_pitch` from 40 to 38 mm updated the saved center spacing to 38 mm and the plate width from 80 to 78 mm. A cold reopen retained the updated values. The rendered one-page A3 PDF showed four leaders and counterbore rows, two numbered dimension endpoints, and the hatched section. PDFKit confirmed the new spacing, width, and four counterbore notes.
+
+A disposable copy with a cut through one rim kept the three verified callouts. The drawing identified **Mounting Hole · Row 1, column 2**, marked the affected center spacing unavailable, and disabled **Export PDF**. The hosted checks also verified that a 25 mm pattern pitch filled two openings while leaving the other two verifiable, and that the saved dimension kept its source and copy identities through an edit and reopen. Native OCCT probes verified cavity witnesses with rectangular and circular patterns and a mirror, including rejection of a filled bore.
+
+The full hosted Xcode suite ran on `9e572a6` plus this milestone in an isolated source snapshot during separate onboarding work. Wall time was 157.09 seconds with 743 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Project scratch was empty, and the system temporary and recovery inventories matched their baselines after cleanup. The disposable models, PDF, render, source snapshot, and Xcode results were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
