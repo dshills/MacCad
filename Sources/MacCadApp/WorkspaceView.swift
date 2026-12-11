@@ -3249,8 +3249,11 @@ private struct ModelingInspectorView: View {
 
     private var sweepEndFaceFields: some View {
         let bodies = document.sweepEndFaceBodies(for: command)
-        let hint = bodies.isEmpty ? "Create an earlier body with a planar face."
-            : command.supportsPattern && command.patternKind != .none ? "Choose a plane that every copy can reach." : nil
+        let hint: String? = if bodies.isEmpty { "Create an earlier body with a planar face." }
+            else if !document.isPickingModelPlaneFace && !document.canPickSweepEndFaceInViewport && document.canPickModelPlaneFace {
+                "Use Choose End Face to pick a face on a hidden body."
+            } else if command.supportsPattern && command.patternKind != .none { "Choose a plane that every copy can reach." }
+            else { nil }
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 8) {
                 LabeledContent("End Face", value: document.sweepEndFaceLabel(command.endFace, before: command.id))
@@ -3258,7 +3261,11 @@ private struct ModelingInspectorView: View {
                     PickToggleButton(active: document.isPickingModelPlaneFace, title: "Pick End Face",
                                      activeTitle: "Cancel Face Pick", action: document.toggleModelPlaneFacePicking)
                         .disabled(!document.isPickingModelPlaneFace && !document.canPickSweepEndFaceInViewport)
-                    namedPlanarFaceMenu(bodies, title: command.kind == .hole ? "Choose End Face" : "Choose Face", select: document.setSweepEndFace)
+                    namedPlanarFaceMenu(bodies, title: "Choose End Face", select: document.setSweepEndFace)
+                }
+                if document.isPickingModelPlaneFace {
+                    Button("Fit End Face Bodies", systemImage: "viewfinder", action: document.fitSweepEndFaceBodies)
+                        .disabled(!document.canFitSweepEndFaceBodies)
                 }
                 if let hint { Text(hint).font(.caption).foregroundStyle(.secondary) }
             }.modelInput(command.endFaceField, issue: document.inputIssue, tint: style.invalid)

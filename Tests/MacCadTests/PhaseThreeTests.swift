@@ -3017,18 +3017,38 @@ final class PhaseThreeTests: XCTestCase {
         let cut = try await add(.extrude(.init(distance: 8, direction: .reverse, mode: .cut, extent: .toFace,
                                                  profileCurveIDs: contour.sorted(), endOffset: 2)),
                                 inputs: [.profile(sketch.id), .target(stock.version), end], name: "Pocket To Face", to: history)
-        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        let unrelatedSketch = try await add(Feature.rectSketch(Point2(500, 0), Point2(520, 10)), to: history)
+        let unrelated = try await add(Feature.extrude(unrelatedSketch.id, distance: 5), to: history)
+        let unrelatedBody = try bodyFor(unrelated.id, in: history)
+        var package = history.current.package
+        for index in package.manifest.bodies.indices { package.manifest.bodies[index].visible = false }
+        let document = try await openDocument(copyOf: package, geometry: service)
         let baseline = document.part.package.manifest
+        XCTAssertTrue(document.visibleGeometry.isEmpty)
         document.editFeature(cut.id)
         await document.previewAndAssert()
         let original = try document.firstPreviewBody()
         XCTAssertEqual(original.scene.properties.volume, 5928, accuracy: 1e-8)
 
+        XCTAssertTrue(document.canPickSweepEndFaceInViewport)
         document.toggleModelPlaneFacePicking()
         XCTAssertTrue(document.isPickingModelPlaneFace)
         XCTAssertNil(document.preview)
         XCTAssertFalse(document.canApplyPreview)
-        XCTAssertEqual(document.visibleGeometry.first?.version, stock.version)
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
+        XCTAssertTrue(document.canFitSweepEndFaceBodies)
+        document.orient(.bottom, animated: false)
+        document.fitSweepEndFaceBodies()
+        assertDistance(document.camera.center, SIMD3(15, 10, 5), accuracy: 1e-9)
+        let camera = document.camera, size = CGSize(width: 512, height: 512)
+        let point = SIMD3<Double>(15, 10, 0)
+        let clip = camera.matrix(aspect: 1, relativeTo: camera.center) * SIMD4(SIMD3<Float>(point - camera.center), 1)
+        let cursor = (SIMD2(clip.x, clip.y) / clip.w + 1) * 256
+        guard case .solid(let bottomPick)? = ViewportPick.findSelection(point: cursor, size: size, camera: camera,
+                                                                        bodies: document.visibleGeometry, kind: .face,
+                                                                        planarFacesOnly: true, persistentFacesOnly: true)
+        else { return XCTFail("The viewport did not pick the hidden target's bottom face.") }
+        XCTAssertEqual(bottomPick.key, bottom)
         document.cancelCommand()
         XCTAssertFalse(document.isPickingModelPlaneFace)
         XCTAssertFalse(document.isWorking, "Canceling the picker should restore the already evaluated preview.")
@@ -3047,7 +3067,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest, baseline)
 
         document.toggleModelPlaneFacePicking()
-        document.selectCurrent(.init(kind: .face, version: stock.version, key: bottom))
+        document.selectCurrent(bottomPick)
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let recovered = try document.firstPreviewBody()
@@ -3057,10 +3077,12 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.previewBodies.first?.scene.solid === recovered.scene.solid)
 
         await document.changeAndApply { $0.endOffset = "3 mm" }
-        let applied = try document.firstBody()
+        let applied = try XCTUnwrap(document.part.versions[original.version])
         XCTAssertEqual(applied.version, original.version)
         XCTAssertEqual(applied.scene.properties.volume, 5937, accuracy: 1e-8)
         XCTAssertEqual(document.selectedRecord?.inputs, [.profile(sketch.id), .target(stock.version), end])
+        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        XCTAssertEqual(document.part.active[unrelatedBody.id], unrelatedBody.version)
     }
 
     func testExtrudeEndOffsetWireIsOptionalAndLimitedToFaceExtent() throws {

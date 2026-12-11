@@ -875,9 +875,10 @@ final class SceneDocument: ObservableObject {
             } else if command.kind == .revolve, command.revolveAxisSource == .referenceEdge, !isPickingRevolveAxisEdge {
                 command.revolveAxisEdge?.body
             } else if command.kind.usesEdges || command.hole != nil { command.target } else { nil }
+            let placementTarget = command.hole != nil || command.isToFace ? command.target : nil
             return available.filter {
                 visible.contains($0.id) || (bodyPickRole == nil
-                    && ($0.version == selectedSupport || (command.hole != nil && $0.version == command.target)))
+                    && ($0.version == selectedSupport || $0.version == placementTarget))
             }
         default: break
         }
@@ -5197,8 +5198,25 @@ final class SceneDocument: ObservableObject {
 
     var canPickSweepEndFaceInViewport: Bool {
         guard let command, command.isToFace, canPickModelPlaneFace else { return false }
-        let visible = visibleBodyIDs
-        return sweepEndFaceBodies(for: command).contains { visible.contains($0.id) || (command.hole != nil && $0.version == command.target) }
+        let visible = authoringVisibleBodyIDs
+        return sweepEndFaceBodies(for: command).contains { visible.contains($0.id) || $0.version == command.target }
+    }
+
+    private var sweepEndFaceBodyPicks: [Pick] {
+        guard isPickingModelPlaneFace, command?.isToFace == true else { return [] }
+        return visibleGeometry.filter(\.scene.mesh.hasPersistentPlanarFace).map { Pick(kind: .body, version: $0.version, key: "") }
+    }
+
+    var canFitSweepEndFaceBodies: Bool {
+        let picks = sweepEndFaceBodyPicks
+        guard !picks.isEmpty else { return false }
+        guard let section = solidViewport?.fittingSection else { return true }
+        return hasSelectionBounds(in: section, picks: picks)
+    }
+
+    func fitSweepEndFaceBodies() {
+        let picks = sweepEndFaceBodyPicks
+        if !picks.isEmpty { fitSelection(picks) }
     }
 
     func toggleModelPlaneFacePicking() {

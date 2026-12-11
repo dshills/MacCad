@@ -2365,6 +2365,16 @@ Three focused hosted tests passed. They covered matching pick eligibility to the
 
 The full hosted Xcode suite took 193.89 seconds with 767 passes, three opt-in skips, and zero failures. All test instances closed, project scratch was empty, and the system temporary and recovery directories returned to their pre-test inventories.
 
+## Pick an end face on hidden Cut stock
+
+The disposable part opened with both bodies hidden. Editing **Pocket To Face** and choosing **Pick End Face** displayed the historical target stock. **Fit End Face Bodies** framed that stock without bringing the second hidden body into view. Clicking a side face produced the direction error and retained the pocket preview with Apply disabled. From Bottom, clicking the original stop face restored Apply.
+
+Changing the End Offset from 2 mm to 3 mm reduced the removed material from 72 mm³ to 63 mm³. The native app saved and reopened the Cut with a 5,937 mm³ result on the original target. The saved package kept both bodies hidden.
+
+Four focused hosted tests passed. They exercised viewport selection on hidden stock, preview retention on cancel and rejection, an unchanged end-face pick, repair with an independent planar stop, a Hole that terminates relative to its entry plane, and target identity for face-terminated Join and Cut.
+
+The full hosted Xcode suite took 193.40 seconds with 767 passes, three opt-in skips, and zero failures. All test instances closed and the project scratch, system temporary, and recovery directories returned to their pre-test state.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
