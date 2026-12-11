@@ -281,7 +281,7 @@ final class SceneDocument: ObservableObject {
     private(set) var saveLocationFailure: String?
     private(set) var fileGeneration: NativePackage.Generation?
 
-    enum SketchFitRequest: Equatable { case all(UUID), selection(Paper.Bounds, UUID) }
+    enum SketchFitRequest: Equatable { case all(UUID), selection(Paper.Bounds, UUID), reveal(Paper.Bounds, UUID) }
     private struct BodyIsolation { let ids: Set<CADID>; let previousCamera: Camera }
     private enum PreviewInput { case feature(Feature), parameters(PartManifest) }
     private struct PreviewRequest { let input: PreviewInput; let earliest: ContinuousClock.Instant; let allowsTransientResult: Bool }
@@ -2899,10 +2899,12 @@ final class SceneDocument: ObservableObject {
         guard sketch.draft.coordinateSpace.contains(point) else {
             report(SketchError.invalid("The paste anchor is outside the sketch coordinate range.")); return
         }
-        sketchPaste?.place(at: point, unit: unit); previewSketchPaste()
+        sketchPaste?.place(at: point, unit: unit); previewSketchPaste(revealIfOffscreen: false)
     }
 
-    func previewSketchPaste() {
+    func previewSketchPaste() { previewSketchPaste(revealIfOffscreen: true) }
+
+    private func previewSketchPaste(revealIfOffscreen: Bool) {
         guard !isWorking, let paste = sketchPaste, let source = sketch else { return }
         let point: Point2
         do {
@@ -2921,8 +2923,15 @@ final class SceneDocument: ObservableObject {
             }
             let (preview, _) = try await document.evaluateSketchGeometry(proposed, source: [], created: Set(placed.entityIDs.values),
                                                                          action: "paste", allowingDownstreamProblems: true)
-            guard document.sketchPaste?.id == paste.id, document.sketchPaste?.placement == point else { return }
-            document.sketchPaste?.preview = preview
+            guard var current = document.sketchPaste, current.id == paste.id, current.placement == point else { return }
+            let shouldReveal = revealIfOffscreen && !current.hasPreviewed
+            current.preview = preview
+            current.hasPreviewed = true
+            document.sketchPaste = current
+            if shouldReveal,
+               let bounds = Paper.Bounds(draft: preview.session.draft, selection: preview.created.map { SketchRef($0, .entity) }) {
+                document.sketchFitRequest = .reveal(bounds, UUID())
+            }
         }
     }
 

@@ -2595,6 +2595,14 @@ Hosted checks verified the typed anchor and an independently fixed construction 
 
 The full hosted Xcode suite took 177.61 seconds with 791 passes, three opt-in skips, and zero failures. All test instances exited, the clipboard test restored the previous contents, and the disposable packages, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Show a pending Sketch Paste outside the canvas
+
+In the native app, the first preview at (120, 36) mm fitted the off-screen pasted rectangle and showed its dashed outline before Apply. Changing X to 170 mm kept the current view. **Fit** then showed both the original and the pending rectangle. A second Paste placed by clicking the canvas kept the existing zoom and pan. The viewport grid matched pixel for pixel in the inspected regions during the later coordinate preview and the click placement. Cancel preserved the disposable package byte for byte.
+
+Hosted checks covered the reveal bounds, visible lines with zero-height bounds, partial visibility, Fit with existing geometry, a rejected first attempt, later coordinate edits, and placement by a canvas click.
+
+The full hosted Xcode suite took 177.58 seconds with 793 passes, three opt-in skips, and zero failures. All test instances exited, and the clipboard test restored the previous contents. The disposable package, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

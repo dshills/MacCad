@@ -298,6 +298,7 @@ struct SketchPasteDraft {
     var x: String, y: String
     var placement: Point2?, exactPlacement: Point2?
     var preview: SketchGeometryPreview?
+    var hasPreviewed = false
 
     init(payload: SketchClipboardPayload, in document: CADID, unit: LengthUnit) {
         self.payload = payload

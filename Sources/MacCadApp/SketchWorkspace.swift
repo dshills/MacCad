@@ -1090,16 +1090,16 @@ struct SketchCanvas: View {
                 case .all: fitAll()
                 case .selection(let bounds, _):
                     setFraming(bounds.minimum == bounds.maximum ? .manual(center: bounds.minimum, zoom: plane.zoom) : .fitted(bounds))
+                case .reveal(let bounds, _):
+                    if let reveal = plane.framingToReveal(bounds) { setFraming(reveal) }
                 }
             }
             .onChange(of: movedCurveBounds) { _, bounds in
-                guard let bounds else { return }
-                let moved = screenRect(bounds, in: plane).insetBy(dx: -5, dy: -5)
-                if !CGRect(origin: .zero, size: proxy.size).intersects(moved) { setFraming(.fitted(bounds)) }
+                if let bounds, let reveal = plane.framingToReveal(bounds) { setFraming(reveal) }
             }
             .onChange(of: arrangementBounds) { _, bounds in
                 guard let bounds else { return }
-                let proposed = screenRect(bounds, in: plane)
+                let proposed = plane.screenRect(bounds)
                 if !CGRect(origin: .zero, size: proxy.size).insetBy(dx: 12, dy: 12).contains(proposed) { setFraming(.fitted(bounds)) }
             }
         }
@@ -1178,11 +1178,6 @@ struct SketchCanvas: View {
               authoredSketchEntities.contains(where: { $0.id == ref.entityId && $0.curve.tangentAwayFromEndpoint(ref.role) != nil })
         else { return nil }
         return ref
-    }
-
-    private func screenRect(_ bounds: Paper.Bounds, in plane: Paper) -> CGRect {
-        let a = plane.screen(bounds.minimum), b = plane.screen(bounds.maximum)
-        return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
     }
 
     private func constraintReleaseReview(_ message: String, cancelTitle: String, confirmTitle: String, tint: Color,
@@ -1286,7 +1281,7 @@ struct SketchCanvas: View {
             if let pivot, move?.pickingPivot == false { drawPatternCenter(plane.screen(pivot), color: style.count, in: context) }
             if let center = interaction.patternCenterPointer { drawPatternCenter(plane.screen(center), color: style.count, in: context) }
             if let marquee, let marqueeInk {
-                let box = Path(screenRect(Paper.Bounds(minimum: marquee.start, maximum: marquee.end), in: plane))
+                let box = Path(plane.screenRect(.init(minimum: marquee.start, maximum: marquee.end)))
                 context.fill(box, with: .color(marqueeInk.opacity(0.13)))
                 context.stroke(box, with: .color(marqueeInk), style: StrokeStyle(lineWidth: 1.25, dash: marquee.mode == .crossing ? [5, 3] : []))
             }
@@ -1572,7 +1567,8 @@ struct SketchCanvas: View {
     }
 
     private func fitAll() {
-        let bounds = arrangementBounds ?? Paper.Bounds(draft: session.draft)
+        let draft = document.sketchPaste?.preview?.session.draft ?? session.draft
+        let bounds = arrangementBounds ?? Paper.Bounds(draft: draft)
             ?? session.supportOutline.map { Paper.Bounds(minimum: $0.minimum, maximum: $0.maximum) }
         if let bounds, let proposal = movedCurveBounds {
             setFraming(.fitted(.init(minimum: simd_min(bounds.minimum, proposal.minimum), maximum: simd_max(bounds.maximum, proposal.maximum))))
@@ -1851,6 +1847,18 @@ struct Paper {
     }
     func world(_ p: CGPoint) -> Point2 {
         center + Point2((p.x - size.width / 2) / scale, (size.height / 2 - p.y) / scale)
+    }
+
+    func screenRect(_ bounds: Bounds) -> CGRect {
+        let a = screen(bounds.minimum), b = screen(bounds.maximum)
+        return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+    }
+
+    func framingToReveal(_ bounds: Bounds) -> Framing? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        // Include the drawn stroke so an on-screen line still counts when its bounds have zero width or height.
+        let strokeBounds = screenRect(bounds).insetBy(dx: -5, dy: -5)
+        return CGRect(origin: .zero, size: size).intersects(strokeBounds) ? nil : .fitted(bounds)
     }
 
     func pointHits(_ handles: [(SketchRef, Point2)], at cursor: CGPoint, preferOrigin: Bool) -> [(SketchRef, Point2)] {

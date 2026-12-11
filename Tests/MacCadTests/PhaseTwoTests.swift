@@ -6844,6 +6844,40 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertLessThan(maximum.screen(maximumBounds.minimum).y, 350)
     }
 
+    func testSketchPasteRevealFitsOnlyCompletelyOffscreenBounds() throws {
+        let size = CGSize(width: 540, height: 600), paper = Paper.Framing.initial.paper(in: size)
+        let viewport = CGRect(origin: .zero, size: size)
+        let existing = SketchEntity(.line(Point2(-10, 0), Point2(15, 0)))
+        var incoming = SketchDraft()
+        let pastedIDs = try incoming.rectangle(Point2(80, 36), Point2(104, 50))
+        let proposed = SketchDraft(entities: [existing] + incoming.entities)
+        let selected = pastedIDs.map { SketchRef($0, .entity) }
+        let pastedBounds = try XCTUnwrap(Paper.Bounds(draft: proposed, selection: selected))
+        XCTAssertEqual(pastedBounds.minimum, Point2(80, 36))
+        XCTAssertGreaterThan(paper.screenRect(pastedBounds).minX, size.width)
+
+        let reveal = try XCTUnwrap(paper.framingToReveal(pastedBounds))
+        XCTAssertEqual(reveal, .fitted(pastedBounds))
+        let revealed = reveal.paper(in: size)
+        XCTAssertTrue(viewport.insetBy(dx: 40, dy: 40).contains(revealed.screenRect(pastedBounds)))
+        XCTAssertEqual(revealed.center, Point2(92, 43))
+
+        let fitAll = Paper.Framing.fitted(try XCTUnwrap(Paper.Bounds(draft: proposed))).paper(in: size)
+        XCTAssertTrue(viewport.contains(fitAll.screen(Point2(-10, 0))))
+        XCTAssertTrue(viewport.contains(fitAll.screenRect(pastedBounds)))
+
+        let partial = Paper.Bounds(minimum: Point2(70, 36), maximum: Point2(94, 50))
+        XCTAssertTrue(viewport.intersects(paper.screenRect(partial)))
+        XCTAssertFalse(viewport.contains(paper.screenRect(partial)))
+        XCTAssertNil(paper.framingToReveal(partial))
+
+        let visibleLine = Paper.Bounds(minimum: Point2(20, 36), maximum: Point2(45, 36))
+        XCTAssertEqual(paper.screenRect(visibleLine).height, 0)
+        XCTAssertNil(paper.framingToReveal(visibleLine))
+        let offscreenLine = Paper.Bounds(minimum: Point2(80, 36), maximum: Point2(104, 36))
+        XCTAssertEqual(paper.framingToReveal(offscreenLine), .fitted(offscreenLine))
+    }
+
     @MainActor func testSketchFitSelectionTargetsTheSelectedCurveOrHandle() throws {
         let center = Point2(700, 16), circle = SketchEntity(.circle(center: center, radius: 2))
         let draft = SketchDraft(entities: [SketchEntity(.line(.zero, Point2(800, 0))), circle])

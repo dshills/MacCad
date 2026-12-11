@@ -12521,6 +12521,53 @@ final class PhaseThreeTests: XCTestCase {
         try checkPlacement(replayed, anchor: Point2(81, 36))
     }
 
+    @MainActor func testSketchPasteRequestsRevealOnlyForTheFirstSuccessfulCoordinatePreview() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        var draft = SketchDraft()
+        let origin = Point2(7, -6)
+        let curves = try draft.rectangle(origin, Point2(31, 8), dimensioned: true)
+        document.showSketch(.init(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft))
+        for id in curves { document.sketchTools.select(.init(id, .entity), additive: true) }
+        let payload = try document.copySketchCurves()
+        let initialFit = document.sketchFitRequest
+
+        func previewAtX(_ x: String, y: String) async {
+            document.setSketchPasteCoordinate(x, axis: 0)
+            document.setSketchPasteCoordinate(y, axis: 1)
+            document.previewSketchPaste()
+            await document.waitUntilIdle()
+        }
+
+        document.beginSketchPaste(payload)
+        await previewAtX("7", y: "-6")
+        XCTAssertFalse(document.canApplySketchPaste)
+        XCTAssertEqual(document.sketchFitRequest, initialFit)
+
+        await previewAtX("80", y: "36")
+        XCTAssertTrue(document.canApplySketchPaste, document.error ?? "")
+        guard case .reveal(let bounds, _) = document.sketchFitRequest else {
+            return XCTFail("The first successful coordinate preview should request a reveal.")
+        }
+        assertDistance(bounds.minimum, Point2(80, 36))
+        assertDistance(bounds.maximum, Point2(104, 50))
+        let firstReveal = document.sketchFitRequest
+
+        await previewAtX("120", y: "36")
+        XCTAssertTrue(document.canApplySketchPaste)
+        XCTAssertEqual(document.sketchFitRequest, firstReveal)
+        document.cancelSketchPaste()
+
+        document.beginSketchPaste(payload)
+        document.placeSketchPaste(at: Point2(45, 30))
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplySketchPaste)
+        XCTAssertEqual(document.sketchFitRequest, firstReveal)
+        await previewAtX("120", y: "36")
+        XCTAssertTrue(document.canApplySketchPaste)
+        XCTAssertEqual(document.sketchFitRequest, firstReveal)
+    }
+
     @MainActor func testSketchMoveRetainsFormulasLinkedOutlineAndExtrudedBodyThroughReopen() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let parameters = try [("stock_width", 60), ("stock_x", 7), ("stock_y", -6), ("wall_width", 3)].map { name, value in
