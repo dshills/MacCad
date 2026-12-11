@@ -2765,6 +2765,9 @@ struct SweepPathSegment {
 
 MCGStatus readSweepSegment(const MCGCurve &curve, const SketchPlaneGeometry &plane, const gp_Pnt &previous,
                            double sectionRadius, SweepSectionKind kind, size_t index, SweepPathSegment &segment) {
+    // A distance station can trim a curved path to its minimum arc length.
+    // Allow for the Swift station inversion and OCCT integration error at that limit.
+    constexpr double minimumCurvedSpan = 0.001 - 2e-9;
     segment.id = profileKey(curve);
     if (segment.id.empty()) {
         return status(MCG_MISSING_INPUT, "Replace the missing path segment.", MCG_INPUT_PATH, index + 1);
@@ -2800,7 +2803,8 @@ MCGStatus readSweepSegment(const MCGCurve &curve, const SketchPlaneGeometry &pla
         }
     } else if (curve.kind == MCG_SPLINE) {
         const auto points = splinePoles(curve);
-        if (!validSplinePoles(curve, points)) {
+        const auto chord = gp_Pnt2d(curve.start.x, curve.start.y).Distance(gp_Pnt2d(curve.end.x, curve.end.y));
+        if (!std::all_of(points.begin(), points.end(), localProfilePoint) || !(chord > Precision::Confusion())) {
             return status(MCG_INVALID_INPUT, "Use a spline with distinct, in-range endpoints and controls.", MCG_INPUT_PATH, index + 1);
         }
         auto &spline = segment.spline.emplace(SweepCubic{});
@@ -2818,11 +2822,11 @@ MCGStatus readSweepSegment(const MCGCurve &curve, const SketchPlaneGeometry &pla
         segment.startTangent = tangents.front().Normalized(); segment.endTangent = tangents.back().Normalized();
         const auto edge = BRepBuilderAPI_MakeEdge(spline.localCurve()).Edge();
         segment.length = GCPnts_AbscissaPoint::Length(BRepAdaptor_Curve(edge), 1e-10);
-        return std::isfinite(segment.length) && segment.length >= 0.001
+        return std::isfinite(segment.length) && segment.length >= minimumCurvedSpan
             ? status() : status(MCG_INVALID_INPUT, "Use a spline with a measurable length.", MCG_INPUT_PATH, index + 1);
     } else if (curve.kind == MCG_ARC && localProfilePoint(curve.center) && dimension(curve.radius) && std::isfinite(curve.startAngle)) {
         const double turn = std::abs(curve.sweep);
-        if (!(turn < kPi && turn * curve.radius >= 0.001)) {
+        if (!(turn < kPi && turn * curve.radius >= minimumCurvedSpan)) {
             return status(MCG_UNSUPPORTED_TOPOLOGY, "Use nonzero path arcs shorter than 180°.", MCG_INPUT_PATH, index + 1);
         }
         if (!(curve.radius - sectionRadius > tolerance)) {

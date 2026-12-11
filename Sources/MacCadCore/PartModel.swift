@@ -107,20 +107,27 @@ public struct SketchFrame: Codable, Equatable, Sendable {
     public static func perpendicularToPath(_ curve: Curve, at endpoint: SketchPathEndpoint,
                                            in path: SketchFrame, circleAngle: Double? = nil,
                                            pathDistance: Double? = nil) throws -> SketchFrame {
-        let invalid = GeometryFailure(.reference, "Choose a usable position on the path.", fields: .support)
         if endpoint.usesPathDistance {
             guard let pathDistance, circleAngle == nil else {
                 throw GeometryFailure(.reference, "Enter a distance along the open path segment.", fields: .pathDistance)
             }
             let segment = try pathSegment(curve, at: endpoint, distance: pathDistance)
             do {
-                return try perpendicularToPath(segment, at: endpoint == .distanceFromStart ? .start : .end, in: path)
+                return try pathEndpointFrame(segment, at: endpoint == .distanceFromStart ? .start : .end, in: path)
             } catch let failure as GeometryFailure {
                 throw GeometryFailure(.reference, failure.message, fields: .pathDistance)
             }
         }
         guard pathDistance == nil, endpoint == .customAngle || circleAngle == nil,
-              curve.isValid(in: .planarFace) else { throw invalid }
+              curve.isValid(in: .planarFace) else {
+            throw GeometryFailure(.reference, "Choose a usable position on the path.", fields: .support)
+        }
+        return try pathEndpointFrame(curve, at: endpoint, in: path, circleAngle: circleAngle)
+    }
+
+    private static func pathEndpointFrame(_ curve: Curve, at endpoint: SketchPathEndpoint,
+                                          in path: SketchFrame, circleAngle: Double? = nil) throws -> SketchFrame {
+        let invalid = GeometryFailure(.reference, "Choose a usable position on the path.", fields: .support)
         let point: Point2, tangent: Point2
         if case .circle(let center, let radius) = curve {
             let radial: Point2
@@ -193,13 +200,15 @@ public struct SketchFrame: Codable, Equatable, Sendable {
         let length = try pathLength(curve)
         let remaining = length - distance
         let minimum = SketchParameters.pathDistanceRange.lowerBound
-        let lengthRoundoff = 4 * max(length.ulp, distance.ulp)
+        let integrationTolerance = curve.kind == .spline ? CubicPathStation.lengthTolerance(length) : 0
+        let lengthRoundoff = 4 * max(length.ulp, distance.ulp) + integrationTolerance
         guard remaining + lengthRoundoff >= minimum else {
             throw GeometryFailure(.reference, "Leave at least 0.001 mm between the station and the opposite endpoint.",
                                   fields: .pathDistance)
         }
         let fromStart = position == .distanceFromStart
-        let traveled = fromStart ? distance : remaining
+        let retainedLength = max(remaining, minimum)
+        let traveled = fromStart ? distance : retainedLength
         let result: Curve
         switch curve {
         case .line(let start, let end):
@@ -210,22 +219,26 @@ public struct SketchFrame: Codable, Equatable, Sendable {
             if distance <= remaining {
                 station = fromStart ? start + direction * distance : end - direction * distance
             } else {
-                let span = max(remaining, minimum)
-                station = fromStart ? end - direction * span : start + direction * span
+                station = fromStart ? end - direction * retainedLength : start + direction * retainedLength
             }
             result = fromStart ? .line(station, end) : .line(start, station)
         case .arc(let center, let radius, let start, let sweep):
-            let walkedAngle = (sweep > 0 ? 1.0 : -1.0) * (traveled / radius)
-            if fromStart {
-                result = .arc(center: center, radius: radius, startAngle: Curve.positiveAngle(start + walkedAngle),
-                              sweep: sweep - walkedAngle)
-            } else {
-                result = .arc(center: center, radius: radius, startAngle: start, sweep: walkedAngle)
-            }
+            let retainedSweep = (sweep > 0 ? 1.0 : -1.0) * (retainedLength / radius)
+            let retainedStart = fromStart ? Curve.positiveAngle(start + (sweep - retainedSweep)) : start
+            result = .arc(center: center, radius: radius, startAngle: retainedStart, sweep: retainedSweep)
         case .spline(let start, let first, let second, let end):
             let cubic = CubicPathStation(start: start, first: first, second: second, end: end)
-            let parameter = try cubic.parameter(at: traveled, totalLength: length)
-            result = cubic.segment(at: parameter, keepingEnd: fromStart)
+            // Invert arc length from the closer endpoint so a short retained span is measured directly.
+            let reverse = traveled > length / 2
+            let measured = reverse ? (fromStart ? retainedLength : distance) : traveled
+            let source = reverse ? cubic.reversed : cubic
+            let parameter = try source.parameter(at: measured, totalLength: length)
+            let segment = source.segment(at: parameter, keepingEnd: fromStart != reverse)
+            guard segment.start != segment.end else {
+                throw GeometryFailure(.reference, "The remaining path segment collapses at this distance.", fields: .pathDistance)
+            }
+            // This generated spline has already passed the arc-length check. Its chord can be shorter.
+            return (reverse ? segment.reversed : segment).curve
         case .circle:
             throw GeometryFailure(.reference, "Choose an open line, arc, or spline for a distance station.", fields: .pathDistance)
         }
@@ -269,6 +282,9 @@ private struct CubicPathStation {
     let second: Point2
     let end: Point2
 
+    var reversed: Self { Self(start: end, first: second, second: first, end: start) }
+    var curve: Curve { .spline(start: start, control1: first, control2: second, end: end) }
+
     private var firstVelocity: Point2 { 3 * (first - start) }
     private var middleVelocity: Point2 { 3 * (second - first) }
     private var lastVelocity: Point2 { 3 * (end - second) }
@@ -279,7 +295,7 @@ private struct CubicPathStation {
         return simd_length(velocity)
     }
 
-    private func accuracy(for length: Double) -> Double { max(1e-9, abs(length) * 1e-13) }
+    static func lengthTolerance(_ length: Double) -> Double { max(1e-9, abs(length) * 1e-13) }
 
     func length(to parameter: Double) throws -> Double {
         func integrate(_ a: Double, _ b: Double, _ fa: Double, _ fm: Double, _ fb: Double,
@@ -303,11 +319,11 @@ private struct CubicPathStation {
         let b = speed(at: parameter)
         let estimate = parameter * (a + 4 * m + b) / 6
         // A non-dyadic stationary point can need deeper subdivision near the speed cusp.
-        return try integrate(0, parameter, a, m, b, estimate, accuracy(for: estimate), 48)
+        return try integrate(0, parameter, a, m, b, estimate, Self.lengthTolerance(estimate), 48)
     }
 
     func parameter(at distance: Double, totalLength: Double) throws -> Double {
-        let tolerance = accuracy(for: totalLength)
+        let tolerance = Self.lengthTolerance(distance)
         var low = 0.0
         var high = 1.0
         var parameter = distance / totalLength
@@ -328,7 +344,7 @@ private struct CubicPathStation {
         return parameter
     }
 
-    func segment(at t: Double, keepingEnd: Bool) -> Curve {
+    func segment(at t: Double, keepingEnd: Bool) -> Self {
         func interpolate(_ a: Point2, _ b: Point2) -> Point2 { a + (b - a) * t }
         let a = interpolate(start, first)
         let b = interpolate(first, second)
@@ -336,8 +352,8 @@ private struct CubicPathStation {
         let left = interpolate(a, b)
         let right = interpolate(b, c)
         let station = interpolate(left, right)
-        return keepingEnd ? .spline(start: station, control1: right, control2: c, end: end)
-            : .spline(start: start, control1: a, control2: left, end: station)
+        return keepingEnd ? Self(start: station, first: right, second: c, end: end)
+            : Self(start: start, first: a, second: left, end: station)
     }
 }
 

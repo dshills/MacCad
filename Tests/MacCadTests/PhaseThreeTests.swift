@@ -11302,6 +11302,75 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    func testCurvedPathStationsAcceptTheMinimumArcLengthInBothDirections() throws {
+        let minimum = SketchParameters.pathDistanceRange.lowerBound
+        let scale = 0.01
+        let spline = Curve.spline(start: .zero, control1: Point2(scale / 3, 0),
+                                  control2: Point2(2 * scale / 3, scale / 3), end: Point2(scale, scale))
+        let arc = Curve.arc(center: Point2(4, 5), radius: 10, startAngle: 0.3, sweep: -1.2)
+        // The spline is (scale · t, scale · t²). Its exact arc length differs from its chord.
+        func splineLength(to t: Double) -> Double {
+            scale * (t * hypot(1, 2 * t) + asinh(2 * t) / 2) / 2
+        }
+        let basis = SketchFrame(.xy)
+        for (curve, total) in [(spline, splineLength(to: 1)), (arc, 12.0)] {
+            for position: SketchPathEndpoint in [.distanceFromStart, .distanceFromEnd] {
+                let fromStart = position == .distanceFromStart
+                let distance = total - minimum
+                let retained = try SketchFrame.pathSegment(curve, at: position, distance: distance)
+                let point = try XCTUnwrap(retained.point(fromStart ? .start : .end))
+                let remote = try XCTUnwrap(curve.point(fromStart ? .end : .start))
+                let retainedRemote = try XCTUnwrap(retained.point(fromStart ? .end : .start))
+                XCTAssertEqual(simd_distance(retainedRemote, remote), 0, accuracy: 1e-12)
+                let expectedNormal: SIMD3<Double>
+                if curve.kind == .spline {
+                    let lengthFromStart = splineLength(to: point.x / scale)
+                    let span = fromStart ? total - lengthFromStart : lengthFromStart
+                    XCTAssertEqual(span, minimum, accuracy: 2e-9)
+                    XCTAssertLessThan(simd_distance(point, remote), minimum)
+                    expectedNormal = (fromStart ? 1.0 : -1.0) * simd_normalize(SIMD3(1, 2 * point.x / scale, 0))
+                } else {
+                    XCTAssertEqual(try SketchFrame.pathLength(retained), minimum, accuracy: 1e-12)
+                    let radial = point - Point2(4, 5)
+                    expectedNormal = (fromStart ? 1.0 : -1.0) * simd_normalize(SIMD3(radial.y, -radial.x, 0))
+                }
+                let frame = try SketchFrame.perpendicularToPath(curve, at: position, in: basis, pathDistance: distance)
+                assertDistance(frame.origin, basis.world(point), accuracy: 1e-12)
+                assertDistance(frame.normal, expectedNormal, accuracy: 1e-9)
+                XCTAssertThrowsError(try SketchFrame.pathSegment(curve, at: position, distance: distance + 1e-7))
+            }
+        }
+    }
+
+    @MainActor func testSweepReplaysTheMinimumCurvedPathStation() async throws {
+        let scale = 0.01
+        let radius = 0.0015
+        let minimum = SketchParameters.pathDistanceRange.lowerBound
+        let curve = Curve.spline(start: .zero, control1: Point2(scale / 3, 0),
+                                 control2: Point2(2 * scale / 3, scale / 3), end: Point2(scale, scale))
+        let segment = SketchEntity(curve)
+        let path = sweepPath([segment])
+        let direction = SketchPathEndpoint.distanceFromEnd
+        let distance = try SketchFrame.pathLength(curve) - minimum
+        let frame = try SketchFrame.perpendicularToPath(curve, at: direction, in: SketchFrame(.xy), pathDistance: distance)
+        let support = FeatureInput.pathNormal(path.id, segment.id, direction)
+        let profile = Feature(.sketch(.init(frame: frame, draft: SketchDraft.circleDraft(.zero, radius: radius), pathDistance: distance)),
+                              inputs: [support])
+        let sweep = Feature(.sweep(try .init(pathEntityIds: [segment.id])), inputs: [.profile(profile.id), .profile(path.id)])
+        let history = makeHistory()
+        try await edit(history, editing: sweep.id) { $0.manifest.features = [path, profile, sweep] }
+        let original = try firstBody(in: history)
+        let volume = Double.pi * radius * radius * minimum
+        assertSolid(original.scene.properties, volume: volume, volumeAccuracy: volume * 0.02)
+
+        let reopened = try await roundTrip(history, named: "Minimum Curved Span.maccad")
+        assertValid(reopened, path.id, profile.id, sweep.id)
+        let restored = try firstBody(in: reopened)
+        XCTAssertEqual(restored.id, original.id)
+        XCTAssertEqual(reopened.sketches[profile.id]?.supportFrame, frame)
+        assertSolid(restored.scene.properties, volume: volume, volumeAccuracy: volume * 0.02)
+    }
+
     @MainActor func testPathPlanePickerOpensAndReplaysTheMinimumRemainingStraightSpan() async throws {
         let history = makeHistory(), segment = SketchEntity(.line(Point2(-10, 0), .zero))
         let path = try await add(sweepPath([segment]), to: history)

@@ -2723,6 +2723,12 @@ In the native app, **Sketch Normal to Path** used a 10 mm line from X = −10 mm
 
 Six focused hosted checks passed. They covered either authored line direction, offsets measured from either end, straight lines near the origin and far from it, shorter-span rejection, and the existing arc, spline, and Sweep workflows. The integrated Xcode suite took 247.30 seconds with 804 passes, three opt-in skips, and zero failures. All test instances exited. The disposable models, isolated builds, Xcode results, test window state, and retired Interface Builder pipes were removed. Project scratch was empty and no new MacCad recovery entries remained.
 
+## Sweep a spline from the minimum arc-length station
+
+In the native app, **Sketch Normal to Path → From End** on a parabolic spline disabled Open Sketch at 0.01378953 mm and enabled it at 0.013789428575446 mm. The retained curve measured 0.001 mm along its path with a chord of about 0.0009984 mm. A centered 0.003 mm diameter circle swept that single segment into one valid solid of 7.069 × 10⁻⁹ mm³. The saved package recorded the station frame, source spline, and body ID. A fresh native process reopened the valid Sweep with the same volume.
+
+Six focused hosted checks passed. They verified the exact limit and signed tangents for arcs and splines in both travel directions, rejection below the limit, the saved Sweep volume and body identity, and neighboring straight and curved path workflows. The integrated Xcode suite took 269.30 seconds with 808 passes, three opt-in skips, and zero failures. All curved Sweep test instances exited.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
