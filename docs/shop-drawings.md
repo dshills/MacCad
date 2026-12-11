@@ -22,6 +22,8 @@ Hole callouts include a nonzero **End Offset** for To Face depth. The signed val
 
 After **Scale Body**, MacCad verifies the original holes on the resized solid. The drawing updates diameters, depths, linear pattern spacing, bolt circles, and saved center dimensions. Angles and pattern counts retain their values. If another operation changes or fills a cavity, the drawing identifies the affected Hole and disables PDF export until it can verify it again.
 
+Choose a **New Body** result from **Mirror Body** or **Body Pattern** to draw the copy. The sheet follows verified holes on the source at the copy feature’s position in the history. Hole locations and leaders follow the copied rims. Reflecting a bolt circle reverses the signed angular step and sweep. Use **Hole Dimensions** to place the copy’s own center dimensions and save them with its drawing layout.
+
 Numbered hole and thread leaders attach to verified visible rims. Badge placement uses the available space around each view and favors shorter routes with fewer crossings while keeping clear of dimension labels and cut indicators.
 
 Authored Thread features add a **Thread callouts** section. For example, an M10 × 1.5 note identifies the internal or external form, right-hand direction, threaded length, and world position of the start. The metric designation uses millimeters. Length and position use the document units. A leader attaches when the start rim is visible and identifiable. If later modeling changes the threaded region or MacCad cannot verify it, inspect the identified Thread before exporting.

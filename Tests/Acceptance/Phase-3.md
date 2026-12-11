@@ -2051,6 +2051,16 @@ The focused tests checked two cumulative scales, rotation and translation betwee
 
 The full Xcode suite ran on a snapshot of `0ee921e` with these changes during separate onboarding work. It finished in 155.85 seconds with 740 passes, three opt-in skips and zero failures. All native and hosted test instances exited, project scratch was empty, and system temporary and recovery folders had no new entries after cleanup. The disposable models, PDFs, rendered pages, isolated build and test results were removed.
 
+## Verify inherited holes on independent body copies
+
+In MacCad, isolating a rotated copy of a mirrored plate put the original **Mounting Holes** Blueprint callout on the copy’s visible rim. Its sheet showed three Ø4 mm through holes, Ø8 mm countersinks, a Ø20 mm pitch circle, a −90° step and a −180° sweep. The location from the bottom edge measured 26 mm and the spacing measured 20 mm. The original plate received a separate Hole after the copy features, at a later position in the history.
+
+Changing the named source diameter to 6 mm refreshed the open sheet for the copy. Its native one-page A3 export showed the Ø6 mm callout, the two dimensions, the reflected pitch centerline, and a hatched section. The updated drawing and its center mark and bolt-circle settings survived a cold reopen. Opening a disposable copy with a later cut through an entrance exposed a cavity error for **Mounting Holes** and disabled PDF export.
+
+The hosted tests verified circular and rectangular copy placement, mirror parity, later source edits, saved dimension IDs and reopen. A roof held clear of a reflected entrance preserved verification. Adding a flush pin suspended from the roof blocked the Hole even though the pin touched none of the bore walls. A scratch-only geometry probe that omitted reflection of the inspection solids failed to detect that obstruction. The first app test run also found a target lookup that skipped Cut commands with a profile before the target. The focused rerun passed after the lookup was corrected.
+
+The full Xcode suite ran on a snapshot of `77dda06` with these changes during separate onboarding work. It finished in 156.23 seconds with 741 passes, three opt-in skips and zero failures. The native and hosted test instances exited. Test scratch was empty and the system temporary and recovery folders had no new entries after cleanup. The disposable models, PDF, render, source snapshots, isolated build and result bundles were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

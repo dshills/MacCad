@@ -5168,6 +5168,114 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(leaders.count, centers.count)
     }
 
+    @MainActor func testDrawingVerifiesHolesOnIndependentMirroredAndPatternedCopies() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)
+        let support = try await Self.topFace(of: stock, at: 10, geometry: service)
+        func size(_ diameter: Int) throws -> DocumentParameter {
+            try .init(name: "hole_size", kind: .length, formula: .init("\(diameter) mm", unit: .mm))
+        }
+        try await setParameters([size(4)], in: history)
+        let frame = SketchFrame(.xy).offsetAlongNormal(by: 10)
+        let parameters = try HoleParameters(frame: frame, pitchCircle: .init(diameter: 20, seedAngle: 0),
+                                             diameter: 4, depth: .throughAll, entrance: .countersink(diameter: 8, angle: .pi / 2),
+                                             circularPattern: .init(count: 3, center: Point2(24, 20), sweep: .pi))
+        let (source, hole) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, support.key)],
+                                              name: "Mounting Holes", expressions: [.init(field: .diameter, formula: try .init("hole_size", unit: .mm))],
+                                              to: history)
+        let mirror = try await add(.bodyMirror(.init(offset: 75)), inputs: [.target(source.version), .datum(.yz)],
+                                   name: "Mirror Plate", to: history)
+        let reflected = try bodyFor(mirror.id, in: history)
+        let turn = try CircularCutPattern(count: 2, center: .zero, sweep: .pi / 2)
+        let circular = try await add(.bodyPattern(.init(plane: .xy, pattern: .circular(turn))), inputs: [.target(reflected.version)],
+                                     name: "Rotate Copy", to: history)
+        let rotated = try bodyFor(circular.id, in: history)
+        let grid = try RectangularCutPattern(columns: 1, rows: 2, columnSpacing: 0, rowSpacing: 65)
+        let rectangular = try await add(.bodyPattern(.init(plane: .xy, pattern: .rectangular(grid))), inputs: [.target(reflected.version)],
+                                        name: "Translate Copy", to: history)
+        let translated = try bodyFor(rectangular.id, in: history)
+
+        // A hole authored on the original after the copies were made belongs only to the original.
+        let laterSupport = try await Self.topFace(of: source, at: 10, geometry: service)
+        let later = try HoleParameters(frame: frame, center: Point2(48, 30), diameter: 3, depth: .throughAll)
+        try await add(.hole(later), inputs: [.target(source.version), .face(source.version, laterSupport.key)], name: "Source Only", to: history)
+
+        let first = ShopDrawingHoleCenter(featureID: hole.id, position: .circular(instance: 1))
+        let third = ShopDrawingHoleCenter(featureID: hole.id, position: .circular(instance: 3))
+        let location = try ShopDrawingDimension(view: .top, kind: .fromBottom, first: first)
+        let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: third)
+        let dimensions = [location, spacing]
+        let layout = try ShopDrawingSettings(bodyID: rotated.id, sectionAxis: .x, centerMarks: true, boltCircles: true, dimensions: dimensions)
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        func verify(_ part: PartEvaluation, diameter: Int) async throws {
+            let shaft = "3× Ø\(diameter) mm · Through All"
+            for (version, seed) in [(reflected.version, SIMD3<Double>(116, 20, 10)), (translated.version, SIMD3<Double>(116, 85, 10))] {
+                let copy = try XCTUnwrap(part.versions[version])
+                let holes = try await ShopDrawingHoles.resolve(for: copy, in: part, using: service)
+                XCTAssertEqual(holes.map(\.id), [hole.id])
+                let note = try XCTUnwrap(holes.first)
+                XCTAssertNil(note.issue)
+                XCTAssertTrue(note.lines.contains(shaft))
+                assertDistance(try XCTUnwrap(note.anchors.first), seed, accuracy: 1e-7)
+            }
+            let copy = try XCTUnwrap(part.versions[rotated.version])
+            let drawing = try await ShopDrawingSheet.prepare(for: copy, named: "Mirrored Bolt Circle", sectionFraction: 0.5,
+                                                             sectionAxis: .x, in: part, geometry: service)
+            XCTAssertEqual(drawing.holes.map(\.id), [hole.id])
+            let note = try XCTUnwrap(drawing.holes.first)
+            XCTAssertNil(note.issue)
+            XCTAssertEqual(note.lines, [shaft, "Countersink Ø8 mm · 90°", "PCD Ø20 mm · -90° step", "-180° sweep"])
+            XCTAssertEqual(drawing.centers(for: .top).count, 3)
+            assertDistance(try XCTUnwrap(note.anchors.first), SIMD3(-20, 116, 10), accuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(drawing.boltCircles(in: .top).first?.radius), 10, accuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(drawing.resolve(location).value), 26, accuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(drawing.resolve(spacing).value), 20, accuracy: 1e-7)
+            let sheet = try ShopDrawingPDF.render(drawing, dimensions: dimensions, centerMarks: true, boltCircles: true)
+            XCTAssertTrue(sheet.issues.isEmpty, sheet.issues.joined(separator: "\n"))
+            let text = try XCTUnwrap(PDFDocument(data: sheet.data)?.page(at: 0)?.string).precomposedStringWithCompatibilityMapping
+            XCTAssertTrue(text.contains(shaft))
+            XCTAssertFalse(text.contains("Source Only"))
+        }
+        try await verify(history.current, diameter: 4)
+        try await setParameters([size(6)], in: history, checkDownstream: true)
+        try await verify(history.current, diameter: 6)
+        let reopened = try await roundTrip(history, named: "Copied Bolt Circle Drawing.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first?.dimensions, dimensions)
+        try await verify(reopened, diameter: 6)
+
+        let profile = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: try .rectangle(Point2(-20, 113), Point2(-13, 119)), planeOffset: 10)),
+                                    inputs: [.datum(.xy)], to: history)
+        let cut = try await add(.extrude(.init(distance: 2, direction: .reverse, mode: .cut)),
+                                inputs: [.profile(profile.id), .target(rotated.version)], name: "Machine Through a Rim", to: history)
+        let damaged = try bodyFor(cut.id, in: history)
+        let drawing = try await ShopDrawingSheet.prepare(for: damaged, named: "Machined Copy", sectionFraction: 0.5,
+                                                         sectionAxis: .x, in: history.current, geometry: service)
+        let rejected = try XCTUnwrap(drawing.holes.first)
+        XCTAssertNotNil(rejected.issue)
+        XCTAssertTrue(rejected.lines.isEmpty)
+        XCTAssertTrue(drawing.centers(for: .top).isEmpty)
+        XCTAssertTrue(try ShopDrawingPDF.render(drawing).issues.contains { $0.contains("Mounting Holes") })
+
+        func joinBlock(_ lower: Point2, _ upper: Point2, at z: Double, height: Double, to target: EvaluatedBody) async throws -> EvaluatedBody {
+            let outline = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: try .rectangle(lower, upper), planeOffset: z)),
+                                        inputs: [.datum(.xy)], to: history)
+            let join = try await add(.extrude(.init(distance: height, mode: .join)),
+                                     inputs: [.profile(outline.id), .target(target.version)], to: history)
+            return try bodyFor(join.id, in: history)
+        }
+        let post = try await joinBlock(Point2(109, 18), Point2(110, 22), at: 9, height: 5, to: reflected)
+        let roof = try await joinBlock(Point2(109, 18), Point2(118, 22), at: 13, height: 1, to: post)
+        let clear = try await ShopDrawingHoles.resolve(for: roof, in: history.current, using: service)
+        XCTAssertEqual(clear.map(\.id), [hole.id])
+        XCTAssertNil(clear.first?.issue)
+        // The suspended pin ends at the mouth of the reflected bore clear of its walls.
+        let obstructed = try await joinBlock(Point2(115.5, 19.5), Point2(116.5, 20.5), at: 10, height: 3.5, to: roof)
+        let blocked = try await ShopDrawingHoles.resolve(for: obstructed, in: history.current, using: service)
+        XCTAssertEqual(blocked.first?.issue, "Later modeling changed the Hole cavity.")
+        XCTAssertEqual(blocked.first?.lines, [])
+    }
+
     @MainActor func testScaledBoltCircleRemainsVerifiedInDrawingAndPDF() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(size: Point2(80, 60), thickness: 10, geometry: service)

@@ -52,6 +52,11 @@ public struct ResolvedAxisMove: Sendable {
     public let pivot: SIMD3<Double>, rotation: simd_quatd, translation: SIMD3<Double>
 }
 
+public enum BodyCopyPlacement: Sendable {
+    case move(rotation: simd_quatd, translation: SIMD3<Double>)
+    case reflection(origin: SIMD3<Double>, normal: SIMD3<Double>)
+}
+
 public struct ResolvedFaceMove: Sendable {
     public let rotation: simd_quatd, translation: SIMD3<Double>
 
@@ -87,6 +92,7 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var holeEndPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
     public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
+    fileprivate var bodyMirrorPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     public fileprivate(set) var resolvedFaceMoves: [CADID: ResolvedFaceMove] = [:]
     public fileprivate(set) var resolvedAxisMoves: [CADID: ResolvedAxisMove] = [:]
     public fileprivate(set) var resolvedBodyScalePivots: [CADID: SIMD3<Double>] = [:]
@@ -126,6 +132,38 @@ public struct PartEvaluation: Sendable {
     }
     public var visibleBodies: [EvaluatedBody] {
         package.manifest.bodies.filter(\.visible).compactMap { active[$0.id].flatMap { versions[$0] } }
+    }
+
+    /// Follows a produced copy to the exact source version and applied placement.
+    public func independentBodyCopy(_ version: BodyVersion, producedBy producer: Feature)
+        -> (source: BodyVersion, placement: BodyCopyPlacement)? {
+        guard version.featureId == producer.id, states[producer.id] == .valid, versions[version] != nil,
+              let feature = feature(id: producer.id), case .target(let source)? = feature.inputs.first,
+              source.bodyId != version.bodyId, versions[source] != nil else { return nil }
+        let outputs = feature.outputs.filter { $0.bodyId == version.bodyId }
+        guard outputs.count == 1, let output = outputs.first, output.disposition == .create else { return nil }
+
+        switch feature.parameters {
+        case .bodyPattern(let parameters) where parameters.result == .newBody:
+            guard let frame = bodyPatternFrames[producer.id],
+                  let copy = parameters.copies(of: source.bodyId, in: frame).first(where: { $0.provenanceKey == output.provenanceKey })
+            else { return nil }
+            switch copy.motion {
+            case .rigid(let move):
+                let angles = move.rotation
+                let rotation = simd_quatd(angle: angles.z, axis: SIMD3(0, 0, 1))
+                    * simd_quatd(angle: angles.y, axis: SIMD3(0, 1, 0))
+                    * simd_quatd(angle: angles.x, axis: SIMD3(1, 0, 0))
+                return (source, .move(rotation: rotation, translation: move.translation))
+            case .rotate(let origin, let normal, let angle):
+                let rotation = simd_quatd(angle: angle.remainder(dividingBy: 2 * .pi), axis: simd_normalize(normal))
+                return (source, .move(rotation: rotation, translation: origin - rotation.act(origin)))
+            }
+        case .bodyMirror(let parameters) where parameters.result == .newBody:
+            guard output.provenanceKey == "mirror/\(source.bodyId)", let plane = bodyMirrorPlanes[producer.id] else { return nil }
+            return (source, .reflection(origin: plane.origin, normal: plane.normal))
+        default: return nil
+        }
     }
 
     public func blockedInput(for feature: CADID) -> ModelInputError? {
@@ -207,6 +245,7 @@ public struct PartEvaluation: Sendable {
         result.holeEndPlanes = holeEndPlanes.filter { featureIDs.contains($0.key) }
         result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
         result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
+        result.bodyMirrorPlanes = bodyMirrorPlanes.filter { featureIDs.contains($0.key) }
         result.resolvedFaceMoves = resolvedFaceMoves.filter { featureIDs.contains($0.key) }
         result.resolvedAxisMoves = resolvedAxisMoves.filter { featureIDs.contains($0.key) }
         result.resolvedBodyScalePivots = resolvedBodyScalePivots.filter { featureIDs.contains($0.key) }
@@ -445,6 +484,7 @@ public struct PartEvaluation: Sendable {
         holeEndPlanes[feature.id] = previous.holeEndPlanes[feature.id]
         patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
         bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
+        bodyMirrorPlanes[feature.id] = previous.bodyMirrorPlanes[feature.id]
         resolvedFaceMoves[feature.id] = previous.resolvedFaceMoves[feature.id]
         resolvedAxisMoves[feature.id] = previous.resolvedAxisMoves[feature.id]
         resolvedBodyScalePivots[feature.id] = previous.resolvedBodyScalePivots[feature.id]
@@ -974,6 +1014,7 @@ public struct PartEvaluator: Sendable {
                 let solid = try await geometry.reflect(source.scene.solid, origin: origin, normal: plane.normal)
                 try publishBodies([("mirror/\(source.id)", try await geometry.scene(for: solid), nil)],
                                   rgba: source.rgba, for: feature, at: index, result: &result)
+                result.bodyMirrorPlanes[feature.id] = (origin, plane.normal)
             case .joinSource:
                 let solid = try await geometry.reflectJoining(source.scene.solid, origin: origin, normal: plane.normal, id: feature.id)
                 try await publishUpdate(solid, of: source.version, feature, index, &result)

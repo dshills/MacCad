@@ -246,10 +246,11 @@ struct BlueprintHolePositions {
 
 struct BlueprintHoleAnnotation {
     let hole: HoleParameters; let unit: LengthUnit; let diagnostics: CutPatternDiagnostics?
-    let lengthScale: Double
+    let lengthScale: Double; let angularSense: Double
 
-    init(hole: HoleParameters, unit: LengthUnit, diagnostics: CutPatternDiagnostics?, lengthScale: Double = 1) {
-        self.hole = hole; self.unit = unit; self.diagnostics = diagnostics; self.lengthScale = lengthScale
+    init(hole: HoleParameters, unit: LengthUnit, diagnostics: CutPatternDiagnostics?, lengthScale: Double = 1, angularSense: Double = 1) {
+        self.hole = hole; self.unit = unit; self.diagnostics = diagnostics
+        self.lengthScale = lengthScale; self.angularSense = angularSense
     }
 
     var lines: [String] {
@@ -278,8 +279,8 @@ struct BlueprintHoleAnnotation {
             result.append(steps.joined(separator: " · "))
         case .circular(let pattern):
             let diameter = hole.pitchCircle?.diameter ?? 2 * simd_distance(pattern.center, hole.center)
-            result.append("PCD Ø\(length(diameter)) · \(signedAngle(pattern.angularStep))° step")
-            if abs(pattern.sweep) < 2 * .pi { result.append("\(signedAngle(pattern.sweep))° sweep") }
+            result.append("PCD Ø\(length(diameter)) · \(signedAngle(pattern.angularStep * angularSense))° step")
+            if abs(pattern.sweep) < 2 * .pi { result.append("\(signedAngle(pattern.sweep * angularSense))° sweep") }
         case nil: break
         }
         if isMultiple, positions.cutCount < positions.count {

@@ -1376,6 +1376,7 @@ public final class GeometryService: Sendable {
         public enum Operation: Sendable {
             case trim, move(rotation: simd_quatd, translation: SIMD3<Double>), join
             case scale(factor: Double, pivot: SIMD3<Double>)
+            case reflect(origin: SIMD3<Double>, normal: SIMD3<Double>)
         }
 
         public let solid: Solid
@@ -1400,6 +1401,9 @@ public final class GeometryService: Sendable {
                 step.kind = MCG_HOLE_FACE_SCALE
                 step.scale = factor
                 step.pivot = MCGPoint(pivot)
+            case .reflect(let origin, let normal):
+                step.kind = MCG_HOLE_FACE_REFLECT
+                step.mirror = MCGPlane(origin: MCGPoint(origin), normal: MCGPoint(normal))
             }
             return step
         }

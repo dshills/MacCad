@@ -434,14 +434,20 @@ struct SolidViewportWorkspace: View {
     private func featureAnnotation(_ id: CADID, in part: PartEvaluation, bodies: [EvaluatedBody]) -> BlueprintAnnotation? {
         guard part.states[id] == .valid,
               let feature = part.package.manifest.features.first(where: { $0.id == id }),
-              let output = feature.outputs.first,
-              let body = bodies.first(where: { $0.id == output.bodyId }) else { return nil }
-        let source = BodyVersion(body.id, id)
+              let output = feature.outputs.first else { return nil }
+        let source = BodyVersion(output.bodyId, id)
+        if case .hole(let parameters) = feature.parameters {
+            let sourceBody = bodies.first { $0.id == source.bodyId }
+            let candidates = sourceBody.map { [$0] } ?? bodies
+            for body in candidates {
+                guard let path = BlueprintHolePath(from: source, to: body, in: part) else { continue }
+                return BlueprintAnnotation(source: .feature(id), feature: .hole(parameters, path, part.patternCutDiagnostics[id]))
+            }
+            return nil
+        }
+        guard let body = bodies.first(where: { $0.id == source.bodyId }) else { return nil }
         let annotation: BlueprintFeature
         switch feature.parameters {
-        case .hole(let parameters):
-            guard let path = BlueprintHolePath(from: source, to: body, in: part) else { return nil }
-            annotation = .hole(parameters, path, part.patternCutDiagnostics[id])
         case .fillet(let radius):
             guard let path = BlueprintFacePath(from: source, to: body, in: part) else { return nil }
             annotation = .fillet(radius * path.lengthScale, nil, path)
@@ -551,7 +557,8 @@ struct SolidViewportWorkspace: View {
         switch feature {
         case .hole(let hole, let path, let diagnostics):
             if case .hole(let anchors) = anchors {
-                let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics, lengthScale: path.lengthScale)
+                let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
+                                                         lengthScale: path.lengthScale, angularSense: path.angularSense)
                 return BlueprintCalloutLabel(tint: style.linear, lines: annotation.lines) { projection in
                     guard simd_dot(path.outward, SIMD3<Double>(projection.camera.eyeDirection)) > 0.05
                     else { return nil }
@@ -897,7 +904,7 @@ struct BlueprintRigidPlacement: Sendable {
 
     static let identity = Self(rotation: simd_quatd(real: 1, imag: .zero), translation: .zero)
 
-    private init(rotation: simd_quatd, translation: SIMD3<Double>) {
+    fileprivate init(rotation: simd_quatd, translation: SIMD3<Double>) {
         self.rotation = rotation; self.translation = translation
     }
 
@@ -942,6 +949,38 @@ struct BlueprintRigidPlacement: Sendable {
     }
 }
 
+struct HoleBodyHistory {
+    struct Step {
+        let feature: Feature
+        let body: EvaluatedBody
+        let copy: BodyCopyPlacement?
+    }
+
+    /// Newest first so a copied body can continue along its source's history at the time it was copied.
+    let steps: [Step]
+
+    init(of body: EvaluatedBody, in part: PartEvaluation) {
+        var current = body, steps: [Step] = []
+        for feature in part.package.manifest.features.reversed() where feature.id == current.version.featureId {
+            guard part.states[feature.id] == .valid,
+                  let output = feature.outputs.first(where: { $0.bodyId == current.id }) else { break }
+            let isIndependentCopy: Bool = switch feature.parameters {
+            case .bodyPattern(let parameters): parameters.result == .newBody && output.disposition == .create
+            case .bodyMirror(let parameters): parameters.result == .newBody && output.disposition == .create
+            default: false
+            }
+            let copy = isIndependentCopy ? part.independentBodyCopy(current.version, producedBy: feature) : nil
+            steps.append(Step(feature: feature, body: current, copy: copy?.placement))
+            let target = feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
+            guard let target,
+                  (output.disposition == .update && target.bodyId == current.id) || isIndependentCopy,
+                  let previous = part.versions[copy?.source ?? target] else { break }
+            current = previous
+        }
+        self.steps = steps
+    }
+}
+
 struct BlueprintHolePath: Sendable {
     private struct CavityEvidence: Sendable {
         let stock: Solid; let drilled: Solid; let centers: [SIMD3<Double>]
@@ -951,16 +990,17 @@ struct BlueprintHolePath: Sendable {
     }
 
     let body: EvaluatedBody; let frame: SketchFrame; let outward: SIMD3<Double>
-    let lengthScale: Double; let sketchCenters: [Point2]?
+    let lengthScale: Double; let angularSense: Double; let sketchCenters: [Point2]?
     private let evidence: CavityEvidence?
 
     @MainActor
-    init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation) {
-        guard let drilled = part.versions[source], let steps = part.targetChain(from: source, to: body),
-              let feature = part.package.manifest.features.first(where: { $0.id == source.featureId }),
-              case .hole(let hole) = feature.parameters,
-              let frame = part.holeLayoutFrames[source.featureId], let outward = part.holeOutwardNormals[source.featureId],
-              steps.allSatisfy({ Self.canInspectCavityAfter($0.feature.parameters) }) else { return nil }
+    init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation, history: HoleBodyHistory? = nil) {
+        let history = history ?? HoleBodyHistory(of: body, in: part)
+        guard let index = history.steps.firstIndex(where: { $0.body.version == source }) else { return nil }
+        let drilled = history.steps[index].body, feature = history.steps[index].feature
+        let steps = history.steps[..<index].reversed()
+        guard case .hole(let hole) = feature.parameters,
+              let frame = part.holeLayoutFrames[source.featureId], let outward = part.holeOutwardNormals[source.featureId] else { return nil }
         self.body = body
         if let ids = hole.sketchCenters {
             guard case .profile(let sketchID)? = feature.inputs.last, let sketch = part.sketches[sketchID] else { return nil }
@@ -970,30 +1010,42 @@ struct BlueprintHolePath: Sendable {
         } else {
             sketchCenters = nil
         }
-        var placedFrame = frame, placedOutward = outward, scale = 1.0
+        var placedFrame = frame, placedOutward = outward, scale = 1.0, sense = 1.0
+        var requiresEvidence = false
         var transitions: [GeometryService.HoleFaceTransition] = []
         for step in steps {
             let operation: GeometryService.HoleFaceTransition.Operation
-            if case .bodyScale(let parameters) = step.feature.parameters {
+            if case .reflection(let origin, let normal)? = step.copy {
+                func reflected(_ vector: SIMD3<Double>) -> SIMD3<Double> { vector - 2 * simd_dot(vector, normal) * normal }
+                placedFrame = SketchFrame(origin: origin + reflected(placedFrame.origin - origin),
+                                          xDirection: reflected(placedFrame.xDirection), yDirection: reflected(placedFrame.yDirection))
+                placedOutward = reflected(placedOutward)
+                sense.negate()
+                requiresEvidence = true
+                operation = .reflect(origin: origin, normal: normal)
+            } else if case .bodyScale(let parameters) = step.feature.parameters {
                 guard let pivot = part.resolvedBodyScalePivots[step.feature.id] else { return nil }
                 let factor = parameters.factor
                 let origin = pivot + factor * (placedFrame.origin - pivot)
                 scale *= factor
                 guard scale.isFinite, scale > 0, origin.x.isFinite, origin.y.isFinite, origin.z.isFinite else { return nil }
                 placedFrame = SketchFrame(origin: origin, xDirection: placedFrame.xDirection, yDirection: placedFrame.yDirection)
+                requiresEvidence = true
                 operation = .scale(factor: factor, pivot: pivot)
-            } else if step.feature.isRigidTransform {
-                guard let move = BlueprintRigidPlacement(movesAlong: [step], in: part) else { return nil }
+            } else if let move = Self.rigidMove(for: step, in: part) {
                 placedFrame = move.frame(placedFrame)
                 placedOutward = move.direction(placedOutward)
+                if step.copy != nil { requiresEvidence = true }
                 operation = .move(rotation: move.rotation, translation: move.translation)
             } else {
+                guard Self.canInspectCavityAfter(step.feature.parameters) else { return nil }
+                requiresEvidence = true
                 operation = Self.addsMaterial(step.feature.parameters) ? .join : .trim
             }
             transitions.append(.init(solid: step.body.scene.solid, operation: operation))
         }
-        self.frame = placedFrame; self.outward = placedOutward; lengthScale = scale
-        if steps.allSatisfy(\.feature.isRigidTransform) { evidence = nil; return }
+        self.frame = placedFrame; self.outward = placedOutward; lengthScale = scale; angularSense = sense
+        if !requiresEvidence { evidence = nil; return }
         guard case .target(let target)? = feature.inputs.first, let stock = part.versions[target] else { return nil }
         let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: sketchCenters)
         let positions = BlueprintHolePositions(hole: hole, diagnostics: part.patternCutDiagnostics[source.featureId])
@@ -1012,9 +1064,17 @@ struct BlueprintHolePath: Sendable {
                                                            transitions: evidence.transitions)
     }
 
+    private static func rigidMove(for step: HoleBodyHistory.Step, in part: PartEvaluation) -> BlueprintRigidPlacement? {
+        if case .move(let rotation, let translation)? = step.copy {
+            return BlueprintRigidPlacement(rotation: rotation, translation: translation)
+        }
+        guard step.feature.isRigidTransform else { return nil }
+        return BlueprintRigidPlacement(movesAlong: [(step.feature, step.body)], in: part)
+    }
+
     private static func canInspectCavityAfter(_ parameters: Feature.Parameters) -> Bool {
         switch parameters {
-        case .transform, .bodyScale, .hole, .thread, .boolean(.cut, _), .fillet, .variableFillet,
+        case .hole, .thread, .boolean(.cut, _), .fillet, .variableFillet,
              .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: true
         case .extrude(let e): e.mode != .newBody
         case .revolve(let r): r.mode != .newBody

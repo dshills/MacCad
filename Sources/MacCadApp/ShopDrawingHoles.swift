@@ -254,9 +254,13 @@ enum ShopDrawingHoles {
         }
         var drawings: [ShopDrawingHole] = []
         let unit = part.package.manifest.displayLengthUnit
+        let history = HoleBodyHistory(of: body, in: part)
+        let inheritedVersions = Set(history.steps.map(\.body.version))
         for feature in part.package.manifest.features {
             guard feature.enabled, case .hole(let hole) = feature.parameters,
-                  case .target(let target)? = feature.inputs.first, target.bodyId == body.id else { continue }
+                  case .target(let target)? = feature.inputs.first else { continue }
+            let drilled = BodyVersion(target.bodyId, feature.id)
+            guard target.bodyId == body.id || inheritedVersions.contains(drilled) else { continue }
             try Task.checkCancellation()
 
             func unavailable(_ message: String) -> ShopDrawingHole {
@@ -269,8 +273,7 @@ enum ShopDrawingHoles {
                 drawings.append(unavailable(state?.message ?? "The Hole result is unavailable."))
                 continue
             }
-            let drilled = BodyVersion(body.id, feature.id)
-            guard let path = BlueprintHolePath(from: drilled, to: body, in: part) else {
+            guard let path = BlueprintHolePath(from: drilled, to: body, in: part, history: history) else {
                 drawings.append(unavailable("The Hole cannot be verified on the current body."))
                 continue
             }
@@ -325,7 +328,8 @@ enum ShopDrawingHoles {
                 drawings.append(unavailable("The Hole has no verified cut positions."))
                 continue
             }
-            let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics, lengthScale: scale)
+            let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
+                                                 lengthScale: scale, angularSense: path.angularSense)
             let boltCircle: ShopDrawingHole.BoltCircle? = if case .circular(let pattern)? = hole.pattern {
                 .init(center: frame.world(pattern.center * scale),
                       radius: (hole.pitchCircle.map { $0.diameter / 2 } ?? simd_distance(pattern.center, hole.center)) * scale)

@@ -3931,21 +3931,29 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
             if (!next) { return status(MCG_INVALID_INPUT, "A subsequent body version is missing."); }
             const bool moved = step.kind == MCG_HOLE_FACE_MOVE;
             const bool scaled = step.kind == MCG_HOLE_FACE_SCALE;
-            gp_Trsf scale;
+            const bool reflected = step.kind == MCG_HOLE_FACE_REFLECT;
+            gp_Trsf copiedPlacement;
             if (scaled) {
                 if (!std::isfinite(step.scale) || step.scale <= 0 || step.scale == 1 || !isFinite(step.pivot)) {
                     return status(MCG_INVALID_INPUT, "The hole inspection scale is invalid.");
                 }
-                scale.SetScale(toPnt(step.pivot), step.scale);
-                if (!isFinite(toPoint(scale.TranslationPart()))) {
-                    return status(MCG_INVALID_INPUT, "The hole inspection scale translation is invalid.");
+                copiedPlacement.SetScale(toPnt(step.pivot), step.scale);
+            } else if (reflected) {
+                gp_Pnt origin;
+                gp_Dir normal;
+                if (!parseOriginNormal(step.mirror.origin, step.mirror.normal, origin, normal)) {
+                    return status(MCG_INVALID_INPUT, "The hole inspection mirror plane is invalid.");
                 }
+                copiedPlacement.SetMirror(gp_Ax2(origin, normal));
+            }
+            if ((scaled || reflected) && !isFinite(toPoint(copiedPlacement.TranslationPart()))) {
+                return status(MCG_INVALID_INPUT, "The hole inspection placement is out of range.");
             }
             auto nextFaces = mapShapes(next->solid, TopAbs_FACE);
             std::set<int> seen;
             for (auto &face : witnesses) {
                 int ordinal = 0;
-                if (moved || scaled) {
+                if (moved || scaled || reflected) {
                     const auto prior = currentFaces.FindIndex(face);
                     const auto *key = prior ? mcg_subshape_key(current, MCG_FACE, static_cast<uint32_t>(prior)) : nullptr;
                     const char *following = nullptr;
@@ -3968,9 +3976,9 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
                 move.SetTranslationPart(toVec(step.translation));
                 const TopLoc_Location placement(move);
                 for (auto &tool : tools) { tool = tool.Moved(placement); }
-            } else if (scaled) {
+            } else if (scaled || reflected) {
                 for (auto &tool : tools) {
-                    BRepBuilderAPI_Transform transformed(tool, scale, true);
+                    BRepBuilderAPI_Transform transformed(tool, copiedPlacement, true);
                     if (!transformed.IsDone() || transformed.Shape().IsNull()) { return status(); }
                     tool = transformed.Shape();
                 }
