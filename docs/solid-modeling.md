@@ -244,6 +244,7 @@ Drag the station distance, custom angle, or its arrows to move the section guide
 
 ## Edit feature history and repair references
 
+- Applying an unchanged preview closes the editor and keeps the existing revision and Redo history. This includes returning a linked dimension to its starting expression before applying.
 - If an edit, suppression, or deletion affects later features, use **Current** and **Proposed** to compare the geometry. The review lists the affected features and reasons. Choose **Back to Sketch**, **Back to Command**, or **Back to Parameters** to revise an open draft, **Keep Edit** to commit, or **Cancel Change** to discard it.
 - Expand **References** in a feature inspector to follow its sketch, target, tool or support, or to open a feature that uses its result. A missing producer is shown as **Deleted feature**. In a body inspector, **Latest feature** opens the feature that produced the active body version.
 - Use **Replace Reference** on a blocked face sketch or Hole. Choose an earlier body and pick a planar face in the viewport or inspector. Compare the saved plane with the candidate’s plane, area, and centroid. **Look at Face** frames the selection from its outward side. A face sketch can also move to a datum. The replacement keeps the existing local dimensions and can be undone as one edit.

@@ -5479,7 +5479,16 @@ final class SceneDocument: ObservableObject {
 
     func applyPreview() {
         guard canApplyPreview, let candidate = preview else { return }
-        if featureInsertion != nil || !candidate.downstreamProblems.isEmpty { review(candidate) } else { commit(candidate) }
+        if featureInsertion != nil || !candidate.downstreamProblems.isEmpty { review(candidate); return }
+        let proposed = candidate.result
+        if let id = command?.id, proposed.package.manifest == part.package.manifest,
+           proposed.package.geometry == part.package.geometry,
+           proposed.states == part.states, proposed.active == part.active {
+            closeEditor()
+            selectFeature(id)
+            return
+        }
+        commit(candidate)
     }
 
     private func review(_ candidate: PartHistory.Candidate) {

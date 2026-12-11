@@ -2159,6 +2159,14 @@ Eight initial focused hosted checks passed. Four final focused checks confirmed 
 
 The final hosted Xcode suite ran on an isolated snapshot of `ff49474` with this milestone during separate onboarding work. It finished in 157.00 seconds with 756 passes, three opt-in skips, and zero failures. All test app instances exited, project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
 
+## Applying an unchanged preview preserves history
+
+In native MacCad, applying an unchanged **8 mm** linked extrusion closed the editor with Undo still disabled. Applying a scrub to **11 mm** committed the expression `plate_height + 3 mm`. After Undo restored **8 mm**, applying another unchanged preview kept Redo available. Redo restored the **11 mm**, **2,200 mm³** solid. The saved package contained revision 6 and the linked expression, accounting for the original revision 3, the change, Undo, and Redo. The final build repeated the sequence from **11 mm** to **14 mm** and saved the expected revision 9.
+
+The hosted regression also returned a live scrub to the original expression and verified that Apply preserved the revision, the committed solid, and the Redo branch. Five final focused checks passed, including Finish Sketch after a rejected width edit and the existing tests for obsolete previews and downstream review.
+
+The final hosted Xcode suite ran on an isolated snapshot of `f392ce7` with this milestone during separate onboarding work. It finished in 156.07 seconds with 757 passes, three opt-in skips, and zero failures. All test app instances exited, project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

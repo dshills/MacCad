@@ -17992,6 +17992,63 @@ final class PhaseThreeTests: XCTestCase {
         try check(document, diameter: 8, columns: 5)
     }
 
+    @MainActor func testApplyingAnUnchangedModelPreviewPreservesTheRevisionAndRedo() async throws {
+        let history = makeHistory()
+        let profile = try await add(Feature.rectSketch(.zero, Point2(20, 10)), to: history)
+        let nominal = try DocumentParameter(name: "plate_height", kind: .length, formula: .init("8 mm", unit: .mm))
+        try await setParameters([nominal], in: history)
+        let expression = try FeatureExpression(field: .amount, formula: .init("plate_height", unit: .mm))
+        let extrusion = try await add(Feature.extrude(profile.id, distance: 8, name: "Linked Extrusion", expressions: [expression]),
+                                      to: history)
+        let document = try await saveAndOpenDocument(history, named: "Unchanged Preview.maccad")
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+        let originalBody = try document.firstBody()
+
+        document.editFeature(extrusion.id)
+        await document.previewAndAssert()
+        document.applyPreview()
+        XCTAssertNil(document.command)
+        XCTAssertEqual(document.selectedFeature, extrusion.id)
+        XCTAssertEqual(document.part.package.manifest.revision, original.revision)
+        XCTAssertFalse(document.dirty)
+        XCTAssertFalse(document.canUndo)
+        XCTAssertTrue(try document.firstBody().scene.solid === originalBody.scene.solid)
+
+        document.editFeature(extrusion.id)
+        let input = try XCTUnwrap(document.numericInput(.amount, for: XCTUnwrap(document.command)))
+        document.scrubCommand(input, to: 11, gesture: UUID())
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview)
+        document.applyPreview()
+        XCTAssertEqual(document.part.package.manifest.revision, original.revision + 1)
+        XCTAssertEqual(try document.firstBody().scene.properties.maximum.z, 11, accuracy: 1e-7)
+        document.undo()
+        let afterUndo = document.part.package.manifest
+        XCTAssertTrue(document.canRedo)
+        XCTAssertFalse(document.canUndo)
+
+        document.editFeature(extrusion.id)
+        let gesture = UUID()
+        document.scrubCommand(input, to: 9, gesture: gesture)
+        await document.waitUntilIdle()
+        XCTAssertEqual(try document.firstPreviewBody().scene.properties.maximum.z, 9, accuracy: 1e-7)
+        document.scrubCommand(input, to: 8, gesture: gesture)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertEqual(document.preview?.result.package.manifest, afterUndo)
+        document.applyPreview()
+        XCTAssertNil(document.command)
+        XCTAssertEqual(document.part.package.manifest.revision, afterUndo.revision)
+        XCTAssertFalse(document.canUndo)
+        XCTAssertTrue(document.canRedo)
+        document.redo()
+        XCTAssertEqual(document.part.package.manifest.revision, afterUndo.revision + 1)
+        XCTAssertEqual(try document.firstBody().scene.properties.maximum.z, 11, accuracy: 1e-7)
+        let edited = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == extrusion.id })
+        XCTAssertEqual(edited.expressions, [.init(field: .amount, formula: try .init("plate_height + 3 mm", unit: .mm))])
+    }
+
     @MainActor func testLivePreviewCoalescesDraftsAndCannotApplyAnObsoleteSolid() async throws {
         let directory = try temporaryFolder()
         let (history, _, extrusion) = try await makeStockHistory(size: Point2(10, 10), thickness: 8)
