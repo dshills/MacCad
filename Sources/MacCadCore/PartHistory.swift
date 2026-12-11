@@ -70,27 +70,28 @@ public final class PartHistory {
     }
 
     public func prepareAssemblyJoints(_ joints: [AssemblyJoint]) async throws -> Candidate {
+        try await prepareAssemblyConfiguration(.init(joints: joints, drives: current.package.manifest.screwDrives))
+    }
+
+    public func prepareAssemblyConfiguration(_ configuration: AssemblyConfiguration) async throws -> Candidate {
         var package = current.package
-        try package.manifest.setAssemblyJoints(joints)
+        try package.manifest.setAssemblyConfiguration(configuration)
         return try await prepareAssemblyChange(package)
     }
 
     /// Removes the mating relationship and retains its last verified world pose as an editable move.
     public func prepareAssemblyDetach(_ id: CADID) async throws -> Candidate {
         let before = current
+        if let drive = before.package.manifest.screwDrives.first(where: { $0.id == id }) {
+            return try await prepareScrewDriveDetach(drive)
+        }
         let joints = before.package.manifest.assemblyJoints
         guard let joint = joints.first(where: { $0.id == id }),
               let placement = before.assembly.placements[joint.child.bodyID],
               let target = before.active[joint.child.bodyID], let posed = before.assembledBody(target) else {
             throw SketchError.invalid("Repair the joint before detaching at its current pose, or remove it to restore the authored position.")
         }
-        let basis = simd_double3x3(placement.rotation)
-        let horizontal = hypot(basis.columns.0.x, basis.columns.0.y)
-        let pitch = atan2(-basis.columns.0.z, horizontal)
-        let yaw = horizontal > 1e-12 ? atan2(basis.columns.0.y, basis.columns.0.x) : atan2(-basis.columns.1.x, basis.columns.1.y)
-        let roll = horizontal > 1e-12 ? atan2(basis.columns.1.z, basis.columns.2.z) : 0
-        let transform = RigidTransform(rotation: SIMD3(roll, pitch, yaw), translation: placement.translation)
-        let move = Feature(.transform(transform), inputs: [.target(target)], name: "Detached Assembly Placement")
+        let move = Feature(.transform(placement.editableTransform), inputs: [.target(target)], name: "Detached Assembly Placement")
         var package = before.package
         package.manifest.features.append(move)
         try package.manifest.setAssemblyJoints(joints.filter { $0.id != id })
@@ -111,6 +112,53 @@ public final class PartHistory {
         return candidate
     }
 
+    private func prepareScrewDriveDetach(_ drive: ScrewDrive) async throws -> Candidate {
+        let before = current, configuration = before.package.manifest.assemblyConfiguration
+        let message = "The screw and nut need verified poses to detach. Repair the drive or remove it to restore the authored positions."
+        guard before.assembly.screwDriveDiagnostics[drive.id] == nil else { throw SketchError.invalid(message) }
+        let members = try [drive.shaft.bodyID, drive.nut.bodyID].map { bodyID in
+            guard let placement = before.assembly.placements[bodyID], let version = before.active[bodyID],
+                  let authored = before.versions[version], let posed = before.assembly.bodies[bodyID] else {
+                throw SketchError.invalid(message)
+            }
+            let move = Feature(.transform(placement.editableTransform), inputs: [.target(version)], name: "Detached Screw Drive Placement")
+            return (placement: placement, authored: authored, posed: posed, move: move)
+        }
+        var package = before.package
+        package.manifest.features.append(contentsOf: members.map(\.move))
+        try package.manifest.setAssemblyConfiguration(.init(joints: configuration.joints, drives: configuration.drives.filter { $0.id != drive.id }))
+        let candidate = try await prepareAssemblyChange(package)
+        let result = candidate.result
+        for member in members {
+            let version = BodyVersion(member.authored.id, member.move.id)
+            // Verify the native Move used the exact same operand and the same
+            // rigid motion as the assembly overlay. Coincident helical faces
+            // can make a Common operation unreliable even on the same solid.
+            guard result.versions[member.authored.version]?.scene.solid === member.authored.scene.solid,
+                  result.active[version.bodyId] == version,
+                  let baked = result.assembledBody(version), let move = result.resolvedAxisMoves[member.move.id],
+                  member.placement.matches(.init(rotation: move.rotation, translation: move.translation)),
+                  Self.samePoseBounds(member.posed, baked) else {
+                throw SketchError.invalid("The detached screw and nut could not keep both verified poses.")
+            }
+        }
+        let moving = AssemblyJoint.movingBodies(for: drive, with: configuration, in: before)
+        for id in moving.subtracting([drive.shaft.bodyID, drive.nut.bodyID]) {
+            guard let version = before.active[id], let old = before.assembledBody(version) else { continue }
+            guard let new = result.assembledBody(version), Self.samePoseBounds(old, new),
+                  before.resolvedPlacement(for: version).matches(result.resolvedPlacement(for: version)) else {
+                throw SketchError.invalid("A connected body could not keep its placement after detaching the screw drive.")
+            }
+        }
+        return candidate
+    }
+
+    private static func samePoseBounds(_ first: EvaluatedBody, _ second: EvaluatedBody) -> Bool {
+        let a = first.scene.properties, b = second.scene.properties
+        return a.solidCount == b.solidCount && simd_distance(a.minimum, b.minimum) <= 1e-6 &&
+            simd_distance(a.maximum, b.maximum) <= 1e-6 && abs(a.volume - b.volume) <= max(1e-8, a.volume * 1e-8)
+    }
+
     private func prepareAssemblyChange(_ package: PartPackage) async throws -> Candidate {
         let before = current, preparing = generation
         try package.manifest.validate()
@@ -126,6 +174,12 @@ public final class PartHistory {
         }
         for (id, diagnostic) in result.assembly.fittedDiagnostics where before.assembly.fittedDiagnostics[id] != diagnostic {
             throw SketchError.invalid(diagnostic)
+        }
+        for drive in package.manifest.screwDrives {
+            guard let diagnostic = result.assembly.screwDriveDiagnostics[drive.id] else { continue }
+            if !before.package.manifest.screwDrives.contains(drive) || before.assembly.screwDriveDiagnostics[drive.id] != diagnostic {
+                throw SketchError.invalid(diagnostic)
+            }
         }
         return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
     }
@@ -225,7 +279,8 @@ public final class PartHistory {
         let result = try await evaluator.evaluate(package, reusing: base, parametersResolved: true)
         if let editing, case .fittedPart? = result.package.manifest.features.first(where: { $0.id == editing })?.parameters {
             let links = result.fitFollowLinks.filter { result.active[$0.child.bodyId] != nil }
-            try AssemblyJoint.validate(result.package.manifest.assemblyJoints, fittedLinks: links)
+            try AssemblyJoint.validate(result.package.manifest.assemblyJoints, drives: result.package.manifest.screwDrives,
+                                       fittedLinks: links)
         }
         if let editing, let failure = result.geometryFailures[editing] { throw failure }
         if let editing, let message = result.states[editing]?.message { throw SketchError.invalid(message) }
@@ -270,7 +325,12 @@ public final class PartHistory {
             guard depends || (state.message != nil && changedFailure) else { return nil }
             return DownstreamProblem(id: feature.id, name: feature.name, state: state, reviewDetail: nil)
         }
-        return Candidate(generation: evaluating, result: result, downstreamProblems: problems,
+        let driveProblems = result.package.manifest.screwDrives.compactMap { drive -> DownstreamProblem? in
+            guard let diagnostic = result.assembly.screwDriveDiagnostics[drive.id],
+                  base.assembly.screwDriveDiagnostics[drive.id] != diagnostic else { return nil }
+            return DownstreamProblem(id: drive.id, name: drive.name, state: .blocked(diagnostic), reviewDetail: nil)
+        }
+        return Candidate(generation: evaluating, result: result, downstreamProblems: problems + driveProblems,
                          insertionContinuation: insertionContinuation)
     }
 
@@ -418,5 +478,22 @@ public final class PartHistory {
     private func advance(to result: PartEvaluation) {
         let revision = current.package.manifest.revision + 1
         current = result; current.setRevision(revision); generation = UUID()
+    }
+}
+
+extension AssemblyRigidPose {
+    func matches(_ other: Self) -> Bool {
+        let a = rotation.vector, b = other.rotation.vector
+        return simd_distance(translation, other.translation) <= 1e-7 &&
+            min(simd_length(a - b), simd_length(a + b)) <= 1e-9
+    }
+
+    fileprivate var editableTransform: RigidTransform {
+        let basis = simd_double3x3(rotation)
+        let horizontal = hypot(basis.columns.0.x, basis.columns.0.y)
+        let pitch = atan2(-basis.columns.0.z, horizontal)
+        let yaw = horizontal > 1e-12 ? atan2(basis.columns.0.y, basis.columns.0.x) : atan2(-basis.columns.1.x, basis.columns.1.y)
+        let roll = horizontal > 1e-12 ? atan2(basis.columns.1.z, basis.columns.2.z) : 0
+        return RigidTransform(rotation: SIMD3(roll, pitch, yaw), translation: translation)
     }
 }

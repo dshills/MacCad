@@ -150,6 +150,15 @@ With **Follow Source Position** on, the part follows both rigid source moves and
 
 Reopen **Assembly Motion** to edit a joint. Use **Detach at Current Pose** to keep its verified placement as a Move / Rotate feature, or **Remove Joint** and **Apply** to return the moving branch to its authored placement. To repair a missing anchor, select a current planar face and preview the joint. STEP and STL use the applied assembly positions. Feature and sketch editing use the authored positions, and linked solid-edge sketch projections require independent curves before joints can be added.
 
+### Drive a lead screw and nut
+
+1. Model a lead screw and its linked matching nut. Choose **Assembly Motion → Add Joint → Screw Drive** and select the **Matching Nut**. The linked shaft supplies the axis, hand, and lead. The initial position is a whole pitch at or below the middle of the usable shaft.
+2. Enter a signed **Screw Angle** or use the slider. The shaft turns around its own axis and the nut stays oriented while it translates. Positive angles move a right-hand nut toward the shaft origin and a left-hand nut away from it. The inspector shows the current nut position and the available angle range.
+3. Choose **Preview** and **Check Travel**. The check samples five positions and includes descendants of both bodies. A native overlap check that cannot be evaluated appears as incomplete. Choose **Apply** to save the new pose in one edit or **Cancel** to return to the prior pose.
+4. Choose **Detach at Current Pose** to bake both bodies into editable Move / Rotate features in one undoable operation. Use **Remove Joint** and **Apply** to return the pair to its authored positions. If a source or a saved angle needs repair, reopen **Assembly Motion** to select a valid linked pair or bring the angle within the new range.
+
+Save the native document to retain the drive. Use **Insert Reusable Part → All Bodies** to bring the linked assembly into another model.
+
 ## Insert a reusable part
 
 1. In the destination document, choose **File → Insert Reusable Part…** or search for **Insert Reusable Part** with Command-K. Choose a saved `.maccad` file.

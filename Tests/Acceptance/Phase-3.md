@@ -2901,6 +2901,18 @@ Native probes generated and tessellated ten pairs spanning one to four starts, b
 
 The initial focused run's test host exited before the three-start result. The test passed when rerun in isolation, in all 16 focused cases on the final build, and in the integrated suite. The full Xcode suite reported 871 passes, three opt-in skips, and zero failures in 257.52 seconds with matching source hashes. All test instances exited, temporary and recovery inventories matched their starting values, and managed scratch was empty.
 
+## Native screw-drive motion
+
+Used a 6 mm diameter right-hand shaft with 1 mm pitch, one start, and 7 mm length, with a 5 mm matching nut. With the shaft prepositioned along world +X, a +90° drive kept the shaft origin fixed, spun the shaft around +X, and kept the nut oriented while moving its near end from 1 to 0.75 mm along that axis. The asymmetric four-start fixture with a 17 mm shaft and 10 mm nut gave −225° to +90° for right hand and −90° to +225° for left hand.
+
+The regression covers fitted parts following the shaft and an ordinary fixed joint following the nut. The nut mounts by a persistent native outer rim. A tilted nut initially exposed an orientation-dependent volume integration error of about 0.000039 mm³. Native rigid moves now preserve the verified source volume and independently validate the new topology and bounds.
+
+Shortening the shaft from 7 to 6 mm made a saved +60° angle unavailable. The drive remained in history with a diagnostic after reopening, and changing it to −60° restored the current assembly. Detach preserved both moved bodies in one undoable change. Whole-model reusable insertion remapped both endpoints and verified both assembled placements.
+
+The MacCad executable opened a disposable saved +90° drive and measured the nut at Z = 0.75–5.75 mm. Saving and reopening preserved that angle and both endpoint IDs. Importing its positioned STEP reproduced both solids and the nut's measured range.
+
+The hosted native editor found Screw Drive through Command-K, previewed and canceled a neutral placement, then applied only the current +90° draft. Check Travel sampled 0°, 22.5°, 45°, 67.5°, and 90°. All 17 focused cases passed, and the full Xcode suite reported 875 passes, three opt-in skips, and zero failures in 263.68 seconds. Source hashes matched. All test instances exited, the temporary and recovery inventories returned to baseline, and managed test scratch was empty.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

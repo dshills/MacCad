@@ -183,6 +183,7 @@ final class SceneDocument: ObservableObject {
         var bodyDisplayNames: BodyDisplayNames?
         var visibleBodyIDs: Set<CADID>?
         var assemblyNavigator: AssemblyNavigator?
+        var screwDrivePairs: [ScrewDrive.Pair]?
     }
 
     @Published private(set) var entry: Entry?
@@ -210,7 +211,11 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var assemblyMotionTravel: [AssemblyInterference.Sample] = []
     @Published private(set) var assemblyMotionFaceSelection: AssemblyMotionFaceSelection?
     @Published private var assemblyMotionFaceRequest: AssemblyMotionFaceRequest?
-    private var assemblyMotionRequest: [AssemblyJoint]?
+    private var assemblyMotionRequest: AssemblyConfiguration?
+    enum AssemblyMotionStart {
+        case standard, createDrive(preferredNut: CADID?), selectDrive(CADID)
+    }
+    private(set) var assemblyMotionStart = AssemblyMotionStart.standard
     private var assembledCamera: Camera?
     var camera: Camera {
         get { viewportCamera.value }
@@ -6574,11 +6579,19 @@ final class SceneDocument: ObservableObject {
     func setUnits(_ unit: LengthUnit) { mutate { $0.manifest.displayLengthUnit = unit } }
 
     var canEditAssemblyMotion: Bool {
-        canStartFeature && !saving && !commandSearch && (part.active.count >= 2 || !assemblyMotionJoints.isEmpty)
+        canStartFeature && !saving && !commandSearch
+            && (part.active.count >= 2 || !assemblyMotionJoints.isEmpty || !assemblyMotionScrewDrives.isEmpty)
     }
 
     var assemblyMotionJoints: [AssemblyJoint] { part.package.manifest.assemblyJoints }
-    var assemblyMotionDiagnostics: [CADID: String] { displayPart.assembly.diagnostics }
+    var assemblyMotionScrewDrives: [ScrewDrive] { part.package.manifest.screwDrives }
+    var assemblyMotionConfiguration: AssemblyConfiguration {
+        AssemblyConfiguration(joints: assemblyMotionJoints, drives: assemblyMotionScrewDrives)
+    }
+    var assemblyMotionDiagnostics: [CADID: String] {
+        let pose = displayPart.assembly
+        return pose.diagnostics.merging(pose.screwDriveDiagnostics) { ordinary, _ in ordinary }
+    }
     var assemblyMotionFaceRole: AssemblyMotionFaceRole? { assemblyMotionFaceRequest?.role }
     var assemblyMotionExcludedBody: CADID? { assemblyMotionFaceRequest?.excludedBody }
 
@@ -6613,12 +6626,64 @@ final class SceneDocument: ObservableObject {
     }
 
     func beginAssemblyMotion() {
+        openAssemblyMotion(start: .standard)
+    }
+
+    private func openAssemblyMotion(start: AssemblyMotionStart) {
         guard canEditAssemblyMotion else { return }
         finishMeasurement()
+        assemblyMotionStart = start
         assemblyMotionEditorID = UUID()
         picks = []
         error = nil
-        if !assemblyMotionJoints.isEmpty { checkCurrentAssemblyInterference() }
+        if !assemblyMotionJoints.isEmpty || !assemblyMotionScrewDrives.isEmpty { checkCurrentAssemblyInterference() }
+    }
+
+    func screwDrivePairs(excluding unavailable: Set<CADID>) -> [ScrewDrive.Pair] {
+        let reserved = unavailable.union(part.fitFollowLinks.map(\.child.bodyId))
+        let pairs = manifestCache.screwDrivePairs ?? ScrewDrive.availablePairs(in: part)
+        manifestCache.screwDrivePairs = pairs
+        return pairs.filter { pair in
+            !reserved.contains(pair.shaft.bodyID) && !reserved.contains(pair.nut.bodyID)
+        }
+    }
+
+    private var unassignedScrewDrivePairs: [ScrewDrive.Pair] {
+        guard assemblyMotionJoints.count + assemblyMotionScrewDrives.count < AssemblyJoint.maximumCount else { return [] }
+        let unavailable = assemblyMotionJoints.map(\.child.bodyID)
+            + assemblyMotionScrewDrives.flatMap { [$0.shaft.bodyID, $0.nut.bodyID] }
+        return screwDrivePairs(excluding: Set(unavailable))
+    }
+
+    func screwDrive(for bodyID: CADID) -> ScrewDrive? {
+        assemblyMotionScrewDrives.first { $0.shaft.bodyID == bodyID || $0.nut.bodyID == bodyID }
+    }
+
+    var canStartScrewDriveSearch: Bool {
+        guard featureInsertion == nil else { return false }
+        let selected = selectedBody ?? selectedRecord?.outputs.first?.bodyId
+        return selected.flatMap(screwDrive(for:)) != nil || !unassignedScrewDrivePairs.isEmpty
+    }
+
+    func canOpenScrewDrive(for bodyID: CADID) -> Bool {
+        featureInsertion == nil && canEditAssemblyMotion && (screwDrive(for: bodyID) != nil
+            || unassignedScrewDrivePairs.contains {
+                $0.shaft.bodyID == bodyID || $0.nut.bodyID == bodyID
+            })
+    }
+
+    func beginScrewDrive(for bodyID: CADID? = nil) {
+        guard featureInsertion == nil, canEditAssemblyMotion else { return }
+        let selected = bodyID ?? selectedBody ?? selectedRecord?.outputs.first?.bodyId
+        if let selected, let saved = screwDrive(for: selected) {
+            openAssemblyMotion(start: .selectDrive(saved.id)); return
+        }
+        let pairs = unassignedScrewDrivePairs
+        guard !pairs.isEmpty else { return }
+        let matching = pairs.filter { $0.shaft.bodyID == selected || $0.nut.bodyID == selected }
+        guard bodyID == nil || !matching.isEmpty else { return }
+        let preferredNut = matching.count == 1 ? matching.first?.nut.bodyID : nil
+        openAssemblyMotion(start: .createDrive(preferredNut: preferredNut))
     }
 
     func assemblyMotionDraftChanged() {
@@ -6637,8 +6702,12 @@ final class SceneDocument: ObservableObject {
     }
 
     func canApplyAssemblyMotion(_ joints: [AssemblyJoint]) -> Bool {
+        canApplyAssemblyMotion(AssemblyConfiguration(joints: joints, drives: assemblyMotionScrewDrives))
+    }
+
+    func canApplyAssemblyMotion(_ configuration: AssemblyConfiguration) -> Bool {
         assemblyMotionEditorID != nil && !isWorking && !saving && !fileFinalizing
-            && joints != assemblyMotionJoints && joints == assemblyMotionRequest && assemblyMotionCandidate != nil
+            && configuration != assemblyMotionConfiguration && configuration == assemblyMotionRequest && assemblyMotionCandidate != nil
     }
 
     private func capturingAssemblyClocking(_ joints: [AssemblyJoint]) async throws -> [AssemblyJoint] {
@@ -6678,22 +6747,27 @@ final class SceneDocument: ObservableObject {
         let report = try await AssemblyInterference.check(bodies: evaluation.assembledBodies,
                                                          moving: Set(evaluation.active.keys), using: geometry)
         let pose = evaluation.assembly
-        let placementIssues = Array(pose.diagnostics.values) + Array(pose.fittedDiagnostics.values)
+        let placementIssues = Array(pose.diagnostics.values) + Array(pose.fittedDiagnostics.values) + Array(pose.screwDriveDiagnostics.values)
         return .init(overlaps: report.overlaps, issues: report.issues + placementIssues.sorted().map { .poseUnavailable($0) })
     }
 
     func previewAssemblyMotion(_ joints: [AssemblyJoint]) {
+        previewAssemblyMotion(AssemblyConfiguration(joints: joints, drives: assemblyMotionScrewDrives))
+    }
+
+    func previewAssemblyMotion(_ configuration: AssemblyConfiguration) {
         guard let editor = assemblyMotionEditorID, !saving, !fileFinalizing else { return }
         assemblyMotionFaceRequest = nil
         assemblyMotionFaceSelection = nil
         clearAssemblyMotionPreview()
         run(previewing: true) { document in
-            let prepared = try await document.capturingAssemblyClocking(joints)
-            let candidate = try await document.history.prepareAssemblyJoints(prepared)
+            let joints = try await document.capturingAssemblyClocking(configuration.joints)
+            let prepared = AssemblyConfiguration(joints: joints, drives: configuration.drives)
+            let candidate = try await document.history.prepareAssemblyConfiguration(prepared)
             let report = try await document.interferenceReport(for: candidate.result)
             try Task.checkCancellation()
             guard document.assemblyMotionEditorID == editor else { return }
-            document.assemblyMotionRequest = joints
+            document.assemblyMotionRequest = configuration
             document.assemblyMotionInterference = report
             document.assemblyMotionCandidate = candidate
             document.viewportGeneration = UUID()
@@ -6715,23 +6789,48 @@ final class SceneDocument: ObservableObject {
     }
 
     func checkAssemblyTravel(_ id: CADID, joints: [AssemblyJoint]) {
+        checkAssemblyTravel(id, configuration: AssemblyConfiguration(joints: joints, drives: assemblyMotionScrewDrives))
+    }
+
+    func checkAssemblyTravel(_ id: CADID, configuration: AssemblyConfiguration) {
         guard let editor = assemblyMotionEditorID, !isWorking, !saving, !fileFinalizing else { return }
         assemblyMotionTravel = []
         run(previewing: true) { document in
-            let prepared = try await document.capturingAssemblyClocking(joints)
-            guard let index = prepared.firstIndex(where: { $0.id == id }), prepared[index].kind != .fixed else {
-                throw SketchError.invalid("Choose a hinge or slider to check travel.")
+            let joints = try await document.capturingAssemblyClocking(configuration.joints)
+            let prepared = AssemblyConfiguration(joints: joints, drives: configuration.drives)
+            let before = document.part
+            let start: Double, end: Double, moving: Set<CADID>
+            let configurationAt: @Sendable (Double) throws -> AssemblyConfiguration
+            if let index = prepared.drives.firstIndex(where: { $0.id == id }) {
+                let drive = prepared.drives[index]
+                start = document.assemblyMotionScrewDrives.first(where: { $0.id == id })?.angle ?? 0
+                end = drive.angle
+                moving = AssemblyJoint.movingBodies(for: drive, with: prepared, in: before)
+                configurationAt = { value in
+                    var sample = prepared
+                    sample.drives[index] = try drive.withAngle(value)
+                    return sample
+                }
+            } else if let index = prepared.joints.firstIndex(where: { $0.id == id }), prepared.joints[index].kind != .fixed {
+                let joint = prepared.joints[index]
+                let saved = document.assemblyMotionJoints.first(where: { $0.id == id })?.position ?? 0
+                start = min(joint.maximum, max(joint.minimum, saved))
+                end = joint.position
+                moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: prepared, in: before)
+                configurationAt = { value in
+                    var sample = prepared
+                    sample.joints[index] = try joint.withPosition(value)
+                    return sample
+                }
+            } else {
+                throw SketchError.invalid("Choose a hinge, slider, or screw drive to check travel.")
             }
-            let joint = prepared[index], before = document.part
-            let saved = document.assemblyMotionJoints.first(where: { $0.id == id })?.position ?? 0
-            let start = min(joint.maximum, max(joint.minimum, saved))
-            let moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: prepared, in: before)
-            let samples = try await AssemblyInterference.checkTravel(from: start, to: joint.position, moving: moving,
+            let samples = try await AssemblyInterference.checkTravel(from: start, to: end, moving: moving,
                                                                     using: document.geometry) { value in
-                var configuration = prepared
-                configuration[index] = try joint.withPosition(value)
-                let result = try await AssemblyJoint.solve(configuration, in: before, using: document.geometry)
+                let sample = try configurationAt(value)
+                let result = try await AssemblyJoint.solve(sample.joints, drives: sample.drives, in: before, using: document.geometry)
                 let placementIssues = Array(result.diagnostics.values) + Array(result.fittedDiagnostics.values)
+                    + Array(result.screwDriveDiagnostics.values)
                 if let failure = placementIssues.min() { throw SketchError.invalid(failure) }
                 return before.bodies.map { result.bodies[$0.id] ?? $0 }
             }
@@ -6745,6 +6844,7 @@ final class SceneDocument: ObservableObject {
         guard assemblyMotionEditorID != nil else { return }
         cancelLoad()
         assemblyMotionEditorID = nil
+        assemblyMotionStart = .standard
         assemblyMotionFaceRequest = nil
         assemblyMotionFaceSelection = nil
         clearAssemblyMotionPreview()

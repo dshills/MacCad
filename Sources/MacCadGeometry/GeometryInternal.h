@@ -72,6 +72,7 @@ struct MCGShape {
     std::vector<ShapeTag> referenceAliases;      // Equivalent lookup keys for retained/modified Boolean subshapes.
     std::vector<ShapeTag> rigidReferenceAliases; // Exact source keys carried through rigid motion, kept out of history naming.
     std::vector<FaceLineage> faceLineage;        // One unchanged key per face with unique direct ancestry.
+    std::optional<double> rigidVolume;          // Verified source volume preserved by a direct unit rigid transform.
     struct CachePtr {
         mutable std::unique_ptr<ShapeLookupCache> ptr;
         CachePtr() = default;
@@ -99,7 +100,7 @@ MCGStatus status(MCGCode code = MCG_OK, const char *message = "", MCGInputRole i
                  size_t inputNumber = 0);
 bool dimension(double value);
 MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double coordinateLimit = kEnvelopeLimit,
-                     MCGCode emptyCode = MCG_INVALID_SHAPE);
+                     MCGCode emptyCode = MCG_INVALID_SHAPE, std::optional<double> rigidVolume = std::nullopt);
 std::optional<std::array<MCGPoint, 4>> splineEdgePoles(const BRepAdaptor_Curve &curve);
 bool supportPlane(const TopoDS_Face &face, gp_Pln &plane);
 void tagImportedShape(MCGShape &shape, const uint8_t *data, size_t count);

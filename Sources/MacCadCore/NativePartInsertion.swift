@@ -13,9 +13,11 @@ public struct NativePartInsertion: Sendable {
     private let destination: PartEvaluation
     private let features: [Feature]
     private let joints: [AssemblyJoint]
+    private let drives: [ScrewDrive]
+    private let leadHardwareBodies: Set<CADID>
     private let featureIDs: [CADID: CADID]
     private let bodyIDs: [CADID: CADID]
-    private let jointIDs: [CADID: CADID]
+    private let relationshipIDs: [CADID: CADID]
 
     init(source: PartEvaluation, selection: Selection, destination: PartEvaluation) throws {
         self.source = source
@@ -23,8 +25,11 @@ public struct NativePartInsertion: Sendable {
         features = try Self.select(selection, from: source)
         guard !features.isEmpty else { throw Self.invalid("The source document has no editable features to insert.") }
         joints = selection == .all ? source.package.manifest.assemblyJoints : []
-        guard destination.package.manifest.assemblyJoints.count + joints.count <= AssemblyJoint.maximumCount else {
-            throw Self.invalid("Inserting this model would exceed the assembly joint limit.")
+        drives = selection == .all ? source.package.manifest.screwDrives : []
+        leadHardwareBodies = Set(features.filter(\.isLeadHardware).flatMap { $0.outputs.map(\.bodyId) })
+        let existing = destination.package.manifest.assemblyConfiguration
+        guard existing.joints.count + existing.drives.count + joints.count + drives.count <= AssemblyJoint.maximumCount else {
+            throw Self.invalid("Inserting this model would exceed the assembly relationship limit.")
         }
 
         // Give unavailable producers fresh identities too, so an unresolved
@@ -35,7 +40,7 @@ public struct NativePartInsertion: Sendable {
         var occupied = Self.identities(in: source.package.manifest).union(Self.identities(in: destination.package.manifest))
         featureIDs = try Self.freshIDs(Set(features.map(\.id)).union(referencedFeatures), occupied: &occupied)
         bodyIDs = try Self.freshIDs(outputs.union(referencedBodies), occupied: &occupied)
-        jointIDs = try Self.freshIDs(Set(joints.map(\.id)), occupied: &occupied)
+        relationshipIDs = try Self.freshIDs(Set(joints.map(\.id) + drives.map(\.id)), occupied: &occupied)
     }
 
     func replay(using evaluator: PartEvaluator) async throws -> PartEvaluation {
@@ -69,10 +74,12 @@ public struct NativePartInsertion: Sendable {
         }
 
         let copiedJoints = try await copyJoints(into: previous, using: evaluator.geometry)
-        try package.manifest.setAssemblyJoints(destination.package.manifest.assemblyJoints + copiedJoints)
+        let copiedDrives = try copyScrewDrives()
+        let existing = destination.package.manifest.assemblyConfiguration
+        try package.manifest.setAssemblyConfiguration(.init(joints: existing.joints + copiedJoints, drives: existing.drives + copiedDrives))
         try package.manifest.validateResolved()
         let candidate = try await evaluator.evaluate(package, reusing: previous)
-        try await verifyFinal(candidate, copiedJoints: copiedJoints, using: evaluator.geometry)
+        try await verifyFinal(candidate, copiedJoints: copiedJoints, copiedDrives: copiedDrives, using: evaluator.geometry)
         return candidate
     }
 
@@ -84,6 +91,9 @@ public struct NativePartInsertion: Sendable {
         }
         guard !manifest.assemblyJoints.contains(where: { $0.parent.bodyID == body || $0.child.bodyID == body }) else {
             throw invalid("The selected solid participates in an assembly joint. Insert the entire model to keep the relationship.")
+        }
+        guard !manifest.screwDrives.contains(where: { $0.shaft.bodyID == body || $0.nut.bodyID == body }) else {
+            throw invalid("The selected solid participates in a screw drive. Insert the entire model to keep the relationship.")
         }
         let byID = Dictionary(uniqueKeysWithValues: manifest.features.map { ($0.id, $0) })
         var closure: Set<CADID> = [], pending = [final.featureId]
@@ -118,6 +128,9 @@ public struct NativePartInsertion: Sendable {
         identities.formUnion(manifest.explodedView?.groups.flatMap(\.bodyIDs) ?? [])
         for joint in manifest.assemblyJoints {
             identities.formUnion([joint.id, joint.parent.bodyID, joint.child.bodyID])
+        }
+        for drive in manifest.screwDrives {
+            identities.formUnion([drive.id, drive.shaft.bodyID, drive.nut.bodyID, drive.shaft.featureID, drive.nut.featureID])
         }
         for feature in manifest.features {
             identities.insert(feature.id)
@@ -349,10 +362,25 @@ public struct NativePartInsertion: Sendable {
             }
             let parent = try await copy(joint.parent, for: joint, into: current, using: geometry)
             let child = try await copy(joint.child, for: joint, into: current, using: geometry)
-            copies.append(try AssemblyJoint(id: jointIDs[joint.id]!, name: joint.name, kind: joint.kind, parent: parent, child: child,
+            copies.append(try AssemblyJoint(id: relationshipIDs[joint.id]!, name: joint.name, kind: joint.kind, parent: parent, child: child,
                                             position: joint.position, minimum: joint.minimum, maximum: joint.maximum))
         }
         return copies
+    }
+
+    private func copyScrewDrives() throws -> [ScrewDrive] {
+        try drives.map { drive in
+            try Task.checkCancellation()
+            func mapped(_ endpoint: ScrewDrive.Endpoint) -> ScrewDrive.Endpoint? {
+                guard let featureID = featureIDs[endpoint.featureID], let bodyID = bodyIDs[endpoint.bodyID] else { return nil }
+                return .init(bodyID: bodyID, featureID: featureID)
+            }
+            guard source.assembly.screwDriveDiagnostics[drive.id] == nil, let id = relationshipIDs[drive.id],
+                  let shaft = mapped(drive.shaft), let nut = mapped(drive.nut) else {
+                throw Self.invalid("Repair the source screw drive ‘\(drive.name)’ before inserting the model.")
+            }
+            return try ScrewDrive(id: id, name: drive.name, shaft: shaft, nut: nut, angle: drive.angle)
+        }
     }
 
     private func copy(_ anchor: AssemblyJoint.Anchor, for joint: AssemblyJoint, into current: PartEvaluation,
@@ -405,13 +433,14 @@ public struct NativePartInsertion: Sendable {
         for output in original.outputs {
             let version = BodyVersion(output.bodyId, original.id)
             if let old = source.versions[version], let new = current.versions[mapped(version)],
-               try await !Self.sameSolid(old, new, compareBRep: original.isLeadHardware, using: geometry) {
+               try await !Self.sameSolid(old, new, compareBRep: leadHardwareBodies.contains(output.bodyId), using: geometry) {
                 throw cannotReplay(original, "A copied solid changed its shape or placement.")
             }
         }
     }
 
-    private func verifyFinal(_ current: PartEvaluation, copiedJoints: [AssemblyJoint], using geometry: GeometryService) async throws {
+    private func verifyFinal(_ current: PartEvaluation, copiedJoints: [AssemblyJoint], copiedDrives: [ScrewDrive],
+                             using geometry: GeometryService) async throws {
         let originals = Set(features.flatMap { $0.outputs.map(\.bodyId) })
         var expected = destination.active
         for id in originals {
@@ -431,8 +460,20 @@ public struct NativePartInsertion: Sendable {
                   1 - abs(simd_dot(before.rotation.vector, after.rotation.vector)) < 1e-10,
                   let state = source.active[original.child.bodyID],
                   let old = source.assembledBody(state), let new = current.assembledBody(mapped(state)),
-                  try await Self.sameSolid(old, new, using: geometry) else {
+                  try await Self.sameSolid(old, new, compareBRep: leadHardwareBodies.contains(original.child.bodyID), using: geometry) else {
                 throw Self.invalid("Could not preserve the saved pose of assembly joint ‘\(original.name)’.")
+            }
+        }
+        for (original, copy) in zip(drives, copiedDrives) {
+            for (oldEndpoint, newEndpoint) in [(original.shaft, copy.shaft), (original.nut, copy.nut)] {
+                guard current.assembly.screwDriveDiagnostics[copy.id] == nil,
+                      let before = source.assembly.placements[oldEndpoint.bodyID], let after = current.assembly.placements[newEndpoint.bodyID],
+                      before.matches(after),
+                      let state = source.active[oldEndpoint.bodyID], let old = source.assembly.bodies[oldEndpoint.bodyID],
+                      let new = current.assembly.bodies[mapped(state).bodyId],
+                      try await Self.sameSolid(old, new, compareBRep: true, using: geometry) else {
+                    throw Self.invalid("Could not preserve both poses of screw drive ‘\(original.name)’.")
+                }
             }
         }
         for link in source.fitFollowLinks where originals.contains(link.child.bodyId) {
@@ -448,7 +489,8 @@ public struct NativePartInsertion: Sendable {
         }
         guard destination.assembly.diagnostics.allSatisfy({ current.assembly.diagnostics[$0.key] == $0.value }),
               current.assembly.diagnostics.count == destination.assembly.diagnostics.count,
-              current.assembly.fittedDiagnostics == destination.assembly.fittedDiagnostics else {
+              current.assembly.fittedDiagnostics == destination.assembly.fittedDiagnostics,
+              current.assembly.screwDriveDiagnostics == destination.assembly.screwDriveDiagnostics else {
             throw Self.invalid("The insertion changed existing assembly placement diagnostics.")
         }
     }

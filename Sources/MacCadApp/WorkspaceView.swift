@@ -1233,6 +1233,10 @@ struct WorkspaceView: View {
                 if case .bodyInstance = feature.parameters { makeIndependentButton(for: feature.id) }
                 if case .leadScrew = feature.parameters, let screw = feature.outputs.first?.bodyId {
                     matchingNutButton(for: screw)
+                    screwDriveButton(for: screw)
+                }
+                if case .matchingNut = feature.parameters, let nut = feature.outputs.first?.bodyId {
+                    screwDriveButton(for: nut)
                 }
                 if case .bodyInstance = feature.parameters, case .target(let source)? = feature.inputs.first,
                    document.canEditSourceBeforeInstances(source.bodyId) {
@@ -1700,6 +1704,7 @@ struct WorkspaceView: View {
             Button("Build Fitted Part…", systemImage: "shippingbox") { document.beginCommand(.fittedPart) }
                 .disabled(!document.canBegin(.fittedPart))
             if document.leadScrewParameters(for: body.version) != nil { matchingNutButton(for: body.id) }
+            screwDriveButton(for: body.id)
             if document.canEditSourceBeforeInstances(body.id) {
                 Button("Edit Source Before Instances…", systemImage: "arrow.turn.down.right") {
                     document.editSourceBeforeInstances(body.id)
@@ -1718,6 +1723,15 @@ struct WorkspaceView: View {
         Button("Create Matching Nut…", systemImage: "nut") { document.beginMatchingNut(from: screw) }
             .disabled(!document.canBeginMatchingNut(from: screw))
             .help("Build a linked nut from this screw’s thread dimensions")
+    }
+
+    @ViewBuilder private func screwDriveButton(for body: CADID) -> some View {
+        if document.canOpenScrewDrive(for: body) {
+            let existing = document.screwDrive(for: body) != nil
+            Button(existing ? "Edit Screw Drive…" : "Create Screw Drive…", systemImage: "link") {
+                document.beginScrewDrive(for: body)
+            }.help(existing ? "Adjust how the linked screw and nut are positioned" : "Connect the lead screw and matching nut for motion")
+        }
     }
 
     private func leadScrewValues(_ screw: LeadScrewParameters, editable: Bool) -> [FeatureValue] {

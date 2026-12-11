@@ -362,7 +362,7 @@ public struct PartEvaluation: Sendable {
         result.package.geometry = package.geometry.filter { payloadPaths.contains($0.key) }
         result.active = Dictionary(uniqueKeysWithValues: bodies(before: anchor).map { ($0.id, $0.version) })
         result.assembly = .empty
-        result.package.manifest.clearAssemblyJoints()
+        result.package.manifest.clearAssembly()
         result.states = states.filter { featureIDs.contains($0.key) }
         result.sketches = sketches.filter { featureIDs.contains($0.key) }
         result.versions = versions.filter { featureIDs.contains($0.key.featureId) }
@@ -848,7 +848,7 @@ public struct PartEvaluator: Sendable {
                 result.states[feature.id] = .failed(error.localizedDescription)
             }
         }
-        if includingAssembly, !package.manifest.assemblyJoints.isEmpty || !result.fitFollowLinks.isEmpty {
+        if includingAssembly, !package.manifest.assemblyJoints.isEmpty || !package.manifest.screwDrives.isEmpty || !result.fitFollowLinks.isEmpty {
             result.assembly = try await AssemblyJoint.solve(package.manifest.assemblyJoints, in: result, using: geometry)
             for (id, message) in result.assembly.fittedDiagnostics { result.states[id] = .blocked(message) }
         }

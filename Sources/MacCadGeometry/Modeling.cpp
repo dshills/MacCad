@@ -1313,8 +1313,9 @@ void mapHistory(MCGShape &output, Operation &operation, const std::vector<const 
     output.invalidateLookupCache();
 }
 
-MCGStatus oneValidSolid(const TopoDS_Shape &shape, MCGProperties &result, double coordinateLimit = kEnvelopeLimit) {
-    const auto check = properties(shape, result, coordinateLimit, MCG_EMPTY_RESULT);
+MCGStatus oneValidSolid(const TopoDS_Shape &shape, MCGProperties &result, double coordinateLimit = kEnvelopeLimit,
+                        std::optional<double> rigidVolume = std::nullopt) {
+    const auto check = properties(shape, result, coordinateLimit, MCG_EMPTY_RESULT, rigidVolume);
     if (check.code != MCG_OK) { return check; }
     return result.solidCount == 1 ? status()
         : status(MCG_MULTIPLE_RESULTS, "The operation would leave multiple bodies. It must leave one solid.");
@@ -5640,6 +5641,37 @@ std::unique_ptr<MCGShape> makeLeadCylinder(double radius, double length, double 
     return result;
 }
 
+std::optional<gp_Circ> completeCircle(const TopoDS_Edge &edge);
+bool sameCircle(const gp_Circ &first, const gp_Circ &second);
+
+void publishLeadStockRims(MCGShape &part, const char *group, const char *seed, double length,
+                          double nearRadius, double farRadius) {
+    struct EndRim { const char *cap, *rim; double z, radius; };
+    const std::array ends{EndRim{"near-end", "near-rim", 0, nearRadius}, EndRim{"far-end", "far-rim", length, farRadius}};
+    const auto edges = mapShapes(part.solid, TopAbs_EDGE);
+    for (const auto &end : ends) {
+        // Follow the authored cap through exact cut history and name its actual outer boundary.
+        const auto capKey = subshapeKey(group, end.cap, seed);
+        const auto *cap = resolve(&part, TopAbs_FACE, capKey.c_str());
+        if (!cap) { continue; }
+        const auto wireEdges = mapShapes(BRepTools::OuterWire(TopoDS::Face(*cap)), TopAbs_EDGE);
+        if (wireEdges.Extent() != 1) { continue; }
+        const auto &edge = wireEdges(1);
+        const auto circle = completeCircle(TopoDS::Edge(edge));
+        const gp_Circ nominal(gp_Ax2(gp_Pnt(0, 0, end.z), gp_Dir(0, 0, 1)), end.radius);
+        const auto ordinal = static_cast<uint32_t>(edges.FindIndex(edge));
+        if (!ordinal || !circle || !sameCircle(*circle, nominal)) { continue; }
+
+        const auto rimKey = subshapeKey(group, end.rim, seed);
+        auto *tag = findTag(part.tags, [&](const auto &entry) {
+            return entry.shape.IsSame(edge);
+        });
+        if (!tag) { part.tags.push_back({edge, rimKey, ordinal}); }
+        else if (tag->key != rimKey) { part.referenceAliases.push_back(*tag); tag->key = rimKey; }
+        part.invalidateLookupCache();
+    }
+}
+
 std::unique_ptr<MCGShape> makeLeadCutter(const ThreadGroove &groove, const LeadShapeDimensions &dimensions,
                                        double length, int32_t start, const char *seed,
                                        const occ::handle<LeadProgress> &progress) {
@@ -5817,10 +5849,11 @@ MCGStatus constructLeadPart(const LeadShapeDimensions &d, const MCGShape *screw,
     const bool nut = screw != nullptr;
     const double length = nut ? d.nutLength : d.screwLength;
     const double stockRadius = nut ? d.nutOuter() : d.major;
+    const char *stockGroup = nut ? "matching-nut" : "lead-screw";
     const auto cylinder = [&](double radius, double depth, double z, const char *group) {
         return makeLeadCylinder(radius, depth, z, seed, group, seam);
     };
-    auto part = cylinder(stockRadius, length, 0, nut ? "matching-nut" : "lead-screw");
+    auto part = cylinder(stockRadius, length, 0, stockGroup);
     MCGProperties measured{};
     const auto stockFailure = status(MCG_INVALID_SHAPE, "The lead screw or nut blank failed dimensional validation.");
     if (oneValidSolid(part->solid, measured).code != MCG_OK) { return stockFailure; }
@@ -5881,6 +5914,7 @@ MCGStatus constructLeadPart(const LeadShapeDimensions &d, const MCGShape *screw,
         return status(MCG_INVALID_SHAPE, "The nut flanks do not match the source screw at the selected clearance.", MCG_INPUT_AMOUNT);
     }
     if (leadCancelled(progress)) { return cancelledLeadPart(); }
+    publishLeadStockRims(*part, stockGroup, seed, length, nut ? stockRadius : reliefRadius, stockRadius);
     *out = part.release();
     return status();
 }
@@ -8624,11 +8658,24 @@ void aliasRigidSubshapes(MCGShape &output, const MCGShape &input, const BRepBuil
 
 MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transform,
                                  const char *failure, MCGShape **out) {
+    // A direct, unit rigid transform preserves the source solid's volume.
+    // Integrating reoriented trimmed splines can otherwise vary with the
+    // world-space quadrature plane. Revalidate topology and bounds in world space.
+    std::optional<double> rigidVolume;
+    if (transform.ScaleFactor() == 1 && !transform.IsNegative()) {
+        rigidVolume = target.rigidVolume;
+        if (!rigidVolume) {
+            MCGProperties source{};
+            if (const auto check = oneValidSolid(target.solid, source); check.code != MCG_OK) { return check; }
+            rigidVolume = source.volume;
+        }
+    }
     BRepBuilderAPI_Transform operation(target.solid, transform, true);
     if (!operation.IsDone()) { return status(MCG_KERNEL_ERROR, failure); }
     MCGProperties measured{};
-    if (const auto check = oneValidSolid(operation.Shape(), measured); check.code != MCG_OK) { return check; }
+    if (const auto check = oneValidSolid(operation.Shape(), measured, kEnvelopeLimit, rigidVolume); check.code != MCG_OK) { return check; }
     auto result = makeResultShape(soleSolid(operation.Shape()), target.bodyKey);
+    result->rigidVolume = rigidVolume;
     mapHistory(*result, operation, {&target});
     if (!transform.IsNegative()) { aliasRigidSubshapes(*result, target, operation); }
     if (!target.filletFaceKeys.empty() || !target.chamferFaceKeys.empty()) {

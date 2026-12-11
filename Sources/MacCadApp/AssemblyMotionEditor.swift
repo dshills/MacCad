@@ -125,6 +125,38 @@ struct AssemblyMotionEditor: View {
         }
     }
 
+    private struct DriveDraft: Identifiable, Equatable {
+        let id: CADID
+        var name: String
+        var shaft: ScrewDrive.Endpoint?
+        var nut: ScrewDrive.Endpoint?
+        var angle: NumberDraft
+
+        init(_ drive: ScrewDrive, unit: LengthUnit) {
+            id = drive.id
+            name = drive.name
+            shaft = drive.shaft
+            nut = drive.nut
+            angle = NumberDraft(drive.angle, kind: .hinge, unit: unit)
+        }
+
+        init(name: String, pair: ScrewDrive.Pair?, unit: LengthUnit) {
+            id = CADID()
+            self.name = name
+            shaft = pair?.shaft
+            nut = pair?.nut
+            angle = NumberDraft(0, kind: .hinge, unit: unit)
+        }
+
+        var hasPair: Bool { shaft != nil && nut != nil }
+
+        func drive(unit: LengthUnit) throws -> ScrewDrive {
+            guard let shaft, let nut else { throw SketchError.invalid("Choose a matching nut for the screw drive.") }
+            return try ScrewDrive(id: id, name: name.trimmingCharacters(in: .whitespacesAndNewlines), shaft: shaft, nut: nut,
+                                  angle: angle.value(kind: .hinge, unit: unit))
+        }
+    }
+
     private struct FaceChoice: Identifiable {
         let ordinal: UInt32
         let key: String
@@ -133,11 +165,12 @@ struct AssemblyMotionEditor: View {
 
     private struct TravelRequest: Equatable {
         let joint: CADID
-        let layout: [AssemblyJoint]
+        let layout: AssemblyConfiguration
     }
 
     @ObservedObject var document: SceneDocument
     @State private var drafts: [JointDraft]
+    @State private var driveDrafts: [DriveDraft]
     @State private var selectedID: CADID?
     @State private var travelRequest: TravelRequest?
     @Environment(\.colorScheme) private var colorScheme
@@ -145,21 +178,51 @@ struct AssemblyMotionEditor: View {
 
     init(document: SceneDocument) {
         self.document = document
-        _drafts = State(initialValue: document.assemblyMotionJoints.map { JointDraft($0, unit: document.unit) })
-        _selectedID = State(initialValue: document.assemblyMotionJoints.first?.id)
+        let saved = document.assemblyMotionConfiguration, unit = document.unit
+        var drives = saved.drives.map { DriveDraft($0, unit: unit) }
+        let selected: CADID?
+        switch document.assemblyMotionStart {
+        case .standard:
+            selected = saved.joints.first?.id ?? saved.drives.first?.id
+        case .selectDrive(let id):
+            selected = id
+        case .createDrive(let preferredNut):
+            let unavailable = Set(saved.joints.map(\.child.bodyID) + saved.drives.flatMap { [$0.shaft.bodyID, $0.nut.bodyID] })
+            let pairs = document.screwDrivePairs(excluding: unavailable)
+            let pair = pairs.first { $0.nut.bodyID == preferredNut } ?? (pairs.count == 1 ? pairs.first : nil)
+            let name = Self.availableName("Screw Drive", used: saved.joints.map(\.name) + saved.drives.map(\.name))
+            let draft = DriveDraft(name: name, pair: pair, unit: unit)
+            drives.append(draft)
+            selected = draft.id
+        }
+        _drafts = State(initialValue: saved.joints.map { JointDraft($0, unit: unit) })
+        _driveDrafts = State(initialValue: drives)
+        _selectedID = State(initialValue: selected)
     }
 
     private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
     private var unit: LengthUnit { document.unit }
     private var selectedDraft: JointDraft? { drafts.first { $0.id == selectedID } }
+    private var selectedDrive: DriveDraft? { driveDrafts.first { $0.id == selectedID } }
     private var bodyNames: BodyDisplayNames { document.bodyDisplayNames }
     private var eligibleBodies: [EvaluatedBody] { document.part.bodies.filter { !faceChoices(on: $0.id).isEmpty } }
+    private var driveBodyIDs: Set<CADID> {
+        Set(driveDrafts.flatMap { [$0.shaft?.bodyID, $0.nut?.bodyID].compactMap { $0 } })
+    }
+    private var canAddPlanarJoint: Bool { eligibleBodies.count >= 2 && eligibleBodies.contains { !driveBodyIDs.contains($0.id) } }
     private var isPickingFace: Bool { document.assemblyMotionFaceRole != nil }
+    private var jointIDs: [CADID] { drafts.map(\.id) + driveDrafts.map(\.id) }
+    private var hasJointCapacity: Bool { jointIDs.count < AssemblyJoint.maximumCount }
+
+    private func draftConfiguration() throws -> AssemblyConfiguration {
+        try AssemblyConfiguration(joints: drafts.map { try $0.joint(unit: unit) },
+                                  drives: driveDrafts.map { try $0.drive(unit: unit) })
+    }
 
     var body: some View {
-        let validation = Result { try drafts.map { try $0.joint(unit: unit) } }
+        let validation = Result { try draftConfiguration() }
         let layout = try? validation.get()
-        let hasChanges = layout != document.assemblyMotionJoints
+        let hasChanges = layout != document.assemblyMotionConfiguration
         let canApply = layout.map { hasChanges && document.canApplyAssemblyMotion($0) } ?? false
         return VStack(alignment: .leading, spacing: 10) {
             Text("Assembly Motion").font(.headline).accessibilityAddTraits(.isHeader)
@@ -172,11 +235,17 @@ struct AssemblyMotionEditor: View {
                         if let travelRequest, travelRequest.joint == draft.id, travelRequest.layout == layout {
                             travelResults(kind: draft.kind)
                         }
-                    } else if eligibleBodies.count < 2 {
-                        Text("Add two bodies with planar faces to create a joint.")
+                    } else if let draft = selectedDrive {
+                        driveFields(draft)
+                        driveActions(draft, layout: layout, hasChanges: hasChanges)
+                        if let travelRequest, travelRequest.joint == draft.id, travelRequest.layout == layout {
+                            travelResults(kind: .hinge, signed: true)
+                        }
+                    } else if eligibleBodies.count < 2 && availableDrivePairs().isEmpty {
+                        Text("Add two bodies with planar faces or build a lead screw and matching nut.")
                             .font(.callout).foregroundStyle(.secondary)
                     } else {
-                        Text("Add a Fixed, Hinge, or Slider joint to connect two bodies.")
+                        Text("Choose Add Joint to connect bodies.")
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     if let report = document.assemblyMotionInterference { overlapSummary(report) }
@@ -190,6 +259,9 @@ struct AssemblyMotionEditor: View {
                 let missingFaces = drafts.first { !$0.parent.isComplete || !$0.child.isComplete }
                 if let missingFaces {
                     Text("Choose the fixed and moving faces for \(jointTitle(missingFaces)).")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else if driveDrafts.contains(where: { !$0.hasPair }) {
+                    Text("Choose a matching nut for the screw drive.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else {
                     ErrorBanner(message: error.localizedDescription).font(.caption)
@@ -217,9 +289,10 @@ struct AssemblyMotionEditor: View {
             .controlSize(.small)
         }
         .padding(14)
-        .onChange(of: document.assemblyMotionJoints) { _, joints in
-            drafts = joints.map { JointDraft($0, unit: unit) }
-            if !drafts.contains(where: { $0.id == selectedID }) { selectedID = drafts.first?.id }
+        .onChange(of: document.assemblyMotionConfiguration) { _, configuration in
+            drafts = configuration.joints.map { JointDraft($0, unit: unit) }
+            driveDrafts = configuration.drives.map { DriveDraft($0, unit: unit) }
+            if !jointIDs.contains(where: { $0 == selectedID }) { selectedID = jointIDs.first }
             travelRequest = nil
         }
         .onChange(of: document.assemblyMotionFaceSelection) { _, selection in
@@ -232,22 +305,30 @@ struct AssemblyMotionEditor: View {
     private var jointPicker: some View {
         HStack(spacing: 8) {
             Picker("Joint", selection: $selectedID) {
-                if drafts.isEmpty { Text("No joints").tag(nil as CADID?) }
+                if jointIDs.isEmpty { Text("No joints").tag(nil as CADID?) }
                 ForEach(drafts) { draft in
                     let title = jointTitle(draft)
+                    Text(document.assemblyMotionDiagnostics[draft.id] == nil ? title : "Unavailable · " + title)
+                        .tag(Optional(draft.id))
+                }
+                ForEach(driveDrafts) { draft in
+                    let title = draft.name.isEmpty ? "Screw Drive" : draft.name
                     Text(document.assemblyMotionDiagnostics[draft.id] == nil ? title : "Unavailable · " + title)
                         .tag(Optional(draft.id))
                 }
             }
             Menu {
                 ForEach(AssemblyJoint.Kind.allCases, id: \.self) { kind in
-                    Button(kindTitle(kind)) { addJoint(kind) }
+                    Button(kindTitle(kind)) { addJoint(kind) }.disabled(!canAddPlanarJoint)
                 }
+                Button("Screw Drive") { addDrive() }
+                    .disabled(availableDrivePairs().isEmpty)
+                    .help("Connect an original lead screw and its matching nut")
             } label: {
                 Label("Add Joint", systemImage: "plus")
             }
             .fixedSize()
-            .disabled(eligibleBodies.count < 2 || drafts.count >= AssemblyJoint.maximumCount)
+            .disabled(!hasJointCapacity || !canAddPlanarJoint && availableDrivePairs().isEmpty)
         }
         .disabled(isPickingFace)
     }
@@ -280,7 +361,7 @@ struct AssemblyMotionEditor: View {
     private func anchorFields(_ draft: JointDraft, side: Side) -> some View {
         let anchor = draft.anchor(for: side)
         let other = draft.anchor(for: side == .parent ? .child : .parent).bodyID
-        let bodies = eligibleBodies.filter { $0.id != other }
+        let bodies = eligibleBodies.filter { $0.id != other && (side == .parent || !driveBodyIDs.contains($0.id)) }
         let choices = anchor.bodyID.map(faceChoices(on:)) ?? []
         let active = document.assemblyMotionFaceRole == side.viewportRole
         let visible = Set(document.part.visibleBodies.map(\.id))
@@ -381,9 +462,8 @@ struct AssemblyMotionEditor: View {
                 .accessibilityLabel("Joint " + title.lowercased())
                 .accessibilityValue(amount(sliderValue, kind: draft.kind))
             }
-            if let axis = document.assemblyMotionAxis(for: draft.id) {
-                let direction = [axis.x, axis.y, axis.z].map { Dimensions.formatMeasurement($0, fractionDigits: 4, grouped: false) }
-                LabeledContent("Axis X, Y, Z", value: direction.joined(separator: ", "))
+            if let axis = axisText(for: draft.id) {
+                LabeledContent("Axis X, Y, Z", value: axis)
                     .font(.caption).monospacedDigit()
             } else {
                 Text("The fixed face’s outward normal sets the positive axis.")
@@ -392,9 +472,9 @@ struct AssemblyMotionEditor: View {
         }
     }
 
-    private func jointActions(_ draft: JointDraft, layout: [AssemblyJoint]?, hasChanges: Bool) -> some View {
-        let travel = layout.flatMap { joints -> (start: Double, end: Double)? in
-            guard let current = joints.first(where: { $0.id == draft.id }) else { return nil }
+    private func jointActions(_ draft: JointDraft, layout: AssemblyConfiguration?, hasChanges: Bool) -> some View {
+        let travel = layout.flatMap { configuration -> (start: Double, end: Double)? in
+            guard let current = configuration.joints.first(where: { $0.id == draft.id }) else { return nil }
             let saved = document.assemblyMotionJoints.first { $0.id == draft.id }?.position ?? 0
             return (min(current.maximum, max(current.minimum, saved)), current.position)
         }
@@ -404,7 +484,7 @@ struct AssemblyMotionEditor: View {
                 Button("Check Travel", systemImage: "ruler") {
                     guard let layout else { return }
                     travelRequest = TravelRequest(joint: draft.id, layout: layout)
-                    document.checkAssemblyTravel(draft.id, joints: layout)
+                    document.checkAssemblyTravel(draft.id, configuration: layout)
                 }
                 .disabled(!hasTravel || document.isWorking)
                 .help(hasTravel ? "Check overlap from the saved position to the proposed position"
@@ -414,19 +494,137 @@ struct AssemblyMotionEditor: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Menu("Joint Actions") {
-                if document.assemblyMotionJoints.contains(where: { $0.id == draft.id }) {
-                    Button("Detach at Current Pose") { document.detachAssemblyJoint(draft.id) }
-                        .disabled(hasChanges || document.isWorking || document.assemblyMotionDiagnostics[draft.id] != nil)
-                        .help(hasChanges ? "Apply the draft before detaching its new position"
-                              : "Remove the joint and keep the current body placement")
-                }
-                Button("Remove Joint", role: .destructive) { removeJoint(draft.id) }
-                    .help("Remove the joint and return the body to its authored placement")
-            }
+            connectionActions(draft.id, isDrive: false, hasChanges: hasChanges)
         }
         .controlSize(.small)
         .disabled(isPickingFace)
+    }
+
+    private func driveFields(_ draft: DriveDraft) -> some View {
+        let pairs = availableDrivePairs(excluding: draft.id)
+        let currentPair = pairs.first { $0.nut == draft.nut && $0.shaft == draft.shaft }
+        return VStack(alignment: .leading, spacing: 8) {
+            LabeledContent("Name") {
+                TextField("Screw drive name", text: driveBinding(draft, \.name))
+                    .labelsHidden().accessibilityLabel("Screw drive name").focused($editingText, equals: .name)
+                    .frame(maxWidth: 180)
+            }
+            LabeledContent("Type", value: "Screw Drive")
+            Picker("Matching Nut", selection: Binding(get: { draft.nut }, set: { endpoint in
+                guard let endpoint, let pair = pairs.first(where: { $0.nut == endpoint }) else { return }
+                updateDrive(draft.id) { $0.shaft = pair.shaft; $0.nut = pair.nut }
+            })) {
+                Text("Choose a matching nut").tag(nil as ScrewDrive.Endpoint?).disabled(draft.nut != nil)
+                if let nut = draft.nut, currentPair == nil {
+                    Text("Unavailable · " + bodyNames.label(for: nut.bodyID)).tag(Optional(nut)).disabled(true)
+                }
+                ForEach(pairs, id: \.nut) { pair in
+                    Text(bodyNames.label(for: pair.nut.bodyID, includingVisibility: true)).tag(Optional(pair.nut))
+                }
+            }
+            .disabled(pairs.isEmpty || isPickingFace)
+            if let shaft = draft.shaft {
+                LabeledContent("Lead Screw", value: bodyNames.label(for: shaft.bodyID, includingVisibility: true))
+            }
+            if let pair = currentPair {
+                screwDriveMotion(draft, pair: pair)
+            } else if draft.hasPair {
+                Text("Choose an available matching nut to repair this drive. You can also remove the joint to restore the authored positions.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if let message = document.assemblyMotionDiagnostics[draft.id] {
+                Label(message, systemImage: "exclamationmark.link")
+                    .font(.caption).foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func screwDriveMotion(_ draft: DriveDraft, pair: ScrewDrive.Pair) -> some View {
+        let travel = pair.travel
+        let range = travel.minimumAngle...travel.maximumAngle
+        let angle = try? draft.angle.value(kind: .hinge, unit: unit)
+        let nutPosition = angle.flatMap { try? travel.nutPosition(for: $0) }
+        let screw = document.leadScrewParameters(for: pair.shaft.version)
+        return VStack(alignment: .leading, spacing: 7) {
+            if let screw {
+                LabeledContent("Thread Profile", value: "\(screw.family.title) · \(travel.hand.title)").font(.caption)
+            } else {
+                LabeledContent("Hand", value: travel.hand.title).font(.caption)
+            }
+            LabeledContent("Lead per Turn", value: unit.formatEditableLength(travel.lead)).font(.caption).monospacedDigit()
+            LabeledContent("Angle Limits", value: "\(signedAngle(range.lowerBound)) to \(signedAngle(range.upperBound))")
+                .font(.caption).monospacedDigit()
+            LabeledContent("Screw Angle (°)") {
+                TextField("Screw Angle", text: driveBinding(draft, \.angle.text))
+                    .labelsHidden().accessibilityLabel("Screw angle").focused($editingText, equals: .position)
+                    .frame(maxWidth: 120)
+            }
+            if range.lowerBound < range.upperBound {
+                let sliderValue = min(range.upperBound, max(range.lowerBound, angle ?? 0))
+                Slider(value: Binding(get: { sliderValue }, set: { value in
+                    updateDrive(draft.id, livePreview: true) { $0.angle = NumberDraft(value, kind: .hinge, unit: unit) }
+                }), in: range)
+                .accessibilityLabel("Screw angle").accessibilityValue(signedAngle(sliderValue))
+            }
+            if let nutPosition {
+                LabeledContent("Nut Position", value: unit.formatEditableLength(nutPosition))
+                    .font(.caption).monospacedDigit().help("Distance from the start of the lead screw")
+            } else if angle != nil {
+                Text("The angle must keep the nut on the threaded shaft.")
+                    .font(.caption).foregroundStyle(style.invalid)
+                Button("Reset Angle to 0°") {
+                    updateDrive(draft.id) { $0.angle = NumberDraft(0, kind: .hinge, unit: unit) }
+                }.controlSize(.small)
+            }
+            if let axis = axisText(for: draft.id) {
+                LabeledContent("Axis X, Y, Z", value: axis).font(.caption).monospacedDigit()
+            }
+            let direction = travel.hand == .right ? "toward" : "away from"
+            Text("A positive angle turns the screw about its positive axis and moves the nut \(direction) the shaft start.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .disabled(isPickingFace)
+    }
+
+    private func driveActions(_ draft: DriveDraft, layout: AssemblyConfiguration?, hasChanges: Bool) -> some View {
+        let current = layout?.drives.first { $0.id == draft.id }
+        let saved = document.assemblyMotionScrewDrives.first { $0.id == draft.id }?.angle ?? 0
+        let travel = availableDrivePairs(excluding: draft.id).first { $0.shaft == draft.shaft && $0.nut == draft.nut }?.travel
+        let validTravel = current.flatMap { drive -> Double? in
+            guard let travel, (try? travel.nutPosition(for: drive.angle)) != nil,
+                  drive.angle != saved else { return nil }
+            return drive.angle
+        }
+        return VStack(alignment: .leading, spacing: 7) {
+            Button("Check Travel", systemImage: "ruler") {
+                guard let layout else { return }
+                travelRequest = TravelRequest(joint: draft.id, layout: layout)
+                document.checkAssemblyTravel(draft.id, configuration: layout)
+            }.disabled(validTravel == nil || document.isWorking)
+                .help("Check overlap at five angles between the saved and proposed positions")
+            if let validTravel {
+                Text("Sample from \(signedAngle(saved)) to \(signedAngle(validTravel)).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            connectionActions(draft.id, isDrive: true, hasChanges: hasChanges)
+        }
+        .controlSize(.small)
+        .disabled(isPickingFace)
+    }
+
+    private func connectionActions(_ id: CADID, isDrive: Bool, hasChanges: Bool) -> some View {
+        let saved = isDrive ? document.assemblyMotionScrewDrives.contains { $0.id == id }
+            : document.assemblyMotionJoints.contains { $0.id == id }
+        return Menu("Joint Actions") {
+            if saved {
+                Button("Detach at Current Pose") { document.detachAssemblyJoint(id) }
+                    .disabled(hasChanges || document.isWorking || document.assemblyMotionDiagnostics[id] != nil)
+                    .help(hasChanges ? "Apply the draft before detaching its new position"
+                          : isDrive ? "Keep the current screw and nut positions" : "Keep the current body placement")
+            }
+            Button("Remove Joint", role: .destructive) { removeJoint(id) }
+                .help(isDrive ? "Return the screw and nut to their authored positions" : "Return the body to its authored placement")
+        }
     }
 
     private func overlapSummary(_ report: AssemblyInterference.Report) -> some View {
@@ -456,17 +654,26 @@ struct AssemblyMotionEditor: View {
         .background(style.window, in: RoundedRectangle(cornerRadius: 6))
     }
 
-    @ViewBuilder private func travelResults(kind: AssemblyJoint.Kind) -> some View {
+    @ViewBuilder private func travelResults(kind: AssemblyJoint.Kind, signed: Bool = false) -> some View {
         let samples = document.assemblyMotionTravel
         if !samples.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
                 Text("Travel Check").font(.caption.weight(.semibold))
+                Text("Five sampled positions").font(.caption).foregroundStyle(.secondary)
                 ForEach(Array(samples.enumerated()), id: \.offset) { _, sample in
-                    LabeledContent(amount(sample.value, kind: kind)) {
+                    let position = signed ? signedAngle(sample.value) : amount(sample.value, kind: kind)
+                    LabeledContent(position) {
                         Label(overlapTitle(sample.report), systemImage: overlapIcon(sample.report))
                             .foregroundStyle(overlapColor(sample.report))
                     }
                     .font(.caption).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                    if !sample.report.issues.isEmpty {
+                        DisclosureGroup("Unverified at \(position)") {
+                            ForEach(Array(sample.report.issues.enumerated()), id: \.offset) { _, issue in
+                                Text(issueText(issue)).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }.font(.caption)
+                    }
                 }
                 if samples.count < AssemblyInterference.travelSampleCount || samples.contains(where: { !$0.report.isComplete }) {
                     Text("Travel check incomplete.").font(.caption).foregroundStyle(style.count)
@@ -514,6 +721,14 @@ struct AssemblyMotionEditor: View {
         kind == .hinge ? Dimensions.formatAngle(value) + "°" : Dimensions.format(value, unit: unit) + " " + unit.rawValue
     }
 
+    private func signedAngle(_ value: Double) -> String { (value > 0 ? "+" : "") + amount(value, kind: .hinge) }
+
+    private func axisText(for id: CADID) -> String? {
+        guard let axis = document.assemblyMotionAxis(for: id) else { return nil }
+        return [axis.x, axis.y, axis.z].map { Dimensions.formatMeasurement($0, fractionDigits: 4, grouped: false) }
+            .joined(separator: ", ")
+    }
+
     private func kindTitle(_ kind: AssemblyJoint.Kind) -> String { kind.rawValue.capitalized }
     private func jointTitle(_ draft: JointDraft) -> String {
         draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? kindTitle(draft.kind) : draft.name
@@ -533,8 +748,17 @@ struct AssemblyMotionEditor: View {
                 set: { value in update(draft.id) { $0[keyPath: path] = value } })
     }
 
+    private func driveBinding<Value>(_ draft: DriveDraft, _ path: WritableKeyPath<DriveDraft, Value>) -> Binding<Value> {
+        Binding(get: { (driveDrafts.first { $0.id == draft.id } ?? draft)[keyPath: path] },
+                set: { value in updateDrive(draft.id) { $0[keyPath: path] = value } })
+    }
+
     private func adoptPickedFace(_ key: String, body: CADID, side: Side, joint: CADID) {
         guard let draft = drafts.first(where: { $0.id == joint }) else { return }
+        guard side == .parent || !driveBodyIDs.contains(body) else {
+            document.report(SketchError.invalid("The moving body already belongs to a screw drive."))
+            return
+        }
         let other = draft.anchor(for: side == .parent ? .child : .parent).bodyID
         guard body != other, faceChoices(on: body).contains(where: { $0.key == key }) else {
             document.report(SketchError.invalid("Choose a persistent planar face on a different body."))
@@ -547,24 +771,51 @@ struct AssemblyMotionEditor: View {
 
     private func addJoint(_ kind: AssemblyJoint.Kind) {
         let bodies = eligibleBodies
-        guard bodies.count >= 2, drafts.count < AssemblyJoint.maximumCount else { return }
-        let selectedBody = document.selectedBody.flatMap { selected in bodies.first { $0.id == selected }?.id }
-        let moving = selectedBody ?? (bodies.count == 2 ? bodies[1].id : nil)
+        guard canAddPlanarJoint, hasJointCapacity else { return }
+        let movingOptions = bodies.filter { !driveBodyIDs.contains($0.id) }
+        let selectedBody = document.selectedBody.flatMap { selected in movingOptions.first { $0.id == selected }?.id }
+        let moving = selectedBody ?? (bodies.count == 2 ? movingOptions.last?.id : nil)
         let fixed = bodies.count == 2 ? bodies.first { $0.id != moving }?.id : nil
-        let names = Set(drafts.map(\.name))
-        var suffix = 1
-        let title = kindTitle(kind)
-        while names.contains("\(title) \(suffix)") { suffix += 1 }
-        let draft = JointDraft(name: "\(title) \(suffix)", kind: kind, fixed: fixed, moving: moving, unit: unit)
+        let name = Self.availableName(kindTitle(kind), used: drafts.map(\.name) + driveDrafts.map(\.name))
+        let draft = JointDraft(name: name, kind: kind, fixed: fixed, moving: moving, unit: unit)
         drafts.append(draft)
         selectedID = draft.id
         invalidatePreview()
     }
 
+    private func availableDrivePairs(excluding driveID: CADID? = nil) -> [ScrewDrive.Pair] {
+        guard document.featureInsertion == nil else { return [] }
+        let claimed = driveDrafts.filter { $0.id != driveID }.flatMap { [$0.shaft?.bodyID, $0.nut?.bodyID].compactMap { $0 } }
+            + drafts.compactMap(\.child.bodyID)
+        return document.screwDrivePairs(excluding: Set(claimed))
+    }
+
+    private func addDrive() {
+        let pairs = availableDrivePairs()
+        guard hasJointCapacity, !pairs.isEmpty else { return }
+        let selection = document.selectedBody ?? document.selectedRecord?.outputs.first?.bodyId
+        let matching = pairs.filter { $0.shaft.bodyID == selection || $0.nut.bodyID == selection }
+        let pair = matching.count == 1 ? matching.first : (pairs.count == 1 ? pairs.first : nil)
+        let name = Self.availableName("Screw Drive", used: drafts.map(\.name) + driveDrafts.map(\.name))
+        let draft = DriveDraft(name: name, pair: pair, unit: unit)
+        driveDrafts.append(draft)
+        selectedID = draft.id
+        invalidatePreview()
+    }
+
+    private static func availableName(_ title: String, used: [String]) -> String {
+        let names = Set(used)
+        var suffix = 1
+        while names.contains("\(title) \(suffix)") { suffix += 1 }
+        return "\(title) \(suffix)"
+    }
+
     private func removeJoint(_ id: CADID) {
-        guard let index = drafts.firstIndex(where: { $0.id == id }) else { return }
-        drafts.remove(at: index)
-        selectedID = drafts.isEmpty ? nil : drafts[min(index, drafts.count - 1)].id
+        guard let index = jointIDs.firstIndex(of: id) else { return }
+        drafts.removeAll { $0.id == id }
+        driveDrafts.removeAll { $0.id == id }
+        let remaining = jointIDs
+        selectedID = remaining.isEmpty ? nil : remaining[min(index, remaining.count - 1)]
         invalidatePreview()
     }
 
@@ -574,7 +825,20 @@ struct AssemblyMotionEditor: View {
         change(&draft)
         guard draft != drafts[index] else { return }
         drafts[index] = draft
-        if livePreview, let layout = try? drafts.map({ try $0.joint(unit: unit) }) {
+        updatePreview(livePreview: livePreview)
+    }
+
+    private func updateDrive(_ id: CADID, livePreview: Bool = false, change: (inout DriveDraft) -> Void) {
+        guard let index = driveDrafts.firstIndex(where: { $0.id == id }) else { return }
+        var draft = driveDrafts[index]
+        change(&draft)
+        guard draft != driveDrafts[index] else { return }
+        driveDrafts[index] = draft
+        updatePreview(livePreview: livePreview)
+    }
+
+    private func updatePreview(livePreview: Bool) {
+        if livePreview, let layout = try? draftConfiguration() {
             travelRequest = nil
             document.previewAssemblyMotion(layout)
         } else {

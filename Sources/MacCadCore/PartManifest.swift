@@ -734,6 +734,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
     private var explodedLayout: ExplodedViewLayout?
     private var savedAssemblyJoints: [AssemblyJoint]?
     public var assemblyJoints: [AssemblyJoint] { savedAssemblyJoints ?? [] }
+    private var savedScrewDrives: [ScrewDrive]?
+    public var screwDrives: [ScrewDrive] { savedScrewDrives ?? [] }
+    public var assemblyConfiguration: AssemblyConfiguration { .init(joints: assemblyJoints, drives: screwDrives) }
     public var explodedView: ExplodedViewLayout? {
         get { explodedLayout }
         set { explodedLayout = newValue?.groups.isEmpty == false ? newValue : nil }
@@ -745,12 +748,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case drawingLayouts = "shopDrawings"
         case explodedLayout = "explodedView"
         case savedAssemblyJoints = "assemblyJoints"
+        case savedScrewDrives = "screwDrives"
     }
 
     public init(occt: String, documentId: CADID = CADID()) {
         self.documentId = documentId; revision = 0; displayLengthUnit = .mm
         features = []; parameters = nil; bodies = []; sketchVisibility = [:]; payloads = []; writtenWithOCCT = occt
-        drawingLayouts = nil; explodedLayout = nil; savedAssemblyJoints = nil
+        drawingLayouts = nil; explodedLayout = nil; savedAssemblyJoints = nil; savedScrewDrives = nil
     }
 
     public mutating func reidentify(_ id: CADID) { documentId = id }
@@ -789,7 +793,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-                                                           "shopDrawings", "explodedView", "assemblyJoints"])
+                                                           "shopDrawings", "explodedView", "assemblyJoints", "screwDrives"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
         documentId = try object.get("documentId"); revision = try object.get("revision")
         displayLengthUnit = try object.get("displayLengthUnit"); features = try object.get("features")
@@ -801,7 +805,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let layout: ExplodedViewLayout? = try object.getPresent("explodedView")
         explodedView = layout
         let joints: [AssemblyJoint]? = try object.getPresent("assemblyJoints")
-        try setAssemblyJoints(joints ?? [])
+        let drives: [ScrewDrive]? = try object.getPresent("screwDrives")
+        savedAssemblyJoints = nil; savedScrewDrives = nil
+        try setAssemblyConfiguration(.init(joints: joints ?? [], drives: drives ?? []))
         try validate()
     }
 
@@ -814,11 +820,16 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public func parameterValues() throws -> [String: ParameterValue] { try DocumentParameter.values(of: parameters ?? []) }
 
     public mutating func setAssemblyJoints(_ joints: [AssemblyJoint]) throws {
-        try AssemblyJoint.validate(joints)
-        savedAssemblyJoints = joints.isEmpty ? nil : joints
+        try setAssemblyConfiguration(.init(joints: joints, drives: screwDrives))
     }
 
-    mutating func clearAssemblyJoints() { savedAssemblyJoints = nil }
+    public mutating func setAssemblyConfiguration(_ configuration: AssemblyConfiguration) throws {
+        try AssemblyJoint.validate(configuration.joints, drives: configuration.drives, fittedLinks: [])
+        savedAssemblyJoints = configuration.joints.isEmpty ? nil : configuration.joints
+        savedScrewDrives = configuration.drives.isEmpty ? nil : configuration.drives
+    }
+
+    mutating func clearAssembly() { savedAssemblyJoints = nil; savedScrewDrives = nil }
 
     public mutating func renameParameter(_ oldName: String, to newName: String) throws {
         let definitions = parameters ?? []
@@ -885,7 +896,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     func validateResolved() throws {
-        if !assemblyJoints.isEmpty && features.contains(where: { !$0.projectedEdgeInputs.isEmpty }) {
+        if (!assemblyJoints.isEmpty || !screwDrives.isEmpty) && features.contains(where: { !$0.projectedEdgeInputs.isEmpty }) {
             throw SketchError.invalid("Assembly joints require a part without linked solid-edge projections. Make those sketch projections independent first.")
         }
         var identities: Set<CADID> = [documentId]
@@ -1116,9 +1127,17 @@ public struct PartManifest: Codable, Equatable, Sendable {
         for joint in assemblyJoints {
             try define(joint.id)
         }
-        let jointBodyIDs = Set(assemblyJoints.flatMap { [$0.parent.bodyID, $0.child.bodyID] })
+        for drive in screwDrives { try define(drive.id) }
+        let jointBodyIDs = Set(assemblyJoints.flatMap { [$0.parent.bodyID, $0.child.bodyID] }
+                               + screwDrives.flatMap { [$0.shaft.bodyID, $0.nut.bodyID] })
         guard jointBodyIDs.intersection(identities).isSubset(of: bodyIds) else {
             throw SketchError.invalid("An assembly joint references an identity that is not a body.")
+        }
+        for drive in screwDrives {
+            let endpoints = [drive.shaft, drive.nut]
+            guard endpoints.allSatisfy({ !identities.contains($0.featureID) || indexById[$0.featureID] != nil }) else {
+                throw SketchError.invalid("A screw drive must reference modeled hardware features.")
+            }
         }
         // A removed body may leave a drawing in place for Undo. It cannot resolve to any other kind of identity.
         guard drawingBodyIDs.intersection(identities).isSubset(of: bodyIds) else {
