@@ -2056,6 +2056,127 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(result.scene.properties.volume, 17_760, accuracy: 1e-7)
     }
 
+    @MainActor func testLinkedInstanceRebuildsNamedSourceAndPlacementThroughUndoAndReopen() async throws {
+        let service = geometry
+        let (history, source, stock) = try await makeStockHistory(size: Point2(8, 6), thickness: 4, geometry: service)
+        func parameters(depth: Int, offset: Int) throws -> [DocumentParameter] {
+            [
+                .init(name: "blank_depth", kind: .length, formula: try .init("\(depth) mm", unit: .mm)),
+                .init(name: "link_offset", kind: .length, formula: try .init("\(offset) mm", unit: .mm)),
+                .init(name: "link_turn", kind: .angle, formula: try .init("90 deg", unit: .mm))
+            ]
+        }
+        try await setParameters(parameters(depth: 4, offset: 30), in: history)
+        try await editFeature(stock.id, in: history) {
+            $0.expressions = [.init(field: .amount, formula: try .init("blank_depth", unit: .mm))]
+        }
+        XCTAssertTrue(try history.setBodyAppearance(.aluminum, for: source.id))
+        let link = try await add(.bodyInstance(.init(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(30, 10, 3),
+                                                     pivot: .bodyCentroid)),
+                                 inputs: [.target(source.version)], name: "Placed Blank",
+                                 expressions: [
+                                    .init(field: .translation(0), formula: try .init("link_offset", unit: .mm)),
+                                    .init(field: .rotation(2), formula: try .init("link_turn", unit: .mm))
+                                 ], to: history)
+        let copy = try bodyFor(link.id, in: history)
+        XCTAssertNotEqual(copy.id, source.id)
+        XCTAssertEqual(history.current.package.manifest.bodies.first { $0.id == copy.id }?.appearance, .aluminum)
+        XCTAssertTrue(try history.setBodyAppearance(.steel, for: copy.id))
+        let face = try await copy.planarFace(normal: SIMD3(0, 0, 1), offset: 7, geometry: service)
+        let initialSupport = try await service.frame(of: face, on: copy.scene.solid)
+        let attachment = try await add(.sketch(.init(frame: initialSupport, draft: try .rectangle(.zero, Point2(2, 1)))),
+                                       inputs: [.face(copy.version, face)], name: "Sketch on Instance", to: history)
+
+        func check(_ part: PartEvaluation, depth: Double, offset: Double) throws {
+            XCTAssertEqual(part.active, [source.id: source.version, copy.id: copy.version])
+            XCTAssertNil(part.consumer(of: source.version))
+            let stock = try XCTUnwrap(part.versions[source.version])
+            let placed = try XCTUnwrap(part.versions[copy.version])
+            XCTAssertEqual(stock.scene.properties.volume, 48 * depth, accuracy: 1e-7)
+            XCTAssertEqual(placed.scene.properties.volume, stock.scene.properties.volume, accuracy: 1e-7)
+            assertDistance(placed.scene.properties.minimum, SIMD3(offset + 1, 9, 3), accuracy: 1e-7)
+            assertDistance(placed.scene.properties.maximum, SIMD3(offset + 7, 17, 3 + depth), accuracy: 1e-7)
+            let feature = try XCTUnwrap(part.package.manifest.features.first { $0.id == link.id })
+            XCTAssertEqual(feature.outputs, [.init(copy.id, .create, Feature.bodyInstanceOutputKey(for: source.id))])
+            XCTAssertEqual(feature.inputs, [.target(source.version)])
+            let ancestry = try XCTUnwrap(part.independentBodyCopy(copy.version, producedBy: feature))
+            XCTAssertEqual(ancestry.source, source.version)
+            guard case .move(let rotation, let translation) = ancestry.placement else {
+                return XCTFail("Expected the evaluated rigid placement.")
+            }
+            assertDistance(rotation.act(SIMD3(4, 3, depth)) + translation, SIMD3(offset + 4, 13, depth + 3), accuracy: 1e-7)
+            XCTAssertEqual(part.states[attachment.id], .valid)
+            let frame = try XCTUnwrap(part.sketches[attachment.id]?.supportFrame)
+            assertDistance(frame.normal, initialSupport.normal, accuracy: 1e-7)
+            XCTAssertEqual(frame.origin.z, depth + 3, accuracy: 1e-7)
+            XCTAssertEqual(part.package.manifest.bodies.first { $0.id == source.id }?.appearance, .aluminum)
+            XCTAssertEqual(part.package.manifest.bodies.first { $0.id == copy.id }?.appearance, .steel)
+        }
+        try check(history.current, depth: 4, offset: 30)
+        try await setParameters(parameters(depth: 9, offset: 50), in: history, checkDownstream: true)
+        try check(history.current, depth: 9, offset: 50)
+        history.undo()
+        try check(history.current, depth: 4, offset: 30)
+        history.redo()
+        try check(history.current, depth: 9, offset: 50)
+        try await check(roundTrip(history, named: "Linked Instance.maccad"), depth: 9, offset: 50)
+    }
+
+    @MainActor func testLinkedInstanceInsertionRedirectsLaterReadersAndTheOriginalConsumer() async throws {
+        let (history, source, _) = try await makeStockHistory(size: Point2(8, 6), thickness: 4)
+        let (_, otherStock) = try await makeStock(in: history, size: Point2(2, 2), origin: Point2(-20, 0), thickness: 2)
+        let other = try bodyFor(otherStock.id, in: history)
+        func addLink(_ source: BodyVersion, x: Double) async throws -> (Feature, BodyVersion) {
+            let feature = try await add(.bodyInstance(.init(translation: SIMD3(x, 0, 0))),
+                                        inputs: [.target(source)], to: history)
+            return (feature, try bodyFor(feature.id, in: history).version)
+        }
+        let earlier = try await addLink(source.version, x: 25)
+        let firstAfter = try await addLink(source.version, x: 55)
+        let unrelated = try await addLink(other.version, x: -25)
+        let secondAfter = try await addLink(source.version, x: 85)
+        let consumer = try await add(.transform(.init(translation: SIMD3(0, 0, 4))), inputs: [.target(source.version)], to: history)
+        let advancedSource = BodyVersion(source.id, consumer.id)
+        let downstream = try await addLink(advancedSource, x: 115)
+        let inserted = Feature(.bodyScale(try .init(factor: 2)), inputs: [.target(source.version)])
+        let updatedSource = BodyVersion(source.id, inserted.id)
+        let strict = try await history.prepareInsertion(inserted, before: firstAfter.0.id, continuingBody: false)
+        XCTAssertEqual(Set(strict.downstreamProblems.map(\.id)), [firstAfter.0.id, secondAfter.0.id, consumer.id, downstream.0.id])
+        let continuation = try await history.prepareInsertion(inserted, before: firstAfter.0.id, continuingBody: true)
+        XCTAssertEqual(continuation.insertionContinuation, consumer.id)
+        XCTAssertTrue(continuation.downstreamProblems.isEmpty)
+        try history.commit(continuation)
+
+        func check(_ part: PartEvaluation) throws {
+            func readTarget(_ feature: Feature) -> [FeatureInput]? {
+                part.package.manifest.features.first { $0.id == feature.id }?.inputs
+            }
+            XCTAssertEqual(readTarget(earlier.0), [.target(source.version)])
+            XCTAssertEqual(readTarget(unrelated.0), [.target(other.version)])
+            XCTAssertEqual(readTarget(firstAfter.0), [.target(updatedSource)])
+            XCTAssertEqual(readTarget(secondAfter.0), [.target(updatedSource)])
+            XCTAssertEqual(readTarget(consumer), [.target(updatedSource)])
+            XCTAssertEqual(readTarget(downstream.0), [.target(advancedSource)])
+            XCTAssertEqual(part.active[source.id], advancedSource)
+            for (feature, version, volume) in [
+                (earlier.0, earlier.1, 192.0), (unrelated.0, unrelated.1, 8.0),
+                (firstAfter.0, firstAfter.1, 1536.0), (secondAfter.0, secondAfter.1, 1536.0),
+                (downstream.0, downstream.1, 1536.0)
+            ] {
+                XCTAssertEqual(part.states[feature.id], .valid)
+                XCTAssertEqual(part.active[version.bodyId], version)
+                XCTAssertEqual(try XCTUnwrap(part.versions[version]).scene.properties.volume, volume, accuracy: 1e-7)
+            }
+        }
+        try check(history.current)
+        history.undo()
+        XCTAssertEqual(history.current.active[firstAfter.1.bodyId], firstAfter.1)
+        XCTAssertEqual(try XCTUnwrap(history.current.versions[firstAfter.1]).scene.properties.volume, 192, accuracy: 1e-7)
+        history.redo()
+        try check(history.current)
+        try await check(roundTrip(history, named: "Edited Instance Source.maccad"))
+    }
+
     @MainActor func testBodyPatternKeepsSourceAndRestoresNamedCopyAfterCountChanges() async throws {
         let (history, seed, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 3)
         func definitions(rows: Int, spacing: Int) throws -> [DocumentParameter] {

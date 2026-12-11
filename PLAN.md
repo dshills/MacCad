@@ -31,14 +31,17 @@ The first integration path is P01 → P02 → P04 → P05 → P06 → P08. P03 a
 
 ## PlainCAD workflow parity
 
-Use the current PlainCAD workflows as the functional baseline. Verify each MacCad increment through the native application, model replay, and the full hosted suite. Keep MacCad's existing solid-modeling, exact inspection, and repair workflows available.
+Use the working features in PlainCAD's `specs/working-cad/CAPABILITY_MATRIX.md` as the functional baseline. The initial comparison used PlainCAD commit `5cc47dc`. Recheck the matrix and its linked workflow specs before claiming parity. Verify each MacCad increment through the native application, model replay, and the full hosted suite. Keep MacCad's existing solid-modeling, exact inspection, and repair workflows available.
 
 | Priority | MacCad milestone | Acceptance |
 | --- | --- | --- |
 | 1 | Editable sketch DXF and drawing tolerances. Begin with full-scale planar ASCII sketch exchange and saved overall tolerances, then add placed hole and pocket dimensions, detail crops, and drawing SVG/DXF. | Import an inch profile with openings, edit it, build a solid, and export the corrected profile at full scale. Rebuild a part and confirm its symmetric and asymmetric tolerances remain on the PDF. |
-| 2 | Component definitions and linked instances, then rigid, hinge, and slider joints. Add reusable assemblies and screw-drive motion after rigid placement and repair are stable. | Edit one source part and verify each instance rebuilds at its own pose. Reopen a moving fixture, drive a joint, and check current and sampled interference. |
+| 2 | Linked instances, component-local definitions and independent copies, then rigid, hinge, and slider joints. Add reusable part and assembly insertion, linked fitted parts, and screw-drive motion. | Edit one source part and verify each instance rebuilds at its own pose. Move a linked component independently of its source and detach a copy with its own editable history. Reopen a moving fixture, drive a joint, and check current and sampled interference. |
 | 3 | Named configurations and fabrication packages. | Compare parameter variants without changing the active design. Export one selected variant as an editable part, STEP, per-body STL, drawing, and parts list. |
 | 4 | Fastener and hole presets, expanded thread series and handedness, and lead screws with matching nuts. | Check the stock and tool geometry, verify compatible threads and clearances, and retain the machining callouts through replay and export. |
+| 5 | Fabrication screening, component libraries, and reusable project handoff. Cover PlainCAD's bounded FDM, CNC, and laser checks, correction previews, library backup and import, and parts lists. | Reproduce known wall, hole, and clearance findings, apply one tested correction, and move a reusable part library between clean projects without losing editable references. |
+| 6 | Workbench workflows, named views, and presentation outputs. Include direct placement and targeted modeling actions, compact layouts, PNG and studio capture, and saved camera views. | Recreate representative guided sketch-to-solid tasks and project, isolated part, and sketch captures. Reopen a saved model and return to its named camera pose. |
+| 7 | Semantic automation and optional model assistance. Cover command plans, preview and atomic Apply, recorded workflows with inputs, local CLI and live agent access, and equivalent guarded AI modeling and repair. | Run the same authored edit and replay through the native controls and automation, verify that preview or cancellation leaves history untouched, and check provider-independent acceptance on editable parts. |
 
 ## Completed core CAD milestones
 

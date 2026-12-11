@@ -935,6 +935,7 @@ struct BodyFeatureHistory: Sendable {
         let isIndependentCopy: Bool = switch feature.parameters {
         case .bodyPattern(let parameters): parameters.result == .newBody && output.disposition == .create
         case .bodyMirror(let parameters): parameters.result == .newBody && output.disposition == .create
+        case .bodyInstance: output.disposition == .create
         default: false
         }
         let copy = isIndependentCopy ? part.independentBodyCopy(body.version, producedBy: feature) : nil
@@ -2129,6 +2130,7 @@ extension Feature.Parameters {
         case .bodyScale: "arrow.up.left.and.arrow.down.right"
         case .bodyPattern: "square.grid.2x2"
         case .bodyMirror: "rectangle.split.2x1"
+        case .bodyInstance: "link"
         case .bodySplit: "square.split.2x1"
         case .shell: "cube.transparent"
         case .draft: "angle"

@@ -837,11 +837,13 @@ struct ModelCommand: Equatable {
         case extrude = "Extrude", cut = "Cut", hole = "Hole", thread = "Thread", revolve = "Revolve", boolean = "Boolean"
         case fillet = "Fillet", chamfer = "Chamfer", transform = "Move / Rotate"
         case bodyScale = "Scale Body", bodyPattern = "Body Pattern", bodyMirror = "Mirror Body", bodySplit = "Split Body"
+        case bodyInstance = "Linked Instance"
         case shell = "Shell", draft = "Draft Faces", loft = "Loft", sweep = "Sweep"
 
         var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve || self == .loft || self == .sweep }
         var usesEdges: Bool { self == .fillet || self == .chamfer }
-        var createsCopies: Bool { self == .bodyPattern || self == .bodyMirror }
+        var createsCopies: Bool { self == .bodyPattern || self == .bodyMirror || self == .bodyInstance }
+        var usesRigidPlacement: Bool { self == .transform || self == .bodyInstance }
         var usesSolidPlane: Bool { self == .bodyMirror || self == .bodySplit }
         var solidPlaneTitle: String {
             switch self { case .bodyPattern: "Pattern plane"; case .bodySplit: "Split plane"; default: "Mirror plane" }
@@ -914,7 +916,7 @@ struct ModelCommand: Equatable {
     }
     var transformMode = TransformMode.axes, alignmentMovingReference: FeatureInput?, alignmentFixedReference: FeatureInput?
     var transformPivot = TransformPivot.origin
-    var usesTransformPivot: Bool { kind == .bodyScale || (kind == .transform && !alignsReferences) }
+    var usesTransformPivot: Bool { kind == .bodyScale || (kind.usesRigidPlacement && !alignsReferences) }
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false
     private var inactiveHoleOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
@@ -1231,8 +1233,8 @@ struct ModelCommand: Equatable {
             }
             inputs += booleanTools.map(FeatureInput.tool)
             return .boolean(operation, keepTool: keepBooleanTool)
-        case .transform:
-            if alignsReferences {
+        case .transform, .bodyInstance:
+            if kind == .transform && alignsReferences {
                 let circular = transformMode == .circularEdges, reference = circular ? "circular edge" : "planar face"
                 guard let target, let moving = alignmentMovingReference, alignmentSelection(moving)?.body == target else {
                     throw ModelInputError("Choose a \(reference) on the body to move.",
@@ -1250,7 +1252,8 @@ struct ModelCommand: Equatable {
             }
             let angles = try (0..<3).map { try dimensionValue(.rotation($0), unit: unit) }
             let offsets = try (0..<3).map { try dimensionValue(.translation($0), unit: unit) }
-            return .transform(.init(rotation: SIMD3(angles), translation: SIMD3(offsets), pivot: try pivotValue(unit: unit)))
+            let placement = RigidTransform(rotation: SIMD3(angles), translation: SIMD3(offsets), pivot: try pivotValue(unit: unit))
+            return kind == .bodyInstance ? .bodyInstance(placement) : .transform(placement)
         case .bodyScale:
             return .bodyScale(try .init(factor: scaleFactor(unit: unit), pivot: pivotValue(unit: unit)))
         case .bodyPattern:

@@ -60,22 +60,30 @@ public final class PartHistory {
             throw SketchError.invalid("An inserted feature needs a new identity.")
         }
         var continuation: CADID?
-        if continuingBody, feature.enabled, let version = insertionTarget(of: feature),
-           let consumer = current.consumer(of: version),
-           let index = package.manifest.features[boundary...].firstIndex(where: { $0.id == consumer }) {
+        if continuingBody, feature.enabled, let version = insertionTarget(of: feature) {
             let replacement = BodyVersion(version.bodyId, feature.id)
-            package.manifest.features[index].inputs = package.manifest.features[index].inputs.map { input in
-                switch input {
-                case .target(let s) where s == version: .target(replacement)
-                case .tool(let s) where s == version: .tool(replacement)
-                case .face(let s, let key) where s == version: .face(replacement, key)
-                case .edge(let s, let key) where s == version: .edge(replacement, key)
-                case .vertex(let s, let key) where s == version: .vertex(replacement, key)
-                case .projectedEdge(let s, let key, let id) where s == version: .projectedEdge(replacement, key, id)
-                default: input
-                }
+            // Unlike a material operation, a linked instance reads the source
+            // without consuming it. Each reader follows the inserted version.
+            for index in package.manifest.features.indices.dropFirst(boundary) {
+                guard case .bodyInstance = package.manifest.features[index].parameters,
+                      package.manifest.features[index].inputs == [.target(version)] else { continue }
+                package.manifest.features[index].inputs = [.target(replacement)]
             }
-            continuation = consumer
+            if let consumer = current.consumer(of: version),
+               let index = package.manifest.features[boundary...].firstIndex(where: { $0.id == consumer }) {
+                package.manifest.features[index].inputs = package.manifest.features[index].inputs.map { input in
+                    switch input {
+                    case .target(let s) where s == version: .target(replacement)
+                    case .tool(let s) where s == version: .tool(replacement)
+                    case .face(let s, let key) where s == version: .face(replacement, key)
+                    case .edge(let s, let key) where s == version: .edge(replacement, key)
+                    case .vertex(let s, let key) where s == version: .vertex(replacement, key)
+                    case .projectedEdge(let s, let key, let id) where s == version: .projectedEdge(replacement, key, id)
+                    default: input
+                    }
+                }
+                continuation = consumer
+            }
         }
         package.manifest.features.insert(feature, at: boundary)
         for output in feature.outputs where output.disposition == .create {

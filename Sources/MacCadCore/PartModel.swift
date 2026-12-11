@@ -2091,7 +2091,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case variableFillet(VariableFilletParameters)
         case twoDistanceChamfer(TwoDistanceChamferParameters), distanceAngleChamfer(DistanceAngleChamferParameters)
         case transform(RigidTransform), bodyScale(BodyScaleParameters)
-        case bodyPattern(BodyPatternParameters), bodyMirror(BodyMirrorParameters), bodySplit(BodySplitParameters)
+        case bodyPattern(BodyPatternParameters), bodyMirror(BodyMirrorParameters), bodySplit(BodySplitParameters), bodyInstance(RigidTransform)
         case importSTEP(String, [ImportedPart])
         public var title: String {
             switch self {
@@ -2103,6 +2103,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "Chamfer"
             case .shell: "Shell"; case .draft: "Draft Faces"; case .transform: "Move / Rotate"
             case .bodyPattern: "Body Pattern"; case .bodyMirror: "Mirror Body"; case .bodySplit: "Split Body"; case .bodyScale: "Scale Body"
+            case .bodyInstance: "Linked Instance"
             case .importSTEP: "Import STEP"
             }
         }
@@ -2131,6 +2132,8 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public var expressions: [FeatureExpression]
     public var outputs: [FeatureOutput]
     public private(set) var requiresExplicitTangentEdges = true
+
+    public static func bodyInstanceOutputKey(for source: CADID) -> String { "instance/\(source)" }
 
     public var sketchPlaneInputs: [FeatureInput] { Array(inputs.prefix { !$0.isProjectedEdge }) }
     public var projectedEdgeInputs: [FeatureInput] { inputs.filter(\.isProjectedEdge) }
@@ -2396,6 +2399,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "bodyPattern": parameters = .bodyPattern(try object.get("parameters"))
         case "bodyMirror": parameters = .bodyMirror(try object.get("parameters"))
         case "bodySplit": parameters = .bodySplit(try object.get("parameters"))
+        case "bodyInstance": parameters = .bodyInstance(try object.get("parameters"))
         case "boolean":
             try body.requireKeys(["operation", "keepTool"])
             parameters = .boolean(try body.get("operation"), keepTool: try body.getPresent("keepTool") ?? false)
@@ -2470,6 +2474,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .bodyPattern(let p): try encodePayload("bodyPattern", p)
         case .bodyMirror(let p): try encodePayload("bodyMirror", p)
         case .bodySplit(let p): try encodePayload("bodySplit", p)
+        case .bodyInstance(let p): try encodePayload("bodyInstance", p)
         case .boolean(let operation, let keepTool):
             try encodeNested("boolean") {
                 try $0.encode(operation, forKey: "operation")

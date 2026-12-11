@@ -2783,6 +2783,12 @@ The native 60 × 40 × 8 mm plate showed 60 ±0.1 mm, 40 +0.3/−0.1 mm, and 8 +
 
 Six focused drawing checks passed. They covered invalid entries, unit conversion, older layout compatibility, one-step Undo and Redo, save and reopen, and rebuilding the nominal depth while the tolerance remained fixed. The integrated suite ran 826 tests in 256.81 seconds, with 823 passes, three opt-in skips, and zero failures. No test host or managed scratch remained after cleanup.
 
+## Place instances and edit their shared source
+
+In the native app, **Create Linked Instance…** previewed a second 60 × 40 × 8 mm plate at X = 69 mm while keeping the source available. **Edit Source Before Instances…** opened feature insertion with the source selected. Inserting a 1.25 scale made the two proposed solids total 75,000 mm³. After applying, both bodies remained selectable, measuring 75 × 50 × 10 mm and 37,500 mm³ each. The instance's source link opened the inserted Scale Body feature.
+
+Three focused Xcode tests passed for named placement, shared source insertion, existing downstream face support, linked body identities, retained hole callouts, Undo and Redo, and save and reopen. The integrated Xcode suite ran 830 tests in 251.03 seconds, with 827 passes, three opt-in skips, and zero failures. The test app exited and managed scratch was empty.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

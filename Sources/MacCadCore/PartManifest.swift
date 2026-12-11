@@ -810,6 +810,15 @@ public struct PartManifest: Codable, Equatable, Sendable {
                           feature.inputs.count == 1, case .target(let target) = feature.inputs[0],
                           validUpdate(feature.outputs, target) else { throw invalidRoles() }
                 }
+            case .bodyInstance(let transform):
+                try transform.validatePivot()
+                let r = transform.rotation, t = transform.translation
+                guard transform.faceAlignment == nil, [r.x, r.y, r.z, t.x, t.y, t.z].allSatisfy(\.isFinite),
+                      feature.inputs.count == 1, case .target(let source) = feature.inputs[0],
+                      feature.outputs.allSatisfy({ output in
+                          output.disposition == .create && output.bodyId != source.bodyId
+                              && Self.validDerivedOutput(output, prefix: "instance/")
+                      }) else { throw invalidRoles() }
             case .bodyScale:
                 guard feature.inputs.count == 1, case .target(let target) = feature.inputs[0],
                       validUpdate(feature.outputs, target) else { throw invalidRoles() }

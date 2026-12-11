@@ -110,6 +110,12 @@ When you replace a reference edge after Preview, the picker shows the input geom
 
 With **New Bodies**, changing the **Source** or switching between **Rectangular** and **Circular** creates separate copies. Restore the earlier source and layout to recover each matching copy’s saved name and visibility.
 
+## Place a linked instance
+
+Select a source solid and choose **Create Linked Instance…** in its inspector or **Model → Linked Instance…**. Each feature creates one placed copy. Enter its rotation, pivot, and signed displacement, using named parameters if needed. Choose **Preview** and **Fit Source and Instance**, then **Apply**. Each instance has its own body name, visibility, and placement. Select its **Linked Instance** feature to change its placement or find the source in **References**.
+
+Edit an upstream source feature to rebuild all instances that depend on it. To add machining shared by the instances, choose **Edit Source Before Instances…** from the source body or a Linked Instance feature. MacCad opens feature insertion with the source selected. Add the source operation, preview the downstream rebuild, and keep the change. With **Continue Body History** enabled, the linked copies take the revised source shape and keep their placement. Apply later features directly to a placed body for changes specific to that instance.
+
 ## Mirror a solid
 
 1. Select a body and choose **Model → Mirror Body**. Choose **XY**, **XZ**, or **YZ**, or pick a planar face from the model.

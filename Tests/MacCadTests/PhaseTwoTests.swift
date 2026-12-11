@@ -10,6 +10,89 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testLinkedInstanceCommandPlacesCopiesAndEditsTheirSharedSource() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8, geometry: service)
+        let spacing = try DocumentParameter(name: "fixture_spacing", kind: .length, formula: .init("55 mm", unit: .mm))
+        try await setParameters([spacing], in: history)
+        let support = try await stock.planarFace(normal: SIMD3(0, 0, 1), offset: 8, geometry: service)
+        let frame = try await service.frame(of: support, on: stock.scene.solid)
+        let delta = SIMD3<Double>(20, 15, 8) - frame.origin
+        let hole = try HoleParameters(frame: frame, center: Point2(simd_dot(delta, frame.xDirection), simd_dot(delta, frame.yDirection)),
+                                      diameter: 4, depth: .throughAll)
+        let drill = try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, support)], to: history)
+        let source = try firstBody(in: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+
+        document.selectBody(stock.id)
+        XCTAssertEqual(CommandSearch.Command.matching("Linked Instance", in: document).first, .modeling(.bodyInstance))
+        document.beginCommand(.bodyInstance)
+        XCTAssertEqual(document.command?.target, source.version)
+        XCTAssertEqual(document.command?.bodyRoleTitle(.target), "Source")
+        XCTAssertNotEqual(document.command?.translation, ["0", "0", "0"])
+        await document.previewCommand { $0.translation = ["fixture_spacing", "0", "0"] }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertEqual(document.part.package.manifest, original)
+        let first = try document.firstPreviewBody()
+        XCTAssertNotEqual(first.id, stock.id)
+        assertDistance(first.scene.properties.minimum, SIMD3(55, 0, 0), accuracy: 1e-7)
+        document.applyPreview()
+        XCTAssertEqual(document.linkedSource(of: first.id), source.version)
+
+        document.selectBody(stock.id)
+        document.beginCommand(.bodyInstance)
+        await document.applyCommand { $0.translation = ["2 * fixture_spacing", "0", "0"] }
+        let second = try XCTUnwrap(document.part.bodies.first { $0.id != stock.id && $0.id != first.id })
+        let instanceIDs = Set([first.id, second.id])
+        XCTAssertEqual(document.part.active[stock.id], source.version)
+
+        document.editFeature(first.version.featureId)
+        XCTAssertEqual(document.command?.kind, .bodyInstance)
+        XCTAssertEqual(document.command?.translation[0], "fixture_spacing")
+        await document.applyCommand { $0.translation = ["fixture_spacing", "3 mm", "0"] }
+        let beforeEdit = document.part
+        let placed = try XCTUnwrap(beforeEdit.bodies.first { $0.id == first.id })
+        assertDistance(placed.scene.properties.minimum, SIMD3(55, 3, 0), accuracy: 1e-7)
+
+        XCTAssertTrue(document.canEditSourceBeforeInstances(stock.id))
+        document.editSourceBeforeInstances(stock.id)
+        XCTAssertEqual(document.featureInsertion?.anchor, first.version.featureId)
+        XCTAssertEqual(document.selectedBody, stock.id)
+        document.beginCommand(.bodyScale)
+        await document.applyCommand { $0.amount = "1.25" }
+        let proposed = try XCTUnwrap(document.confirmation)
+        XCTAssertTrue(proposed.downstreamProblems.isEmpty)
+        XCTAssertEqual(document.part.package.manifest, beforeEdit.package.manifest)
+        document.keepChange()
+        let scaled = try XCTUnwrap(document.part.active[stock.id])
+        XCTAssertNotEqual(scaled, source.version)
+        let placedCopies = document.part.bodies.filter { instanceIDs.contains($0.id) }
+        XCTAssertEqual(Set(placedCopies.map(\.id)), instanceIDs)
+        for copy in placedCopies {
+            XCTAssertEqual(document.linkedSource(of: copy.id), scaled)
+            XCTAssertEqual(copy.scene.properties.volume, source.scene.properties.volume * pow(1.25, 3), accuracy: 1e-6)
+        }
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features, beforeEdit.package.manifest.features)
+        XCTAssertEqual(document.part.package.manifest.bodies, beforeEdit.package.manifest.bodies)
+        XCTAssertEqual(document.part.active, beforeEdit.active)
+        document.redo()
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Linked Fixture.maccad", geometry: service)
+        defer { reopened.cancelOperations() }
+        let reopenedFirst = try XCTUnwrap(reopened.part.bodies.first { $0.id == first.id })
+        assertDistance(reopenedFirst.scene.properties.minimum, SIMD3(50, -0.75, -1), accuracy: 1e-7)
+        XCTAssertEqual(reopened.linkedSource(of: reopenedFirst.id), scaled)
+        let drawing = try await ShopDrawingSheet.prepare(for: reopenedFirst, sectionPosition: .fraction(0.5),
+                                                         in: reopened.part, geometry: service)
+        let callout = try XCTUnwrap(drawing.holes.first)
+        XCTAssertEqual(callout.id, drill.id)
+        XCTAssertNil(callout.issue)
+        XCTAssertEqual(callout.centers.count, 1)
+        XCTAssertFalse(drawing.visibleEntries[.top, default: [:]].isEmpty)
+    }
+
     @MainActor func testEditableSketchDXFRoundTripPreservesScaleAndMachinableOpenings() async throws {
         let directory = try temporaryFolder()
         let source = directory.appendingPathComponent("Plate Profile.dxf")

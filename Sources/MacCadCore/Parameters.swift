@@ -487,8 +487,8 @@ extension Feature.Parameters {
         case .distanceAngleChamfer: return [(.amount, .length), (.chamferAngle, .angle)]
         case .shell(let p):
             return p.floorThickness == nil ? [(.amount, .length)] : [(.amount, .length), (.floorThickness, .length)]
-        case .transform(let p):
-            if p.faceAlignment != nil { return [(.alignmentGap, .length), (.alignmentTwist, .angle)] }
+        case .transform(let p), .bodyInstance(let p):
+            if case .transform = self, p.faceAlignment != nil { return [(.alignmentGap, .length), (.alignmentTwist, .angle)] }
             var fields = (0..<3).map { (ModelInputError.Field.rotation($0), ParameterKind.angle) }
             fields += (0..<3).map { (.translation($0), .length) }
             if case .custom? = p.pivot { fields += (0..<3).map { (.pivot($0), .length) } }
@@ -684,8 +684,9 @@ extension Feature.Parameters {
             return .twoDistanceChamfer(try .init(distance: value(.amount, p.distance), otherDistance: value(.otherChamferDistance, p.otherDistance)))
         case .distanceAngleChamfer(let p):
             return .distanceAngleChamfer(try .init(distance: value(.amount, p.distance), angle: value(.chamferAngle, p.angle)))
-        case .transform(var p):
+        case .transform(var p), .bodyInstance(var p):
             if let alignment = p.faceAlignment {
+                guard case .transform = self else { throw SketchError.invalid("A linked instance requires a rigid placement.") }
                 return .transform(.init(faceAlignment: try .init(gap: value(.alignmentGap, alignment.gap),
                                                                  twist: value(.alignmentTwist, alignment.twist),
                                                                  normalRelation: alignment.normalRelation,
@@ -700,6 +701,7 @@ extension Feature.Parameters {
                 p.pivot = .custom(pivot)
             }
             try p.validatePivot()
+            if case .bodyInstance = self { return .bodyInstance(p) }
             return .transform(p)
         case .hole(let p):
             let depth: HoleParameters.Depth = if case .blind(let old) = p.depth { .blind(value(.blindDepth, old)) } else { p.depth }

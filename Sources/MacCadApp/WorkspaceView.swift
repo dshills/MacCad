@@ -267,7 +267,7 @@ struct FeatureReferences {
             let role = Role(input, for: feature.parameters)
             if role == .edge && index != edgeInputs.first { return nil }
             let label: String = switch (role, feature.parameters) {
-            case (.target, .bodyPattern), (.target, .bodyMirror): "Source body"
+            case (.target, .bodyPattern), (.target, .bodyMirror), (.target, .bodyInstance): "Source body"
             case (.face, .bodyPattern): "Pattern face"
             case (.datum, .bodyMirror): "Mirror plane"
             case (.face, .bodyMirror): "Mirror face"
@@ -1163,8 +1163,16 @@ struct WorkspaceView: View {
                 if !document.sweepPathSegments(in: feature.id).isEmpty { Button("Sketch Normal to Path", action: document.choosePathPlane) }
             }
             if document.featureInsertion == nil {
-                Button("Insert Before…", systemImage: "arrow.turn.down.right", action: document.beginFeatureInsertion)
-                    .disabled(!document.canInsertBeforeSelectedFeature).help("Add a feature at this point in history")
+                if case .bodyInstance = feature.parameters, case .target(let source)? = feature.inputs.first,
+                   document.canEditSourceBeforeInstances(source.bodyId) {
+                    Button("Edit Source Before Instances…", systemImage: "arrow.turn.down.right") {
+                        document.editSourceBeforeInstances(source.bodyId)
+                    }
+                    .help("Insert model operations on the source so its instances rebuild")
+                } else {
+                    Button("Insert Before…", systemImage: "arrow.turn.down.right", action: document.beginFeatureInsertion)
+                        .disabled(!document.canInsertBeforeSelectedFeature).help("Add a feature at this point in history")
+                }
             }
             if part.package.manifest.features.count > 1 {
                 Button("Move in History…", systemImage: "arrow.up.arrow.down", action: document.beginFeatureMove)
@@ -1442,7 +1450,7 @@ struct WorkspaceView: View {
         case .distanceAngleChamfer(let c):
             return referenceChamferValues(feature, method: .distanceAngle, distance: c.distance)
                 + [.init("Bevel Angle", .angle(c.angle), input: .chamferAngle)]
-        case .transform(let t):
+        case .transform(let t), .bodyInstance(let t):
             if let a = t.faceAlignment {
                 let circular = a.referenceKind == .circularEdge, mode: ModelCommand.TransformMode = circular ? .circularEdges : .faces
                 let unavailable = circular ? "Unavailable edge" : "Unavailable face"
@@ -1570,8 +1578,20 @@ struct WorkspaceView: View {
                     Button("Rename") { renameBody(target) }
                 }.id(body.id).disabled(document.editing)
             }
-            if document.canStartFeature, let source = FeatureReferences.links(in: document.authoringPart)[body.version.featureId] {
-                VStack(alignment: .leading, spacing: 2) { Text("Latest feature").foregroundStyle(.secondary); featureLink(source) }.font(.caption)
+            if document.canStartFeature {
+                let links = FeatureReferences.links(in: document.authoringPart)
+                if let feature = links[body.version.featureId] {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Latest feature").foregroundStyle(.secondary)
+                        featureLink(feature)
+                    }.font(.caption)
+                }
+                if let source = document.linkedSource(of: body.id), let feature = links[source.featureId] {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Linked source").foregroundStyle(.secondary)
+                        featureLink(feature)
+                    }.font(.caption)
+                }
             }
             Picker("Appearance", selection: Binding(get: { document.bodyAppearance(for: body.id) },
                                                        set: { document.setBodyAppearance($0, for: body.id) })) {
@@ -1589,6 +1609,13 @@ struct WorkspaceView: View {
             }
             Button("Shop Drawing…", systemImage: "doc.richtext", action: openShopDrawing)
                 .disabled(!document.canShowShopDrawing)
+            Button("Create Linked Instance…", systemImage: "link") { document.beginCommand(.bodyInstance) }
+                .disabled(!document.canBegin(.bodyInstance))
+            if document.canEditSourceBeforeInstances(body.id) {
+                Button("Edit Source Before Instances…", systemImage: "arrow.turn.down.right") {
+                    document.editSourceBeforeInstances(body.id)
+                }
+            }
         }
     }
 
@@ -2055,7 +2082,7 @@ private struct ModelingInspectorView: View {
                         if command.kind.usesEdges { edgeFields }
                         if let hole = command.hole { holeFields(hole) }
                         else if command.kind == .boolean { booleanFields }
-                        else if command.kind == .transform { transformFields }
+                        else if command.kind.usesRigidPlacement { transformFields }
                         else if command.kind == .bodyScale { bodyScaleFields }
                         else if command.kind == .bodyPattern { bodyPatternPlaneFields }
                         else if command.kind.usesSolidPlane { solidPlaneFields }
@@ -2138,6 +2165,7 @@ private struct ModelingInspectorView: View {
         switch command.kind {
         case .bodyPattern: "Fit Pattern"
         case .bodyMirror: "Fit Mirror"
+        case .bodyInstance: "Fit Source and Instance"
         case .bodySplit: "Fit Split"
         default: nil
         }
@@ -3062,7 +3090,12 @@ private struct ModelingInspectorView: View {
         let hint = circular ? "Positive offset follows the fixed edge’s axis arrow. Twist turns around that axis."
             : "The face centers line up. Positive gap moves outward from the fixed face. Twist turns around that normal."
         return VStack(alignment: .leading, spacing: 8) {
-            enumPicker("Mode", selection: Binding(get: { command.transformMode }, set: document.setTransformMode))
+            if command.kind == .bodyInstance {
+                Text("The instance follows its source geometry and keeps its own placement.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                enumPicker("Mode", selection: Binding(get: { command.transformMode }, set: document.setTransformMode))
+            }
             if command.alignsReferences {
                 ForEach(ModelCommand.AlignmentRole.allCases, id: \.self) { alignmentReferenceField($0) }
                 Picker(circular ? "Axis Directions" : "Face Normals", selection: field(\.alignmentNormalRelation)) {

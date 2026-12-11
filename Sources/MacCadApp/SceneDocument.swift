@@ -3740,7 +3740,8 @@ final class SceneDocument: ObservableObject {
         case .thread: return authoringPart.bodies.contains { !threadWallChoices(on: $0.version).isEmpty }
         case .shell: return authoringPart.bodies.contains { canShell($0.version) }
         case .boolean: return authoringPart.bodies.count >= 2
-        case .chamfer, .fillet, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit, .draft: return !authoringPart.bodies.isEmpty
+        case .chamfer, .fillet, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit, .bodyInstance, .draft:
+            return !authoringPart.bodies.isEmpty
         }
     }
 
@@ -4037,12 +4038,30 @@ final class SceneDocument: ObservableObject {
                 draft.columnSpacing = Dimensions.format(min(100_000, width + max(width * 0.15, 1)), unit: unit)
             }
         }
+        if kind == .bodyInstance, let target, let bounds = authoringPart.versions[target]?.scene.properties {
+            draft.translation = linkedInstanceStartingOffset(for: bounds).map { Dimensions.format($0, unit: unit) }
+        }
         if let target {
             if kind == .cut && support == target { draft.direction = .reverse }
             if kind.usesEdges { draft.edges = picks.filter { $0.version == target && $0.kind == .edge && !$0.key.isEmpty }.map(\.key) }
         }
         command = draft; error = nil; viewportGeneration = UUID()
         if kind == .draft, let face = planarSupport, face.version == target { setDraftNeutral(face.key) }
+    }
+
+    private func linkedInstanceStartingOffset(for bounds: SolidProperties) -> [Double] {
+        let limit = SketchCoordinateSpace.worldLimit
+        for axis in 0..<3 {
+            let size = bounds.maximum[axis] - bounds.minimum[axis]
+            let offset = size + max(size * 0.15, 1)
+            guard offset <= limit else { continue }
+            if bounds.maximum[axis] + offset <= limit || bounds.minimum[axis] - offset >= -limit {
+                var offsets = [0.0, 0, 0]
+                offsets[axis] = bounds.maximum[axis] + offset <= limit ? offset : -offset
+                return offsets
+            }
+        }
+        return [0, 0, 0]
     }
 
     private var planarSupport: Pick? {
@@ -4646,8 +4665,9 @@ final class SceneDocument: ObservableObject {
         case .boolean(let operation, let keepTool):
             var draft = editor(.boolean); draft.operation = operation; draft.keepBooleanTool = keepTool; draft.booleanTools = feature.booleanTools
             return ready(draft)
-        case .transform(let t):
-            var draft = editor(.transform); draft.storedTransform = t
+        case .transform(let t), .bodyInstance(let t):
+            let kind: ModelCommand.Kind = if case .bodyInstance = feature.parameters { .bodyInstance } else { .transform }
+            var draft = editor(kind); draft.storedTransform = t
             draft.rotation = (0..<3).map { ModelCommand.angleText(t.rotation[$0]) }
             draft.translation = (0..<3).map { Dimensions.format(t.translation[$0], unit: unit) }
             draft.loadTransformPivot(t.pivot, unit: unit)
@@ -5974,9 +5994,44 @@ final class SceneDocument: ObservableObject {
 
     func beginFeatureInsertion() {
         guard canInsertBeforeSelectedFeature, let anchor = selectedFeature, let prefix = part.historyPrefix(before: anchor) else { return }
+        beginFeatureInsertion(before: anchor, using: prefix)
+    }
+
+    private func beginFeatureInsertion(before anchor: CADID, using prefix: PartEvaluation) {
         finishMeasurement(); exitBodyIsolation(); saveViewForEditing()
         featureInsertion = FeatureInsertionDraft(anchor: anchor, prefix: prefix)
         picks = []; selectedFeature = nil; selectedBody = nil; error = nil; fit(); viewportGeneration = UUID()
+    }
+
+    private func firstLinkedInstance(of source: CADID) -> Feature? {
+        part.package.manifest.features.first { feature in
+            guard case .bodyInstance = feature.parameters, case .target(let target)? = feature.inputs.first else { return false }
+            return target.bodyId == source
+        }
+    }
+
+    func linkedSource(of instance: CADID) -> BodyVersion? {
+        for feature in authoringPart.package.manifest.features {
+            guard case .bodyInstance = feature.parameters,
+                  feature.outputs.contains(where: { $0.disposition == .create && $0.bodyId == instance }),
+                  case .target(let source)? = feature.inputs.first else { continue }
+            return source
+        }
+        return nil
+    }
+
+    func canEditSourceBeforeInstances(_ source: CADID) -> Bool {
+        !editing && !commandSearch && firstLinkedInstance(of: source) != nil
+    }
+
+    func editSourceBeforeInstances(_ source: CADID) {
+        guard canEditSourceBeforeInstances(source), let anchor = firstLinkedInstance(of: source) else { return }
+        guard let prefix = part.historyPrefix(before: anchor.id), prefix.active[source] != nil else {
+            report(SketchError.invalid("The source body is unavailable before the first linked instance. Repair its earlier features first."))
+            return
+        }
+        beginFeatureInsertion(before: anchor.id, using: prefix)
+        selectBody(source)
     }
 
     func setInsertionContinuesBody(_ enabled: Bool) { if canStartFeature { featureInsertion?.continuingBody = enabled } }

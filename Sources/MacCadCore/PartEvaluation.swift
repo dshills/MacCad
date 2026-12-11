@@ -6,7 +6,7 @@ import simd
 public enum ModelDiagnostics {
     public enum Command: String {
         case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
-        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, thread
+        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, thread
         case stepImport, open, save
     }
     public enum Phase: String { case solve, evaluate, read, write }
@@ -178,6 +178,10 @@ public struct PartEvaluation: Sendable {
         case .bodyMirror(let parameters) where parameters.result == .newBody:
             guard output.provenanceKey == "mirror/\(source.bodyId)", let plane = bodyMirrorPlanes[producer.id] else { return nil }
             return (source, .reflection(origin: plane.origin, normal: plane.normal))
+        case .bodyInstance:
+            guard output.provenanceKey == Feature.bodyInstanceOutputKey(for: source.bodyId),
+                  let move = resolvedAxisMoves[producer.id] else { return nil }
+            return (source, .move(rotation: move.rotation, translation: move.translation))
         default: return nil
         }
     }
@@ -1051,6 +1055,13 @@ public struct PartEvaluator: Sendable {
                 try await publishUpdate(moved.solid, of: body.version, feature, index, &result)
                 result.resolvedAxisMoves[feature.id] = moved.placement
             }
+        case .bodyInstance(let transform):
+            let source = try requireTarget(feature, in: result, role: .source, message: "Select a source body to instance.")
+            let placed = try await geometry.transformByAxes(source.scene.solid, by: transform)
+            let appearance = result.package.manifest.bodies.first { $0.id == source.id }?.appearance ?? .default
+            try publishBodies([(Feature.bodyInstanceOutputKey(for: source.id), try await geometry.scene(for: placed.solid), nil)],
+                              rgba: source.rgba, initialAppearance: appearance, for: feature, at: index, result: &result)
+            result.resolvedAxisMoves[feature.id] = placed.placement
         case .bodyScale(let parameters):
             let body = try requireTarget(feature, in: result, message: "Select the body to scale.")
             let scaled = try await geometry.scaleResolvingPivot(body.scene.solid, by: parameters)
@@ -1394,7 +1405,8 @@ public struct PartEvaluator: Sendable {
     }
 
     private func publishBodies(_ added: [(key: String, scene: SolidScene, sweepCaps: SweepCapKeys?)],
-                               rgba: [Double]? = nil, replacing source: (body: EvaluatedBody, with: SolidScene?)? = nil,
+                               rgba: [Double]? = nil, initialAppearance: BodyAppearancePreset = .default,
+                               replacing source: (body: EvaluatedBody, with: SolidScene?)? = nil,
                                reserving dormantKey: String? = nil,
                                for feature: Feature, at index: Int, result: inout PartEvaluation) throws {
         try Task.checkCancellation()
@@ -1413,7 +1425,8 @@ public struct PartEvaluator: Sendable {
             if let priorIndex { outputs[priorIndex] = output }
             else {
                 outputs.append(output)
-                records.append(BodyRecord(id: output.bodyId, name: "Body \(result.package.manifest.bodies.count + records.count + 1)"))
+                records.append(BodyRecord(id: output.bodyId, name: "Body \(result.package.manifest.bodies.count + records.count + 1)",
+                                          appearance: initialAppearance))
             }
             return output.bodyId
         }
@@ -1457,6 +1470,7 @@ private extension Feature {
         case .shell: .shell; case .draft: .draft; case .transform: .transform
         case .thread: .thread
         case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale
+        case .bodyInstance: .bodyInstance
         case .fillet, .variableFillet: .fillet; case .importSTEP: .stepImport
         }
     }
