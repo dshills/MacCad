@@ -6234,9 +6234,9 @@ MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *
         const auto ordinal = wall ? static_cast<uint32_t>(faces.FindIndex(*wall)) : 0;
         if (!ordinal) { return status(MCG_REFERENCE_ERROR, "A selected wall face is missing or ambiguous.", MCG_INPUT_FACES, i + 1); }
         if (!std::binary_search(candidates.begin(), candidates.end(), ordinal)) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY,
-                          "Choose a perpendicular planar or axial cylindrical wall sharing an edge with the neutral face.",
-                          MCG_INPUT_FACES, i + 1);
+            const auto message = "Draft wall " + std::to_string(i + 1)
+                + " must be a perpendicular planar wall or an axial cylindrical wall sharing an edge with the neutral face.";
+            return status(MCG_REFERENCE_ERROR, message.c_str(), MCG_INPUT_FACES, i + 1);
         }
         if (selected.Add(faces(static_cast<int>(ordinal))) != static_cast<int>(i + 1)) {
             return status(MCG_INVALID_INPUT, "Select each draft wall face once.", MCG_INPUT_FACES, i + 1);

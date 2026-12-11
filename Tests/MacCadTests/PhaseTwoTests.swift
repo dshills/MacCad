@@ -10,6 +10,88 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testSplitBodyKeepsTheLastValidResultWhileReplacingItsPlane() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(30, 20), thickness: 10)
+        let side = try await stock.planarFace(normal: SIMD3(1, 0, 0), geometry: geometry)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+        document.selectBody(stock.id)
+        document.beginCommand(.bodySplit)
+        await document.previewAndAssert()
+        let halves = document.previewBodies
+        XCTAssertEqual(halves.count, 2)
+        for half in halves { XCTAssertEqual(half.scene.properties.volume, 3_000, accuracy: 1e-6) }
+
+        document.toggleModelPlaneFacePicking()
+        XCTAssertTrue(document.isPickingModelPlaneFace)
+        XCTAssertNil(document.preview)
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
+        document.cancelCommand()
+        XCTAssertFalse(document.isWorking)
+        XCTAssertTrue(document.canApplyPreview)
+        for half in halves {
+            XCTAssertTrue(document.previewBodies.contains { $0.scene.solid === half.scene.solid })
+        }
+
+        document.toggleModelPlaneFacePicking()
+        document.selectCurrent(.init(kind: .face, version: stock.version, key: side))
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.isPickingModelPlaneFace)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertNotNil(document.inputIssue)
+        for half in halves {
+            XCTAssertTrue(document.previewBodies.contains { $0.scene.solid === half.scene.solid })
+        }
+        XCTAssertEqual(document.part.package.manifest, original)
+
+        document.setModelPlaneDatum(.yz)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        document.applyPreview()
+        XCTAssertEqual(document.part.bodies.count, 2)
+        document.undo()
+        XCTAssertEqual(document.part.active, [stock.id: stock.version])
+        XCTAssertEqual(document.part.package.manifest.features, original.features)
+    }
+
+    @MainActor func testPickingAlignmentReferencesDoesNotRebuildAnUnchangedPreview() async throws {
+        let (history, moving, _) = try await makeStockHistory(size: Point2(10, 10), thickness: 4)
+        let profile = try Feature.rectSketch(Point2(25, 0), Point2(37, 12))
+        let extrusion = Feature.extrude(profile.id, distance: 6)
+        try await append([profile, extrusion], to: history)
+        let fixed = try bodyFor(extrusion.id, in: history)
+        let movingFace = try await moving.topFace(at: 4, geometry: geometry)
+        let fixedFace = try await fixed.topFace(at: 6, geometry: geometry)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.selectBody(moving.id)
+        document.beginAlignment(.faces)
+        document.setAlignmentReference(movingFace.key, on: moving.version, role: .moving)
+        document.setAlignmentReference(fixedFace.key, on: fixed.version, role: .fixed)
+        await document.previewAndAssert()
+        let settled = try XCTUnwrap(document.previewBodies.first { $0.id == moving.id })
+        let authored = document.command
+
+        document.toggleAlignmentReferencePicking(.moving)
+        document.toggleAlignmentReferencePicking(.fixed)
+        XCTAssertTrue(document.isPickingAlignmentReference(.fixed))
+        XCTAssertNil(document.preview)
+        XCTAssertTrue(document.visibleGeometry.contains { $0.version == moving.version })
+        document.cancelCommand()
+        XCTAssertEqual(document.command, authored)
+        XCTAssertFalse(document.isWorking)
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first { $0.id == moving.id }?.scene.solid === settled.scene.solid)
+
+        document.toggleAlignmentReferencePicking(.fixed)
+        document.selectCurrent(.init(kind: .face, version: fixed.version, key: fixedFace.key))
+        XCTAssertFalse(document.isPickingAlignmentReference(.fixed))
+        XCTAssertFalse(document.isWorking)
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first { $0.id == moving.id }?.scene.solid === settled.scene.solid)
+    }
+
     @MainActor func testThreadReferencePickingRetainsLastValidPreviewUntilNewInputsSucceed() async throws {
         let history = makeHistory()
         var annulus = SketchDraft()

@@ -319,10 +319,9 @@ final class SceneDocument: ObservableObject {
     var validImportCount: Int { pendingImport?.0.solids.count ?? 0 }
     var selectedBodyName: String? { part.package.manifest.bodies.first { $0.id == selectedBody }?.name }
     var preview: PartHistory.Candidate? {
-        let pickingSweepEnd = isPickingModelPlaneFace && command?.isToFace == true
         let pickingThreadInput = command?.kind == .thread && (threadReferencePick != nil || bodyPickRole != nil)
         let pickingPattern = isPickingPatternCenter || holePatternPick != nil || isPickingHoleOmissions
-        return isPickingProfileContour || pickingPattern || pickingSweepEnd || isPickingBooleanTools || pickingThreadInput
+        return isPickingProfileContour || pickingPattern || isPickingModelPlaneFace || isPickingBooleanTools || pickingThreadInput
             ? nil : (transientPreview ?? settledPreview)
     }
     var isPlacingHolePoint: Bool { holePointPlacement != nil }
@@ -3511,7 +3510,7 @@ final class SceneDocument: ObservableObject {
     private func commitPlacementChange(_ change: (inout ModelCommand) -> Void) {
         let resumePreview = stopModelPlacement()
         changeCommand(change)
-        if resumePreview { previewCommand() }
+        if resumePreview, !canApplyPreview { previewCommand() }
     }
 
     func canBegin(_ kind: ModelCommand.Kind) -> Bool {
@@ -5007,9 +5006,7 @@ final class SceneDocument: ObservableObject {
             if command?.kind == .draft, isWorking, !isPreviewing { cancelLoad(keepingPreview: true) }
             if stopModelPlacement(), !canApplyPreview { previewCommand() }
         } else if canPickModelPlaneFace, command?.isToFace != true || canPickSweepEndFaceInViewport {
-            let pickingSweepEnd = command?.isToFace == true
-            beginModelPlacement(.modelPlaneFace(), preservingResume: false, keepingPreview: pickingSweepEnd,
-                                includingAutomatic: pickingSweepEnd)
+            beginModelPlacement(.modelPlaneFace(), preservingResume: false, keepingPreview: true, includingAutomatic: true)
         }
     }
 
@@ -5104,8 +5101,11 @@ final class SceneDocument: ObservableObject {
     }
 
     func toggleAlignmentReferencePicking(_ role: ModelCommand.AlignmentRole) {
-        if isPickingAlignmentReference(role) { if stopModelPlacement() { previewCommand() } }
-        else if canPickAlignmentReferenceInViewport(role) { beginModelPlacement(.modelPlaneFace(role)) }
+        if isPickingAlignmentReference(role) {
+            if stopModelPlacement(), !canApplyPreview { previewCommand() }
+        } else if canPickAlignmentReferenceInViewport(role) {
+            beginModelPlacement(.modelPlaneFace(role), keepingPreview: true, includingAutomatic: true)
+        }
     }
 
     func setAlignmentReference(_ key: String, on version: BodyVersion, role: ModelCommand.AlignmentRole) {

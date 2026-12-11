@@ -442,6 +442,7 @@ struct ShopDrawingPDF: Sendable {
             line([CGPoint(x: margin, y: layout.heading - 51), CGPoint(x: page.width - margin, y: layout.heading - 51)], color: rule)
 
             var dimensionAreas: [ShopDrawingSheet.View: [CGRect]] = [:]
+            var standaloneMarks: [ShopDrawingSheet.View: [CGPoint]] = [:]
             var cutAreas: [CGRect] = []
             for view in ShopDrawingSheet.View.orthographic + [sheet.sectionView] {
                 try Task.checkCancellation()
@@ -463,8 +464,11 @@ struct ShopDrawingPDF: Sendable {
                     }
                     if centerMarks {
                         let labeled = dimensions.marks.filter { $0.view == view }.map(\.center)
-                        for center in sheet.standaloneCenterMarks(in: view, excluding: labeled) {
-                            let point = panel.point(view.project(center.world - sheet.origin), scale: scale)
+                        let points = sheet.standaloneCenterMarks(in: view, excluding: labeled).map {
+                            panel.point(view.project($0.world - sheet.origin), scale: scale)
+                        }
+                        standaloneMarks[view] = points
+                        for point in points {
                             drawCenterCross(at: point, halfLength: 3.25, color: secondary, width: 0.45)
                         }
                     }
@@ -505,7 +509,8 @@ struct ShopDrawingPDF: Sendable {
                 }
             }
             dimensionAreas[sheet.cutView, default: []] += cutAreas
-            issues += drawCenterMarks(dimensions.marks, sheet: sheet, panels: panels, scale: scale, avoiding: &dimensionAreas)
+            issues += drawCenterMarks(dimensions.marks, sheet: sheet, panels: panels, scale: scale,
+                                     protecting: standaloneMarks, avoiding: &dimensionAreas)
             let leaderAreas = drawLeaders(sheet, holeCount: shown.holes, threadCount: shown.threads,
                                           panels: panels, scale: scale, avoiding: dimensionAreas)
             if holeDimensionGuides {
@@ -858,6 +863,7 @@ struct ShopDrawingPDF: Sendable {
 
         private func drawCenterMarks(_ marks: [HoleDimensions.Mark], sheet: ShopDrawingSheet,
                                      panels: [ShopDrawingSheet.View: Panel], scale: Double,
+                                     protecting standaloneMarks: [ShopDrawingSheet.View: [CGPoint]],
                                      avoiding reserved: inout [ShopDrawingSheet.View: [CGRect]]) -> [String] {
             var issues: [String] = []
             let offsets: [SIMD2<Double>] = [
@@ -871,7 +877,9 @@ struct ShopDrawingPDF: Sendable {
                     (mark: $0, point: panel.point(view.project($0.center.world - sheet.origin), scale: scale))
                 }
                 var keepClear = reserved[view] ?? []
-                let targets = projected.map { CGRect(x: $0.point.x - 5, y: $0.point.y - 5, width: 10, height: 10) }
+                let targets = (projected.map(\.point) + standaloneMarks[view, default: []]).map {
+                    CGRect(x: $0.x - 5, y: $0.y - 5, width: 10, height: 10)
+                }
                 for item in projected {
                     let point = item.point
                     let tag = textLine(item.mark.label, size: 9, bold: true, color: accent)

@@ -1985,6 +1985,22 @@ The focused Xcode runs passed fifteen checks in separate temporary DerivedData f
 
 The full Xcode suite ran on an isolated snapshot based on `f6be593` during separate onboarding work. It finished in 170.13 seconds with 727 passes, three opt-in skips and zero failures. All native and hosted test instances exited. Managed scratch was empty, the system temporary and recovery inventories matched their starting state, and the temporary builds, fixtures and results were removed.
 
+## Keep planar-operation previews while replacing references
+
+In MacCad, Split Body previewed two 9,600 mm³ halves of a 60 × 40 × 8 mm plate. **Pick Planar Face** showed the input plate. Escape returned to the ready preview. Selecting the exterior right face with the prior positive offset failed because the plane did not cross the stock. Both 9,600 mm³ halves stayed visible with Apply disabled. An offset of −20 mm recovered the preview at 12,800 mm³ and 6,400 mm³. Apply published two solids and one Undo restored the original plate. The hosted baseline rebuilt the same cut on Escape and dropped both preview solids after the rejected pick. The fixed tests checked exact solid reuse after canceling a split or an alignment pick and after picking the same alignment reference.
+
+## Repair an ineligible downstream Draft wall
+
+Reopened a plate where **First Draft** had changed the wall used by **Draft to Repair**. The latter was Blocked and showed First Draft as the upstream cause. **Replace Reference** kept Neutral Face 5 and identified Draft wall 1 as ineligible. Removing that unavailable wall and choosing Face 4 previewed 6,884.437 mm³. Apply made the feature Valid. Undo restored the blocked state, Redo restored the repaired solid, and save and reopen retained the repair and volume. The hosted baseline classified the feature as Failed without the exact input index. The fixed checks verified the wall index, repair, and independent model results.
+
+## Keep adjacent hole center marks clear of numbered badges
+
+Reopened the A3 1:1 drawing with **Center Marks** enabled and exported its native PDF. The full-page render retained the two-hole callout and D1 at 20 mm from the left bound. In the detail render, P1 sat clear of the neighboring hole and both crosses were legible. In the hosted baseline, P1 covered the adjacent standalone center mark. The fixed test verifies that the badge clears the cross and that turning Center Marks off retains the original badge position.
+
+The focused Xcode runs passed fifteen checks in separate temporary DerivedData folders.
+
+The full Xcode suite ran on an isolated snapshot based on `a02f225` during separate onboarding work. It finished in 171.30 seconds with 731 passes, three opt-in skips and zero failures. All native and hosted test instances exited. Managed scratch was empty, system temporary and recovery inventories matched their starting state, and the temporary builds, fixtures, PDF, renders and results were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

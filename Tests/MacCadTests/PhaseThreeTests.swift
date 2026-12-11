@@ -5064,6 +5064,59 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(saved.outputs, [FeatureOutput(source.id, .update, "target/\(source.id)")])
     }
 
+    @MainActor func testDraftFacesRepairsAWallThatBecomesIneligibleOnReplay() async throws {
+        let stockSize = Point2(30, 20), height = 12.0
+        let (history, stock, _) = try await makeStockHistory(size: stockSize, thickness: height)
+        let neutral = try await stock.planarFace(normal: SIMD3(0, 0, -1), offset: 0, geometry: geometry)
+        let left = try await stock.planarFace(normal: SIMD3(-1, 0, 0), offset: 0, geometry: geometry)
+        let right = try await stock.planarFace(normal: SIMD3(1, 0, 0), offset: stockSize.x, geometry: geometry)
+        let firstAngle = Double.pi / 36, secondAngle = Double.pi / 24
+        let first = try await add(.draft(try .init(angle: firstAngle)),
+                                  inputs: [.target(stock.version), .face(stock.version, neutral), .face(stock.version, left)],
+                                  name: "First Draft", to: history)
+        let firstBody = try bodyFor(first.id, in: history)
+        let second = try await add(.draft(try .init(angle: secondAngle)),
+                                   inputs: [.target(firstBody.version), .face(firstBody.version, neutral), .face(firstBody.version, right)],
+                                   name: "Draft to Repair", to: history)
+        let secondVersion = BodyVersion(stock.id, second.id)
+        XCTAssertEqual(history.current.active[stock.id], secondVersion)
+
+        let movedWall = try await editFeature(first.id, in: history) { $0.inputs[2] = .face(stock.version, right) }
+        XCTAssertEqual(movedWall.downstreamProblems.map(\.id), [second.id])
+        assertBlocked(movedWall.result, feature: second.id, fields: [.faces])
+        XCTAssertTrue(movedWall.result.blockedInput(for: second.id)?.message.contains("Draft wall 1") == true)
+        XCTAssertEqual(movedWall.result.blockingReference(for: second.id),
+                       BlockingReference(featureID: first.id, field: .faces, reason: .missingReference))
+        XCTAssertEqual(movedWall.result.blockedInputIndex(for: second.id), 0)
+        XCTAssertEqual(movedWall.result.active[stock.id], firstBody.version)
+        let upstream = try XCTUnwrap(movedWall.result.versions[firstBody.version])
+        let nowTapered = try await geometry.plane(ofFace: right, on: upstream.scene.solid)
+        XCTAssertGreaterThan(abs(nowTapered.normal.z), 0.01, "The saved wall resolves, but is no longer perpendicular.")
+
+        let document = try await openDocument(copyOf: history.current.package, assertNoError: false)
+        document.selectFeature(second.id)
+        document.editSelected()
+        for _ in 0..<200 where document.command?.draftWallChoices.isEmpty != false {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(document.command?.draftNeutral, neutral)
+        XCTAssertEqual(document.inputIssue?.fields, [.faces])
+        XCTAssertFalse(document.command?.draftWallChoices.contains(right) ?? true)
+        XCTAssertTrue(document.command?.draftWallChoices.contains(left) == true)
+        await document.applyCommand { $0.draftWalls = [left] }
+        XCTAssertEqual(document.part.active[stock.id], secondVersion)
+        XCTAssertEqual(document.selectedRecord?.inputs, [.target(firstBody.version), .face(firstBody.version, neutral),
+                                                          .face(firstBody.version, left)])
+        let expected = height * stockSize.x * stockSize.y - stockSize.y * height * height / 2 * (tan(firstAngle) + tan(secondAngle))
+        assertSolid(try document.firstBody().scene.properties, volume: expected, volumeAccuracy: 1e-7)
+        document.undo()
+        assertBlocked(document.part, feature: second.id, fields: [.faces])
+        document.redo()
+        let reopened = try await saveAndReopenDocument(document, named: "Repaired Draft Walls.maccad").document
+        XCTAssertEqual(reopened.part.active[stock.id], secondVersion)
+        assertSolid(try reopened.firstBody().scene.properties, volume: expected, volumeAccuracy: 1e-7)
+    }
+
     @MainActor func testDraftFacesTapersCylinderAndRejectsInvalidInputsWithoutReplacingSource() async throws {
         let history = makeHistory(), radius = 6.0, height = 18.0
         let profile = SketchDraft(entities: [SketchEntity(.circle(center: Point2(7, 4), radius: radius))])

@@ -5047,6 +5047,66 @@ final class CutWorkflowTests: XCTestCase {
         return spans.segments
     }
 
+    @MainActor func testShopDrawingDimensionBadgeClearsTheAdjacentCenterMark() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 8, geometry: service)
+        let support = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let scale = 72 / 25.4
+        let first = Point2(20, 16)
+        // At 1:1 the adjacent rim's center is at the first badge position for P1.
+        let adjacent = first + Point2(21, 16) / scale
+        let draft = SketchDraft(entities: [
+            SketchEntity(.circle(center: first, radius: 2), construction: true),
+            SketchEntity(.circle(center: adjacent, radius: 2), construction: true)
+        ])
+        let layout = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)),
+                             inputs: [.datum(.xy)], name: "Drawing hole locations")
+        try await append(layout, to: history)
+        let centerIDs = draft.entities.map(\.id)
+        let frame = SketchFrame(.xy).offsetAlongNormal(by: 8)
+        let holes = try HoleParameters(frame: frame, center: .zero, diameter: 4, depth: .throughAll,
+                                       sketchCenters: centerIDs)
+        let feature = try await add(.hole(holes), inputs: [.target(stock.version), .face(stock.version, support.key), .profile(layout.id)],
+                                    name: "Two holes", to: history)
+        let sheet = try await ShopDrawingSheet.prepare(for: firstBody(in: history), named: "Marked plate",
+                                                        sectionFraction: 0.5, in: history.current, geometry: service)
+        let positions = sheet.centers(for: .top)
+        XCTAssertEqual(positions.count, 2)
+        let dimension = try ShopDrawingDimension(view: .top, kind: .fromLeft,
+                                                  first: ShopDrawingHoleCenter(featureID: feature.id, position: .sketchCenter(centerIDs[0])))
+        XCTAssertEqual(try XCTUnwrap(sheet.resolve(dimension).value), 20, accuracy: 1e-6)
+
+        func locations(centerMarks: Bool) throws -> (badge: CGRect, mark: CGRect, hasCross: Bool) {
+            let rendered = try ShopDrawingPDF.render(sheet, dimensions: [dimension], centerMarks: centerMarks, printScale: .actualSize)
+            XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))
+            let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+            let page = try XCTUnwrap(pdf.page(at: 0))
+            let pageWidth = page.bounds(for: .mediaBox).width
+            let spans = try drawingVectorSpans(on: page)
+            let stockEdge = try XCTUnwrap(spans.filter { start, end in
+                max(start.x, end.x) < pageWidth / 2 && abs(start.y - end.y) < 0.001 &&
+                    abs(abs(start.x - end.x) - 60 * scale) < 0.01
+            }.max { $0.0.y < $1.0.y })
+            let center = CGPoint(x: min(stockEdge.0.x, stockEdge.1.x) + adjacent.x * scale,
+                                 y: stockEdge.0.y - (40 - adjacent.y) * scale)
+            let mark = CGRect(x: center.x - 3.25, y: center.y - 3.25, width: 6.5, height: 6.5)
+            let label = try XCTUnwrap(pdf.findString("P1", withOptions: []).map { $0.bounds(for: page) }
+                .first { !$0.isEmpty && $0.midX < pageWidth / 2 })
+            let hasCross = spans.contains { start, end in
+                abs(start.x - mark.minX) < 0.01 && abs(end.x - mark.maxX) < 0.01 &&
+                    abs(start.y - center.y) < 0.01 && abs(end.y - center.y) < 0.01
+            }
+            return (label.insetBy(dx: -2, dy: -2), mark, hasCross)
+        }
+
+        let unmarked = try locations(centerMarks: false)
+        XCTAssertFalse(unmarked.hasCross)
+        XCTAssertTrue(unmarked.badge.intersects(unmarked.mark), "The fixture should put the optional mark under the default badge.")
+        let marked = try locations(centerMarks: true)
+        XCTAssertTrue(marked.hasCross)
+        XCTAssertFalse(marked.badge.intersects(marked.mark), "Enabling center marks should keep the badge clear of the adjacent cross.")
+    }
+
     @MainActor func testShopDrawingPlacesSevenVerifiedHoleLeadersOnOneView() async throws {
         let service = geometry
         let width = 120.0, depth = 80.0, thickness = 10.0
