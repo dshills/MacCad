@@ -905,6 +905,83 @@ final class PhaseThreeTests: XCTestCase {
         assertDistance(restored.origin, shiftedCenter, accuracy: 1e-7)
     }
 
+    @MainActor func testThreadRepairsStartRimWithoutReplacingTheWallOrDimensions() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        var annulus = SketchDraft()
+        _ = try annulus.positionedCircle(center: .zero, radius: 5)
+        _ = try annulus.positionedCircle(center: .zero, radius: 2.5)
+        let profile = Feature.sketch(annulus), blank = Feature.extrude(profile.id, distance: 9)
+        let length = try ParameterFormula("engagement", unit: .mm)
+        try await setParameters([DocumentParameter(name: "engagement", kind: .length,
+                                                   formula: .init("4.5 mm", unit: .mm))], in: history)
+        try await append([profile, blank], to: history)
+        let stock = try firstBody(in: history), mesh = stock.scene.mesh
+        var outside: (wall: String, rim: String)?, inside: String?
+        for ordinal in mesh.cylindricalFaceKeys.sorted() {
+            let wall = try XCTUnwrap(mesh.faceReferences[ordinal])
+            let rims = try await service.threadRims(stock.scene.solid, wall: wall)
+            for ordinal in rims {
+                let rim = try XCTUnwrap(mesh.edgeReferences[ordinal])
+                let support = try await service.threadSupport(stock.scene.solid, wall: wall, start: rim)
+                if support.isInternal { inside = rim }
+                else if support.startCenter.z > 8 { outside = (wall, rim) }
+            }
+        }
+        let outer = try XCTUnwrap(outside), innerRim = try XCTUnwrap(inside)
+        let parameters = try ThreadParameters(nominalDiameter: 10, pitch: 1.5, length: 4.5)
+        let thread = try await add(.thread(parameters), inputs: [.target(stock.version), .face(stock.version, outer.wall),
+                                                                .edge(stock.version, outer.rim)],
+                                   expressions: [.init(field: .threadLength, formula: length)], to: history)
+        let expectedVolume = try firstBody(in: history).scene.properties.volume
+        let index = try XCTUnwrap(history.current.package.manifest.features.firstIndex { $0.id == thread.id })
+        let unavailable = "shape/" + String(repeating: "0", count: 64)
+        let cap = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: service)
+        for (wall, rim, field, pick): (String, String, ModelInputError.Field, ModelCommand.ThreadReference) in [
+            (outer.wall, unavailable, .edges, .rim), (outer.wall, innerRim, .edges, .rim),
+            (cap, outer.rim, .faces, .wall)
+        ] {
+            var package = history.current.package
+            package.manifest.features[index].inputs = [.target(stock.version), .face(stock.version, wall), .edge(stock.version, rim)]
+            let document = try await openDocument(copyOf: package, geometry: service, assertNoError: false)
+            defer { document.cancelOperations() }
+            XCTAssertEqual(document.part.blockedInput(for: thread.id)?.fields, [field])
+            XCTAssertEqual(document.part.blockingReference(for: thread.id),
+                           .init(featureID: blank.id, field: field, reason: .missingReference))
+            XCTAssertEqual(document.part.active[stock.id], stock.version)
+            document.selectFeature(thread.id)
+            document.editSelected()
+            XCTAssertEqual(document.inputIssue?.fields, [field])
+            XCTAssertEqual(document.threadReferencePick, pick)
+            XCTAssertEqual(document.command?.threadWall, wall)
+            XCTAssertFalse(document.canApplyPreview)
+            if pick == .wall { document.setThreadReference(.wall, key: outer.wall) }
+            let request = try XCTUnwrap(document.threadWallRequest)
+            await document.loadThreadRims(request)
+            XCTAssertEqual(document.threadRimChoices.count, 2)
+            XCTAssertFalse(document.threadRimChoices.contains { $0.key == innerRim })
+            document.setThreadReference(.rim, key: outer.rim)
+            XCTAssertNil(document.threadReferencePick)
+            XCTAssertEqual(document.command?.threadWall, outer.wall)
+            await document.previewAndAssert()
+            XCTAssertEqual(document.part.active[stock.id], stock.version)
+            await document.applyAndWait()
+            XCTAssertEqual(document.selectedRecord?.inputs, thread.inputs)
+            XCTAssertEqual(document.selectedRecord?.parameters, thread.parameters)
+            XCTAssertEqual(document.selectedRecord?.expressions, thread.expressions)
+            XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, thread.id))
+            XCTAssertEqual(try document.firstBody().scene.properties.volume, expectedVolume, accuracy: 1e-5)
+            document.undo()
+            XCTAssertEqual(document.part.blockedInput(for: thread.id)?.fields, [field])
+            document.redo()
+            XCTAssertEqual(document.part.states[thread.id], .valid)
+            if rim == unavailable {
+                let reopened = try await saveAndReopenDocument(document, named: "Repaired Shaft.maccad", geometry: service).document
+                XCTAssertEqual(reopened.part.states[thread.id], .valid)
+                XCTAssertEqual(reopened.part.package.manifest.features.last?.inputs, thread.inputs)
+            }
+        }
+    }
+
     @MainActor func testThreadCommandReplaysNamedLengthOnTheSameShaftAndExportsSTEP() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         var circle = SketchDraft()

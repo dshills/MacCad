@@ -984,9 +984,16 @@ public struct PartEvaluator: Sendable {
             try await publishUpdate(solid, of: input.target, feature, index, &result)
         case .thread(let parameters):
             let input = try feature.validatedThreadInputs(), target = try result.target(input.target)
-            let solid = try await resolvingReference(from: input.target.featureId, role: .faces) {
-                try await geometry.thread(target, wall: input.wall, start: input.rim, nominalDiameter: parameters.nominalDiameter,
-                                          pitch: parameters.pitch, length: parameters.length, id: feature.id)
+            let solid: Solid
+            do {
+                solid = try await geometry.thread(target, wall: input.wall, start: input.rim, nominalDiameter: parameters.nominalDiameter,
+                                                  pitch: parameters.pitch, length: parameters.length, id: feature.id)
+            } catch let failure as GeometryFailure where failure.kind == .reference
+                || (failure.kind == .unsupportedTopology && failure.fields == [.faces])
+                || (failure.kind == .invalidInput && failure.fields == [.edges]) {
+                let field = failure.fields.first ?? .faces
+                throw GeometryFailure(.reference, failure.message, fields: field,
+                                      blockingReference: .init(featureID: input.target.featureId, field: field, reason: .missingReference))
             }
             try await publishUpdate(solid, of: input.target, feature, index, &result)
         case .boolean(let operation, _):

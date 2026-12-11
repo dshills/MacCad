@@ -288,6 +288,10 @@ struct SolidViewportWorkspace: View {
         if let plane = document.vertexPlane, !plane.ready { return (plane.focus.prompt, "scope", style.count) }
         if document.isPickingProfileContour { return ("Click an outline to toggle its contour. Choose Done Picking to finish.", "cursorarrow", style.linear) }
         if document.isPickingRevolveAxisEdge { return ("Click a straight edge in the profile plane.", "cursorarrow", style.count) }
+        if let reference = document.threadReferencePick {
+            let prompt = reference == .wall ? "Click a cylindrical shaft or bore wall." : "Click a circular end rim of the selected wall."
+            return (prompt, "cursorarrow", style.count)
+        }
         if document.isPickingDraftWalls { return ("Click a wall to toggle it. Choose Done Picking Walls to finish.", "cursorarrow", style.linear) }
         if let scope = document.finishFaceEdgeScope {
             let prompt = scope == .outer ? "Pick a planar face to add its outer perimeter." : "Pick a planar face to add its perimeter and hole rims."

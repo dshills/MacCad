@@ -2191,6 +2191,14 @@ Three focused hosted tests passed. They exercised a Hole quick-insert after sele
 
 The full hosted Xcode suite ran on an isolated snapshot of `14bd84a` with the Command Search changes, excluding concurrent onboarding edits. It finished in 156.11 seconds with 759 passes, three opt-in skips, and zero failures. All test app instances exited. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Replace a missing thread start rim
+
+Opened a disposable metric thread pair with the stud's start rim unavailable. **Replace Reference** kept Cylindrical Wall Face 1 selected and activated the rim picker with a viewport prompt. Clicking the lower rim selected Rim 2. Preview and Apply restored the external M10 × 1.5 thread at 643.928 mm³. Undo returned it to Blocked, and Redo restored the repaired result. After saving and reopening, both threads were Valid. The stud kept the original body ID, wall, and 4.5 mm threaded length linked to `engagement`.
+
+Two focused hosted tests passed. The repair test exercised a missing rim, a persistent rim from the wrong wall, and a wall that was no longer eligible. It checked each blocking input and picker, Undo, Redo, and native package reopen. The other check verified named-length replay on the same shaft, a rejected length retaining the valid preview, and STEP round-trip.
+
+The full hosted Xcode suite ran on an isolated snapshot of `e4b7e0a` with the thread changes, excluding concurrent onboarding edits. It finished in 159.19 seconds with 760 passes, three opt-in skips, and zero failures. All test app instances exited. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

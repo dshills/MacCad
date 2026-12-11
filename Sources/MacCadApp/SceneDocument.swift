@@ -4274,8 +4274,17 @@ final class SceneDocument: ObservableObject {
         }
         if let draft = modelDraft(for: feature) {
             command = draft
-            if let issue = blockedInput,
-               (draft.kind == .thread || issue.fields.contains(where: { [.profile, .path, .axis, .target, .tool, .support, .faces, .endFace].contains($0) })) {
+            if let issue = blockedInput, draft.kind == .thread {
+                inputIssue = issue
+                if issue.fields.contains(.target) { toggleBodyPicking(for: .target) }
+                else if issue.fields.contains(.edges), threadWallRequest != nil {
+                    // Rim choices load against the retained wall. Keep the pick cancellable while they arrive.
+                    beginModelPlacement(.threadReference(.rim))
+                } else if issue.fields.contains(.faces), canPickThreadReference(.wall) {
+                    beginModelPlacement(.threadReference(.wall))
+                }
+            } else if let issue = blockedInput,
+                      issue.fields.contains(where: { [.profile, .path, .axis, .target, .tool, .support, .faces, .endFace].contains($0) }) {
                 if draft.kind == .loft, let source = part.blockingReference(for: feature.id)?.featureID, draft.loftProfiles.contains(source) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: source.description)
                 } else if draft.kind == .boolean, issue.fields.contains(.tool),

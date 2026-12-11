@@ -55,6 +55,8 @@ To leave individual positions undrilled, choose **Pick Positions** and click the
 3. Enter **Nominal Diameter**, **Pitch**, and **Threaded Length** as dimensions or named expressions. Choose **Preview** and inspect the result, then **Apply**. Use **Edit Feature** to change a dimension or replace a reference. If a replacement wall or rim fails validation, the last valid preview stays visible. **Apply** becomes available once the current inputs produce a valid preview.
 4. Use **Export STEP** to exchange the modeled thread surfaces with the solid. Threads in this tool use a right-hand 60° metric profile with modeled clearance for the matching pair.
 
+For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for the unavailable body, wall, or start rim. A rim repair keeps the selected wall and the thread dimensions. Pick a circular end rim in the viewport or use **Choose Rim**, then preview and apply the repair.
+
 ## Pattern a sketch cut
 
 1. Start a sketch on a datum or planar face. In **Precision tools**, use **Positioned Circle** for a round opening or **Dimensioned Slot** for a straight slot with semicircular ends. For a slot, choose the direction, first cap center, distance between cap centers, and width. Its overall length is the center distance plus the width. The slot's anchor, construction length, and cap radius remain editable driving dimensions and accept named parameters.
