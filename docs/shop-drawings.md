@@ -16,6 +16,8 @@ You can save a layout while repairing it. **Save Layout** keeps the dimensions y
 
 Choose **Horizontal Spacing** or **Vertical Spacing** for the distance along one axis of the selected view. **Center Spacing** measures the straight-line span in that view. All three dimensions can use the same pair of centers and will update when the part changes.
 
+Hole center menus show the row and column, circular instance, or sketch center first. If two choices share that label, use the callout number to match the opening to its note. The saved dimensions list shows the full Hole name and tool or copy name.
+
 You can switch to the model while the **Hole Dimensions** editor is open. When the drawing refreshes, the editor keeps your picks and reads them against the updated sheet. If a picked rim is no longer available, select a replacement before adding or updating the dimension.
 
 After rotating a part, open **Hole Dimensions** and choose **Repair** on the affected dimension. When the same verified rims are visible in another view, choose **Use Top View**, **Use Front View**, or **Use Right View**. The draft keeps its hole references as you try views. Check the new measured value and choose **Update Dimension**, then **Save Layout** to keep the view with the part.

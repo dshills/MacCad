@@ -5554,6 +5554,8 @@ final class CutWorkflowTests: XCTestCase {
                           prepared.holes.map { "\($0.title) \($0.lines) \($0.issue ?? "")" }.joined(separator: "\n"))
             let picks = prepared.centers(for: .top)
             XCTAssertEqual(picks.map(\.id), centers)
+            let labels = prepared.centerPickerLabels(for: .top)
+            XCTAssertEqual(picks.compactMap { labels[$0.id] }, (1...4).map { "Hole center · Callout \($0)" })
             for (pick, x) in zip(picks, [10, -10, pitch + 10, pitch - 10]) {
                 assertDistance(pick.world, SIMD3(x, 8, 8), accuracy: 1e-7)
             }
@@ -5567,6 +5569,8 @@ final class CutWorkflowTests: XCTestCase {
         let overlap = try await drawing(in: history.current)
         XCTAssertEqual(overlap.centers(for: .top).map(\.id), [centers[1], centers[2]])
         XCTAssertEqual(overlap.holes.map { $0.issue != nil }, [true, false, false, true])
+        let overlapLabels = overlap.centerPickerLabels(for: .top)
+        XCTAssertEqual([centers[1], centers[2]].compactMap { overlapLabels[$0] }, ["Hole center · Callout 2", "Hole center · Callout 3"])
         XCTAssertFalse(try ShopDrawingPDF.render(overlap).issues.isEmpty)
         try await setParameters([pitch(38)], in: history, checkDownstream: true)
         try await verify(history.current, pitch: 38)
@@ -6178,6 +6182,8 @@ final class CutWorkflowTests: XCTestCase {
                                                            sectionFraction: 0.5, sectionAxis: .y, in: part, geometry: service)
             let centers = sheet.centers(for: .top)
             XCTAssertEqual(centers.map(\.id), originalCenters)
+            let labels = sheet.centerPickerLabels(for: .top)
+            XCTAssertEqual(centers.compactMap { labels[$0.id] }, ["Row 1, column 1", "Row 2, column 1"])
             for (center, originalID) in zip(centers, originalCenters) {
                 XCTAssertEqual(center.aliasIDs, [alias(for: originalID)])
             }

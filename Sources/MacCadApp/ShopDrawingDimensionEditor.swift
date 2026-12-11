@@ -217,6 +217,7 @@ private struct ShopDrawingDimensionForm: View {
 
     var body: some View {
         let allCenters = centers
+        let pickerLabels = sheet.centerPickerLabels(for: draft.view)
         let resolved = (try? draft.dimension()).map { sheet.resolve($0) }
         let repairViews = resolved.map { sheet.repairViews(for: $0.definition) } ?? []
         VStack(alignment: .leading, spacing: 16) {
@@ -236,11 +237,11 @@ private struct ShopDrawingDimensionForm: View {
             centerPreview(allCenters, guide: resolved?.guide(relativeTo: sheet.origin))
             Form {
                 centerPicker(draft.kind.requiresSecondCenter ? "First center" : "Hole center",
-                             selection: $draft.first, options: allCenters)
+                             selection: $draft.first, options: allCenters, labels: pickerLabels)
                 if draft.kind.requiresSecondCenter {
                     let firstCenterID = allCenters.center(representing: draft.first)?.id
                     centerPicker("Second center", selection: $draft.second,
-                                 options: allCenters.filter { $0.id != firstCenterID })
+                                 options: allCenters.filter { $0.id != firstCenterID }, labels: pickerLabels)
                 }
             }
             .formStyle(.columns)
@@ -393,28 +394,37 @@ private struct ShopDrawingDimensionForm: View {
     }
 
     private func centerPicker(_ label: String, selection: Binding<ShopDrawingHoleCenter?>,
-                              options: [ShopDrawingCenter]) -> some View {
+                              options: [ShopDrawingCenter], labels: [ShopDrawingHoleCenter: String]) -> some View {
         func displayedID() -> ShopDrawingHoleCenter? {
             options.center(representing: selection.wrappedValue)?.id ?? selection.wrappedValue
         }
         let displayedSelection = Binding(get: displayedID, set: { newValue in
             if newValue != displayedID() { selection.wrappedValue = newValue }
         })
+        let selectedCenter = sheet.holes.lazy.flatMap(\.centers).center(representing: selection.wrappedValue)
         return Picker(label, selection: displayedSelection) {
             Text("Choose a center").tag(nil as ShopDrawingHoleCenter?)
             if let chosen = displayedSelection.wrappedValue, !options.contains(where: { $0.id == chosen }) {
                 if let existing = centers.center(representing: chosen) {
-                    Text("\(existing.label) · Already selected").tag(Optional(chosen)).disabled(true)
+                    let short = labels[existing.id] ?? existing.positionLabel
+                    Text("\(short) · Already selected")
+                        .accessibilityLabel(Text("\(existing.label) · Already selected"))
+                        .tag(Optional(chosen)).disabled(true)
                 } else {
-                    let name = sheet.holes.lazy.flatMap(\.centers).center(representing: chosen)?.label
-                    Text(name.map { "\($0) · Unavailable in this view" } ?? "Unavailable center")
+                    let short = selectedCenter.map { "\($0.positionLabel) · Unavailable in this view" } ?? "Unavailable center"
+                    let full = selectedCenter.map { "\($0.label) · Unavailable in this view" } ?? short
+                    Text(short).accessibilityLabel(Text(full))
                         .tag(Optional(chosen)).disabled(true)
                 }
             }
             ForEach(options) { center in
-                Text(center.label).tag(Optional(center.id))
+                Text(labels[center.id] ?? center.positionLabel)
+                    .accessibilityLabel(Text(center.label))
+                    .help(center.label)
+                    .tag(Optional(center.id))
             }
         }
+        .help(selectedCenter?.label ?? "")
     }
 }
 

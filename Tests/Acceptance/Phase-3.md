@@ -2555,6 +2555,14 @@ Hosted coverage checks a single PDF callout, visible center IDs and aliases, nat
 
 The full hosted Xcode suite took 176.04 seconds with 788 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty and the temporary and recovery inventories matched their baselines.
 
+## Distinguish compact drawing center choices
+
+In the 470-point native **Hole Dimensions** sheet, editing the saved 31 mm spacing showed **Row 1, column 1** and **Row 2, column 1** in full. The two selections highlighted their own marks and the guide between them. The prior build truncated both selectors before the row numbers. The saved dimensions list still showed the full Hole and tool names.
+
+Hosted checks verified distinct callout numbers for the original, reflected, patterned, and reflected-patterned openings. When two occurrences became unavailable, the remaining visible choices kept the callout numbers from the sheet. The existing dimension IDs, edited pitch, and saved layout replay checks also passed.
+
+The full hosted Xcode suite took 173.62 seconds with 788 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, screenshots, source copies, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

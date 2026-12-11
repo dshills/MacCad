@@ -8,6 +8,18 @@ struct ShopDrawingCenter: Identifiable, Sendable {
     let label: String
     let world: SIMD3<Double>
     var aliasIDs: Set<ShopDrawingHoleCenter> = []
+    var sketchCenterOrdinal: Int? = nil
+
+    var positionLabel: String { Self.positionLabel(for: id.position, sketchCenterOrdinal: sketchCenterOrdinal) }
+
+    fileprivate static func positionLabel(for position: ShopDrawingHoleCenter.Position, sketchCenterOrdinal: Int?) -> String {
+        switch position {
+        case .seed: "Hole center"
+        case .rectangular(let row, let column): "Row \(row), column \(column)"
+        case .circular(let instance): "Instance \(instance)"
+        case .sketchCenter: sketchCenterOrdinal.map { "Sketch center \($0)" } ?? "Sketch center"
+        }
+    }
 
     func represents(_ reference: ShopDrawingHoleCenter) -> Bool {
         id == reference || aliasIDs.contains(reference)
@@ -338,6 +350,28 @@ extension ShopDrawingSheet {
         centers(in: View(dimensionView: view))
     }
 
+    func centerPickerLabels(for view: ShopDrawingDimension.View) -> [ShopDrawingHoleCenter: String] {
+        let visibleCenters = centers(for: view)
+        let visibleIDs = Set(visibleCenters.map(\.id))
+        var numberByID: [ShopDrawingHoleCenter: Int] = [:]
+        var numbersByPosition: [String: Set<Int>] = [:]
+        for (offset, hole) in holes.enumerated() {
+            let number = offset + 1
+            for center in hole.centers where visibleIDs.contains(center.id) {
+                numberByID[center.id] = number
+                numbersByPosition[center.positionLabel, default: []].insert(number)
+            }
+        }
+        return visibleCenters.reduce(into: [:]) { labels, center in
+            let position = center.positionLabel
+            if let number = numberByID[center.id], numbersByPosition[position, default: []].count > 1 {
+                labels[center.id] = "\(position) · Callout \(number)"
+            } else {
+                labels[center.id] = position
+            }
+        }
+    }
+
     private func centers(in view: View) -> [ShopDrawingCenter] {
         let visible = visibleEntries[view, default: [:]]
         return holes.filter { $0.isEndOn(in: view) }.flatMap(\.centers).filter { visible[$0.id] != nil }
@@ -529,12 +563,10 @@ enum ShopDrawingHoles {
                     continue
                 }
                 func label(at index: Int) -> String {
-                    switch references[index] {
-                    case .seed: title
-                    case .rectangular(let row, let column): "\(title) · Row \(row), column \(column)"
-                    case .circular(let instance): "\(title) · Instance \(instance)"
-                    case .sketchCenter: "\(title) · Sketch center \(index + 1)"
-                    }
+                    let position = references[index]
+                    guard position != .seed else { return title }
+                    let name = ShopDrawingCenter.positionLabel(for: position, sketchCenterOrdinal: index + 1)
+                    return "\(title) · \(name)"
                 }
                 let centers = guide.centers.indices.compactMap { index -> ShopDrawingCenter? in
                     guard retained.contains(index) else { return nil }
@@ -542,7 +574,9 @@ enum ShopDrawingHoles {
                     let aliases = Set(equivalentPaths.dropFirst().map {
                         ShopDrawingHoleCenter(featureID: feature.id, position: references[index], copies: $0.copies)
                     }).subtracting([id])
-                    return ShopDrawingCenter(id: id, label: label(at: index), world: frame.world(guide.centers[index] * scale), aliasIDs: aliases)
+                    let ordinal: Int? = if case .sketchCenter = id.position { index + 1 } else { nil }
+                    return ShopDrawingCenter(id: id, label: label(at: index), world: frame.world(guide.centers[index] * scale),
+                                             aliasIDs: aliases, sketchCenterOrdinal: ordinal)
                 }
                 var unavailablePositions = damaged.sorted().map { index in
                     unavailable("The Hole cavity changed on this body.", title: label(at: index))
