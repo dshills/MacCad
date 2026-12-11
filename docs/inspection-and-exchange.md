@@ -10,7 +10,7 @@ In Solid, fitting a sketch spline uses the bounds of the curve itself. Section f
 
 ## Find commands and control visibility
 
-- Press **Command-K** to find a CAD command by name or by terms such as “bevel” and “drill.” The feature trail in the viewport opens the contributing features in the inspector.
+- Press **Command-K** to find commands for the current workspace. Search by name, by terms such as “bevel” and “drill,” or with a quick-insert phrase such as `add fillet`. An unavailable exact match shows what it needs and keeps the palette open when you press Return. Use the arrow keys to select another available result. The feature trail in the viewport opens the contributing features in the inspector.
 - Use **View → Show Tangent Edges** to show smooth joins on fillets and sweeps. The viewport shows those joins automatically when a tool asks you to pick an edge. Periodic surface seams stay hidden.
 - Press **Command-F** to filter the navigator by feature or body name, feature type, or state. Filtering leaves the selection and viewport visibility in place. Use the clear button to restore the full list.
 - Choose **By Assembly** above the body list after importing a STEP assembly. Expand or collapse source assemblies and subassemblies, search by branch name, or use the scope button beside a group to isolate its visible bodies. Repeated imports stay in separate groups. Older packages show numbered groups where source names were unavailable.

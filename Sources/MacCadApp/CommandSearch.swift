@@ -121,7 +121,35 @@ struct CommandSearch: View {
         var keywords: String { spec.keywords }
         @MainActor func prerequisite(in document: SceneDocument) -> String? { spec.prerequisite(document) }
 
+        private func insertionTitle(_ title: String) -> String? {
+            switch self {
+            case .sketchFillet: "Fillet"
+            case .sketchChamfer: "Chamfer"
+            case .sketch: "Sketch"
+            case .modeling, .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
+                 .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .dimensionedSlot,
+                 .regularPolygon, .roundedRectangle, .sketchPattern, .sketchCircularPattern,
+                 .sketchOutline, .thinExtrude: title
+            default: nil
+            }
+        }
+
+        struct SearchResults {
+            struct Row {
+                let command: Command
+                let prerequisite: String?
+            }
+
+            let rows: [Row]
+            let defaultCommand: Command?
+            var enabled: [Command] { rows.compactMap { $0.prerequisite == nil ? $0.command : nil } }
+        }
+
         @MainActor static func matching(_ query: String, in document: SceneDocument) -> [Self] {
+            search(query, in: document).rows.map(\.command)
+        }
+
+        @MainActor static func search(_ query: String, in document: SceneDocument) -> SearchResults {
             let entries: [Self]
             if document.showsSketchCanvas {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
@@ -137,18 +165,28 @@ struct CommandSearch: View {
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
                     + [.thinExtrude, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
-            } else { return [] }
+            } else { return .init(rows: [], defaultCommand: nil) }
             let words = query.split(whereSeparator: \.isWhitespace)
             let titleQuery = words.joined(separator: " ")
-            return entries.enumerated().compactMap { index, command -> (command: Self, order: (Int, Int, Int))? in
+            let insertionWords = words.count > 1 && ["add", "new"].contains(words[0].lowercased()) ? words.dropFirst() : []
+            let insertedTitle = insertionWords.joined(separator: " ")
+            let matches = entries.enumerated().compactMap { index, command -> (row: SearchResults.Row, order: (Int, Int, Int, Int))? in
                 let spec = command.spec
                 let text = "\(spec.title) \(spec.keywords)"
-                guard words.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { return nil }
-                // A command's actual title outranks other commands that only use it as a search keyword.
-                let relevance = titleQuery.isEmpty || spec.title.localizedCaseInsensitiveCompare(titleQuery) == .orderedSame ? 0
-                    : (words.allSatisfy { spec.title.localizedCaseInsensitiveContains($0) } ? 1 : 2)
-                return (command, (spec.prerequisite(document) == nil ? 0 : 1, relevance, index))
-            }.sorted { $0.order < $1.order }.map(\.command)
+                let insertionTitle = insertionWords.isEmpty ? nil : command.insertionTitle(spec.title)
+                let terms = insertionTitle == nil ? words[...] : insertionWords
+                let isExactTitle = spec.title.localizedCaseInsensitiveCompare(titleQuery) == .orderedSame
+                let isExactInsertion = insertionTitle?.localizedCaseInsensitiveCompare(insertedTitle) == .orderedSame
+                guard isExactInsertion || terms.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { return nil }
+                let titleMatch = terms.allSatisfy { spec.title.localizedCaseInsensitiveContains($0) }
+                let group = isExactTitle ? 0 : isExactInsertion ? 1 : 2
+                let row = SearchResults.Row(command: command, prerequisite: spec.prerequisite(document))
+                return (row, (group, row.prerequisite == nil ? 0 : 1, titleMatch ? 0 : 1, index))
+            }.sorted { $0.order < $1.order }
+            let rows = matches.map(\.row)
+            // An exact unavailable command needs a prerequisite, not a different command on Return.
+            let defaultCommand = !words.isEmpty && matches.first?.row.prerequisite == nil ? rows.first?.command : nil
+            return .init(rows: rows, defaultCommand: defaultCommand)
         }
 
         @MainActor func run(in document: SceneDocument) {
@@ -164,65 +202,59 @@ struct CommandSearch: View {
     @State private var selection: Command?
     @FocusState private var searchFocused: Bool
 
-    private var hasQuery: Bool { query.contains { !$0.isWhitespace } }
-    private var matches: [Command] { Command.matching(query, in: document) }
-    private var runnable: [Command] { matches.filter { $0.prerequisite(in: document) == nil } }
-
     var body: some View {
+        let results = Command.search(query, in: document)
+        let selected = selection ?? results.defaultCommand
         VStack(spacing: 0) {
             HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Find a CAD command", text: $query)
                     .textFieldStyle(.plain).font(.title3)
                     .focused($searchFocused).onSubmit {
-                        let candidates = runnable
-                        if let command = candidates.first(where: { $0 == selection }) ?? (hasQuery ? candidates.first : nil) {
-                            command.run(in: document)
-                        }
+                        (selection ?? Command.search(query, in: document).defaultCommand)?.run(in: document)
                     }
-                    .onKeyPress(.upArrow) { move(-1); return .handled }
-                    .onKeyPress(.downArrow) { move(1); return .handled }
+                    .onKeyPress(.upArrow) { move(-1, from: selected, among: results.enabled); return .handled }
+                    .onKeyPress(.downArrow) { move(1, from: selected, among: results.enabled); return .handled }
                 Button("Cancel") { document.commandSearch = false }.keyboardShortcut(.cancelAction)
             }
             .padding(14)
             Divider()
             ScrollViewReader { scroll in
                 ScrollView {
-                    if matches.isEmpty {
+                    if results.rows.isEmpty {
                         Text("No matching commands").foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(14)
                     } else {
                         VStack(spacing: 3) {
-                            ForEach(matches, id: \.self) { command in
-                                let prerequisite = command.prerequisite(in: document)
+                            ForEach(results.rows, id: \.command) { row in
+                                let command = row.command
                                 Button { command.run(in: document) } label: {
                                     HStack(spacing: 10) {
                                         Text(command.title)
                                         Spacer()
-                                        if let prerequisite { Text(prerequisite).font(.caption).foregroundStyle(.secondary) }
+                                        if let prerequisite = row.prerequisite { Text(prerequisite).font(.caption).foregroundStyle(.secondary) }
                                     }
                                     .padding(.vertical, 7).padding(.horizontal, 9)
-                                    .background(selection == command ? Color.accentColor.opacity(0.16) : .clear,
+                                    .background(selected == command ? Color.accentColor.opacity(0.16) : .clear,
                                                 in: RoundedRectangle(cornerRadius: 5))
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).disabled(prerequisite != nil).id(command)
+                                .buttonStyle(.plain).disabled(row.prerequisite != nil).id(command)
                             }
                         }.padding(8)
                     }
                 }
-                .onChange(of: selection) { _, command in if let command { scroll.scrollTo(command) } }
+                .onChange(of: selected) { _, command in if let command { scroll.scrollTo(command) } }
             }
         }
         .frame(width: 460, height: 350)
         .defaultFocus($searchFocused, true)
-        .onChange(of: query) { _, _ in selection = hasQuery ? runnable.first : nil }
+        .onChange(of: query) { _, _ in selection = nil }
     }
 
-    private func move(_ offset: Int) {
-        let enabled = runnable
+    private func move(_ offset: Int, from selected: Command?, among enabled: [Command]) {
         guard !enabled.isEmpty else { return }
-        guard let current = selection.flatMap({ enabled.firstIndex(of: $0) }) else {
+        guard let current = selected.flatMap({ enabled.firstIndex(of: $0) }) else {
             selection = offset > 0 ? enabled.first : enabled.last; return
         }
         selection = enabled[min(enabled.count - 1, max(0, current + offset))]

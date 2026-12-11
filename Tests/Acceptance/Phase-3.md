@@ -2183,6 +2183,14 @@ Six focused hosted checks passed. They covered independent body drafts, merging 
 
 The full hosted Xcode suite ran on an isolated snapshot of `6ca137b` with this milestone during separate onboarding work. It finished in 156.87 seconds with 758 passes, three opt-in skips, and zero failures. All test app instances exited. Project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
 
+## Command Search quick insert and exact matches
+
+In the native bolt-circle flange example, searching for **Hole** with no face selected put the unavailable command first and showed **Select one planar face**. Return kept the palette open. Down Arrow and Return selected **Measure Center Distance** and opened Circle Centers. In Solid, `add fillet` opened the Fillet inspector. In Sketch, the same phrase found **Sketch Fillet** and kept the palette open with the connected-line prerequisite. Escape returned to the draft.
+
+Three focused hosted tests passed. They exercised a Hole quick-insert after selecting a planar face, phrase and keyword matching, the Sketch context, and an exact measurement command with preselection.
+
+The full hosted Xcode suite ran on an isolated snapshot of `14bd84a` with the Command Search changes, excluding concurrent onboarding edits. It finished in 156.11 seconds with 759 passes, three opt-in skips, and zero failures. All test app instances exited. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

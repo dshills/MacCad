@@ -1643,6 +1643,38 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertTrue(document.canUndo)
     }
 
+    @MainActor func testCommandSearchRespectsExactIntentAndQuickInsertPhrases() async throws {
+        let (history, plate, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        typealias Command = CommandSearch.Command
+        document.showCommandSearch()
+        XCTAssertTrue(document.commandSearch)
+
+        let unavailable = Command.search("  HoLe ", in: document)
+        XCTAssertEqual(unavailable.rows.first?.command, .modeling(.hole))
+        XCTAssertEqual(unavailable.rows.first?.prerequisite, "Select one planar face")
+        XCTAssertNil(unavailable.defaultCommand)
+        XCTAssertTrue(unavailable.enabled.contains(.measureCenterDistance))
+        XCTAssertNil(Command.search("new hole", in: document).defaultCommand)
+        XCTAssertEqual(Command.search("pitch chord", in: document).defaultCommand, .measureCenterDistance)
+        XCTAssertNil(Command.search("   ", in: document).defaultCommand)
+
+        let fillet = try XCTUnwrap(Command.search("  ADD   Fillet ", in: document).defaultCommand)
+        XCTAssertEqual(fillet, .modeling(.fillet))
+        fillet.run(in: document)
+        XCTAssertEqual(document.command?.kind, .fillet)
+        document.cancelCommand()
+
+        let top = try await plate.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        document.selectCurrent(.init(kind: .face, version: plate.version, key: top))
+        let hole = try XCTUnwrap(Command.search("add hole", in: document).defaultCommand)
+        XCTAssertEqual(hole, .modeling(.hole))
+        hole.run(in: document)
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.command?.kind, .hole)
+    }
+
     @MainActor func testSketchCommandSearchUsesDraftToolsAndPreservesPendingInteractions() throws {
         let directory = try temporaryFolder(), document = try makeDocument(recoveryRoot: directory)
         typealias Command = CommandSearch.Command
@@ -1661,8 +1693,11 @@ final class PhaseTwoTests: XCTestCase {
         document.showCommandSearch()
         XCTAssertTrue(document.commandSearch)
         XCTAssertEqual(Command.matching("fillet", in: document), [.sketchFillet])
+        XCTAssertEqual(Command.matching("add fillet", in: document), [.sketchFillet])
         XCTAssertNotNil(Command.sketchFillet.prerequisite(in: document))
+        XCTAssertNil(Command.search("add fillet", in: document).defaultCommand)
         XCTAssertEqual(Command.matching("circle", in: document), [.sketchTool(.circle)])
+        XCTAssertEqual(Command.search("new circle", in: document).defaultCommand, .sketchTool(.circle))
         document.cancelCommand()
         XCTAssertFalse(document.commandSearch)
         XCTAssertEqual(tools.tool, .trim)
