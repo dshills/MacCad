@@ -4348,6 +4348,9 @@ final class PhaseThreeTests: XCTestCase {
         func switchPlacement(_ placement: HoleCommandDraft.SeedPlacement, in document: SceneDocument) {
             document.changeCommand { $0.setHoleSeedPlacement(placement, unit: .mm) }
         }
+        func switchPattern(_ kind: ModelCommand.PatternKind, in document: SceneDocument) {
+            document.changeCommand { $0.setPatternKind(kind, unit: .mm) }
+        }
         try assertSeed(document.command, at: initialSeed)
         switchPlacement(.cartesian, in: document)
         try assertSeed(document.command, at: initialSeed)
@@ -4361,6 +4364,63 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.command?.hole?.centerY, "seed_y")
         try assertSeed(document.command, at: initialSeed)
         switchPlacement(.pitchCircle, in: document)
+
+        let spoke = HolePatternPosition.circular(instance: 2)
+        let corner = HolePatternPosition.rectangular(row: 2, column: 2)
+        document.changeCommand {
+            $0.patternColumns = "2"; $0.patternRows = "2"
+            $0.columnSpacing = "8 mm"; $0.rowSpacing = "8 mm"
+        }
+        document.toggleHolePatternPosition(spoke)
+        for temporaryPattern in [ModelCommand.PatternKind.rectangular, .none] {
+            switchPattern(temporaryPattern, in: document)
+            let command = try XCTUnwrap(document.command)
+            XCTAssertEqual(command.hole?.seedPlacement, .cartesian)
+            try assertSeed(command, at: initialSeed)
+            if temporaryPattern == .rectangular { document.toggleHolePatternPosition(corner) }
+            let temporary = try XCTUnwrap(document.command).feature(unit: .mm)
+            guard case .hole(let parameters) = temporary.parameters else {
+                return XCTFail("Expected the temporary Hole output.")
+            }
+            XCTAssertNil(parameters.pitchCircle)
+            XCTAssertFalse(temporary.expressions.contains { $0.field == .pitchDiameter || $0.field == .seedAngle })
+            if temporaryPattern == .rectangular {
+                guard case .rectangular? = parameters.pattern else { return XCTFail("Expected the rectangular pattern.") }
+                XCTAssertEqual(parameters.omittedPositions, [corner])
+            } else {
+                XCTAssertNil(parameters.pattern)
+                XCTAssertTrue(parameters.omittedPositions.isEmpty)
+            }
+
+            switchPattern(.circular, in: document)
+            XCTAssertEqual(document.command?.hole?.seedPlacement, .pitchCircle)
+            XCTAssertEqual(document.command?.hole?.pitchDiameter, "bolt_pitch")
+            XCTAssertEqual(document.command?.hole?.seedAngle, "clock_angle")
+            XCTAssertEqual(document.command?.hole?.omittedPositions, [spoke])
+            try assertSeed(document.command, at: initialSeed)
+        }
+        document.restoreHolePatternPositions()
+
+        switchPlacement(.cartesian, in: document)
+        switchPattern(.none, in: document)
+        switchPattern(.circular, in: document)
+        XCTAssertEqual(document.command?.hole?.seedPlacement, .cartesian)
+        try assertSeed(document.command, at: initialSeed)
+        switchPlacement(.pitchCircle, in: document)
+
+        var seedAtOrbit = try XCTUnwrap(document.command)
+        seedAtOrbit.setPatternKind(.none, unit: .mm)
+        seedAtOrbit.hole?.centerX = "20 mm"; seedAtOrbit.hole?.centerY = "15 mm"
+        seedAtOrbit.setPatternKind(.circular, unit: .mm)
+        XCTAssertEqual(seedAtOrbit.hole?.seedPlacement, .cartesian)
+        try assertSeed(seedAtOrbit, at: orbit)
+        let concentricFeature = try seedAtOrbit.feature(unit: .mm)
+        guard case .hole(let concentric) = concentricFeature.parameters else {
+            return XCTFail("Expected an authored circular pattern at the orbit center.")
+        }
+        XCTAssertNil(concentric.pitchCircle)
+        XCTAssertEqual(concentric.center, orbit)
+        XCTAssertFalse(concentricFeature.expressions.contains { $0.field == .pitchDiameter || $0.field == .seedAngle })
 
         var invalidDestination = try XCTUnwrap(document.command)
         invalidDestination.hole?.centerX = "missing_seed_x"
@@ -4408,10 +4468,11 @@ final class PhaseThreeTests: XCTestCase {
         }
 
         reopened.editFeature(hole.id)
-        switchPlacement(.cartesian, in: reopened)
+        switchPattern(.rectangular, in: reopened)
         let movedSeed = Point2(32, 12)
         reopened.changeCommand { $0.hole?.centerX = "32 mm"; $0.hole?.centerY = "12 mm" }
-        switchPlacement(.pitchCircle, in: reopened)
+        switchPattern(.circular, in: reopened)
+        XCTAssertEqual(reopened.command?.hole?.seedPlacement, .pitchCircle)
         try assertSeed(reopened.command, at: movedSeed)
         XCTAssertNotEqual(reopened.command?.hole?.pitchDiameter, "bolt_pitch")
         XCTAssertNotEqual(reopened.command?.hole?.seedAngle, "clock_angle")

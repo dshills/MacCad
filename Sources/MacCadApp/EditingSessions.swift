@@ -917,6 +917,7 @@ struct ModelCommand: Equatable {
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false
     private var inactiveHoleOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
+    private var restoresPitchCircle = false
     var threadWall: String?, threadRim: String?
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
     var solidPlane: FeatureInput = .datum(.yz), mirrorResult = BodyCopyResult.newBody
@@ -1465,12 +1466,23 @@ struct ModelCommand: Equatable {
 
     mutating func setPatternKind(_ pattern: PatternKind, unit: LengthUnit) {
         guard patternKind != pattern else { return }
-        if usesPitchCircle, pattern != .circular { setHoleSeedPlacement(.cartesian, unit: unit) }
+        if usesPitchCircle, pattern != .circular {
+            setHoleSeedPlacement(.cartesian, unit: unit)
+            restoresPitchCircle = true
+        }
         if let omissions = hole?.omittedPositions {
             if patternKind != .none { inactiveHoleOmissions[patternKind] = omissions.isEmpty ? nil : omissions }
             hole?.omittedPositions = inactiveHoleOmissions.removeValue(forKey: pattern) ?? []
         }
         patternKind = pattern
+        if pattern == .circular, restoresPitchCircle {
+            restoresPitchCircle = false
+            guard let cartesian = hole, let seed = try? cartesian.cartesianCenter(unit: unit),
+                  let orbit = try? patternCenter(unit: unit) else { return }
+            setHoleSeedPlacement(.pitchCircle, unit: unit)
+            let pitch = try? hole?.pitchCircle(unit: unit)
+            if !Self.sameHoleSeed(seed, pitch?.center(around: orbit), around: orbit) { hole = cartesian }
+        }
     }
 
     mutating func placeHole(at location: SIMD3<Double>, unit: LengthUnit) throws {

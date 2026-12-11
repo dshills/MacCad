@@ -2625,6 +2625,14 @@ The focused hosted checks covered an untouched mode visit, a deliberate slider m
 
 The full hosted Xcode suite, including the new tutorial test, took 177.85 seconds with 796 passes, three opt-in skips, and zero failures. Both native instances exited. The disposable part, PDF, rendered sheet, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, with no new MacCad entries in the system temporary or recovery directories.
 
+## Preserve the named pitch when switching Hole patterns
+
+In the native six-countersink flange, the prior editor returned from **Rectangular** to **Circular** in **Coordinates** even though the seed had not moved. The fixed editor restored **Pitch Circle**, the named diameter, and the named angle after visits to **Rectangular** and **None**. Apply kept the six openings. Changing `bolt_pitch` from 44 to 48 mm and `clock_angle` from 0° to 15° moved the ring while preserving the result volume of 40,218.669 mm³. A fresh app process displayed the rotated flange, and the saved Hole retained both formulas and the exact new seed position.
+
+The focused hosted checks covered omitted positions in both patterns, applying noncircular settings, an explicit Coordinates selection, a seed moved to the orbit center, and a seed moved to a different valid pitch position. Editing the named pitch and angle after reopening updated the exact rim positions.
+
+The full hosted Xcode suite took 177.92 seconds with 796 passes, three opt-in skips, and zero failures. All test instances exited. The disposable part, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
