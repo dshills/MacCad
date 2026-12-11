@@ -2663,6 +2663,14 @@ The hosted check verified exact bounds and volumes for both sources and both ref
 
 The full hosted Xcode suite took 191.23 seconds with 798 passes, three opt-in skips, and zero failures. The disposable model, screenshots, source snapshot, Xcode results, and retired Interface Builder test pipes were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Restore a Body Pattern copy by source and layout
+
+In the native app, changing a 14 mm rectangular grid on Source A to two circular instances on Source B created a distinct 90 mm³ copy with a 180° step. Both source solids stayed visible. After saving and reopening the circular version, restoring Source A and its 14 mm grid brought back the original 192 mm³ copy. Undo returned to the circular version and Redo restored the grid. After another save and reopen, the Bodies list showed **Reserved Grid Copy** as hidden. The saved package kept its original body ID and the separate circular output record. All test instances exited.
+
+The hosted check isolated the source and layout changes and compared each copy’s exact bounds and volume. Restoring Source A alone left the dependent sketch blocked. Restoring its rectangular layout recovered the original face reference and support frame. The other saved copies stayed inactive.
+
+The full hosted Xcode suite took 178.72 seconds with 799 passes, three opt-in skips, and zero failures. The disposable model, screenshots, source snapshot, Xcode results, and retired Interface Builder test pipes were removed. Project scratch was empty and the test added no MacCad recovery entries. Shared system temporary directories that continued to change after Xcode exited were left in place.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

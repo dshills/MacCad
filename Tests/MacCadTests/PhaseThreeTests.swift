@@ -2097,6 +2097,97 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(expanded.result.visibleBodies.contains { $0.id == namedCopy.id })
     }
 
+    @MainActor func testBodyPatternRestoresNamedCopyOnlyForItsOriginalSourceAndLayout() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let (a, _) = try await makeStock(in: history, size: Point2(8, 6), origin: Point2(2, 0), thickness: 4)
+        let (_, stockB) = try await makeStock(in: history, size: Point2(6, 5), origin: Point2(20, 12), thickness: 3)
+        let b = try bodyFor(stockB.id, in: history)
+        let grid = CutPattern.rectangular(try .init(columns: 2, rows: 1, columnSpacing: 30, rowSpacing: 0))
+        let circle = CutPattern.circular(try .init(count: 2, center: .zero, sweep: 2 * .pi))
+        let pattern = try await add(.bodyPattern(try .init(plane: .xy, pattern: grid)),
+                                    inputs: [.target(a.version)], to: history)
+        let original = try bodyFor(pattern.id, in: history)
+        let top = try await original.planarFace(normal: SIMD3(0, 0, 1), offset: 4, geometry: service)
+        let supportKey = try await service.faceLineageReference(original.scene.solid, key: top) ?? top
+        let frame = try await service.frame(of: supportKey, on: original.scene.solid)
+        let support = FeatureInput.face(original.version, supportKey)
+        let sketch = try await add(.sketch(.init(frame: frame, draft: try SketchDraft.rectangle(.zero, Point2(2, 1)))),
+                                   inputs: [support], name: "Layout on Pattern Copy", to: history)
+        let named = BodyRecord(id: original.id, name: "Hidden fixture copy", visible: false)
+        try await edit(history) {
+            let index = try XCTUnwrap($0.manifest.bodies.firstIndex { $0.id == original.id })
+            $0.manifest.bodies[index] = named
+        }
+
+        func propose(_ source: EvaluatedBody, _ layout: CutPattern) async throws -> PartHistory.Candidate {
+            try await prepareFeatureEdit(pattern.id, in: history) {
+                $0.inputs = [.target(source.version)]
+                $0.parameters = .bodyPattern(try .init(plane: .xy, pattern: layout))
+            }
+        }
+
+        func checkCopy(in part: PartEvaluation, minimum: SIMD3<Double>, maximum: SIMD3<Double>, volume: Double,
+                       file: StaticString = #filePath, line: UInt = #line) throws -> BodyVersion {
+            let copy = try bodyFor(pattern.id, in: part, file: file, line: line)
+            XCTAssertEqual(part.active.count, 3, file: file, line: line)
+            XCTAssertEqual(part.active[a.id], a.version, file: file, line: line)
+            XCTAssertEqual(part.active[b.id], b.version, file: file, line: line)
+            XCTAssertEqual(part.active[copy.id], copy.version, file: file, line: line)
+            assertDistance(copy.scene.properties.minimum, minimum, accuracy: 1e-8, file: file, line: line)
+            assertDistance(copy.scene.properties.maximum, maximum, accuracy: 1e-8, file: file, line: line)
+            XCTAssertEqual(copy.scene.properties.volume, volume, accuracy: 1e-8, file: file, line: line)
+            XCTAssertEqual(part.package.manifest.features.first { $0.id == sketch.id }?.inputs, [support], file: file, line: line)
+            XCTAssertTrue(part.package.manifest.bodies.contains(named), file: file, line: line)
+            return copy.version
+        }
+
+        XCTAssertEqual(try checkCopy(in: history.current, minimum: SIMD3(32, 0, 0), maximum: SIMD3(40, 6, 4),
+                                     volume: 192), original.version)
+        assertValid(history.current, pattern.id, sketch.id)
+        let sourceChange = try await propose(b, grid)
+        let rectangularB = try checkCopy(in: sourceChange.result, minimum: SIMD3(50, 12, 0), maximum: SIMD3(56, 17, 3), volume: 90)
+        XCTAssertNotEqual(rectangularB.bodyId, original.id)
+        XCTAssertNil(sourceChange.result.versions[original.version])
+        XCTAssertEqual(sourceChange.downstreamProblems.map(\.id), [sketch.id])
+        assertBlocked(sourceChange.result, feature: sketch.id, fields: [.support])
+        try history.commit(sourceChange)
+
+        let layoutChange = try await propose(b, circle)
+        let circularB = try checkCopy(in: layoutChange.result, minimum: SIMD3(-26, -17, 0), maximum: SIMD3(-20, -12, 3), volume: 90)
+        let savedIDs: Set<CADID> = [original.id, rectangularB.bodyId, circularB.bodyId]
+        XCTAssertEqual(savedIDs.count, 3)
+        assertBlocked(layoutChange.result, feature: sketch.id, fields: [.support])
+        try history.commit(layoutChange)
+
+        history.open(try await roundTrip(history, named: "Pattern Second Source Circular.maccad"))
+        XCTAssertEqual(try checkCopy(in: history.current, minimum: SIMD3(-26, -17, 0), maximum: SIMD3(-20, -12, 3),
+                                     volume: 90), circularB)
+        let dormantOutputs = try XCTUnwrap(history.current.package.manifest.features.first { $0.id == pattern.id }?.outputs)
+        XCTAssertEqual(Set(dormantOutputs.map(\.bodyId)), savedIDs)
+        for version in [original.version, rectangularB] { XCTAssertNil(history.current.versions[version]) }
+        assertBlocked(history.current, feature: sketch.id, fields: [.support])
+        XCTAssertEqual(history.current.blockingReference(for: sketch.id)?.featureID, pattern.id)
+
+        let onlySourceRestored = try await propose(a, circle)
+        let circularA = try checkCopy(in: onlySourceRestored.result, minimum: SIMD3(-10, -6, 0), maximum: SIMD3(-2, 0, 4), volume: 192)
+        XCTAssertFalse(savedIDs.contains(circularA.bodyId))
+        assertBlocked(onlySourceRestored.result, feature: sketch.id, fields: [.support])
+        XCTAssertEqual(history.current.active[circularB.bodyId], circularB)
+
+        let originalLayoutRestored = try await propose(a, grid)
+        XCTAssertTrue(originalLayoutRestored.downstreamProblems.isEmpty)
+        try history.commit(originalLayoutRestored)
+        let reopened = try await roundTrip(history, named: "Pattern Original Source Rectangular.maccad")
+        XCTAssertEqual(try checkCopy(in: reopened, minimum: SIMD3(32, 0, 0), maximum: SIMD3(40, 6, 4), volume: 192), original.version)
+        assertValid(reopened, pattern.id, sketch.id)
+        let restoredFrame = try XCTUnwrap(reopened.sketches[sketch.id]?.supportFrame)
+        assertDistance(restoredFrame.origin, frame.origin, accuracy: 1e-8)
+        assertDistance(restoredFrame.normal, frame.normal, accuracy: 1e-8)
+        XCTAssertEqual(Set(reopened.visibleBodies.map(\.id)), [a.id, b.id])
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == pattern.id }?.outputs, dormantOutputs)
+        for version in [rectangularB, circularB] { XCTAssertNil(reopened.versions[version]) }
+    }
+
     @MainActor func testCircularBodyPatternsUseSignedDatumAxesAndKeepImportedColorAfterReplay() async throws {
         let history = makeHistory()
         let box = try await geometry.box(width: 4, depth: 2, height: 3)
