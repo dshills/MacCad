@@ -386,7 +386,7 @@ enum ShopDrawingHoles {
             }
 
             let diagnostics = part.patternCutDiagnostics[feature.id]
-            let positions = BlueprintHolePositions(hole: hole, diagnostics: diagnostics)
+            let positions = HoleCutPositions(hole: hole, diagnostics: diagnostics)
             let references: [ShopDrawingHoleCenter.Position]
             if let pattern = hole.pattern {
                 references = pattern.holePositions.map { position in

@@ -1046,7 +1046,7 @@ struct BlueprintHolePath: Sendable {
         if !requiresEvidence { evidence = nil; return }
         guard case .target(let target)? = feature.inputs.first, let stock = part.versions[target] else { return nil }
         let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: sketchCenters)
-        let positions = BlueprintHolePositions(hole: hole, diagnostics: part.patternCutDiagnostics[source.featureId])
+        let positions = HoleCutPositions(hole: hole, diagnostics: part.patternCutDiagnostics[source.featureId])
         let excluded = positions.excluded
         let offsets = guide.centers.indices.filter { !excluded.contains($0 + 1) }
         let centers = offsets.map { frame.world(guide.centers[$0]) }
@@ -1528,7 +1528,7 @@ struct BlueprintHoleAnchors: Sendable {
     init(parameters: HoleParameters, frame: SketchFrame, mesh: DisplayMesh, sketchCenters: [Point2]? = nil,
          diagnostics: CutPatternDiagnostics? = nil, lengthScale: Double = 1, retainedOffsets: Set<Int>? = nil) {
         let guide = HolePlacementGuide(parameters: parameters, frame: frame, sketchCenters: sketchCenters)
-        let positions = BlueprintHolePositions(hole: parameters, diagnostics: diagnostics)
+        let positions = HoleCutPositions(hole: parameters, diagnostics: diagnostics)
         let active = if let retainedOffsets {
             guide.centers.indices.filter(retainedOffsets.contains).map { guide.centers[$0] }
         } else { positions.centers(in: guide) }

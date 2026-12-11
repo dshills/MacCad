@@ -2414,10 +2414,29 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(circularDiagnostics.positionsWithoutMaterial, [])
         XCTAssertEqual(circularDiagnostics.coincidentPositions, [2, 3, 4])
         XCTAssertEqual(try firstBody(in: coalesced.result).scene.properties.volume, 24_000 - 290 * .pi, accuracy: 1e-8)
+        if case .hole(let hole) = try drilling(.circular(exact)) {
+            let positions = HoleCutPositions(hole: hole, diagnostics: circularDiagnostics)
+            XCTAssertEqual((1...4).map(positions.outcome), [.cut, .coincident, .coincident, .coincident])
+            XCTAssertEqual(positions.cutCount, 1)
+        } else { XCTFail("Expected a circular Hole.") }
         let reused = try await history.prepare(history.current.package)
         XCTAssertEqual(reused.result.patternCutDiagnostics[patterned.id], diagnostics)
         let reopened = try await history.prepareOpen(history.current.package)
         XCTAssertEqual(reopened.patternCutDiagnostics[patterned.id], diagnostics)
+
+        let document = try await openDocument(copyOf: reopened.package)
+        defer { document.cancelOperations() }
+        document.editFeature(patterned.id)
+        XCTAssertNil(document.currentHolePatternCuts)
+        document.toggleHolePatternPosition(.rectangular(row: 1, column: 3))
+        await document.previewAndAssert()
+        let positions = try XCTUnwrap(document.currentHolePatternCuts)
+        XCTAssertEqual(positions.cutCount, 1)
+        XCTAssertEqual((1...4).map(positions.outcome), [.cut, .missed, .omitted, .missed])
+        await document.changeAndWait { $0.patternColumns = "0" }
+        XCTAssertNotNil(document.preview, "The previous solid can stay visible while the new count is invalid.")
+        XCTAssertNil(document.currentHolePatternCuts, "An invalid draft must not report the previous pattern's outcomes.")
+        XCTAssertFalse(document.canApplyPreview)
     }
 
     @MainActor func testRectangularHoleOmissionsKeepTheirRowsAndColumnsAcrossParametricReplay() async throws {

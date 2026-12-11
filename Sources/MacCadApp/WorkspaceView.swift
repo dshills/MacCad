@@ -2760,6 +2760,7 @@ private struct ModelingInspectorView: View {
 
     private func holePatternPositions(hole: HoleCommandDraft) -> some View {
         let positions = (try? command.repetitionPattern(unit: document.unit))?.holePositions ?? []
+        let cuts = document.currentHolePatternCuts
         let omitted = positions.filter(hole.omittedPositions.contains).count
         let dormant = hole.omittedPositions.subtracting(positions).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         return VStack(alignment: .leading, spacing: 6) {
@@ -2770,17 +2771,29 @@ private struct ModelingInspectorView: View {
                     .disabled(!document.isPickingHoleOmissions && !document.canPickHoleOmissions)
                 if !hole.omittedPositions.isEmpty { Spacer(); Button("Restore All", action: document.restoreHolePatternPositions) }
             }
-            if !positions.isEmpty { LabeledContent("Omitted", value: "\(omitted) of \(positions.count)").font(.caption).monospacedDigit() }
+            if !positions.isEmpty {
+                LabeledContent("Cut positions", value: cuts.map { "\($0.cutCount) of \($0.count)" } ?? "Preview to check")
+                    .font(.caption).monospacedDigit()
+                LabeledContent("Omitted", value: "\(omitted) of \(positions.count)").font(.caption).monospacedDigit()
+            }
             if !positions.isEmpty || !dormant.isEmpty {
                 DisclosureGroup("Pattern Positions", isExpanded: $showsHolePatternPositions) {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 6) {
-                            ForEach(positions, id: \.self) { position in
-                                if position.isSeed {
-                                    Label("\(position.title) · Seed", systemImage: "pin").foregroundStyle(.secondary)
-                                } else {
-                                    Toggle(position.title, isOn: Binding(get: { !hole.omittedPositions.contains(position) },
-                                                                         set: { _ in document.toggleHolePatternPosition(position) })).toggleStyle(.checkbox)
+                            ForEach(Array(positions.enumerated()), id: \.element) { index, position in
+                                let included = !hole.omittedPositions.contains(position)
+                                let outcome = included ? cuts?.outcome(at: index + 1) : .omitted
+                                HStack {
+                                    if position.isSeed {
+                                        Label("\(position.title) · Seed", systemImage: "pin").foregroundStyle(.secondary)
+                                    } else {
+                                        Toggle(position.title, isOn: Binding(get: { !hole.omittedPositions.contains(position) },
+                                                                             set: { _ in document.toggleHolePatternPosition(position) })).toggleStyle(.checkbox)
+                                    }
+                                    if let outcome {
+                                        Spacer(minLength: 6)
+                                        Text(outcome.rawValue).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                             ForEach(dormant, id: \.self) { position in

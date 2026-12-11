@@ -217,7 +217,11 @@ struct BlueprintDimensionsOverlay: View {
     }
 }
 
-struct BlueprintHolePositions {
+struct HoleCutPositions {
+    enum Outcome: String {
+        case cut = "Cuts", omitted = "Omitted", missed = "Misses stock", coincident = "Coincides with seed"
+    }
+
     let count: Int
     let omitted: Set<Int>
     let missed: Set<Int>
@@ -237,6 +241,14 @@ struct BlueprintHolePositions {
 
     var excluded: Set<Int> { omitted.union(missed).union(coincident) }
     var cutCount: Int { count - omitted.count - missed.count - coincident.count }
+
+    func outcome(at position: Int) -> Outcome? {
+        guard (1...count).contains(position) else { return nil }
+        if omitted.contains(position) { return .omitted }
+        if missed.contains(position) { return .missed }
+        if coincident.contains(position) { return .coincident }
+        return .cut
+    }
 
     func centers(in guide: HolePlacementGuide) -> [Point2] {
         let excluded = excluded
@@ -262,7 +274,7 @@ struct BlueprintHoleAnnotation {
         case .throughAll: "Through All"
         case .toFace: "To Face"
         }
-        let positions = BlueprintHolePositions(hole: hole, diagnostics: diagnostics)
+        let positions = HoleCutPositions(hole: hole, diagnostics: diagnostics)
         let isMultiple = hole.pattern != nil || hole.sketchCenters != nil
         let cutCount = retainedCount ?? positions.cutCount
         let isSubset = cutCount < positions.cutCount

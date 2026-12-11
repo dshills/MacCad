@@ -4873,6 +4873,12 @@ final class SceneDocument: ObservableObject {
         } else { beginModelPlacement(.holePattern(pick)) }
     }
 
+    var currentHolePatternCuts: HoleCutPositions? {
+        guard canApplyPreview, let feature = previewFeature, case .hole(let hole) = feature.parameters,
+              hole.pattern != nil, let diagnostics = preview?.result.patternCutDiagnostics[feature.id] else { return nil }
+        return HoleCutPositions(hole: hole, diagnostics: diagnostics)
+    }
+
     var canPickHoleOmissions: Bool {
         guard let command, let target = command.target, command.hole != nil, confirmation == nil, !isWorking || isPreviewing,
               let guide = command.holePlacementGuide(unit: unit), guide.patternedCenters.count > 1 else { return false }

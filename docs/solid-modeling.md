@@ -48,6 +48,8 @@ Set **Placement Origin** to **Face Centroid** when the hole or bolt circle shoul
 
 To leave individual positions undrilled, choose **Pick Positions** and click the visible hole centers in the viewport, or uncheck them in **Pattern Positions**. Use the list for centers behind another body or a section cap. An × marks each omitted position. Choose **Done Picking** to keep the selection changes, or press Escape to restore the previous selection. The seed stays included. Omissions follow their row and column or circular instance number when the dimensions change. If a smaller pattern hides an omitted position, growing it again restores that omission.
 
+After **Preview**, the **Cut positions** count shows how many copies remove material. Expand **Pattern Positions** to see which rows cut, miss the stock, coincide with the seed, or are omitted. A checked position can still miss the stock. While MacCad is evaluating an edit, the list keeps your omission choices and waits for a valid preview before showing which positions cut.
+
 ![MacCad showing a flange with six countersunk holes and its editable circular pattern parameters](screenshots/bolt-circle.jpg)
 
 ## Model a thread

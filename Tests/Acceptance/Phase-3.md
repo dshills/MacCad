@@ -2217,6 +2217,14 @@ In the final native build, a new 1,000 mm Move preview was fitted explicitly. **
 
 The final hosted Xcode suite ran on an isolated snapshot of `7a68aeb` with the framing changes, excluding concurrent onboarding edits. The build and suite finished in 214.21 seconds with 761 passes, three opt-in skips, and zero failures. All test app instances exited. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## See which Hole pattern positions cut
+
+In the native counterbore grid, Preview showed 3 of 8 cut positions. Row 2, Column 2 was marked Omitted, and the four included positions beyond the plate were marked Misses stock. Entering an invalid 1 mm entrance diameter retained the 42,847.161 mm³ preview, kept the omission marked, and withheld the evaluated outcomes with Apply disabled. Restoring the entrance diameter and rechecking Row 2, Column 2 changed the count to 4 of 8 and the volume to 42,462.882 mm³. Undo and Redo restored the respective volumes.
+
+In the zero-radius circular fixture, the seed cut, instances 2 and 4 coincided with it, and instance 3 stayed omitted. The inspector showed 1 of 4 cut positions. Four focused hosted tests passed, covering exact geometry outcomes, stale preview rejection, stable rectangular and circular omissions, and verified shop-drawing callout replay.
+
+The restored rectangular grid reopened in a fresh MacCad process as Valid at 42,462.882 mm³. Preview again showed 4 of 8 cut positions and zero omissions. The full hosted Xcode suite ran on an isolated snapshot of `e6e3d57` with the Hole changes, excluding concurrent onboarding edits. The build and suite finished in 160.21 seconds with 761 passes, three opt-in skips, and zero failures. All test instances exited. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
