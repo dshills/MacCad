@@ -6130,6 +6130,114 @@ final class CutWorkflowTests: XCTestCase {
         try await checkIntersectToolDrawing(reopened, rightEdge: 57, damaged: false)
     }
 
+    @MainActor func testRepeatedIntersectKeepsSavedHoleCenterAliasesAndOneCallout() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
+        let original = try await NativePackage.open(examples.appendingPathComponent("02 Counterbored Mounting Plate.maccad"))
+        history.open(try await history.prepareOpen(original))
+        let plate = try firstBody(in: history)
+        let hole = try XCTUnwrap(original.manifest.features.last)
+
+        func parameters(rightEdge: Int) throws -> [DocumentParameter] {
+            let edge = try DocumentParameter(name: "right_edge", kind: .length, formula: .init("\(rightEdge) mm", unit: .mm))
+            return (original.manifest.parameters ?? []) + [edge]
+        }
+        try await setParameters(parameters(rightEdge: 57), in: history)
+        let outline = try await add(Feature.rectSketch(.zero, Point2(80, 55)), to: history)
+        let stock = try await add(Feature.extrude(outline.id, distance: 10, name: "Drawing Blank"), to: history)
+        let blank = try bodyFor(stock.id, in: history)
+        let move = try await add(.transform(.init(translation: SIMD3(-23, 0, 0))), inputs: [.target(blank.version)],
+                                 name: "Place Drawing Blank", expressions: [
+                                    .init(field: .translation(0), formula: .init("right_edge - 80 mm", unit: .mm))
+                                 ], to: history)
+        let firstCommon = try await add(.boolean(.intersect, keepTool: true),
+                                         inputs: [.target(BodyVersion(blank.id, move.id)), .tool(plate.version)], to: history)
+        let firstBody = try bodyFor(firstCommon.id, in: history)
+        let firstNotes = try await ShopDrawingHoles.resolve(for: firstBody, in: history.current, using: service)
+        let originalCenters = try XCTUnwrap(firstNotes.first).centers.map(\.id)
+        let first = try XCTUnwrap(originalCenters.first), second = try XCTUnwrap(originalCenters.last)
+        XCTAssertEqual(originalCenters.count, 2)
+        let spacing = try ShopDrawingDimension(view: .top, kind: .verticalSpacing, first: first, second: second)
+        let firstLayout = try ShopDrawingSettings(bodyID: blank.id, sectionAxis: .y, centerMarks: true, dimensions: [spacing])
+        XCTAssertTrue(try history.saveShopDrawing(firstLayout))
+
+        let repeated = try await add(.boolean(.intersect), inputs: [.target(firstBody.version), .tool(plate.version)], to: history)
+        func alias(for center: ShopDrawingHoleCenter) -> ShopDrawingHoleCenter {
+            .init(featureID: hole.id, position: center.position,
+                  copies: [.init(featureID: repeated.id, key: "tool/\(plate.id.description)")])
+        }
+        let alternateSpacing = try ShopDrawingDimension(view: .top, kind: .verticalSpacing, first: alias(for: first), second: alias(for: second))
+        let invalidSpacing = try ShopDrawingDimension(view: .top, kind: .horizontalSpacing, first: first, second: alias(for: first))
+        let layout = try ShopDrawingSettings(bodyID: blank.id, sectionAxis: .y, centerMarks: true, dimensions: [spacing, alternateSpacing])
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        func check(_ part: PartEvaluation, damaged: Bool) async throws {
+            let body = try XCTUnwrap(part.versions[BodyVersion(blank.id, repeated.id)])
+            XCTAssertEqual(part.active, [blank.id: body.version])
+            let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Repeated Intersect",
+                                                           sectionFraction: 0.5, sectionAxis: .y, in: part, geometry: service)
+            let centers = sheet.centers(for: .top)
+            XCTAssertEqual(centers.map(\.id), originalCenters)
+            for (center, originalID) in zip(centers, originalCenters) {
+                XCTAssertEqual(center.aliasIDs, [alias(for: originalID)])
+            }
+            for dimension in layout.dimensions {
+                XCTAssertEqual(try XCTUnwrap(sheet.resolve(dimension).value), 31, accuracy: 1e-7)
+            }
+            XCTAssertNil(sheet.resolve(invalidSpacing).value)
+            XCTAssertEqual(sheet.holes.filter { $0.issue == nil }.count, 1)
+            XCTAssertEqual(sheet.holes.filter { $0.issue != nil }.count, damaged ? 2 : 0)
+            let pdf = try ShopDrawingPDF.render(sheet, dimensions: layout.dimensions, centerMarks: true)
+            let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+            XCTAssertEqual(page.components(separatedBy: "2× Ø5.2 mm").count, 2)
+            XCTAssertEqual(pdf.issues.isEmpty, !damaged, pdf.issues.joined(separator: "\n"))
+        }
+
+        try await check(history.current, damaged: false)
+        let reopened = try await roundTrip(history, named: "Repeated Counterbore Drawing.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [layout])
+        try await check(reopened, damaged: false)
+        try await setParameters(parameters(rightEdge: 68), in: history, checkDownstream: true)
+        try await check(history.current, damaged: true)
+        history.undo()
+        try await check(history.current, damaged: false)
+    }
+
+    @MainActor func testIntersectHoleAliasCannotHideCavitiesClippedOnTheJoinedResult() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
+        let original = try await NativePackage.open(examples.appendingPathComponent("02 Counterbored Mounting Plate.maccad"))
+        history.open(try await history.prepareOpen(original))
+        let plate = try firstBody(in: history)
+        let hole = try XCTUnwrap(original.manifest.features.last)
+
+        func clippedBlank(width: Double, keepingTool: Bool) async throws -> EvaluatedBody {
+            let outline = try await add(Feature.rectSketch(.zero, Point2(width, 55)), to: history)
+            let stock = try await add(Feature.extrude(outline.id, distance: 10), to: history)
+            let blank = try bodyFor(stock.id, in: history)
+            let common = try await add(.boolean(.intersect, keepTool: keepingTool),
+                                        inputs: [.target(blank.version), .tool(plate.version)], to: history)
+            return try bodyFor(common.id, in: history)
+        }
+
+        let sliver = try await clippedBlank(width: 5, keepingTool: true)
+        let absent = try await ShopDrawingHoles.resolve(for: sliver, in: history.current, using: service)
+        XCTAssertTrue(absent.isEmpty)
+        let clipped = try await clippedBlank(width: 13, keepingTool: false)
+        let (joined, _) = try await addBody(.boolean(.union), inputs: [.target(sliver.version), .tool(clipped.version)], to: history)
+        XCTAssertEqual(joined.id, sliver.id)
+        XCTAssertEqual(joined.scene.properties.maximum.x, 13, accuracy: 1e-6)
+        let drawing = try await ShopDrawingSheet.prepare(for: joined, named: "Joined Clipped Seats",
+                                                          sectionFraction: 0.5, sectionAxis: .y, in: history.current, geometry: service)
+        XCTAssertEqual(drawing.holes.map(\.id), [hole.id, hole.id])
+        XCTAssertTrue(drawing.holes.allSatisfy { $0.issue != nil && $0.title.hasSuffix("column 1") && $0.lines.isEmpty })
+        XCTAssertTrue(drawing.centers(for: .top).isEmpty)
+        let pdf = try ShopDrawingPDF.render(drawing)
+        XCTAssertEqual(pdf.issues.count, 2)
+        let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+        XCTAssertFalse(page.contains("Counterbore Ø10 mm"))
+    }
+
     @MainActor func testObliqueBooleanIntersectionDiscardsHoleGuardsOverlappingTheResultBounds() async throws {
         let history = makeHistory()
         let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")

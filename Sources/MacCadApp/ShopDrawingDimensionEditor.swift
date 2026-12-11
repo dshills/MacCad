@@ -86,7 +86,8 @@ struct ShopDrawingDimensionEditor: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button(resolved.issue == nil ? "Edit" : "Repair") {
-                draft = ShopDrawingDimensionDraft(editing: dimension, available: sheet.centers(for: dimension.view).map(\.id))
+                let available = sheet.centers(for: dimension.view).referenceIDs
+                draft = ShopDrawingDimensionDraft(editing: dimension, available: Array(available))
             }
             .accessibilityLabel(resolved.issue == nil ? "Edit dimension D\(number)" : "Repair dimension D\(number)")
             Button("Remove", systemImage: "trash") {
@@ -165,17 +166,41 @@ struct ShopDrawingDimensionDraft {
         else if let second, !available.contains(second) { endpoint = .second }
     }
 
-    mutating func pick(_ center: ShopDrawingHoleCenter) -> Bool {
-        guard kind.requiresSecondCenter else { first = center; return true }
+    mutating func pick(_ center: ShopDrawingHoleCenter, aliasIDs: Set<ShopDrawingHoleCenter> = []) -> Bool {
+        func represents(_ reference: ShopDrawingHoleCenter?) -> Bool {
+            guard let reference else { return false }
+            return center == reference || aliasIDs.contains(reference)
+        }
+
+        guard kind.requiresSecondCenter else {
+            if !represents(first) { first = center }
+            return true
+        }
         if endpoint == .first {
-            guard center != second else { return false }
-            first = center
+            guard !represents(second) else { return false }
+            if !represents(first) { first = center }
             endpoint = .second
         } else {
-            guard center != first else { return false }
-            second = center
+            guard !represents(first) else { return false }
+            if !represents(second) { second = center }
         }
         return true
+    }
+}
+
+private extension Sequence where Element == ShopDrawingCenter {
+    var referenceIDs: Set<ShopDrawingHoleCenter> {
+        var references: Set<ShopDrawingHoleCenter> = []
+        for center in self {
+            references.insert(center.id)
+            references.formUnion(center.aliasIDs)
+        }
+        return references
+    }
+
+    func center(representing reference: ShopDrawingHoleCenter?) -> ShopDrawingCenter? {
+        guard let reference else { return nil }
+        return first { $0.represents(reference) }
     }
 }
 
@@ -213,8 +238,9 @@ private struct ShopDrawingDimensionForm: View {
                 centerPicker(draft.kind.requiresSecondCenter ? "First center" : "Hole center",
                              selection: $draft.first, options: allCenters)
                 if draft.kind.requiresSecondCenter {
+                    let firstCenterID = allCenters.center(representing: draft.first)?.id
                     centerPicker("Second center", selection: $draft.second,
-                                 options: allCenters.filter { $0.id != draft.first })
+                                 options: allCenters.filter { $0.id != firstCenterID })
                 }
             }
             .formStyle(.columns)
@@ -246,23 +272,25 @@ private struct ShopDrawingDimensionForm: View {
             }
         }
         .onChange(of: draft.kind) { _, _ in
-            draft.chooseEndpoint(available: Set(centers.map(\.id)))
+            draft.chooseEndpoint(available: centers.referenceIDs)
             canvasNotice = nil
         }
-        .onChange(of: Set(allCenters.map(\.id))) { _, available in
+        .onChange(of: allCenters.referenceIDs) { _, available in
             draft.reconcileAvailableCenters(available)
             canvasNotice = nil
         }
         .onChange(of: draft.endpoint) { _, _ in canvasNotice = nil }
         .onChange(of: draft.first) { _, first in
-            if first == draft.second { draft.second = nil }
+            if let second = draft.second, first == second || centers.center(representing: first)?.represents(second) == true {
+                draft.second = nil
+            }
             canvasNotice = nil
         }
         .onChange(of: draft.second) { _, _ in canvasNotice = nil }
     }
 
     private func chooseView(_ view: ShopDrawingDimension.View) {
-        draft.chooseView(view, available: Set(sheet.centers(for: view).map(\.id)))
+        draft.chooseView(view, available: sheet.centers(for: view).referenceIDs)
         canvasNotice = nil
     }
 
@@ -294,7 +322,8 @@ private struct ShopDrawingDimensionForm: View {
                 .gesture(SpatialTapGesture().onEnded { value in
                     switch projection.hit(at: value.location, centers: centers) {
                     case .center(let id):
-                        canvasNotice = draft.pick(id) ? nil : "Choose a different center for spacing."
+                        guard let center = centers.first(where: { $0.id == id }) else { return }
+                        canvasNotice = draft.pick(id, aliasIDs: center.aliasIDs) ? nil : "Choose a different center for spacing."
                     case .ambiguous:
                         canvasNotice = "These centers overlap here. Choose one by name below."
                     case nil:
@@ -327,8 +356,9 @@ private struct ShopDrawingDimensionForm: View {
         context.stroke(outlines, with: .color(.primary.opacity(0.75)), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
 
         let spacing = draft.kind.requiresSecondCenter
-        let first = centers.first { $0.id == draft.first }.map(projection.point(for:))
-        let second = spacing ? centers.first { $0.id == draft.second }.map(projection.point(for:)) : nil
+        let first = centers.center(representing: draft.first)
+        let selectedSecond = spacing ? centers.center(representing: draft.second) : nil
+        let second = selectedSecond?.id == first?.id ? nil : selectedSecond
         if let guide {
             let start = projection.point(guide.from), end = projection.point(guide.to)
             let span = Path { path in path.addLines([start, end]) }
@@ -344,7 +374,7 @@ private struct ShopDrawingDimensionForm: View {
         }
 
         let marks = Path { path in
-            for center in centers where center.id != draft.first && (!spacing || center.id != draft.second) {
+            for center in centers where center.id != first?.id && center.id != second?.id {
                 let point = projection.point(for: center)
                 path.addLines([CGPoint(x: point.x - 4, y: point.y), CGPoint(x: point.x + 4, y: point.y)])
                 path.addLines([CGPoint(x: point.x, y: point.y - 4), CGPoint(x: point.x, y: point.y + 4)])
@@ -352,8 +382,9 @@ private struct ShopDrawingDimensionForm: View {
         }
         context.stroke(marks, with: .color(accent), lineWidth: 1.5)
 
-        for (point, label) in [(first, spacing ? "1" : ""), (second, "2")] {
-            guard let point else { continue }
+        for (center, label) in [(first, spacing ? "1" : ""), (second, "2")] {
+            guard let center else { continue }
+            let point = projection.point(for: center)
             let radius: CGFloat = spacing ? 8 : 4
             let marker = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
             context.fill(marker, with: .color(accent))
@@ -363,12 +394,22 @@ private struct ShopDrawingDimensionForm: View {
 
     private func centerPicker(_ label: String, selection: Binding<ShopDrawingHoleCenter?>,
                               options: [ShopDrawingCenter]) -> some View {
-        Picker(label, selection: selection) {
+        func displayedID() -> ShopDrawingHoleCenter? {
+            options.center(representing: selection.wrappedValue)?.id ?? selection.wrappedValue
+        }
+        let displayedSelection = Binding(get: displayedID, set: { newValue in
+            if newValue != displayedID() { selection.wrappedValue = newValue }
+        })
+        return Picker(label, selection: displayedSelection) {
             Text("Choose a center").tag(nil as ShopDrawingHoleCenter?)
-            if let chosen = selection.wrappedValue, !options.contains(where: { $0.id == chosen }) {
-                let name = sheet.holes.lazy.flatMap(\.centers).first { $0.id == chosen }?.label
-                Text(name.map { "\($0) · Unavailable in this view" } ?? "Unavailable center")
-                    .tag(Optional(chosen)).disabled(true)
+            if let chosen = displayedSelection.wrappedValue, !options.contains(where: { $0.id == chosen }) {
+                if let existing = centers.center(representing: chosen) {
+                    Text("\(existing.label) · Already selected").tag(Optional(chosen)).disabled(true)
+                } else {
+                    let name = sheet.holes.lazy.flatMap(\.centers).center(representing: chosen)?.label
+                    Text(name.map { "\($0) · Unavailable in this view" } ?? "Unavailable center")
+                        .tag(Optional(chosen)).disabled(true)
+                }
             }
             ForEach(options) { center in
                 Text(center.label).tag(Optional(center.id))

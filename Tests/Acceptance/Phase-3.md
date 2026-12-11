@@ -2545,6 +2545,16 @@ Hosted checks cover the three exact bounds, stable target identity, repeated Int
 
 The full hosted Xcode suite took 178.99 seconds with 786 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, exported PDF, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty. The temporary and recovery inventories matched their baselines after the empty test session marker was removed.
 
+## Preserve dimensions across repeated Intersect tool paths
+
+The native drawing reopened with one machining note for the two retained counterbores and two saved 31 mm vertical dimensions. One dimension referred to the first Intersect tool path and the other used the later path. Editing the later dimension showed one selectable center per physical opening. Reselecting its first opening and saving the layout with Hole Dimension Guides enabled preserved both serialized dimension references exactly.
+
+Moving the named boundary from X = 57 mm to X = 68 mm kept both 31 mm dimensions. The drawing showed one machining note for the intact left pair and one warning for each of the two clipped right cavities. The disabled PDF export control opened no save dialog.
+
+Hosted coverage checks a single PDF callout, visible center IDs and aliases, native reopening, model replay, and the invalid zero-spacing case where two references select the same opening. It also checks that the earlier layout resolves after an Undo of the boundary edit. In a second model, a Union combines two Intersect results. The branch that discarded the hole positions cannot suppress the warnings for two cavities that the other branch brings into the final body.
+
+The full hosted Xcode suite took 176.04 seconds with 788 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

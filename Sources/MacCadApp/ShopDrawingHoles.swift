@@ -7,6 +7,11 @@ struct ShopDrawingCenter: Identifiable, Sendable {
     let id: ShopDrawingHoleCenter
     let label: String
     let world: SIMD3<Double>
+    var aliasIDs: Set<ShopDrawingHoleCenter> = []
+
+    func represents(_ reference: ShopDrawingHoleCenter) -> Bool {
+        id == reference || aliasIDs.contains(reference)
+    }
 }
 
 struct ShopDrawingHole: Sendable {
@@ -71,11 +76,6 @@ struct ShopDrawingThread: Sendable {
         case changed(String)
     }
 
-    private struct PlacementStep: Hashable {
-        let version: BodyVersion
-        let joinedCopy: String?
-    }
-
     @MainActor
     static func resolve(for body: EvaluatedBody, in part: PartEvaluation, history: BodyFeatureGraph? = nil,
                         using geometry: GeometryService) async throws -> [Self] {
@@ -110,8 +110,8 @@ struct ShopDrawingThread: Sendable {
                 let input = try feature.validatedThreadInputs()
                 let support = try await geometry.threadSupport(stock.scene.solid, wall: input.wall, start: input.rim)
                 let original = Placement(center: support.startCenter, inward: support.inward)
-                var notesByPlacement: [[PlacementStep]: Int] = [:]
-                func record(_ note: Self, for placement: [PlacementStep]) {
+                var notesByPlacement: [[BodyFeatureHistory.PlacementStep]: Int] = [:]
+                func record(_ note: Self, for placement: [BodyFeatureHistory.PlacementStep]) {
                     if let index = notesByPlacement[placement] {
                         if threads[index].issue != nil, note.issue == nil { threads[index] = note }
                     } else {
@@ -123,12 +123,7 @@ struct ShopDrawingThread: Sendable {
                     let steps = occurrence.subsequentSteps
                     // An Intersect can reach the same source through both operands.
                     // Identical placement steps also keep the same helical phase.
-                    let placementKey = steps.compactMap { step -> PlacementStep? in
-                        let joined = occurrence.joinedCopies[step.feature.id]?.key
-                        let scaled = if case .bodyScale = step.feature.parameters { true } else { false }
-                        guard joined != nil || step.copy != nil || scaled || step.feature.isRigidTransform else { return nil }
-                        return PlacementStep(version: step.body.version, joinedCopy: joined)
-                    }
+                    let placementKey = BodyFeatureHistory.placementKey(for: steps, joinedCopies: occurrence.joinedCopies)
                     let labels = steps.compactMap { occurrence.joinedCopies[$0.feature.id]?.label ?? $0.booleanToolLabel(using: bodyNames) }
                     let title = ([feature.name] + labels).joined(separator: " · ")
                     do {
@@ -386,16 +381,17 @@ extension ShopDrawingSheet {
 
         let view = View(dimensionView: dimension.view)
         let centers = centers(for: dimension.view)
-        guard let first = centers.first(where: { $0.id == dimension.first }) else {
+        guard let first = centers.first(where: { $0.represents(dimension.first) }) else {
             return unavailable("The first hole center has no visible entry rim in the \(view.title) view.")
         }
 
         let tolerance = SketchSolver.linearTolerance
         switch dimension.kind {
         case .centerSpacing, .horizontalSpacing, .verticalSpacing:
-            guard let secondID = dimension.second, let second = centers.first(where: { $0.id == secondID }) else {
+            guard let secondID = dimension.second, let second = centers.first(where: { $0.represents(secondID) }) else {
                 return unavailable("The second hole center has no visible entry rim in the \(view.title) view.")
             }
+            guard first.id != second.id else { return unavailable("Choose two different hole centers in the \(view.title) view.") }
             let delta = view.project(second.world - first.world)
             let distance: Double
             if dimension.kind == .centerSpacing {
@@ -481,24 +477,51 @@ enum ShopDrawingHoles {
                 references = [.seed]
             }
             let excluded = positions.excluded
-            for path in paths {
+            let included = Set(references.indices.filter { !excluded.contains($0 + 1) })
+            let pathsByPlacement = Dictionary(grouping: paths, by: \.placementKey)
+            var visited: Set<[BodyFeatureHistory.PlacementStep]> = []
+            for path in paths where visited.insert(path.placementKey).inserted {
                 try Task.checkCancellation()
                 let title = ([feature.name] + path.copyLabels).joined(separator: " · ")
-                let clipped: BlueprintHolePath.ClippedPositions?
-                do {
-                    switch try await path.cavityRetention(using: geometry) {
-                    case .unchanged: clipped = nil
-                    case .changed:
-                        drawings.append(unavailable("Later modeling changed the Hole cavity.", title: title))
-                        continue
-                    case .clipped(let positions): clipped = positions
+                let equivalentPaths = pathsByPlacement[path.placementKey] ?? [path]
+                var retained: Set<Int> = [], discarded: Set<Int> = [], damaged: Set<Int> = []
+                var reportsClipping = false
+                var verificationIssue: String?
+                for equivalent in equivalentPaths {
+                    try Task.checkCancellation()
+                    do {
+                        switch try await equivalent.cavityRetention(using: geometry) {
+                        case .unchanged: retained.formUnion(included)
+                        case .changed: verificationIssue = verificationIssue ?? "Later modeling changed the Hole cavity."
+                        case .clipped(let positions):
+                            reportsClipping = true
+                            retained.formUnion(positions.retained)
+                            damaged.formUnion(positions.damaged)
+                            discarded.formUnion(included.subtracting(positions.retained).subtracting(positions.damaged))
+                        }
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        verificationIssue = verificationIssue ?? "The Hole cavity could not be verified. \(error.localizedDescription)"
                     }
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    drawings.append(unavailable("The Hole cavity could not be verified. \(error.localizedDescription)", title: title))
-                    continue
                 }
+                // Keep target-first IDs and let exact evidence from an equivalent
+                // route verify the same authored position.
+                damaged.subtract(retained)
+                if equivalentPaths.count > 1, !discarded.isEmpty {
+                    do {
+                        // After a join, another path can contribute material where
+                        // an earlier Intersect removed the entire opening.
+                        discarded = try await path.positionsClearOfResult(discarded, using: geometry)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        discarded.removeAll()
+                        verificationIssue = verificationIssue ?? "The Hole cavity could not be verified. \(error.localizedDescription)"
+                    }
+                }
+                damaged.subtract(discarded)
+                let unresolved = included.subtracting(retained).subtracting(discarded).subtracting(damaged)
                 let frame = path.frame, scale = path.lengthScale
                 let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: path.sketchCenters)
                 guard guide.centers.count == references.count, let entranceRadius = guide.radii.last else {
@@ -514,24 +537,26 @@ enum ShopDrawingHoles {
                     }
                 }
                 let centers = guide.centers.indices.compactMap { index -> ShopDrawingCenter? in
-                    guard clipped?.retained.contains(index) ?? !excluded.contains(index + 1) else { return nil }
-                    return ShopDrawingCenter(id: ShopDrawingHoleCenter(featureID: feature.id, position: references[index], copies: path.copies),
-                                             label: label(at: index), world: frame.world(guide.centers[index] * scale))
+                    guard retained.contains(index) else { return nil }
+                    let id = ShopDrawingHoleCenter(featureID: feature.id, position: references[index], copies: path.copies)
+                    let aliases = Set(equivalentPaths.dropFirst().map {
+                        ShopDrawingHoleCenter(featureID: feature.id, position: references[index], copies: $0.copies)
+                    }).subtracting([id])
+                    return ShopDrawingCenter(id: id, label: label(at: index), world: frame.world(guide.centers[index] * scale), aliasIDs: aliases)
                 }
-                let damaged = clipped?.damaged.sorted().map { index in
+                var unavailablePositions = damaged.sorted().map { index in
                     unavailable("The Hole cavity changed on this body.", title: label(at: index))
-                } ?? []
-                if clipped == nil, centers.isEmpty || centers.count != positions.cutCount {
-                    drawings.append(unavailable("The Hole has no verified cut positions.", title: title))
-                    continue
+                }
+                if !unresolved.isEmpty || (!reportsClipping && centers.isEmpty) {
+                    unavailablePositions.append(unavailable(verificationIssue ?? "The Hole has no verified cut positions.", title: title))
                 }
                 guard !centers.isEmpty else {
-                    drawings += damaged
+                    drawings += unavailablePositions
                     continue
                 }
                 let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
                                                      lengthScale: scale, angularSense: path.angularSense,
-                                                     retainedCount: clipped.map { $0.retained.count })
+                                                     retainedCount: reportsClipping ? centers.count : nil)
                 let boltCircle: ShopDrawingHole.BoltCircle? = if case .circular(let pattern)? = hole.pattern {
                     .init(center: frame.world(pattern.center * scale),
                           radius: (hole.pitchCircle.map { $0.diameter / 2 } ?? simd_distance(pattern.center, hole.center)) * scale)
@@ -539,7 +564,7 @@ enum ShopDrawingHoles {
                 drawings.append(ShopDrawingHole(id: feature.id, title: title, lines: labels.lines,
                                                 centers: centers, outward: path.outward,
                                                 entranceRadius: entranceRadius * scale, boltCircle: boltCircle, issue: nil))
-                drawings += damaged
+                drawings += unavailablePositions
             }
         }
         try Task.checkCancellation()

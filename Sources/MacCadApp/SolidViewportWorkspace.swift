@@ -885,6 +885,11 @@ struct BlueprintRigidPlacement: Sendable {
 }
 
 struct BodyFeatureHistory: Sendable {
+    struct PlacementStep: Hashable, Sendable {
+        let version: BodyVersion
+        let joinedCopy: String?
+    }
+
     struct Step: Sendable {
         let feature: Feature
         let body: EvaluatedBody
@@ -913,6 +918,15 @@ struct BodyFeatureHistory: Sendable {
     }
 
     fileprivate init(steps: [Step]) { self.steps = steps }
+
+    static func placementKey(for steps: some Sequence<Step>, joinedCopies: [CADID: JoinedBodyCopy]) -> [PlacementStep] {
+        steps.compactMap { step in
+            let joined = joinedCopies[step.feature.id]?.key
+            let scaled = if case .bodyScale = step.feature.parameters { true } else { false }
+            guard joined != nil || step.copy != nil || scaled || step.feature.isRigidTransform else { return nil }
+            return PlacementStep(version: step.body.version, joinedCopy: joined)
+        }
+    }
 
     fileprivate static func step(of body: EvaluatedBody, producedBy feature: Feature, in part: PartEvaluation,
                                  followingSplitOutputs: Bool) -> (Step, BodyVersion?)? {
@@ -1080,6 +1094,7 @@ struct BlueprintHolePath: Sendable {
     let body: EvaluatedBody; let frame: SketchFrame; let outward: SIMD3<Double>
     let lengthScale: Double; let angularSense: Double; let sketchCenters: [Point2]?
     let copies: [ShopDrawingHoleCenter.Copy]; let copyLabels: [String]
+    let placementKey: [BodyFeatureHistory.PlacementStep]
     private let evidence: CavityEvidence?
 
     static func resolve(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation,
@@ -1105,6 +1120,7 @@ struct BlueprintHolePath: Sendable {
         guard case .hole(let hole) = feature.parameters,
               let frame = part.holeLayoutFrames[source.featureId], let outward = part.holeOutwardNormals[source.featureId] else { return nil }
         self.body = body
+        placementKey = BodyFeatureHistory.placementKey(for: steps, joinedCopies: joinedSelections)
         if let ids = hole.sketchCenters {
             guard case .profile(let sketchID)? = feature.inputs.last, let sketch = part.sketches[sketchID] else { return nil }
             let centers = SceneDocument.projectedHoleCenters(ids, from: sketch, onto: frame)
@@ -1117,6 +1133,8 @@ struct BlueprintHolePath: Sendable {
         var requiresEvidence = false
         var transitions: [GeometryService.HoleFaceTransition] = []
         var copies: [ShopDrawingHoleCenter.Copy] = [], copyLabels: [String] = []
+        var intersectionOperands: Set<BodyVersion> = []
+        var trailingUnchangedIntersections = 0
         let bodyNames = BodyDisplayNames(part.package.manifest.bodies)
         func place(_ copy: BodyCopyPlacement, on solid: Solid) {
             requiresEvidence = true
@@ -1137,6 +1155,20 @@ struct BlueprintHolePath: Sendable {
         }
         for step in steps {
             let solid = step.body.scene.solid
+            if case .boolean(.intersect, _) = step.feature.parameters, case .target(let target)? = step.feature.inputs.first {
+                let operands = [target] + step.feature.booleanTools
+                let incoming = step.booleanTool ?? target
+                let others = operands.filter { $0 != incoming }
+                if !others.isEmpty, intersectionOperands.isSuperset(of: others) {
+                    trailingUnchangedIntersections += 1
+                } else {
+                    trailingUnchangedIntersections = 0
+                }
+                intersectionOperands.formUnion(operands)
+            } else {
+                intersectionOperands.removeAll(keepingCapacity: true)
+                trailingUnchangedIntersections = 0
+            }
             if let copy = step.copy { place(copy, on: solid); continue }
             if let tool = step.booleanTool, let label = step.booleanToolLabel(using: bodyNames) {
                 copies.append(.init(featureID: step.feature.id, key: "tool/\(tool.bodyId.description)"))
@@ -1180,6 +1212,9 @@ struct BlueprintHolePath: Sendable {
             }
             transitions.append(.init(solid: solid, operation: operation))
         }
+        // The final Common cannot remove material if these exact operands
+        // already contained its incoming body. Keep the earlier cavity proof.
+        transitions.removeLast(trailingUnchangedIntersections)
         self.frame = placedFrame; self.outward = placedOutward; lengthScale = scale; angularSense = sense
         self.copies = copies; self.copyLabels = copyLabels
         if !requiresEvidence { evidence = nil; return }
@@ -1201,6 +1236,23 @@ struct BlueprintHolePath: Sendable {
                                                            centers: evidence.centers, outward: evidence.outward,
                                                            hole: evidence.parameters, endPlane: evidence.endPlane,
                                                            transitions: evidence.transitions)
+    }
+
+    func positionsClearOfResult(_ positions: Set<Int>, using geometry: GeometryService) async throws -> Set<Int> {
+        guard let evidence else { return [] }
+        let indices = evidence.positionOffsets.indices.filter { positions.contains(evidence.positionOffsets[$0]) }
+        guard !indices.isEmpty else { return [] }
+        var transitions = evidence.transitions.filter {
+            switch $0.operation {
+            case .move, .reflect, .scale: true
+            default: false
+            }
+        }
+        transitions.append(.init(solid: body.scene.solid, operation: .intersection))
+        let disjoint = try await geometry.holePositionsDiscardedByClipping(
+            stock: evidence.stock, centers: indices.map { evidence.centers[$0] }, outward: evidence.outward,
+            hole: evidence.parameters, endPlane: evidence.endPlane, transitions: transitions)
+        return Set(disjoint.map { evidence.positionOffsets[indices[$0]] })
     }
 
     func cavityRetention(using geometry: GeometryService) async throws -> CavityRetention {
