@@ -18,6 +18,8 @@ You can save a layout while repairing it. **Save Layout** keeps the dimensions y
 
 Choose **Tolerances…** to set the upper and lower deviations of overall X, Y, or Z. Enter the amounts in the units shown. Equal amounts print as ±. Unequal amounts print as +upper/−lower. One blank gives zero on that side, and clearing both removes the tolerance. Choose **Apply**, then **Save Layout** to keep the tolerances with the body. The drawing uses the current nominal dimensions and converts the saved deviations when display units change.
 
+For a hole location or spacing, set **Upper (+)** and **Lower (−)** while adding, editing, or repairing the dimension. Enter the magnitudes in the units shown and choose **Add Dimension** or **Update Dimension**. The tolerance follows the dimension when you repair its view or reselect a center. Choose **Save Layout** to keep it with the body. The PDF prints the current nominal value and deviations in the dimension notes. When the guide has room, it shows the same value beside its D number.
+
 Choose **Horizontal Spacing** or **Vertical Spacing** for the distance along one axis of the selected view. **Center Spacing** measures the straight-line span in that view. All three dimensions can use the same pair of centers and will update when the part changes.
 
 Hole center menus show the row and column, circular instance, or sketch center first. If two choices share that label, use the callout number to match the opening to its note. The saved dimensions list shows the full Hole name and tool or copy name.

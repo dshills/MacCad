@@ -202,9 +202,10 @@ public struct ShopDrawingDimension: Codable, Equatable, Identifiable, Sendable {
     public let kind: Kind
     public let first: ShopDrawingHoleCenter
     public let second: ShopDrawingHoleCenter?
+    public let tolerance: ShopDrawingSettings.DimensionTolerance?
 
     public init(id: CADID = CADID(), view: View, kind: Kind, first: ShopDrawingHoleCenter,
-                second: ShopDrawingHoleCenter? = nil) throws {
+                second: ShopDrawingHoleCenter? = nil, tolerance: ShopDrawingSettings.DimensionTolerance? = nil) throws {
         try first.validate()
         try second?.validate()
         if kind.requiresSecondCenter {
@@ -219,12 +220,14 @@ public struct ShopDrawingDimension: Codable, Equatable, Identifiable, Sendable {
         self.kind = kind
         self.first = first
         self.second = second
+        self.tolerance = tolerance
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "view", "kind", "first", "second"])
+        let object = try decoder.wireContainer(requiring: ["id", "view", "kind", "first", "second", "tolerance"])
         try self.init(id: object.get("id"), view: object.get("view"), kind: object.get("kind"),
-                      first: object.get("first"), second: object.getPresent("second"))
+                      first: object.get("first"), second: object.getPresent("second"),
+                      tolerance: object.getPresent("tolerance"))
     }
 }
 

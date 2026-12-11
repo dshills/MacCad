@@ -79,7 +79,7 @@ struct ShopDrawingDimensionEditor: View {
                 if let issue = resolved.issue {
                     Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
                 } else if let value = resolved.value {
-                    Text(sheet.length(value)).monospacedDigit()
+                    Text(sheet.dimensionLabel(value, tolerance: dimension.tolerance)).monospacedDigit()
                     Text(resolved.points.map(\.label).joined(separator: " → "))
                         .foregroundStyle(.secondary)
                 }
@@ -121,6 +121,7 @@ struct ShopDrawingDimensionDraft {
     var kind: ShopDrawingDimension.Kind
     var first: ShopDrawingHoleCenter?
     var second: ShopDrawingHoleCenter?
+    var tolerance: ShopDrawingSettings.DimensionTolerance?
     var endpoint: Endpoint = .first
 
     init(view: ShopDrawingDimension.View) {
@@ -137,13 +138,14 @@ struct ShopDrawingDimensionDraft {
         kind = dimension.kind
         first = dimension.first
         second = dimension.second
+        tolerance = dimension.tolerance
         chooseEndpoint(available: Set(available))
     }
 
     func dimension() throws -> ShopDrawingDimension? {
         guard let first, !kind.requiresSecondCenter || second != nil else { return nil }
         return try ShopDrawingDimension(id: id, view: view, kind: kind, first: first,
-                                        second: kind.requiresSecondCenter ? second : nil)
+                                        second: kind.requiresSecondCenter ? second : nil, tolerance: tolerance)
     }
 
     mutating func chooseView(_ view: ShopDrawingDimension.View, available: Set<ShopDrawingHoleCenter>) {
@@ -206,10 +208,22 @@ private extension Sequence where Element == ShopDrawingCenter {
 
 private struct ShopDrawingDimensionForm: View {
     let sheet: ShopDrawingSheet
-    @State var draft: ShopDrawingDimensionDraft
-    @State private var canvasNotice: String? = nil
+    @State private var draft: ShopDrawingDimensionDraft
+    @State private var canvasNotice: String?
+    @State private var toleranceFields: ShopDrawingToleranceInput.Fields
+    @State private var toleranceUnit: LengthUnit
     let onCommit: (ShopDrawingDimension) -> Void
     let cancel: () -> Void
+
+    init(sheet: ShopDrawingSheet, draft: ShopDrawingDimensionDraft,
+         onCommit: @escaping (ShopDrawingDimension) -> Void, cancel: @escaping () -> Void) {
+        self.sheet = sheet
+        _draft = State(initialValue: draft)
+        _toleranceFields = State(initialValue: .init(draft.tolerance, unit: sheet.unit))
+        _toleranceUnit = State(initialValue: sheet.unit)
+        self.onCommit = onCommit
+        self.cancel = cancel
+    }
 
     private var centers: [ShopDrawingCenter] {
         sheet.centers(for: draft.view)
@@ -220,6 +234,14 @@ private struct ShopDrawingDimensionForm: View {
         let pickerLabels = sheet.centerPickerLabels(for: draft.view)
         let resolved = (try? draft.dimension()).map { sheet.resolve($0) }
         let repairViews = resolved.map { sheet.repairViews(for: $0.definition) } ?? []
+        let tolerance = Result {
+            try toleranceFields.resolved(in: toleranceUnit, original: draft.tolerance, preserving: draft.tolerance)
+        }
+        let dimensionToSave: ShopDrawingDimension? = if resolved?.value != nil, case .success(let value) = tolerance {
+            try? dimension(with: value)
+        } else {
+            nil
+        }
         VStack(alignment: .leading, spacing: 16) {
             Form {
                 Picker("View", selection: Binding(get: { draft.view }, set: chooseView)) {
@@ -254,22 +276,37 @@ private struct ShopDrawingDimensionForm: View {
             } else if let issue = resolved?.issue {
                 Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             } else if let value = resolved?.value {
-                LabeledContent("Measured value", value: sheet.length(value))
+                LabeledContent("Measured value", value: sheet.dimensionLabel(value, tolerance: dimensionToSave?.tolerance))
                     .monospacedDigit()
             }
             ForEach(repairViews, id: \.self) { view in
                 Button("Use \(view.editorTitle) View", systemImage: "arrow.triangle.swap") { chooseView(view) }
                     .help("Keep the same hole references and measure them in the \(view.editorTitle) view.")
             }
+            HStack(spacing: 16) {
+                LabeledContent("Upper (+)") {
+                    TextField("Optional", text: $toleranceFields.upper).labelsHidden()
+                        .accessibilityLabel("Upper tolerance in \(toleranceUnit.rawValue)")
+                }
+                LabeledContent("Lower (−)") {
+                    TextField("Optional", text: $toleranceFields.lower).labelsHidden()
+                        .accessibilityLabel("Lower tolerance in \(toleranceUnit.rawValue)")
+                }
+                Text(toleranceUnit.rawValue).foregroundStyle(.secondary)
+            }
+            .help("Enter positive tolerance magnitudes. Leave both fields blank to clear the tolerance.")
+            if case .failure(let error) = tolerance {
+                Label(error.localizedDescription, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            }
             HStack {
                 Spacer()
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
                 Button(draft.isEditing ? "Update Dimension" : "Add Dimension") {
-                    if let resolved, resolved.issue == nil, resolved.value != nil { onCommit(resolved.definition) }
+                    if let dimensionToSave { onCommit(dimensionToSave) }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(resolved?.issue != nil || resolved?.value == nil)
+                .disabled(dimensionToSave == nil)
             }
         }
         .onChange(of: draft.kind) { _, _ in
@@ -288,6 +325,12 @@ private struct ShopDrawingDimensionForm: View {
             canvasNotice = nil
         }
         .onChange(of: draft.second) { _, _ in canvasNotice = nil }
+    }
+
+    private func dimension(with tolerance: ShopDrawingSettings.DimensionTolerance?) throws -> ShopDrawingDimension? {
+        var edited = draft
+        edited.tolerance = tolerance
+        return try edited.dimension()
     }
 
     private func chooseView(_ view: ShopDrawingDimension.View) {

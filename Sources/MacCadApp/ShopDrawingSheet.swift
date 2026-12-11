@@ -288,7 +288,10 @@ struct ShopDrawingSheet: Sendable {
     }
 
     func overallDimensionLabel(for axis: SectionAxis, tolerance: ShopDrawingSettings.DimensionTolerance?) -> String {
-        let value = size[axis.index]
+        dimensionLabel(size[axis.index], tolerance: tolerance)
+    }
+
+    func dimensionLabel(_ value: Double, tolerance: ShopDrawingSettings.DimensionTolerance?) -> String {
         guard let tolerance else { return length(value) }
         func deviation(_ millimeters: Double) -> String {
             Dimensions.formatMeasurement(millimeters / unit.multiplier, fractionDigits: 6, grouped: false)
@@ -393,6 +396,7 @@ struct ShopDrawingPDF: Sendable {
             let number: Int
             let view: ShopDrawingSheet.View
             let geometry: ShopDrawingResolvedDimension.Guide
+            let tolerancedValue: String?
         }
 
         private struct MarkKey: Hashable {
@@ -433,9 +437,11 @@ struct ShopDrawingPDF: Sendable {
                 case .horizontalSpacing: "\(labels[0]) to \(labels[1]) horizontal"
                 case .verticalSpacing: "\(labels[0]) to \(labels[1]) vertical"
                 }
-                rows.append(Row(text: "\(view.title) · \(description)", value: sheet.length(value)))
+                let label = sheet.dimensionLabel(value, tolerance: definition.tolerance)
+                rows.append(Row(text: "\(view.title) · \(description)", value: label))
                 if let guide = result.guide(relativeTo: sheet.origin) {
-                    guides.append(Guide(number: rows.count, view: view, geometry: guide))
+                    guides.append(Guide(number: rows.count, view: view, geometry: guide,
+                                        tolerancedValue: definition.tolerance == nil ? nil : label))
                 }
             }
         }
@@ -1038,18 +1044,25 @@ struct ShopDrawingPDF: Sendable {
             let along = simd_length(reach) > 0.5 ? simd_normalize(reach) : SIMD2<Double>(1, 0)
             let normal = SIMD2(-along.y, along.x)
             let drawingArea = panel.frame.insetBy(dx: 6, dy: 29)
-            let tag = textLine("D\(guide.number)", size: 8.5, bold: true, color: accent)
-            let width = CTLineGetTypographicBounds(tag, nil, nil, nil) + 7
             let anchors = [0.5, 0.35, 0.65, 0.2, 0.8].map { translated(start, by: reach * $0) }
-            let candidates = anchors.flatMap { anchor in
-                [9.0, -9, 15, -15].map { offset in
-                    let position = translated(anchor, by: normal * offset)
-                    return (anchor, CGRect(x: position.x - width / 2, y: position.y - 5.5, width: width, height: 11))
+            func placeTag(_ label: String) -> (CTLine, CGPoint, CGRect)? {
+                let tag = textLine(label, size: 8.5, bold: true, color: accent)
+                let width = CTLineGetTypographicBounds(tag, nil, nil, nil) + 7
+                for anchor in anchors {
+                    for offset in [9.0, -9, 15, -15] {
+                        let position = translated(anchor, by: normal * offset)
+                        let box = CGRect(x: position.x - width / 2, y: position.y - 5.5, width: width, height: 11)
+                        if drawingArea.contains(box) && !occupied.contains(where: { $0.intersects(box.insetBy(dx: -2, dy: -2)) }) {
+                            return (tag, anchor, box)
+                        }
+                    }
                 }
+                return nil
             }
-            guard let (anchor, box) = candidates.first(where: { _, box in
-                drawingArea.contains(box) && !occupied.contains { $0.intersects(box.insetBy(dx: -2, dy: -2)) }
-            }) else { return nil }
+            let number = "D\(guide.number)"
+            guard let (tag, anchor, box) = guide.tolerancedValue.flatMap({ placeTag("\(number) \($0)") }) ?? placeTag(number) else {
+                return nil
+            }
 
             context.saveGState()
             context.clip(to: drawingArea)

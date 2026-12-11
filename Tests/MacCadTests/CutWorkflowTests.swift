@@ -4894,6 +4894,36 @@ final class CutWorkflowTests: XCTestCase {
         }
     }
 
+    func testShopDrawingHoleToleranceWireAndAuthoredUnits() throws {
+        let center = ShopDrawingHoleCenter(featureID: CADID(), position: .seed)
+        let legacy = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: center)
+        let legacyData = try JSONEncoder().encode(legacy)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyData) as? [String: Any])
+        XCTAssertNil(wire["tolerance"])
+        XCTAssertEqual(try JSONDecoder().decode(ShopDrawingDimension.self, from: legacyData), legacy)
+        let invalidTolerances: [Any] = [NSNull(), ["upper": -1, "lower": 0], ["upper": 1]]
+        for invalid in invalidTolerances {
+            var malformed = wire
+            malformed["tolerance"] = invalid
+            XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingDimension.self,
+                                                          from: JSONSerialization.data(withJSONObject: malformed)))
+        }
+
+        let original = try ShopDrawingSettings.DimensionTolerance(upper: 0.1, lower: 0.2)
+        var fields = ShopDrawingToleranceInput.Fields(original, unit: .inch)
+        XCTAssertEqual(try fields.resolved(in: .inch, original: original, preserving: original), original)
+        fields.upper = "0.005"
+        let tolerance = try XCTUnwrap(fields.resolved(in: .inch, original: original, preserving: original))
+        XCTAssertEqual(tolerance.upper, 0.127, accuracy: 1e-12)
+        XCTAssertEqual(tolerance.lower, 0.2, "An unchanged deviation keeps its exact millimeter value.")
+        let evaluated = try ShopDrawingDimension(id: legacy.id, view: .top, kind: .fromLeft, first: center, tolerance: tolerance)
+        XCTAssertEqual(try JSONDecoder().decode(ShopDrawingDimension.self, from: JSONEncoder().encode(evaluated)), evaluated)
+        fields.upper = "-0.005"
+        XCTAssertThrowsError(try fields.resolved(in: .inch, original: original, preserving: original))
+        fields = .init()
+        XCTAssertNil(try fields.resolved(in: .inch, original: original, preserving: original))
+    }
+
     @MainActor func testShopDrawingOverallTolerancesFollowTheBodyThroughUnitsRebuildAndReopen() async throws {
         let service = geometry
         let (history, stock, extrusion) = try await makeStockHistory(thickness: 8, geometry: service)
@@ -7351,9 +7381,12 @@ final class CutWorkflowTests: XCTestCase {
         let first = center(1), omitted = center(2), third = center(3)
         let left = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: third)
         let bottom = try ShopDrawingDimension(view: .top, kind: .fromBottom, first: third)
-        let right = try ShopDrawingDimension(view: .top, kind: .fromRight, first: third)
+        let rightTolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.127, lower: 0.127)
+        let right = try ShopDrawingDimension(view: .top, kind: .fromRight, first: third, tolerance: rightTolerance)
         let top = try ShopDrawingDimension(view: .top, kind: .fromTop, first: third)
-        let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: third)
+        let spacingTolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.254, lower: 0.127)
+        let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: third,
+                                               tolerance: spacingTolerance)
         let missing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: omitted)
         let wrongView = try ShopDrawingDimension(view: .front, kind: .fromLeft, first: first)
 
@@ -7383,6 +7416,8 @@ final class CutWorkflowTests: XCTestCase {
         assertDistance(try XCTUnwrap(initial.resolve(right).bound), Point2(30, -11), accuracy: 1e-7)
         assertDistance(try XCTUnwrap(initial.resolve(top).bound), Point2(10, 20), accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(initial.resolve(spacing).value), 32, accuracy: 1e-7)
+        XCTAssertEqual(initial.dimensionLabel(try XCTUnwrap(initial.resolve(right).value), tolerance: right.tolerance),
+                       "20 ±0.127 mm")
         XCTAssertNil(initial.resolve(spacing).bound)
         for dimension in [missing, wrongView] {
             let resolved = initial.resolve(dimension)
@@ -7419,14 +7454,19 @@ final class CutWorkflowTests: XCTestCase {
         assertDistance(try XCTUnwrap(rebuilt.resolve(right).bound), Point2(30, -11), accuracy: 1e-7)
         assertDistance(try XCTUnwrap(rebuilt.resolve(top).bound), Point2(20, 20), accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(rebuilt.resolve(spacing).value), 42, accuracy: 1e-7)
-        let currentPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [spacing])
+        let currentPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [spacing], holeDimensionGuides: true)
         XCTAssertTrue(currentPDF.issues.isEmpty)
-        let currentText = try XCTUnwrap(PDFDocument(data: currentPDF.data)?.page(at: 0)?.string)
-        XCTAssertTrue(currentText.contains("42 mm"))
+        let current = try XCTUnwrap(PDFDocument(data: currentPDF.data))
+        let currentPage = try XCTUnwrap(current.page(at: 0))
+        let currentText = try XCTUnwrap(currentPage.string)
+        XCTAssertTrue(currentText.contains("42 +0.254/−0.127 mm"), currentText)
+        XCTAssertTrue(current.findString("42 +0.254/−0.127 mm", withOptions: []).contains {
+            $0.bounds(for: currentPage).midX < currentPage.bounds(for: .mediaBox).midX
+        }, "The guide should show its tolerance when it fits in Top view.\n\(currentText)")
         let missingPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [missing])
         XCTAssertFalse(missingPDF.issues.isEmpty)
         let missingText = try XCTUnwrap(PDFDocument(data: missingPDF.data)?.page(at: 0)?.string)
-        XCTAssertFalse(missingText.contains("42 mm"))
+        XCTAssertFalse(missingText.contains("42 +0.254/−0.127 mm"))
 
         let markedPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [left], centerMarks: true)
         XCTAssertTrue(markedPDF.issues.isEmpty)
@@ -7434,7 +7474,7 @@ final class CutWorkflowTests: XCTestCase {
         let boundPDF = try ShopDrawingPDF.render(rebuilt, dimensions: layout.dimensions)
         XCTAssertTrue(boundPDF.issues.isEmpty, boundPDF.issues.joined(separator: "\n"))
         let boundText = try XCTUnwrap(PDFDocument(data: boundPDF.data)?.page(at: 0)?.string)
-        for text in ["P1 from right", "10 mm", "P1 from top", "31 mm"] {
+        for text in ["P1 from right", "10 ±0.127 mm", "P1 from top", "31 mm"] {
             XCTAssertTrue(boundText.contains(text), boundText)
         }
         func verifyDimensionLabels(in drawing: ShopDrawingPDF, guides: Bool,
@@ -7460,6 +7500,17 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(guidedPDF.issues.isEmpty, guidedPDF.issues.joined(separator: "\n"))
         try verifyDimensionLabels(in: guidedPDF, guides: true)
 
+        package = history.current.package
+        package.manifest.displayLengthUnit = .inch
+        try history.commit(try await history.prepare(package))
+        let inchSheet = try await prepare()
+        let inchPDF = try ShopDrawingPDF.render(inchSheet, dimensions: [right, spacing])
+        let inchText = try XCTUnwrap(PDFDocument(data: inchPDF.data)?.page(at: 0)?.string)
+        XCTAssertTrue(inchText.contains("0.393701 ±0.005 in"), inchText)
+        XCTAssertTrue(inchText.contains("1.653543 +0.01/−0.005 in"), inchText)
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [layout])
+        history.undo()
+
         try await editFeature(holeFeature.id, in: history) {
             $0.parameters = .hole(try HoleParameters(frame: hole.frame, center: hole.center, diameter: hole.diameter,
                                                        depth: hole.depth, pattern: hole.pattern,
@@ -7480,11 +7531,13 @@ final class CutWorkflowTests: XCTestCase {
         let omittedPDF = try ShopDrawingPDF.render(afterOmission, dimensions: layout.dimensions,
                                                   holeDimensionGuides: layout.holeDimensionGuides)
         XCTAssertEqual(omittedPDF.issues.filter { $0.contains("visible entry rim") }.count, 2)
+        XCTAssertFalse(try XCTUnwrap(PDFDocument(data: omittedPDF.data)?.page(at: 0)?.string).contains("±0.127"))
         try verifyDimensionLabels(in: omittedPDF, guides: false)
 
         var repair = ShopDrawingDimensionDraft(editing: right, available: [first])
         XCTAssertTrue(repair.pick(first))
         let repaired = try XCTUnwrap(repair.dimension())
+        XCTAssertEqual(repaired.tolerance, rightTolerance)
         var draft = ShopDrawingLayoutDraft(layout: layout)
         draft.dimensions[0] = repaired
         let partialLayout = try draft.settings(for: stock.id)
@@ -7504,7 +7557,7 @@ final class CutWorkflowTests: XCTestCase {
         let partialPDF = try ShopDrawingPDF.render(repairedSheet, dimensions: partialLayout.dimensions)
         XCTAssertEqual(partialPDF.issues.filter { $0.contains("visible entry rim") }.count, 1)
         let partialText = try XCTUnwrap(PDFDocument(data: partialPDF.data)?.page(at: 0)?.string)
-        XCTAssertTrue(partialText.contains("52 mm"))
+        XCTAssertTrue(partialText.contains("52 ±0.127 mm"))
         XCTAssertFalse(partialText.contains("31 mm"))
     }
 
@@ -7519,7 +7572,9 @@ final class CutWorkflowTests: XCTestCase {
                                                   to: history)
         let first = ShopDrawingHoleCenter(featureID: feature.id, position: .rectangular(row: 2, column: 2))
         let second = ShopDrawingHoleCenter(featureID: feature.id, position: .rectangular(row: 1, column: 1))
-        let top = try ShopDrawingDimension(view: .top, kind: .horizontalSpacing, first: first, second: second)
+        let tolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.2, lower: 0.1)
+        let top = try ShopDrawingDimension(view: .top, kind: .horizontalSpacing, first: first, second: second,
+                                           tolerance: tolerance)
         func sheet(for part: PartEvaluation) async throws -> ShopDrawingSheet {
             try await ShopDrawingSheet.prepare(for: firstBody(in: part), named: "Rotated Drilling Plate",
                                                sectionFraction: 0.5, in: part, geometry: service)
@@ -7556,6 +7611,7 @@ final class CutWorkflowTests: XCTestCase {
         let repaired = try XCTUnwrap(draft.dimension())
         XCTAssertEqual(repaired.id, top.id)
         XCTAssertEqual(repaired.kind, top.kind)
+        XCTAssertEqual(repaired.tolerance, tolerance)
         XCTAssertEqual(rotated.resolve(repaired).points.map(\.id), [first, second])
         XCTAssertEqual(try XCTUnwrap(rotated.resolve(repaired).value), 18, accuracy: 1e-7)
         XCTAssertTrue(try ShopDrawingPDF.render(rotated, dimensions: [repaired]).issues.isEmpty)
@@ -7565,7 +7621,7 @@ final class CutWorkflowTests: XCTestCase {
         let partialText = try XCTUnwrap(PDFDocument(data: incompletePDF.data)?.page(at: 0)?.string)
         XCTAssertTrue(partialText.contains("Section position unavailable"))
         XCTAssertTrue(partialText.contains("Right · P1 to P2 horizontal"))
-        XCTAssertTrue(partialText.contains("18 mm"))
+        XCTAssertTrue(partialText.contains("18 +0.2/−0.1 mm"))
         XCTAssertFalse(partialText.contains("Section plane · Z"))
         XCTAssertEqual(history.current.package.manifest.shopDrawings, [originalLayout])
         let revisedLayout = try ShopDrawingSettings(bodyID: drilled.id, dimensions: [repaired])
@@ -7578,6 +7634,7 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(try firstBody(in: reopened).version, BodyVersion(drilled.id, turn.id))
         let saved = try await sheet(for: reopened)
         XCTAssertEqual(try XCTUnwrap(saved.resolve(repaired).value), 18, accuracy: 1e-7)
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first?.dimensions.first?.tolerance, tolerance)
     }
 
     @MainActor func testShopDrawingFarBoundsUseTheSelectedSideViewAxes() async throws {
@@ -8346,6 +8403,10 @@ final class CutWorkflowTests: XCTestCase {
         var plateDraft = ShopDrawingLayoutDraft(layout: plateLayout)
         plateDraft.paperSize = .letter
         plateDraft.hiddenEdges = true
+        let center = ShopDrawingHoleCenter(featureID: CADID(), position: .seed)
+        let dimension = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: center,
+                                                 tolerance: .init(upper: 0.1, lower: 0))
+        plateDraft.dimensions = [dimension]
         var blockDraft = ShopDrawingLayoutDraft(layout: blockLayout)
         blockDraft.isometricView = true
         let plateText = ShopDrawingDrafts.CoordinateInput(text: "height / ", unit: .inch)
@@ -8360,11 +8421,13 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(returned.layout.paperSize, .letter)
         XCTAssertTrue(returned.layout.hiddenEdges)
         XCTAssertTrue(returned.layout.centerMarks)
+        XCTAssertEqual(returned.layout.dimensions, [dimension])
         XCTAssertEqual(returned.layout.section.position, .coordinateFormula(renamed))
         XCTAssertEqual(returned.coordinate, plateText)
 
         let unchangedBlock = drafts.restore(blockSelection, displayUnit: .mm)
         XCTAssertEqual(unchangedBlock.layout, blockDraft)
+        XCTAssertTrue(unchangedBlock.layout.dimensions.isEmpty)
         XCTAssertEqual(unchangedBlock.coordinate, blockText)
         drafts.store(blockDraft, coordinate: blockText, for: blockSelection)
         let changedUnits = drafts.restore(blockSelection, displayUnit: .inch)

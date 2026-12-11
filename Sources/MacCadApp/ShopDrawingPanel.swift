@@ -1000,8 +1000,26 @@ private struct ShopDrawingBodyPicker: View {
 struct ShopDrawingToleranceInput {
     typealias Axis = ShopDrawingSettings.SectionAxis
     typealias Tolerances = ShopDrawingSettings.OverallTolerances
+    typealias Tolerance = ShopDrawingSettings.DimensionTolerance
 
-    struct Fields: Equatable { var upper = "", lower = "" }
+    struct Fields: Equatable {
+        var upper = "", lower = ""
+
+        func resolved(in unit: LengthUnit, original: Tolerance?, preserving current: Tolerance?) throws -> Tolerance? {
+            let prior = Fields(original, unit: unit)
+            guard self != prior else { return current }
+            let upper = self.upper.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = self.lower.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !upper.isEmpty || !lower.isEmpty else { return nil }
+            func magnitude(_ text: String, prior: String, exact: Double?) throws -> Double {
+                if let exact, text == prior { return exact }
+                return text.isEmpty ? 0 : try Dimensions.length(text, unit: unit)
+            }
+            let exact = current ?? original
+            return try Tolerance(upper: magnitude(upper, prior: prior.upper, exact: exact?.upper),
+                                 lower: magnitude(lower, prior: prior.lower, exact: exact?.lower))
+        }
+    }
 
     let unit: LengthUnit
     private let original: Tolerances
@@ -1017,37 +1035,32 @@ struct ShopDrawingToleranceInput {
     }
 
     private func originalFields(for axis: Axis) -> Fields {
-        guard let tolerance = original[axis] else { return Fields() }
-        func text(_ value: Double) -> String {
-            Dimensions.formatMeasurement(value / unit.multiplier, fractionDigits: 12, grouped: false)
-        }
-        return Fields(upper: text(tolerance.upper), lower: text(tolerance.lower))
+        Fields(original[axis], unit: unit)
     }
 
     func applying(to current: Tolerances) throws -> Tolerances {
         var result = current
         for axis in Axis.allCases {
-            let old = originalFields(for: axis), fields = self[axis]
-            guard fields != old else { continue }
-            let upper = fields.upper.trimmingCharacters(in: .whitespacesAndNewlines)
-            let lower = fields.lower.trimmingCharacters(in: .whitespacesAndNewlines)
-            if upper.isEmpty && lower.isEmpty {
-                result[axis] = nil
-                continue
-            }
-            func magnitude(_ text: String, originally prior: String, exact: Double?) throws -> Double {
-                if let exact, text == prior { return exact }
-                return text.isEmpty ? 0 : try Dimensions.length(text, unit: unit)
-            }
             do {
-                let exact = current[axis] ?? original[axis]
-                result[axis] = try .init(upper: magnitude(upper, originally: old.upper, exact: exact?.upper),
-                                         lower: magnitude(lower, originally: old.lower, exact: exact?.lower))
+                result[axis] = try self[axis].resolved(in: unit, original: original[axis], preserving: current[axis])
             } catch {
                 throw ShopDrawingError.message("\(axis.rawValue.uppercased()) dimension. \(error.localizedDescription)")
             }
         }
         return result
+    }
+}
+
+extension ShopDrawingToleranceInput.Fields {
+    init(_ tolerance: ShopDrawingSettings.DimensionTolerance?, unit: LengthUnit) {
+        guard let tolerance else {
+            self.init()
+            return
+        }
+        func text(_ value: Double) -> String {
+            Dimensions.formatMeasurement(value / unit.multiplier, fractionDigits: 12, grouped: false)
+        }
+        self.init(upper: text(tolerance.upper), lower: text(tolerance.lower))
     }
 }
 

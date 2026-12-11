@@ -2789,6 +2789,12 @@ In the native app, **Create Linked Instance…** previewed a second 60 × 40 × 
 
 Three focused Xcode tests passed for named placement, shared source insertion, existing downstream face support, linked body identities, retained hole callouts, Undo and Redo, and save and reopen. The integrated Xcode suite ran 830 tests in 251.03 seconds, with 827 passes, three opt-in skips, and zero failures. The test app exited and managed scratch was empty.
 
+## Retain tolerances on associative hole dimensions
+
+On the native spindle drawing, D1 started at 88 mm. The dimension editor accepted upper 0.2 mm and lower 0.1 mm and saved both with the drawing layout. Changing `mounting_pcd` to 90 mm updated D1 to 90 +0.2/−0.1 mm. The one-page A3 PDF contained that annotation.
+
+Six focused drawing checks passed, covering older layout decoding, unit conversion, view and center repair, and use of a full guide label or compact identifier as space permits. The integrated Xcode suite ran 830 tests in 251.03 seconds, with 827 passes, three opt-in skips, and zero failures. The test apps, disposable PDF, and test scratch were cleared.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

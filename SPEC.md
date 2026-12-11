@@ -17,7 +17,7 @@ MacCad is an offline, native macOS application for creating and editing precise 
 
 ### Out of scope
 
-Assembly mates, linked external parts, multi-body and multi-page drawings, feature-dimension tolerances and custom dimension placement, sheet metal, tapered, left-hand, multi-start, and nonmetric threads, tolerance-class certification, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. Drawing DXF, DWG, IGES, Parasolid, 3MF, and STL import are deferred.
+Assembly mates, linked external parts, multi-body and multi-page drawings, pocket dimensions and custom dimension placement, sheet metal, tapered, left-hand, multi-start, and nonmetric threads, tolerance-class certification, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. Drawing DXF, DWG, IGES, Parasolid, 3MF, and STL import are deferred.
 
 The reference workload and response targets in Section 11 define the 1.0 size envelope for interactive performance.
 
@@ -365,6 +365,8 @@ A `spline` stores `start`, `control1`, `control2`, and `end` as two-component lo
 **DRAW-14.** Choose bounded sampled hidden-line projection when the source B-rep contains complex spline surfaces, including modeled threads retained by body patterns or STEP exchange. Use the same method for orthographic, hidden, and optional isometric lines. Label sampled views on the sheet. Derive the bounds and section from the B-rep, and require verified authored features for machining callouts.
 
 **DRAW-15.** Let users enter optional upper and lower dimensional tolerances on overall X, Y, and Z measurements. Render equal limits with ± and unequal limits with distinct signed values in the sheet and PDF. Store tolerances with the body's layout in physical units. Preserve declared tolerances as the model rebuilds and convert them with display units. Existing layouts open with no tolerance applied.
+
+**DRAW-16.** Accept the same optional upper and lower deviations for saved hole locations and spacing. Preserve tolerances with the dimension identity when updating its references or moving it to another view. Show the current nominal and tolerance in the dimension editor and PDF notes. Use the full value on a guide where it fits, and use the dimension identifier when a guide has room for only the short label.
 
 ## 9. Implementation constraints
 
