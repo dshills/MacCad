@@ -2535,6 +2535,16 @@ Hosted coverage verifies both exact solid volumes, the target body identity, sta
 
 The full hosted Xcode suite took 192.80 seconds with 785 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, exported PDF, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Verify threads inherited from an Intersect tool
+
+The native Intersect retained an external, right-hand M10 × 1.5 thread from its tool shaft. A blank retaining Z = 1 to 8 mm left the complete 6 mm thread intact. The exported PDF showed the start at Z = 8 mm, the Top-view rim leader, sampled outlines, and the hatched section.
+
+Moving the blank to retain Z = 4 to 8 mm kept the rim and clipped the threads. The drawing identified the source, removed the stale designation and leader, and disabled PDF export. The earlier PDF retained its exact bytes. Moving the blank to retain Z = 0 to 1 mm removed the thread completely. The stem drawing omitted its callout and enabled PDF export.
+
+Hosted checks cover the three exact bounds, stable target identity, repeated Intersect tools, and an Intersect that restores a thread previously filled by Union. They also check Undo, Redo, native replay, and the existing Union and Split callouts. A standalone OCCT probe verified that enclosing bounds with an internal gap cannot certify retention.
+
+The full hosted Xcode suite took 178.99 seconds with 786 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, exported PDF, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty. The temporary and recovery inventories matched their baselines after the empty test session marker was removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

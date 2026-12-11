@@ -976,7 +976,7 @@ struct BodyFeatureGraph: Sendable {
     private let nodes: [BodyVersion: Node]
     private let successors: [BodyVersion: [BodyVersion]]
 
-    init(of body: EvaluatedBody, in part: PartEvaluation, includingIntersectionTools: Bool = false) {
+    init(of body: EvaluatedBody, in part: PartEvaluation) {
         result = body.version
         let features = Dictionary(uniqueKeysWithValues: part.package.manifest.features.map { ($0.id, $0) })
         var nodes: [BodyVersion: Node] = [:], successors: [BodyVersion: [BodyVersion]] = [:]
@@ -986,8 +986,7 @@ struct BodyFeatureGraph: Sendable {
                   let (step, target) = BodyFeatureHistory.step(of: current, producedBy: feature, in: part,
                                                               followingSplitOutputs: true) else { continue }
             let followsTools: Bool = switch feature.parameters {
-            case .boolean(.union, _): true
-            case .boolean(.intersect, _): includingIntersectionTools
+            case .boolean(.union, _), .boolean(.intersect, _): true
             default: false
             }
             let tools = followsTools ? feature.booleanTools.sorted { $0.bodyId.description < $1.bodyId.description } : []
@@ -1085,7 +1084,7 @@ struct BlueprintHolePath: Sendable {
 
     static func resolve(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation,
                         history: BodyFeatureGraph? = nil) throws -> [Self] {
-        let history = history ?? BodyFeatureGraph(of: body, in: part, includingIntersectionTools: true)
+        let history = history ?? BodyFeatureGraph(of: body, in: part)
         let unavailable = ModelInputError("The Hole cannot be verified on the current body.", fields: .target)
         let occurrences = try history.occurrences(from: source, in: part)
         guard !occurrences.isEmpty else { throw unavailable }
@@ -1607,7 +1606,7 @@ struct BlueprintHoleCallout: Sendable {
             var openings: [Opening] = []
             for body in bodies {
                 try Task.checkCancellation()
-                let history = BodyFeatureGraph(of: body, in: part, includingIntersectionTools: true)
+                let history = BodyFeatureGraph(of: body, in: part)
                 guard history.contains(version),
                       let paths = try? BlueprintHolePath.resolve(from: version, to: body, in: part, history: history) else { continue }
                 for path in paths {

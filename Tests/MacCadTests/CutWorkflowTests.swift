@@ -6490,6 +6490,118 @@ final class CutWorkflowTests: XCTestCase {
         try verifyNote(XCTUnwrap(targetNotes.first))
     }
 
+    @MainActor func testShopDrawingClassifiesThreadFromIntersectTool() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let outline = try await add(Feature.sketch(.circle(center: .zero, radius: 5, positioned: true)), to: history)
+        let (shaft, _) = try await addBody(.extrude(.init(distance: 8)), inputs: [.profile(outline.id)],
+                                          name: "Shaft Stock", to: history)
+        let mesh = shaft.scene.mesh
+        let wall = try XCTUnwrap(mesh.cylindricalFaceKeys.sorted().first.flatMap { mesh.faceReferences[$0] })
+        let rims = Set(try await service.threadRims(shaft.scene.solid, wall: wall))
+        let top = try XCTUnwrap(mesh.circularEdges.first {
+            rims.contains($0.key) && abs(mesh.worldPoint($0.center).z - 8) < 1e-7
+        })
+        let rim = try XCTUnwrap(mesh.edgeReferences[top.key])
+        let (threaded, thread) = try await addBody(.thread(.init(nominalDiameter: 10, pitch: 1.5, length: 6)),
+                                                   inputs: [.target(shaft.version), .face(shaft.version, wall), .edge(shaft.version, rim)],
+                                                   name: "Shaft Thread", to: history)
+        func offset(_ value: Int) throws -> DocumentParameter {
+            try .init(name: "blank_shift", kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        try await setParameters([offset(3)], in: history)
+        let blankOutline = try await add(Feature.rectSketch(Point2(-7, -7), Point2(7, 7), offset: -2), to: history)
+        let blankSolid = try await add(Feature.extrude(blankOutline.id, distance: 12, name: "Drawing Blank"), to: history)
+        let blank = try bodyFor(blankSolid.id, in: history)
+        let move = try await add(.transform(.init(translation: SIMD3(0, 0, 3))), inputs: [.target(blank.version)],
+                                 name: "Position Blank", expressions: [
+                                    .init(field: .translation(2), formula: .init("blank_shift", unit: .mm))
+                                 ], to: history)
+        let beforeBoolean = history.current
+        let positioned = BodyVersion(blank.id, move.id)
+        let common = try await add(.boolean(.intersect), inputs: [.target(positioned), .tool(threaded.version)],
+                                   name: "Trim Shaft to Blank", to: history)
+        let result = BodyVersion(blank.id, common.id)
+        let layout = try ShopDrawingSettings(bodyID: blank.id, sectionAxis: .x)
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        enum ThreadResult { case intact, clipped, discarded }
+        func check(_ part: PartEvaluation, limits: ClosedRange<Double>, expected: ThreadResult) async throws {
+            XCTAssertEqual(part.active, [blank.id: result])
+            XCTAssertEqual(part.states[common.id], .valid)
+            XCTAssertEqual(part.package.manifest.shopDrawings, [layout])
+            let body = try XCTUnwrap(part.versions[result])
+            XCTAssertEqual(body.scene.properties.minimum.z, limits.lowerBound, accuracy: 1e-6)
+            XCTAssertEqual(body.scene.properties.maximum.z, limits.upperBound, accuracy: 1e-6)
+            let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Shaft from Intersect",
+                                                           sectionFraction: 0.5, sectionAxis: .x, in: part, geometry: service)
+            XCTAssertEqual(sheet.source.bodyID, blank.id)
+            let pdf = try ShopDrawingPDF.render(sheet)
+            let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+            let designation = "M10 × 1.5 · External · Right-hand"
+            if expected == .discarded {
+                XCTAssertTrue(sheet.threads.isEmpty)
+                XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+                XCTAssertFalse(page.contains("M10 × 1.5"))
+                XCTAssertEqual(body.scene.properties.volume, 25 * .pi, accuracy: 1e-6)
+                return
+            }
+            XCTAssertEqual(sheet.threads.map(\.id), [thread.id])
+            let note = try XCTUnwrap(sheet.threads.first)
+            let toolName = BodyDisplayNames(part.package.manifest.bodies).label(for: shaft.id)
+            XCTAssertEqual(note.title, "Shaft Thread · Tool \(toolName)")
+            XCTAssertTrue(sheet.usesFacetedVisibility)
+            let start = SIMD3<Double>(0, 0, 8)
+            let resultMesh = body.scene.mesh
+            XCTAssertTrue(resultMesh.circularEdges.contains {
+                simd_distance(resultMesh.worldPoint($0.center), start) < 1e-7 && abs($0.radius - 5) < 1e-7
+            })
+            if expected == .intact {
+                XCTAssertNil(note.issue)
+                XCTAssertEqual(note.lines, [designation, "Threaded length 6 mm", "Start X 0 mm · Y 0 mm · Z 8 mm"])
+                assertDistance(try XCTUnwrap(note.entry?.center), start, accuracy: 1e-7)
+                XCTAssertNotNil(sheet.visibleThreadEntries[.top]?[0])
+                XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+                XCTAssertTrue(page.contains(designation))
+            } else {
+                XCTAssertNotNil(note.issue)
+                XCTAssertTrue(note.lines.isEmpty)
+                XCTAssertNil(note.entry)
+                XCTAssertNil(sheet.visibleThreadEntries[.top]?[0])
+                XCTAssertTrue(pdf.issues.contains { $0.contains("Shaft Thread") })
+                XCTAssertFalse(page.contains("M10 × 1.5"))
+            }
+        }
+
+        try await check(history.current, limits: 1...8, expected: .intact)
+        try await setParameters([offset(6)], in: history, checkDownstream: true)
+        try await check(history.current, limits: 4...8, expected: .clipped)
+        try await setParameters([offset(-9)], in: history, checkDownstream: true)
+        try await check(history.current, limits: 0...1, expected: .discarded)
+        history.undo()
+        try await check(history.current, limits: 4...8, expected: .clipped)
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Intersected Thread Stem.maccad")
+        try await check(reopened, limits: 0...1, expected: .discarded)
+
+        func checkRepeatedTool(after operation: BooleanOperation) async throws {
+            history.open(beforeBoolean)
+            let first = try await add(.boolean(operation, keepTool: true), inputs: [.target(positioned), .tool(threaded.version)],
+                                      to: history)
+            let (body, _) = try await addBody(.boolean(.intersect),
+                                                inputs: [.target(BodyVersion(blank.id, first.id)), .tool(threaded.version)], to: history)
+            XCTAssertEqual(body.id, blank.id)
+            let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Repeated Thread Tool",
+                                                           sectionFraction: 0.5, sectionAxis: .x, in: history.current, geometry: service)
+            XCTAssertEqual(sheet.threads.map(\.id), [thread.id])
+            let note = try XCTUnwrap(sheet.threads.first)
+            XCTAssertNil(note.issue, operation.rawValue)
+            XCTAssertEqual(note.lines.first, "M10 × 1.5 · External · Right-hand", operation.rawValue)
+            XCTAssertTrue(try ShopDrawingPDF.render(sheet).issues.isEmpty, operation.rawValue)
+        }
+        try await checkRepeatedTool(after: .intersect)
+        try await checkRepeatedTool(after: .union)
+    }
+
     @MainActor func testShopDrawingVerifiesJoinedThreadCopiesAndTheirHandedness() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         var outline = try SketchDraft.rectangle(.zero, Point2(20, 16))

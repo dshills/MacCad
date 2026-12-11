@@ -1350,6 +1350,33 @@ public final class GeometryService: Sendable {
         }
     }
 
+    public enum ThreadIntersectionRelation: Sendable { case retained, discarded, intersects }
+
+    /// Tests the full verification envelope against the exact result and all operands other than the incoming threaded body.
+    public func threadIntersectionRelation(stock: Solid, current: Solid, wall: String, start: String,
+                                           parameters: ThreadParameters, startCenter: SIMD3<Double>, inward: SIMD3<Double>,
+                                           lengthScale: Double, otherOperands: [Solid]) async throws -> ThreadIntersectionRelation {
+        try await runWithCString(wall) { wallKey in
+            try start.withCString { rimKey in
+                let operands = otherOperands.map { Optional($0.pointer) }
+                return try withExtendedLifetime(otherOperands) {
+                    try operands.withUnsafeBufferPointer { buffer in
+                        var relation = MCG_THREAD_INTERSECTION_INTERSECTS
+                        try Self.check(mcg_thread_intersection_relation(stock.pointer, current.pointer, wallKey, rimKey,
+                                                                        parameters.nominalDiameter, parameters.pitch, parameters.length,
+                                                                        MCGPoint(startCenter), MCGPoint(inward), lengthScale,
+                                                                        buffer.baseAddress, buffer.count, &relation))
+                        switch relation {
+                        case MCG_THREAD_INTERSECTION_RETAINED: return .retained
+                        case MCG_THREAD_INTERSECTION_DISCARDED: return .discarded
+                        default: return .intersects
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     public enum ThreadSplitRelation: Sendable { case retained, discarded, intersects }
 
     /// Classifies the thread verification envelope relative to the retained side of a resolved split plane.

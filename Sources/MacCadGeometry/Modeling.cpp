@@ -3894,22 +3894,22 @@ bool moveHoleInspectionTools(std::vector<TopoDS_Shape> &tools, const MCGHoleFace
     return true;
 }
 
-bool holeGuardClearsIntersection(const TopoDS_Shape &guard, const TopoDS_Shape &retained,
-                                 const Bnd_Box &retainedBounds) {
+bool inspectionGuardClearsIntersection(const TopoDS_Shape &guard, const TopoDS_Shape &retained,
+                                       const Bnd_Box &retainedBounds) {
     Bnd_Box bounds;
     BRepBndLib::AddOptimal(guard, bounds, false, true);
     if (bounds.IsVoid() || bounds.IsOpen()) { return false; }
     if (bounds.Distance(retainedBounds) > tolerance) { return true; }
 
     const auto local = localCenterLocation(roundedCenter(toPoint(bounds.CornerMin()), toPoint(bounds.CornerMax())));
-    const auto cavity = guard.Moved(local), body = retained.Moved(local);
-    BRepExtrema_DistShapeShape gap(cavity, body);
+    const auto inspection = guard.Moved(local), body = retained.Moved(local);
+    BRepExtrema_DistShapeShape gap(inspection, body);
     if (!gap.IsDone() || gap.InnerSolution() || !std::isfinite(gap.Value()) || gap.Value() <= tolerance) { return false; }
 
-    // A wholly removed hole must clear the retained material and its boundary.
+    // A wholly removed machining region must clear the retained material and its boundary.
     // A bore that still exists can have an empty solid common and a touching wall.
     BRepAlgoAPI_Common common;
-    return runBoolean(common, cavity, body) && !common.HasWarnings() && !common.Shape().IsNull()
+    return runBoolean(common, inspection, body) && !common.HasWarnings() && !common.Shape().IsNull()
         && !TopoDS_Iterator(common.Shape()).More();
 }
 
@@ -4147,8 +4147,8 @@ MCGStatus mcg_hole_positions_discarded_by_clipping(const MCGShape *stock, const 
                 BRepBndLib::AddOptimal(retained, bounds, false, true);
                 if (bounds.IsVoid() || bounds.IsOpen()) { continue; }
                 for (size_t position = 0; position < centerCount; ++position) {
-                    if (!discarded[position] && holeGuardClearsIntersection(tools[position * 2], retained, bounds)
-                        && holeGuardClearsIntersection(tools[position * 2 + 1], retained, bounds)) { discarded[position] = 1; }
+                    if (!discarded[position] && inspectionGuardClearsIntersection(tools[position * 2], retained, bounds)
+                        && inspectionGuardClearsIntersection(tools[position * 2 + 1], retained, bounds)) { discarded[position] = 1; }
                 }
                 continue;
             }
@@ -5391,6 +5391,69 @@ MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGSh
         toLocal.SetDisplacement(gp_Ax3(origin, axis), gp_Ax3());
         *unchanged = threadRegionUnchanged(*threaded, *current, wall, nominalDiameter, pitch, length, lengthScale, toLocal,
                                           addedBodies, addedBodyCount);
+        return status();
+    });
+}
+
+MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape *current,
+                                          const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
+                                          double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                          const MCGShape *const *otherOperands, size_t otherOperandCount,
+                                          MCGThreadIntersectionRelation *relation) {
+    if (!relation) { return status(MCG_INVALID_INPUT, "A thread intersection relation output is required."); }
+    *relation = MCG_THREAD_INTERSECTION_INTERSECTS;
+    gp_Pnt origin;
+    gp_Dir axis;
+    if (!current || current->solid.IsNull() || !validThreadInspection(stock, wallKey, startKey, nominalDiameter, pitch, length)
+        || !parseOriginNormal(startCenter, inward, origin, axis) || !(lengthScale > 0) || !std::isfinite(lengthScale)) {
+        return status(MCG_INVALID_INPUT, "A valid thread and finite placement are required.");
+    }
+    if (!otherOperands || !otherOperandCount) { return status(MCG_INVALID_INPUT, "The other intersection operands are required."); }
+    for (size_t index = 0; index < otherOperandCount; ++index) {
+        if (!otherOperands[index] || otherOperands[index]->solid.IsNull()) {
+            return status(MCG_INVALID_INPUT, "An intersection operand is missing.");
+        }
+    }
+    return guarded([&] {
+        ThreadWall wall;
+        size_t start = 0;
+        if (const auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
+        if (length > wall.length + tolerance) { return status(); }
+        const auto envelope = threadInspectionEnvelope(wall, nominalDiameter, pitch, length, lengthScale);
+        if (!envelope) { return status(); }
+        const double probeDepth = envelope->depth + 2 * envelope->endMargin;
+        if (!std::isfinite(probeDepth) || probeDepth <= tolerance) { return status(); }
+
+        gp_Trsf toLocal;
+        toLocal.SetDisplacement(gp_Ax3(origin, axis), gp_Ax3());
+        const TopLoc_Location localization(toLocal);
+        const auto retained = current->solid.Moved(localization);
+        Bnd_Box retainedBounds;
+        BRepBndLib::AddOptimal(retained, retainedBounds, false, true);
+        if (retainedBounds.IsVoid() || retainedBounds.IsOpen()) { return status(); }
+
+        const gp_Ax2 frame(gp_Pnt(0, 0, -envelope->endMargin), gp_Dir(0, 0, 1));
+        const auto probe = BRepPrimAPI_MakeCylinder(frame, envelope->outer, probeDepth).Shape();
+        if (inspectionGuardClearsIntersection(probe, retained, retainedBounds)) {
+            *relation = MCG_THREAD_INTERSECTION_DISCARDED;
+            return status();
+        }
+
+        Bnd_Box probeBounds;
+        BRepBndLib::AddOptimal(probe, probeBounds, false, true);
+        if (probeBounds.IsVoid() || probeBounds.IsOpen()) { return status(); }
+        const auto probeMin = probeBounds.CornerMin(), probeMax = probeBounds.CornerMax();
+        // Intersect preserves the incoming thread only where every other operand covers it.
+        for (size_t index = 0; index < otherOperandCount; ++index) {
+            const auto operand = otherOperands[index]->solid.Moved(localization);
+            Bnd_Box bounds;
+            BRepBndLib::AddOptimal(operand, bounds, false, true);
+            if (bounds.IsVoid() || bounds.IsOpen() || bounds.IsOut(probeMin) || bounds.IsOut(probeMax)) { return status(); }
+            BRepAlgoAPI_Cut uncovered;
+            if (!runBoolean(uncovered, probe, operand) || uncovered.HasWarnings() || uncovered.Shape().IsNull()
+                || uncovered.Shape().ShapeType() != TopAbs_COMPOUND || TopoDS_Iterator(uncovered.Shape()).More()) { return status(); }
+        }
+        *relation = MCG_THREAD_INTERSECTION_RETAINED;
         return status();
     });
 }

@@ -71,12 +71,17 @@ struct ShopDrawingThread: Sendable {
         case changed(String)
     }
 
+    private struct PlacementStep: Hashable {
+        let version: BodyVersion
+        let joinedCopy: String?
+    }
+
     @MainActor
-    static func resolve(for body: EvaluatedBody, in part: PartEvaluation,
+    static func resolve(for body: EvaluatedBody, in part: PartEvaluation, history: BodyFeatureGraph? = nil,
                         using geometry: GeometryService) async throws -> [Self] {
         let unit = part.package.manifest.displayLengthUnit
         func length(_ value: Double) -> String { "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
-        let history = BodyFeatureGraph(of: body, in: part)
+        let history = history ?? BodyFeatureGraph(of: body, in: part)
         let bodyNames = BodyDisplayNames(part.package.manifest.bodies)
         var threads: [Self] = []
         for feature in part.package.manifest.features {
@@ -105,8 +110,25 @@ struct ShopDrawingThread: Sendable {
                 let input = try feature.validatedThreadInputs()
                 let support = try await geometry.threadSupport(stock.scene.solid, wall: input.wall, start: input.rim)
                 let original = Placement(center: support.startCenter, inward: support.inward)
+                var notesByPlacement: [[PlacementStep]: Int] = [:]
+                func record(_ note: Self, for placement: [PlacementStep]) {
+                    if let index = notesByPlacement[placement] {
+                        if threads[index].issue != nil, note.issue == nil { threads[index] = note }
+                    } else {
+                        notesByPlacement[placement] = threads.count
+                        threads.append(note)
+                    }
+                }
                 for occurrence in occurrences {
                     let steps = occurrence.subsequentSteps
+                    // An Intersect can reach the same source through both operands.
+                    // Identical placement steps also keep the same helical phase.
+                    let placementKey = steps.compactMap { step -> PlacementStep? in
+                        let joined = occurrence.joinedCopies[step.feature.id]?.key
+                        let scaled = if case .bodyScale = step.feature.parameters { true } else { false }
+                        guard joined != nil || step.copy != nil || scaled || step.feature.isRigidTransform else { return nil }
+                        return PlacementStep(version: step.body.version, joinedCopy: joined)
+                    }
                     let labels = steps.compactMap { occurrence.joinedCopies[$0.feature.id]?.label ?? $0.booleanToolLabel(using: bodyNames) }
                     let title = ([feature.name] + labels).joined(separator: " · ")
                     do {
@@ -119,7 +141,7 @@ struct ShopDrawingThread: Sendable {
                         case .discarded:
                             continue
                         case .changed(let reason):
-                            threads.append(unavailable(reason, title: title))
+                            record(unavailable(reason, title: title), for: placementKey)
                             continue
                         case .retained(let retained): placement = retained
                         }
@@ -133,11 +155,12 @@ struct ShopDrawingThread: Sendable {
                         let lines = ["M\(diameter) × \(pitch) · \(form) · \(hand)",
                                      "Threaded length \(length(depth))",
                                      "Start X \(length(center.x)) · Y \(length(center.y)) · Z \(length(center.z))"]
-                        threads.append(Self(id: feature.id, title: title, lines: lines, entry: entry, issue: nil))
+                        record(Self(id: feature.id, title: title, lines: lines, entry: entry, issue: nil), for: placementKey)
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {
-                        threads.append(unavailable("The threaded region could not be verified. \(error.localizedDescription)", title: title))
+                        record(unavailable("The threaded region could not be verified. \(error.localizedDescription)", title: title),
+                               for: placementKey)
                     }
                 }
             } catch is CancellationError {
@@ -158,9 +181,12 @@ struct ShopDrawingThread: Sendable {
         var placement = original
         var previous = threaded
         var issue: String?
+        var intersectionOperands: Set<BodyVersion> = []
         for step in steps {
             try Task.checkCancellation()
             let current = step.body.scene.solid
+            let intersects = if case .boolean(.intersect, _) = step.feature.parameters { true } else { false }
+            if !intersects { intersectionOperands.removeAll(keepingCapacity: true) }
             if let copy = step.copy {
                 placement.place(copy)
             } else if step.feature.isRigidTransform {
@@ -185,6 +211,36 @@ struct ShopDrawingThread: Sendable {
                                                                           inward: placement.inward, lengthScale: placement.scale,
                                                                           planeOrigin: split.origin, retainedNormal: split.inward)
                     switch relation {
+                    case .discarded: return .discarded
+                    case .retained:
+                        previous = current
+                        continue
+                    case .intersects: break
+                    }
+                }
+                if intersects {
+                    guard case .target(let target)? = step.feature.inputs.first else {
+                        return .changed("The Intersect input could not be verified.")
+                    }
+                    let incoming = step.booleanTool ?? target
+                    let operands = [target] + step.feature.booleanTools
+                    let otherVersions = operands.filter { $0 != incoming }
+                    let otherOperands = otherVersions.compactMap { part.versions[$0]?.scene.solid }
+                    guard operands.contains(incoming), part.versions[incoming]?.scene.solid === previous,
+                          !otherOperands.isEmpty, otherOperands.count == otherVersions.count else {
+                        return .changed("The Intersect operands could not be verified.")
+                    }
+                    // A consecutive Common remains inside each exact prior operand.
+                    // Reusing only those operands preserves the incoming material.
+                    let alreadyClipped = intersectionOperands.isSuperset(of: otherVersions)
+                    intersectionOperands.formUnion(operands)
+                    if alreadyClipped {
+                        previous = current
+                        continue
+                    }
+                    switch try await geometry.threadIntersectionRelation(
+                        stock: stock, current: current, wall: input.wall, start: input.rim, parameters: parameters,
+                        startCenter: placement.center, inward: placement.inward, lengthScale: placement.scale, otherOperands: otherOperands) {
                     case .discarded: return .discarded
                     case .retained:
                         previous = current
@@ -219,8 +275,8 @@ struct ShopDrawingThread: Sendable {
                                                                                  startCenter: placement.center, inward: placement.inward,
                                                                                  lengthScale: placement.scale, addedBodies: otherOperands)
                         if !unchanged {
-                            issue = step.splitSide == nil ? "Later modeling changed the threaded region."
-                                : "\(step.feature.name) crosses the threaded region."
+                            issue = intersects || step.splitSide != nil ? "\(step.feature.name) crosses the threaded region."
+                                : "Later modeling changed the threaded region."
                         }
                     } catch is CancellationError {
                         throw CancellationError()
@@ -374,14 +430,14 @@ extension ShopDrawingSheet {
 
 @MainActor
 enum ShopDrawingHoles {
-    static func resolve(for body: EvaluatedBody, in part: PartEvaluation,
+    static func resolve(for body: EvaluatedBody, in part: PartEvaluation, history: BodyFeatureGraph? = nil,
                         using geometry: GeometryService) async throws -> [ShopDrawingHole] {
         guard part.active[body.id] == body.version, part.versions[body.version]?.scene.mesh.id == body.scene.mesh.id else {
             throw ModelInputError("The drawing body has changed. Regenerate the drawing.", fields: .target)
         }
         var drawings: [ShopDrawingHole] = []
         let unit = part.package.manifest.displayLengthUnit
-        let history = BodyFeatureGraph(of: body, in: part, includingIntersectionTools: true)
+        let history = history ?? BodyFeatureGraph(of: body, in: part)
         for feature in part.package.manifest.features {
             guard feature.enabled, case .hole(let hole) = feature.parameters,
                   case .target(let target)? = feature.inputs.first else { continue }

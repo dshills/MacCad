@@ -189,6 +189,15 @@ MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGSh
                                              const char *wall, const char *start, double nominalDiameter, double pitch,
                                              double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                              const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged);
+typedef enum {
+    MCG_THREAD_INTERSECTION_INTERSECTS, MCG_THREAD_INTERSECTION_RETAINED, MCG_THREAD_INTERSECTION_DISCARDED
+} MCGThreadIntersectionRelation;
+/* Check coverage by every other operand or positive separation from the exact intersection result. */
+MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape *current,
+                                          const char *wall, const char *start, double nominalDiameter, double pitch,
+                                          double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                          const MCGShape *const *otherOperands, size_t otherOperandCount,
+                                          MCGThreadIntersectionRelation *relation);
 typedef enum { MCG_THREAD_SPLIT_INTERSECTS, MCG_THREAD_SPLIT_RETAINED, MCG_THREAD_SPLIT_DISCARDED } MCGThreadSplitRelation;
 /* Classify the full verification envelope against the half-space pointed to by retainedNormal. */
 MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wall, const char *start,

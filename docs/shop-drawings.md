@@ -50,6 +50,8 @@ After **Split Body**, choose a retained half in the **Body** menu. Its sheet sho
 
 After **Boolean → Union**, the target's drawing keeps verified thread notes from both the target and its tools. If another operand fills part of a threaded region, the drawing identifies the Thread and withholds the machining note and PDF export until that region is restored.
 
+After **Boolean → Intersect**, the drawing keeps verified thread notes from the target and its tools when the threaded region survives. A fully removed region leaves the sheet. If the intersection clips a thread, its drawing identifies the source and blocks PDF export until the region can be verified.
+
 MacCad uses sampled vector linework for views of bodies with complex spline surfaces, including modeled threads in patterned copies and STEP imports. The PDF footer identifies this linework. Overall dimensions and the section still come from the exact solid. Thread callouts require a verified MacCad Thread feature in the drawing body's history.
 
 The coordinate field keeps a saved expression’s original units and shows its evaluated position in the current document units. Committing a parameter edit moves the cut to the new position. A literal world coordinate stays fixed. If the plane moves outside the body or a parameter is unavailable, the current orthographic views and **Hole Dimensions** remain available. Correct the section input or choose **Use Midpoint** to set a fixed world coordinate halfway through the current body. PDF export becomes available once the section and the rest of the sheet validate.
