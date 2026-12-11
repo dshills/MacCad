@@ -70,6 +70,8 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
 
     init(document: SceneDocument, openSTEP: @escaping () -> Void,
          exportToFile: @escaping (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void,
+         openPartLibrary: @escaping (Bool) -> Void = { _ in },
+         dropLibraryPart: @escaping (UUID, SIMD3<Double>) -> Bool = { _, _ in false },
          save: @escaping () -> Task<Bool, Never>?, startsTutorial: Bool = false) {
         self.sceneDocument = document
         self.save = save
@@ -88,6 +90,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
                           openShopDrawing: { [weak self] in self?.showShopDrawing() },
                           openExplodedDrawing: { [weak self] in self?.showExplodedDrawing() },
                           openReusablePart: { [weak self] in self?.chooseReusablePart() },
+                          openPartLibrary: openPartLibrary, dropLibraryPart: dropLibraryPart,
                           chooseConfigurationSTLArchive: { [weak self] in self?.chooseConfigurationSTLArchive($0) },
                           chooseConfigurationFabricationPackage: { [weak self] in self?.chooseConfigurationFabricationPackage($0) },
                           startsTutorial: startsTutorial))
@@ -270,6 +273,30 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var windows: [DocumentWindow] = []
     private var quitting = false
     private var opening: [URL: (location: NativeDocumentLocation, window: DocumentWindow)] = [:]
+    private let componentLibrary: ComponentLibraryStore = {
+        #if DEBUG
+        if let scratch = ProcessInfo.processInfo.environment["MACCAD_TEST_SCRATCH"], !scratch.isEmpty {
+            let testRoot = URL(fileURLWithPath: scratch, isDirectory: true).appendingPathComponent("Part Library", isDirectory: true)
+            return ComponentLibraryStore(root: testRoot)
+        }
+        #endif
+        return ComponentLibraryStore()
+    }()
+    private var libraryController: PartLibraryWindow?
+    private var partLibraryWindow: PartLibraryWindow {
+        if let libraryController { return libraryController }
+        let controller = PartLibraryWindow(store: componentLibrary, capture: { document, body in
+            try await document.captureLibraryPart(bodyID: body)
+        }, insert: { [weak self] document, entry in
+            self?.insertLibraryPart(entry, into: document, at: .zero) == true
+        })
+        libraryController = controller
+        return controller
+    }
+    private var libraryHasFocus: Bool {
+        guard let window = libraryController?.window else { return false }
+        return NSApp.keyWindow === window
+    }
     fileprivate var mcpOutput: FileHandle?
     private lazy var geometry = GeometryService(
         resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT", isDirectory: true)
@@ -360,7 +387,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private var current: DocumentWindow? {
-        windows.first { $0.window === NSApp.keyWindow || $0.activeDrawingPanel != nil }
+        if libraryHasFocus { return nil }
+        return windows.first { $0.window === NSApp.keyWindow || $0.activeDrawingPanel != nil }
             ?? windows.first { $0.window === NSApp.mainWindow }
     }
 
@@ -380,11 +408,17 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let controller = DocumentWindow(document: document, openSTEP: { [weak self] in self?.openSTEP() },
                                         exportToFile: { [weak self, weak document] format, name, bodies in
             if let document { self?.chooseExportDestination(document, format: format, fileName: name, bodies: bodies) }
+        }, openPartLibrary: { [weak self, weak document] capturing in
+            self?.partLibraryWindow.show(for: document, capturing: capturing)
+        }, dropLibraryPart: { [weak self, weak document] id, origin in
+            guard let self, let document else { return false }
+            return self.dropLibraryPart(id, into: document, at: origin)
         }, save: { [weak self, weak document] in
             document.flatMap { self?.save($0) }
         }, startsTutorial: startsTutorial)
         controller.didClose = { [weak self, weak controller] in
             guard let self, let controller else { return }
+            self.libraryController?.clearTarget(controller.sceneDocument)
             self.windows.removeAll { $0 === controller }
             self.opening = self.opening.filter { $0.value.window !== controller }
         }
@@ -409,6 +443,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let doc = current?.sceneDocument, let url = doc.url, !doc.editing, !doc.saving { _ = reload(doc, from: url, label: "Revert") }
     }
     @objc func closeDocument() {
+        if libraryHasFocus {
+            if partLibraryWindow.canClose { partLibraryWindow.window?.performClose(nil) }
+            return
+        }
         if let panel = current?.activeDrawingPanel { panel.performClose(nil); return }
         if !quitting, let closeTarget, closeTarget.canRequestClose { closeTarget.window?.performClose(nil) }
     }
@@ -639,6 +677,45 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func importSTEP() { if let document = current?.sceneDocument { chooseSTEP(addingTo: document) } }
     @objc private func insertReusablePart() { current?.chooseReusablePart() }
 
+    @objc private func showPartLibrary() {
+        guard !libraryHasFocus else { return }
+        partLibraryWindow.show(for: current?.sceneDocument)
+    }
+
+    @objc private func saveBodyToLibrary() {
+        guard let document = current?.sceneDocument, document.canCaptureLibraryPart else { return }
+        partLibraryWindow.show(for: document, capturing: true)
+    }
+
+    private func insertLibraryPart(_ entry: ComponentLibraryStore.Entry, into document: SceneDocument,
+                                   at origin: SIMD3<Double>) -> Bool {
+        guard !quitting, let window = windows.first(where: { $0.sceneDocument === document })?.window,
+              window.attachedSheet == nil, document.beginLibraryInsertion(entry, at: origin) != nil else { return false }
+        window.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    private func dropLibraryPart(_ id: UUID, into document: SceneDocument,
+                                 at origin: SIMD3<Double>) -> Bool {
+        guard !quitting, document.canInsertReusablePart else { return false }
+        let source = document.part.evaluationID
+        Task { @MainActor [weak self, weak document] in
+            guard let self else { return }
+            do {
+                let entries = try await self.componentLibrary.list()
+                guard let document, document.part.evaluationID == source, document.canInsertReusablePart else { return }
+                guard let entry = entries.first(where: { $0.id == id }) else {
+                    document.report(SketchError.invalid("That part is no longer in the library."))
+                    return
+                }
+                _ = self.insertLibraryPart(entry, into: document, at: origin)
+            } catch {
+                if let document, document.part.evaluationID == source, document.canInsertReusablePart { document.report(error) }
+            }
+        }
+        return true
+    }
+
     private func chooseSTEP(addingTo document: SceneDocument?) {
         guard !quitting, let url = chooseOpenURL(types: stepFileTypes) else { return }
         if let document { document.openSTEP(url) } else { openFile(at: url) }
@@ -783,6 +860,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let doc = current?.sceneDocument
         switch menuItem.action {
         case #selector(closeDocument):
+            if libraryHasFocus { return partLibraryWindow.canClose }
             if let panel = current?.activeDrawingPanel { return panel.attachedSheet == nil }
             return closeTarget?.canRequestClose == true
         case #selector(saveCopy), #selector(saveCurrent): return doc?.canSave == true
@@ -791,6 +869,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(importSTEP), #selector(measure): return doc?.editing == false
         case #selector(insertReusablePart):
             return current?.window?.attachedSheet == nil && doc?.canInsertReusablePart == true
+        case #selector(saveBodyToLibrary):
+            return current?.window?.attachedSheet == nil && doc?.canCaptureLibraryPart == true
         case #selector(importSketchDXF):
             return current?.window?.attachedSheet == nil && doc?.canImportSketchDXF == true
         case #selector(exportSketchDXF):
@@ -889,6 +969,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Duplicate", #selector(duplicate), ""), ("Revert to Saved…", #selector(revert), ""),
                   ("Recover Unsaved Documents…", #selector(recovery), ""), nil,
                   ("Insert Reusable Part…", #selector(insertReusablePart), ""),
+                  ("Part Library…", #selector(showPartLibrary), ""), ("Save Body to Library…", #selector(saveBodyToLibrary), ""),
                   ("Open STEP…", #selector(openSTEP), ""), ("Import STEP…", #selector(importSTEP), ""),
                   ("Export STEP…", #selector(exportCurrent), "e"), ("Export STL…", #selector(exportSTL), ""),
                   ("Import Sketch DXF…", #selector(importSketchDXF), ""), ("Export Sketch DXF…", #selector(exportSketchDXF), ""),

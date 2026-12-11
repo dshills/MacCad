@@ -433,6 +433,8 @@ struct WorkspaceView: View {
     let openShopDrawing: () -> Void
     let openExplodedDrawing: () -> Void
     let openReusablePart: () -> Void
+    let openPartLibrary: (Bool) -> Void
+    let dropLibraryPart: (UUID, SIMD3<Double>) -> Bool
     let chooseConfigurationSTLArchive: (UUID) -> Void
     let chooseConfigurationFabricationPackage: (SceneDocument.ConfigurationFabricationSelection) -> Void
     var startsTutorial = false
@@ -496,7 +498,7 @@ struct WorkspaceView: View {
                 AccessibilityNotification.Announcement("Preview ready. " + action).post()
             }
         }
-        .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedReusablePart) { CommandSearch(document: document) }
+        .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedPartCommand) { CommandSearch(document: document) }
         .sheet(item: $document.exportRequest, onDismiss: openExportSavePanel) { request in
             ExportOptionsView(request: request) { bodies in
                 pendingExport = (request.format, request.fileName, bodies); document.exportRequest = nil
@@ -528,8 +530,9 @@ struct WorkspaceView: View {
         pendingExport = nil; exportToFile(format, name, bodies)
     }
 
-    private func openRequestedReusablePart() {
-        if document.takeNativeInsertionPickerRequest() { openReusablePart() }
+    private func openRequestedPartCommand() {
+        if let capturing = document.takePartLibraryRequest() { openPartLibrary(capturing) }
+        else if document.takeNativeInsertionPickerRequest() { openReusablePart() }
     }
 
     private var ledger: some View {
@@ -618,7 +621,8 @@ struct WorkspaceView: View {
         let trail = document.editing ? [] : document.featureTrail
         return ZStack {
             SolidViewportWorkspace(document: document, viewportCamera: document.viewportCamera,
-                                   split: $document.blueprintSplit, section: $document.viewportSection, style: style, trail: trail)
+                                   split: $document.blueprintSplit, section: $document.viewportSection, style: style, trail: trail,
+                                   dropLibraryPart: dropLibraryPart)
                 .accessibilityHidden(document.showsSketchCanvas).allowsHitTesting(!document.showsSketchCanvas)
             if let sketch = document.sketch {
                 SketchCanvas(document: document, tools: document.sketchTools, session: sketch, active: document.showsSketchCanvas)

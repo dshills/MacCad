@@ -114,6 +114,11 @@
 		FCC2E124EE18574642B97401 /* SketchSolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8BC85E029907FDAB5A5CBCB /* SketchSolver.swift */; };
 		FF61AB57EA39657FA8A183A1 /* PartHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C3C7545B7EB656C2AC99FBB /* PartHistory.swift */; };
 		FFF3B7586D29C5B63933A532 /* BlueprintDimensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14D1EB0EE6871FF2222D6595 /* BlueprintDimensions.swift */; };
+		3C45AB170000000000000012 /* PartLibraryWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C45AB170000000000000011 /* PartLibraryWindow.swift */; };
+		3C45AB170000000000000022 /* PartLibraryThumbnail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C45AB170000000000000021 /* PartLibraryThumbnail.swift */; };
+		3C45AB170000000000000032 /* ComponentLibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C45AB170000000000000031 /* ComponentLibraryStore.swift */; };
+		3C45AB170000000000000042 /* ComponentLibraryStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C45AB170000000000000041 /* ComponentLibraryStoreTests.swift */; };
+		3C45AB170000000000000052 /* PartLibraryGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C45AB170000000000000051 /* PartLibraryGeometryTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -282,6 +287,11 @@
 		E32523AC333078061FF09FBA /* PhaseTwoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseTwoTests.swift; sourceTree = "<group>"; };
 		EAD110606D00397D105A3091 /* ViewOrientationControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewOrientationControl.swift; sourceTree = "<group>"; };
 		ED5AAD80A9FA80B425FA6508 /* RecoveryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryStore.swift; sourceTree = "<group>"; };
+		3C45AB170000000000000011 /* PartLibraryWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartLibraryWindow.swift; sourceTree = "<group>"; };
+		3C45AB170000000000000021 /* PartLibraryThumbnail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartLibraryThumbnail.swift; sourceTree = "<group>"; };
+		3C45AB170000000000000031 /* ComponentLibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComponentLibraryStore.swift; sourceTree = "<group>"; };
+		3C45AB170000000000000041 /* ComponentLibraryStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComponentLibraryStoreTests.swift; sourceTree = "<group>"; };
+		3C45AB170000000000000051 /* PartLibraryGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartLibraryGeometryTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -315,6 +325,7 @@
 			isa = PBXGroup;
 			children = (
 				4258C90A793F7FEA5F57C9A8 /* NativePackage.swift */,
+				3C45AB170000000000000031 /* ComponentLibraryStore.swift */,
 				ED5AAD80A9FA80B425FA6508 /* RecoveryStore.swift */,
 				8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */,
 				57A100010000000000000001 /* ConfigurationSTLArchive.swift */,
@@ -341,6 +352,8 @@
 				57A100010000000000000005 /* ConfigurationSTLArchiveTests.swift */,
 				57A100010000000000000009 /* ConfigurationFabricationPackageTests.swift */,
 				B47E677002ED48838DB21001 /* NativeInsertionTests.swift */,
+				3C45AB170000000000000051 /* PartLibraryGeometryTests.swift */,
+				3C45AB170000000000000041 /* ComponentLibraryStoreTests.swift */,
 				7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */,
 				E32523AC333078061FF09FBA /* PhaseTwoTests.swift */,
 				24CA7702F9EA46A19A4D1032 /* SketchDXFTests.swift */,
@@ -445,6 +458,8 @@
 				B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */,
 				C0F160010000000000000005 /* ProductConfigurationsEditor.swift */,
 				A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */,
+				3C45AB170000000000000021 /* PartLibraryThumbnail.swift */,
+				3C45AB170000000000000011 /* PartLibraryWindow.swift */,
 				B47E677002ED48838DB20901 /* NativeInsertionEditor.swift */,
 				35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */,
 				35B87FFB591C4852962E2046 /* ExplodedAssemblyPresentation.swift */,
@@ -784,6 +799,8 @@
 				B47E677002ED48838DB20402 /* AssemblyMotionEditor.swift in Sources */,
 				C0F160010000000000000006 /* ProductConfigurationsEditor.swift in Sources */,
 				A5C108A50000000000000008 /* ManufacturingChecksEditor.swift in Sources */,
+				3C45AB170000000000000022 /* PartLibraryThumbnail.swift in Sources */,
+				3C45AB170000000000000012 /* PartLibraryWindow.swift in Sources */,
 				B47E677002ED48838DB20902 /* NativeInsertionEditor.swift in Sources */,
 				35B87FFB591C4852962E2043 /* ExplodedAssemblyDrawing.swift in Sources */,
 				35B87FFB591C4852962E2045 /* ExplodedAssemblyPresentation.swift in Sources */,
@@ -872,6 +889,8 @@
 				57A100010000000000000006 /* ConfigurationSTLArchiveTests.swift in Sources */,
 				57A10001000000000000000A /* ConfigurationFabricationPackageTests.swift in Sources */,
 				B47E677002ED48838DB21002 /* NativeInsertionTests.swift in Sources */,
+				3C45AB170000000000000052 /* PartLibraryGeometryTests.swift in Sources */,
+				3C45AB170000000000000042 /* ComponentLibraryStoreTests.swift in Sources */,
 				5C702451172634A7983827F5 /* PhaseThreeTests.swift in Sources */,
 				0E032160288DB2FF3A2D0D3C /* PhaseTwoTests.swift in Sources */,
 				24CA7702F9EA46A19A4D1031 /* SketchDXFTests.swift in Sources */,
@@ -897,6 +916,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9692D13D823160CF07B348BE /* NativePackage.swift in Sources */,
+				3C45AB170000000000000032 /* ComponentLibraryStore.swift in Sources */,
 				2DEE3FC16A720AC1FDA0BB1D /* RecoveryStore.swift in Sources */,
 				30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */,
 				57A100010000000000000002 /* ConfigurationSTLArchive.swift in Sources */,

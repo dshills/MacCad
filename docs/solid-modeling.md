@@ -213,6 +213,15 @@ Save the native document to retain the drive. Use **Insert Reusable Part → All
 
 The copy has its own editable sketches, features, and named parameters. MacCad adds a numeric suffix when an incoming parameter name is already in use. The open document keeps its own units and camera. Use **Move / Rotate** or **Assembly Motion** to position the copy, and **Undo** to remove the entire insertion in one step.
 
+## Keep a reusable Part Library
+
+1. In the source document, choose **File → Save Body to Library…**, select a solid, and give the copy a name. MacCad rebuilds its editable history and named parameters and shows a shaded thumbnail for meshes within the thumbnail budget. To reuse bodies that depend on one another or participate in an assembly joint or screw drive, save the whole `.maccad` model and use **Insert Reusable Part → All Bodies**.
+2. In the destination document, open **File → Part Library…**. Check the target document name, then choose **Insert at Origin**. Drag a part thumbnail into the solid viewport to place its authored origin on the world XY plane under the pointer. Both methods preserve the saved rotation and open a native preview. Choose **Fit Preview** to frame the part, then **Apply** to add its independent history in one undoable edit.
+3. Search the library by name. Rename or remove a saved copy from its row. Copies you already inserted keep their own histories. Use **Export MacCad Part…** to save an individual editable `.maccad` package.
+4. Use **Export Library Pack…** to back up the library to a `.maccadlib` file. In another MacCad library, use **Import Library Pack…**, review the part names and duplicate names, then apply the import. Each imported part becomes a new saved copy. Cancel the preview to leave the library as it was.
+
+The local library holds up to 50 parts and 25 MiB of part and thumbnail data. Library changes are separate from document history. Store a backup where you keep your project files.
+
 ## Mirror a solid
 
 1. Select a body and choose **Model → Mirror Body**. Choose **XY**, **XZ**, or **YZ**, or pick a planar face from the model.

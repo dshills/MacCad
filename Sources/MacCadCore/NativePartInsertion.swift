@@ -18,14 +18,36 @@ public struct NativePartInsertion: Sendable {
     private let featureIDs: [CADID: CADID]
     private let bodyIDs: [CADID: CADID]
     private let relationshipIDs: [CADID: CADID]
+    private let libraryPlacement: (bodyID: CADID, origin: SIMD3<Double>)?
 
-    init(source: PartEvaluation, selection: Selection, destination: PartEvaluation) throws {
+    init(source: PartEvaluation, selection: Selection, destination: PartEvaluation, libraryOrigin: SIMD3<Double>? = nil) throws {
+        try Task.checkCancellation()
         self.source = source
         self.destination = destination
-        features = try Self.select(selection, from: source)
+        let scope: Selection
+        if let libraryOrigin {
+            guard (0..<3).allSatisfy({ ModelLimits.signedOffset.contains(libraryOrigin[$0]) }) else {
+                throw Self.invalid("Choose a library part origin within ±100,000 mm on each world axis.")
+            }
+            let body: CADID
+            switch selection {
+            case .all:
+                guard source.active.count == 1, let only = source.active.keys.first else {
+                    throw Self.invalid("Choose one self-contained library body to place.")
+                }
+                body = only
+            case .body(let selected): body = selected
+            }
+            libraryPlacement = (body, libraryOrigin)
+            scope = .body(body)
+        } else {
+            libraryPlacement = nil
+            scope = selection
+        }
+        features = try Self.select(scope, from: source)
         guard !features.isEmpty else { throw Self.invalid("The source document has no editable features to insert.") }
-        joints = selection == .all ? source.package.manifest.assemblyJoints : []
-        drives = selection == .all ? source.package.manifest.screwDrives : []
+        joints = scope == .all ? source.package.manifest.assemblyJoints : []
+        drives = scope == .all ? source.package.manifest.screwDrives : []
         threadedBodies = Set(features.filter(\.buildsThreadedGeometry).flatMap { $0.outputs.map(\.bodyId) })
         let existing = destination.package.manifest.assemblyConfiguration
         guard existing.joints.count + existing.drives.count + joints.count + drives.count <= AssemblyJoint.maximumCount else {
@@ -80,7 +102,55 @@ public struct NativePartInsertion: Sendable {
         try package.manifest.validateResolved()
         let candidate = try await evaluator.evaluate(package, reusing: previous)
         try await verifyFinal(candidate, copiedJoints: copiedJoints, copiedDrives: copiedDrives, using: evaluator.geometry)
+        if let libraryPlacement {
+            return try await place(libraryPlacement.bodyID, at: libraryPlacement.origin, in: candidate, using: evaluator)
+        }
         return candidate
+    }
+
+    private func place(_ bodyID: CADID, at origin: SIMD3<Double>, in candidate: PartEvaluation,
+                       using evaluator: PartEvaluator) async throws -> PartEvaluation {
+        try Task.checkCancellation()
+        guard let original = source.active[bodyID], let copiedBodyID = bodyIDs[bodyID],
+              let copied = candidate.active[copiedBodyID], let before = candidate.assembledBody(copied) else {
+            throw Self.invalid("The library body could not be found in its editable copy.")
+        }
+        let savedPose = source.resolvedPlacement(for: original)
+        guard savedPose.matches(candidate.resolvedPlacement(for: copied)) else {
+            throw Self.invalid("The copied library body lost its saved reference frame.")
+        }
+        let delta = origin - savedPose.translation
+        guard delta != .zero else { return candidate }
+
+        // Put the exact, already-verified copied shape at its requested origin in
+        // the same candidate. The new feature can still be edited after insertion.
+        let move = Feature(.transform(.init(translation: delta)), inputs: [.target(copied)], name: "Place Library Part")
+        var package = candidate.package
+        package.manifest.features.append(move)
+        let result = try await evaluator.evaluate(package, reusing: candidate)
+        try Task.checkCancellation()
+        if let issue = result.states[move.id]?.message { throw Self.invalid(issue) }
+        let expected = BodyVersion(copiedBodyID, move.id)
+        var active = candidate.active
+        active[copiedBodyID] = expected
+        guard result.states[move.id] == .valid, result.active == active,
+              let after = result.assembledBody(expected),
+              result.resolvedPlacement(for: expected).matches(.init(rotation: savedPose.rotation, translation: origin)),
+              candidate.states.allSatisfy({ result.states[$0.key] == $0.value }),
+              candidate.assembly.diagnostics == result.assembly.diagnostics,
+              candidate.assembly.fittedDiagnostics == result.assembly.fittedDiagnostics,
+              candidate.assembly.screwDriveDiagnostics == result.assembly.screwDriveDiagnostics else {
+            throw Self.invalid("Placing the library part changed its reference frame or the existing model.")
+        }
+        let sourceShape = before.scene.properties, placedShape = after.scene.properties
+        let tolerance = max(1e-10, sourceShape.volume * 1e-9)
+        guard placedShape.solidCount == sourceShape.solidCount, before.rgba == after.rgba,
+              abs(sourceShape.volume - placedShape.volume) <= tolerance,
+              IndependentReference.near(sourceShape.minimum + delta, placedShape.minimum),
+              IndependentReference.near(sourceShape.maximum + delta, placedShape.maximum) else {
+            throw Self.invalid("The native library placement changed the solid’s shape.")
+        }
+        return result
     }
 
     private static func select(_ selection: Selection, from source: PartEvaluation) throws -> [Feature] {

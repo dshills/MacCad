@@ -4,6 +4,7 @@ import SwiftUI
 struct NativeInsertionDraft {
     let id = UUID()
     let sourceName: String
+    var libraryOrigin: SIMD3<Double>?
     var source: PartEvaluation?
     var selection: NativePartInsertion.Selection = .all
     var candidate: PartHistory.Candidate?
@@ -19,7 +20,10 @@ struct NativeInsertionEditor: View {
             LabeledContent("Source") {
                 Text(draft.sourceName).lineLimit(2)
             }
-            if let source = draft.source { sourceSelection(source) }
+            if let origin = draft.libraryOrigin {
+                let label = origin == .zero ? "World Origin" : "XY Plane"
+                LabeledContent("Placement", value: label)
+            } else if let source = draft.source { sourceSelection(source) }
             if document.isWorking {
                 ProgressView(draft.source == nil ? "Reading native part…" : "Preparing insertion…").controlSize(.small)
             } else if let error = document.error {

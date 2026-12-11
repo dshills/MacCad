@@ -498,7 +498,7 @@ public enum NativePackage {
 }
 
 /// Foundation's decoder handles the wire schema. This pass rejects duplicate decoded object keys.
-private struct JSONKeyScanner {
+struct JSONKeyScanner {
     let bytes: UnsafeBufferPointer<UInt8>
     private var index = 0
     private var escapeDecoder: JSONDecoder?

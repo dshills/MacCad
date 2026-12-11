@@ -183,6 +183,64 @@ final class NativeInsertionTests: XCTestCase {
         XCTAssertEqual(document.part.assembledBodies.count, 2)
     }
 
+    @MainActor func testLibraryEntryCapturesThumbnailAndPreviewsOneCopyAtTheGroundDrop() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(12, 10), thickness: 4, geometry: service)
+        let source = try await openDocument(copyOf: history.current.package, geometry: service)
+        let destination = try makeDocument(geometry: service)
+        defer { source.cancelOperations(); destination.cancelOperations() }
+        let sourceManifest = source.part.package.manifest
+        let capture = try await source.captureLibraryPart(bodyID: stock.id)
+        let png = try XCTUnwrap(capture.thumbnail)
+        XCTAssertEqual(Array(png.prefix(8)), [137, 80, 78, 71, 13, 10, 26, 10])
+        let store = ComponentLibraryStore(root: try temporaryFolder())
+        let entry = try await store.add(name: "Adjustable Plate", package: capture.package, thumbnail: png)
+        XCTAssertEqual(source.part.package.manifest, sourceManifest)
+        XCTAssertEqual(CommandSearch.Command.matching("Part Library", in: destination).first, .partLibrary)
+        let drag = PartLibraryWindow.dragItem(for: entry.id)
+        let type = PartLibraryWindow.entryDragType
+        XCTAssertEqual(drag.types, [type])
+        XCTAssertEqual(PartLibraryWindow.draggedEntryID(drag.data(forType: type)), entry.id)
+        XCTAssertNil(PartLibraryWindow.draggedEntryID(Data(repeating: 0, count: 37)))
+
+        let baseline = destination.part.package.manifest
+        let target = SIMD3<Double>(12, 20, 0)
+        let size = CGSize(width: 800, height: 640)
+        var camera = Camera()
+        camera.projection = .perspective
+        let matrix = camera.matrix(aspect: Float(size.width / size.height), projection: .orthographic, relativeTo: camera.center)
+        let cursor = try XCTUnwrap(camera.screenPoint(target, matrix: matrix, size: size))
+        let drawableSize = CGSize(width: size.width * 2, height: size.height * 2)
+        let placement = try XCTUnwrap(DrawableViewport.libraryGroundPoint(under: cursor, size: size, drawableSize: drawableSize,
+                                                                         split: 0.05, camera: camera))
+        XCTAssertEqual(placement.x, target.x, accuracy: 1e-5)
+        XCTAssertEqual(placement.y, target.y, accuracy: 1e-5)
+        XCTAssertEqual(placement.z, 0, accuracy: 1e-7)
+        camera.angles = Camera.Orientation.front.angles
+        camera.projection = .orthographic
+        XCTAssertNil(DrawableViewport.libraryGroundPoint(under: cursor, size: size, drawableSize: drawableSize, split: nil, camera: camera))
+        await (try XCTUnwrap(destination.beginLibraryInsertion(entry, at: placement))).value
+        let preview = try XCTUnwrap(destination.nativeInsertionPreviewBodies.first)
+        XCTAssertTrue(destination.canApplyNativeInsertion, destination.error ?? "")
+        XCTAssertEqual(preview.scene.properties.minimum.x, placement.x, accuracy: 1e-7)
+        XCTAssertEqual(preview.scene.properties.minimum.y, placement.y, accuracy: 1e-7)
+        XCTAssertEqual(destination.part.package.manifest, baseline)
+        destination.cancelNativeInsertion()
+        XCTAssertEqual(destination.part.package.manifest, baseline)
+
+        await (try XCTUnwrap(destination.beginLibraryInsertion(entry))).value
+        destination.applyNativeInsertion()
+        XCTAssertEqual(destination.part.package.manifest.revision, baseline.revision + 1)
+        let inserted = try XCTUnwrap(destination.part.bodies.first)
+        XCTAssertNotEqual(inserted.id, stock.id)
+        try await store.remove(id: entry.id)
+        XCTAssertEqual(destination.part.active[inserted.id], inserted.version)
+        destination.undo()
+        XCTAssertTrue(destination.part.active.isEmpty)
+        destination.redo()
+        XCTAssertEqual(destination.part.active[inserted.id], inserted.version)
+    }
+
     @MainActor func testReusableExamplesReplaySweepPatternSplitAndMachining() async throws {
         let service = geometry
         let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")

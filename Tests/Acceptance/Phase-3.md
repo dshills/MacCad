@@ -2981,6 +2981,16 @@ In the development app, opened a disposable counterbored mounting plate through 
 
 The final inspector walkthrough showed the finding, preview status, and Apply control alongside the highlighted plate. The seven focused Xcode checks passed in 2.33 seconds. The December 11, 2026 full Xcode run reported 905 passes, three opt-in skips, and zero failures in 280.86 seconds of testing. Source checksums matched the focused run and the final integrated build. Both walkthrough instances and the test host exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test window’s temporary macOS state.
 
+## Part Library
+
+In the development app, saved a disposable Counterbored Mounting Plate as **Trial Mounting Plate**. The saved row showed the shaded part thumbnail. Exported a `.maccadlib` pack from the native library window. Opened a fresh model and reviewed the pack. The preview reported one incoming part and one duplicate name. Cancel left one saved row, and Apply added a second independent row.
+
+With the fresh model named in the library's destination control, Return opened a one-body preview at the world origin. Cancel returned the destination viewport to empty. Applying the next preview restored the outline, extrusion, and **Four Counterbored Holes** as editable history. The 80 × 55 × 10 mm solid measured 42,462.882 mm³. One Undo returned the model to empty, and Redo restored the solid and feature. The source manifest checksum was identical after the native walkthrough. Discarded the destination and quit the development app.
+
+In the final build, dragged the mounting plate thumbnail from the Part Library into a separate empty model's solid viewport. The inspector showed **XY Plane** and a one-body preview. Apply added a valid **Place Library Part** feature while keeping the authored geometry at 42,462.882 mm³. One Undo returned the receiving viewport to empty. Discarded the destination and quit the development app.
+
+Fourteen focused Xcode checks passed in 7.39 seconds of testing. They verified editable native transfer between separate stores, grounded placement and retained rotation, PNG and embedded B-rep checks, atomic pack validation, capacity rechecking, and concurrent writes. The December 11, 2026 full Xcode run reported 914 passes, three opt-in skips, and zero failures in 279.78 seconds of testing. Source checksums matched before and after the suite. All test instances exited and managed scratch was empty. Removed one empty test recovery lease and temporary window state, then confirmed the recovery inventory matched its baseline.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

@@ -117,6 +117,7 @@ struct MetalViewport: NSViewRepresentable {
     var refinements: [UUID: DisplayMesh] = [:]
     var changeSplit: ((Double?) -> Void)? = nil
     var toggleFeatureTrail: (() -> Void)? = nil
+    var dropLibraryPart: ((UUID, SIMD3<Double>) -> Bool)? = nil
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
 
@@ -133,6 +134,7 @@ struct MetalViewport: NSViewRepresentable {
         guard let viewport = view as? DrawableViewport else { return }
         viewport.changeSplit = changeSplit
         viewport.toggleFeatureTrail = toggleFeatureTrail
+        viewport.dropLibraryPart = dropLibraryPart
         viewport.update(increasedContrast: contrast == .increased, light: colorScheme == .light,
                         blueprintSplit: blueprintSplit, section: section, sectionGeometry: sectionGeometry,
                         focusedSectionBody: focusedSectionBody, refinements: refinements)
@@ -144,6 +146,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     var changeSplit: ((Double?) -> Void)?
     var toggleFeatureTrail: (() -> Void)?
+    var dropLibraryPart: ((UUID, SIMD3<Double>) -> Bool)?
     private weak var document: SceneDocument?
     private let renderer: ViewportRenderer
     private var meshSources: [MeshSource] = []
@@ -185,10 +188,41 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         clearColor = ViewportRenderer.background
         enableSetNeedsDisplay = true; isPaused = true
         setAccessibilityElement(true); setAccessibilityLabel("Solid viewport")
+        registerForDraggedTypes([PartLibraryWindow.entryDragType])
         document.solidViewport = self
     }
 
     required init(coder: NSCoder) { fatalError("Create the viewport with a document.") }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { libraryDrop(sender) == nil ? [] : .copy }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let drop = libraryDrop(sender) else { return false }
+        return dropLibraryPart?(drop.id, drop.point) == true
+    }
+
+    private func libraryDrop(_ sender: NSDraggingInfo) -> (id: UUID, point: SIMD3<Double>)? {
+        guard let document, document.canInsertReusablePart, !document.showsSketchCanvas,
+              sender.draggingSource != nil, dropLibraryPart != nil,
+              let id = PartLibraryWindow.draggedEntryID(sender.draggingPasteboard.data(forType: PartLibraryWindow.entryDragType)) else { return nil }
+        let point = convert(sender.draggingLocation, from: nil)
+        let cursor = CGPoint(x: point.x, y: isFlipped ? point.y : bounds.height - point.y)
+        guard let origin = Self.libraryGroundPoint(under: cursor, size: bounds.size, drawableSize: drawableSize,
+                                                   split: blueprintSplit, camera: document.camera) else { return nil }
+        return (id, origin)
+    }
+
+    static func libraryGroundPoint(under point: CGPoint, size: CGSize, drawableSize: CGSize,
+                                   split: Double?, camera: Camera) -> SIMD3<Double>? {
+        guard size.width > 0, size.height > 0, drawableSize.width > 0, drawableSize.height > 0 else { return nil }
+        let divider = ViewportDivider(split, drawableWidth: Int(drawableSize.width))
+        let blueprint = divider?.isBlueprint(atX: Double(point.x), width: Double(size.width)) == true
+        let matrix = camera.matrix(aspect: Float(drawableSize.width / drawableSize.height),
+                                   projection: blueprint ? .orthographic : nil, relativeTo: camera.center)
+        return camera.point(onPlaneAt: .zero, normal: SIMD3(0, 0, 1), under: point, size: size, matrix: matrix)
+    }
 
     func update(increasedContrast: Bool, light: Bool, blueprintSplit: Double? = nil,
                 section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil,

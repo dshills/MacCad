@@ -53,6 +53,7 @@ struct SolidViewportWorkspace: View {
     @Binding var section: ViewportSection?
     let style: WorkspaceStyle
     let trail: [Feature]
+    let dropLibraryPart: (UUID, SIMD3<Double>) -> Bool
     @State private var showHistory = true
     @State private var trailPosition: CADID?
     @State private var sectionResult: SectionResult?
@@ -109,7 +110,8 @@ struct SolidViewportWorkspace: View {
             ZStack(alignment: .topTrailing) {
                 MetalViewport(document: document, viewportCamera: viewportCamera, blueprintSplit: comparison, section: activeSection,
                               sectionGeometry: result?.geometry, focusedSectionBody: focusedSlice?.body, refinements: refinements,
-                              changeSplit: exploded ? nil : { split = $0 }, toggleFeatureTrail: exploded ? nil : { showHistory.toggle() })
+                              changeSplit: exploded ? nil : { split = $0 }, toggleFeatureTrail: exploded ? nil : { showHistory.toggle() },
+                              dropLibraryPart: dropLibraryPart)
                 if !exploded, let reading = document.viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
                                            camera: viewportCamera.value, split: split, section: activeSection, style: style,
@@ -260,6 +262,7 @@ struct SolidViewportWorkspace: View {
             blueprintPins.removeAll()
         }
     }
+
 
     private func blueprintDensity(in size: CGSize) -> Double {
         let width = (size.width * displayScale).rounded()

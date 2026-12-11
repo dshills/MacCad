@@ -500,6 +500,7 @@ final class SceneDocument: ObservableObject {
         }
     }
     private var pendingNativeInsertionPicker = false
+    private var pendingPartLibrary: Bool?
 
     private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft? {
         get { if case .projection(let v) = sketchSubEditor { v } else { nil } }
@@ -1571,6 +1572,33 @@ final class SceneDocument: ObservableObject {
         !editing && !saving && !waitingForInitialContents && !isExporting && exportRequest == nil
     }
 
+    var canCaptureLibraryPart: Bool { canInsertReusablePart && !part.active.isEmpty }
+
+    func requestPartLibrary(capturing: Bool) { pendingPartLibrary = capturing }
+
+    func takePartLibraryRequest() -> Bool? {
+        defer { pendingPartLibrary = nil }
+        return pendingPartLibrary
+    }
+
+    func captureLibraryPart(bodyID: CADID) async throws -> PartLibraryWindow.Capture {
+        guard canCaptureLibraryPart, !commandSearch, part.active[bodyID] != nil else {
+            throw SketchError.invalid("Choose an active solid body after finishing the current edit.")
+        }
+        let source = part.evaluationID
+        let saved = try await history.captureLibraryPart(bodyID: bodyID)
+        guard let body = saved.assembledBodies.first else {
+            throw SketchError.invalid("The library copy has no active solid.")
+        }
+        let preset = saved.package.manifest.bodies.first?.appearance ?? .default
+        let thumbnail = try await PartLibraryThumbnail.render(body, preset: preset)
+        try Task.checkCancellation()
+        guard part.evaluationID == source, canCaptureLibraryPart else {
+            throw SketchError.invalid("The source document changed. Choose the body again to save its current version.")
+        }
+        return .init(package: saved.package, thumbnail: thumbnail)
+    }
+
     func requestNativeInsertionPicker() {
         if canInsertReusablePart { pendingNativeInsertionPicker = true }
     }
@@ -1606,8 +1634,31 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    @discardableResult
+    func beginLibraryInsertion(_ entry: ComponentLibraryStore.Entry, at origin: SIMD3<Double> = .zero) -> Task<Void, Never>? {
+        guard canInsertReusablePart, !commandSearch, !isShowingExplodedView else { return nil }
+        finishMeasurement()
+        saveViewForEditing()
+        let draft = NativeInsertionDraft(sourceName: entry.name, libraryOrigin: origin)
+        nativeInsertion = draft
+        picks = []
+        viewportGeneration = UUID()
+        return run(previewing: true) { document in
+            let source = try await document.history.prepareOpen(entry.package)
+            try Task.checkCancellation()
+            guard document.nativeInsertion?.id == draft.id else { return }
+            document.nativeInsertion?.source = source
+            let candidate = try await document.history.prepareNativeInsertion(source, selection: .all, libraryOrigin: origin)
+            try Task.checkCancellation()
+            guard document.nativeInsertion?.id == draft.id else { return }
+            document.nativeInsertion?.candidate = candidate
+            document.viewportGeneration = UUID()
+        }
+    }
+
     func setNativeInsertionSelection(_ selection: NativePartInsertion.Selection) {
-        guard var draft = nativeInsertion, let source = draft.source, draft.selection != selection else { return }
+        guard var draft = nativeInsertion, draft.libraryOrigin == nil,
+              let source = draft.source, draft.selection != selection else { return }
         if case .body(let id) = selection, source.active[id] == nil { return }
         if isWorking { cancelLoad() }
         draft.selection = selection
@@ -1631,7 +1682,8 @@ final class SceneDocument: ObservableObject {
         nativeInsertion?.candidate = nil
         viewportGeneration = UUID()
         return run(previewing: true) { document in
-            let candidate = try await document.history.prepareNativeInsertion(source, selection: draft.selection)
+            let candidate = try await document.history.prepareNativeInsertion(source, selection: draft.selection,
+                                                                               libraryOrigin: draft.libraryOrigin)
             try Task.checkCancellation()
             guard let current = document.nativeInsertion, current.id == draft.id, current.selection == draft.selection else { return }
             document.nativeInsertion?.candidate = candidate

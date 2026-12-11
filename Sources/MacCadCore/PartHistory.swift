@@ -163,9 +163,36 @@ public final class PartHistory {
         return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
     }
 
-    public func prepareNativeInsertion(_ source: PartEvaluation, selection: NativePartInsertion.Selection) async throws -> Candidate {
+    /// Copy one committed, self-contained body into a fresh editable document.
+    public func captureLibraryPart(bodyID: CADID) async throws -> PartEvaluation {
+        let source = current, preparing = generation
+        guard let version = source.active[bodyID], source.assembledBody(version) != nil else {
+            throw SketchError.invalid("Choose one active solid to save to the part library.")
+        }
+        var manifest = PartManifest(occt: evaluator.geometry.version)
+        manifest.displayLengthUnit = source.package.manifest.displayLengthUnit
+        let empty = PartEvaluation(package: PartPackage(manifest: manifest))
+        let insertion = try NativePartInsertion(source: source, selection: .body(bodyID), destination: empty)
+        var captured = try await insertion.replay(using: evaluator)
+        try Task.checkCancellation()
+        guard generation == preparing else { throw SketchError.invalid("The document changed while capturing the library part.") }
+        guard captured.active.count == 1, captured.package.manifest.bodies.count == 1,
+              let copy = captured.assembledBodies.first, copy.id != bodyID,
+              captured.package.manifest.features.allSatisfy({ captured.states[$0.id] == .valid }),
+              source.resolvedPlacement(for: version).matches(captured.resolvedPlacement(for: copy.version)) else {
+            throw SketchError.invalid("The library capture did not preserve one editable solid and its saved reference frame.")
+        }
+        _ = captured.setBodyVisibility(true, for: [copy.id])
+        try Self.checkSaveSize(captured.package.manifest, overLimit: "The library part would exceed the native manifest size limit.")
+        return captured
+    }
+
+    /// A library origin places the copied authored frame at a world point without changing its orientation.
+    /// Without an origin the source keeps its saved position.
+    public func prepareNativeInsertion(_ source: PartEvaluation, selection: NativePartInsertion.Selection,
+                                       libraryOrigin: SIMD3<Double>? = nil) async throws -> Candidate {
         let preparing = generation, destination = current
-        let insertion = try NativePartInsertion(source: source, selection: selection, destination: destination)
+        let insertion = try NativePartInsertion(source: source, selection: selection, destination: destination, libraryOrigin: libraryOrigin)
         let result = try await insertion.replay(using: evaluator)
         try Task.checkCancellation()
         try Self.checkSaveSize(result.package.manifest, overLimit: "Inserting this model would exceed the 32 MiB native manifest limit.")
