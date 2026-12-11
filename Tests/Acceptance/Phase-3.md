@@ -2603,6 +2603,12 @@ Hosted checks covered the reveal bounds, visible lines with zero-height bounds, 
 
 The full hosted Xcode suite took 177.58 seconds with 793 passes, three opt-in skips, and zero failures. All test instances exited, and the clipboard test restored the previous contents. The disposable package, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Check sketch paste against resolved dimensions
+
+In the native app, the clipboard contained a circle with a named 4 mm radius. After changing `bore_radius` to 6 mm, Paste at (80, 36) mm reported a duplicate beside the existing 6 mm circle and offered no Apply action. At (40, 36) mm it previewed and applied a 6 mm circle around the existing 4 mm circle. Finish Sketch and Save retained both radii, the original third circle, and the pasted radius formula. The disposable app instance exited and the clipboard test restored the previous contents.
+
+Three focused hosted checks passed. They covered both coincidence outcomes, the pasted formula after Finish Sketch, existing cross-document Paste behavior, and preview framing after a rejected placement.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

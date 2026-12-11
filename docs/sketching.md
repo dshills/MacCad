@@ -38,6 +38,8 @@ Press **Command-C** to copy selected curves in Sketch Select. Open the destinati
 
 If a named parameter changes between Copy and Paste in the same document, linked fixed points still land at the chosen placement. Later changes to the parameter continue to move the pasted geometry.
 
+Paste checks for duplicate curves after resolving linked dimensions. You can paste a circle at an existing circle’s center when their resolved radii differ.
+
 If the first coordinate preview lands entirely outside the canvas, MacCad brings it into view. Use **Fit** at any point during Paste to frame the preview together with the destination sketch.
 
 To reposition existing geometry, select whole curves and choose **Move**. Enter signed X and Y displacements and preview the move. The inspector reports any changes in solid volume before you choose **Apply Move**. The curves keep their identities and internal constraints. Select every curve in an attached group or linked offset boundary so it can move together. A projection must be made independent before it can move.

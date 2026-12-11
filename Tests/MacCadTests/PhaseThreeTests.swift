@@ -12521,6 +12521,78 @@ final class PhaseThreeTests: XCTestCase {
         try checkPlacement(replayed, anchor: Point2(81, 36))
     }
 
+    @MainActor func testSketchPasteChecksDuplicatesAfterNamedRadiusSolves() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        func radius(_ value: Int) throws -> DocumentParameter {
+            try DocumentParameter(name: "bore_radius", kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        try await setParameters([radius(4)], in: history)
+        var sourceDraft = SketchDraft()
+        let sourceCircle = try sourceDraft.positionedCircle(center: Point2(10, 10), radius: 4)
+        let drivingRadius = try XCTUnwrap(sourceDraft.constraints.first { $0.kind == .radius })
+        let formula = try ParameterFormula("bore_radius", unit: .mm)
+        let source = Feature.sketch(sourceDraft, name: "Duplicate Paste Source",
+                                    expressions: [.init(field: .sketchDimension(.scalar(drivingRadius.id)), formula: formula)])
+
+        let duplicateCenter = Point2(80, 36), concentricCenter = Point2(40, 36)
+        var destinationDraft = SketchDraft()
+        try destinationDraft.positionedCircle(center: duplicateCenter, radius: 6)
+        try destinationDraft.positionedCircle(center: concentricCenter, radius: 4)
+        let destination = Feature.sketch(destinationDraft, name: "Duplicate Paste Destination")
+        try await append([source, destination], to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        document.editFeature(source.id)
+        await document.waitUntilIdle()
+        document.sketchTools.select(SketchRef(sourceCircle, .entity), additive: false)
+        let payload = try document.copySketchCurves()
+        XCTAssertEqual(payload.geometry.entities.first?.curve.radius, 4)
+        XCTAssertEqual(payload.dimensionFormulas[.scalar(drivingRadius.id)], formula)
+        document.cancelSketchEditing()
+
+        document.applyParameters([try radius(6)], onReady: {}, onError: { XCTFail($0) })
+        await document.waitUntilIdle()
+        let revisedSource = try XCTUnwrap(document.part.sketches[source.id]?.solution.sketch.entities.first)
+        XCTAssertEqual(try XCTUnwrap(revisedSource.curve.radius), 6, accuracy: 1e-8)
+        let baseline = document.part.package.manifest
+        document.editFeature(destination.id)
+        await document.waitUntilIdle()
+        let baselineDraft = try XCTUnwrap(document.sketch?.draft)
+        document.beginSketchPaste(payload)
+        document.placeSketchPaste(at: duplicateCenter)
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.canApplySketchPaste)
+        XCTAssertNil(document.sketchPaste?.preview)
+        XCTAssertTrue(document.error?.contains("coincide") == true, document.error ?? "Expected a duplicate-curve error.")
+        XCTAssertEqual(document.sketch?.draft, baselineDraft)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.placeSketchPaste(at: concentricCenter)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplySketchPaste, document.error ?? "Expected the resized circle to be distinct.")
+        let preview = try XCTUnwrap(document.sketchPaste?.preview)
+        let pastedID = try XCTUnwrap(preview.created.first)
+        XCTAssertEqual(preview.created.count, 1)
+        func checkCircles(_ draft: SketchDraft, file: StaticString = #filePath, line: UInt = #line) throws {
+            XCTAssertEqual(draft.entities.count, 3, file: file, line: line)
+            let pasted = try XCTUnwrap(draft.entities.first { $0.id == pastedID }, file: file, line: line)
+            XCTAssertTrue(pasted.curve.coincidesWithWholeCurve(.circle(center: concentricCenter, radius: 6)), file: file, line: line)
+            XCTAssertTrue(draft.entities.contains { $0.curve.coincidesWithWholeCurve(.circle(center: concentricCenter, radius: 4)) },
+                          file: file, line: line)
+        }
+        try checkCircles(preview.session.draft)
+        document.applySketchPaste()
+        try checkCircles(XCTUnwrap(document.sketch?.draft))
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.sketch)
+        let saved = try XCTUnwrap(document.part.sketches[destination.id]?.solution.sketch)
+        try checkCircles(saved)
+        let pastedRadius = try XCTUnwrap(saved.constraints.first { $0.kind == .radius && $0.refs == [SketchRef(pastedID, .entity)] })
+        let feature = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == destination.id })
+        let field = ModelInputError.Field.sketchDimension(.scalar(pastedRadius.id))
+        XCTAssertEqual(feature.expressions.first { $0.field == field }?.formula, formula)
+    }
+
     @MainActor func testSketchPasteRequestsRevealOnlyForTheFirstSuccessfulCoordinatePreview() async throws {
         let document = try makeDocument()
         defer { document.cancelOperations() }

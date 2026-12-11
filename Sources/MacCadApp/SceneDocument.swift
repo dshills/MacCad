@@ -2915,14 +2915,17 @@ final class SceneDocument: ObservableObject {
         } catch { report(error); return }
         sketchPaste?.place(at: point, unit: unit)
         run(previewing: true) { document in
-            let placed = try source.draft.pasting(paste.payload.geometry, at: point)
+            let usesFormulas = paste.formulasKept && !paste.payload.dimensionFormulas.isEmpty
+            let placed = try source.draft.pasting(paste.payload.geometry, at: point, checkingCoincidence: !usesFormulas)
             var proposed = source; proposed.draft = placed.draft
-            if paste.formulasKept {
+            if usesFormulas {
                 let formulas = try paste.payload.formulas(for: placed, parameters: document.parameterValues)
                 proposed.dimensionFormulas.merge(formulas) { _, new in new }
             }
-            let (preview, _) = try await document.evaluateSketchGeometry(proposed, source: [], created: Set(placed.entityIDs.values),
+            let created = Set(placed.entityIDs.values)
+            let (preview, _) = try await document.evaluateSketchGeometry(proposed, source: [], created: created,
                                                                          action: "paste", allowingDownstreamProblems: true)
+            if usesFormulas { try preview.session.draft.validatePastedCurves(created) }
             guard var current = document.sketchPaste, current.id == paste.id, current.placement == point else { return }
             let shouldReveal = revealIfOffscreen && !current.hasPreviewed
             current.preview = preview

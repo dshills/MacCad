@@ -1415,7 +1415,7 @@ public extension SketchDraft {
         return geometry
     }
 
-    func pasting(_ geometry: SketchClipboardGeometry, at anchor: Point2) throws -> SketchPaste {
+    func pasting(_ geometry: SketchClipboardGeometry, at anchor: Point2, checkingCoincidence: Bool = true) throws -> SketchPaste {
         // A face sketch can author coordinates beyond the datum range. Validate its payload in the widest
         // supported space before applying the destination's actual coordinate limits.
         try geometry.validate(in: .planarFace)
@@ -1438,9 +1438,7 @@ public extension SketchDraft {
             guard curve.isValid(in: coordinateSpace) else {
                 throw SketchError.invalid("A pasted curve would exceed the sketch coordinate or size limits.")
             }
-            guard !result.entities.contains(where: { curve.coincidesWithWholeCurve($0.curve) }) else {
-                throw SketchError.invalid("A pasted curve would coincide with geometry already in the sketch.")
-            }
+            if checkingCoincidence { try Self.requireDistinctPastedCurve(curve, among: result.entities) }
             let id = freshID()
             entityIDs[entity.id] = id
             result.entities.append(SketchEntity(curve, construction: entity.construction, id: id))
@@ -1476,6 +1474,22 @@ public extension SketchDraft {
         try result.validateOutlineOffsets()
         return SketchPaste(draft: result, entityIDs: entityIDs, constraintIDs: constraintIDs,
                            outlineIDs: outlineIDs, translation: offset)
+    }
+
+    /// Checks the pasted curves against the rest of the draft, including other pasted curves.
+    func validatePastedCurves(_ created: Set<CADID>) throws {
+        var compared = entities.filter { !created.contains($0.id) }
+        for entity in entities where created.contains(entity.id) {
+            try Task.checkCancellation()
+            try Self.requireDistinctPastedCurve(entity.curve, among: compared)
+            compared.append(entity)
+        }
+    }
+
+    private static func requireDistinctPastedCurve(_ curve: Curve, among entities: [SketchEntity]) throws {
+        guard !entities.contains(where: { curve.coincidesWithWholeCurve($0.curve) }) else {
+            throw SketchError.invalid("A pasted curve would coincide with geometry already in the sketch.")
+        }
     }
 }
 
