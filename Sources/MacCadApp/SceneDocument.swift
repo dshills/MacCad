@@ -6523,6 +6523,37 @@ final class SceneDocument: ObservableObject {
         return result
     }
 
+    var viewportReading: MeasurementReading? {
+        guard !editing else { return nil }
+        if case .reading(let reading) = measurement { return reading }
+        guard let clearance = viewportClearance, clearance.overlapVolume == 0 else { return nil }
+        return clearance.distanceReading
+    }
+
+    private var measurementSpanForFit: MeasurementReading.Span? {
+        let section = blueprintSplit == nil ? viewportSection : nil
+        guard let span = viewportReading?.span?.clipped(in: section)?.span, span.first != span.second else { return nil }
+        return span
+    }
+
+    var canFitMeasurementSpan: Bool { measurementSpanForFit != nil }
+
+    func fitMeasurementSpan() {
+        guard let span = measurementSpanForFit else { return }
+        let minimum = simd_min(span.first, span.second), maximum = simd_max(span.first, span.second)
+        stopCameraAnimations()
+        if let viewport = solidViewport,
+           let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(viewport.drawableSize.width.rounded())),
+           viewport.bounds.height > 0 {
+            let size = viewport.bounds.size
+            let pane = divider.pane(in: CGRect(origin: .zero, size: size), blueprint: false)
+            let region = pane.insetBy(dx: min(28, pane.width / 4), dy: min(52, pane.height / 4))
+            camera.fit(minimum: minimum, maximum: maximum, viewport: size, region: region)
+        } else {
+            camera.fit(minimum: minimum, maximum: maximum)
+        }
+    }
+
     var viewportMassCentroid: SIMD3<Double>? {
         guard measurementMode == .massProperties, case .massProperties(let result) = measurement,
               let version = focusedBody?.version, visibleGeometry.contains(where: { $0.version == version }) else { return nil }

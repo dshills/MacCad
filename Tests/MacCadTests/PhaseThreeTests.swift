@@ -7313,8 +7313,47 @@ final class PhaseThreeTests: XCTestCase {
         let secondSpan = try XCTUnwrap(secondReading.span)
         XCTAssertEqual(secondReading.mode, .wallThickness)
         check((secondReading.magnitude, secondSpan.first, secondSpan.second), from: solidFloorPick, to: SIMD3(20, 40, 1))
+
+        document.setProjection(.perspective, animated: false)
+        document.orient(.isometric, animated: false)
+        document.fitSelection()
+        let faceCamera = document.camera, picks = document.picks
+        XCTAssertTrue(document.canFitMeasurementSpan)
+        document.fitMeasurementSpan()
+        assertDistance(document.camera.center, SIMD3(20, 20, 1), accuracy: 1e-9)
+        XCTAssertEqual(document.camera.radius, 20, accuracy: 1e-6)
+        XCTAssertEqual(document.camera.angles, faceCamera.angles)
+        XCTAssertEqual(document.camera.projection, faceCamera.projection)
+        XCTAssertEqual(document.picks, picks)
+        XCTAssertEqual(document.measurement, .reading(secondReading))
+
+        document.viewportSection = ViewportSection(axis: .y, offset: 30)
+        document.fitMeasurementSpan()
+        assertDistance(document.camera.center, SIMD3(20, 35, 1), accuracy: 1e-9)
+        XCTAssertEqual(document.camera.radius, 5, accuracy: 1e-6)
+        document.viewportSection?.offset = 41
+        let sectionCamera = document.camera
+        XCTAssertFalse(document.canFitMeasurementSpan)
+        document.fitMeasurementSpan()
+        XCTAssertEqual(document.camera, sectionCamera)
+
+        let viewport = try DrawableViewport(document: document)
+        let size = CGSize(width: 800, height: 600)
+        viewport.frame = CGRect(origin: .zero, size: size)
+        viewport.drawableSize = size
+        document.blueprintSplit = 0.5
+        XCTAssertTrue(document.canFitMeasurementSpan)
+        document.fitMeasurementSpan()
+        let camera = document.camera
+        let lens = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+        let shaded = CGRect(x: 0, y: 0, width: size.width / 2, height: size.height)
+        let projected = try XCTUnwrap(secondSpan.projected(camera: camera, matrix: lens, size: size))
+        XCTAssertEqual(projected.visibleVertices.count, 2)
+        XCTAssertTrue(projected.visibleVertices.allSatisfy(shaded.contains))
+
         document.finishMeasurement()
         XCTAssertNil(document.measurementMode)
+        XCTAssertFalse(document.canFitMeasurementSpan)
         XCTAssertEqual(document.part.package.manifest, manifest)
     }
 

@@ -1671,6 +1671,11 @@ struct WorkspaceView: View {
                         else if result.distance > 0 { measurementValue(result.distanceReading, title: "Minimum Clearance") }
                         else { measurementValue(.init(mode: .distance, magnitude: 0), title: "Contact within Tolerance") }
                     }
+                    if let span = document.viewportReading?.span, span.first != span.second {
+                        Button("Fit Reading", systemImage: "viewfinder", action: document.fitMeasurementSpan)
+                            .disabled(!document.canFitMeasurementSpan)
+                            .help("Frame the visible measurement span in the viewport.")
+                    }
                     if mode == .pitchCircle, !document.picks.isEmpty { pitchCircleRims }
                     unitPicker
                     if mode.pickKind != .body, mode != .wallThickness, let body = document.focusedBody {

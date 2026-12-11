@@ -2303,6 +2303,14 @@ Four focused hosted tests passed, covering literal and formula coordinates outsi
 
 The full hosted Xcode suite ran on an isolated snapshot of `854e496` with the section recovery changes, excluding concurrent onboarding edits. It finished in 159.61 seconds with 765 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Fit an exact reading in the Solid viewport
+
+In a disposable copy of the Rounded Aluminum Enclosure, sampling the inside wall in **Wall Thickness** gave a 3 mm reading. **Fit Reading** enlarged the line between its entry and exit markers without changing the reading or the isometric orientation. Opening **Blueprint** and fitting again put both markers and the 3 mm label inside the shaded pane. **Fit** restored the whole enclosure.
+
+Two focused hosted checks passed. The wall thickness check framed the exact OCCT points in perspective, fit only the visible part of the span after a Section cut, left the camera alone when the span was completely clipped, and recovered the full span in the shaded split pane. The witness projection check verified that a Section intersection did not add a measurement marker.
+
+The full hosted Xcode suite took 158.94 seconds on an isolated snapshot with the Fit Reading changes and the previously committed app. It passed 765 tests with three opt-in skips and zero failures. The test app exited, project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

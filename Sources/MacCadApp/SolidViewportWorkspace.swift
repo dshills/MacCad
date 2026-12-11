@@ -109,7 +109,7 @@ struct SolidViewportWorkspace: View {
                 MetalViewport(document: document, viewportCamera: viewportCamera, blueprintSplit: split, section: activeSection, sectionGeometry: result?.geometry,
                               focusedSectionBody: focusedSlice?.body, refinements: refinements, changeSplit: { split = $0 },
                               toggleFeatureTrail: { showHistory.toggle() })
-                if !document.editing, let reading = viewportReading, let span = reading.span {
+                if let reading = document.viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
                                            camera: viewportCamera.value, split: split, section: activeSection, style: style,
                                            marksCenters: document.measuresCircleCenters,
@@ -354,12 +354,6 @@ struct SolidViewportWorkspace: View {
         guard let pane = BlueprintProjection(camera: viewportCamera.value, split: split, size: viewport, displayScale: displayScale)?.pane else { return nil }
         let top = dimensionTopClearance + 20, width = pane.width - 82, height = pane.maxY - top - 108
         return width >= 52 && height >= 52 ? CGRect(x: pane.minX + 32, y: top, width: width, height: height) : nil
-    }
-
-    private var viewportReading: MeasurementReading? {
-        if case .reading(let reading) = document.measurement { return reading }
-        guard let clearance = document.viewportClearance, clearance.overlapVolume == 0 else { return nil }
-        return clearance.distanceReading
     }
 
     private func fitSectionCut(_ slice: ViewportSectionGeometry.Slice, plane: ViewportSection, size: CGSize) {

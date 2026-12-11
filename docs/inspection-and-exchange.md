@@ -52,6 +52,7 @@ In Solid, fitting a sketch spline uses the bounds of the curve itself. Section f
 - Choose **Mass Properties** in **Measure** to find a body’s volume, total surface area, and center of mass. Select a body in the viewport or from the named menu. Enter a uniform density in kg/m³ to calculate mass and reveal the inertia tensor about the center of mass, aligned with world X, Y, and Z. Density is an inspection input for the window.
 - Choose **Interference** in **Measure**, or find **Check Interference** with Command-K. Select two named bodies from the menus, or click one body in the viewport and Shift-click the other. MacCad reports the minimum clearance, contact within the modeling tolerance, or shared solid volume. **Fit Pair** frames the visible bodies in the pair. The viewport shows a closest-point span for clearance and red outlines for the shared volume when both bodies are visible. The check leaves the part history intact.
 - Distance endpoints stay selected when unrelated bodies change. Hiding or replacing an endpoint’s geometry drops that endpoint so you can pick a new one.
+- Use **Fit Reading** to zoom to the measured span for Distance, Wall Thickness, or a positive clearance. In a single-pane Section, it frames the part of the span that the cut leaves visible. With Blueprint open, it frames the full span in the shaded pane. **Fit** returns to the model view.
 
 ## Open, export, and recover files
 

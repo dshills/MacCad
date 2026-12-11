@@ -184,21 +184,27 @@ struct MeasurementReading: Equatable {
             let isSectionClipped: Bool
         }
 
-        func projected(camera: Camera, matrix: simd_float4x4, size: CGSize, section: ViewportSection? = nil) -> Projection? {
+        func clipped(in section: ViewportSection?) -> (span: Span, retainsFirst: Bool, retainsSecond: Bool)? {
             let retainsFirst = section?.retains(first, relativeTo: .zero) ?? true
             let retainsSecond = section?.retains(second, relativeTo: .zero) ?? true
             guard retainsFirst || retainsSecond else { return nil }
-            let clipped = retainsFirst != retainsSecond
-            let crossing = clipped ? section?.intersection(from: first, to: second) : nil
+            let crossing = retainsFirst != retainsSecond ? section?.intersection(from: first, to: second) : nil
+            return (Span(first: retainsFirst ? first : (crossing ?? second),
+                         second: retainsSecond ? second : (crossing ?? first)), retainsFirst, retainsSecond)
+        }
+
+        func projected(camera: Camera, matrix: simd_float4x4, size: CGSize, section: ViewportSection? = nil) -> Projection? {
+            guard let (visible, retainsFirst, retainsSecond) = clipped(in: section) else { return nil }
             let transform = ViewportClip.preciseTransform(matrix)
-            let a = transform * SIMD4((retainsFirst ? first : (crossing ?? second)) - camera.center, 1)
-            let b = transform * SIMD4((retainsSecond ? second : (crossing ?? first)) - camera.center, 1)
+            let a = transform * SIMD4(visible.first - camera.center, 1)
+            let b = transform * SIMD4(visible.second - camera.center, 1)
             // Clip before perspective division so a vertex beyond the near plane cannot hide the visible part.
             guard let (start, end) = ViewportClip.segment(a, b, against: ViewportClip.frustum),
                   start.w > 0, end.w > 0 else { return nil }
             let screenStart = screenPoint(start, size: size), screenEnd = screenPoint(end, size: size)
             let vertices = (retainsFirst && start == a ? [screenStart] : []) + (retainsSecond && end == b ? [screenEnd] : [])
-            return Projection(start: screenStart, end: screenEnd, visibleVertices: vertices, isSectionClipped: clipped)
+            return Projection(start: screenStart, end: screenEnd, visibleVertices: vertices,
+                              isSectionClipped: retainsFirst != retainsSecond)
         }
     }
 
