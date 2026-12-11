@@ -194,14 +194,16 @@ const char *mcg_subshape_key(const MCGShape *shape, MCGSubshape type, uint32_t o
 const char *mcg_face_lineage_key(const MCGShape *shape, const char *key);
 const char *mcg_legacy_face_key(const MCGShape *shape, uint32_t ordinal, const char *current);
 MCGStatus mcg_follow_face(const MCGShape *shape, const char *previousKey, const char **out);
-typedef enum { MCG_HOLE_FACE_TRIM, MCG_HOLE_FACE_MOVE, MCG_HOLE_FACE_JOIN } MCGHoleFaceStepKind;
+typedef enum { MCG_HOLE_FACE_TRIM, MCG_HOLE_FACE_MOVE, MCG_HOLE_FACE_JOIN, MCG_HOLE_FACE_SCALE } MCGHoleFaceStepKind;
 typedef struct {
     const MCGShape *solid;
     MCGHoleFaceStepKind kind;
     MCGQuaternion rotation;
     MCGPoint translation;
+    double scale;
+    MCGPoint pivot;
 } MCGHoleFaceStep;
-/* Requires the same trimmed cavity faces, or exact face history after a rigid move.
+/* Requires the same trimmed cavity faces, or exact face history after a move or uniform scale.
  * For joins, the authored tool checks whether new material enters the cavity.
  * An end plane trims that tool at every hole position. A zero tool length with
  * no end plane bounds the inspection by the original stock. */

@@ -20,6 +20,8 @@ Turn on **Hole Dimension Guides** to show dashed dimension spans and matching D 
 
 Hole callouts include a nonzero **End Offset** for To Face depth. The signed value is measured perpendicular to the selected end face.
 
+After **Scale Body**, MacCad verifies the original holes on the resized solid. The drawing updates diameters, depths, linear pattern spacing, bolt circles, and saved center dimensions. Angles and pattern counts retain their values. If another operation changes or fills a cavity, the drawing identifies the affected Hole and disables PDF export until it can verify it again.
+
 Numbered hole and thread leaders attach to verified visible rims. Badge placement uses the available space around each view and favors shorter routes with fewer crossings while keeping clear of dimension labels and cut indicators.
 
 Authored Thread features add a **Thread callouts** section. For example, an M10 × 1.5 note identifies the internal or external form, right-hand direction, threaded length, and world position of the start. The metric designation uses millimeters. Length and position use the document units. A leader attaches when the start rim is visible and identifiable. If later modeling changes the threaded region or MacCad cannot verify it, inspect the identified Thread before exporting.

@@ -246,6 +246,11 @@ struct BlueprintHolePositions {
 
 struct BlueprintHoleAnnotation {
     let hole: HoleParameters; let unit: LengthUnit; let diagnostics: CutPatternDiagnostics?
+    let lengthScale: Double
+
+    init(hole: HoleParameters, unit: LengthUnit, diagnostics: CutPatternDiagnostics?, lengthScale: Double = 1) {
+        self.hole = hole; self.unit = unit; self.diagnostics = diagnostics; self.lengthScale = lengthScale
+    }
 
     var lines: [String] {
         let depth = switch hole.depth {
@@ -285,7 +290,7 @@ struct BlueprintHoleAnnotation {
         return result
     }
 
-    private func length(_ value: Double) -> String { "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
+    private func length(_ value: Double) -> String { "\(Dimensions.format(value * lengthScale, unit: unit)) \(unit.rawValue)" }
     private func signedLength(_ value: Double) -> String { (value > 0 ? "+" : "") + length(value) }
     private func signedAngle(_ value: Double) -> String { (value > 0 ? "+" : "") + Dimensions.formatAngle(value) }
 }

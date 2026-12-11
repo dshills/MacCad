@@ -288,7 +288,8 @@ enum ShopDrawingHoles {
 
             let diagnostics = part.patternCutDiagnostics[feature.id]
             let positions = BlueprintHolePositions(hole: hole, diagnostics: diagnostics)
-            let frame = path.placement.frame(path.frame)
+            let frame = path.frame
+            let scale = path.lengthScale
             let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: path.sketchCenters)
             let references: [ShopDrawingHoleCenter.Position]
             if let pattern = hole.pattern {
@@ -318,20 +319,20 @@ enum ShopDrawingHoles {
                 case .sketchCenter: "\(feature.name) · Sketch center \(index + 1)"
                 }
                 return ShopDrawingCenter(id: ShopDrawingHoleCenter(featureID: feature.id, position: position),
-                                         label: label, world: frame.world(center))
+                                         label: label, world: frame.world(center * scale))
             }
             guard !centers.isEmpty, centers.count == positions.cutCount else {
                 drawings.append(unavailable("The Hole has no verified cut positions."))
                 continue
             }
-            let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics)
+            let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics, lengthScale: scale)
             let boltCircle: ShopDrawingHole.BoltCircle? = if case .circular(let pattern)? = hole.pattern {
-                .init(center: frame.world(pattern.center),
-                      radius: hole.pitchCircle.map { $0.diameter / 2 } ?? simd_distance(pattern.center, hole.center))
+                .init(center: frame.world(pattern.center * scale),
+                      radius: (hole.pitchCircle.map { $0.diameter / 2 } ?? simd_distance(pattern.center, hole.center)) * scale)
             } else { nil }
             drawings.append(ShopDrawingHole(id: feature.id, title: feature.name, lines: labels.lines,
-                                            centers: centers, outward: path.placement.direction(path.outward),
-                                            entranceRadius: entranceRadius, boltCircle: boltCircle, issue: nil))
+                                            centers: centers, outward: path.outward,
+                                            entranceRadius: entranceRadius * scale, boltCircle: boltCircle, issue: nil))
         }
         try Task.checkCancellation()
         return drawings

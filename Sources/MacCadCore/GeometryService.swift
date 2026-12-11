@@ -1375,6 +1375,7 @@ public final class GeometryService: Sendable {
     public struct HoleFaceTransition: Sendable {
         public enum Operation: Sendable {
             case trim, move(rotation: simd_quatd, translation: SIMD3<Double>), join
+            case scale(factor: Double, pivot: SIMD3<Double>)
         }
 
         public let solid: Solid
@@ -1386,14 +1387,21 @@ public final class GeometryService: Sendable {
         }
 
         fileprivate var native: MCGHoleFaceStep {
+            var step = MCGHoleFaceStep()
+            step.solid = solid.pointer
             switch operation {
-            case .trim: MCGHoleFaceStep(solid: solid.pointer, kind: MCG_HOLE_FACE_TRIM, rotation: .init(), translation: .init())
-            case .join: MCGHoleFaceStep(solid: solid.pointer, kind: MCG_HOLE_FACE_JOIN, rotation: .init(), translation: .init())
+            case .trim: step.kind = MCG_HOLE_FACE_TRIM
+            case .join: step.kind = MCG_HOLE_FACE_JOIN
             case .move(let rotation, let translation):
-                MCGHoleFaceStep(solid: solid.pointer, kind: MCG_HOLE_FACE_MOVE,
-                                rotation: MCGQuaternion(x: rotation.imag.x, y: rotation.imag.y, z: rotation.imag.z, w: rotation.real),
-                                translation: MCGPoint(translation))
+                step.kind = MCG_HOLE_FACE_MOVE
+                step.rotation = MCGQuaternion(x: rotation.imag.x, y: rotation.imag.y, z: rotation.imag.z, w: rotation.real)
+                step.translation = MCGPoint(translation)
+            case .scale(let factor, let pivot):
+                step.kind = MCG_HOLE_FACE_SCALE
+                step.scale = factor
+                step.pivot = MCGPoint(pivot)
             }
+            return step
         }
     }
 

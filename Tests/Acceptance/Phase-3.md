@@ -2041,6 +2041,16 @@ Both new checks failed on the baseline. An initial test fixture used the origina
 
 The final full Xcode suite ran on a snapshot of `59556c8` with these changes during separate onboarding work. It finished in 138.21 seconds with 738 passes, three opt-in skips and zero failures. All native and hosted test instances exited, project scratch was empty, and the system temporary and recovery inventories matched the baseline. The disposable models, test results, and the test fixture's crash report were removed.
 
+## Verify scaled holes in Blueprint and shop drawings
+
+MacCad reopened a plate with three countersunk holes, one omitted bolt-circle position, two Scale Body features, and a Move / Rotate between them. Blueprint placed its leader on a visible rim and reported three Ø6 mm through holes, Ø12 mm countersinks at 90°, and a Ø36 mm pitch circle. The saved drawing reported center dimensions of 45 mm from the left edge and 36 mm between the selected openings.
+
+Changing the named scale factor from 2 to 3 refreshed the open drawing to three Ø9 mm through holes, Ø18 mm countersinks, a Ø54 mm pitch circle, and 67.5 mm and 54 mm center dimensions. Save and reopen retained the second version and its layout. Both native exports produced one A3 page. The rendered pages showed a leader touching a visible rim, the pitch centerline through the three centers, and a hatched section. PDFKit confirmed the callout and dimension text in both files.
+
+The focused tests checked two cumulative scales, rotation and translation between them, stable saved dimension references, Blueprint rim picking, the PDF, and Undo, Redo and reopen. A separate focused hosted run verified a scaled oblique To Face counterbore pair. A rib below the stop plane and a clear roof preserved verification. A flush pin suspended from the roof invalidated the cavity even though the original bore walls survived. Disabling only the scaling of the inspection cutters in that isolated build failed the pin assertion.
+
+The full Xcode suite ran on a snapshot of `0ee921e` with these changes during separate onboarding work. It finished in 155.85 seconds with 740 passes, three opt-in skips and zero failures. All native and hosted test instances exited, project scratch was empty, and system temporary and recovery folders had no new entries after cleanup. The disposable models, PDFs, rendered pages, isolated build and test results were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

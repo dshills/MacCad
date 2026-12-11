@@ -127,7 +127,7 @@ When you replace a reference edge after Preview, the picker shows the input geom
 
 Select a modeled or imported body and choose **Model → Scale Body**. Enter a dimensionless **Scale Factor** such as 0.5 to halve its dimensions. **Body Centroid** keeps the center of mass fixed. Use **World Origin** or enter three **World Point** coordinates to scale around a different pivot. **Preview** shows the resized solid and the pivot. **Apply** adds an editable feature to the same body. The factor and world coordinates can use named parameters.
 
-Blueprint scales its verified fillet and chamfer lengths with the solid. Shop drawings use verified Hole dimensions, so author any holes needed for fabrication callouts after Scale Body.
+Blueprint scales verified fillet, chamfer, and Hole dimensions with the solid. Shop drawings use the scaled hole sizes, pattern spacing, and rim positions once MacCad verifies that the cavities survived scaling and later modeling.
 
 ## Align two planar faces
 

@@ -4164,8 +4164,7 @@ final class CutWorkflowTests: XCTestCase {
         let path = try XCTUnwrap(BlueprintHolePath(from: drilled.version, to: machined, in: machinedPart))
         let intact = try await path.retainsCavity(using: service)
         XCTAssertTrue(intact)
-        let frame = try XCTUnwrap(machinedPart.holeLayoutFrames[hole.id])
-        let movedFrame = path.placement.frame(frame), seed = SIMD3<Double>(80, 19, 13), copy = SIMD3<Double>(80, 49, 13)
+        let movedFrame = path.frame, seed = SIMD3<Double>(80, 19, 13), copy = SIMD3<Double>(80, 49, 13)
         assertDistance(movedFrame.world(parameters.center), seed, accuracy: 1e-7)
         let currentCallout = try await ShopDrawingHoles.resolve(for: machined, in: machinedPart, using: service)
         XCTAssertEqual(currentCallout.map(\.id), [hole.id])
@@ -5167,6 +5166,89 @@ final class CutWorkflowTests: XCTestCase {
             }
         }
         XCTAssertEqual(leaders.count, centers.count)
+    }
+
+    @MainActor func testScaledBoltCircleRemainsVerifiedInDrawingAndPDF() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(80, 60), thickness: 10, geometry: service)
+        let support = try await Self.topFace(of: stock, at: 10, geometry: service)
+        let parameters = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 10),
+                                            pitchCircle: .init(diameter: 24, seedAngle: 0), diameter: 4, depth: .throughAll,
+                                            entrance: .countersink(diameter: 8, angle: .pi / 2),
+                                            circularPattern: .init(count: 4, center: Point2(40, 30), sweep: 2 * .pi),
+                                            omittedPositions: [.circular(instance: 4)])
+        let (drilled, hole) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, support.key)],
+                                               name: "Countersunk Bolt Circle", to: history)
+        func ratio(_ value: Int) throws -> DocumentParameter {
+            try .init(name: "size_ratio", kind: .number, formula: .init(String(value), unit: .mm))
+        }
+        try await setParameters([ratio(2)], in: history)
+        let scaleInput = FeatureExpression(field: .amount, formula: try ParameterFormula("size_ratio", unit: .mm))
+        let (enlarged, _) = try await addBody(.bodyScale(.init(factor: 2, pivot: .custom(SIMD3(10, 12, 2)))),
+                                             inputs: [.target(drilled.version)], name: "Named Scale", expressions: [scaleInput], to: history)
+        let (moved, _) = try await addBody(.transform(.init(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(125, 5, -1))),
+                                          inputs: [.target(enlarged.version)], name: "Turn Flange", to: history)
+        try await add(.bodyScale(.init(factor: 0.75)), inputs: [.target(moved.version)], name: "Final Scale", to: history)
+        let first = ShopDrawingHoleCenter(featureID: hole.id, position: .circular(instance: 1))
+        let third = ShopDrawingHoleCenter(featureID: hole.id, position: .circular(instance: 3))
+        let left = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: first)
+        let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: third)
+        let dimensions = [left, spacing]
+        let layout = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.5, sectionAxis: .x,
+                                             centerMarks: true, boltCircles: true, dimensions: dimensions)
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        func check(_ part: PartEvaluation, scale: Double, seed: SIMD3<Double>) async throws {
+            let body = try firstBody(in: part)
+            let drawing = try await ShopDrawingSheet.prepare(for: body, named: "Scaled Bolt Circle", sectionFraction: 0.5,
+                                                             sectionAxis: .x, in: part, geometry: service)
+            let callout = try XCTUnwrap(drawing.holes.first)
+            XCTAssertNil(callout.issue)
+            func mm(_ value: Double) -> String { "\(Dimensions.format(value, unit: .mm)) mm" }
+            let shaft = "3× Ø\(mm(4 * scale)) · Through All"
+            let entrance = "Countersink Ø\(mm(8 * scale)) · 90°"
+            let pitch = "PCD Ø\(mm(24 * scale)) · +90° step"
+            XCTAssertEqual(callout.lines, [shaft, entrance, pitch, "4 planned · 1 omitted"])
+            XCTAssertEqual(callout.entranceRadius, 4 * scale, accuracy: 1e-9)
+            XCTAssertEqual(drawing.centers(for: .top).map(\.id),
+                           [first, .init(featureID: hole.id, position: .circular(instance: 2)), third])
+            assertDistance(try XCTUnwrap(callout.centers.first?.world), seed, accuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(drawing.boltCircles(in: .top).first?.radius), 12 * scale, accuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(drawing.resolve(left).value), 30 * scale, accuracy: 1e-7)
+            XCTAssertEqual(try XCTUnwrap(drawing.resolve(spacing).value), 24 * scale, accuracy: 1e-7)
+
+            let path = try XCTUnwrap(BlueprintHolePath(from: drilled.version, to: body, in: part))
+            XCTAssertEqual(path.lengthScale, scale, accuracy: 1e-9)
+            var camera = Camera()
+            camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+            camera.angles = Camera.Orientation.top.angles
+            let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.1,
+                                                                size: CGSize(width: 800, height: 600), displayScale: 2))
+            let anchors = BlueprintHoleAnchors(parameters: parameters, frame: path.frame, mesh: body.scene.mesh,
+                                               diagnostics: part.patternCutDiagnostics[hole.id], lengthScale: path.lengthScale)
+            let point = try XCTUnwrap(anchors.visiblePoint(in: projection, on: body.version, bodies: [body]))
+            let hit = try XCTUnwrap(projection.pick(at: point, kind: .edge, in: [body], radius: 0.05))
+            let rim = try XCTUnwrap(body.scene.mesh.circularEdges.first { $0.key == hit.meshOrdinal })
+            XCTAssertEqual(rim.radius, 4 * scale, accuracy: 1e-7)
+
+            let sheet = try ShopDrawingPDF.render(drawing, dimensions: dimensions, centerMarks: true, boltCircles: true)
+            XCTAssertTrue(sheet.issues.isEmpty, sheet.issues.joined(separator: "\n"))
+            let pdf = try XCTUnwrap(PDFDocument(data: sheet.data))
+            XCTAssertEqual(pdf.pageCount, 1)
+            let text = try XCTUnwrap(pdf.page(at: 0)?.string).precomposedStringWithCompatibilityMapping
+            for line in [shaft, entrance, pitch] { XCTAssertTrue(text.contains(line), text) }
+        }
+
+        let original = SIMD3<Double>(57.75, 74.25, 12.75), resized = SIMD3<Double>(44.25, 105.75, 18.75)
+        try await check(history.current, scale: 1.5, seed: original)
+        try await setParameters([ratio(3)], in: history, checkDownstream: true)
+        try await check(history.current, scale: 2.25, seed: resized)
+        history.undo()
+        try await check(history.current, scale: 1.5, seed: original)
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Scaled Bolt Circle Drawing.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first?.dimensions, dimensions)
+        try await check(reopened, scale: 2.25, seed: resized)
     }
 
     @MainActor func testShopDrawingHoleCalloutTracksNamedSizeAndUnavailableFeatures() async throws {

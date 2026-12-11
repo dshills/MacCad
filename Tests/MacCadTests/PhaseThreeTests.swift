@@ -3118,6 +3118,66 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(simd_dot(reopenedFloor.origin - SIMD3(10, 20, 10.9995), floorNormal), 0, accuracy: 1e-8)
     }
 
+    @MainActor func testScaledObliqueCounterboreChecksLaterJoinsAgainstItsTransformedCavity() async throws {
+        let service = geometry
+        let (history, blank, _) = try await makeStockHistory(thickness: 16, geometry: service)
+        let underside = try Feature.rectSketch(Point2(6, 12), Point2(17, 28))
+        try await append(underside, to: history)
+        let pocket = try await add(.extrude(.init(distance: 7, mode: .cut)),
+                                   inputs: [.profile(underside.id), .target(blank.version)], to: history)
+        let stock = try bodyFor(pocket.id, in: history)
+        let entry = try await stock.topFace(at: 16, geometry: service)
+        let stop = try await makeObliquePatternStop(intercept: 15.8, in: history, using: service)
+        let frame = SketchFrame(.xy).offsetAlongNormal(by: 16)
+        let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 16, rowSpacing: 0)
+        let parameters = try HoleParameters(frame: frame, center: Point2(10, 20), diameter: 8, depth: .toFace,
+                                            entrance: .counterbore(diameter: 12, depth: 2), pattern: .rectangular(grid))
+        let hole = try await add(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, entry.key),
+                                                             .face(stop.body.version, stop.key)], to: history)
+        let drilled = try bodyFor(hole.id, in: history)
+        let endPlane = try XCTUnwrap(history.current.holeEndPlanes[hole.id])
+        let mouths = [SIMD3(10.0, 20, 16), SIMD3(26.0, 20, 16)]
+        let factor = 2.0, pivot = SIMD3(2.0, 4, 2)
+        let scale = try await add(.bodyScale(try .init(factor: factor, pivot: .custom(pivot))),
+                                  inputs: [.target(drilled.version)], to: history)
+        let scaled = try bodyFor(scale.id, in: history)
+        XCTAssertEqual(history.current.resolvedBodyScalePivots[scale.id], pivot)
+        XCTAssertEqual(scaled.scene.properties.volume, drilled.scene.properties.volume * 8, accuracy: 1e-6)
+
+        let scaleStep = GeometryService.HoleFaceTransition(solid: scaled.scene.solid, operation: .scale(factor: factor, pivot: pivot))
+        func intact(after joins: [Solid] = []) async throws -> Bool {
+            try await service.holeFacesRemainUnchanged(stock: stock.scene.solid, drilled: drilled.scene.solid, centers: mouths,
+                                                       outward: SIMD3(0, 0, 1), hole: parameters, endPlane: endPlane,
+                                                       transitions: [scaleStep] + joins.map { .init(solid: $0, operation: .join) })
+        }
+        let intactAfterScale = try await intact()
+        XCTAssertTrue(intactAfterScale)
+
+        func join(_ body: Solid, from lower: SIMD3<Double>, to upper: SIMD3<Double>) async throws -> Solid {
+            let size = factor * (upper - lower)
+            let block = try await service.box(width: size.x, depth: size.y, height: size.z)
+            let place = try await service.transform(block, by: .init(translation: pivot + factor * (lower - pivot)))
+            return try await service.cut(body, with: [place], joining: true)
+        }
+        // This rib projects across the first mouth when seen from above, but stays below the sloped floor.
+        let ribbed = try await join(scaled.scene.solid, from: SIMD3(3, 18, 2), to: SIMD3(12, 22, 4))
+        let ribbedVolume = try await service.properties(of: ribbed).volume
+        XCTAssertEqual(ribbedVolume - scaled.scene.properties.volume, 6 * 4 * 2 * 8, accuracy: 1e-6)
+        let intactAfterRib = try await intact(after: [ribbed])
+        XCTAssertTrue(intactAfterRib)
+
+        let support = try await join(ribbed, from: SIMD3(2, 18, 15), to: SIMD3(3, 22, 22))
+        let roof = try await join(support, from: SIMD3(2, 18, 21), to: SIMD3(12, 22, 22))
+        let roofJoins = [ribbed, support, roof]
+        let intactBelowRoof = try await intact(after: roofJoins)
+        XCTAssertTrue(intactBelowRoof)
+
+        // The pin ends flush at the scaled entry. It touches none of the protected faces.
+        let covered = try await join(roof, from: SIMD3(9.5, 19.5, 16), to: SIMD3(10.5, 20.5, 21.5))
+        let intactAtPort = try await intact(after: roofJoins + [covered])
+        XCTAssertFalse(intactAtPort)
+    }
+
     @MainActor func testShellDiscoversOpeningsAndHollowsARotatedImportedPrism() async throws {
         let service = geometry, directory = try temporaryFolder()
         let step = directory.appendingPathComponent("Rotated Enclosure Blank.step")

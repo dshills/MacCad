@@ -3929,11 +3929,23 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
             const auto &step = steps[i];
             const auto *next = step.solid;
             if (!next) { return status(MCG_INVALID_INPUT, "A subsequent body version is missing."); }
+            const bool moved = step.kind == MCG_HOLE_FACE_MOVE;
+            const bool scaled = step.kind == MCG_HOLE_FACE_SCALE;
+            gp_Trsf scale;
+            if (scaled) {
+                if (!std::isfinite(step.scale) || step.scale <= 0 || step.scale == 1 || !isFinite(step.pivot)) {
+                    return status(MCG_INVALID_INPUT, "The hole inspection scale is invalid.");
+                }
+                scale.SetScale(toPnt(step.pivot), step.scale);
+                if (!isFinite(toPoint(scale.TranslationPart()))) {
+                    return status(MCG_INVALID_INPUT, "The hole inspection scale translation is invalid.");
+                }
+            }
             auto nextFaces = mapShapes(next->solid, TopAbs_FACE);
             std::set<int> seen;
             for (auto &face : witnesses) {
                 int ordinal = 0;
-                if (step.kind == MCG_HOLE_FACE_MOVE) {
+                if (moved || scaled) {
                     const auto prior = currentFaces.FindIndex(face);
                     const auto *key = prior ? mcg_subshape_key(current, MCG_FACE, static_cast<uint32_t>(prior)) : nullptr;
                     const char *following = nullptr;
@@ -3949,13 +3961,19 @@ MCGStatus mcg_hole_faces_unchanged(const MCGShape *stock, const MCGShape *drille
                 if (!ordinal || !seen.insert(ordinal).second) { return status(); }
                 face = nextFaces(ordinal);
             }
-            if (!tools.empty() && step.kind == MCG_HOLE_FACE_MOVE) {
+            if (!tools.empty() && moved) {
                 const auto &q = step.rotation;
                 gp_Trsf move;
                 move.SetRotation(gp_Quaternion(q.x, q.y, q.z, q.w));
                 move.SetTranslationPart(toVec(step.translation));
                 const TopLoc_Location placement(move);
                 for (auto &tool : tools) { tool = tool.Moved(placement); }
+            } else if (scaled) {
+                for (auto &tool : tools) {
+                    BRepBuilderAPI_Transform transformed(tool, scale, true);
+                    if (!transformed.IsDone() || transformed.Shape().IsNull()) { return status(); }
+                    tool = transformed.Shape();
+                }
             }
             // A pin can enter the bore without touching any original wall or floor.
             if (step.kind == MCG_HOLE_FACE_JOIN && !addedMaterialStaysOutsideHoles(current->solid, next->solid, tools)) {
