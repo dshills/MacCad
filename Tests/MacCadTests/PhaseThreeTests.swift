@@ -2186,6 +2186,99 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(history.current.states[circle.id]?.title, "Blocked")
     }
 
+    @MainActor func testLookAtPatternPlaneFitsTheSelectedObliquePadWithoutChangingThePattern() async throws {
+        let service = geometry
+        let (history, seed, _) = try await makeStockHistory(size: Point2(4, 3), origin: Point2(-30, -25), thickness: 4, geometry: service)
+        let plateOutline = try await add(Feature.rectSketch(.zero, Point2(400, 300)), to: history)
+        let plateFeature = try await add(Feature.extrude(plateOutline.id, distance: 8, name: "Large Pattern Support"), to: history)
+        let plate = try bodyFor(plateFeature.id, in: history)
+        let padOutline = try await add(Feature.rectSketch(Point2(16, 16), Point2(24, 24), offset: 7), to: history)
+        let pad = try await add(Feature.extrude(padOutline.id, distance: 3, mode: .join, extraInputs: [.target(plate.version)],
+                                               name: "Small Pattern Pad"), to: history)
+        let raised = try bodyFor(pad.id, in: history)
+        let tilt = Double.pi / 6, offset = SIMD3<Double>(42, 17, 13)
+        let pose = try await add(.transform(.init(rotation: SIMD3(0, tilt, 0), translation: offset)),
+                                 inputs: [.target(raised.version)], name: "Tilt Pattern Support", to: history)
+        let support = try bodyFor(pose.id, in: history)
+
+        func placed(_ point: SIMD3<Double>) -> SIMD3<Double> {
+            SIMD3(cos(tilt) * point.x + sin(tilt) * point.z, point.y, -sin(tilt) * point.x + cos(tilt) * point.z) + offset
+        }
+        let center = placed(SIMD3(20, 20, 10)), normal = SIMD3(sin(tilt), 0, cos(tilt))
+        let corners: [SIMD3<Double>] = [placed(SIMD3(16, 16, 10)), placed(SIMD3(24, 16, 10)),
+                                        placed(SIMD3(24, 24, 10)), placed(SIMD3(16, 24, 10))]
+        let padFace = try await support.planarFace(normal: normal, offset: simd_dot(center, normal), geometry: service)
+        let patternFaceFixture = history.current.package
+        let document = try await openDocument(copyOf: patternFaceFixture, geometry: service)
+        defer { document.cancelOperations() }
+        document.selectBody(seed.id)
+        document.beginCommand(.bodyPattern) {
+            $0.patternKind = .circular; $0.patternResult = .newBody
+            $0.circularCount = "3"; $0.circularSweep = "360°"; $0.circularCenterX = "2 mm"; $0.circularCenterY = "-1 mm"
+        }
+        document.toggleModelPlaneFacePicking()
+        XCTAssertTrue(document.isPickingModelPlaneFace)
+        let supportReference = FeatureInput.face(support.version, padFace)
+        document.selectCurrent(.init(kind: .face, version: support.version, key: padFace))
+        try await waitUntil { document.command?.patternFace == supportReference && !document.isWorking }
+        XCTAssertEqual(document.command?.patternFace, supportReference)
+        XCTAssertFalse(document.isPickingModelPlaneFace)
+        await document.previewAndAssert()
+        let command = try XCTUnwrap(document.command), guide = try XCTUnwrap(document.viewportBodyPatternGuide)
+        assertDistance(guide.frame.origin, center, accuracy: 1e-7)
+        XCTAssertEqual(guide.center, Point2(2, -1))
+        let preview = try XCTUnwrap(document.preview?.result)
+        let baseline = document.part.package.manifest, active = document.part.active, couldUndo = document.canUndo
+
+        document.orient(.front, animated: false)
+        document.lookAtPatternPlane(animated: false)
+        let camera = document.camera
+        assertDistance(camera.center, center, accuracy: 1e-7)
+        assertDistance(SIMD3<Double>(camera.eyeDirection), normal, accuracy: 1e-6)
+        let size = CGSize(width: 900, height: 620)
+        let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+        let projected = try corners.map { try XCTUnwrap(camera.screenPoint($0, matrix: matrix, size: size)) }
+        XCTAssertTrue(projected.allSatisfy(CGRect(origin: .zero, size: size).contains))
+        let horizontal = try XCTUnwrap(projected.map(\.x).max()) - XCTUnwrap(projected.map(\.x).min())
+        let vertical = try XCTUnwrap(projected.map(\.y).max()) - XCTUnwrap(projected.map(\.y).min())
+        XCTAssertGreaterThan(horizontal, 100)
+        XCTAssertGreaterThan(vertical, 100)
+
+        XCTAssertEqual(document.command, command)
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertEqual(document.preview?.result.evaluationID, preview.evaluationID)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.part.active, active)
+        XCTAssertEqual(document.canUndo, couldUndo)
+
+        let viewport = try DrawableViewport(document: document)
+        viewport.frame = CGRect(origin: .zero, size: size)
+        viewport.drawableSize = size
+        document.blueprintSplit = 0.5
+        document.setProjection(.perspective, animated: false)
+        document.orient(.left, animated: false)
+        document.lookAtPatternPlane(animated: false)
+        let splitCamera = document.camera
+        XCTAssertEqual(splitCamera.projection, .perspective)
+        assertDistance(SIMD3<Double>(splitCamera.eyeDirection), normal, accuracy: 1e-6)
+        let splitMatrix = splitCamera.matrix(aspect: Float(size.width / size.height), relativeTo: splitCamera.center)
+        let divider = try XCTUnwrap(ViewportDivider(document.blueprintSplit, drawableWidth: Int(viewport.drawableSize.width)))
+        let shaded = divider.pane(in: CGRect(origin: .zero, size: size), blueprint: false)
+        let origin = try XCTUnwrap(splitCamera.screenPoint(center, matrix: splitMatrix, size: size))
+        XCTAssertEqual(origin.x, shaded.midX, accuracy: 1)
+        XCTAssertTrue(try corners.map {
+            try XCTUnwrap(splitCamera.screenPoint($0, matrix: splitMatrix, size: size))
+        }.allSatisfy(shaded.insetBy(dx: 20, dy: 20).contains))
+        document.togglePatternCenterPicking()
+        XCTAssertTrue(document.isPickingPatternCenter)
+        document.pickPatternCenter(at: CGPoint(x: origin.x + 3, y: origin.y + 2), size: size, matrix: splitMatrix,
+                                   pane: shaded, section: nil, generation: document.viewportGeneration)
+        XCTAssertFalse(document.isPickingPatternCenter)
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.viewportBodyPatternGuide?.center, .zero)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+    }
+
     func testClearanceDistinguishesGapContactAndInterferenceWithoutChangingOperands() async throws {
         let stock = try await geometry.box(width: 4, depth: 2, height: 3)
         let first = try await geometry.transform(stock, by: .init(translation: SIMD3(99_900, -200, 10)))

@@ -2497,6 +2497,14 @@ On the committed baseline, entering Diameter retained a selected planar cap or s
 
 The full hosted Xcode suite took 195.59 seconds with 781 passes, three opt-in skips, and zero failures. All test instances exited. The disposable STEP part, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty and the temporary and recovery directories had no new entries.
 
+## Frame the Body Pattern support face
+
+In the native app, Circular Body Pattern used the 8 × 8 mm raised pad on a separate 400 × 300 mm plate tilted 30° about Y. With Blueprint open at a 50% split, **Look at Pattern Plane** centered the pad in the shaded pane and made its axes and centroid visible. With Center X initially at 2 mm, **Pick Center on Pattern Plane** snapped a click near the centroid to X = 0 mm and Y = 0 mm and ended picking.
+
+On the committed baseline, the camera target sat 222.117 mm from the selected pad and the face spanned 8.606 points horizontally. The hosted regression checks framing of an earlier face, outward orientation, visibility of all four corners and the centroid in the shaded pane in Perspective, and snapping within the 8-point tolerance. It also checks that framing leaves the pattern draft, settled preview, saved model, and Undo availability intact.
+
+The full hosted Xcode suite took 167.64 seconds with 782 passes, three opt-in skips, and zero failures. All test instances exited. The disposable package, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty and the temporary and recovery directories had no new entries after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -1223,9 +1223,28 @@ final class SceneDocument: ObservableObject {
 
     func lookAtPatternPlane(animated: Bool = true) {
         guard let command, command.kind == .bodyPattern, confirmation == nil, let frame = command.bodyPatternFrame else { return }
-        let bounds: (SIMD3<Double>, SIMD3<Double>)? = if case .face(let version, _)? = command.patternFace,
-            let p = part.versions[version]?.scene.properties { (p.minimum, p.maximum) } else { nil }
-        lookAt(normal: frame.normal, fitting: bounds, animated: animated)
+        if case .face(let version, let key)? = command.patternFace, let mesh = authoringPart.versions[version]?.scene.mesh,
+           let face = mesh.faceOrdinal(for: mesh.preferredFaceReference(key)) {
+            var bounds = ViewBounds()
+            bounds.include(face: face, of: mesh, in: nil)
+            if let minimum = bounds.minimum, let maximum = bounds.maximum {
+                if let (size, region) = shadedViewportFitRegion {
+                    // Frame with the final face-on basis so the centroid stays
+                    // clear of the Blueprint divider after the camera turns.
+                    let destination = Camera.angles(facing: frame.normal)
+                    var fitted = camera
+                    fitted.angles = destination
+                    fitted.fit(minimum: minimum, maximum: maximum, viewport: size, region: region)
+                    if animated { fitted.angles = camera.angles }
+                    camera = fitted
+                    orient(to: destination, animated: animated)
+                } else {
+                    lookAt(normal: frame.normal, fitting: (minimum, maximum), animated: animated)
+                }
+                return
+            }
+        }
+        lookAt(normal: frame.normal, animated: animated)
     }
 
     private func lookAt(normal: SIMD3<Double>, fitting bounds: (SIMD3<Double>, SIMD3<Double>)? = nil, animated: Bool) {
@@ -1311,6 +1330,13 @@ final class SceneDocument: ObservableObject {
                                                   in section: ViewportSection?, closed: Bool = false) where Points.Element == SIMD3<Double> {
             if let section { section.includeVisibleExtrema(of: points, relativeTo: mesh.origin, closed: closed) { include($0) } }
             else { for point in points { include(mesh.worldPoint(point)) } }
+        }
+        mutating func include(face: UInt32, of mesh: DisplayMesh, in section: ViewportSection?) {
+            for (triangle, key) in mesh.faceKeys.enumerated() where key == face {
+                let first = triangle * 3
+                include(mesh.indices[first..<(first + 3)].lazy.map { mesh.vertices[Int($0)].position },
+                        of: mesh, in: section, closed: true)
+            }
         }
     }
 
@@ -1467,11 +1493,7 @@ final class SceneDocument: ObservableObject {
                 switch pick.kind {
                 case .face:
                     guard let face = mesh.faceOrdinal(for: pick.key, hint: pick.meshOrdinal) else { continue }
-                    for (triangle, key) in mesh.faceKeys.enumerated() where key == face {
-                        let first = triangle * 3
-                        bounds.include(mesh.indices[first..<(first + 3)].lazy.map { mesh.vertices[Int($0)].position },
-                                       of: mesh, in: section, closed: true)
-                    }
+                    bounds.include(face: face, of: mesh, in: section)
                 case .edge:
                     guard let key = mesh.edgeOrdinal(for: pick.key, hint: pick.meshOrdinal),
                           let edge = mesh.edges.first(where: { $0.key == key }) else { continue }
@@ -6789,16 +6811,19 @@ final class SceneDocument: ObservableObject {
 
     var canFitMeasurementSpan: Bool { measurementSpanForFit != nil }
 
+    private var shadedViewportFitRegion: (CGSize, CGRect)? {
+        guard let viewport = solidViewport, viewport.bounds.width > 0, viewport.bounds.height > 0,
+              let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(viewport.drawableSize.width.rounded())) else { return nil }
+        let size = viewport.bounds.size
+        let pane = divider.pane(in: CGRect(origin: .zero, size: size), blueprint: false)
+        return (size, pane.insetBy(dx: min(28, pane.width / 4), dy: min(52, pane.height / 4)))
+    }
+
     func fitMeasurementSpan() {
         guard let span = measurementSpanForFit else { return }
         let minimum = simd_min(span.first, span.second), maximum = simd_max(span.first, span.second)
         stopCameraAnimations()
-        if let viewport = solidViewport,
-           let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(viewport.drawableSize.width.rounded())),
-           viewport.bounds.height > 0 {
-            let size = viewport.bounds.size
-            let pane = divider.pane(in: CGRect(origin: .zero, size: size), blueprint: false)
-            let region = pane.insetBy(dx: min(28, pane.width / 4), dy: min(52, pane.height / 4))
+        if let (size, region) = shadedViewportFitRegion {
             camera.fit(minimum: minimum, maximum: maximum, viewport: size, region: region)
         } else {
             camera.fit(minimum: minimum, maximum: maximum)
