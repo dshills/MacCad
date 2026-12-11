@@ -12,6 +12,8 @@
 
 Choose **Horizontal Spacing** or **Vertical Spacing** for the distance along one axis of the selected view. **Center Spacing** measures the straight-line span in that view. All three dimensions can use the same pair of centers and will update when the part changes.
 
+You can switch to the model while the **Hole Dimensions** editor is open. When the drawing refreshes, the editor keeps your picks and reads them against the updated sheet. If a picked rim is no longer available, select a replacement before adding or updating the dimension.
+
 Turn on **Hole Dimension Guides** to show dashed dimension spans and matching D numbers directly in the orthographic views. A small ring marks the projected body bound for a location dimension. Axis spacing uses a thinner witness to connect the projected endpoint to the second center. When a view is crowded, the D row remains in the notes even if its guide cannot be labeled. **Save Layout** keeps this option with the selected body.
 
 Hole callouts include a nonzero **End Offset** for To Face depth. The signed value is measured perpendicular to the selected end face.

@@ -1064,8 +1064,8 @@ struct ModelCommand: Equatable {
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)
             if isToFace {
-                guard case .face? = endFace, let endFace, endFace != hole.support else {
-                    throw ModelInputError("Choose a planar end face distinct from the hole entry.", fields: .endFace)
+                guard case .face? = endFace, let endFace else {
+                    throw ModelInputError("Choose a planar end face for the hole.", fields: .endFace)
                 }
                 inputs.append(endFace)
             }

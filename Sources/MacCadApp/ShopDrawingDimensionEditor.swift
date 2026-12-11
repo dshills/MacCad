@@ -153,6 +153,12 @@ struct ShopDrawingDimensionDraft {
         }
     }
 
+    mutating func reconcileAvailableCenters(_ available: Set<ShopDrawingHoleCenter>) {
+        guard kind.requiresSecondCenter else { return }
+        if let first, !available.contains(first) { endpoint = .first }
+        else if let second, !available.contains(second) { endpoint = .second }
+    }
+
     mutating func pick(_ center: ShopDrawingHoleCenter) -> Bool {
         guard kind.requiresSecondCenter else { first = center; return true }
         if endpoint == .first {
@@ -237,6 +243,10 @@ private struct ShopDrawingDimensionForm: View {
         }
         .onChange(of: draft.kind) { _, _ in
             draft.chooseEndpoint(available: Set(centers.map(\.id)))
+            canvasNotice = nil
+        }
+        .onChange(of: Set(allCenters.map(\.id))) { _, available in
+            draft.reconcileAvailableCenters(available)
             canvasNotice = nil
         }
         .onChange(of: draft.endpoint) { _, _ in canvasNotice = nil }

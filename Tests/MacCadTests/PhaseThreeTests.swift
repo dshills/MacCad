@@ -2939,6 +2939,70 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.selectedRecord?.inputs.last, .face(second.version, secondCap))
     }
 
+    @MainActor func testHoleRepairsEndFaceUsingAnOffsetFromItsEntryPlane() async throws {
+        let (history, stock, extrusion) = try await makeStockHistory(thickness: 10)
+        let stopProfile = try Feature.rectSketch(Point2(65, 0), Point2(75, 10))
+        let stop = Feature.extrude(stopProfile.id, distance: 6)
+        try await append([stopProfile, stop], to: history)
+        let stopBody = try bodyFor(stop.id, in: history)
+        let stopFace = try await stopBody.topFace(at: 6, geometry: geometry)
+        let entry = try await stock.topFace(at: 10, geometry: geometry)
+        let entryInput = FeatureInput.face(stock.version, entry.key)
+        let stopInput = FeatureInput.face(stopBody.version, stopFace.key)
+        let position = SIMD3<Double>(30, 20, 10) - entry.frame.origin
+        let center = Point2(simd_dot(position, entry.frame.xDirection), simd_dot(position, entry.frame.yDirection))
+        let parameters = try HoleParameters(frame: entry.frame, center: center, diameter: 4, depth: .toFace)
+        let hole = try await add(.hole(parameters), inputs: [.target(stock.version), entryInput, stopInput], to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+
+        document.selectFeature(stop.id)
+        document.toggleSuppressed()
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.confirmation?.downstreamProblems.map(\.id), [hole.id])
+        document.keepChange()
+        XCTAssertEqual(document.part.blockedInput(for: hole.id)?.fields, [.endFace])
+
+        document.selectFeature(hole.id)
+        document.editSelected()
+        XCTAssertTrue(document.isPickingModelPlaneFace)
+        let repairing = try XCTUnwrap(document.command)
+        XCTAssertEqual(repairing.hole?.support, entryInput)
+        XCTAssertEqual(repairing.endFace, stopInput)
+        let target = try XCTUnwrap(document.sweepEndFaceBodies(for: repairing).first { $0.version == stock.version })
+        let entryOrdinal = try XCTUnwrap(target.scene.mesh.faceOrdinal(for: entry.key))
+        XCTAssertTrue(target.scene.mesh.persistentPlanarFaceOrdinals.contains(entryOrdinal))
+        document.selectCurrent(.init(kind: .face, version: stock.version, key: entry.key))
+        XCTAssertFalse(document.isPickingModelPlaneFace)
+        XCTAssertEqual(document.command?.endFace, entryInput)
+        await document.previewAndWait()
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.endFace])
+
+        await document.changeAndAssertPreview { $0.endOffset = "-3 mm" }
+        let preview = try document.firstPreviewBody()
+        let drilled = BodyVersion(stock.id, hole.id)
+        XCTAssertEqual(preview.version, drilled)
+        XCTAssertEqual(preview.scene.properties.volume, 24_000 - 12 * .pi, accuracy: 1e-7)
+        let floor = try await preview.topFace(at: 7, geometry: geometry)
+        await document.changeAndWait { $0.endOffset = "0 mm" }
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === preview.scene.solid)
+        await document.changeAndApply { $0.endOffset = "-3 mm" }
+        XCTAssertEqual(document.selectedRecord?.inputs, [.target(stock.version), entryInput, entryInput])
+
+        document.undo()
+        XCTAssertEqual(document.part.blockedInput(for: hole.id)?.fields, [.endFace])
+        document.redo()
+        XCTAssertEqual(document.part.active, [stock.id: drilled])
+        await document.editFeatureAndApply(extrusion.id) { $0.amount = "14 mm" }
+        let reopened = try await saveAndReopenDocument(document, named: "Hole from Entry Plane.maccad").document
+        XCTAssertEqual(reopened.part.active, [stock.id: drilled])
+        let body = try XCTUnwrap(reopened.part.versions[drilled])
+        XCTAssertEqual(body.scene.properties.volume, 33_600 - 12 * .pi, accuracy: 1e-7)
+        let replayedFloor = try await geometry.plane(ofFace: floor.key, on: body.scene.solid)
+        XCTAssertEqual(replayedFloor.origin.z, 11, accuracy: 1e-8)
+    }
+
     @MainActor func testShellDiscoversOpeningsAndHollowsARotatedImportedPrism() async throws {
         let service = geometry, directory = try temporaryFolder()
         let step = directory.appendingPathComponent("Rotated Enclosure Blank.step")

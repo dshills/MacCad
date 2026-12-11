@@ -4277,6 +4277,9 @@ final class SceneDocument: ObservableObject {
                           let index = part.blockedInputIndex(for: feature.id), hole.sketchCenters.indices.contains(index) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: hole.sketchCenters[index].description)
                 } else { inputIssue = issue }
+                if draft.kind == .hole, issue.fields.contains(.endFace), canPickSweepEndFaceInViewport {
+                    toggleModelPlaneFacePicking()
+                }
             }
             if case .bodyPattern(let p) = feature.parameters, draft.patternFaceFrame == nil, case .face(let v, let k)? = draft.patternFace {
                 setBodyPatternFace(v, key: k, preserving: p.faceFrame)
@@ -5206,11 +5209,8 @@ final class SceneDocument: ObservableObject {
         guard let command, command.isToFace, canPickModelPlaneFace,
               let body = authoringPart.bodies(before: command.id).first(where: { $0.version == version }),
               let reference = modelPlaneFaceKey(key, on: body) else { return }
-        let chosen = FeatureInput.face(version, reference)
-        if let hole = command.hole, let entry = displayedSupport(hole.support), entry == displayedSupport(chosen) {
-            reportInputIssue("Choose an end face beyond the hole entry.", field: .endFace); return
-        }
-        commitPlacementChange { $0.endFace = chosen }
+        // Validate the offset plane during Preview. A negative offset can put an entry face's plane ahead of the opening.
+        commitPlacementChange { $0.endFace = .face(version, reference) }
     }
 
     private func centeredSplitOffset(_ target: BodyVersion?, on plane: DatumPlane) -> Double? {

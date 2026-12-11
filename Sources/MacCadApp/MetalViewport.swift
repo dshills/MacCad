@@ -548,12 +548,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }.sorted { $0.3 < $1.3 }
         guard let (position, world, center, distance) = nearby.first,
               nearby.count == 1 || nearby[1].3 - distance > 1 else { return }
-        // Reject an actual face in front of the marker; empty space stays pickable when a pattern misses stock.
+        // Test occlusion at the center itself and include section caps.
         let target = SIMD2(Float(center.x), Float(bounds.height - center.y))
         if case .solid(let obstruction)? = ViewportPick.findSelection(
             point: target, size: bounds.size, camera: camera, bodies: displayedBodies,
-            kind: .face, split: blueprintSplit, section: self.section,
-            sectionSurfaces: sectionGeometry?.surfaces ?? [], drawableSize: drawableSize),
+            kind: .body, split: blueprintSplit, section: self.section,
+            sectionSurfaces: sectionGeometry?.surfaces ?? [], drawableSize: drawableSize, radius: 0),
            let location = obstruction.location {
             let transform = ViewportClip.preciseTransform(matrix)
             let front = transform * SIMD4(location - camera.center, 1), marker = transform * SIMD4(world - camera.center, 1)

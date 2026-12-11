@@ -5245,7 +5245,16 @@ final class CutWorkflowTests: XCTestCase {
         draft.kind = .centerSpacing
         XCTAssertTrue(draft.pick(left.id))
         XCTAssertEqual(draft.endpoint, .second)
+        draft.reconcileAvailableCenters([left.id, right.id, omitted.id])
+        XCTAssertEqual(draft.endpoint, .second, "Keep picking the second center when the first remains visible.")
+        XCTAssertEqual(draft.first, left.id)
         XCTAssertTrue(draft.pick(right.id))
+        XCTAssertEqual(try draft.dimension()?.second, right.id)
+        draft.reconcileAvailableCenters([right.id, omitted.id])
+        XCTAssertEqual(draft.endpoint, .first, "Repair the first selected center after regeneration hides it.")
+        XCTAssertEqual(try draft.dimension()?.first, left.id, "Keep the original reference until it is repaired.")
+        XCTAssertTrue(draft.pick(omitted.id))
+        XCTAssertEqual(try draft.dimension()?.first, omitted.id)
         XCTAssertEqual(try draft.dimension()?.second, right.id)
     }
 
@@ -5286,6 +5295,9 @@ final class CutWorkflowTests: XCTestCase {
 
         let initial = try await prepare()
         XCTAssertEqual(initial.centers(for: .top).map(\.id), [first, third])
+        var editing = ShopDrawingDimensionDraft(view: .top)
+        editing.kind = .centerSpacing
+        XCTAssertTrue(editing.pick(third))
         XCTAssertTrue(initial.centers(for: .front).isEmpty)
         XCTAssertTrue(initial.centers(for: .right).isEmpty)
         let initialMarks = initial.standaloneCenterMarks(in: .top)
@@ -5320,6 +5332,13 @@ final class CutWorkflowTests: XCTestCase {
         history.open(reopened)
         let rebuilt = try await prepare()
         XCTAssertEqual(rebuilt.centers(for: .top).map(\.id), [first, third])
+        editing.reconcileAvailableCenters(Set(rebuilt.centers(for: .top).map(\.id)))
+        XCTAssertEqual(editing.first, third)
+        XCTAssertEqual(editing.endpoint, .second)
+        XCTAssertTrue(editing.pick(first))
+        let draftDimension = try XCTUnwrap(editing.dimension())
+        XCTAssertEqual(rebuilt.resolve(draftDimension).points.map(\.id), [third, first])
+        XCTAssertEqual(try XCTUnwrap(rebuilt.resolve(draftDimension).value), 42, accuracy: 1e-7)
         let rebuiltMarks = rebuilt.standaloneCenterMarks(in: .top, excluding: rebuilt.resolve(spacing).points)
         XCTAssertTrue(rebuiltMarks.isEmpty)
         let unlabeled = rebuilt.standaloneCenterMarks(in: .top, excluding: rebuilt.resolve(left).points)
@@ -5379,6 +5398,11 @@ final class CutWorkflowTests: XCTestCase {
         }
         let afterOmission = try await prepare()
         XCTAssertEqual(afterOmission.standaloneCenterMarks(in: .top).map(\.id), [first])
+        editing.reconcileAvailableCenters(Set(afterOmission.centers(for: .top).map(\.id)))
+        XCTAssertEqual(editing.endpoint, .first)
+        XCTAssertEqual(try editing.dimension(), draftDimension)
+        XCTAssertNil(afterOmission.resolve(draftDimension).value)
+        XCTAssertTrue(afterOmission.resolve(draftDimension).issue?.contains("first hole center") == true)
         for dimension in layout.dimensions {
             let unresolved = afterOmission.resolve(dimension)
             XCTAssertNil(unresolved.value)

@@ -1921,6 +1921,22 @@ The final focused runs passed eleven checks across Sketch input, pattern placeme
 
 The full Xcode suite ran on an isolated snapshot based on `e8368d3` during separate onboarding work. It finished in 192.37 seconds with 718 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Managed scratch was empty, recovery gained no entries, and the temporary builds, fixtures, results, and attributable system files were removed. Two system temporary directories of unknown origin were preserved.
 
+## Pick visible hole pattern positions
+
+In MacCad, edited a four-position rectangular Hole and clicked the center just beside a raised cover. Its omission was recorded. A center beneath the cover stayed included, both in the solid view and behind the XY Section cap at Z = 11 mm in Blueprint. The position beyond the stock remained selectable. Escape restored zero omissions. A hosted AppKit test reproduced both former picking failures and passed after the fix, alongside the Section and circular Hole omission checks.
+
+## Repair the end plane of a Hole
+
+In MacCad, selected a blocked Hole and chose **Replace Reference**. The end-face picker opened with the target and entry face intact. Selecting the entry face at zero offset reported that the end plane must lie ahead of the opening. An End Offset of −3 mm previewed three Ø2 mm blind holes at a solid volume of 7,651.726 mm³. Returning to zero kept that preview visible with Apply disabled. After restoring −3 mm, Apply, Save, and reopening showed the same valid volume and saved face references. Hosted tests covered independent end-reference repair, retained preview identity, Undo and Redo, and upstream thickening that moved the bore floor from Z = 7 to 11 mm.
+
+## Keep an open hole dimension through drawing regeneration
+
+In the native **Hole Dimensions** editor, picked the first center of a Horizontal Spacing dimension. Changed the linked bore diameter from 5.2 to 5.4 mm in the model and returned to the open editor, which retained the pick. The same form retained its two references after omitting one selected opening. It marked the first center unavailable, kept the second, and disabled Add. Choosing a surviving first center restored the 56 mm value, which was added as D1. Hosted checks also verified a linked spacing change from 32 to 42 mm and the first-center repair target.
+
+The three focused Xcode runs passed ten checks in separate temporary DerivedData folders.
+
+The full Xcode suite ran on an isolated snapshot based on `c24dcd1` during separate onboarding work. It finished in 169.44 seconds with 720 passes, three opt-in skips, and zero failures. All native and hosted test instances exited. Managed scratch was empty after cleanup, and MacCad's system temporary and recovery locations matched their starting inventories. The temporary builds, model copies, logs, and result bundles were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

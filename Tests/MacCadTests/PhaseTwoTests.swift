@@ -7466,6 +7466,74 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest.revision, revision)
     }
 
+    @MainActor func testHoleOmissionPicksUseTheRayThroughTheMarkerAndRespectSectionCaps() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 24), thickness: 8)
+        let top = try await stock.topFace(at: 8, geometry: geometry)
+        let coverProfile = try await add(Feature.rectSketch(Point2(30.04, 12), Point2(39.5, 20), offset: 9), to: history)
+        let coverFeature = try await add(Feature.extrude(coverProfile.id, distance: 4), to: history)
+        let cover = try bodyFor(coverFeature.id, in: history.current)
+        let seed = SIMD3<Double>(22, 16, 8) - top.frame.origin
+        let localCenter = Point2(simd_dot(seed, top.frame.xDirection), simd_dot(seed, top.frame.yDirection))
+        let pattern = try RectangularCutPattern(columns: 4, rows: 1, columnSpacing: 8, rowSpacing: 0)
+        let hole = try HoleParameters(frame: top.frame, center: localCenter, diameter: 2, depth: .throughAll,
+                                      pattern: .rectangular(pattern))
+        let holeFeature = try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+        let document = try await openDocument(copyOf: history.current.package, assertNoError: false)
+        defer { document.cancelOperations() }
+        document.editFeature(holeFeature.id)
+        document.toggleHoleOmissionPicking()
+        XCTAssertTrue(document.isPickingHoleOmissions)
+        let size = CGSize(width: 880, height: 560), viewport = try DrawableViewport(document: document)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        defer { window.close() }
+        viewport.drawableSize = size
+        document.orient(.top, animated: false)
+        let plane = ViewportSection(axis: .z, offset: 11, keepPositive: false)
+        let cap = try await geometry.section(of: cover.scene.solid, origin: plane.origin, normal: plane.normal)
+        let slices = ViewportSectionGeometry(surfaces: [.init(body: cover.version, surface: try XCTUnwrap(cap))])
+        let adjacent = HolePatternPosition.rectangular(row: 1, column: 2)
+        let behindCover = HolePatternPosition.rectangular(row: 1, column: 3)
+        let outsideStock = HolePatternPosition.rectangular(row: 1, column: 4)
+
+        func screen(_ point: SIMD3<Double>) throws -> CGPoint {
+            let camera = document.camera
+            let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+            return try XCTUnwrap(camera.screenPoint(point, matrix: matrix, size: size))
+        }
+        func click(_ point: SIMD3<Double>, split: Double? = nil, section: ViewportSection? = nil,
+                   sectionGeometry: ViewportSectionGeometry? = nil) throws {
+            viewport.update(increasedContrast: false, light: false, blueprintSplit: split,
+                            section: section, sectionGeometry: sectionGeometry)
+            let screenPoint = try screen(point)
+            let local = CGPoint(x: screenPoint.x, y: viewport.isFlipped ? screenPoint.y : size.height - screenPoint.y)
+            let location = viewport.convert(local, to: nil)
+            func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+            }
+            viewport.mouseDown(with: try event(.leftMouseDown))
+            viewport.mouseUp(with: try event(.leftMouseUp))
+        }
+
+        let marker = try screen(SIMD3(30, 16, 8)), coverEdge = try screen(SIMD3(30.04, 16, 13))
+        XCTAssertGreaterThan(coverEdge.x - marker.x, 0)
+        XCTAssertLessThan(coverEdge.x - marker.x, 1)
+        try click(SIMD3(30, 16, 8))
+        XCTAssertEqual(document.command?.hole?.omittedPositions, [adjacent], "A nearby cover must not block an uncovered marker.")
+        try click(SIMD3(38, 16, 8))
+        XCTAssertFalse(document.command?.hole?.omittedPositions.contains(behindCover) == true)
+        try click(SIMD3(38, 16, 8), split: 0.5, section: plane, sectionGeometry: slices)
+        XCTAssertFalse(document.command?.hole?.omittedPositions.contains(behindCover) == true, "A section cap blocks a marker behind it.")
+        try click(SIMD3(46, 16, 8), split: 0.5, section: plane, sectionGeometry: slices)
+        XCTAssertEqual(document.command?.hole?.omittedPositions, [adjacent, outsideStock])
+        document.cancelCommand()
+        XCTAssertTrue(document.command?.hole?.omittedPositions.isEmpty == true, "Escape restores the starting omissions.")
+    }
+
     @MainActor func testSectionPickingUsesItsLensAndTreatsTheCapAsOcclusion() async throws {
         let solid = try await geometry.box(width: 100, depth: 80, height: 10)
         let scene = try await geometry.scene(for: solid)

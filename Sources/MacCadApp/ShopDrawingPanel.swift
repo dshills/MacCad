@@ -304,17 +304,28 @@ struct ShopDrawingPanel: View {
         .onDisappear { stopExport(.closed) }
         .task(id: request) { await generate(request) }
         .sheet(isPresented: $showsDimensionEditor) {
-            if let editorSheet {
-                ShopDrawingDimensionEditor(sheet: editorSheet, dimensions: $draft.dimensions)
-            } else {
-                VStack(spacing: 16) {
-                    if let currentFailure { Text(currentFailure) }
-                    else { ProgressView("Updating drawing…") }
-                    Button("Done") { showsDimensionEditor = false }
-                        .keyboardShortcut(.defaultAction)
+            let ready = editorSheet != nil
+            ZStack {
+                // Keep the form's in-progress picks while this body's drawing regenerates.
+                if let preview = previewForSelectedBody {
+                    ShopDrawingDimensionEditor(sheet: preview.sheet, dimensions: $draft.dimensions)
+                        .id(preview.request.bodyID)
+                        .id(preview.request.documentID)
+                        .opacity(ready ? 1 : 0)
+                        .disabled(!ready)
+                        .allowsHitTesting(ready)
+                        .accessibilityHidden(!ready)
                 }
-                .padding(20)
-                .frame(minWidth: 460, minHeight: 200)
+                if !ready {
+                    VStack(spacing: 16) {
+                        if let currentFailure { Text(currentFailure) }
+                        else { ProgressView("Updating drawing…") }
+                        Button("Done") { showsDimensionEditor = false }
+                            .keyboardShortcut(.defaultAction)
+                    }
+                    .padding(20)
+                    .frame(minWidth: 460, minHeight: 200)
+                }
             }
         }
         .sheet(isPresented: $showsTitleBlockEditor) {
