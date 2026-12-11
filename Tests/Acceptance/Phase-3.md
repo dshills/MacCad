@@ -2705,6 +2705,12 @@ With the global tangent-edge preference off, both **Pick Moving Rim** and **Pick
 
 The focused hosted test passed for both reference roles and the global tangent-edge preference. The integrated Xcode suite took 244.73 seconds with 802 passes, three opt-in skips, and zero failures.
 
+## Identify same-named bodies on shop drawings
+
+The native Body chooser, sheet heading, and PDF save panel identified two solids as **Fixture Blank (1 of 2)** and **Fixture Blank (2 of 2)**. Both default filenames saved in the same disposable folder. PDF metadata carried the matching body labels. Each rendered A3 sheet contained one page with its own Top, Front, Right, and hatched section views. The dimensions were 60 × 40 × 8 mm for the first solid and 110 × 75 × 10 mm for the second.
+
+Three focused hosted checks passed. The new case also verified that a long title on Letter paper kept its occurrence number visible and kept the full label in PDF metadata. The integrated Xcode suite took 244.73 seconds with 802 passes, three opt-in skips, and zero failures. All test processes exited. Disposable packages, PDFs, rendered sheets, screenshots, isolated builds, Xcode results, and retired Interface Builder pipes were removed. Project scratch was empty, and no new MacCad test files remained in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

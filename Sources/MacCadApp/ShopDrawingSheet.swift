@@ -130,7 +130,7 @@ struct ShopDrawingSheet: Sendable {
     }
 
     @MainActor
-    static func prepare(for body: EvaluatedBody, named name: String, sectionPosition: SectionPosition,
+    static func prepare(for body: EvaluatedBody, named name: String? = nil, sectionPosition: SectionPosition,
                         sectionAxis: SectionAxis = .z, sectionReversed: Bool = false, includesHiddenEdges: Bool = false,
                         includesIsometricView: Bool = false,
                         in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
@@ -169,7 +169,8 @@ struct ShopDrawingSheet: Sendable {
             guard !calloutIDs.contains(feature.id) else { return nil }
             return "\(feature.name) — \(part.states[feature.id]?.message ?? "The result is unavailable.")"
         }
-        let sheet = Self(source: Source(part, body: body), bodyName: name, unit: unit,
+        let bodyName = name ?? BodyDisplayNames(part.package.manifest.bodies).label(for: body.id)
+        let sheet = Self(source: Source(part, body: body), bodyName: bodyName, unit: unit,
                          revision: part.package.manifest.revision, origin: origin, size: size,
                          sectionPosition: sectionPosition, sectionAxis: sectionAxis, sectionReversed: sectionReversed, section: section,
                          outlines: projections.mapValues(\.lines),
@@ -1259,8 +1260,8 @@ struct ShopDrawingPDF: Sendable {
             let original = textLine(value, size: size, bold: bold, color: color ?? ink)
             let line: CTLine
             if let maxWidth, CTLineGetTypographicBounds(original, nil, nil, nil) > maxWidth {
-                let end = textLine("…", size: size, bold: bold, color: color ?? ink)
-                guard let clipped = CTLineCreateTruncatedLine(original, maxWidth, .end, end) else { return }
+                let ellipsis = textLine("…", size: size, bold: bold, color: color ?? ink)
+                guard let clipped = CTLineCreateTruncatedLine(original, maxWidth, .middle, ellipsis) else { return }
                 line = clipped
             } else {
                 line = original

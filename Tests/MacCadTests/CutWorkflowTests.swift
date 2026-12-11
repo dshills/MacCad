@@ -4631,6 +4631,51 @@ final class CutWorkflowTests: XCTestCase {
         }
     }
 
+    @MainActor func testShopDrawingIdentifiesSameNamedBodiesInTheSheetAndPDFTitle() async throws {
+        let service = geometry
+        let (history, first, _) = try await makeStockHistory(size: Point2(60, 40), thickness: 8, geometry: service)
+        let (_, secondExtrusion) = try await makeStock(in: history, size: Point2(24, 18), origin: Point2(80, 0), thickness: 10)
+        let second = try bodyFor(secondExtrusion.id, in: history)
+
+        func nameBoth(_ name: String) async throws {
+            try await edit(history) { package in
+                for index in package.manifest.bodies.indices {
+                    package.manifest.bodies[index].name = name
+                }
+            }
+        }
+
+        func checkSheet(_ id: CADID, size: SIMD3<Double>, title: String, heading: String,
+                        paper: ShopDrawingSettings.PaperSize = .a3) async throws {
+            let part = history.current
+            let version = try XCTUnwrap(part.active[id])
+            let body = try XCTUnwrap(part.versions[version])
+            let sheet = try await ShopDrawingSheet.prepare(for: body, sectionPosition: .fraction(0.5),
+                                                           in: part, geometry: service)
+            XCTAssertEqual(sheet.source.bodyID, id)
+            XCTAssertEqual(sheet.bodyName, title)
+            assertDistance(sheet.size, size, accuracy: 1e-8)
+            let rendered = try ShopDrawingPDF.render(sheet, paperSize: paper)
+            XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))
+            let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+            XCTAssertEqual(pdf.pageCount, 1)
+            XCTAssertEqual(pdf.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String, title + " - Shop Drawing")
+            let text = try XCTUnwrap(pdf.page(at: 0)?.string)
+            XCTAssertTrue(text.contains(heading), text)
+        }
+
+        try await nameBoth("Fixture Blank")
+        try await checkSheet(first.id, size: SIMD3(60, 40, 8),
+                             title: "Fixture Blank (1 of 2)", heading: "Fixture Blank (1 of 2)")
+        try await checkSheet(second.id, size: SIMD3(24, 18, 10),
+                             title: "Fixture Blank (2 of 2)", heading: "Fixture Blank (2 of 2)")
+
+        let longName = Array(repeating: "Machined fixture blank", count: 5).joined(separator: " ")
+        try await nameBoth(longName)
+        try await checkSheet(second.id, size: SIMD3(24, 18, 10),
+                             title: longName + " (2 of 2)", heading: "(2 of 2)", paper: .letter)
+    }
+
     @MainActor func testShopDrawingTitleBlockPersistsPerBodyAndRejectsMalformedData() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)

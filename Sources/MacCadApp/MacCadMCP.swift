@@ -470,10 +470,10 @@ struct MacCadMCP {
                 case nil: break
                 }
             }
-            let name = doc.bodyDisplayNames.label(for: body.id), geometry = doc.geometry
+            let geometry = doc.geometry
             try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: validate) { staged in
                 try validate()
-                let sheet = try await ShopDrawingSheet.prepare(for: body, named: name, sectionPosition: settings.sectionPosition,
+                let sheet = try await ShopDrawingSheet.prepare(for: body, sectionPosition: settings.sectionPosition,
                                                                sectionAxis: settings.sectionAxis, sectionReversed: settings.sectionReversed,
                                                                includesHiddenEdges: settings.hiddenEdges, includesIsometricView: settings.isometricView,
                                                                in: part, geometry: geometry)

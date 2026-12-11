@@ -792,8 +792,7 @@ struct ShopDrawingPanel: View {
                 }
             } else {
                 try await Task.sleep(for: .milliseconds(140))
-                let name = part.package.manifest.bodies.first { $0.id == body.id }?.name ?? "Body"
-                sheet = try await ShopDrawingSheet.prepare(for: body, named: name, sectionPosition: key.section.position,
+                sheet = try await ShopDrawingSheet.prepare(for: body, sectionPosition: key.section.position,
                                                            sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
                                                            includesHiddenEdges: key.hiddenEdges, includesIsometricView: key.isometricView,
                                                            in: part, geometry: document.geometry)
