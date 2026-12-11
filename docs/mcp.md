@@ -51,6 +51,18 @@ This tool call appends a 2 mm shell. Read the document revision and use the acti
 
 For a replacement, start with a feature from `maccad_get_model`, keep its IDs and references, and change the relevant values. Use the same native units as the manifest. Dimensions are millimeters and angles are radians in raw feature records. The convenience extrusion tool's `draftAngle` uses degrees. Set `preview: true` to evaluate the proposed geometry and read its body bounds and volumes before applying an edit. Downstream failures leave the model unchanged by default. Set `allowDownstreamProblems: true` for a feature edit when you intend to repair its dependents afterward.
 
+## Spindle cartridge walkthrough
+
+Copy the entire [Spindle Cartridge example](../Examples/16%20Spindle%20Cartridge.maccad) to a local working folder. Give your MCP client the absolute path to that copy and a new absolute path for the PDF. This keeps the original example at 88 mm.
+
+> Open my copy of the spindle cartridge. Measure the minimum clearance and overlap between the aluminum bearing housing and the steel threaded spindle. Change the flange mounting bolt circle from 88 mm to 90 mm, then repeat the fit check. Save the edited copy and export the housing’s saved shop drawing as a PDF.
+
+1. Open the copy with `maccad_open_document`. Use `maccad_get_model` to get the document revision, the named parameters, and the IDs for **Aluminum Bearing Housing** and **Steel Threaded Spindle**.
+2. Call `maccad_measure` with `kind: "clearance"`, the housing ID as `body`, and the spindle ID as `otherBody`. Record `distanceMM` and `overlapMM3`.
+3. In the parameter list, change `mounting_pcd` from `88 mm` to `90 mm`. Send the full list and the current revision to `maccad_set_parameters`, keeping `thread_length` at `15 mm`. Read the model again to check that both bodies are present and all nine features are valid.
+4. Repeat the clearance measurement with the same body IDs. The verified run measured **1.00 mm minimum clearance** and **0 mm³ overlap** both before and after the change.
+5. Save the working copy with `maccad_save_document`. Call `maccad_shop_drawing` with `action: "export"`, the housing ID as `body`, and the PDF path. Omit `settings` to use the housing’s saved layout. The verified A3 sheet shows **PCD Ø90 mm** in the flange hole callout and **90 mm** between opposite mounting-hole centers. [View the updated shop drawing PDF](assets/spindle-cartridge-shop-drawing-90-mm.pdf).
+
 ## Verify a build
 
 ```sh

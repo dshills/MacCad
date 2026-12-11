@@ -21,7 +21,7 @@ MacCad is open-source parametric mechanical CAD for Apple Silicon Macs running m
 
 MacCad includes a local Model Context Protocol (MCP) server that lets an AI client automate the CAD workflow from sketch to shop drawing. Create a model or import STEP geometry, build and revise parametric features, check dimensions and clearances, then save the editable `.maccad` file and export PDF, STEP, or STL.
 
-For example, ask your AI client to change the spindle cartridge’s mounting pitch circle from 88 to 90 mm, check the fit between the spindle and housing, and export an updated drawing. Edits appear in the native MacCad window, where you can review them, undo them, or continue by hand. [Connect an MCP client](docs/mcp.md#connect-a-client).
+For example, ask your AI client to change the spindle cartridge’s mounting pitch circle from 88 to 90 mm, check the fit between the spindle and housing, and export an updated drawing. Edits appear in the native MacCad window, where you can review them, undo them, or continue by hand. [Follow the verified spindle cartridge walkthrough](docs/mcp.md#spindle-cartridge-walkthrough).
 
 ## Build and test
 
