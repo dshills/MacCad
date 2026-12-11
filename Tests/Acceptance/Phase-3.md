@@ -2031,6 +2031,16 @@ The two hosted regressions failed on the baseline because canceling or completin
 
 The full hosted suite ran on a snapshot of `6a5260f` with these changes during separate onboarding work. It finished in 137.19 seconds with 736 passes, three opt-in skips and zero failures. All native and hosted test instances exited. The test scratch folders were empty, the system temporary and recovery inventories matched the baseline, and the disposable fixtures and results were removed.
 
+## Keep the last valid preview when changing target bodies
+
+In MacCad, cutting an 8 mm deep Ø6 mm pocket through a 40 × 30 × 8 mm plate previewed 9,373.805 mm³. The target picker showed both input plates. Escape returned to the ready preview. Clicking the separate plate outside the profile reported that the cut removed no measurable volume, left the 9,373.805 mm³ result visible, and disabled Apply. Selecting the original plate recovered the Cut. Apply produced a valid feature and Undo restored the stock.
+
+An existing 4 mm Fillet previewed 9,462.655 mm³. Changing the target to a 3 mm plate left the new plate visible with its first missing edge slot active. Picking the new front top edge retained the 9,462.655 mm³ preview and reported the invalid radius. Changing the radius to 1 mm made Apply available and applied the Fillet to the thinner plate. Undo restored the original result.
+
+Both new checks failed on the baseline. An initial test fixture used the original body twice and stopped the hosted test. The corrected fixture reproduced the preview loss. The first full run exposed a stale repair marker after all legacy tangent edges had been replaced. The final focused run passed eight checks, including legacy Fillet and Chamfer repair, exact reuse of the Cut solid after Escape and reselecting the same target, Thread selection, Sweep replay, and Boolean target and tool handling.
+
+The final full Xcode suite ran on a snapshot of `59556c8` with these changes during separate onboarding work. It finished in 138.21 seconds with 738 passes, three opt-in skips and zero failures. All native and hosted test instances exited, project scratch was empty, and the system temporary and recovery inventories matched the baseline. The disposable models, test results, and the test fixture's crash report were removed.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

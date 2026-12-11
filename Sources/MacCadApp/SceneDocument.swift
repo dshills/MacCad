@@ -144,14 +144,13 @@ final class SceneDocument: ObservableObject {
     }
 
     private enum ModelPlacement: Equatable {
-        case body(ModelCommand.BodyRole), holePattern(HolePatternPick)
+        case body(ModelCommand.BodyRole, previewCommand: ModelCommand?), holePattern(HolePatternPick)
         case booleanTools([BodyVersion], previewCommand: ModelCommand?)
         case holeOmissions(Set<HolePatternPosition>), patternCenter
         case modelPlaneFace(ModelCommand.AlignmentRole? = nil), revolveAxisEdge
         case profileContours([CADID]), finishFaceEdges(GeometryService.FaceBoundaryScope)
         case draftWalls([String], previewCommand: ModelCommand?)
         case threadReference(ModelCommand.ThreadReference)
-        var isBodyPick: Bool { if case .body = self { true } else { false } }
     }
 
     private enum CameraAnimation: Sendable { case turn, projection }
@@ -321,10 +320,11 @@ final class SceneDocument: ObservableObject {
     var validImportCount: Int { pendingImport?.0.solids.count ?? 0 }
     var selectedBodyName: String? { part.package.manifest.bodies.first { $0.id == selectedBody }?.name }
     var preview: PartHistory.Candidate? {
-        let pickingThreadInput = command?.kind == .thread && (threadReferencePick != nil || bodyPickRole != nil)
         let pickingPattern = isPickingPatternCenter || holePatternPick != nil || isPickingHoleOmissions
         let pickingModelReference = isPickingModelPlaneFace || isPickingRevolveAxisEdge || isPickingDraftWalls || finishFaceEdgeScope != nil
-        return isPickingProfileContour || pickingPattern || pickingModelReference || isPickingBooleanTools || pickingThreadInput
+        let pickingBody = bodyPickRole != nil || isPickingBooleanTools
+        let repairingEdge = command?.replacingEdgeIndex != nil
+        return isPickingProfileContour || pickingPattern || pickingModelReference || pickingBody || threadReferencePick != nil || repairingEdge
             ? nil : (transientPreview ?? settledPreview)
     }
     var isPlacingHolePoint: Bool { holePointPlacement != nil }
@@ -426,8 +426,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var bodyPickRole: ModelCommand.BodyRole? {
-        get { if case .body(let r) = modelPlacement { r } else { nil } }
-        set { if let newValue { modelPlacement = .body(newValue) } else if case .body = modelPlacement { modelPlacement = nil } }
+        if case .body(let role, _) = modelPlacement { role } else { nil }
     }
     var isPickingBooleanTools: Bool { if case .booleanTools = modelPlacement { true } else { false } }
     var holePatternPick: HolePatternPick? {
@@ -449,7 +448,7 @@ final class SceneDocument: ObservableObject {
     var finishFaceEdgeScope: GeometryService.FaceBoundaryScope? {
         if case .finishFaceEdges(let scope) = modelPlacement { scope } else { nil }
     }
-    private var hasActiveModelPlacement: Bool { modelPlacement != nil && modelPlacement?.isBodyPick == false }
+    private var hasActiveModelPlacement: Bool { modelPlacement != nil }
 
     init(geometry: GeometryService, recoveryRoot: URL = RecoveryStore.defaultRoot,
          recoveryDelay: Duration = .seconds(25), sketchSolver: SketchSolver = SketchSolver()) {
@@ -3496,15 +3495,12 @@ final class SceneDocument: ObservableObject {
         let issue = ModelInputError(message, fields: field); inputIssue = issue; error = issue.message
     }
 
-    private func beginModelPlacement(_ placement: ModelPlacement, preservingResume: Bool = true,
-                                     keepingPreview: Bool = false, includingAutomatic: Bool = false) {
+    private func beginModelPlacement(_ placement: ModelPlacement, preservingResume: Bool = true, includingAutomatic: Bool = false) {
         let resume = (preservingResume && resumesPreviewAfterPlacement) || (includingAutomatic && automaticPreview)
             || preview != nil || isPreviewing
-        if keepingPreview {
-            _ = stopModelPlacement(); cancelHolePointPlacement()
-            if isPreviewing { cancelLoad(keepingPreview: true) }
-            viewportGeneration = UUID()
-        } else { showCommandInputs() }
+        _ = stopModelPlacement(); cancelHolePointPlacement()
+        if isPreviewing { cancelLoad(keepingPreview: true) }
+        viewportGeneration = UUID()
         modelPlacement = placement; resumesPreviewAfterPlacement = resume
     }
 
@@ -3607,7 +3603,7 @@ final class SceneDocument: ObservableObject {
         if threadReferencePick == reference {
             if stopModelPlacement(), !canApplyPreview { previewCommand() }
         } else if canPickThreadReference(reference) {
-            beginModelPlacement(.threadReference(reference), keepingPreview: true)
+            beginModelPlacement(.threadReference(reference))
         }
     }
 
@@ -3703,7 +3699,7 @@ final class SceneDocument: ObservableObject {
         if isPickingRevolveAxisEdge {
             if stopModelPlacement(), !canApplyPreview { previewCommand() }
         } else if canPickRevolveAxisEdge {
-            beginModelPlacement(.revolveAxisEdge, keepingPreview: true, includingAutomatic: true)
+            beginModelPlacement(.revolveAxisEdge, includingAutomatic: true)
         }
     }
 
@@ -4509,7 +4505,10 @@ final class SceneDocument: ObservableObject {
         guard let previous = command, !isWorking || isPreviewing, confirmation == nil else { return }
         var value = previous
         change(&value)
-        if let index = value.replacingEdgeIndex, !value.edgeSlots.indices.contains(index) { value.replacingEdgeIndex = nil }
+        if let index = value.replacingEdgeIndex {
+            let missing = edgeTarget(for: value).map { value.missingEdgeIndices(in: $0) } ?? []
+            if !missing.contains(index) { value.replacingEdgeIndex = missing.first }
+        }
         let replacingFilletSeed = value.variableFillet && previous.edgeSlots.count == 1 && value.edgeSlots.count == 1
         if previous.target != value.target || (previous.edgeSlots != value.edgeSlots && !replacingFilletSeed) {
             value.filletStartVertex = nil; value.filletEndVertex = nil
@@ -4518,8 +4517,8 @@ final class SceneDocument: ObservableObject {
         cancelHolePointPlacement()
         if previous.target != value.target || previous.edgeSlots != value.edgeSlots { clearEdgeInspection() }
         previewMatchesInputs = false; command = value
-        if let bodyPickRole, !value.accepts(bodyPickRole) { self.bodyPickRole = nil }
-        let shouldStopPlacement = (isPickingPatternCenter && (previous.profile != value.profile || previous.bodyPatternFrame != value.bodyPatternFrame
+        let shouldStopPlacement = (bodyPickRole.map { !value.accepts($0) } ?? false)
+            || (isPickingPatternCenter && (previous.profile != value.profile || previous.bodyPatternFrame != value.bodyPatternFrame
                 || previous.usesStartOffset != value.usesStartOffset || previous.startOffset != value.startOffset || !canPickPatternCenter))
             || ((isPickingModelPlaneFace || isPickingDraftWalls) && (value.kind == .shell || value.kind == .draft) && previous.target != value.target)
             || (isPickingModelPlaneFace && value.kind == .chamfer && (previous.target != value.target || previous.edgeSlots != value.edgeSlots))
@@ -4597,7 +4596,7 @@ final class SceneDocument: ObservableObject {
         guard let ids = command?.profileCurveIDs, !fileFinalizing, confirmation == nil, !isWorking || isPreviewing else { return }
         if isPickingProfileContour { if stopModelPlacement() { previewCommand() }; return }
         guard !profileContourOptions.isEmpty else { return }
-        beginModelPlacement(.profileContours(ids), keepingPreview: true)
+        beginModelPlacement(.profileContours(ids))
     }
 
     func setLoftProfile(_ profile: CADID?, at index: Int) {
@@ -4833,7 +4832,7 @@ final class SceneDocument: ObservableObject {
         if holePatternPick == pick {
             inputIssue = nil
             if stopModelPlacement(), !canApplyPreview { previewCommand() }
-        } else { beginModelPlacement(.holePattern(pick), keepingPreview: true) }
+        } else { beginModelPlacement(.holePattern(pick)) }
     }
 
     var canPickHoleOmissions: Bool {
@@ -4845,7 +4844,7 @@ final class SceneDocument: ObservableObject {
     func toggleHoleOmissionPicking() {
         if isPickingHoleOmissions { if stopModelPlacement() { previewCommand() }; return }
         guard canPickHoleOmissions, let hole = command?.hole else { return }
-        beginModelPlacement(.holeOmissions(hole.omittedPositions), keepingPreview: true, includingAutomatic: true)
+        beginModelPlacement(.holeOmissions(hole.omittedPositions), includingAutomatic: true)
     }
 
     func toggleHolePatternPosition(_ position: HolePatternPosition) {
@@ -4895,7 +4894,7 @@ final class SceneDocument: ObservableObject {
         if isPickingPatternCenter {
             if stopModelPlacement(), !canApplyPreview { previewCommand() }
         } else if canPickPatternCenter {
-            beginModelPlacement(.patternCenter, keepingPreview: true)
+            beginModelPlacement(.patternCenter)
         }
     }
 
@@ -5020,7 +5019,7 @@ final class SceneDocument: ObservableObject {
             if command?.kind == .draft, isWorking, !isPreviewing { cancelLoad(keepingPreview: true) }
             if stopModelPlacement(), !canApplyPreview { previewCommand() }
         } else if canPickModelPlaneFace, command?.isToFace != true || canPickSweepEndFaceInViewport {
-            beginModelPlacement(.modelPlaneFace(), preservingResume: false, keepingPreview: true, includingAutomatic: true)
+            beginModelPlacement(.modelPlaneFace(), preservingResume: false, includingAutomatic: true)
         }
     }
 
@@ -5118,7 +5117,7 @@ final class SceneDocument: ObservableObject {
         if isPickingAlignmentReference(role) {
             if stopModelPlacement(), !canApplyPreview { previewCommand() }
         } else if canPickAlignmentReferenceInViewport(role) {
-            beginModelPlacement(.modelPlaneFace(role), keepingPreview: true, includingAutomatic: true)
+            beginModelPlacement(.modelPlaneFace(role), includingAutomatic: true)
         }
     }
 
@@ -5206,7 +5205,7 @@ final class SceneDocument: ObservableObject {
         } else if let command, command.kind == .draft, !command.draftWallChoices.isEmpty,
                   confirmation == nil, !fileFinalizing, !isWorking || isPreviewing {
             beginModelPlacement(.draftWalls(command.draftWalls, previewCommand: canApplyPreview ? command : nil),
-                                keepingPreview: true, includingAutomatic: true)
+                                includingAutomatic: true)
         }
     }
 
@@ -5322,7 +5321,6 @@ final class SceneDocument: ObservableObject {
             self.error = error.localizedDescription; return
         }
         inputIssue = nil; clearEdgeInspection()
-        if bodyPickRole != nil { bodyPickRole = nil; viewportGeneration = UUID() }
         queuePreview(.feature(feature), delay: delay, allowsTransientResult: liveUpdate)
     }
 
@@ -5640,7 +5638,7 @@ final class SceneDocument: ObservableObject {
                     cancelLoad(keepingPreview: true)
                 }
                 if stopModelPlacement(), !canApplyPreview { previewCommand() }; return
-            case .body(let role): toggleBodyPicking(for: role); return
+            case .body(_, let previous): finishSelectionPlacement(reusing: previous); return
             case nil: break
             }
         }
@@ -5852,16 +5850,15 @@ final class SceneDocument: ObservableObject {
         if case .booleanTools(_, let previous) = modelPlacement { finishSelectionPlacement(reusing: previous); return }
         guard let command, canPickBody(for: .tool), !fileFinalizing else { return }
         beginModelPlacement(.booleanTools(command.booleanTools, previewCommand: canApplyPreview ? command : nil),
-                            keepingPreview: true, includingAutomatic: true)
+                            includingAutomatic: true)
     }
 
     func toggleBodyPicking(for role: ModelCommand.BodyRole) {
-        if bodyPickRole == role {
-            bodyPickRole = nil; viewportGeneration = UUID()
-            if command?.kind == .thread { resumeThreadTargetPreviewIfNeeded() }
-        } else if canPickBody(for: role) {
-            if command?.kind == .thread { beginModelPlacement(.body(role), keepingPreview: true) }
-            else { showCommandInputs(); bodyPickRole = role }
+        if case .body(let activeRole, let previous) = modelPlacement, activeRole == role {
+            finishSelectionPlacement(reusing: previous)
+        } else if let command, canPickBody(for: role) {
+            clearEdgeInspection()
+            beginModelPlacement(.body(role, previewCommand: canApplyPreview ? command : nil), includingAutomatic: true)
         }
     }
 
@@ -5876,18 +5873,9 @@ final class SceneDocument: ObservableObject {
                 reportInputIssue("This body is already included as a tool.", field: .tool); return
             }
         }
-        if version != nil && bodyPickRole != nil {
-            if error == inputIssue?.message { error = nil }
-            inputIssue = nil; bodyPickRole = nil; viewportGeneration = UUID()
-            if command.kind == .thread {
-                if version == command.target { resumeThreadTargetPreviewIfNeeded() }
-                else { resumesPreviewAfterPlacement = false }
-            }
-        }
         // An edit retains the authored edge slots. A slot's body version
         // stays fixed until the user explicitly replaces that edge.
         let editingFinish = command.kind.usesEdges && part.package.manifest.features.contains { $0.id == command.id }
-        if editingFinish, role == .target, version != command.target, preview != nil || isPreviewing { showCommandInputs() }
         changeCommand { value in
             switch role {
             case .target:
@@ -5914,12 +5902,11 @@ final class SceneDocument: ObservableObject {
                 value.tool = version
             }
         }
-    }
-
-    private func resumeThreadTargetPreviewIfNeeded() {
-        let resume = resumesPreviewAfterPlacement
-        resumesPreviewAfterPlacement = false
-        if resume, !canApplyPreview { previewCommand() }
+        if version != nil, case .body(_, let previous) = modelPlacement {
+            if error == inputIssue?.message { error = nil }
+            inputIssue = nil
+            finishSelectionPlacement(reusing: previous)
+        }
     }
 
     func edgeTarget(for command: ModelCommand) -> EvaluatedBody? {
@@ -5935,7 +5922,7 @@ final class SceneDocument: ObservableObject {
 
     func beginFinishFaceEdgePicking(_ scope: GeometryService.FaceBoundaryScope) {
         guard canPickFinishFaceEdges else { return }
-        beginModelPlacement(.finishFaceEdges(scope), keepingPreview: true, includingAutomatic: true)
+        beginModelPlacement(.finishFaceEdges(scope), includingAutomatic: true)
     }
 
     func stopFinishFaceEdgePicking() {

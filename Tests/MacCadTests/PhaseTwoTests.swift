@@ -10,6 +10,102 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testCutKeepsTheLastValidPreviewWhenPickingADisjointTarget() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
+        let (_, otherExtrusion) = try await makeStock(in: history, size: Point2(40, 30), origin: Point2(60, 0), thickness: 8)
+        let other = try bodyFor(otherExtrusion.id, in: history)
+        let profile = Feature.sketch(try .circle(center: Point2(15, 12), radius: 3), name: "Pocket Profile")
+        try await append(profile, to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+        document.selectFeature(profile.id)
+        document.beginCommand(.cut) { $0.amount = "8 mm" }
+        document.setCommandBody(stock.version, for: .target)
+        await document.previewAndAssert()
+        let cut = try document.firstPreviewBody()
+        XCTAssertEqual(cut.scene.properties.volume, 9_600 - 72 * .pi, accuracy: 1e-6)
+
+        document.toggleBodyPicking(for: .target)
+        XCTAssertNil(document.preview)
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version, other.version])
+        document.cancelCommand()
+        XCTAssertFalse(document.isWorking)
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === cut.scene.solid)
+
+        func pickTarget(_ body: EvaluatedBody) {
+            document.toggleBodyPicking(for: .target)
+            document.selectCurrent(.init(kind: .body, version: body.version, key: ""))
+        }
+        pickTarget(stock)
+        XCTAssertFalse(document.isWorking)
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === cut.scene.solid)
+
+        pickTarget(other)
+        await document.waitUntilIdle()
+        XCTAssertNil(document.bodyPickRole)
+        XCTAssertEqual(document.command?.target, other.version)
+        XCTAssertNotNil(document.inputIssue)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === cut.scene.solid)
+        XCTAssertEqual(document.part.package.manifest, original)
+
+        pickTarget(stock)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected the original target to recover.")
+        document.applyPreview()
+        XCTAssertEqual(document.part.active, [stock.id: cut.version, other.id: other.version])
+        document.undo()
+        XCTAssertEqual(document.part.active, [stock.id: stock.version, other.id: other.version])
+    }
+
+    @MainActor func testRetargetedFilletKeepsThePriorPreviewThroughEdgeRepair() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
+        let (_, otherExtrusion) = try await makeStock(in: history, size: Point2(40, 30), origin: Point2(60, 0), thickness: 3)
+        let other = try bodyFor(otherExtrusion.id, in: history)
+        func topEdge(on body: EvaluatedBody, at height: Double) throws -> String {
+            try body.edgeKey { points in
+                points.count == 2 && points.allSatisfy { abs($0.y) < 1e-8 && abs($0.z - height) < 1e-8 }
+            }
+        }
+        let stockEdge = try topEdge(on: stock, at: 8), otherEdge = try topEdge(on: other, at: 3)
+        let fillet = try await add(.fillet(4), inputs: [.target(stock.version), .edge(stock.version, stockEdge)], to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+        document.editFeature(fillet.id)
+        await document.previewAndAssert()
+        let rounded = try document.firstPreviewBody()
+
+        document.toggleBodyPicking(for: .target)
+        document.selectCurrent(.init(kind: .body, version: other.version, key: ""))
+        XCTAssertEqual(document.command?.target, other.version)
+        XCTAssertEqual(document.command?.replacingEdgeIndex, 0)
+        XCTAssertNil(document.preview)
+        XCTAssertTrue(document.canPickInViewport)
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version, other.version])
+
+        document.selectCurrent(.init(kind: .edge, version: other.version, key: otherEdge))
+        await document.waitUntilIdle()
+        XCTAssertNil(document.command?.replacingEdgeIndex)
+        XCTAssertEqual(document.command?.edgeSlots, [.init(body: other.version, key: otherEdge)])
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertNotNil(document.inputIssue)
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === rounded.scene.solid)
+        XCTAssertEqual(document.part.package.manifest, original)
+
+        await document.changeAndAssertPreview { $0.amount = "1 mm" }
+        let resized = try document.firstPreviewBody()
+        XCTAssertEqual(resized.version, BodyVersion(other.id, fillet.id))
+        document.applyPreview()
+        XCTAssertEqual(document.part.active, [stock.id: stock.version, other.id: resized.version])
+        XCTAssertEqual(document.selectedRecord?.inputs, [.target(other.version), .edge(other.version, otherEdge)])
+        document.undo()
+        XCTAssertEqual(document.part.active, [stock.id: rounded.version, other.id: other.version])
+    }
+
     @MainActor func testFilletKeepsTheLastValidPreviewWhenAddingAnotherFacePerimeter() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
         let top = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
