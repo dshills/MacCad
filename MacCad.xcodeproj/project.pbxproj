@@ -38,6 +38,8 @@
 		7E6C2CADC7B4A29150CD3BD6 /* ReleaseQualification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60D423FC10DCB2E34C3056C9 /* ReleaseQualification.swift */; };
 		7EFFDF645BFC0FE8EC432C7A /* ExportOptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E024B5411C465E0871F4431D /* ExportOptionsView.swift */; };
 		80A573A68CDBFA3C113C2DB4 /* DocumentParametersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1DB3408512E6B3F4857BD9 /* DocumentParametersView.swift */; };
+		35B87FFB591C4852962E2041 /* ExplodedViewEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35B87FFB591C4852962E2042 /* ExplodedViewEditor.swift */; };
+		35B87FFB591C4852962E2043 /* ExplodedAssemblyDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */; };
 		818EFA1247EC67CAE4E1E859 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C877157438F6D57AA925211B /* main.swift */; };
 		6EFFD6E9E33F408B92316F11 /* MCPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36248757049640418BBED961 /* MCPServer.swift */; };
 		6EFFD6E9E33F408B92316F12 /* MacCadMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36248757049640418BBED962 /* MacCadMCP.swift */; };
@@ -153,6 +155,8 @@
 		6A7957FD6BFD18723A5BDFE6 /* MacCadGeometry.dylib */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.dylib"; includeInIndex = 0; path = MacCadGeometry.dylib; sourceTree = BUILT_PRODUCTS_DIR; };
 		6C8DA4BA84794FD6CB77D371 /* Modeling.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Modeling.cpp; sourceTree = "<group>"; };
 		6D1DB3408512E6B3F4857BD9 /* DocumentParametersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentParametersView.swift; sourceTree = "<group>"; };
+		35B87FFB591C4852962E2042 /* ExplodedViewEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplodedViewEditor.swift; sourceTree = "<group>"; };
+		35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplodedAssemblyDrawing.swift; sourceTree = "<group>"; };
 		70BAB1783D4539E44CF7C154 /* PhaseOneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseOneTests.swift; sourceTree = "<group>"; };
 		7367C8E68C571AB3A6F96232 /* MeshPickIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshPickIndex.swift; sourceTree = "<group>"; };
 		759D7682E13042903F26C1CF /* PartEvaluation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartEvaluation.swift; sourceTree = "<group>"; };
@@ -328,6 +332,8 @@
 				37DC00F51F7019A57E341757 /* CommandSearch.swift */,
 				D47AC6EFCE1FFAC3D6AC076B /* DimensionScrubber.swift */,
 				6D1DB3408512E6B3F4857BD9 /* DocumentParametersView.swift */,
+				35B87FFB591C4852962E2042 /* ExplodedViewEditor.swift */,
+				35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */,
 				2125EB0C36D3283DB9258012 /* EditingSessions.swift */,
 				E024B5411C465E0871F4431D /* ExportOptionsView.swift */,
 				1261A190C21F83C2573CD285 /* FaceReferenceInspector.swift */,
@@ -655,6 +661,8 @@
 				68926C4A1AC164DF70733006 /* CommandSearch.swift in Sources */,
 				B5842794C8C485F71B2CE403 /* DimensionScrubber.swift in Sources */,
 				80A573A68CDBFA3C113C2DB4 /* DocumentParametersView.swift in Sources */,
+				35B87FFB591C4852962E2041 /* ExplodedViewEditor.swift in Sources */,
+				35B87FFB591C4852962E2043 /* ExplodedAssemblyDrawing.swift in Sources */,
 				F557A64FA0F5383B8C582B17 /* EditingSessions.swift in Sources */,
 				7EFFDF645BFC0FE8EC432C7A /* ExportOptionsView.swift in Sources */,
 				29630FABE595E9CE8D5E721C /* FaceReferenceInspector.swift in Sources */,

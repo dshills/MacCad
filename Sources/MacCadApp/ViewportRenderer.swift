@@ -66,7 +66,14 @@ final class ViewportRenderer {
         let faces: [UInt32: [Range<Int>]]
     }
 
-    private struct ActiveBody { let mesh: CachedMesh; let color: SIMD3<Float>?; let originOffset: Int }
+    private struct ActiveBody {
+        let id: UUID, mesh: CachedMesh, color: SIMD3<Float>?
+        var originOffset = 0
+    }
+
+    private struct BodyOriginKey: Hashable {
+        let meshID: UUID, translation: SIMD3<Double>
+    }
 
     private struct GeometryPipelines {
         let surface: MTLRenderPipelineState
@@ -142,6 +149,7 @@ final class ViewportRenderer {
     private let axes: MTLBuffer
     private var meshCache: [UUID: CachedMesh] = [:]
     private var activeBodies: [ActiveBody] = []
+    private var bodyOffsets: [SIMD3<Double>] = []
     private var usesVertexColor = false
     private var origins: [[SIMD3<Double>]] = OriginBatch.allCases.map { $0 == .world ? [.zero] : [] }
     private var originOffsetsScratch: [SIMD4<Float>] = []
@@ -220,25 +228,44 @@ final class ViewportRenderer {
     func setMeshes(_ meshes: [DisplayMesh], colors: [SIMD3<Float>?] = [], light: Bool = false) throws {
         usesVertexColor = false; selectedFaces = [:]
         guard !meshes.isEmpty else {
-            activeBodies = []; meshCache = [:]; origins[OriginBatch.bodies.rawValue] = []
+            activeBodies = []; meshCache = [:]; writeBodyOrigins(using: [])
             return
         }
-        var bodyOrigins: [SIMD3<Double>] = []; bodyOrigins.reserveCapacity(meshes.count)
-        var originOffsets: [UUID: Int] = [:], built: [ActiveBody] = []; built.reserveCapacity(meshes.count)
+        var built: [ActiveBody] = []; built.reserveCapacity(meshes.count)
         for (index, mesh) in meshes.enumerated() {
             let cached = try cachedMesh(for: mesh)
-            let offset = originOffsets[mesh.id] ?? {
-                let start = bodyOrigins.count
-                originOffsets[mesh.id] = start
-                bodyOrigins.append(contentsOf: cached.origins)
-                return start
-            }()
-            built.append(ActiveBody(mesh: cached, color: colors.indices.contains(index) ? colors[index] : nil,
-                                    originOffset: offset))
+            built.append(ActiveBody(id: mesh.id, mesh: cached, color: colors.indices.contains(index) ? colors[index] : nil))
         }
         let activeIDs = Set(meshes.map(\.id))
         meshCache = meshCache.filter { activeIDs.contains($0.key) }
         activeBodies = built
+        writeBodyOrigins(using: [])
+    }
+
+    func setBodyOffsets(_ offsets: [SIMD3<Double>]) {
+        let offsets = offsets.contains { $0 != .zero } ? offsets : []
+        guard offsets != bodyOffsets else { return }
+        writeBodyOrigins(using: offsets)
+    }
+
+    private func writeBodyOrigins(using offsets: [SIMD3<Double>]) {
+        bodyOffsets = offsets
+        var bodyOrigins: [SIMD3<Double>] = []; bodyOrigins.reserveCapacity(activeBodies.count)
+        var originOffsets: [BodyOriginKey: Int] = [:]
+        for index in activeBodies.indices {
+            let body = activeBodies[index]
+            let translation = offsets.indices.contains(index) ? offsets[index] : .zero
+            let key = BodyOriginKey(meshID: body.id, translation: translation)
+            let offset = originOffsets[key] ?? {
+                let start = bodyOrigins.count
+                originOffsets[key] = start
+                // Mesh vertices and edge endpoints keep their local grid cells.
+                if translation == .zero { bodyOrigins.append(contentsOf: body.mesh.origins) }
+                else { bodyOrigins.append(contentsOf: body.mesh.origins.lazy.map { $0 + translation }) }
+                return start
+            }()
+            activeBodies[index].originOffset = offset
+        }
         origins[OriginBatch.bodies.rawValue] = bodyOrigins
     }
 
@@ -287,9 +314,9 @@ final class ViewportRenderer {
               let indices = Self.buffer(device, values: fixture.indices) else { throw Failure.allocation }
         let cached = CachedMesh(vertices: vertices, indices: indices, indexCount: fixture.indices.count,
                                 edges: nil, tangentEdges: nil, origins: [.zero], faces: [:])
-        activeBodies = [ActiveBody(mesh: cached, color: nil, originOffset: 0)]
+        activeBodies = [ActiveBody(id: UUID(), mesh: cached, color: nil)]
         meshCache = [:]; usesVertexColor = true; selectedFaces = [:]
-        origins[OriginBatch.bodies.rawValue] = [.zero]
+        writeBodyOrigins(using: [])
     }
 
     func setSketchPaths(_ paths: [ViewportSketchPath], profile: CADID? = nil, axis: CADID? = nil,

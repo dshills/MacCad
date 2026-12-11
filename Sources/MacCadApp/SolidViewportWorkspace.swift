@@ -74,10 +74,11 @@ struct SolidViewportWorkspace: View {
 
     var body: some View {
         let bodies = document.visibleGeometry, bounds = bodies.map(\.scene.properties)
-        let activeSection = !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
-        let dimensionBodies = split != nil && activeSection == nil ? document.blueprintDimensionBodies : []
+        let exploded = document.isShowingExplodedView, comparison = exploded ? nil : split
+        let activeSection = !exploded && !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
+        let dimensionBodies = comparison != nil && activeSection == nil ? document.blueprintDimensionBodies : []
         let dimensions = BlueprintDimensions(bounds: dimensionBodies.map(\.scene.properties))
-        let showsCallouts = split != nil && activeSection == nil && document.measurementMode == nil
+        let showsCallouts = comparison != nil && activeSection == nil && document.measurementMode == nil
         let selected = showsCallouts ? blueprintAnnotation(in: bodies) : nil
         let currentPin = !document.editing ? selected.flatMap(pin(for:)) : nil
         let annotations = showsCallouts ? blueprintAnnotations(selected: selected, in: bodies) : []
@@ -89,15 +90,15 @@ struct SolidViewportWorkspace: View {
         }
         let result = sectionResult.flatMap { $0.request == request ? $0 : nil }
         let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == sectionFocus }
-        let prompt = activePickPrompt
+        let prompt = exploded ? nil : activePickPrompt
         GeometryReader { geometry in
             let availableTrailWidth = geometry.size.width - 24
-            let showsTrail = !trail.isEmpty && availableTrailWidth >= 38
-            let controlsTopInset: CGFloat = split == nil ? 12 : 40
+            let showsTrail = !exploded && !trail.isEmpty && availableTrailWidth >= 38
+            let controlsTopInset: CGFloat = comparison == nil ? 12 : 40
             let bottomControlsHeight = max(showsTrail ? featureTrailFrame.height : 0, prompt == nil ? 0 : pickPromptFrame.height)
             let sectionPanelSpace = max(0, geometry.size.height - controlsTopInset - toolStripHeight - bottomControlsHeight - 28)
             let density = blueprintDensity(in: geometry.size)
-            let detail = ViewportDetailCache.request(for: bodies, enabled: split != nil && activeSection == nil && !document.showsSketchCanvas,
+            let detail = ViewportDetailCache.request(for: bodies, enabled: comparison != nil && activeSection == nil && !document.showsSketchCanvas,
                                                      canRefine: !document.editing && !document.isWorking, pixelsPerMillimeter: density)
             // Keep a cached mesh through small zoom changes around the first request threshold.
             let refinements = detail.active && density >= 10 ? viewportDetail.meshes : [:]
@@ -106,32 +107,32 @@ struct SolidViewportWorkspace: View {
                 blueprintResults[annotation.request]?.anchors.flatMap { blueprintLabel(annotation.feature, anchors: $0, bodies: displayed) }
             }
             ZStack(alignment: .topTrailing) {
-                MetalViewport(document: document, viewportCamera: viewportCamera, blueprintSplit: split, section: activeSection, sectionGeometry: result?.geometry,
-                              focusedSectionBody: focusedSlice?.body, refinements: refinements, changeSplit: { split = $0 },
-                              toggleFeatureTrail: { showHistory.toggle() })
-                if let reading = document.viewportReading, let span = reading.span {
+                MetalViewport(document: document, viewportCamera: viewportCamera, blueprintSplit: comparison, section: activeSection,
+                              sectionGeometry: result?.geometry, focusedSectionBody: focusedSlice?.body, refinements: refinements,
+                              changeSplit: exploded ? nil : { split = $0 }, toggleFeatureTrail: exploded ? nil : { showHistory.toggle() })
+                if !exploded, let reading = document.viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
                                            camera: viewportCamera.value, split: split, section: activeSection, style: style,
                                            marksCenters: document.measuresCircleCenters,
                                            tint: reading.mode == .wallThickness ? style.linear : nil)
                 }
-                if !document.editing, let centroid = document.viewportMassCentroid {
+                if !exploded, !document.editing, let centroid = document.viewportMassCentroid {
                     pointGuide(at: centroid, title: "Center of mass", section: activeSection)
                 }
-                if let pivot = document.viewportTransformPivot {
+                if !exploded, let pivot = document.viewportTransformPivot {
                     pointGuide(at: pivot.point, title: pivot.title, section: activeSection)
                 }
-                if !document.editing, let pitchCircle = document.viewportPitchCircle {
+                if !exploded, !document.editing, let pitchCircle = document.viewportPitchCircle {
                     PitchCircleOverlay(measurement: pitchCircle, unit: document.unit, camera: viewportCamera.value,
                                        split: split, section: activeSection, style: style)
                 }
-                if let guide = document.viewportBodyPatternGuide { bodyPatternGuide(guide, section: activeSection) }
-                let alignmentAxes = document.circularAlignmentGuides
+                if !exploded, let guide = document.viewportBodyPatternGuide { bodyPatternGuide(guide, section: activeSection) }
+                let alignmentAxes = exploded ? [] : document.circularAlignmentGuides
                 if !alignmentAxes.isEmpty { circularAlignmentGuide(alignmentAxes, section: activeSection) }
-                if document.showsVariableFilletGuide, let ends = document.orientedVariableFilletEndpoints {
+                if !exploded, document.showsVariableFilletGuide, let ends = document.orientedVariableFilletEndpoints {
                     variableFilletGuide(start: ends.start.point, end: ends.end.point, section: activeSection)
                 }
-                if let split {
+                if let split = comparison {
                     if showBlueprintDimensions, let dimensions {
                         BlueprintDimensionsOverlay(dimensions: dimensions, scope: dimensionScope(dimensionBodies),
                                                    camera: viewportCamera.value, split: split, unit: document.unit, style: style,
@@ -154,11 +155,13 @@ struct SolidViewportWorkspace: View {
                     VStack(alignment: .trailing, spacing: 8) {
                         SolidViewportToolRows(spacing: 8) {
                             Button { split = split == nil ? 0.5 : nil } label: {
-                                toggleLabel("Blueprint", systemImage: "rectangle.split.2x1", active: split != nil)
+                                toggleLabel("Blueprint", systemImage: "rectangle.split.2x1", active: comparison != nil)
                             }
                             .accessibilityLabel("Blueprint")
-                            .accessibilityAddTraits(split == nil ? [] : .isSelected)
-                            .help(split == nil ? "Open the Blueprint comparison" : "Close the Blueprint comparison")
+                            .accessibilityAddTraits(comparison == nil ? [] : .isSelected)
+                            .help(exploded ? "Close Exploded View to use Blueprint." :
+                                  split == nil ? "Open the Blueprint comparison" : "Close the Blueprint comparison")
+                            .disabled(exploded)
                             Button {
                                 if section != nil { section = nil }
                                 else if let extent = ViewportSection.Axis.y.extent(of: bounds) {
@@ -169,10 +172,10 @@ struct SolidViewportWorkspace: View {
                                 Label("Section", systemImage: "square.split.bottomrightquarter")
                                     .foregroundStyle(activeSection == nil ? Color.primary : style.linear)
                             }
-                            .accessibilityLabel(section == nil ? "Show Section" : "Hide Section")
-                            .help("Inspect an interior section through visible bodies")
-                            .disabled(section == nil && bodies.isEmpty)
-                            if let split {
+                            .accessibilityLabel(activeSection == nil ? "Show Section" : "Hide Section")
+                            .help(exploded ? "Close Exploded View to inspect a section." : "Inspect an interior section through visible bodies")
+                            .disabled(exploded || (section == nil && bodies.isEmpty))
+                            if let split = comparison {
                                 HStack(spacing: 8) {
                                     dimensionControls(dimensions, split: split, sectionActive: activeSection != nil,
                                                       viewport: geometry.size)
@@ -214,7 +217,7 @@ struct SolidViewportWorkspace: View {
                     Button("Exit Isolation", systemImage: "scope", action: document.exitBodyIsolation)
                         .help("Restore the previous view and saved visibility")
                         .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                        .padding(.leading, 12).padding(.top, split == nil ? 58 : 86)
+                        .padding(.leading, 12).padding(.top, comparison == nil ? 58 : 86)
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -236,14 +239,17 @@ struct SolidViewportWorkspace: View {
         }
         .task(id: request) { guard let request, let activeSection else { return }; await sample(request, plane: activeSection, bodies: sampledBodies) }
         .task(id: sectionAlignment) {
-            guard let pick = sectionAlignment, section != nil else { return }
+            guard let pick = sectionAlignment, section != nil, !exploded else { return }
             do {
                 if let aligned = try await document.sectionAligned(to: pick), !Task.isCancelled,
-                   sectionAlignment == pick, section != nil { section = aligned }
+                   sectionAlignment == pick, section != nil, !document.isShowingExplodedView { section = aligned }
             } catch {
                 if !Task.isCancelled, sectionAlignment == pick { sectionAlignmentError = error.localizedDescription }
             }
             if !Task.isCancelled, sectionAlignment == pick { sectionAlignment = nil }
+        }
+        .onChange(of: exploded) { _, active in
+            if active { sectionAlignment = nil; sectionAlignmentError = nil }
         }
         .onChange(of: section == nil) { _, closed in if closed { sectionFocus = nil; sectionAlignment = nil; sectionAlignmentError = nil } }
         .onChange(of: result?.geometry?.id) { _, id in if id != nil && focusedSlice == nil { sectionFocus = nil } }

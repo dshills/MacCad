@@ -1187,7 +1187,7 @@ private struct ShopDrawingTitleBlockEditor: View {
     }
 }
 
-private struct ShopDrawingPreview: View {
+struct ShopDrawingPreview: View {
     let document: PDFDocument
     @StateObject private var viewport = ShopDrawingPreviewViewport()
 

@@ -645,20 +645,57 @@ public final class GeometryService: Sendable {
             defer { mcg_release_drawing(output) }
             try checkCancellation()
             let drawing = mcg_drawing_view(output)
-            func lines(points: UnsafeBufferPointer<MCGPoint2>, spans: UnsafeBufferPointer<MCGDrawingSpan>) -> [[SIMD2<Double>]] {
-                spans.map { span in
-                    points[span.first..<(span.first + span.count)].map { SIMD2($0.x, $0.y) }
-                }
-            }
-            let visible = lines(points: .init(start: drawing.points, count: drawing.pointCount),
-                                spans: .init(start: drawing.spans, count: drawing.spanCount))
-            let hidden = lines(points: .init(start: drawing.hiddenPoints, count: drawing.hiddenPointCount),
-                               spans: .init(start: drawing.hiddenSpans, count: drawing.hiddenSpanCount))
+            let visible = Self.drawingSpans(points: .init(start: drawing.points, count: drawing.pointCount),
+                                            spans: .init(start: drawing.spans, count: drawing.spanCount))
+            let hidden = Self.drawingSpans(points: .init(start: drawing.hiddenPoints, count: drawing.hiddenPointCount),
+                                           spans: .init(start: drawing.hiddenSpans, count: drawing.hiddenSpanCount))
             let arcs = UnsafeBufferPointer(start: drawing.visibleCircularArcs, count: drawing.visibleCircularArcCount).map {
                 DrawingCircularArc(center: $0.center.vector, normal: $0.normal.vector, radius: $0.radius, point: $0.point.vector)
             }
             return DrawingProjection(lines: visible, hiddenLines: hidden, visibleCircularArcs: arcs,
                                      usesFacetedVisibility: drawing.usesFacetedVisibility != 0)
+        }
+    }
+
+    public struct AssemblyDrawingProjection: Sendable {
+        public let lines: [[SIMD2<Double>]]
+        /// A point on each body's outward visible linework, in input order.
+        public let visibleAnchors: [SIMD2<Double>?]
+    }
+
+    /// Occlusion-aware sampled linework for an assembly with transient display offsets in millimeters.
+    public func assemblyDrawingProjection(of bodies: [(solid: Solid, offset: SIMD3<Double>)], origin: SIMD3<Double>,
+                                          right: SIMD3<Double>, towardViewer: SIMD3<Double>) async throws -> AssemblyDrawingProjection {
+        try await runCancellable { checkCancellation in
+            var output: OpaquePointer?
+            let pointers: [OpaquePointer?] = bodies.map(\.solid.pointer)
+            let offsets = bodies.map { MCGPoint($0.offset) }
+            var anchors = Array(repeating: MCGPoint2(x: .nan, y: .nan), count: bodies.count)
+            try pointers.withUnsafeBufferPointer { shapes in
+                try offsets.withUnsafeBufferPointer { offsets in
+                    try anchors.withUnsafeMutableBufferPointer { anchors in
+                        try Self.check(mcg_assembly_drawing_lines(shapes.baseAddress, offsets.baseAddress, shapes.count,
+                                                                  MCGPoint(origin), MCGPoint(right), MCGPoint(towardViewer),
+                                                                  anchors.baseAddress, &output))
+                    }
+                }
+            }
+            guard let output else { throw GeometryFailure(.kernel, "OCCT returned no assembly drawing linework.") }
+            defer { mcg_release_drawing(output) }
+            try checkCancellation()
+            let drawing = mcg_drawing_view(output)
+            let lines = Self.drawingSpans(points: .init(start: drawing.points, count: drawing.pointCount),
+                                          spans: .init(start: drawing.spans, count: drawing.spanCount))
+            return AssemblyDrawingProjection(lines: lines, visibleAnchors: anchors.map {
+                $0.x.isFinite && $0.y.isFinite ? SIMD2($0.x, $0.y) : nil
+            })
+        }
+    }
+
+    private static func drawingSpans(points: UnsafeBufferPointer<MCGPoint2>,
+                                     spans: UnsafeBufferPointer<MCGDrawingSpan>) -> [[SIMD2<Double>]] {
+        spans.map { span in
+            points[span.first..<(span.first + span.count)].map { SIMD2($0.x, $0.y) }
         }
     }
 

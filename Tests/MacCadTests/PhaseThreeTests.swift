@@ -12,6 +12,117 @@ import simd
 import XCTest
 
 final class PhaseThreeTests: XCTestCase {
+    func testExplodedViewLayoutWireValidationAndLegacyManifest() throws {
+        typealias Group = ExplodedViewLayout.Group
+        var manifest = PartManifest(occt: geometry.version)
+        let oldData = try JSONEncoder().encode(manifest)
+        XCTAssertNil(try JSONDecoder().decode(PartManifest.self, from: oldData).explodedView)
+        let first = CADID(), second = CADID()
+        let group = try Group(name: "  Carrier  ", bodyIDs: [first, second],
+                              direction: SIMD3(-3, 4, 0), distance: 50)
+        let layout = try ExplodedViewLayout(groups: [group])
+        manifest.explodedView = layout
+        XCTAssertEqual(group.name, "Carrier")
+        XCTAssertEqual(layout.offsets, [first: SIMD3(-30, 40, 0), second: SIMD3(-30, 40, 0)])
+
+        let encoded = try JSONEncoder().encode(manifest)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let exploded = try XCTUnwrap(wire["explodedView"] as? [String: Any])
+        let groups = try XCTUnwrap(exploded["groups"] as? [[String: Any]])
+        XCTAssertEqual(groups[0]["bodyIds"] as? [String], [first.description, second.description])
+        XCTAssertEqual(groups[0]["direction"] as? [Double], [-3, 4, 0])
+        XCTAssertEqual(try JSONDecoder().decode(PartManifest.self, from: encoded), manifest)
+
+        func decodeReplacing(_ key: String, with value: Any) throws -> PartManifest {
+            var invalid = wire, record = groups[0]
+            record[key] = value
+            invalid["explodedView"] = ["groups": [record]]
+            return try JSONDecoder().decode(PartManifest.self, from: JSONSerialization.data(withJSONObject: invalid))
+        }
+        XCTAssertThrowsError(try decodeReplacing("direction", with: [0, 1]))
+        XCTAssertThrowsError(try decodeReplacing("direction", with: [0, 0, 0]))
+        XCTAssertThrowsError(try decodeReplacing("distance", with: -1))
+        XCTAssertThrowsError(try decodeReplacing("name", with: "Bad\nName"))
+        XCTAssertThrowsError(try decodeReplacing("bodyIds", with: [first.description, first.description]))
+        XCTAssertThrowsError(try decodeReplacing("bodyIds", with: [manifest.documentId.description]))
+        let duplicateMember = try Group(name: "Duplicate member", bodyIDs: [second], direction: SIMD3(1, 0, 0), distance: 1)
+        XCTAssertThrowsError(try ExplodedViewLayout(groups: [group, duplicateMember]))
+        let duplicateID = try Group(id: group.id, name: "Duplicate ID", bodyIDs: [CADID()],
+                                    direction: SIMD3(1, 0, 0), distance: 0)
+        XCTAssertThrowsError(try ExplodedViewLayout(groups: [group, duplicateID]))
+        XCTAssertThrowsError(try Group(name: "Blank direction", bodyIDs: [first], direction: SIMD3(.infinity, 0, 0), distance: 1))
+        XCTAssertThrowsError(try Group(name: "Bad distance", bodyIDs: [first], direction: SIMD3(0, 1, 0), distance: .nan))
+        let large = try Group(name: "Large direction", bodyIDs: [first],
+                              direction: SIMD3(.greatestFiniteMagnitude, .greatestFiniteMagnitude, 0), distance: 10)
+        XCTAssertEqual(simd_length(large.offset), 10, accuracy: 1e-12)
+        let small = try Group(name: "Small direction", bodyIDs: [second],
+                              direction: SIMD3(0, .leastNonzeroMagnitude, 0), distance: 10)
+        XCTAssertEqual(small.offset, SIMD3(0, 10, 0))
+        manifest.explodedView = try ExplodedViewLayout(groups: [])
+        XCTAssertNil(manifest.explodedView)
+        let cleared = try JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest)) as? [String: Any]
+        XCTAssertNil(cleared?["explodedView"])
+    }
+
+    @MainActor func testExplodedViewLayoutReopensAndUndoesWithoutChangingAssembledGeometry() async throws {
+        let (history, first, _) = try await makeStockHistory(size: Point2(20, 15), thickness: 5)
+        let (_, extrusion) = try await makeStock(in: history, size: Point2(15, 8), origin: Point2(27, 2), thickness: 3)
+        let second = try bodyFor(extrusion.id, in: history)
+        let baseline = history.current, missing = CADID()
+        let fixed = try ExplodedViewLayout.Group(name: "Housing", bodyIDs: [first.id], direction: SIMD3(0, 0, 1), distance: 0)
+        let moved = try ExplodedViewLayout.Group(name: "Carrier", bodyIDs: [second.id, missing],
+                                                 direction: SIMD3(0, -2, 0), distance: 50)
+        let layout = try ExplodedViewLayout(groups: [fixed, moved])
+        let clearance = try await geometry.clearance(between: first.scene.solid, and: second.scene.solid)
+        XCTAssertEqual(clearance.distance, 7, accuracy: 1e-8)
+
+        XCTAssertTrue(try history.saveExplodedView(layout))
+        XCTAssertFalse(try history.saveExplodedView(layout))
+        XCTAssertEqual(history.current.package.manifest.revision, baseline.package.manifest.revision + 1)
+        XCTAssertEqual(history.current.package.manifest.features, baseline.package.manifest.features)
+        XCTAssertEqual(history.current.package.manifest.bodies, baseline.package.manifest.bodies)
+        XCTAssertEqual(history.current.package.geometry, baseline.package.geometry)
+        XCTAssertEqual(history.current.active, baseline.active)
+        XCTAssertTrue(history.current.versions[first.version]?.scene.solid === first.scene.solid)
+        XCTAssertTrue(history.current.versions[second.version]?.scene.solid === second.scene.solid)
+        XCTAssertEqual(history.current.versions[second.version]?.scene.mesh.id, second.scene.mesh.id)
+
+        history.undo()
+        XCTAssertNil(history.current.package.manifest.explodedView)
+        history.redo()
+        XCTAssertEqual(history.current.package.manifest.explodedView, layout)
+        XCTAssertEqual(history.current.package.manifest.explodedView?.offsets[second.id], SIMD3(0, -50, 0))
+        XCTAssertEqual(history.current.package.manifest.explodedView?.offsets[first.id], .zero)
+
+        let reopened = try await roundTrip(history, named: "Exploded Assembly.maccad")
+        XCTAssertEqual(reopened.package.manifest.explodedView, layout)
+        XCTAssertEqual(reopened.package.manifest.features, baseline.package.manifest.features)
+        XCTAssertEqual(reopened.active, baseline.active)
+        let reopenedFirst = try XCTUnwrap(reopened.versions[first.version])
+        let reopenedSecond = try XCTUnwrap(reopened.versions[second.version])
+        let reopenedClearance = try await geometry.clearance(between: reopenedFirst.scene.solid, and: reopenedSecond.scene.solid)
+        XCTAssertEqual(reopenedClearance.distance, clearance.distance, accuracy: 1e-8)
+        XCTAssertEqual(reopenedFirst.scene.properties.volume, first.scene.properties.volume, accuracy: 1e-8)
+        XCTAssertEqual(reopenedSecond.scene.properties.minimum, second.scene.properties.minimum)
+        XCTAssertEqual(reopenedSecond.scene.properties.maximum, second.scene.properties.maximum)
+
+        history.open(reopened)
+        let suppression = try await prepareFeatureEdit(extrusion.id, in: history, deletingOrSuppressing: extrusion.id) {
+            $0.enabled = false
+        }
+        try history.commit(suppression)
+        XCTAssertNil(history.current.active[second.id])
+        XCTAssertEqual(history.current.package.manifest.explodedView, layout)
+        let suppressed = try await roundTrip(history, named: "Suppressed Assembly.maccad")
+        XCTAssertNil(suppressed.active[second.id])
+        XCTAssertEqual(suppressed.package.manifest.explodedView?.groups[1].bodyIDs, [second.id, missing])
+        history.undo()
+        XCTAssertEqual(history.current.active[second.id], second.version)
+        XCTAssertTrue(try history.saveExplodedView(nil))
+        XCTAssertFalse(try history.saveExplodedView(ExplodedViewLayout(groups: [])))
+        XCTAssertNil(history.current.package.manifest.explodedView)
+    }
+
     func testShopDrawingManifestPreservesMissingBodiesAndRejectsInvalidLayouts() throws {
         let manifest = PartManifest(occt: geometry.version)
         let encoded = try JSONEncoder().encode(manifest)

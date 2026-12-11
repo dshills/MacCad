@@ -1903,6 +1903,74 @@ final class PhaseOneTests: XCTestCase {
         }
     }
 
+    @MainActor func testExplodedBodyOffsetsDrawSurfacesAndEdgesFromSharedMeshOrigins() async throws {
+        let service = geometry
+        let solid = try await service.box(width: 8, depth: 5, height: 4)
+        let placed = try await service.transform(solid, by: .init(translation: SIMD3(90_000, -90_000, 0)))
+        let scene = try await service.scene(for: placed)
+        let offsets: [SIMD3<Double>] = [SIMD3(-15, 4, 0), SIMD3(15, -4, 0)]
+        let colors: [SIMD3<Float>?] = [SIMD3(0.75, 0.22, 0.24), SIMD3(0.20, 0.68, 0.85)]
+        let renderer = try ViewportRenderer()
+        // Two occurrences can share vertex and edge data while using different world origins.
+        try renderer.setMeshes([scene.mesh, scene.mesh], colors: colors)
+        let target = try ViewportPixelTarget(device: renderer.device, size: 320)
+        var camera = Camera()
+        camera.fit(minimum: scene.properties.minimum - SIMD3(20, 10, 0),
+                   maximum: scene.properties.maximum + SIMD3(20, 10, 0))
+        camera.angles = Camera.Orientation.isometric.angles
+        let assembled = try await target.render(renderer, camera: camera)
+        renderer.setBodyOffsets(offsets)
+        let exploded = try await target.render(renderer, camera: camera)
+        XCTAssertTrue(exploded != assembled, "The two offsets must visibly separate the coincident bodies.")
+        renderer.setBodyOffsets([])
+        let restored = try await target.render(renderer, camera: camera)
+        XCTAssertTrue(restored == assembled)
+
+        var referenceMeshes: [DisplayMesh] = []
+        for offset in offsets {
+            let moved = try await service.transform(placed, by: .init(translation: offset))
+            referenceMeshes.append(try await service.scene(for: moved).mesh)
+        }
+        try renderer.setMeshes(referenceMeshes, colors: colors)
+        let reference = try await target.render(renderer, camera: camera)
+        XCTAssertTrue(exploded == reference, "Translated cached surfaces and edges must match the Metal image at their actual coordinates.")
+    }
+
+    @MainActor func testExplodedViewportRetainsItsBuffersAndDisablesSectionAtZeroOffset() async throws {
+        let (history, body, _) = try await makeStockHistory(size: Point2(8, 5), thickness: 4)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let viewport = try DrawableViewport(document: document)
+        let section = ViewportSection(axis: .y, offset: 2)
+        let assembledCamera = document.camera
+        let manifest = document.part.package.manifest
+        let meshID = try XCTUnwrap(document.visibleGeometry.first).scene.mesh.id
+        viewport.update(increasedContrast: false, light: false, section: section)
+        let uploads = viewport.meshUploadCount
+        XCTAssertGreaterThan(uploads, 0)
+        XCTAssertEqual(viewport.fittingSection, section)
+
+        document.beginExplodedView()
+        XCTAssertTrue(document.isShowingExplodedView)
+        XCTAssertTrue(document.explodedPreviewOffsets.isEmpty)
+        viewport.update(increasedContrast: false, light: false, section: section)
+        XCTAssertNil(viewport.fittingSection, "Section uses assembled B-rep coordinates even when the current preview offset is zero.")
+        for distance in [15.0, 35.0, 0.0] {
+            let group = try ExplodedViewLayout.Group(name: "Plate", bodyIDs: [body.id], direction: SIMD3(1, 0, 0), distance: distance)
+            document.updateExplodedDraft(try .init(groups: [group]))
+            document.camera.orbit(horizontal: 10, vertical: -4)
+            viewport.update(increasedContrast: false, light: false, section: section)
+            XCTAssertEqual(viewport.meshUploadCount, uploads)
+            XCTAssertEqual(document.part.package.manifest, manifest)
+            XCTAssertEqual(document.visibleGeometry.first?.scene.mesh.id, meshID)
+        }
+        document.closeExplodedEditor()
+        XCTAssertEqual(document.camera, assembledCamera)
+        viewport.update(increasedContrast: false, light: false, section: section)
+        XCTAssertEqual(viewport.fittingSection, section)
+        XCTAssertEqual(viewport.meshUploadCount, uploads)
+    }
+
     func testBlueprintViewportControlsKeepLabelsAndLeadersClear() throws {
         let pane = CGRect(x: 200, y: 0, width: 260, height: 300)
         let trail = CGRect(x: 340, y: 228, width: 120, height: 60)

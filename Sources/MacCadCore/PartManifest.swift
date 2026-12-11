@@ -517,6 +517,110 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     }
 }
 
+/// Named, display-only displacements of bodies in a part document.
+public struct ExplodedViewLayout: Codable, Equatable, Sendable {
+    public struct Group: Identifiable, Codable, Equatable, Sendable {
+        public static let maximumNameLength = 64
+        public static let distanceRange = 0.0...100_000.0
+
+        public let id: CADID
+        public let name: String
+        public let bodyIDs: [CADID]
+        public let direction: SIMD3<Double>
+        public let distance: Double
+
+        public init(id: CADID = CADID(), name: String, bodyIDs: [CADID],
+                    direction: SIMD3<Double>, distance: Double) throws {
+            let trimmed = name.trimmingCharacters(in: .whitespaces)
+            let invalid = CharacterSet.controlCharacters.union(.newlines)
+            guard (1...Self.maximumNameLength).contains(trimmed.unicodeScalars.count),
+                  name.rangeOfCharacter(from: invalid) == nil else {
+                throw SketchError.invalid("Enter a group name from 1 to \(Self.maximumNameLength) characters.")
+            }
+            guard !bodyIDs.isEmpty, bodyIDs.count <= ExplodedViewLayout.maximumBodyCount,
+                  Set(bodyIDs).count == bodyIDs.count else {
+                throw SketchError.invalid("Choose distinct bodies for the exploded group.")
+            }
+            guard direction.x.isFinite, direction.y.isFinite, direction.z.isFinite, direction != .zero else {
+                throw SketchError.invalid("Enter a finite, nonzero direction for the exploded group.")
+            }
+            guard Self.distanceRange.contains(distance) else {
+                throw SketchError.invalid("Enter an exploded distance from 0 to 100,000 mm.")
+            }
+            self.id = id
+            self.name = trimmed
+            self.bodyIDs = bodyIDs
+            self.direction = direction
+            self.distance = distance == 0 ? 0 : distance
+        }
+
+        public var offset: SIMD3<Double> {
+            // Scale before taking the length so even very large or small finite values normalize.
+            let largest = max(abs(direction.x), abs(direction.y), abs(direction.z))
+            let scaled = direction / largest
+            let length = hypot(hypot(scaled.x, scaled.y), scaled.z)
+            return scaled * (distance / length)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, name, direction, distance
+            case bodyIDs = "bodyIds"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["id", "name", "bodyIds", "direction", "distance"])
+            let direction: [Double] = try object.get("direction")
+            guard direction.count == 3 else {
+                throw SketchError.invalid("An exploded direction requires three coordinates.")
+            }
+            try self.init(id: object.get("id"), name: object.get("name"), bodyIDs: object.get("bodyIds"),
+                          direction: SIMD3(direction[0], direction[1], direction[2]), distance: object.get("distance"))
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var object = encoder.container(keyedBy: CodingKeys.self)
+            try object.encode(id, forKey: .id)
+            try object.encode(name, forKey: .name)
+            try object.encode(bodyIDs, forKey: .bodyIDs)
+            try object.encode([direction.x, direction.y, direction.z], forKey: .direction)
+            try object.encode(distance, forKey: .distance)
+        }
+    }
+
+    public static let maximumGroups = 64
+    public static let maximumBodyCount = 256
+    public let groups: [Group]
+
+    public init(groups: [Group]) throws {
+        guard groups.count <= Self.maximumGroups,
+              groups.reduce(0, { $0 + $1.bodyIDs.count }) <= Self.maximumBodyCount else {
+            throw SketchError.invalid("An exploded view supports up to \(Self.maximumGroups) groups and \(Self.maximumBodyCount) assigned bodies.")
+        }
+        guard Set(groups.map(\.id)).count == groups.count else {
+            throw SketchError.invalid("Explosion group identities must be distinct.")
+        }
+        var assigned: Set<CADID> = []
+        for group in groups {
+            guard group.bodyIDs.allSatisfy({ assigned.insert($0).inserted }) else {
+                throw SketchError.invalid("A body can belong to only one exploded group.")
+            }
+        }
+        self.groups = groups
+    }
+
+    public var offsets: [CADID: SIMD3<Double>] {
+        Dictionary(uniqueKeysWithValues: groups.flatMap { group in
+            let offset = group.offset
+            return group.bodyIDs.map { ($0, offset) }
+        })
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["groups"])
+        try self.init(groups: object.get("groups"))
+    }
+}
+
 public struct PartManifest: Codable, Equatable, Sendable {
     public private(set) var schemaVersion = 1
     public private(set) var documentId: CADID
@@ -530,17 +634,23 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var writtenWithOCCT: String
     private var drawingLayouts: [ShopDrawingSettings]?
     public var shopDrawings: [ShopDrawingSettings] { drawingLayouts ?? [] }
+    private var explodedLayout: ExplodedViewLayout?
+    public var explodedView: ExplodedViewLayout? {
+        get { explodedLayout }
+        set { explodedLayout = newValue?.groups.isEmpty == false ? newValue : nil }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, documentId, revision, displayLengthUnit, features, parameters
         case bodies, sketchVisibility, payloads, writtenWithOCCT
         case drawingLayouts = "shopDrawings"
+        case explodedLayout = "explodedView"
     }
 
     public init(occt: String, documentId: CADID = CADID()) {
         self.documentId = documentId; revision = 0; displayLengthUnit = .mm
         features = []; parameters = nil; bodies = []; sketchVisibility = [:]; payloads = []; writtenWithOCCT = occt
-        drawingLayouts = nil
+        drawingLayouts = nil; explodedLayout = nil
     }
 
     public mutating func reidentify(_ id: CADID) { documentId = id }
@@ -579,7 +689,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-                                                           "shopDrawings"])
+                                                           "shopDrawings", "explodedView"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
         documentId = try object.get("documentId"); revision = try object.get("revision")
         displayLengthUnit = try object.get("displayLengthUnit"); features = try object.get("features")
@@ -588,6 +698,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         writtenWithOCCT = try object.get("writtenWithOCCT")
         let drawings: [ShopDrawingSettings]? = try object.getPresent("shopDrawings")
         drawingLayouts = drawings?.isEmpty == false ? drawings : nil
+        let layout: ExplodedViewLayout? = try object.getPresent("explodedView")
+        explodedView = layout
         try validate()
     }
 
@@ -868,6 +980,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
         // A removed body may leave a drawing in place for Undo. It cannot resolve to any other kind of identity.
         guard drawingBodyIDs.intersection(identities).isSubset(of: bodyIds) else {
             throw SketchError.invalid("A shop drawing references an identity that is not a body.")
+        }
+        // An unavailable member stays in the layout for repair or Undo.
+        let explodedBodyIDs = Set(explodedView?.groups.flatMap(\.bodyIDs) ?? [])
+        guard explodedBodyIDs.intersection(identities).isSubset(of: bodyIds) else {
+            throw SketchError.invalid("An exploded group references an identity that is not a body.")
         }
     }
 

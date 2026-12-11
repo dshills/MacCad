@@ -63,6 +63,10 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     private var checkingClose = false
     private let drawingBodyRequests = PassthroughSubject<CADID, Never>()
     private(set) var drawingPanel: NSPanel?
+    private var explodedDrawingPanel: NSPanel?
+    var activeDrawingPanel: NSPanel? {
+        [drawingPanel, explodedDrawingPanel].compactMap { $0 }.first { $0 === NSApp.keyWindow }
+    }
 
     init(document: SceneDocument, openSTEP: @escaping () -> Void,
          exportToFile: @escaping (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void,
@@ -81,7 +85,9 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         window.minSize = NSSize(width: 790, height: 460)
         window.contentViewController = NSHostingController(rootView:
             WorkspaceView(document: document, openSTEP: openSTEP, exportToFile: exportToFile,
-                          openShopDrawing: { [weak self] in self?.showShopDrawing() }, startsTutorial: startsTutorial))
+                          openShopDrawing: { [weak self] in self?.showShopDrawing() },
+                          openExplodedDrawing: { [weak self] in self?.showExplodedDrawing() },
+                          startsTutorial: startsTutorial))
         window.setContentSize(startingSize)
         window.center()
         document.$url.sink { [weak window] url in
@@ -98,11 +104,12 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { nil }
 
     func windowWillClose(_ notification: Notification) {
-        if let closing = notification.object as? NSWindow, closing === drawingPanel {
-            drawingPanel = nil
-            return
+        if let closing = notification.object as? NSWindow {
+            if closing === drawingPanel { drawingPanel = nil; return }
+            if closing === explodedDrawingPanel { explodedDrawingPanel = nil; return }
         }
         drawingPanel?.close()
+        explodedDrawingPanel?.close()
         sceneDocument.cancelOperations()
         didClose?()
     }
@@ -116,24 +123,38 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
             drawingPanel.makeKeyAndOrderFront(nil)
             return
         }
-        let visible = window?.screen?.visibleFrame.size ?? NSSize(width: 1090, height: 780)
-        let size = NSSize(width: min(1050, visible.width - 40), height: min(740, visible.height - 60))
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
-                            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        panel.title = "Shop Drawing — " + (window?.title ?? "MacCad")
-        panel.minSize = NSSize(width: 700, height: 510)
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
-        panel.delegate = self
-        panel.contentViewController = NSHostingController(rootView:
-            ShopDrawingPanel(document: sceneDocument, bodyRequests: drawingBodyRequests.eraseToAnyPublisher()))
-        panel.setContentSize(size)
-        panel.center()
+        let panel = makeDrawingPanel(title: "Shop Drawing",
+                                     content: ShopDrawingPanel(document: sceneDocument,
+                                                               bodyRequests: drawingBodyRequests.eraseToAnyPublisher()))
         drawingPanel = panel
         panel.makeKeyAndOrderFront(nil)
     }
 
-    var needsCloseCheck: Bool { sceneDocument.dirty || sceneDocument.editing || sceneDocument.saving }
+    func showExplodedDrawing() {
+        guard sceneDocument.canShowExplodedDrawing else { return }
+        if let explodedDrawingPanel { explodedDrawingPanel.makeKeyAndOrderFront(nil); return }
+        let panel = makeDrawingPanel(title: "Exploded Assembly Drawing", content: ExplodedAssemblyDrawingPanel(document: sceneDocument))
+        explodedDrawingPanel = panel
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func makeDrawingPanel<Content: View>(title: String, content: Content) -> NSPanel {
+        let visible = window?.screen?.visibleFrame.size ?? NSSize(width: 1090, height: 780)
+        let size = NSSize(width: min(1050, visible.width - 40), height: min(740, visible.height - 60))
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
+                            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        panel.title = title + " — " + (window?.title ?? "MacCad")
+        panel.minSize = NSSize(width: 700, height: 510)
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.delegate = self
+        panel.contentViewController = NSHostingController(rootView: content)
+        panel.setContentSize(size)
+        panel.center()
+        return panel
+    }
+
+    var needsCloseCheck: Bool { sceneDocument.dirty || sceneDocument.hasCloseableDraft || sceneDocument.saving }
 
     static func canRequestClose(_ document: SceneDocument, hasAttachedSheet: Bool) -> Bool {
         !hasAttachedSheet && !document.saving && !document.fileFinalizing
@@ -145,7 +166,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if sender === drawingPanel { return true }
+        if sender === drawingPanel || sender === explodedDrawingPanel { return true }
         if closeApproved { return true }
         guard canRequestClose else { return false }
         if !needsCloseCheck && !sceneDocument.hasPendingSaveRecovery { return true }
@@ -166,7 +187,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         guard let window, canRequestClose else { return false }
         checkingClose = true
         defer { checkingClose = false }
-        if sceneDocument.editing {
+        if sceneDocument.hasCloseableDraft {
             let alert = NSAlert.configured("A command is in progress.", info: "Continuing keeps your draft and preview in this window.",
                                            buttons: [.init("Continue Editing", key: "\u{1b}"), .init("Cancel Command and Close")])
             guard await alert.runSheet(for: window) == .alertSecondButtonReturn else { return false }
@@ -284,7 +305,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private var current: DocumentWindow? {
-        windows.first { $0.window === NSApp.keyWindow || $0.drawingPanel.map { $0 === NSApp.keyWindow } == true }
+        windows.first { $0.window === NSApp.keyWindow || $0.activeDrawingPanel != nil }
             ?? windows.first { $0.window === NSApp.mainWindow }
     }
 
@@ -333,7 +354,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let doc = current?.sceneDocument, let url = doc.url, !doc.editing, !doc.saving { _ = reload(doc, from: url, label: "Revert") }
     }
     @objc func closeDocument() {
-        if let panel = current?.drawingPanel, panel === NSApp.keyWindow { panel.performClose(nil); return }
+        if let panel = current?.activeDrawingPanel { panel.performClose(nil); return }
         if !quitting, let closeTarget, closeTarget.canRequestClose { closeTarget.window?.performClose(nil) }
     }
 
@@ -629,6 +650,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func exportCurrent() { chooseExport(.step) }
     @objc private func exportSTL() { chooseExport(.stl) }
     @objc private func showShopDrawing() { current?.showShopDrawing() }
+    @objc private func showExplodedDrawing() { current?.showExplodedDrawing() }
+    @objc private func editExplodedView() { current?.sceneDocument.beginExplodedView() }
+    @objc private func toggleExplodedView() { current?.sceneDocument.toggleSavedExplodedView() }
     private func chooseExport(_ format: SceneDocument.ExchangeFormat) {
         if let current, current.window?.attachedSheet == nil { current.sceneDocument.chooseExport(format) }
     }
@@ -699,7 +723,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let doc = current?.sceneDocument
         switch menuItem.action {
         case #selector(closeDocument):
-            if let panel = current?.drawingPanel, panel === NSApp.keyWindow { return panel.attachedSheet == nil }
+            if let panel = current?.activeDrawingPanel { return panel.attachedSheet == nil }
             return closeTarget?.canRequestClose == true
         case #selector(saveCopy), #selector(saveCurrent): return doc?.canSave == true
         case #selector(revert): return doc.map { $0.url != nil && !$0.editing && !$0.saving } ?? false
@@ -740,6 +764,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(exportCurrent), #selector(exportSTL):
             return doc?.canChooseExport == true && current?.window?.attachedSheet == nil
         case #selector(showShopDrawing): return doc?.canShowShopDrawing == true
+        case #selector(showExplodedDrawing): return doc?.canShowExplodedDrawing == true
+        case #selector(editExplodedView): return doc?.canEditExplodedView == true
+        case #selector(toggleExplodedView):
+            menuItem.title = doc?.isShowingExplodedView == true ? "Show Assembled View" : "Show Exploded View"
+            return doc?.canToggleExplodedView == true
         case #selector(selectBodyFromNavigator): return doc.map { !$0.editing && !$0.part.bodies.isEmpty } ?? false
         case #selector(editParameters): return doc?.canEditParameters == true
         case #selector(findCommand): return doc?.canFindCommand == true
@@ -795,7 +824,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Open STEP…", #selector(openSTEP), ""), ("Import STEP…", #selector(importSTEP), ""),
                   ("Export STEP…", #selector(exportCurrent), "e"), ("Export STL…", #selector(exportSTL), ""),
                   ("Import Sketch DXF…", #selector(importSketchDXF), ""), ("Export Sketch DXF…", #selector(exportSketchDXF), ""),
-                  ("Shop Drawing…", #selector(showShopDrawing), ""), nil,
+                  ("Shop Drawing…", #selector(showShopDrawing), ""), ("Exploded Assembly Drawing…", #selector(showExplodedDrawing), ""), nil,
                   ("Close", #selector(closeDocument), "w")], to: menu("File"))
 
         let edit = menu("Edit")
@@ -822,6 +851,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         for (index, workspace) in SceneDocument.Workspace.allCases.enumerated() {
             add(workspace.rawValue + " Workspace", #selector(switchWorkspace(_:)), key: String(index + 1), tag: index, to: view)
         }
+        view.addItem(.separator())
+        addItems([("Exploded View…", #selector(editExplodedView), ""),
+                  ("Show Exploded View", #selector(toggleExplodedView), "")], to: view)
         view.addItem(.separator())
         add("Fit All", #selector(fit), key: "0", to: view)
         add("Fit Selection", #selector(fitSelection), key: "0", modifiers: [.command, .shift], to: view)

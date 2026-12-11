@@ -428,6 +428,7 @@ struct WorkspaceView: View {
     let openSTEP: () -> Void
     let exportToFile: (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void
     let openShopDrawing: () -> Void
+    let openExplodedDrawing: () -> Void
     var startsTutorial = false
     @State private var tutorialDismissed = false
     @State private var featureName = ""
@@ -524,7 +525,7 @@ struct WorkspaceView: View {
             || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
             || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
-            || !document.importIssues.isEmpty
+            || document.explodedEditorID != nil || !document.importIssues.isEmpty
         return VStack(spacing: 0) {
             if dedicatedInspector {
                 inspector.frame(maxHeight: .infinity, alignment: .topLeading)
@@ -638,7 +639,16 @@ struct WorkspaceView: View {
             enumPicker("Workspace", selection: Binding(get: { document.workspace }, set: { document.switchWorkspace(to: $0) }))
                 .labelsHidden().pickerStyle(.segmented).fixedSize().disabled(!document.canSwitchWorkspace)
             Divider().frame(height: 18)
-            if document.showsSketchCanvas {
+            if document.explodedEditorID != nil || document.isShowingExplodedView {
+                Label(document.isShowingExplodedView ? "Exploded View" : "Assembled View", systemImage: "square.3.layers.3d")
+                    .font(.caption).foregroundStyle(.secondary)
+                if document.explodedEditorID == nil {
+                    Button("Edit Layout…", action: document.beginExplodedView)
+                    Button("Return to Assembled") { document.showExplodedView(false) }
+                }
+                Spacer()
+                solidViewControls
+            } else if document.showsSketchCanvas {
                 Button("Project Edge", systemImage: "link") { document.beginSketchProjection() }.disabled(!document.canProjectSketchEdge)
                 Button("Project Face Boundary", systemImage: "square.dashed") { document.beginSketchProjection(faceBoundary: true) }
                     .disabled(!document.canProjectSketchFaceBoundary)
@@ -662,6 +672,7 @@ struct WorkspaceView: View {
                 Menu("Model") {
                     Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
                     Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
+                    Button("Exploded View…", action: document.beginExplodedView).disabled(!document.canEditExplodedView)
                     Divider()
                     ForEach(ModelCommand.Kind.allCases.filter { $0 != .extrude && $0 != .hole }, id: \.self) { kind in
                         Button(kind.rawValue) { document.beginCommand(kind) }.disabled(!document.canBegin(kind))
@@ -694,7 +705,9 @@ struct WorkspaceView: View {
     }
 
     @ViewBuilder private var inspector: some View {
-        if !document.importIssues.isEmpty {
+        if let explodedEditorID = document.explodedEditorID {
+            ExplodedViewEditor(document: document, openDrawing: openExplodedDrawing).id(explodedEditorID)
+        } else if !document.importIssues.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Partial STEP Import", systemImage: "exclamationmark.triangle").font(.headline)
                 Text("\(document.validImportCount) valid · \(document.importIssues.count) skipped")

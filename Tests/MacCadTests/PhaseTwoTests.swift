@@ -10,6 +10,59 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testExplodedViewEditorSavesPresentationAndRestoresAssembledCamera() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(10, 10), thickness: 4)
+        let profile = try Feature.rectSketch(Point2(25, 0), Point2(37, 12))
+        let extrusion = Feature.extrude(profile.id, distance: 6)
+        try await append([profile, extrusion], to: history)
+        let offsetBody = try bodyFor(extrusion.id, in: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let assembled = document.part
+        let originalCamera = document.camera
+        document.selectBody(stock.id)
+
+        XCTAssertEqual(CommandSearch.Command.matching("Exploded View", in: document).first, .explodedView)
+        CommandSearch.Command.explodedView.run(in: document)
+        XCTAssertNotNil(document.explodedEditorID)
+        XCTAssertTrue(document.isShowingExplodedView)
+        XCTAssertTrue(document.hasCloseableDraft)
+        XCTAssertFalse(document.canPickInViewport)
+        XCTAssertFalse(document.canFitSelection)
+        XCTAssertFalse(document.canStartFeature)
+
+        let group = try ExplodedViewLayout.Group(name: "Cover", bodyIDs: [offsetBody.id], direction: SIMD3(0, 0, 1), distance: 75)
+        let layout = try ExplodedViewLayout(groups: [group])
+        document.updateExplodedDraft(layout)
+        XCTAssertEqual(document.explodedPreviewOffsets, [offsetBody.id: SIMD3(0, 0, 75)])
+        XCTAssertNil(document.part.package.manifest.explodedView)
+        XCTAssertTrue(document.saveExplodedView(layout), document.error ?? "")
+        XCTAssertTrue(document.canShowExplodedDrawing)
+        XCTAssertEqual(document.part.package.manifest.features, assembled.package.manifest.features)
+        XCTAssertEqual(document.part.active, assembled.active)
+        XCTAssertEqual(document.part.bodies.map { $0.scene.mesh.id }, assembled.bodies.map { $0.scene.mesh.id })
+
+        document.closeExplodedEditor()
+        XCTAssertEqual(document.camera, originalCamera)
+        XCTAssertTrue(document.explodedPreviewOffsets.isEmpty)
+        XCTAssertTrue(document.canPickInViewport)
+        document.undo()
+        XCTAssertNil(document.part.package.manifest.explodedView)
+        document.redo()
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Exploded Fixture.maccad")
+        defer { reopened.cancelOperations() }
+        let reopenedCamera = reopened.camera
+        reopened.toggleSavedExplodedView()
+        XCTAssertFalse(reopened.hasCloseableDraft)
+        XCTAssertEqual(reopened.part.package.manifest.explodedView, layout)
+        XCTAssertEqual(reopened.explodedPreviewOffsets, layout.offsets)
+        reopened.toggleSavedExplodedView()
+        XCTAssertEqual(reopened.camera, reopenedCamera)
+        let restored = try XCTUnwrap(reopened.part.bodies.first { $0.id == offsetBody.id })
+        assertDistance(restored.scene.properties.minimum, offsetBody.scene.properties.minimum, accuracy: 1e-7)
+        assertDistance(restored.scene.properties.maximum, offsetBody.scene.properties.maximum, accuracy: 1e-7)
+    }
+
     @MainActor func testLinkedInstanceCommandPlacesCopiesAndEditsTheirSharedSource() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8, geometry: service)

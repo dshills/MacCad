@@ -83,3 +83,13 @@ Turn on **Hidden Edges** to show concealed edges as dashed lines in Top, Front, 
 Turn on **Isometric View** to add a reference view of the part. The **Isometric (NTS)** inset fits the spare space beside the notes. Use the orthographic and section views for measurements and printing at the stated scale. **Save Layout** keeps the option with the body.
 
 ![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](screenshots/bolt-circle-shop-drawing.jpg)
+
+## Export an exploded assembly drawing
+
+1. Open **View → Exploded View…**, group the bodies, set each group's direction and distance, and choose **Save Layout**. Save the part to reopen the same layout later.
+2. Choose **File → Exploded Assembly Drawing…** or **Drawing…** in the exploded view editor. The A3 landscape sheet uses the saved groups and visible model bodies. Dashed arrows show projected motion and numbered leaders attach to visible group outlines. Unassigned bodies appear in their assembled positions.
+3. Use **Fit Page** or the zoom controls to inspect the isometric preview. Choose **Export PDF…** to save the single-page vector drawing. Use **Cancel Export** to stop a pending export.
+
+The sheet uses sampled visible outlines at a fitted reference scale. Hidden bodies are omitted. If a saved group member is unavailable or a visible body's history needs repair, the sheet shows the available geometry and names the issue. Restore the source geometry or update the group before exporting.
+
+One sheet supports up to 128 visible bodies and 24 group labels.

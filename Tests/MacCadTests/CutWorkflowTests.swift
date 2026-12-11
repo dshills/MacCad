@@ -4851,6 +4851,158 @@ final class CutWorkflowTests: XCTestCase {
                              title: longName + " (2 of 2)", heading: "(2 of 2)", paper: .letter)
     }
 
+    @MainActor func testExplodedAssemblyDrawingUsesSavedStableOffsetsAndBlocksUnavailableGroups() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(thickness: 6, geometry: service)
+        let (_, capFeature) = try await makeStock(in: history, size: Point2(26, 18), origin: Point2(10, 8), thickness: 3)
+        let (_, pinFeature) = try await makeStock(in: history, size: Point2(4, 4), origin: Point2(53, 26), thickness: 12)
+        let cap = try bodyFor(capFeature.id, in: history), pin = try bodyFor(pinFeature.id, in: history)
+        let capGroup = try ExplodedViewLayout.Group(name: "Cap", bodyIDs: [cap.id], direction: SIMD3(0, 0, 8), distance: 60)
+        let pinGroup = try ExplodedViewLayout.Group(name: "Pin", bodyIDs: [pin.id], direction: SIMD3(3, 4, 0), distance: 25)
+        let layout = try ExplodedViewLayout(groups: [capGroup, pinGroup])
+        XCTAssertTrue(try history.saveExplodedView(layout))
+        let reopened = try await roundTrip(history, named: "Exploded Bracket.maccad")
+        XCTAssertEqual(reopened.package.manifest.explodedView, layout)
+        history.open(reopened)
+        let before = history.current.package.manifest
+
+        func assemble() async throws -> ExplodedAssemblyDrawing {
+            try await ExplodedAssemblyDrawing.prepare(for: history.current, geometry: service, title: "Exploded Bracket")
+        }
+        let drawing = try await assemble()
+        XCTAssertEqual(drawing.bodies.map(\.id), [base.id, cap.id, pin.id])
+        XCTAssertEqual(drawing.bodies.map(\.offset), [.zero, SIMD3(0, 0, 60), SIMD3(15, 20, 0)])
+        let group = try XCTUnwrap(drawing.groups.first)
+        XCTAssertEqual(group.id, capGroup.id)
+        XCTAssertEqual(group.bodyIDs, [cap.id])
+        let projected = ShopDrawingSheet.View.isometric.project(SIMD3(0, 0, 60))
+        assertDistance(group.to - group.from, projected, accuracy: 1e-10)
+        let leader = try XCTUnwrap(group.leader)
+        XCTAssertTrue(drawing.outlines.contains { $0.contains(leader) })
+        XCTAssertNotEqual(leader, group.to, "The leader attaches to visible geometry, independently of the motion arrow.")
+        let rendered = try drawing.render()
+        XCTAssertTrue(rendered.issues.isEmpty)
+        let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+        XCTAssertEqual(pdf.pageCount, 1)
+        let page = try XCTUnwrap(pdf.page(at: 0))
+        let pageBox = page.bounds(for: .mediaBox)
+        XCTAssertEqual(pageBox.width * 25.4 / 72, 420, accuracy: 0.01)
+        XCTAssertEqual(pageBox.height * 25.4 / 72, 297, accuracy: 0.01)
+        let text = try XCTUnwrap(page.string)
+        for label in ["EXPLODED ASSEMBLY", "Exploded Bracket", "Cap", "Pin", "60 mm", "Sampled vector linework"] {
+            XCTAssertTrue(text.contains(label), text)
+        }
+        XCTAssertGreaterThan(try drawingVectorSpans(on: page).count, 12)
+        XCTAssertEqual(history.current.package.manifest, before)
+
+        XCTAssertTrue(try history.setBodyVisibility(false, for: [pin.id]))
+        let hidden = try await assemble()
+        XCTAssertEqual(hidden.bodies.map(\.id), [base.id, cap.id])
+        XCTAssertEqual(hidden.groups.map(\.id), [capGroup.id])
+        XCTAssertEqual(hidden.hiddenBodyCount, 1)
+        XCTAssertTrue(hidden.issues.isEmpty)
+        XCTAssertEqual(history.current.package.manifest.explodedView, layout)
+
+        let suppression = try await prepareFeatureEdit(capFeature.id, in: history, deletingOrSuppressing: capFeature.id) {
+            $0.enabled = false
+        }
+        try history.commit(suppression)
+        let partial = try await assemble()
+        XCTAssertEqual(partial.bodies.map(\.id), [base.id])
+        XCTAssertTrue(partial.groups.isEmpty)
+        XCTAssertTrue(partial.issues.contains { $0.contains("Cap: unavailable") })
+        XCTAssertFalse(try partial.render().issues.isEmpty)
+        XCTAssertEqual(history.current.package.manifest.explodedView, layout)
+        history.undo()
+        let restored = try await assemble()
+        XCTAssertTrue(restored.issues.isEmpty)
+        XCTAssertEqual(restored.groups.first?.id, capGroup.id)
+    }
+
+    func testExplodedAssemblyLineworkHidesOverlappingRearBody() async throws {
+        let service = geometry
+        let near = try await service.box(width: 40, depth: 40, height: 2)
+        let far = try await service.box(width: 6, depth: 6, height: 2)
+        let view = SIMD3<Double>(0, 0, 1), right = SIMD3<Double>(1, 0, 0)
+        let nearPlaced = (solid: near, offset: SIMD3<Double>(0, 0, 8))
+        let farPlaced = (solid: far, offset: SIMD3<Double>(10, 10, 0))
+        let opaque = try await service.assemblyDrawingProjection(of: [nearPlaced], origin: .zero, right: right, towardViewer: view)
+        let stacked = try await service.assemblyDrawingProjection(of: [nearPlaced, farPlaced], origin: .zero, right: right, towardViewer: view)
+        let separated = try await service.assemblyDrawingProjection(of: [nearPlaced, (far, SIMD3(70, 10, 0))],
+                                                                   origin: .zero, right: right, towardViewer: view)
+        XCTAssertFalse(opaque.lines.isEmpty)
+        XCTAssertEqual(stacked.lines.count, opaque.lines.count)
+        XCTAssertEqual(Set(stacked.lines.flatMap { $0 }), Set(opaque.lines.flatMap { $0 }))
+        XCTAssertNotNil(try XCTUnwrap(stacked.visibleAnchors.first))
+        XCTAssertNil(try XCTUnwrap(stacked.visibleAnchors.last))
+        XCTAssertGreaterThan(separated.lines.count, opaque.lines.count)
+        let revealedAnchor = try XCTUnwrap(try XCTUnwrap(separated.visibleAnchors.last))
+        XCTAssertGreaterThan(revealedAnchor.x, 70)
+        XCTAssertTrue(separated.lines.contains { $0.contains(revealedAnchor) })
+        let movedToLimit = try await service.assemblyDrawingProjection(of: [(near, SIMD3(100_000, 0, 8))],
+                                                                      origin: SIMD3(100_010, 0, 0), right: right, towardViewer: view)
+        XCTAssertFalse(movedToLimit.lines.isEmpty, "A transient exploded origin can be beyond the model envelope.")
+    }
+
+    @MainActor func testCycloneExplodedAssemblyDrawingExportsReadableVectorSheet() async throws {
+        let service = geometry
+        let history = makeHistory(geometry: service)
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = root.appendingPathComponent("Examples/17 Cyclone Reducer.maccad")
+        guard FileManager.default.fileExists(atPath: source.path) else { throw XCTSkip("The optional Cyclone example is unavailable.") }
+        let copy = try temporaryFolder().appendingPathComponent(source.lastPathComponent)
+        try FileManager.default.copyItem(at: source, to: copy)
+        history.open(try await history.prepareOpen(NativePackage.open(copy)))
+        let records = history.current.package.manifest.bodies
+        let stations: [(name: String, count: Int, distance: Double, prefixes: [String])] = [
+            ("Scalloped housing", 1, 0, ["Scalloped aluminum housing"]),
+            ("Ring rollers and pins", 32, 35, ["Fixed roller pin ", "Ring roller "]),
+            ("Lower cycloidal disc", 2, 72, ["Lower 15-lobe cycloidal disc", "Lower eccentric race"]),
+            ("Upper cycloidal disc", 2, 108, ["Upper 15-lobe cycloidal disc", "Upper eccentric race"]),
+            ("Output carrier", 7, 147, ["Six-post output carrier", "Output transfer post "]),
+            ("Closure ring", 1, 190, ["Closure ring"])
+        ]
+        let groups = try stations.map { station in
+            let members = records.filter { body in station.prefixes.contains { body.name.hasPrefix($0) } }.map(\.id)
+            XCTAssertEqual(members.count, station.count, station.name)
+            return try ExplodedViewLayout.Group(name: station.name, bodyIDs: members,
+                                               direction: SIMD3(0, 0, 1), distance: station.distance)
+        }
+        let layout = try ExplodedViewLayout(groups: groups)
+        _ = try history.saveExplodedView(layout)
+        let reloaded = try await roundTrip(history, in: copy.deletingLastPathComponent(), named: "Cyclone with Explosion.maccad")
+        XCTAssertEqual(reloaded.package.manifest.explodedView, layout)
+        history.open(reloaded)
+        let part = history.current
+        let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: service, title: "Cyclone Reducer")
+        XCTAssertEqual(drawing.bodies.count, 46)
+        XCTAssertEqual(drawing.groups.map(\.id), layout.groups.map(\.id))
+        let rendered = try drawing.render()
+        XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))
+        let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+        XCTAssertEqual(pdf.pageCount, 1)
+        let page = try XCTUnwrap(pdf.page(at: 0)), text = try XCTUnwrap(page.string)
+        XCTAssertTrue(text.contains("Cyclone Reducer"), text)
+        XCTAssertTrue(text.contains("46 visible bodies"), text)
+        var labels: [CGRect] = []
+        for group in drawing.groups {
+            let outlineAnchor = try XCTUnwrap(group.leader, group.name)
+            XCTAssertTrue(drawing.outlines.contains { $0.contains(outlineAnchor) }, group.name)
+            let match = try XCTUnwrap(pdf.findString(group.name, withOptions: []).first, text)
+            let label = match.bounds(for: page)
+            XCTAssertTrue(page.bounds(for: .mediaBox).contains(label), group.name)
+            XCTAssertFalse(labels.contains { $0.intersects(label) }, group.name)
+            labels.append(label)
+        }
+        XCTAssertGreaterThan(try drawingVectorSpans(on: page).count, 200)
+        if ProcessInfo.processInfo.environment["MACCAD_RENDER_CYCLONE_PDF"] == "1" {
+            let attachment = XCTAttachment(data: rendered.data, uniformTypeIdentifier: "com.adobe.pdf")
+            attachment.name = "Cyclone Exploded Assembly.pdf"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
     func testShopDrawingOverallTolerancesValidateAndKeepUntouchedUnitConversions() throws {
         typealias Settings = ShopDrawingSettings
         let old = try Settings(bodyID: CADID())

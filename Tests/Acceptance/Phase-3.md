@@ -2809,6 +2809,16 @@ A subsequent Debug run with the STEP naming fix on the same external display rep
 
 After the tangency fixes, one warm-up and five measured Debug runs on an Apple M4 Pro with 64 GB of RAM and macOS 27.2.1 measured worst-case times of 490.6 ms to launch, 364.5 ms to replay the plate, and 373.9 ms to import the 100-part assembly. The worst 95th-percentile Metal frame interval was 16.67 ms across 600 intervals per measured run in a 1440 × 900 point viewport on the external display. All fixture digests matched. The app and bridge binaries kept the same digests throughout the run, and every process exited at the end of its measurement.
 
+## Native exploded assembly drawing
+
+In the native app, a disposable copy of the Cyclone Reducer saved six +Z groups. The scalloped housing stayed at 0 mm. The roller-and-pin set, lower disc and race, upper disc and race, carrier and posts, and closure ring moved 35, 72, 108, 147, and 190 mm respectively. The input shaft stayed in its assembled position. The six groups included 45 of the 46 bodies.
+
+After reopening, **View → Show Exploded View** restored the spread. **Return to Assembled** showed the original assembly and total volume of 984,866.598 mm³. The 32 feature and 46 body records matched the source package. The viewport regression compared the translated Metal output with independently translated OCCT geometry and verified that the view reused its mesh buffers across distance and camera changes.
+
+**File → Exploded Assembly Drawing… → Export PDF…** wrote one A3 landscape vector page. A Poppler render of that export showed six legible labels and separate leaders touching their intended group outlines. The dashed guide followed the common direction of travel. The drawing identified all 46 visible bodies and its sampled isometric linework.
+
+The full hosted Xcode suite took 235.87 seconds with 835 passes, three opt-in skips, and zero failures. Source hashes matched before and after the run. The walkthrough app and hosted tests exited. Managed scratch was empty, and the test run added no MacCad recovery entries. The disposable assembly, app copy, rendered page, hosted results, and retired test pipes were removed. The native PDF was retained separately.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

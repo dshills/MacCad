@@ -1983,8 +1983,13 @@ std::optional<MCGDrawingCircularArc> proveFacetedRim(const TopoDS_Edge &edge, co
     return MCGDrawingCircularArc{center, axis, anchor, radius};
 }
 
+struct AssemblyDrawingSources {
+    const std::vector<TopoDS_Shape> &bodies;
+    MCGPoint2 *anchors;
+};
+
 MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double diagonal, bool includesHiddenEdges,
-                         MCGDrawing **out) {
+                         MCGDrawing **out, const AssemblyDrawingSources *assembly = nullptr) {
     if (!std::isfinite(diagonal) || diagonal <= Precision::Confusion()) {
         return status(MCG_INVALID_SHAPE, "The drawing body needs finite bounds.");
     }
@@ -1992,6 +1997,19 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
     // mesh nor changes the exact B-rep used for modeling and export.
     BRepBuilderAPI_Copy copy(shape, true, false);
     auto input = copy.Shape();
+    NCollection_DataMap<TopoDS_Shape, size_t, TopTools_ShapeMapHasher> owners;
+    if (assembly) {
+        for (size_t index = 0; index < assembly->bodies.size(); ++index) {
+            const auto body = copy.ModifiedShape(assembly->bodies[index]);
+            for (const auto kind : {TopAbs_EDGE, TopAbs_FACE}) {
+                for (const auto &primitive : mapShapes(body, kind)) {
+                    if (auto existing = owners.ChangeSeek(primitive)) {
+                        if (*existing != index) { *existing = assembly->bodies.size(); }
+                    } else { owners.Bind(primitive, index); }
+                }
+            }
+        }
+    }
     const double deflection = std::max(0.005, diagonal * 0.00005);
     BRepMesh_IncrementalMesh mesh(input, deflection, false, 0.18);
     if (!mesh.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not tessellate the drawing body."); }
@@ -2015,8 +2033,8 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
     const auto right = frame.XDirection().XYZ(), up = frame.YDirection().XYZ();
     auto drawing = std::make_unique<MCGDrawing>();
     drawing->usesFacetedVisibility = true;
-    const auto sourceEdges = mapShapes(input, TopAbs_EDGE);
-    const auto incidence = edgeFaceMap(input);
+    const auto sourceEdges = assembly ? ShapeMap{} : mapShapes(input, TopAbs_EDGE);
+    const auto incidence = assembly ? EdgeFaces{} : edgeFaceMap(input);
     struct RimSamples { unsigned char tried = 0, deferred = 0; };
     struct ObliqueCandidate { int index; TopoDS_Edge edge; gp_Pnt midpoint; };
     std::vector<RimSamples> attempts(sourceEdges.Extent() + 1);
@@ -2025,7 +2043,7 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
     std::vector<ObliqueCandidate> obliqueCandidates;
     IntCurvesFace_ShapeIntersector intersector;
     bool hasIntersector = false;
-    size_t remainingRays = maxRimRays;
+    size_t remainingRays = assembly ? 0 : maxRimRays;
     const auto verifyRim = [&](int index, const TopoDS_Edge &edge, const BRepAdaptor_Curve &curve,
                                const gp_Circ &circle, const gp_Pnt &point) {
         if (!hasIntersector) {
@@ -2047,6 +2065,7 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
         bool smooth, sewn, outline, internalOutline;
         const auto &vertices = algorithm.Hide(edgeStatus, source, smooth, sewn, outline, internalOutline);
         if (!internalOutline && smooth && !outline) { continue; }
+        const auto owner = assembly && !source.IsNull() ? owners.Seek(source) : nullptr;
         // The polygon HLR projector may normalize away the view translation.
         // Project the original segment in the requested drawing frame.
         const auto point = vertices.Pnt1 - origin;
@@ -2058,6 +2077,12 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
             iterator.Visible(first, firstTolerance, last, lastTolerance);
             auto result = appendFacetedSpan(start + first * delta, start + last * delta, drawing->points, drawing->spans);
             if (result.code != MCG_OK) { return result; }
+            if (owner && *owner < assembly->bodies.size() && std::abs(last - first) * delta.Modulus() > Precision::Confusion()) {
+                const double rightmost = delta.X() >= 0 ? last : first;
+                const auto point = start + rightmost * delta;
+                auto &anchor = assembly->anchors[*owner];
+                if (!std::isfinite(anchor.x) || point.X() > anchor.x) { anchor = {point.X(), point.Y()}; }
+            }
             if (!remainingRays || smooth || internalOutline || source.IsNull() || source.ShapeType() != TopAbs_EDGE
                 || std::abs(last - first) * delta.Modulus() <= Precision::Confusion()) { continue; }
             const auto index = sourceEdges.FindIndex(source);
@@ -2225,6 +2250,50 @@ MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing) {
                                     drawing->hiddenPoints.data(), drawing->hiddenPoints.size(),
                                     drawing->hiddenSpans.data(), drawing->hiddenSpans.size(),
                                     drawing->usesFacetedVisibility ? 1 : 0} : MCGDrawingView{};
+}
+
+MCGStatus mcg_assembly_drawing_lines(const MCGShape *const *shapes, const MCGPoint *offsets, size_t count,
+                                     MCGPoint origin, MCGPoint right, MCGPoint towardViewer,
+                                     MCGPoint2 *visibleAnchors, MCGDrawing **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A drawing output is required."); }
+    *out = nullptr;
+    const auto rightLength = std::hypot(right.x, right.y, right.z);
+    const auto normalLength = std::hypot(towardViewer.x, towardViewer.y, towardViewer.z);
+    if (!shapes || !offsets || !visibleAnchors || count == 0 || !inEnvelope(origin, 2 * kEnvelopeLimit) || !std::isfinite(rightLength)
+        || !std::isfinite(normalLength) || rightLength <= Precision::Confusion()
+        || normalLength <= Precision::Confusion()) {
+        return status(MCG_INVALID_INPUT, "Visible solids and a valid assembly drawing view are required.");
+    }
+    constexpr size_t maxAssemblyDrawingBodies = 128;
+    if (count > maxAssemblyDrawingBodies) {
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "An assembly drawing can show up to 128 visible bodies.");
+    }
+    return guarded([&] {
+        const gp_Dir x(right.x / rightLength, right.y / rightLength, right.z / rightLength);
+        const gp_Dir normal(towardViewer.x / normalLength, towardViewer.y / normalLength, towardViewer.z / normalLength);
+        if (std::abs(x.Dot(normal)) > 1e-8) {
+            return status(MCG_INVALID_INPUT, "A drawing view requires perpendicular right and viewing directions.");
+        }
+        BRep_Builder builder;
+        TopoDS_Compound compound;
+        builder.MakeCompound(compound);
+        std::vector<TopoDS_Shape> placed;
+        placed.reserve(count);
+        const auto missingAnchor = std::numeric_limits<double>::quiet_NaN();
+        for (size_t index = 0; index < count; ++index) {
+            if (!shapes[index] || shapes[index]->solid.IsNull() || !inEnvelope(offsets[index])) {
+                return status(MCG_INVALID_INPUT, "An assembly drawing body or its offset is unavailable.");
+            }
+            placed.push_back(shapes[index]->solid.Moved(translationLocation(toVec(offsets[index]))));
+            builder.Add(compound, placed.back());
+            visibleAnchors[index] = {missingAnchor, missingAnchor};
+        }
+        Bnd_Box bounds;
+        BRepBndLib::Add(compound, bounds);
+        const auto diagonal = bounds.CornerMin().Distance(bounds.CornerMax());
+        const AssemblyDrawingSources assembly{placed, visibleAnchors};
+        return facetedDrawing(compound, gp_Ax2(toPnt(origin), normal, x), diagonal, false, out, &assembly);
+    });
 }
 
 void mcg_release_drawing(MCGDrawing *drawing) { delete drawing; }

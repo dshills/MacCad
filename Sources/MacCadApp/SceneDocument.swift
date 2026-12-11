@@ -184,6 +184,10 @@ final class SceneDocument: ObservableObject {
     let viewportCamera = ViewportCamera()
     @Published var blueprintSplit: Double?
     @Published var viewportSection: ViewportSection?
+    @Published private(set) var explodedEditorID: UUID?
+    @Published private(set) var isShowingExplodedView = false
+    @Published private var explodedDraftLayout: ExplodedViewLayout?
+    private var assembledCamera: Camera?
     var camera: Camera {
         get { viewportCamera.value }
         set { viewportCamera.value = newValue }
@@ -490,10 +494,14 @@ final class SceneDocument: ObservableObject {
     var authoringPart: PartEvaluation { featureInsertion?.prefix ?? part }
     var hasNavigatorEntries: Bool { !authoringPart.package.manifest.features.isEmpty || !authoringPart.active.isEmpty }
     var canStartFeature: Bool {
-        if case .none = editingMode { return !isWorking && confirmation == nil && pendingImport == nil && !fileFinalizing }
+        if case .none = editingMode {
+            return !isWorking && confirmation == nil && pendingImport == nil && !fileFinalizing
+                && explodedEditorID == nil && !isShowingExplodedView
+        }
         return false
     }
     var editing: Bool { featureInsertion != nil || !canStartFeature }
+    var hasCloseableDraft: Bool { editing && (explodedEditorID != nil || !isShowingExplodedView) }
     private var canTraverseSketchHistory: Bool {
         showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil && !hasSketchPreviewCommand
     }
@@ -507,7 +515,7 @@ final class SceneDocument: ObservableObject {
             && (command?.kind != .thread || (command?.threadWall != nil && command?.threadRim != nil))
     }
     var canPickInViewport: Bool {
-        !isEditingParameters && featureMove == nil && confirmation == nil
+        !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil && confirmation == nil
             && (faceRepair != nil || (!isWorking && preview == nil && (sketch == nil || sketchEdgeProjection != nil)))
     }
     var unit: LengthUnit { part.package.manifest.displayLengthUnit }
@@ -817,7 +825,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var showsBodyIsolation: Bool {
-        guard bodyIsolation != nil, confirmation == nil else { return false }
+        guard bodyIsolation != nil, confirmation == nil, !isShowingExplodedView else { return false }
         switch editingMode { case .none, .pathPlane, .featureMove: return true; default: return false }
     }
     private var bodySelectionForIsolation: Set<CADID> { Set(picks.isEmpty ? focusedBodies.map(\.id) : picks.map(\.version.bodyId)) }
@@ -1351,6 +1359,16 @@ final class SceneDocument: ObservableObject {
         stopCameraTurn()
         if showsSketchCanvas { sketchFitRequest = .all(UUID()); return }
         var bounds = ViewBounds()
+        if isShowingExplodedView {
+            let offsets = explodedPreviewOffsets
+            for body in visibleGeometry {
+                let offset = offsets[body.id] ?? .zero, geometry = body.scene.properties
+                bounds.include(geometry.minimum + offset)
+                bounds.include(geometry.maximum + offset)
+            }
+            camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
+            return
+        }
         let bodies = visibleGeometry, section = bodies.isEmpty ? nil : solidViewport?.fittingSection, caps = fittingCaps
         for body in bodies { bounds.include(body, in: section, caps: caps[body.version] ?? []) }
         if let scene = legacyViewportScene { bounds.include(scene.properties) }
@@ -1436,6 +1454,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var canFitSelection: Bool {
+        guard !isShowingExplodedView else { return false }
         if showsSketchCanvas { return sketchSelectionBounds != nil }
         guard !isChoosingSketchPlane else { return false }
         let picks = viewportSubshapePicks
@@ -1521,6 +1540,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func fitSelection() {
+        guard !isShowingExplodedView else { return }
         if showsSketchCanvas { if let bounds = sketchSelectionBounds { sketchFitRequest = .selection(bounds, UUID()) }; return }
         guard !isChoosingSketchPlane else { return }
         fitSelection(viewportSubshapePicks)
@@ -6180,6 +6200,8 @@ final class SceneDocument: ObservableObject {
 
     func cancelCommand() {
         guard !fileFinalizing else { return }
+        if explodedEditorID != nil { closeExplodedEditor(); return }
+        if isShowingExplodedView { showExplodedView(false); return }
         if confirmation != nil { cancelSketchEditing(); return }
         if !commandSearch {
             switch sketchSubEditor {
@@ -6269,6 +6291,99 @@ final class SceneDocument: ObservableObject {
     }
 
     func setUnits(_ unit: LengthUnit) { mutate { $0.manifest.displayLengthUnit = unit } }
+
+    var canEditExplodedView: Bool {
+        guard case .none = editingMode else { return false }
+        return explodedEditorID == nil && featureInsertion == nil && !isWorking && !saving
+            && !fileFinalizing && !commandSearch && confirmation == nil && pendingImport == nil && !part.bodies.isEmpty
+    }
+
+    var canToggleExplodedView: Bool {
+        isShowingExplodedView || explodedEditorID != nil || (canEditExplodedView && part.package.manifest.explodedView != nil)
+    }
+
+    var canShowExplodedDrawing: Bool {
+        part.package.manifest.explodedView != nil && !part.bodies.isEmpty && !fileFinalizing && !isWorking
+            && (!editing || explodedEditorID != nil || isShowingExplodedView)
+    }
+
+    var explodedPreviewOffsets: [CADID: SIMD3<Double>] {
+        guard isShowingExplodedView else { return [:] }
+        let layout = explodedEditorID == nil ? part.package.manifest.explodedView : explodedDraftLayout
+        return layout?.offsets ?? [:]
+    }
+
+    func beginExplodedView() {
+        guard canEditExplodedView else { return }
+        explodedDraftLayout = part.package.manifest.explodedView
+        explodedEditorID = UUID()
+        error = nil
+        showExplodedView(true)
+    }
+
+    func updateExplodedDraft(_ layout: ExplodedViewLayout?) {
+        guard explodedEditorID != nil, explodedDraftLayout != layout else { return }
+        explodedDraftLayout = layout
+    }
+
+    func validateExplodedPlacement(_ layout: ExplodedViewLayout?) throws {
+        guard let offsets = layout?.offsets else { return }
+        let range = -SketchCoordinateSpace.worldLimit...SketchCoordinateSpace.worldLimit
+        for body in part.bodies {
+            guard let offset = offsets[body.id] else { continue }
+            let bounds = body.scene.properties
+            for axis in 0..<3 where !range.contains(bounds.minimum[axis] + offset[axis])
+                || !range.contains(bounds.maximum[axis] + offset[axis]) {
+                let name = bodyDisplayNames.label(for: body.id)
+                throw SketchError.invalid("The offset would move \(name) outside the drawing coordinate limits.")
+            }
+        }
+    }
+
+    @discardableResult
+    func saveExplodedView(_ layout: ExplodedViewLayout?) -> Bool {
+        guard explodedEditorID != nil, !isWorking, !saving, !fileFinalizing else { return false }
+        do {
+            try validateExplodedPlacement(layout)
+            if try history.saveExplodedView(layout) { refresh(retainingVisiblePicks: true) }
+            updateExplodedDraft(layout)
+            error = nil
+            return true
+        } catch {
+            report(error)
+            return false
+        }
+    }
+
+    func toggleSavedExplodedView() {
+        if isShowingExplodedView { showExplodedView(false) }
+        else if canEditExplodedView, part.package.manifest.explodedView != nil { showExplodedView(true) }
+        else if explodedEditorID != nil { showExplodedView(true) }
+    }
+
+    func showExplodedView(_ shown: Bool) {
+        guard isShowingExplodedView != shown, !shown || canToggleExplodedView else { return }
+        stopCameraAnimations()
+        if shown {
+            finishMeasurement()
+            assembledCamera = camera
+            isShowingExplodedView = true
+            orient(.isometric, animated: false)
+            fit()
+        } else {
+            isShowingExplodedView = false
+            if let assembledCamera { camera = assembledCamera }
+            assembledCamera = nil
+        }
+        viewportGeneration = UUID()
+    }
+
+    func closeExplodedEditor() {
+        showExplodedView(false)
+        explodedEditorID = nil
+        explodedDraftLayout = nil
+        error = nil
+    }
 
     func saveShopDrawing(_ settings: ShopDrawingSettings) -> Bool {
         guard !editing, !saving else {
@@ -7308,6 +7423,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func closeEditor(restoringSketchSelection: Bool = false) {
+        if explodedEditorID != nil || isShowingExplodedView { closeExplodedEditor() }
         clearEdgeInspection(); retireSketchSolves()
         canceledSketchGestures.removeAll()
         sketchHistory = SketchDraftHistory()

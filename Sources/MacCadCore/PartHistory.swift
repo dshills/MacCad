@@ -286,6 +286,15 @@ public final class PartHistory {
         return true
     }
 
+    /// Explosion layout edits reuse the assembled geometry and form one undo entry.
+    public func saveExplodedView(_ layout: ExplodedViewLayout?) throws -> Bool {
+        var result = current
+        result.setExplodedView(layout)
+        guard result.package.manifest.explodedView != current.package.manifest.explodedView else { return false }
+        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
+        return true
+    }
+
     /// Visibility edits reuse evaluated solids and form one undo entry for the entire selection.
     public func setBodyVisibility(_ shown: Bool, for ids: Set<CADID>) throws -> Bool {
         var result = current
