@@ -2641,6 +2641,14 @@ The hosted checks compared the arrows to the exact moving and fixed rims for bot
 
 The full hosted Xcode suite took 177.24 seconds with 796 passes, three opt-in skips, and zero failures. Both native instances exited. The disposable part, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Preserve visible picks when another body is hidden
+
+With Measure closed, the native app selected the 24 mm edge of a 24 × 16 × 8 mm plate. Hiding a separate pin and opening **Measure** had reported the plate’s 3,072 mm³ volume in the prior build. The fixed build kept the edge highlighted and reported 24 mm. With the pin hidden, the selected top face still enabled **Sketch on Face** and started **Hole** on the plate without another pick. The test edits were discarded before quitting.
+
+Hosted checks covered the eye action and filtered visibility, surviving picks with more than one selected body, dropping a hidden body’s picks, and rejecting events from an earlier viewport generation. The two solids and their mesh identities stayed unchanged.
+
+The full hosted Xcode suite took 177.99 seconds with 797 passes, three opt-in skips, and zero failures. Both native instances exited. The disposable part, screenshots, source snapshot, Xcode results, and empty test recovery markers were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

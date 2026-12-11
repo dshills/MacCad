@@ -6175,7 +6175,7 @@ final class SceneDocument: ObservableObject {
         do {
             if try history.setBodyVisibility(shown, for: ids) {
                 error = nil
-                refresh()
+                refresh(retainingVisiblePicks: true)
             }
         } catch { report(error) }
     }
@@ -7197,7 +7197,7 @@ final class SceneDocument: ObservableObject {
         viewportGeneration = UUID()
     }
 
-    private func refresh() {
+    private func refresh(retainingVisiblePicks: Bool = false) {
         clearEdgeInspection()
         let wasEmpty = part.visibleBodies.isEmpty && entry == nil, previous = part
         let priorMeasurementBody = measurementMode == nil ? nil : focusedBody?.version
@@ -7208,10 +7208,27 @@ final class SceneDocument: ObservableObject {
         }
         if let selectedBody, part.active[selectedBody] == nil { self.selectedBody = nil }
         if selectedRecord == nil { selectedFeature = nil }
-        if measurementMode != nil { refreshMeasurement(from: previous, focused: priorMeasurementBody) } else { picks = [] }
+        if measurementMode != nil {
+            refreshMeasurement(from: previous, focused: priorMeasurementBody)
+        } else if retainingVisiblePicks {
+            let visible = Set(visibleGeometry.map(\.version))
+            let retained = picks.filter { visible.contains($0.version) && retainsPickGeometry($0.version, from: previous) }
+            if retained != picks {
+                picks = retained
+                if let last = retained.last { selectedBody = last.version.bodyId }
+            }
+        } else { picks = [] }
         viewportGeneration = UUID()
         if wasEmpty && (!part.visibleBodies.isEmpty || !part.sketches.isEmpty) { fit() }
         scheduleRecovery()
+    }
+
+    // Mesh ordinals stay valid only while the same body and mesh are reused.
+    private func retainsPickGeometry(_ version: BodyVersion, from previous: PartEvaluation) -> Bool {
+        guard previous.package.manifest.documentId == part.package.manifest.documentId,
+              part.active[version.bodyId] == version,
+              let prior = previous.versions[version]?.scene, let current = part.versions[version]?.scene else { return false }
+        return current.solid === prior.solid && current.mesh.id == prior.mesh.id
     }
 
     private func refreshMeasurement(from previous: PartEvaluation, focused priorBody: BodyVersion?) {
@@ -7225,20 +7242,16 @@ final class SceneDocument: ObservableObject {
             }
             return
         }
-        func retainsGeometry(_ version: BodyVersion) -> Bool {
-            guard sameDocument, part.active[version.bodyId] == version,
-                  let prior = previous.versions[version]?.scene, let current = part.versions[version]?.scene else { return false }
-            return current.solid === prior.solid && current.mesh.id == prior.mesh.id
-        }
         if picks.isEmpty {
             let current = focusedBody?.version
-            if !sameDocument || current != priorBody || current.map({ !retainsGeometry($0) }) == true { queueMeasurement() }
+            if !sameDocument || current != priorBody || current.map({ !retainsPickGeometry($0, from: previous) }) == true {
+                queueMeasurement()
+            }
             return
         }
         let wasVisible = Set(previous.package.manifest.bodies.filter(\.visible).map(\.id))
         let newlyHidden = Set(part.package.manifest.bodies.filter { !$0.visible }.map(\.id)).intersection(wasVisible)
-        // Mesh ordinals stay valid only while the same body and mesh are reused.
-        let retained = picks.filter { retainsGeometry($0.version) && !newlyHidden.contains($0.version.bodyId) }
+        let retained = picks.filter { retainsPickGeometry($0.version, from: previous) && !newlyHidden.contains($0.version.bodyId) }
         if retained != picks { picks = retained; selectedBody = retained.last?.version.bodyId }
     }
 

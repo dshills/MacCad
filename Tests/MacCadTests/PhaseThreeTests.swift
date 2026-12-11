@@ -8052,6 +8052,103 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(cone.scene.mesh.conicalFaceKeys.contains(conical))
     }
 
+    @MainActor func testBodyVisibilityKeepsOrdinaryVisibleSubshapePicksForModelingAndMeasure() async throws {
+        let service = geometry
+        let (history, originalStock, _) = try await makeStockHistory(size: Point2(24, 16), thickness: 8, geometry: service)
+        let fixtureProfile = try await add(Feature.rectSketch(Point2(35, 4), Point2(45, 14)), to: history)
+        let fixtureFeature = try await add(Feature.extrude(fixtureProfile.id, distance: 6), to: history)
+        let originalFixture = try bodyFor(fixtureFeature.id, in: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let stock = try XCTUnwrap(document.part.versions[originalStock.version])
+        let fixture = try XCTUnwrap(document.part.versions[originalFixture.version])
+        let baseline = document.part.package.manifest
+        document.orient(.top, animated: false)
+        let size = CGSize(width: 800, height: 600)
+
+        func click(_ point: SIMD3<Double>, kind: SceneDocument.Pick.Kind, on body: EvaluatedBody, additive: Bool = false,
+                   file: StaticString = #filePath, line: UInt = #line) throws -> SceneDocument.Pick {
+            let hit = ViewportPick.findSelection(point: document.camera.screenPoint(point, in: size), size: size,
+                                                 camera: document.camera, bodies: document.visibleGeometry)
+            guard case .solid(let pick)? = hit else {
+                return try XCTUnwrap(nil, "Expected a solid subshape.", file: file, line: line)
+            }
+            XCTAssertEqual(pick.kind, kind, file: file, line: line)
+            XCTAssertEqual(pick.version, body.version, file: file, line: line)
+            document.selectCurrent(pick, additive: additive)
+            return pick
+        }
+        func checkVisible(_ expected: Set<CADID>, file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(document.visibleBodyIDs, expected, file: file, line: line)
+            XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), expected, file: file, line: line)
+        }
+
+        XCTAssertNil(document.measurementMode)
+        checkVisible([stock.id, fixture.id])
+        let edge = try click(SIMD3(12, 0, 8), kind: .edge, on: stock)
+        let staleGeneration = document.viewportGeneration
+        document.toggleBodyVisibility(fixture.id)
+        checkVisible([stock.id])
+        XCTAssertEqual(document.picks, [edge])
+        XCTAssertEqual(document.selectedBody, stock.id)
+        document.select(nil, additive: false, generation: staleGeneration)
+        XCTAssertEqual(document.picks, [edge])
+
+        document.measure()
+        try await waitUntil { if case .reading = document.measurement { return true }; return false }
+        guard case .reading(let reading) = document.measurement else { return XCTFail("Expected an edge length.") }
+        XCTAssertEqual(reading.mode, .length)
+        XCTAssertEqual(reading.magnitude, 24, accuracy: 1e-8)
+        document.finishMeasurement()
+        XCTAssertNil(document.measurementMode)
+
+        document.toggleBodyVisibility(fixture.id)
+        let face = try click(SIMD3(12, 8, 8), kind: .face, on: stock)
+        XCTAssertTrue(document.canBegin(.hole))
+        XCTAssertTrue(document.canSketchOnFace)
+        let names = document.bodyDisplayNames
+        let filter = NavigatorFilter("\(names.label(for: fixture.id)) Visible")
+        let matches = Set(document.part.bodies.filter {
+            filter.matches(names.label(for: $0.id), document.visibleBodyIDs.contains($0.id) ? "Visible" : "Hidden")
+        }.map(\.id))
+        XCTAssertTrue(filter.isActive)
+        XCTAssertEqual(matches, [fixture.id])
+        document.setBodyVisibility(false, for: matches)
+        checkVisible([stock.id])
+        XCTAssertEqual(document.picks, [face])
+        XCTAssertTrue(document.canBegin(.hole))
+        XCTAssertTrue(document.canSketchOnFace)
+
+        document.toggleBodyVisibility(fixture.id)
+        let fixtureFace = try click(SIMD3(40, 9, 6), kind: .face, on: fixture, additive: true)
+        XCTAssertEqual(document.picks, [face, fixtureFace])
+        XCTAssertEqual(document.selectedBody, fixture.id)
+        document.toggleBodyVisibility(fixture.id)
+        checkVisible([stock.id])
+        XCTAssertEqual(document.picks, [face])
+        XCTAssertEqual(document.selectedBody, stock.id)
+
+        document.toggleBodyVisibility(stock.id)
+        checkVisible([])
+        XCTAssertTrue(document.picks.isEmpty)
+        XCTAssertEqual(document.selectedBody, stock.id)
+        XCTAssertFalse(document.canBegin(.hole))
+        XCTAssertFalse(document.canSketchOnFace)
+        document.toggleBodyVisibility(stock.id)
+        checkVisible([stock.id])
+        XCTAssertTrue(document.picks.isEmpty)
+        XCTAssertEqual(document.selectedBody, stock.id)
+
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 7)
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        for original in [stock, fixture] {
+            XCTAssertEqual(document.part.active[original.id], original.version)
+            let current = try XCTUnwrap(document.part.versions[original.version])
+            XCTAssertTrue(current.scene.solid === original.scene.solid)
+            XCTAssertEqual(current.scene.mesh.id, original.scene.mesh.id)
+        }
+    }
+
     @MainActor func testLiveMeasurementsUseExactGeometryAndCurrentUnits() async throws {
         let history = makeHistory()
         for x in [0.0, 50.8] {
