@@ -526,7 +526,7 @@ struct WorkspaceView: View {
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
             || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
             || document.independentInstance != nil
-            || document.explodedEditorID != nil || !document.importIssues.isEmpty
+            || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
         return VStack(spacing: 0) {
             if dedicatedInspector {
                 inspector.frame(maxHeight: .infinity, alignment: .topLeading)
@@ -673,6 +673,7 @@ struct WorkspaceView: View {
                 Menu("Model") {
                     Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
                     Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
+                    Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
                     Button("Exploded View…", action: document.beginExplodedView).disabled(!document.canEditExplodedView)
                     Button("Make Independent…", action: document.beginMakeInstanceIndependent)
                         .disabled(!document.canMakeInstanceIndependent)
@@ -708,7 +709,9 @@ struct WorkspaceView: View {
     }
 
     @ViewBuilder private var inspector: some View {
-        if let explodedEditorID = document.explodedEditorID {
+        if let motionEditorID = document.assemblyMotionEditorID {
+            AssemblyMotionEditor(document: document).id(motionEditorID)
+        } else if let explodedEditorID = document.explodedEditorID {
             ExplodedViewEditor(document: document, openDrawing: openExplodedDrawing).id(explodedEditorID)
         } else if !document.importIssues.isEmpty {
             VStack(alignment: .leading, spacing: 12) {

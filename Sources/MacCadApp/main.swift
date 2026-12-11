@@ -652,6 +652,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func showShopDrawing() { current?.showShopDrawing() }
     @objc private func showExplodedDrawing() { current?.showExplodedDrawing() }
     @objc private func editExplodedView() { current?.sceneDocument.beginExplodedView() }
+    @objc private func editAssemblyMotion() { current?.sceneDocument.beginAssemblyMotion() }
     @objc private func toggleExplodedView() { current?.sceneDocument.toggleSavedExplodedView() }
     @objc private func makeInstanceIndependent() { current?.sceneDocument.beginMakeInstanceIndependent() }
     private func chooseExport(_ format: SceneDocument.ExchangeFormat) {
@@ -767,6 +768,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(showShopDrawing): return doc?.canShowShopDrawing == true
         case #selector(showExplodedDrawing): return doc?.canShowExplodedDrawing == true
         case #selector(editExplodedView): return doc?.canEditExplodedView == true
+        case #selector(editAssemblyMotion): return doc?.canEditAssemblyMotion == true
         case #selector(toggleExplodedView):
             menuItem.title = doc?.isShowingExplodedView == true ? "Show Assembled View" : "Show Exploded View"
             return doc?.canToggleExplodedView == true
@@ -849,6 +851,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         modeling.addItem(.separator())
         add("Make Independent…", #selector(makeInstanceIndependent), to: modeling)
+        add("Assembly Motion…", #selector(editAssemblyMotion), to: modeling)
         add("Measure", #selector(measure), to: modeling)
 
         let view = menu("View")

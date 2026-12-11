@@ -119,6 +119,21 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    enum AssemblyMotionFaceRole: Equatable { case parent, child }
+
+    struct AssemblyMotionFaceSelection: Equatable {
+        let id = UUID()
+        let role: AssemblyMotionFaceRole
+        let jointID: CADID
+        let pick: Pick
+        var bodyID: CADID { pick.version.bodyId }
+        var faceKey: String { pick.key }
+    }
+
+    private struct AssemblyMotionFaceRequest {
+        let role: AssemblyMotionFaceRole, jointID: CADID, excludedBody: CADID?
+    }
+
     struct EdgeInspection {
         enum Reading { case working, measured(length: Double, centroid: SIMD3<Double>), failed(String) }
         let pick: Pick
@@ -188,6 +203,13 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var explodedEditorID: UUID?
     @Published private(set) var isShowingExplodedView = false
     @Published private var explodedDraftLayout: ExplodedViewLayout?
+    @Published private(set) var assemblyMotionEditorID: UUID?
+    @Published private var assemblyMotionCandidate: PartHistory.Candidate?
+    @Published private(set) var assemblyMotionInterference: AssemblyInterference.Report?
+    @Published private(set) var assemblyMotionTravel: [AssemblyInterference.Sample] = []
+    @Published private(set) var assemblyMotionFaceSelection: AssemblyMotionFaceSelection?
+    @Published private var assemblyMotionFaceRequest: AssemblyMotionFaceRequest?
+    private var assemblyMotionRequest: [AssemblyJoint]?
     private var assembledCamera: Camera?
     var camera: Camera {
         get { viewportCamera.value }
@@ -502,7 +524,7 @@ final class SceneDocument: ObservableObject {
     var canStartFeature: Bool {
         if case .none = editingMode {
             return !isWorking && confirmation == nil && pendingImport == nil && !fileFinalizing
-                && explodedEditorID == nil && !isShowingExplodedView
+                && explodedEditorID == nil && !isShowingExplodedView && assemblyMotionEditorID == nil
         }
         return false
     }
@@ -521,7 +543,8 @@ final class SceneDocument: ObservableObject {
             && (command?.kind != .thread || (command?.threadWall != nil && command?.threadRim != nil))
     }
     var canPickInViewport: Bool {
-        !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
+        if assemblyMotionEditorID != nil { return assemblyMotionFaceRequest != nil && !isWorking }
+        return !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
             && independentInstance == nil && confirmation == nil
             && (faceRepair != nil || (!isWorking && preview == nil && (sketch == nil || sketchEdgeProjection != nil)))
     }
@@ -728,6 +751,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var viewportSubshapePicks: [Pick] {
+        if let pick = assemblyMotionFaceSelection?.pick { return [pick] }
         guard showsModelInputs, !isChoosingSketchPlane, !isEditingParameters else { return [] }
         if let projection = sketchEdgeProjection { return [projection.source].compactMap { $0 } }
         switch editingMode {
@@ -779,9 +803,11 @@ final class SceneDocument: ObservableObject {
     }
 
     var showsUncommittedGeometry: Bool {
-        confirmation != nil || isEditingParameters ? reviewView == .proposed && (confirmation != nil || preview != nil) : preview != nil
+        if assemblyMotionCandidate != nil { return true }
+        return confirmation != nil || isEditingParameters ? reviewView == .proposed && (confirmation != nil || preview != nil) : preview != nil
     }
     var displayPart: PartEvaluation {
+        if let assemblyMotionCandidate { return assemblyMotionCandidate.result }
         if let confirmation { return reviewView == .proposed ? confirmation.result : part }
         return showsUncommittedGeometry ? preview?.result ?? authoringPart : authoringPart
     }
@@ -797,17 +823,17 @@ final class SceneDocument: ObservableObject {
 
     var focusedBodies: [EvaluatedBody] {
         let evaluation = authoringPart
-        if let selectedBody, let version = evaluation.active[selectedBody], let body = evaluation.versions[version] { return [body] }
+        if let selectedBody, let version = evaluation.active[selectedBody], let body = evaluation.assembledBody(version) { return [body] }
         guard let feature = selectedRecord else { return [] }
-        return outputBodies(of: feature, in: evaluation).compactMap { evaluation.active[$0.id].flatMap { evaluation.versions[$0] } }
+        return outputBodies(of: feature, in: evaluation).compactMap { evaluation.active[$0.id].flatMap(evaluation.assembledBody) }
     }
     var focusedBody: EvaluatedBody? { let bodies = focusedBodies; return bodies.count == 1 ? bodies.first : nil }
     var inspectedBodies: [EvaluatedBody] {
         guard selectedFeature == nil && selectedBody == nil else { return focusedBodies }
-        return showsBodyIsolation ? visibleGeometry : authoringPart.bodies
+        return showsBodyIsolation ? visibleGeometry : authoringPart.assembledBodies
     }
     var blueprintDimensionBodies: [EvaluatedBody] {
-        let visible = visibleGeometry
+        let visible = visibleGeometry.filter { displayPart.assembly.bodies[$0.id] == nil }
         if let selectedBody { return visible.filter { $0.id == selectedBody } }
         if let feature = selectedRecord, !feature.outputs.isEmpty {
             let outputs = Set(feature.outputs.map(\.bodyId))
@@ -921,7 +947,8 @@ final class SceneDocument: ObservableObject {
                 return displayed.versions[version]
             }
         }
-        let bodies = displayed.visibleBodies
+        let bodies = featureInsertion == nil && (assemblyMotionEditorID != nil || command == nil && sketch == nil)
+            ? displayed.visibleAssembledBodies : displayed.visibleBodies
         guard showsBodyIsolation, let ids = bodyIsolation?.ids else { return bodies }
         return bodies.filter { ids.contains($0.id) }
     }
@@ -930,7 +957,7 @@ final class SceneDocument: ObservableObject {
         guard showsUncommittedGeometry else { return IndexSet() }
         return IndexSet(bodies.indices.filter { index in
             let body = bodies[index]
-            guard part.active[body.id] == body.version, let original = part.versions[body.version] else { return true }
+            guard part.active[body.id] == body.version, let original = part.assembledBody(body.version) else { return true }
             return body.scene.solid !== original.scene.solid
         })
     }
@@ -1179,7 +1206,7 @@ final class SceneDocument: ObservableObject {
         let assemblyPaths = assemblyNavigator.breadcrumbsByBody
         let isolated = showsBodyIsolation ? (bodyIsolation?.ids ?? []) : []
         var bodies = manifest.bodies.compactMap { record -> ExportScope.Body? in
-            guard let version = part.active[record.id], let body = part.versions[version] else { return nil }
+            guard let version = part.active[record.id], let body = part.assembledBody(version) else { return nil }
             return ExportScope.Body(id: record.id, label: names.label(for: record.id),
                                     assemblyPath: assemblyPaths[record.id] ?? [], visible: record.visible,
                                     item: .init(solid: body.scene.solid, name: record.name, rgba: body.rgba),
@@ -1193,6 +1220,8 @@ final class SceneDocument: ObservableObject {
                            isolatedBodyIDs: isolated, problems: manifest.features.compactMap {
                                guard let state = part.states[$0.id], state.message != nil else { return nil }
                                return "\($0.name) · \(state.title)"
+                           } + assemblyMotionJoints.compactMap { joint in
+                               part.assembly.diagnostics[joint.id].map { "\(joint.name) · \($0)" }
                            })
     }
 
@@ -1412,7 +1441,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func sectionAligned(to pick: Pick) async throws -> ViewportSection? {
-        guard sectionAlignmentPick == pick, let body = part.versions[pick.version] else { return nil }
+        guard sectionAlignmentPick == pick, let body = part.assembledBody(pick.version) else { return nil }
         let plane = try await geometry.plane(ofFace: pick.key, on: body.scene.solid, meshOrdinal: pick.meshOrdinal)
         try Task.checkCancellation()
         guard sectionAlignmentPick == pick else { return nil }
@@ -6257,6 +6286,7 @@ final class SceneDocument: ObservableObject {
 
     func cancelCommand() {
         guard !fileFinalizing else { return }
+        if assemblyMotionFaceRequest != nil { assemblyMotionFaceRequest = nil; viewportGeneration = UUID(); return }
         if explodedEditorID != nil { closeExplodedEditor(); return }
         if isShowingExplodedView { showExplodedView(false); return }
         if confirmation != nil { cancelSketchEditing(); return }
@@ -6316,6 +6346,7 @@ final class SceneDocument: ObservableObject {
     func cancelEditing() {
         guard !fileFinalizing else { return }
         if commandSearch { commandSearch = false; return }
+        if assemblyMotionEditorID != nil { cancelAssemblyMotion(); return }
         if !editing, measurementMode != nil { finishMeasurement(); return }
         if !editing { picks = []; selectedBody = nil; selectedFeature = nil }
         resolveImport(accept: false); cancelLoad(); restoreReviewCamera()
@@ -6352,9 +6383,190 @@ final class SceneDocument: ObservableObject {
 
     func setUnits(_ unit: LengthUnit) { mutate { $0.manifest.displayLengthUnit = unit } }
 
+    var canEditAssemblyMotion: Bool {
+        canStartFeature && !saving && !commandSearch && (part.active.count >= 2 || !assemblyMotionJoints.isEmpty)
+    }
+
+    var assemblyMotionJoints: [AssemblyJoint] { part.package.manifest.assemblyJoints }
+    var assemblyMotionDiagnostics: [CADID: String] { displayPart.assembly.diagnostics }
+    var assemblyMotionFaceRole: AssemblyMotionFaceRole? { assemblyMotionFaceRequest?.role }
+    var assemblyMotionExcludedBody: CADID? { assemblyMotionFaceRequest?.excludedBody }
+
+    func pickAssemblyMotionFace(_ role: AssemblyMotionFaceRole, jointID: CADID, excluding body: CADID?) {
+        guard assemblyMotionEditorID != nil, !isWorking else { return }
+        if assemblyMotionFaceRequest?.role == role, assemblyMotionFaceRequest?.jointID == jointID {
+            assemblyMotionFaceRequest = nil
+        } else {
+            assemblyMotionFaceRequest = .init(role: role, jointID: jointID, excludedBody: body)
+        }
+        assemblyMotionFaceSelection = nil
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    private func selectAssemblyMotionFace(_ pick: Pick?) {
+        guard let request = assemblyMotionFaceRequest else { return }
+        guard let pick, pick.kind == .face, !pick.key.isEmpty, pick.version.bodyId != request.excludedBody,
+              part.active[pick.version.bodyId] == pick.version,
+              part.versions[pick.version]?.scene.mesh.hasPersistentPlanarFace(for: pick.key) == true else {
+            error = "Choose a visible planar face on a different body."
+            return
+        }
+        assemblyMotionFaceRequest = nil
+        assemblyMotionFaceSelection = .init(role: request.role, jointID: request.jointID, pick: pick)
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    func assemblyMotionAxis(for joint: CADID) -> SIMD3<Double>? {
+        displayPart.assembly.axisByJoint[joint]?.direction
+    }
+
+    func beginAssemblyMotion() {
+        guard canEditAssemblyMotion else { return }
+        finishMeasurement()
+        assemblyMotionEditorID = UUID()
+        picks = []
+        error = nil
+        if !assemblyMotionJoints.isEmpty { checkCurrentAssemblyInterference() }
+    }
+
+    func assemblyMotionDraftChanged() {
+        guard assemblyMotionEditorID != nil else { return }
+        if isWorking { cancelLoad() }
+        clearAssemblyMotionPreview()
+        error = nil
+    }
+
+    private func clearAssemblyMotionPreview() {
+        assemblyMotionRequest = nil
+        assemblyMotionCandidate = nil
+        assemblyMotionInterference = nil
+        assemblyMotionTravel = []
+        viewportGeneration = UUID()
+    }
+
+    func canApplyAssemblyMotion(_ joints: [AssemblyJoint]) -> Bool {
+        assemblyMotionEditorID != nil && !isWorking && !saving && !fileFinalizing
+            && joints != assemblyMotionJoints && joints == assemblyMotionRequest && assemblyMotionCandidate != nil
+    }
+
+    private func capturingAssemblyClocking(_ joints: [AssemblyJoint]) async throws -> [AssemblyJoint] {
+        let saved = Dictionary(uniqueKeysWithValues: assemblyMotionJoints.map { ($0.id, $0) })
+        let authored = part
+        func capture(_ anchor: AssemblyJoint.Anchor, prior: AssemblyJoint.Anchor?) async throws -> AssemblyJoint.Anchor {
+            guard anchor != prior else { return anchor }
+            guard let version = authored.active[anchor.bodyID], let body = authored.versions[version] else {
+                throw SketchError.invalid("Choose a face on an available body.")
+            }
+            return try await anchor.capturingClocking(for: body, using: geometry)
+        }
+        var prepared: [AssemblyJoint] = []
+        for joint in joints {
+            try Task.checkCancellation()
+            let before = saved[joint.id]
+            let parent = try await capture(joint.parent, prior: before?.parent)
+            let child = try await capture(joint.child, prior: before?.child)
+            prepared.append(try AssemblyJoint(id: joint.id, name: joint.name, kind: joint.kind, parent: parent, child: child,
+                                              position: joint.position, minimum: joint.minimum, maximum: joint.maximum))
+        }
+        return prepared
+    }
+
+    private func checkCurrentAssemblyInterference() {
+        guard let editor = assemblyMotionEditorID else { return }
+        run(previewing: true) { document in
+            let report = try await document.interferenceReport(for: document.part)
+            try Task.checkCancellation()
+            guard document.assemblyMotionEditorID == editor else { return }
+            document.assemblyMotionInterference = report
+            document.viewportGeneration = UUID()
+        }
+    }
+
+    private func interferenceReport(for evaluation: PartEvaluation) async throws -> AssemblyInterference.Report {
+        let report = try await AssemblyInterference.check(bodies: evaluation.assembledBodies,
+                                                         moving: Set(evaluation.active.keys), using: geometry)
+        return .init(overlaps: report.overlaps, issues: report.issues + evaluation.assembly.diagnostics.values.sorted().map {
+            .poseUnavailable($0)
+        })
+    }
+
+    func previewAssemblyMotion(_ joints: [AssemblyJoint]) {
+        guard let editor = assemblyMotionEditorID, !saving, !fileFinalizing else { return }
+        assemblyMotionFaceRequest = nil
+        assemblyMotionFaceSelection = nil
+        clearAssemblyMotionPreview()
+        run(previewing: true) { document in
+            let prepared = try await document.capturingAssemblyClocking(joints)
+            let candidate = try await document.history.prepareAssemblyJoints(prepared)
+            let report = try await document.interferenceReport(for: candidate.result)
+            try Task.checkCancellation()
+            guard document.assemblyMotionEditorID == editor else { return }
+            document.assemblyMotionRequest = joints
+            document.assemblyMotionInterference = report
+            document.assemblyMotionCandidate = candidate
+            document.viewportGeneration = UUID()
+        }
+    }
+
+    func applyAssemblyMotion() {
+        guard let request = assemblyMotionRequest, canApplyAssemblyMotion(request), let candidate = assemblyMotionCandidate else { return }
+        do { try accept(candidate) } catch { report(error) }
+    }
+
+    func detachAssemblyJoint(_ id: CADID) {
+        guard assemblyMotionEditorID != nil, !isWorking, !saving, !fileFinalizing else { return }
+        run { document in
+            let candidate = try await document.history.prepareAssemblyDetach(id)
+            try Task.checkCancellation()
+            try document.accept(candidate)
+        }
+    }
+
+    func checkAssemblyTravel(_ id: CADID, joints: [AssemblyJoint]) {
+        guard let editor = assemblyMotionEditorID, !isWorking, !saving, !fileFinalizing else { return }
+        assemblyMotionTravel = []
+        run(previewing: true) { document in
+            let prepared = try await document.capturingAssemblyClocking(joints)
+            guard let index = prepared.firstIndex(where: { $0.id == id }), prepared[index].kind != .fixed else {
+                throw SketchError.invalid("Choose a hinge or slider to check travel.")
+            }
+            let joint = prepared[index], before = document.part
+            let saved = document.assemblyMotionJoints.first(where: { $0.id == id })?.position ?? 0
+            let start = min(joint.maximum, max(joint.minimum, saved))
+            var moving: Set<CADID> = [joint.child.bodyID], previousCount = 0
+            while previousCount != moving.count {
+                previousCount = moving.count
+                for link in prepared where moving.contains(link.parent.bodyID) { moving.insert(link.child.bodyID) }
+            }
+            let samples = try await AssemblyInterference.checkTravel(from: start, to: joint.position, moving: moving,
+                                                                    using: document.geometry) { value in
+                var configuration = prepared
+                configuration[index] = try joint.withPosition(value)
+                let result = try await AssemblyJoint.solve(configuration, in: before, using: document.geometry)
+                if let failure = result.diagnostics.values.sorted().first { throw SketchError.invalid(failure) }
+                return before.bodies.map { result.bodies[$0.id] ?? $0 }
+            }
+            try Task.checkCancellation()
+            guard document.assemblyMotionEditorID == editor else { return }
+            document.assemblyMotionTravel = samples
+        }
+    }
+
+    func cancelAssemblyMotion() {
+        guard assemblyMotionEditorID != nil else { return }
+        cancelLoad()
+        assemblyMotionEditorID = nil
+        assemblyMotionFaceRequest = nil
+        assemblyMotionFaceSelection = nil
+        clearAssemblyMotionPreview()
+        error = nil
+    }
+
     var canEditExplodedView: Bool {
         guard case .none = editingMode else { return false }
-        return explodedEditorID == nil && featureInsertion == nil && !isWorking && !saving
+        return explodedEditorID == nil && assemblyMotionEditorID == nil && featureInsertion == nil && !isWorking && !saving
             && !fileFinalizing && !commandSearch && confirmation == nil && pendingImport == nil && !part.bodies.isEmpty
     }
 
@@ -6389,7 +6601,7 @@ final class SceneDocument: ObservableObject {
     func validateExplodedPlacement(_ layout: ExplodedViewLayout?) throws {
         guard let offsets = layout?.offsets else { return }
         let range = -SketchCoordinateSpace.worldLimit...SketchCoordinateSpace.worldLimit
-        for body in part.bodies {
+        for body in part.assembledBodies {
             guard let offset = offsets[body.id] else { continue }
             let bounds = body.scene.properties
             for axis in 0..<3 where !range.contains(bounds.minimum[axis] + offset[axis])
@@ -6853,6 +7065,7 @@ final class SceneDocument: ObservableObject {
 
     func select(_ pick: Pick?, additive: Bool, generation: UUID) {
         guard generation == viewportGeneration, pick != nil || !additive else { return }
+        if assemblyMotionFaceRequest != nil, canPickInViewport { selectAssemblyMotionFace(pick); return }
         if let repair = faceRepair {
             if let pick, pick.kind == .face, pick.version == repair.body?.version { selectReplacementFace(pick.key) }
             else if pick == nil { selectReplacementFace(nil) }
@@ -7072,7 +7285,7 @@ final class SceneDocument: ObservableObject {
 
     private func matchesMeasurementGeometry(_ pick: Pick) -> Bool {
         guard part.active[pick.version.bodyId] == pick.version,
-              let mesh = part.versions[pick.version]?.scene.mesh else { return false }
+              let mesh = part.assembledBody(pick.version)?.scene.mesh else { return false }
         guard let filter = measurementAnalyticFilter else { return true }
         switch pick.kind {
         case .face:
@@ -7267,12 +7480,12 @@ final class SceneDocument: ObservableObject {
     }
 
     private func clearanceSolid(_ id: CADID, in evaluation: PartEvaluation) -> Solid? {
-        evaluation.active[id].flatMap { evaluation.versions[$0]?.scene.solid }
+        evaluation.active[id].flatMap { evaluation.assembledBody($0)?.scene.solid }
     }
 
     private func measurementSolid(for pick: Pick) throws -> Solid {
         guard !pick.key.isEmpty || pick.meshOrdinal != nil, part.active[pick.version.bodyId] == pick.version,
-              let solid = part.versions[pick.version]?.scene.solid else {
+              let solid = part.assembledBody(pick.version)?.scene.solid else {
             throw SketchError.invalid("The selection is missing or ambiguous.")
         }
         return solid
@@ -7483,6 +7696,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func closeEditor(restoringSketchSelection: Bool = false) {
+        if assemblyMotionEditorID != nil { cancelAssemblyMotion() }
         if explodedEditorID != nil || isShowingExplodedView { closeExplodedEditor() }
         clearEdgeInspection(); retireSketchSolves()
         canceledSketchGestures.removeAll()
@@ -7534,7 +7748,7 @@ final class SceneDocument: ObservableObject {
     private func retainsPickGeometry(_ version: BodyVersion, from previous: PartEvaluation) -> Bool {
         guard previous.package.manifest.documentId == part.package.manifest.documentId,
               part.active[version.bodyId] == version,
-              let prior = previous.versions[version]?.scene, let current = part.versions[version]?.scene else { return false }
+              let prior = previous.assembledBody(version)?.scene, let current = part.assembledBody(version)?.scene else { return false }
         return current.solid === prior.solid && current.mesh.id == prior.mesh.id
     }
 

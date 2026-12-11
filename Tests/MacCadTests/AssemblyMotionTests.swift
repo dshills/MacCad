@@ -1,0 +1,176 @@
+import Foundation
+import MacCadSketch
+import simd
+import XCTest
+@testable import MacCad
+@testable import MacCadCore
+
+final class AssemblyMotionTests: XCTestCase {
+    @MainActor func testSliderSamplesInteriorInterferenceAndExportsTheSavedPose() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse, geometry: service)
+        let (_, runnerExtrusion) = try await makeStock(in: history, size: Point2(20, 10), origin: Point2(60, 0), thickness: 4)
+        let runner = try bodyFor(runnerExtrusion.id, in: history)
+        let stopProfile = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: .rectangle(Point2(7, 3), Point2(13, 7)), planeOffset: 7)),
+                                        inputs: [.datum(.xy)], name: "Stop profile", to: history)
+        let stopExtrusion = try await add(Feature.extrude(stopProfile.id, distance: 2), to: history)
+        let stop = try bodyFor(stopExtrusion.id, in: history)
+        XCTAssertTrue(try history.setBodyVisibility(false, for: [stop.id]))
+        let parent = try await anchor(base, normal: SIMD3(0, 0, 1), service: service)
+        let child = try await anchor(runner, normal: SIMD3(0, 0, -1), service: service)
+        let joint = try AssemblyJoint(name: "Linear travel", kind: .slider, parent: parent, child: child, maximum: 12)
+        try history.commit(await history.prepareAssemblyJoints([joint]))
+
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let before = document.part
+        XCTAssertEqual(CommandSearch.Command.matching("Assembly Motion", in: document).first, .assemblyMotion)
+        document.beginAssemblyMotion()
+        try await waitUntil(iterations: 800) { !document.isWorking }
+        XCTAssertEqual(document.assemblyMotionInterference?.overlaps.count, 0)
+        document.pickAssemblyMotionFace(.parent, jointID: joint.id, excluding: runner.id)
+        XCTAssertTrue(document.canPickInViewport)
+        document.select(.init(kind: .face, version: runner.version, key: child.faceKey), additive: false,
+                        generation: document.viewportGeneration)
+        XCTAssertNil(document.assemblyMotionFaceSelection)
+        document.select(.init(kind: .face, version: base.version, key: parent.faceKey), additive: false,
+                        generation: document.viewportGeneration)
+        XCTAssertEqual(document.assemblyMotionFaceSelection?.bodyID, base.id)
+        XCTAssertFalse(document.canPickInViewport)
+        let moved = try joint.withPosition(12)
+        document.previewAssemblyMotion([moved])
+        try await waitUntil(iterations: 800) { !document.isWorking }
+        XCTAssertNil(document.error)
+        XCTAssertTrue(document.canApplyAssemblyMotion([moved]))
+        XCTAssertEqual(document.part.package.manifest, before.package.manifest)
+        XCTAssertEqual(try XCTUnwrap(document.visibleGeometry.first { $0.id == runner.id }).scene.properties.minimum.z, 12, accuracy: 1e-7)
+        document.checkAssemblyTravel(joint.id, joints: [moved])
+        try await waitUntil(iterations: 800) { !document.isWorking }
+        let samples = document.assemblyMotionTravel
+        XCTAssertEqual(samples.map(\.value), [0, 3, 6, 9, 12])
+        XCTAssertEqual(samples.map { $0.report.overlaps.count }, [0, 0, 1, 0, 0])
+        XCTAssertTrue(samples.allSatisfy { $0.report.isComplete })
+        let overlap = try XCTUnwrap(samples.dropFirst(2).first?.report.overlaps.first)
+        XCTAssertEqual(Set([overlap.firstBodyID, overlap.secondBodyID]), [runner.id, stop.id])
+        XCTAssertEqual(overlap.volume, 48, accuracy: 1e-7)
+
+        document.cancelAssemblyMotion()
+        XCTAssertEqual(document.part.package.manifest, before.package.manifest)
+        XCTAssertEqual(try XCTUnwrap(document.visibleGeometry.first { $0.id == runner.id }).scene.properties.minimum.z, 0, accuracy: 1e-7)
+        document.beginAssemblyMotion()
+        document.previewAssemblyMotion([moved])
+        try await waitUntil(iterations: 800) { !document.isWorking }
+        XCTAssertTrue(document.canApplyAssemblyMotion([moved]), document.error ?? "")
+        document.applyAssemblyMotion()
+        XCTAssertEqual(document.part.package.manifest.revision, before.package.manifest.revision + 1)
+        XCTAssertEqual(document.part.package.manifest.features, before.package.manifest.features)
+        document.undo()
+        XCTAssertEqual(document.assemblyMotionJoints.first?.position, 0)
+        document.redo()
+        XCTAssertEqual(document.assemblyMotionJoints.first?.position, 12)
+        let (reopened, url) = try await saveAndReopenDocument(document, named: "Actuator.maccad", geometry: service)
+        defer { reopened.cancelOperations() }
+        let scope = reopened.exportScope()
+        let placed = try XCTUnwrap(scope.bodies.first { $0.id == runner.id })
+        XCTAssertEqual(placed.properties.minimum.z, 12, accuracy: 1e-7)
+        XCTAssertEqual(placed.properties.maximum.z, 16, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(reopened.part.versions[runner.version]).scene.properties.minimum.x, 60, accuracy: 1e-7)
+        let step = url.deletingLastPathComponent().appendingPathComponent("Placed runner.step")
+        let stl = url.deletingLastPathComponent().appendingPathComponent("Placed runner.stl")
+        try await service.writeSTEP([placed.item], to: step)
+        try await service.writeSTL([placed.item], to: stl)
+        let exchanged = try await service.scene(for: service.readSTEP(step))
+        assertDistance(exchanged.properties.minimum, placed.properties.minimum, accuracy: 1e-7)
+        let bytes = try Data(contentsOf: stl)
+        XCTAssertGreaterThan(bytes.count, 84)
+        let coordinates = stride(from: 84, to: bytes.count, by: 50).flatMap { triangle in
+            [20, 32, 44].map { offset in
+                Float(bitPattern: bytes.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: triangle + offset, as: UInt32.self)) })
+            }
+        }
+        XCTAssertEqual(try XCTUnwrap(coordinates.min()), 12, accuracy: 1e-5)
+        XCTAssertEqual(try XCTUnwrap(coordinates.max()), 16, accuracy: 1e-5)
+    }
+
+    @MainActor func testHingeKeepsParentClockingAndFixedGrandchildAndDetachesAtTheCurrentPose() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), origin: Point2(3, 8), thickness: 5,
+                                                           direction: .reverse, geometry: service)
+        let (_, armExtrusion) = try await makeStock(in: history, size: Point2(14, 3), origin: Point2(40, 2), thickness: 4)
+        let arm = try bodyFor(armExtrusion.id, in: history)
+        let (_, tipExtrusion) = try await makeStock(in: history, size: Point2(4, 2), origin: Point2(65, 0), thickness: 1)
+        let tip = try bodyFor(tipExtrusion.id, in: history)
+        let top = try await anchor(base, normal: SIMD3(0, 0, 1), service: service)
+        let side = try await anchor(arm, normal: SIMD3(-1, 0, 0), service: service)
+        let tipFoot = try await anchor(tip, normal: SIMD3(0, 0, -1), service: service)
+        let armEnd = try await anchor(arm, normal: SIMD3(1, 0, 0), service: service)
+        let hinge = try AssemblyJoint(name: "Swing", kind: .hinge, parent: top, child: side, maximum: .pi)
+        let fixed = try AssemblyJoint(name: "Tool tip", kind: .fixed, parent: armEnd, child: tipFoot)
+        try history.commit(await history.prepareAssemblyJoints([fixed, hinge]))
+        let rest = history.current
+        let rotation = simd_quatd(angle: .pi / 2, axis: SIMD3(0, 0, 1))
+        let shift = SIMD3<Double>(9, -4, 6)
+        _ = try await add(.transform(.init(rotation: SIMD3(0, 0, .pi / 2), translation: shift)), inputs: [.target(base.version)], to: history)
+        let reposed = history.current
+        XCTAssertTrue(reposed.assembly.diagnostics.isEmpty)
+        for body in [arm, tip] {
+            let before = try XCTUnwrap(rest.assembly.placements[body.id])
+            let after = try XCTUnwrap(reposed.assembly.placements[body.id])
+            assertDistance(after.translation, rotation.act(before.translation) + shift, accuracy: 1e-7)
+            assertDistance(after.rotation.act(SIMD3(1, 2, 3)), rotation.act(before.rotation.act(SIMD3(1, 2, 3))), accuracy: 1e-7)
+        }
+
+        try history.commit(await history.prepareAssemblyJoints([fixed, hinge.withPosition(.pi / 2)]))
+        let beforeDetach = history.current
+        let assemblyAxis = try XCTUnwrap(beforeDetach.assembly.axisByJoint[hinge.id])
+        let swing = simd_quatd(angle: .pi / 2, axis: assemblyAxis.direction)
+        let restArm = try XCTUnwrap(reposed.assembly.placements[arm.id])
+        let turned = try XCTUnwrap(beforeDetach.assembly.placements[arm.id])
+        assertDistance(turned.translation, assemblyAxis.origin + swing.act(restArm.translation - assemblyAxis.origin), accuracy: 1e-7)
+        try history.commit(await history.prepareAssemblyDetach(hinge.id))
+        let detached = try await roundTrip(history, named: "Detached arm.maccad")
+        XCTAssertEqual(detached.package.manifest.assemblyJoints.map(\.id), [fixed.id])
+        XCTAssertTrue(detached.assembly.diagnostics.isEmpty)
+        for body in [arm, tip] {
+            let expected = try XCTUnwrap(beforeDetach.assembledBodies.first { $0.id == body.id }).scene.properties
+            let actual = try XCTUnwrap(detached.assembledBodies.first { $0.id == body.id }).scene.properties
+            assertBounds(actual, min: expected.minimum, max: expected.maximum, accuracy: 1e-7)
+        }
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.assemblyJoints.map(\.id), [fixed.id, hinge.id])
+    }
+
+    @MainActor func testAssemblyRejectsCyclesAndOpensWithRepairableLostFaces() async throws {
+        let service = geometry
+        let (history, base, baseExtrusion) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, geometry: service)
+        let (_, childExtrusion) = try await makeStock(in: history, size: Point2(8, 4), origin: Point2(30, 0), thickness: 4)
+        let child = try bodyFor(childExtrusion.id, in: history)
+        let parentAnchor = try await anchor(base, normal: SIMD3(0, 0, 1), service: service)
+        let childAnchor = try await anchor(child, normal: SIMD3(0, 0, -1), service: service)
+        let joint = try AssemblyJoint(name: "Mate", kind: .fixed, parent: parentAnchor, child: childAnchor)
+        let reversed = try AssemblyJoint(name: "Loop", kind: .fixed, parent: childAnchor, child: parentAnchor)
+        XCTAssertThrowsError(try AssemblyJoint.validate([joint, reversed]))
+        XCTAssertThrowsError(try AssemblyJoint.validate([joint, joint]))
+        let baseline = history.current.package.manifest
+        let oldWire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(baseline)) as? [String: Any])
+        XCTAssertNil(oldWire["assemblyJoints"])
+        try history.commit(await history.prepareAssemblyJoints([joint]))
+        try await edit(history, deletingOrSuppressing: baseExtrusion.id) { package in
+            let index = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == baseExtrusion.id })
+            package.manifest.features[index].enabled = false
+        }
+        let reopened = try await roundTrip(history, named: "Repairable joint.maccad")
+        XCTAssertNotNil(reopened.assembly.diagnostics[joint.id])
+        XCTAssertTrue(reopened.assembly.placements.isEmpty)
+        XCTAssertEqual(reopened.package.manifest.assemblyJoints, [joint])
+        let survivor = try XCTUnwrap(reopened.assembledBody(child.version))
+        assertDistance(survivor.scene.properties.minimum, child.scene.properties.minimum, accuracy: 1e-7)
+        try history.commit(await history.prepareAssemblyJoints([]))
+        XCTAssertTrue(history.current.assembly.diagnostics.isEmpty)
+    }
+
+    private func anchor(_ body: EvaluatedBody, normal: SIMD3<Double>, service: GeometryService) async throws -> AssemblyJoint.Anchor {
+        let key = try await body.planarFace(normal: normal, geometry: service)
+        return try await AssemblyJoint.Anchor(bodyID: body.id, faceKey: key).capturingClocking(for: body, using: service)
+    }
+}

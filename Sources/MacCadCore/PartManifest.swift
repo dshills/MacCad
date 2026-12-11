@@ -731,6 +731,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
     private var drawingLayouts: [ShopDrawingSettings]?
     public var shopDrawings: [ShopDrawingSettings] { drawingLayouts ?? [] }
     private var explodedLayout: ExplodedViewLayout?
+    private var savedAssemblyJoints: [AssemblyJoint]?
+    public var assemblyJoints: [AssemblyJoint] { savedAssemblyJoints ?? [] }
     public var explodedView: ExplodedViewLayout? {
         get { explodedLayout }
         set { explodedLayout = newValue?.groups.isEmpty == false ? newValue : nil }
@@ -741,12 +743,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case bodies, sketchVisibility, payloads, writtenWithOCCT
         case drawingLayouts = "shopDrawings"
         case explodedLayout = "explodedView"
+        case savedAssemblyJoints = "assemblyJoints"
     }
 
     public init(occt: String, documentId: CADID = CADID()) {
         self.documentId = documentId; revision = 0; displayLengthUnit = .mm
         features = []; parameters = nil; bodies = []; sketchVisibility = [:]; payloads = []; writtenWithOCCT = occt
-        drawingLayouts = nil; explodedLayout = nil
+        drawingLayouts = nil; explodedLayout = nil; savedAssemblyJoints = nil
     }
 
     public mutating func reidentify(_ id: CADID) { documentId = id }
@@ -785,7 +788,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-                                                           "shopDrawings", "explodedView"])
+                                                           "shopDrawings", "explodedView", "assemblyJoints"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
         documentId = try object.get("documentId"); revision = try object.get("revision")
         displayLengthUnit = try object.get("displayLengthUnit"); features = try object.get("features")
@@ -796,6 +799,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         drawingLayouts = drawings?.isEmpty == false ? drawings : nil
         let layout: ExplodedViewLayout? = try object.getPresent("explodedView")
         explodedView = layout
+        let joints: [AssemblyJoint]? = try object.getPresent("assemblyJoints")
+        try setAssemblyJoints(joints ?? [])
         try validate()
     }
 
@@ -806,6 +811,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
 
     public mutating func setParameters(_ values: [DocumentParameter]) { parameters = values.isEmpty ? nil : values }
     public func parameterValues() throws -> [String: ParameterValue] { try DocumentParameter.values(of: parameters ?? []) }
+
+    public mutating func setAssemblyJoints(_ joints: [AssemblyJoint]) throws {
+        try AssemblyJoint.validate(joints)
+        savedAssemblyJoints = joints.isEmpty ? nil : joints
+    }
+
+    mutating func clearAssemblyJoints() { savedAssemblyJoints = nil }
 
     public mutating func renameParameter(_ oldName: String, to newName: String) throws {
         let definitions = parameters ?? []
@@ -872,6 +884,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     func validateResolved() throws {
+        if !assemblyJoints.isEmpty && features.contains(where: { !$0.projectedEdgeInputs.isEmpty }) {
+            throw SketchError.invalid("Assembly joints require a part without linked solid-edge projections. Make those sketch projections independent first.")
+        }
         var identities: Set<CADID> = [documentId]
         func define(_ id: CADID) throws {
             guard identities.insert(id).inserted else { throw SketchError.invalid("Duplicate document identity.") }
@@ -1072,6 +1087,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
         }
         guard bodies.count == bodyIds.count, Set(bodies.map(\.id)) == bodyIds, referencedPayloads == requiredPayloads else {
             throw SketchError.invalid("Body or payload records do not match their features.")
+        }
+        for joint in assemblyJoints {
+            try define(joint.id)
+        }
+        let jointBodyIDs = Set(assemblyJoints.flatMap { [$0.parent.bodyID, $0.child.bodyID] })
+        guard jointBodyIDs.intersection(identities).isSubset(of: bodyIds) else {
+            throw SketchError.invalid("An assembly joint references an identity that is not a body.")
         }
         // A removed body may leave a drawing in place for Undo. It cannot resolve to any other kind of identity.
         guard drawingBodyIDs.intersection(identities).isSubset(of: bodyIds) else {

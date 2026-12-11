@@ -1,5 +1,6 @@
 import Foundation
 import MacCadSketch
+import simd
 
 @MainActor
 public final class PartHistory {
@@ -48,6 +49,64 @@ public final class PartHistory {
         try Task.checkCancellation()
         guard generation == preparing else {
             throw SketchError.invalid("The document changed while preparing the independent body.")
+        }
+        return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
+    }
+
+    public func prepareAssemblyJoints(_ joints: [AssemblyJoint]) async throws -> Candidate {
+        var package = current.package
+        try package.manifest.setAssemblyJoints(joints)
+        return try await prepareAssemblyChange(package)
+    }
+
+    /// Removes the mating relationship and retains its last verified world pose as an editable move.
+    public func prepareAssemblyDetach(_ id: CADID) async throws -> Candidate {
+        let before = current
+        let joints = before.package.manifest.assemblyJoints
+        guard let joint = joints.first(where: { $0.id == id }),
+              let placement = before.assembly.placements[joint.child.bodyID],
+              let target = before.active[joint.child.bodyID], let posed = before.assembledBody(target) else {
+            throw SketchError.invalid("Repair the joint before detaching at its current pose, or remove it to restore the authored position.")
+        }
+        let basis = simd_double3x3(placement.rotation)
+        let horizontal = hypot(basis.columns.0.x, basis.columns.0.y)
+        let pitch = atan2(-basis.columns.0.z, horizontal)
+        let yaw = horizontal > 1e-12 ? atan2(basis.columns.0.y, basis.columns.0.x) : atan2(-basis.columns.1.x, basis.columns.1.y)
+        let roll = horizontal > 1e-12 ? atan2(basis.columns.1.z, basis.columns.2.z) : 0
+        let transform = RigidTransform(rotation: SIMD3(roll, pitch, yaw), translation: placement.translation)
+        let move = Feature(.transform(transform), inputs: [.target(target)], name: "Detached Assembly Placement")
+        var package = before.package
+        package.manifest.features.append(move)
+        try package.manifest.setAssemblyJoints(joints.filter { $0.id != id })
+        let candidate = try await prepareAssemblyChange(package)
+        guard let after = candidate.result.assembledBodies.first(where: { $0.id == target.bodyId }),
+              candidate.result.states[move.id] == .valid else {
+            throw SketchError.invalid("The detached body could not keep its verified pose.")
+        }
+        let reference = posed.scene.properties, baked = after.scene.properties
+        let overlap = try await evaluator.geometry.overlapVolume(between: posed.scene.solid, and: after.scene.solid)
+        guard baked.solidCount == reference.solidCount,
+              simd_distance(baked.minimum, reference.minimum) <= 1e-6,
+              simd_distance(baked.maximum, reference.maximum) <= 1e-6,
+              abs(overlap - reference.volume) <= max(1e-9, reference.volume * 1e-9),
+              generation == candidate.generation else {
+            throw SketchError.invalid("The detached body could not keep its verified pose.")
+        }
+        return candidate
+    }
+
+    private func prepareAssemblyChange(_ package: PartPackage) async throws -> Candidate {
+        let before = current, preparing = generation
+        try package.manifest.validate()
+        let result = try await evaluator.evaluate(package, reusing: before)
+        try Task.checkCancellation()
+        guard generation == preparing else { throw SketchError.invalid("The assembly changed while preparing this preview.") }
+        for joint in package.manifest.assemblyJoints {
+            guard let diagnostic = result.assembly.diagnostics[joint.id] else { continue }
+            let existing = before.package.manifest.assemblyJoints.contains(joint)
+            if !existing || before.assembly.diagnostics[joint.id] != diagnostic {
+                throw SketchError.invalid(diagnostic)
+            }
         }
         return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
     }

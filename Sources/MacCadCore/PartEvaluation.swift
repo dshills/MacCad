@@ -81,6 +81,11 @@ private extension BodyPatternParameters.Placement {
 public struct ResolvedFaceMove: Sendable {
     public let rotation: simd_quatd, translation: SIMD3<Double>
 
+    init(rotation: simd_quatd, translation: SIMD3<Double>) {
+        self.rotation = rotation
+        self.translation = translation
+    }
+
     fileprivate init(moving: (centroid: SIMD3<Double>, normal: SIMD3<Double>),
                      fixed: (centroid: SIMD3<Double>, normal: SIMD3<Double>),
                      alignment: RigidTransform.FaceAlignment) {
@@ -124,6 +129,7 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var resolvedBodyScalePivots: [CADID: SIMD3<Double>] = [:]
     public fileprivate(set) var active: [CADID: BodyVersion] = [:]
     public fileprivate(set) var versions: [BodyVersion: EvaluatedBody] = [:]
+    public fileprivate(set) var assembly = AssemblyPose.empty
     fileprivate(set) var geometryFailures: [CADID: GeometryFailure] = [:]
     private var consumers: [BodyVersion: CADID] = [:]
     private var featureIndices: [CADID: Int]
@@ -159,6 +165,20 @@ public struct PartEvaluation: Sendable {
     }
     public var visibleBodies: [EvaluatedBody] {
         package.manifest.bodies.filter(\.visible).compactMap { active[$0.id].flatMap { versions[$0] } }
+    }
+
+    /// Final assembly placement stays separate from the cached authored history.
+    public func assembledBody(_ version: BodyVersion) -> EvaluatedBody? {
+        if active[version.bodyId] == version, let posed = assembly.bodies[version.bodyId] { return posed }
+        return versions[version]
+    }
+
+    public var assembledBodies: [EvaluatedBody] {
+        package.manifest.bodies.compactMap { active[$0.id].flatMap(assembledBody) }
+    }
+
+    public var visibleAssembledBodies: [EvaluatedBody] {
+        package.manifest.bodies.filter(\.visible).compactMap { active[$0.id].flatMap(assembledBody) }
     }
 
     /// Follows a produced copy to the exact source version and applied placement.
@@ -299,6 +319,8 @@ public struct PartEvaluation: Sendable {
         result.package.manifest.payloads = package.manifest.payloads.filter { payloadPaths.contains($0.path) }
         result.package.geometry = package.geometry.filter { payloadPaths.contains($0.key) }
         result.active = Dictionary(uniqueKeysWithValues: bodies(before: anchor).map { ($0.id, $0.version) })
+        result.assembly = .empty
+        result.package.manifest.clearAssemblyJoints()
         result.states = states.filter { featureIDs.contains($0.key) }
         result.sketches = sketches.filter { featureIDs.contains($0.key) }
         result.versions = versions.filter { featureIDs.contains($0.key.featureId) }
@@ -679,7 +701,8 @@ public struct PartEvaluator: Sendable {
     }
 
     func evaluate(_ package: PartPackage, reusing previous: PartEvaluation?,
-                  validatingRequiredImports: Bool = false, parametersResolved: Bool = false) async throws -> PartEvaluation {
+                  validatingRequiredImports: Bool = false, parametersResolved: Bool = false,
+                  includingAssembly: Bool = true) async throws -> PartEvaluation {
         var package = package
         if !parametersResolved { try package.manifest.resolveParameters() }
         let span = Self.performance.beginInterval("Part recompute", id: Self.performance.makeSignpostID())
@@ -719,6 +742,9 @@ public struct PartEvaluator: Sendable {
                 ModelDiagnostics.failure(feature.command, .evaluate, .kernel)
                 result.states[feature.id] = .failed(error.localizedDescription)
             }
+        }
+        if includingAssembly, !package.manifest.assemblyJoints.isEmpty {
+            result.assembly = try await AssemblyJoint.solve(package.manifest.assemblyJoints, in: result, using: geometry)
         }
         return result
     }

@@ -423,6 +423,8 @@ typedef struct {
 // are returned in operand order for a gap or contact. Release a returned overlap shape.
 MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second,
                         MCGClearance *out, MCGShape **overlap);
+// Returns shared solid volume in cubic millimeters. A warning or failed proof is an error.
+MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume);
 // A mesh ordinal addresses the subshape in the mesh of this exact shape handle.
 // Persistent feature references use provenance keys.
 MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, uint32_t meshOrdinal,

@@ -2861,6 +2861,16 @@ The focused Xcode tests copied a fillet on a generated bore rim and replayed an 
 
 The full hosted Xcode suite took 197.24 seconds with 852 passes, three opt-in skips, and zero failures. Source hashes matched before and after the run. The native walkthrough and test hosts exited. Managed scratch was empty, and temporary and recovery inventories matched their baselines after clearing the disposable files and an empty test recovery lease.
 
+## Native assembly joints and travel checks
+
+Opened a disposable assembly with a Base, a Runner, and a Stop. Used Command-K to open **Assembly Motion**, added a Slider, and selected the Base's top face and the Runner's bottom face. Verified both the numbered face pickers and direct viewport picking in Top and Bottom views. The solved axis read `(0, 0, 1)`.
+
+Checked travel from 0 to 12 mm. The inspector showed clear samples at 0, 3, 9, and 12 mm, with one overlap at 6 mm. Previewing 6 mm highlighted the colliding geometry and identified Runner and Stop with 48 mm³ of shared volume. Applied the clear 12 mm pose and saved the assembly. On reopening, the editor showed Slider 1 at 12 mm, both references retained their saved clocking edges, and the current pose showed no overlaps. Canceled a separate direct-pick preview and verified it created no undo entry.
+
+The hosted tests rolled a parent 90° about its unchanged face normal and verified that a hinge child and fixed grandchild inherited the rotation. They covered a pose-preserving detach, cycle rejection, lost-face diagnostics on reopening, and a hidden Stop included in travel checks. Exported STEP and binary STL preserved the applied Runner bounds at Z = 12–16 mm. Reading the saved native model through MCP measured 3 mm of clearance above the Stop, and reimporting its exported STEP confirmed the same Runner bounds.
+
+The full hosted Xcode suite took 192.57 seconds with 855 passes, three opt-in skips, and zero failures. Source hashes matched before and after the run. All native walkthrough and hosted test processes exited. Managed scratch was empty, and the temporary and recovery inventories matched their original baselines after cleanup.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

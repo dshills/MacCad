@@ -94,7 +94,7 @@ struct IndependentInstance {
             package.manifest.features.append(copy)
             if case .extrude(let extrusion) = copy.parameters, extrusion.mode == .newBody {
                 // A profile's published key depends on the remapped sketch IDs. Obtain it by native replay.
-                let trial = try await evaluator.evaluate(package, reusing: prior)
+                let trial = try await evaluator.evaluate(package, reusing: prior, includingAssembly: false)
                 try requireValid(copy, in: trial)
                 guard let output = trial.package.manifest.features[insertion].outputs.only, output.disposition == .create else {
                     throw cannotReplay(original, "The profile needs to create exactly one body.")
@@ -106,7 +106,7 @@ struct IndependentInstance {
                 let shown = package.manifest.sketchVisibility[original.id.description] ?? false
                 package.manifest.sketchVisibility[copy.id.description] = shown
             }
-            previous = try await evaluator.evaluate(package, reusing: prior)
+            previous = try await evaluator.evaluate(package, reusing: prior, includingAssembly: false)
             try requireValid(copy, in: previous)
             let originalVersion = BodyVersion(source.bodyId, original.id)
             if let body = base.versions[originalVersion] {
@@ -125,7 +125,7 @@ struct IndependentInstance {
         placement.expressions = try parameterCopies.remap(link.expressions)
         placement.outputs = [FeatureOutput(occurrence.bodyId, .update, "target/\(occurrence.bodyId)")]
         package.manifest.features.append(placement)
-        previous = try await evaluator.evaluate(package, reusing: previous)
+        previous = try await evaluator.evaluate(package, reusing: previous, includingAssembly: false)
         try requireValid(placement, in: previous)
         try await requireSameBody(base.versions[occurrence]!, previous.versions[occurrence], for: link, using: geometry)
         package = previous.package
@@ -149,7 +149,7 @@ struct IndependentInstance {
                 feature.inputs[inputIndex] = try await transfer(input, from: old, to: replacement, for: original, using: geometry)
             }
             package.manifest.features.append(feature)
-            let trial = try await evaluator.evaluate(package, reusing: previous)
+            let trial = try await evaluator.evaluate(package, reusing: previous, includingAssembly: false)
             if base.states[feature.id] == .valid {
                 try requireValid(feature, in: trial)
                 for output in original.outputs {

@@ -154,7 +154,7 @@ struct MacCadMCP {
         let doc = window.sceneDocument, manifest = doc.part.package.manifest
         return ["id": window.automationID, "documentID": manifest.documentId.description, "revision": manifest.revision,
                 "path": doc.url.map { $0.path as Any } ?? NSNull(), "dirty": doc.dirty, "canUndo": doc.canUndo, "canRedo": doc.canRedo,
-                "bodies": doc.part.bodies.map(bodySummary), "selectedFeature": doc.selectedFeature.map { $0.description as Any } ?? NSNull(),
+                "bodies": doc.part.assembledBodies.map(bodySummary), "selectedFeature": doc.selectedFeature.map { $0.description as Any } ?? NSNull(),
                 "selectedBody": doc.selectedBody.map { $0.description as Any } ?? NSNull()]
     }
 
@@ -164,9 +164,9 @@ struct MacCadMCP {
                 "minimumMM": vector(p.minimum), "maximumMM": vector(p.maximum)]
     }
 
-    private func activeBody(_ args: Arguments, _ key: String = "body", in doc: SceneDocument) throws -> EvaluatedBody {
+    private func activeBody(_ args: Arguments, _ key: String = "body", in doc: SceneDocument, authored: Bool = false) throws -> EvaluatedBody {
         let id: CADID = try args.required(key)
-        guard let version = doc.part.active[id], let body = doc.part.versions[version] else {
+        guard let version = doc.part.active[id], let body = authored ? doc.part.versions[version] : doc.part.assembledBody(version) else {
             throw MCPFailure("There is no active body with ID \(id). Read the current model.")
         }
         return body
@@ -242,7 +242,7 @@ struct MacCadMCP {
             }
         }
         return ["feature": id.description, "revision": doc.part.package.manifest.revision,
-                "preview": preview, "bodies": result.bodies.map(bodySummary)]
+                "preview": preview, "bodies": result.assembledBodies.map(bodySummary)]
     }
 
     private func feature(_ args: Arguments, replacing prior: Feature? = nil) throws -> Feature {
@@ -271,7 +271,7 @@ struct MacCadMCP {
             try await $0.prepare(package, editing: feature.id)
         }
         return try ["feature": json(result.package.manifest.features.last ?? feature), "revision": doc.part.package.manifest.revision,
-                    "preview": preview, "bodies": result.bodies.map(bodySummary)]
+                    "preview": preview, "bodies": result.assembledBodies.map(bodySummary)]
     }
 
     private func sketch(_ args: Arguments) throws -> Feature {
@@ -435,7 +435,7 @@ struct MacCadMCP {
     }
 
     private func drawing(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
-        let doc = window.sceneDocument, body = try activeBody(args, in: doc), part = doc.part
+        let doc = window.sceneDocument, body = try activeBody(args, in: doc, authored: true), part = doc.part
         let action: String = try args.required("action")
         let specified: ShopDrawingSettings? = try args.optional("settings")
         let saved = part.package.manifest.shopDrawings.first(where: { $0.bodyID == body.id })

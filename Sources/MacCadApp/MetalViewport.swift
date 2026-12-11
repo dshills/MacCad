@@ -227,7 +227,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 : (increasedContrast ? MTLClearColorMake(0.015, 0.02, 0.03, 1) : ViewportRenderer.background)
             let baseParts = document.visibleGeometry
             var parts = refinements.isEmpty ? baseParts : baseParts.map { $0.usingDisplayMesh(in: refinements) }
+            let colliding = document.assemblyMotionInterference?.collidingBodyIDs ?? []
             let colors = baseParts.map { body -> SIMD3<Float>? in
+                if colliding.contains(body.id) { return SIMD3(0.96, 0.41, 0.14) }
                 guard let rgba = body.rgba, rgba.count == 4 else { return nil }
                 return SIMD3(Float(rgba[0]), Float(rgba[1]), Float(rgba[2]))
             }
@@ -254,18 +256,18 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                     else if showingRoles { indices { $0.version == document.command?.target } }
                     else if measureSubshapes || document.confirmation != nil || document.showsUncommittedGeometry
                                 || document.isChoosingSketchPlane || document.pathPlane != nil || document.midplane != nil
-                                || document.angledPlane != nil || document.vertexPlane != nil { IndexSet() }
+                                || document.angledPlane != nil || document.vertexPlane != nil || document.assemblyMotionEditorID != nil { IndexSet() }
                     else { indices { Set(document.focusedBodies.map(\.id)).contains($0.id) } }
                 let tools: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.second } }
                     else if showingRoles { indices { Set(document.command?.booleanTools ?? []).contains($0.version) } }
                     else { IndexSet() }
                 let presets = document.viewportAppearancePresets
                 let visiblePresets = presets.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: parts.enumerated().compactMap { index, body in
-                    presets[body.id].map { (index, $0) }
+                    colliding.contains(body.id) ? nil : presets[body.id].map { (index, $0) }
                 })
                 renderer.bodyAppearance = .init(selectedBodies: selection, tools: tools, showingRoles: showingRoles,
                                                 checkingInterference: checkingInterference,
-                                                changedBodies: document.changedBodyIndices(in: parts),
+                                                changedBodies: document.changedBodyIndices(in: parts).subtracting(indices { colliding.contains($0.id) }),
                                                 increasedContrast: increasedContrast, light: light, presets: visiblePresets)
                 sketches = exploded ? [] : document.viewportSketches; sketchProjection = nil
                 try updateSketchPaths(for: document)
@@ -456,13 +458,14 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let finishFace = document.finishFaceEdgeScope != nil
         let projectFace = document.sketchEdgeProjection?.faceBoundary == true
         let projectEdge = document.sketchEdgeProjection?.faceBoundary == false
+        let assemblyFace = document.assemblyMotionFaceRole != nil
 
         let kind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil || document.isPickingBooleanTools { .body }
             else if vertexPlane { .vertex }
             else if let angled { angled.picking == .face ? .face : .edge }
             else if let threadReference { threadReference == .wall ? .face : .edge }
             else if circularEdges != nil || revolveEdges != nil { .edge }
-            else if sketchPlane || midplane || repair || modelPlane || draftWalls || finishFace || projectFace || command?.hole != nil { .face }
+            else if assemblyFace || sketchPlane || midplane || repair || modelPlane || draftWalls || finishFace || projectFace || command?.hole != nil { .face }
             else if projectEdge || command?.kind.usesEdges == true { .edge }
             else { document.measurementPickKind }
         let target: BodyVersion? = if angled?.picking == .edge { angled?.body }
@@ -515,20 +518,21 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             kind: kind, additionalKind: document.additionalMeasurementViewportPickKind,
             target: target, split: blueprintSplit, section: section,
             sectionSurfaces: choosingContours ? [] : sectionGeometry?.surfaces ?? [],
-            planarFacesOnly: sketchPlane || midplane || angled != nil || repair
+            planarFacesOnly: assemblyFace || sketchPlane || midplane || angled != nil || repair
                 || (modelPlane && circularEdges == nil) || finishFace || projectFace || command?.hole != nil,
             persistentEdgesOnly: projectEdge || command?.kind.usesEdges == true || circularEdges != nil || revolveEdges != nil || threadRims != nil,
             projectableEdgesOnly: projectEdge,
             circularEdgesOnly: circularEdges != nil || threadRims != nil,
             persistentVerticesOnly: vertexPlane,
-            persistentFacesOnly: midplane || angled != nil || draftWalls || finishFace || projectFace || threadReference == .wall
+            persistentFacesOnly: assemblyFace || midplane || angled != nil || draftWalls || finishFace || projectFace || threadReference == .wall
                 || document.alignmentReferencePick != nil
                 || (modelPlane && (command?.kind == .draft || command?.kind == .shell || command?.isToFace == true)),
             analyticFilter: document.measurementAnalyticFilter,
             allowedFaceKeys: allowedFaces,
             allowedEdgeKeys: threadRims ?? (angled == nil ? document.variableFilletEdgeKeys : document.angledPlaneEdgeKeys),
             allowedEdges: circularEdges ?? revolveEdges,
-            excludingBody: document.isPickingAlignmentReference(.fixed) ? command?.target : nil,
+            excludingBody: assemblyFace ? document.assemblyMotionExcludedBody.flatMap { document.part.active[$0] }
+                : (document.isPickingAlignmentReference(.fixed) ? command?.target : nil),
             showsTangentEdges: document.viewportShowsTangentEdges, drawableSize: drawableSize
         )
         if sketchPlane { if let hit { document.selectSketchSupport(hit, generation: generation) } }

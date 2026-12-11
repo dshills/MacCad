@@ -56,9 +56,9 @@ struct ExplodedAssemblyDrawing: Sendable {
         guard let layout = manifest.explodedView, !layout.groups.isEmpty else {
             throw ShopDrawingError.message("Save an exploded view before creating its assembly drawing.")
         }
-        let visible = part.visibleBodies
+        let visible = part.visibleAssembledBodies
         let records = Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0) })
-        let active = Dictionary(uniqueKeysWithValues: part.bodies.map { ($0.id, $0) })
+        let active = Dictionary(uniqueKeysWithValues: part.assembledBodies.map { ($0.id, $0) })
         let offsets = layout.offsets
         let names = BodyDisplayNames(manifest.bodies)
         var issues: [String] = []
@@ -178,7 +178,7 @@ struct ExplodedAssemblyDrawing: Sendable {
             return SIMD3(plane.x, plane.y, simd_dot(point, orientation.towardViewer))
         }
 
-        let visibleBodies = part.visibleBodies
+        let visibleBodies = part.visibleAssembledBodies
         let visible = Dictionary(uniqueKeysWithValues: visibleBodies.map { ($0.id, $0.scene.mesh) })
         let assembledOrigin = visibleBodies.reduce(into: SIMD3<Double>.zero) { sum, body in
             let bounds = body.scene.properties

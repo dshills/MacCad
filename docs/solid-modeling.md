@@ -124,6 +124,15 @@ Edit an upstream source feature to rebuild all instances that depend on it. To a
 
 Use this workflow for a standalone distance extrusion, its local Cuts, Holes, Fillets, Chamfers, and rigid moves, or a standalone STEP body. If the source uses another body's geometry, or a required reference cannot be verified on the copy, MacCad reports the issue and keeps the link.
 
+## Connect bodies and check motion
+
+1. Open **Model → Assembly Motion…** or search for **Assembly Motion** with Command-K. Choose **Add Joint**, then **Fixed**, **Hinge**, or **Slider**.
+2. Choose a fixed body and planar face, then a moving body and planar face. Use the pick button beside each face to select it in the viewport, or choose it from the list. At zero the faces meet with opposed normals. The fixed face's centroid is the pivot, its outward normal is the positive axis, and a persistent outer boundary sets how the faces turn in their planes.
+3. For a hinge, enter the signed angle and travel limits. For a slider, enter signed distance and limits in the document's units. Drag the slider or enter an exact value and choose **Preview**. Bodies connected downstream follow the movement. Overlapping solids are highlighted, and the inspector lists each verified pair and its shared volume.
+4. Use **Check Travel** to check five positions from the saved position to the proposed one, including both endpoints. Hidden bodies participate. A check can be incomplete when a pose or native overlap cannot be verified. The results apply to those sampled positions. Choose **Apply** to save the pose or **Cancel** to discard it.
+
+Reopen **Assembly Motion** to edit a joint. Use **Detach at Current Pose** to keep its verified placement as a Move / Rotate feature, or **Remove Joint** and **Apply** to return the moving branch to its authored placement. To repair a missing anchor, select a current planar face and preview the joint. STEP and STL use the applied assembly positions. Feature and sketch editing use the authored positions, and linked solid-edge sketch projections require independent curves before joints can be added.
+
 ## Mirror a solid
 
 1. Select a body and choose **Model → Mirror Body**. Choose **XY**, **XZ**, or **YZ**, or pick a planar face from the model.
