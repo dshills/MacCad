@@ -2446,6 +2446,9 @@ private struct ModelingInspectorView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             ForEach(command.loftProfiles.indices, id: \.self) { index in
+                let problem: String? = if let issue, let key = issue.subshapeKey, command.loftProfiles[index]?.description == key {
+                    issue.message
+                } else { nil }
                 VStack(alignment: .leading, spacing: 2) {
                     loftSectionRow(index: index)
                     if let id = command.loftProfiles[index], let sketch = document.authoringPart.sketches[id] {
@@ -2460,8 +2463,13 @@ private struct ModelingInspectorView: View {
                             }
                         }.font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
+                    if problem != nil, document.canLookAtLoftSection(at: index) {
+                        Button("Inspect Section \(index + 1)", systemImage: "scope") {
+                            document.lookAtLoftSection(at: index, animated: !reduceMotion)
+                        }.controlSize(.small)
+                    }
                 }
-                .inputFeedback(command.loftProfiles[index]?.description == issue?.subshapeKey && issue?.subshapeKey != nil ? issue?.message : nil, tint: style.invalid)
+                .inputFeedback(problem, tint: style.invalid)
                 .id("loft-section-\(index)")
             }
             HStack {
@@ -2478,8 +2486,13 @@ private struct ModelingInspectorView: View {
                 }
                 Button("Reverse Order", action: document.reverseLoftSections).disabled(!document.canReverseLoftSections)
             }
-            Button("Look at Section", systemImage: "scope", action: document.lookAtLoftSection)
-                .disabled(!document.canLookAtLoftSection).help("Look along the normal of the focused sketch plane")
+            HStack {
+                Button("Look at Section", systemImage: "scope") { document.lookAtLoftSection(animated: !reduceMotion) }
+                    .disabled(!document.canLookAtLoftSection()).help("Frame the focused section and show its sketch outline")
+                if document.viewportLoftSectionOutline != nil {
+                    Button("Hide Outline", action: document.hideLoftSectionOutline)
+                }
+            }
         }.modelInput(.profile, issue: issue?.subshapeKey == nil ? issue : nil, tint: style.invalid)
     }
 

@@ -316,6 +316,9 @@ struct SolidViewportWorkspace: View {
             let name = document.command?.bodyRoleTitle(role) ?? role.rawValue
             return ("Click a visible body for the \(name.lowercased()).", "cursorarrow", role == .target ? style.linear : style.count)
         }
+        if let outline = document.viewportLoftSectionOutline, let command = document.command {
+            return ("Section \(command.loftSectionIndex + 1) sketch outline", "scope", outline.invalid ? style.invalid : style.linear)
+        }
         if document.showsModelInputs, let command = document.command, command.kind == .loft {
             return ("Pick a sketch for Section \(command.loftSectionIndex + 1).", "cursorarrow", style.linear)
         }

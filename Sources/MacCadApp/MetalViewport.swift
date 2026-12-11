@@ -348,6 +348,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                     axis: document.viewportRevolveAxis, invalid: diagnostic.curves, invalidSketch: diagnostic.sketch,
                                     sweepPath: selectedPath,
                                     selectedContours: document.viewportSelectedProfileContours, pickableContours: pickableCurves,
+                                    loftSectionOutline: document.viewportLoftSectionOutline,
                                     layout: layout, light: light)
         sketchPaths = paths
         sketchCurvesCulled = paths.contains(where: \.hasCulledSpans)

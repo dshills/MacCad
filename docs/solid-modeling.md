@@ -228,6 +228,8 @@ If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep t
 
 Turn on **Hollow Loft** for an open transition or duct. Enter a **Wall Thickness** or a named length parameter. The thickness is measured inward in each sketch plane. For rounded sections, the inset also reduces the inside corner radius. If an opening or inside corner collapses, the inspector identifies that section and keeps the last valid preview while you adjust the thickness.
 
+Use **Inspect Section** on the highlighted station to frame its source sketch face-on and trace its outline over the previous preview. **Look at Section** does the same for the focused sketch. **Hide Outline** clears the trace. Use the viewport’s **Fit** to frame the full solid again.
+
 ## Sweep a solid, tube, or duct
 
 1. Draw an open route or closed loop from lines, arcs, or splines. Select the path sketch and choose **Sketch Normal to Path**. Pick the first segment and its **Start** or **End**, then choose **Open Sketch**. Draw one circle, rectangle, or rounded rectangle centered at the sketch origin and finish the sketch. Leave room around the inside of each bend. Each circular path arc must turn less than 180°.

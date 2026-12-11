@@ -313,6 +313,7 @@ final class SceneDocument: ObservableObject {
     private var waitingForInitialContents = false
     private let history: PartHistory, sketchSolver: SketchSolver
     private var cameraTurn: Task<Void, Never>?, projectionTransition: Task<Void, Never>?, load: Task<Void, Never>?
+    private var inspectedLoftSection: CADID?
     private var pendingPreview: PreviewRequest?, parameterPreviewManifest: PartManifest?
     private var linkedModelScrub: ModelNumericInput.LinkedScrub?
     private var sketchSupportScrub: SketchSupportScrub?
@@ -395,7 +396,8 @@ final class SceneDocument: ObservableObject {
     var command: ModelCommand? {
         get { if case .command(let v) = editingMode { v } else { nil } }
         set {
-            if command?.id != newValue?.id { linkedModelScrub = nil }
+            if command?.id != newValue?.id { linkedModelScrub = nil; inspectedLoftSection = nil }
+            else if inspectedLoftSection != nil, command?.editingProfile != newValue?.editingProfile { inspectedLoftSection = nil }
             if let newValue { editingMode = .command(newValue) } else if case .command = editingMode { editingMode = .none }
         }
     }
@@ -955,11 +957,12 @@ final class SceneDocument: ObservableObject {
     private var visibleSketches: [(id: CADID, sketch: EvaluatedSketch)] {
         if faceRepair != nil || showsBodyIsolation { return [] }
         let displayed = displayPart, inputCommand = showsModelInputs ? command : nil
-        let diagnosed = visibleInvalidProfile?.sketch
+        let diagnosed = visibleInvalidProfile?.sketch, inspectedSection = viewportLoftSectionOutline?.sketch
         return displayed.package.manifest.features.prefix { $0.id != inputCommand?.id }.compactMap { feature in
             let id = feature.id
-            guard let sketch = displayed.sketches[id],
-                  displayed.sketchVisible(id) || diagnosed == id || inputCommand?.editingProfile == id ||
+            let source = id == inspectedSection ? authoringPart : displayed
+            guard let sketch = source.sketches[id],
+                  displayed.sketchVisible(id) || diagnosed == id || inspectedSection == id || inputCommand?.editingProfile == id ||
                   pathPlane?.path == id || inputCommand?.profile == id || inputCommand?.sweep.pathSketch == id ||
                   inputCommand?.loftProfiles.contains(Optional(id)) == true else { return nil }
             return (id, sketch)
@@ -4724,12 +4727,41 @@ final class SceneDocument: ObservableObject {
         self.command?.loftSectionIndex = index; viewportGeneration = UUID()
     }
 
-    private var focusedLoftSectionFrame: SketchFrame? {
-        guard let command, command.kind == .loft, confirmation == nil, let profile = command.editingProfile else { return nil }
-        return authoringPart.sketches[profile]?.frame
+    var viewportLoftSectionOutline: (sketch: CADID, invalid: Bool)? {
+        guard confirmation == nil, let id = inspectedLoftSection,
+              command?.kind == .loft, command?.editingProfile == id else { return nil }
+        return (id, inputIssue?.subshapeKey == id.description)
     }
-    var canLookAtLoftSection: Bool { focusedLoftSectionFrame != nil }
-    func lookAtLoftSection() { if let frame = focusedLoftSectionFrame { lookAt(normal: frame.normal, animated: true) } }
+
+    private func loftSection(at index: Int?) -> (id: CADID, sketch: EvaluatedSketch)? {
+        guard let command, command.kind == .loft, confirmation == nil, !isWorking else { return nil }
+        let index = index ?? command.loftSectionIndex
+        guard command.loftProfiles.indices.contains(index), let id = command.loftProfiles[index],
+              let sketch = authoringPart.sketches[id],
+              sketch.solution.sketch.entities.contains(where: { !$0.construction }) else { return nil }
+        return (id, sketch)
+    }
+
+    func canLookAtLoftSection(at index: Int? = nil) -> Bool { loftSection(at: index) != nil }
+
+    func lookAtLoftSection(at index: Int? = nil, animated: Bool = true) {
+        guard let (id, sketch) = loftSection(at: index) else { return }
+        var bounds = ViewBounds()
+        for entity in sketch.solution.sketch.entities where !entity.construction {
+            let outline = ViewportSketch(reference: .init(profile: id, entity: entity.id, isAxis: false),
+                                         curve: entity.curve, frame: sketch.frame)
+            for point in outline.extentPoints { bounds.include(point) }
+        }
+        guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
+        if let index { focusLoftSection(index) }
+        inspectedLoftSection = id; viewportGeneration = UUID()
+        lookAt(normal: sketch.frame.normal, fitting: (minimum, maximum), animated: animated)
+    }
+
+    func hideLoftSectionOutline() {
+        guard inspectedLoftSection != nil else { return }
+        inspectedLoftSection = nil; viewportGeneration = UUID()
+    }
 
     func addLoftSection() {
         guard let command, command.kind == .loft, command.loftProfiles.count < Feature.loftSectionCount.upperBound else { return }
@@ -6905,7 +6937,7 @@ final class SceneDocument: ObservableObject {
             if restoringSketchSelection { selectedFeature = previousView.selectedFeature; selectedBody = previousView.selectedBody }
         }
         previousView = nil; reviewCamera = nil; reviewProfileFeature = nil; profileRepair = nil
-        linkedModelScrub = nil
+        linkedModelScrub = nil; inspectedLoftSection = nil
         sketchSupportScrub = nil
         if sketch != nil { sketchTools.reset() }
         editingMode = .none; sketchSubEditor = nil; modelPlacement = nil; featureInsertion = nil

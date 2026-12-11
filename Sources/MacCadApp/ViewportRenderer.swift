@@ -297,6 +297,7 @@ final class ViewportRenderer {
                         sweepPath: Set<ViewportSketchPath.Reference> = [],
                         selectedContours: Set<ViewportSketchPath.Reference> = [],
                         pickableContours: Set<ViewportSketchPath.Reference> = [],
+                        loftSectionOutline: (sketch: CADID, invalid: Bool)? = nil,
                         layout: [ViewportSketchPath] = [], light: Bool = false) throws {
         let color = light ? SIMD3<Float>(0.15, 0.39, 0.92) : SIMD3<Float>(0.22, 0.74, 0.97)
         let selected = light ? SIMD3<Float>(0.04, 0.20, 0.69) : SIMD3<Float>(0.67, 0.94, 1)
@@ -317,7 +318,10 @@ final class ViewportRenderer {
         for path in layout { append(path, tint: path.reference.isAxis ? construction : activeAxis, into: &diagnostics) }
         for path in paths {
             let item = path.reference
-            if (invalidSketch == nil || invalidSketch == item.profile) && invalid.contains(item.entity.description) {
+            if let loftSectionOutline, item.profile == loftSectionOutline.sketch {
+                append(path, tint: loftSectionOutline.invalid ? error : color, into: &diagnostics)
+            }
+            else if (invalidSketch == nil || invalidSketch == item.profile) && invalid.contains(item.entity.description) {
                 append(path, tint: error, into: &diagnostics)
             }
             else if sweepPath.contains(item) || selectedContours.contains(item) { append(path, tint: activeAxis, into: &diagnostics) }

@@ -2329,6 +2329,14 @@ Three focused hosted tests passed. They covered ambiguous retracing, a preview r
 
 The full hosted Xcode suite took 159.55 seconds on an isolated snapshot of the committed app and this Sweep repair. It passed 766 tests with three opt-in skips and zero failures. All test instances closed, project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Inspect a failed Loft section over the last valid preview
+
+In a disposable Split Transition Duct, previewing the named 2.5 mm wall succeeded. Entering 6 mm collapsed the R6 corners of Section 3, leaving the previous solid visible and Apply disabled. **Inspect Section 3** focused the rounded 54 × 39 mm source sketch at +36 mm, rotated face-on, and drew its red outline over the retained solid. **Hide Outline** removed the trace. Restoring `duct_wall` restored the 15,101.599 mm³ Lower Duct preview and enabled Apply. Cancel left the saved package byte-for-byte unchanged.
+
+Three focused hosted tests passed. They covered framing the authored section, preserving the exact settled solid and projection across inspection, clearing the outline by changing focus or applying, section ordering, and rejection of malformed profiles.
+
+The full hosted Xcode suite took 159.42 seconds on an isolated snapshot of the committed app and the Loft inspection changes. It passed 766 tests with three opt-in skips and zero failures. All test instances closed, project scratch was empty, and the system temporary and recovery directories returned to their pre-test inventories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
